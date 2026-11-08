@@ -152,16 +152,41 @@ def _count(el, xpath):
     return len(el.findall(xpath))
 
 
+REQUIRED_META = ("id", "genre", "origin", "expected_class", "tags",
+                 "ground_truth", "sha256")
+VALID_CLASSES = ("identico", "accettabile", "diverso")
+
+
 def verify_out(out_dir: Path, manifest):
     errors = []
-    for f in manifest["files"]:
-        fid = f["id"]
+    for i, f in enumerate(manifest["files"]):
+        fid = f.get("id") or f"<entry {i}>"
+        # T04: metadata is mandatory for every corpus file (plan 6:
+        # tags serve the gating; the assertions count on the manifest).
+        missing = [k for k in REQUIRED_META if not f.get(k)]
+        if missing:
+            errors.append(f"{fid}: missing or empty metadata: {missing}")
+        if f.get("expected_class") not in VALID_CLASSES and f.get(
+                "expected_class"):
+            errors.append(f"{fid}: invalid expected_class "
+                          f"{f['expected_class']!r}")
+        if not isinstance(f.get("tags"), list) or not all(
+                isinstance(t, str) and t for t in f.get("tags", [])):
+            errors.append(f"{fid}: tags must be a non-empty list of "
+                          f"non-empty strings")
+        if f.get("origin") == "word-laundered":
+            for extra in ("source_sha256", "word_version", "machine"):
+                if not f.get(extra):
+                    errors.append(f"{fid}: laundered entry missing "
+                                  f"{extra} (plan decision 13.2-22)")
         path = out_dir / f"{fid}.docx"
         if not path.exists():
             errors.append(f"{fid}: file missing")
             continue
         if hashlib.sha256(path.read_bytes()).hexdigest() != f["sha256"]:
             errors.append(f"{fid}: sha256 mismatch")
+        if not isinstance(f.get("ground_truth"), dict):
+            continue
         z = zipfile.ZipFile(path)
         names = z.namelist()
         if len(names) != len(set(names)):
