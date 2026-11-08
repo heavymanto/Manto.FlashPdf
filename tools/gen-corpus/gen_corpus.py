@@ -364,6 +364,109 @@ def verify_out(out_dir: Path, manifest):
     return True
 
 
+def recount_ground_truth(path: Path) -> dict:
+    """Count a docx file with the same rules verify_out asserts.
+
+    Used by promote_laundered.py: the ground truth of a laundered
+    canary is re-counted from the XML that Word actually wrote. The
+    laundering manifest records a coarser structure, which the
+    promoter cross-checks against this recount (two independent
+    counts of the same frozen bytes).
+
+    Limitation: nested tables are counted as plain tables (canaries
+    are grade 01-02 documents, they have none).
+    """
+    z = zipfile.ZipFile(path)
+    names = z.namelist()
+    doc = _parse(z, "word/document.xml")
+    body = doc.find(qn("w:body"))
+
+    n_bp = sum(
+        1 for p in body.findall(qn("w:p"))
+        if not (p.find(qn("w:pPr")) is not None
+                and p.find(qn("w:pPr")).find(qn("w:sectPr")) is not None))
+
+    headings = {}
+    for ps in doc.findall(".//" + qn("w:pStyle")):
+        val = ps.get(qn("w:val")) or ""
+        if val.startswith("Heading"):
+            level = val.split()[-1]
+            headings[level] = headings.get(level, 0) + 1
+
+    sections = []
+    for sp in doc.findall(".//" + qn("w:sectPr")):
+        pgsz = sp.find(qn("w:pgSz"))
+        cols = sp.find(qn("w:cols"))
+        sections.append({
+            "page_w_twips": int(pgsz.get(qn("w:w"))),
+            "page_h_twips": int(pgsz.get(qn("w:h"))),
+            "columns": int(cols.get(qn("w:num"), "1")) if cols is not None else 1,
+        })
+
+    tables = []
+    for tbl in doc.findall(".//" + qn("w:tbl")):
+        rows = tbl.findall(qn("w:tr"))
+        cols = max((len(tr.findall(qn("w:tc"))) for tr in rows), default=0)
+        tables.append({"rows": len(rows), "cols": cols})
+
+    brs = doc.findall(".//" + qn("w:br"))
+    text = "".join(t.text or "" for t in doc.iter(qn("w:t")))
+
+    headers = [n for n in names if n.startswith("word/header")]
+    footers = [n for n in names if n.startswith("word/footer")]
+    fields = [{"where": "body"}] * _count(doc, ".//" + qn("w:fldSimple"))
+    for name in headers:
+        fields += [{"where": "header"}] * _count(
+            _parse(z, name), ".//" + qn("w:fldSimple"))
+    for name in footers:
+        fields += [{"where": "footer"}] * _count(
+            _parse(z, name), ".//" + qn("w:fldSimple"))
+
+    def note_count(part, tag):
+        if part not in names:
+            return 0
+        root = _parse(z, part)
+        return sum(1 for e in root if e.get(qn("w:type")) is None
+                   ) if tag == "notes" else _count(root, qn(tag))
+
+    n_drawings = _count(doc, ".//" + qn("w:drawing"))
+    n_hyperlinks = _count(doc, ".//" + qn("w:hyperlink"))
+    ground = {
+        "sections": sections,
+        "body_paragraphs": n_bp,
+        "headings": headings,
+        "tables": tables,
+        # verify_out asserts len() on these: list-shaped like the
+        # generator ground truth, one placeholder per element.
+        "images": [{"i": i} for i in range(n_drawings)],
+        "hyperlinks": [{"i": i} for i in range(n_hyperlinks)],
+        "list_paragraphs": _count(doc, ".//" + qn("w:numPr")),
+        "numbering": [],
+        "tabs_paragraphs": _count(doc, ".//" + qn("w:pPr") + "/" + qn("w:tabs")),
+        "page_breaks": sum(1 for b in brs if b.get(qn("w:type")) == "page"),
+        "line_breaks": sum(1 for b in brs if b.get(qn("w:type")) is None),
+        "footnotes": note_count("word/footnotes.xml", "notes"),
+        "endnotes": note_count("word/endnotes.xml", "notes"),
+        "comments": note_count("word/comments.xml", "w:comment"),
+        "fields": fields,
+        "headers": len(headers),
+        "footers": len(footers),
+        "markers": sorted(set(MARKER_RE.findall(text))),
+        "textboxes": _count(
+            doc, ".//" + "{urn:schemas-microsoft-com:vml}textbox"),
+        "quirks": {
+            "rsid_paragraphs": _count(
+                doc, ".//" + qn("w:p") + "[@" + qn("w:rsidR") + "]"),
+            "proofErr": _count(doc, ".//" + qn("w:proofErr")),
+            "bookmarks": _count(doc, ".//" + qn("w:bookmarkStart"))
+            + _count(doc, ".//" + qn("w:bookmarkEnd")),
+            "lastRenderedPageBreak": _count(
+                doc, ".//" + qn("w:lastRenderedPageBreak")),
+        },
+    }
+    return ground
+
+
 def check_determinism() -> bool:
     """Regression check: every tier must be reproducible across
     SEPARATE processes.
