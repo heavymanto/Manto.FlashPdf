@@ -277,13 +277,24 @@ class Ctx:
         t.autofit = False
         for (r1, c1), (r2, c2) in merges:
             t.cell(r1, c1).merge(t.cell(r2, c2))
-        seen_tc = set()
+        # Dedup merged cells by NODE identity. id(cell._tc) is NOT a
+        # stable node identity: it is the memory address of an lxml
+        # proxy, and once a proxy is garbage collected lxml hands out
+        # a NEW proxy (possibly at a reused address) for the same XML
+        # node, so the same merged cell could be written twice or a
+        # fresh cell skipped, depending on the allocation history of
+        # the process. Discovered 8 Nov 2026: regeneration produced
+        # different bytes on every run for the files with merges.
+        # Keeping the proxies alive in this list makes `is` exact:
+        # lxml keeps at most one live proxy per node and returns that
+        # very object while it is referenced.
+        seen_tc = []
         for i, row in enumerate(data):
             for j, value in enumerate(row):
                 cell = t.cell(i, j)
-                if id(cell._tc) in seen_tc:
+                if any(cell._tc is seen for seen in seen_tc):
                     continue
-                seen_tc.add(id(cell._tc))
+                seen_tc.append(cell._tc)
                 para = cell.paragraphs[0]
                 para.add_run(value)
                 if i == 0 and header_bold:
