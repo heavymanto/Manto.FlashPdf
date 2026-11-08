@@ -12,3 +12,18 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# Slow lane (plan 5, L3): corpus integration tests run on the local
+# bench only (the testbench tree lives outside the repo, AGENTS.md).
+# CI runs `cargo test --workspace` WITHOUT this feature.
+bench = []
+
+[dependencies]
+quick-xml = "0.42.0"
+zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
+
+[dev-dependencies]
+# Same crate, write side: builds the tiny in-memory ZIP fixtures of
+# the L1 tests (ADR-0003). No extra dependency.
+zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
