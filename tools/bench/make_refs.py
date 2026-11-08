@@ -4,11 +4,18 @@
 """Generate the golden-master reference set of the bench (T02).
 
 One command converts a corpus tier with the pinned LibreOffice into
-<refs>/<tier>/ and records a manifest with the sha256, size and page
-count of every PDF, plus the environment that produced it: LibreOffice
-version (cross-checked against the environment manifest - generation
-REFUSES to run on a different version), poppler version, OS, date and
-the full font inventory with hashes.
+<refs>/<tier>/ and records a per-tier manifest (manifest-<tier>.json)
+with the sha256, size and page count of every PDF, plus the
+environment that produced it: LibreOffice version (cross-checked
+against the environment manifest - generation REFUSES to run on a
+different version), poppler version, OS, date and the full font
+inventory with hashes.
+
+Multi-tier (T04): every tier gets its own manifest-<tier>.json, so
+generating one tier can never overwrite the pin of another. The
+synthetic tier manifest was migrated from the original
+refs/manifest.json to refs/manifest-synthetic.json with the PDFs
+untouched (no re-baseline).
 
 Immutability (plan 4.2/4.5): this script refuses to run when the
 target tier directory already exists and is not empty. References are
@@ -127,7 +134,7 @@ def main(argv=None) -> int:
         "fonts": {"count": len(fonts), "files": fonts},
         "files": files,
     }
-    manifest_path = args.refs / "manifest.json"
+    manifest_path = args.refs / f"manifest-{tier}.json"
     manifest_path.write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False),
         encoding="utf-8")
