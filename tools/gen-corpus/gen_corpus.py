@@ -6,7 +6,7 @@
 Usage:
     python gen_corpus.py --out <dir> [--seed 20261108]
                          [--genres com,sci,tec,leg,mkt] [--grades 1,2,...]
-                         [--verify] [--protocol]
+                         [--verify] [--protocol] [--check-determinism]
 
 Default output: <project root>/testbench/corpus/synthetic (plan decision
 13.2-19). For the Word-laundering handoff (plan decision 13.2-22) the
@@ -284,6 +284,57 @@ def verify_out(out_dir: Path, manifest):
     return True
 
 
+def check_determinism() -> bool:
+    """Regression check: generation must be reproducible across
+    SEPARATE processes.
+
+    An in-process double generation cannot catch nondeterminism
+    caused by memory-address identity (id() of lxml proxy objects):
+    only a fresh interpreter per run reproduces the conditions of
+    regenerating the corpus on another day.
+
+    Discovered 8 Nov 2026 on the first corpus regeneration: 12/50
+    files got different bytes on every run because merged table
+    cells were deduplicated by id(cell._tc), and the Python proxy
+    of the same XML node is re-created at a different address once
+    the previous one is garbage collected.
+    """
+    import subprocess
+    import tempfile
+
+    script = Path(__file__).resolve()
+    with tempfile.TemporaryDirectory(prefix="mrp-det-") as tmp:
+        # Output paths of DIFFERENT LENGTHS on purpose: the historical
+        # bug was allocation-history sensitive, and same-length paths
+        # hid it (identical allocation sequences collide identically).
+        outs = [Path(tmp) / "a",
+                Path(tmp) / ("regeneration-" + "x" * 23)]
+        for out in outs:
+            subprocess.run(
+                [sys.executable, str(script), "--out", str(out)],
+                check=True, capture_output=True)
+        hashes = []
+        for out in outs:
+            hashes.append({
+                p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted(out.glob("*.docx"))})
+        diff = sorted(name for name in hashes[0]
+                      if hashes[0][name] != hashes[1].get(name))
+        missing = sorted(set(hashes[0]) ^ set(hashes[1]))
+        count = len(hashes[0])
+    if diff or missing:
+        print(f"DETERMINISM FAILED: {len(diff)} of {count} files differ "
+              f"between two separate processes")
+        for name in diff:
+            print(f"  {name}")
+        if missing:
+            print(f"  file set differs: {missing}")
+        return False
+    print(f"DETERMINISM OK: {count} files identical across two "
+          f"separate processes")
+    return True
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -292,7 +343,12 @@ def main(argv=None):
     ap.add_argument("--grades", default=",".join(str(g) for g in GRADES))
     ap.add_argument("--verify", action="store_true")
     ap.add_argument("--protocol", action="store_true")
+    ap.add_argument("--check-determinism", action="store_true",
+                    help="generate twice in separate processes and "
+                         "compare every file hash (regression check)")
     args = ap.parse_args(argv)
+    if args.check_determinism:
+        return 0 if check_determinism() else 1
     genres = [g.strip() for g in args.genres.split(",") if g.strip()]
     grades = [int(g.strip()) for g in args.grades.split(",") if g.strip()]
     bad = [g for g in genres if g not in GENRES]
