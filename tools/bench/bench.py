@@ -178,6 +178,17 @@ def rasterize(pdf: Path, prefix: Path, dpi: int = 100) -> list[Path]:
     return pages
 
 
+def pdf_pages(pdf: Path) -> int:
+    """Page count of a PDF, via pdfinfo (poppler)."""
+    proc = _run([str(poppler_bin() / "pdfinfo.exe"), str(pdf)])
+    m = re.search(r"^Pages:\s+(\d+)", proc.stdout or "", re.MULTILINE)
+    if not m:
+        raise RuntimeError(
+            f"cannot parse page count for {pdf} "
+            f"(stdout: {(proc.stdout or '')[:200]})")
+    return int(m.group(1))
+
+
 # ----------------------------------------------------------------- misc
 
 def sha256_file(path: Path) -> str:
