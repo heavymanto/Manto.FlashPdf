@@ -1,0 +1,27 @@
+# MRP fast lane CI (T01): format, lint and tests on every push and
+# pull request. The test bench (LibreOffice golden master) runs on the
+# local Windows machine only (T00, AGENTS.md) and is deliberately NOT
+# part of CI. External dependencies enter the workspace only with an
+# ADR (Sacra 9).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  fast-lane:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo fmt
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: cargo test
+        run: cargo test --workspace
