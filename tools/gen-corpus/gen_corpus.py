@@ -16,7 +16,8 @@ Tiers (plan decision 13.2-19, T04):
     features   15 documents f-01..f-15, one isolated feature each
                (default out: testbench/corpus/features);
     stress     3 volume vehicles com-long/sci-long/tec-long = ladder
-               grade 6 + ~400 neutral prose paragraphs (default out:
+               grade 6 + ~1250 neutral prose paragraphs (>= 100 pages
+               each, plan 4.1) (default out:
                testbench/corpus/stress).
 
 The word-laundered canary tier is NOT generated here: it is promoted
@@ -49,7 +50,12 @@ MARKER_RE = re.compile(r"\[(?:S|T|L|I)\d+\]")
 TIERS = ("synthetic", "features", "stress")
 STRESS_GENRES = ("com", "sci", "tec")
 STRESS_GRADE = 6
-STRESS_EXTRA_PROSE = 400
+# Volume target (plan 4.1): >= 100 pages per document. The grade-6
+# vehicles measured up to ~12.2 paragraphs/page on the bench (the
+# densest, tec-long), so 1250 extra paragraphs put every vehicle at
+# ~1278+ body paragraphs ~= 100+ pages. Guarded by
+# test_stress_volume_targets_100_pages.
+STRESS_EXTRA_PROSE = 1250
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_OUT = PROJECT_ROOT / "testbench" / "corpus"
