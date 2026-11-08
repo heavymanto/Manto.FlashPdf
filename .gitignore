@@ -1,0 +1,6 @@
+# Rust build output
+/target
+
+# Python tooling (tools/bench, tools/gen-corpus)
+__pycache__/
+*.pyc

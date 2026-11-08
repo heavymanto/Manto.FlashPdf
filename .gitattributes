@@ -1,0 +1,10 @@
+# Normalize text files to LF inside the repository.
+* text=auto
+
+# PowerShell 5.1 scripts check out as CRLF.
+*.ps1 text eol=crlf
+
+# Binary artifacts never get line-ending conversion.
+*.png binary
+*.docx binary
+*.pdf binary
