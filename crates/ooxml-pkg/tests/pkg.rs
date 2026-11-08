@@ -13,7 +13,8 @@ use std::io::Write as _;
 
 use ooxml_pkg::{Package, PackageOptions, PkgError};
 
-const DOC_CT: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+const DOC_CT: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
 const RELS_CT: &str = "application/vnd.openxmlformats-package.relationships+xml";
 
 const CONTENT_TYPES: &str = concat!(
@@ -95,8 +96,8 @@ fn opens_from_file_with_and_without_options() {
     let path = std::env::temp_dir().join(format!("mrp-ooxml-{}.docx", std::process::id()));
     std::fs::write(&path, minimal_docx()).expect("write temp docx");
     let with_default = Package::open(&path).expect("open with defaults");
-    let with_options = Package::open_with(&path, &PackageOptions::default())
-        .expect("open with options");
+    let with_options =
+        Package::open_with(&path, &PackageOptions::default()).expect("open with options");
     assert_eq!(with_default.parts().len(), with_options.parts().len());
     assert_eq!(
         with_default.read_part("word/document.xml").unwrap(),
@@ -163,7 +164,11 @@ fn read_part_missing_is_typed() {
 #[test]
 fn default_options_are_conservative() {
     let options = PackageOptions::default();
-    assert!(options.max_parts >= 1_000, "max_parts: {}", options.max_parts);
+    assert!(
+        options.max_parts >= 1_000,
+        "max_parts: {}",
+        options.max_parts
+    );
     assert!(
         options.max_part_size >= 64 * 1024 * 1024,
         "max_part_size: {}",
