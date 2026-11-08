@@ -191,6 +191,28 @@ class StressTierTests(unittest.TestCase):
                                     extra_prose=5)[0].ground["body_paragraphs"]
         self.assertEqual(with_long, base + 5)
 
+    def test_stress_volume_targets_100_pages(self):
+        """Plan 4.1: stress documents must reach >= 100 pages each.
+
+        Page count is a bench measurement (LibreOffice, pinned in the
+        refs manifest); this unit-level guardian pins the paragraph
+        volume behind it: the grade-6 vehicles measured up to ~12
+        paragraphs per page on the bench, so every vehicle must carry
+        at least 1200 body paragraphs (~100 pages at the densest
+        measured rate).
+        """
+        scenarios = _scenarios()
+        for genre in gen_corpus.STRESS_GENRES:
+            with self.subTest(genre=genre):
+                ctx = scenarios.build(
+                    genre, gen_corpus.STRESS_GRADE, SEED,
+                    extra_prose=gen_corpus.STRESS_EXTRA_PROSE)[0]
+                self.assertGreaterEqual(
+                    ctx.ground["body_paragraphs"], 1200,
+                    f"{genre}-long carries only "
+                    f"{ctx.ground['body_paragraphs']} body paragraphs: "
+                    "not enough for ~100 pages at ~12 paragraphs/page")
+
 
 class CliTierTests(unittest.TestCase):
     """T04 CLI: --tier {synthetic,features,stress} and --verify-only."""
