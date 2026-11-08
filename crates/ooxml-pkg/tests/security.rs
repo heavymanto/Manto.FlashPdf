@@ -9,7 +9,10 @@ mod common;
 
 use std::io::Read as _;
 
-use common::{minimal_docx, package, mendacious_docx, patch_encrypted_flag, patch_method, DOCUMENT_XML, PACKAGE_RELS};
+use common::{
+    DOCUMENT_XML, GENERIC_CONTENT_TYPES, PACKAGE_RELS, mendacious_docx, minimal_docx, package,
+    patch_encrypted_flag, patch_method,
+};
 use ooxml_pkg::{Package, PackageOptions, PkgError};
 
 fn options(max_parts: usize, max_part_size: u64, max_total: u64) -> PackageOptions {
@@ -152,7 +155,7 @@ fn open_stream_enforces_part_limit() {
         .and_then(|cause| cause.downcast_ref::<PkgError>())
         .expect("io error wraps a typed PkgError");
     assert!(
-        matches!(inner, PkgError::PartTooLarge { ref name, .. } if name == "word/document.xml"),
+        matches!(inner, PkgError::PartTooLarge { name, .. } if name == "word/document.xml"),
         "got: {inner:?}"
     );
 }
@@ -172,24 +175,31 @@ fn concurrent_streams_do_not_deadlock() {
 
     let mut rest = Vec::new();
     first.read_to_end(&mut rest).unwrap();
-    assert_eq!(
-        [&head[..], &rest[..]].concat(),
-        DOCUMENT_XML.as_bytes()
-    );
+    assert_eq!([&head[..], &rest[..]].concat(), DOCUMENT_XML.as_bytes());
 }
 
 #[test]
 fn repeated_reads_count_against_total() {
     // The total counter is cumulative across reads (conservative,
-    // documented in I-01's ownership rules): opening reads the
-    // content types + rels parts (~660 B), each read_part of the
-    // 86 B document adds up until the 800 B budget is exhausted.
-    let bytes = minimal_docx();
-    let pkg = Package::from_bytes_with(&bytes, &options(100, u64::MAX, 800)).unwrap();
-    assert_eq!(
-        pkg.read_part("word/document.xml").unwrap(),
-        DOCUMENT_XML.as_bytes()
-    );
+    // documented in I-01's ownership rules). The budget is computed
+    // from the fixture itself: opening serves GENERIC_CONTENT_TYPES
+    // + PACKAGE_RELS, then one read of the document fits with one
+    // byte to spare - the second read must trip. (The original
+    // hand-written 800-byte budget was wrong: opening + first read
+    // already reaches 811, so the first read tripped instead of the
+    // second; the semantics tested are unchanged.)
+    let document = vec![b'x'; 4 * 1024];
+    let bytes = package(&[
+        ("_rels/.rels", PACKAGE_RELS.as_bytes()),
+        ("word/document.xml", &document),
+    ]);
+    let opening = GENERIC_CONTENT_TYPES.len() + PACKAGE_RELS.len();
+    let budget = (opening + document.len() + 1) as u64;
+    let pkg = Package::from_bytes_with(&bytes, &options(100, u64::MAX, budget)).unwrap();
+    assert_eq!(pkg.read_part("word/document.xml").unwrap(), document);
     let err = pkg.read_part("word/document.xml").unwrap_err();
-    assert!(matches!(err, PkgError::TotalTooLarge { .. }), "got: {err:?}");
+    assert!(
+        matches!(err, PkgError::TotalTooLarge { .. }),
+        "got: {err:?}"
+    );
 }

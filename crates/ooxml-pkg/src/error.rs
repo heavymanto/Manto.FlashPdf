@@ -25,6 +25,9 @@ pub enum PkgError {
     /// `[Content_Types].xml` is present but unreadable or incoherent
     /// with the parts (message describes the specific problem).
     ContentTypesInvalid(String),
+    /// A relationships part (`.rels`) is present but unreadable or
+    /// malformed (message names the part). Proposed by ADR-0004.
+    RelsInvalid(String),
     /// No part with this canonical name.
     PartMissing { name: String },
     /// An internal relationship points to a part that is not in the
@@ -57,6 +60,9 @@ impl fmt::Display for PkgError {
             }
             PkgError::ContentTypesInvalid(msg) => {
                 write!(f, "invalid [Content_Types].xml: {msg}")
+            }
+            PkgError::RelsInvalid(msg) => {
+                write!(f, "invalid relationships: {msg}")
             }
             PkgError::PartMissing { name } => {
                 write!(f, "part '{name}' not found in the package")
