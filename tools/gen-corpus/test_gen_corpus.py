@@ -23,11 +23,15 @@ SEED = 20261108
 
 
 def make_mini_corpus(tmp):
-    """Generate a one-file corpus (tec, grade 1); return (dir, manifest)."""
+    """Generate a one-file corpus (tec, grade 1); return (dir, manifest).
+
+    Goes through the CLI so the helper survives signature changes of
+    generate() across tiers.
+    """
     out = Path(tmp) / "corpus"
     with contextlib.redirect_stdout(io.StringIO()):
-        rc = gen_corpus.generate(out, SEED, ["tec"], [1],
-                                 protocol=False, verify=False)
+        rc = gen_corpus.main(["--out", str(out), "--seed", str(SEED),
+                              "--genres", "tec", "--grades", "1"])
     assert rc == 0, "mini corpus generation failed"
     manifest = json.loads(
         (out / "manifest.json").read_text(encoding="utf-8"))
@@ -79,6 +83,163 @@ class ValidatorMetadataTests(unittest.TestCase):
             self.assertFalse(ok, "validator accepted a word-laundered "
                                  "entry without source_sha256/word_version/"
                                  "machine")
+
+
+class FeatureTierTests(unittest.TestCase):
+    """T04 features tier: one isolated feature per document (plan G0
+    requires >= 15 feature files)."""
+
+    def test_registry_covers_f01_to_f15(self):
+        scenarios = _scenarios()
+        self.assertEqual(sorted(scenarios.FEATURES),
+                         [f"f-{i:02d}" for i in range(1, 16)])
+        for fid, (builder, expected) in scenarios.FEATURES.items():
+            self.assertTrue(callable(builder), fid)
+            self.assertIn(expected, ("identico", "accettabile"), fid)
+
+    def test_expected_classes_follow_the_gate_split(self):
+        """f-01..f-07 (text pipeline slice) target identico; the
+        engine-dependent features (lists, tables, breaks, headers,
+        sections, tabs) target accettabile."""
+        scenarios = _scenarios()
+        for i in range(1, 16):
+            fid = f"f-{i:02d}"
+            want = "identico" if i <= 7 else "accettabile"
+            self.assertEqual(scenarios.FEATURES[fid][1], want, fid)
+
+    def test_each_feature_builds_and_matches_its_signature(self):
+        scenarios = _scenarios()
+        for fid in sorted(scenarios.FEATURES):
+            with self.subTest(feature=fid):
+                ctx, _tags, _expected = scenarios.build_feature(fid, SEED)
+                g = ctx.ground
+                if fid == "f-01":
+                    self.assertEqual(g["tables"], [])
+                    self.assertEqual(len(g["sections"]), 1)
+                    self.assertEqual(g["list_paragraphs"], 0)
+                elif fid == "f-02":
+                    runs = [r for p in ctx.doc.paragraphs for r in p.runs]
+                    self.assertTrue(any(r.bold for r in runs))
+                    self.assertTrue(any(r.italic for r in runs))
+                    self.assertTrue(any(r.underline for r in runs))
+                    self.assertTrue(any(r.font.size for r in runs))
+                    self.assertTrue(any(r.font.name for r in runs))
+                elif fid == "f-03":
+                    self.assertGreater(g["vert_align_runs"], 0)
+                    self.assertGreater(g["mono_runs"], 0)
+                    self.assertGreater(g["highlight_runs"], 0)
+                    self.assertGreater(g["colored_runs"], 0)
+                elif fid in ("f-04", "f-05", "f-06"):
+                    self.assertGreater(g["para_formatted"], 0)
+                elif fid == "f-07":
+                    for level in "1234":
+                        self.assertIn(level, g["headings"])
+                elif fid in ("f-08", "f-09"):
+                    self.assertGreater(g["list_paragraphs"], 0)
+                elif fid == "f-10":
+                    self.assertGreaterEqual(len(g["tables"]), 1)
+                elif fid == "f-11":
+                    self.assertTrue(any(t["grid_span"] or t["v_merge"]
+                                        for t in g["tables"]))
+                elif fid == "f-12":
+                    self.assertGreaterEqual(g["page_breaks"], 2)
+                elif fid == "f-13":
+                    self.assertGreater(g["headers"], 0)
+                    self.assertGreater(g["footers"], 0)
+                elif fid == "f-14":
+                    self.assertEqual(len(g["sections"]), 2)
+                    self.assertGreater(g["sections"][1]["page_w_twips"],
+                                       g["sections"][1]["page_h_twips"])
+                elif fid == "f-15":
+                    self.assertGreater(g["tabs_paragraphs"], 0)
+
+    def test_features_rebuild_byte_identical(self):
+        scenarios = _scenarios()
+        with tempfile.TemporaryDirectory(prefix="mrp-gen-") as tmp:
+            h1 = scenarios.build_feature("f-05", SEED)[0].save(
+                Path(tmp) / "a.docx")
+            h2 = scenarios.build_feature("f-05", SEED)[0].save(
+                Path(tmp) / "b.docx")
+            self.assertEqual(h1, h2)
+
+    def test_text_only_features_stay_in_the_mvp_slice(self):
+        """G2 counts files whose tags stay inside the text-only slice;
+        f-03 (visual runs) is deliberately outside it."""
+        scenarios = _scenarios()
+        slice_tags = {"text", "styles", "run-format", "para-format"}
+        for fid in ("f-01", "f-02", "f-04", "f-05", "f-06", "f-07"):
+            with self.subTest(feature=fid):
+                _ctx, tags, _expected = scenarios.build_feature(fid, SEED)
+                self.assertTrue(set(tags) <= slice_tags,
+                                f"{fid} tags {tags} escape the slice")
+
+    def test_para_format_tag_reflects_content_not_grade(self):
+        """Feature docs are grade 1: the para-format tag must come from
+        the actual paragraph formatting, not from the ladder grade."""
+        scenarios = _scenarios()
+        _ctx, tags, _expected = scenarios.build_feature("f-04", SEED)
+        self.assertIn("para-format", tags)
+
+
+class StressTierTests(unittest.TestCase):
+    """T04 stress tier: volume vehicles (plan G0 requires 3)."""
+
+    def test_extra_prose_adds_paragraphs_neutrally(self):
+        scenarios = _scenarios()
+        base = scenarios.build("tec", 6, SEED)[0].ground["body_paragraphs"]
+        with_long = scenarios.build("tec", 6, SEED,
+                                    extra_prose=5)[0].ground["body_paragraphs"]
+        self.assertEqual(with_long, base + 5)
+
+
+class CliTierTests(unittest.TestCase):
+    """T04 CLI: --tier {synthetic,features,stress} and --verify-only."""
+
+    def _main(self, argv):
+        try:
+            return gen_corpus.main(argv)
+        except SystemExit as e:  # argparse rejects unknown options
+            return e.code
+
+    def test_tier_features_generates_and_verifies(self):
+        with tempfile.TemporaryDirectory(prefix="mrp-gen-") as tmp:
+            out = Path(tmp) / "features"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = self._main(["--tier", "features", "--out", str(out),
+                                 "--verify"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(list(out.glob("*.docx"))), 15)
+
+    def test_tier_stress_generates_and_verifies(self):
+        with tempfile.TemporaryDirectory(prefix="mrp-gen-") as tmp:
+            out = Path(tmp) / "stress"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = self._main(["--tier", "stress", "--out", str(out),
+                                 "--verify"])
+            self.assertEqual(rc, 0)
+            names = sorted(p.name for p in out.glob("*.docx"))
+            self.assertEqual(names, ["com-long.docx", "sci-long.docx",
+                                     "tec-long.docx"])
+
+    def test_verify_only_validates_without_regenerating(self):
+        with tempfile.TemporaryDirectory(prefix="mrp-gen-") as tmp:
+            out, _manifest = make_mini_corpus(tmp)
+            before = (out / "tec-01.docx").read_bytes()
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = self._main(["--verify-only", str(out)])
+            self.assertEqual(rc, 0)
+            self.assertEqual((out / "tec-01.docx").read_bytes(), before)
+
+    def test_verify_only_fails_on_missing_manifest(self):
+        with tempfile.TemporaryDirectory(prefix="mrp-gen-") as tmp:
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = self._main(["--verify-only", str(Path(tmp))])
+            self.assertNotEqual(rc, 0)
+
+
+def _scenarios():
+    import scenarios
+    return scenarios
 
 
 if __name__ == "__main__":
