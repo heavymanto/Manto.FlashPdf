@@ -86,7 +86,7 @@ def expected_class(grade):
 def compute_tags(ctx):
     g, grade = ctx.ground, ctx.grade
     tags = ["text", "styles", "run-format"]
-    if grade >= 2:
+    if grade >= 2 or g.get("para_formatted"):
         tags.append("para-format")
     if g["headers"] or g["footers"]:
         tags.append("headers-footers")
@@ -690,13 +690,21 @@ BUILDERS = {"com": build_com, "sci": build_sci, "tec": build_tec,
             "leg": build_leg, "mkt": build_mkt}
 
 
-def build(genre, grade, seed):
-    """Build one synthetic document; returns (ctx, tags, expected_class)."""
+def build(genre, grade, seed, extra_prose=0):
+    """Build one synthetic document; returns (ctx, tags, expected_class).
+
+    extra_prose appends that many neutral justified prose paragraphs
+    after the genre scenario (stress vehicles, T04). With 0 (default)
+    the document is byte-identical to the ladder corpus: the synthetic
+    tier must regenerate unchanged.
+    """
     content = Content(genre, random.Random(f"{seed}:{genre}:{grade}:content"))
     ctx = Ctx(genre, grade, seed, content)
     BUILDERS[genre](ctx)
     if grade >= 9:
         ctx.inject_quirks()
+    if extra_prose:
+        prose_block(ctx, extra_prose, align="justify")
     cp = ctx.doc.core_properties
     cp.title = content.title()
     cp.author = content.person()
@@ -704,3 +712,306 @@ def build(genre, grade, seed):
     cp.created = DT
     cp.modified = DT
     return ctx, compute_tags(ctx), expected_class(grade)
+
+
+# --------------------------------------------------------------------------- features tier (T04)
+# One document per isolated feature (plan T04, gate G0): the bench can
+# gate a single feature at a time. Every document uses genre "tec" at
+# grade 1, so the ladder machinery (quirks at grade >= 9, post-MVP
+# vehicles) stays out and the only variable is the feature under test.
+#
+# Expected classes: f-01..f-07 exercise the text-pipeline slice (runs,
+# fonts, paragraph metrics, heading styles) and target identico;
+# f-08..f-15 depend on engine-specific rendering of glyphs and boxes
+# (bullet and numbering glyphs, table borders, tab leaders, header and
+# footer placement) and target accettabile in the MVP: comparable
+# quality, not pixel equality. f-03 is deliberately OUTSIDE the
+# text-only tag slice (vert-align / mono / colors tags).
+
+
+def feature_text_only(ctx):
+    """f-01: plain paragraphs, no explicit formatting at all."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    prose_block(ctx, 8)
+    ctx.p(c.person() + " — " + c.city())
+
+
+def feature_run_format(ctx):
+    """f-02: bold / italic / underline / size / font face per run."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    p1 = ctx.p(marker=True)
+    p1.add_run("Formattazione dei run: ")
+    r = p1.add_run("grassetto, ")
+    r.bold = True
+    r = p1.add_run("corsivo, ")
+    r.italic = True
+    r = p1.add_run("sottolineato. ")
+    r.underline = True
+    p1.add_run(c.para(1, 2))
+    p2 = ctx.p(marker=True)
+    r = p2.add_run("Corpo 9 pt. ")
+    r.font.size = Pt(9)
+    r = p2.add_run("Corpo 16 pt. ")
+    r.font.size = Pt(16)
+    p2.add_run(c.para(1, 2))
+    p3 = ctx.p(marker=True)
+    r = p3.add_run("Georgia. ")
+    r.font.name = "Georgia"
+    r = p3.add_run("Trebuchet MS. ")
+    r.font.name = "Trebuchet MS"
+    p3.add_run(c.para(1, 2))
+    ctx.p("Paragrafo interamente in grassetto.", bold=True)
+    ctx.p("Paragrafo interamente in corsivo.", italic=True)
+    ctx.p("Paragrafo sottolineato con corpo 12.", underline=True, size=12)
+    prose_block(ctx, 2)
+
+
+def feature_run_visual(ctx):
+    """f-03: super/subscript, highlight, color, monospace runs."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    p1 = ctx.p(marker=True)
+    p1.add_run("Apici e pedici: H")
+    r = p1.add_run("2")
+    r.font.subscript = True
+    p1.add_run("O diluito e cm")
+    r = p1.add_run("3")
+    r.font.superscript = True
+    p1.add_run(". " + c.para(1, 2))
+    ctx.ground["vert_align_runs"] = ctx.ground.get("vert_align_runs", 0) + 2
+    p2 = ctx.p(marker=True)
+    r = p2.add_run("Run evidenziato. ")
+    r.font.highlight_color = WD_COLOR_INDEX.YELLOW
+    ctx.ground["highlight_runs"] = ctx.ground.get("highlight_runs", 0) + 1
+    r = p2.add_run("Run colorato. ")
+    r.font.color.rgb = RGBColor.from_string("C0504D")
+    ctx.ground["colored_runs"] = ctx.ground.get("colored_runs", 0) + 1
+    p2.add_run(c.para(1, 2))
+    p3 = ctx.p(marker=True)
+    p3.add_run("Monospazio: ")
+    for i, snip in enumerate(c.pool["mono_snippets"][:3]):
+        r = p3.add_run(snip + ("; " if i < 2 else ". "))
+        r.font.name = "Consolas"
+        r.font.size = Pt(9)
+        ctx.ground["mono_runs"] = ctx.ground.get("mono_runs", 0) + 1
+    prose_block(ctx, 2)
+
+
+def feature_para_align(ctx):
+    """f-04: left / center / right / justify alignment."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    ctx.p("Paragrafo allineato a sinistra (predefinito).", marker=True)
+    prose_block(ctx, 2)
+    ctx.p("Paragrafo centrato.", align="center", marker=True)
+    prose_block(ctx, 2, align="center")
+    ctx.p("Paragrafo allineato a destra.", align="right")
+    prose_block(ctx, 2, align="right")
+    ctx.p("Paragrafo giustificato.", align="justify")
+    prose_block(ctx, 3, align="justify")
+
+
+def feature_para_indents(ctx):
+    """f-05: left indent, first-line indent, hanging indent."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    ctx.p("Rientro sinistro di 720 twips.", ind_left=720, marker=True)
+    prose_block(ctx, 2, ind_left=720)
+    ctx.p("Rientro della prima riga di 567 twips.", ind_first=567,
+          marker=True)
+    prose_block(ctx, 2, ind_first=567)
+    ctx.p("Rientro negativo (hanging) di 567 twips.", ind_hanging=567,
+          marker=True)
+    prose_block(ctx, 2, ind_hanging=567)
+    prose_block(ctx, 2)
+
+
+def feature_para_spacing(ctx):
+    """f-06: space before/after, exact line spacing, 1.5 multiple."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    ctx.p("Spaziatura prima 18 pt e dopo 6 pt.", before=18, after=6,
+          marker=True)
+    prose_block(ctx, 2, before=12, after=6)
+    ctx.p("Interlinea esatta di 14 pt.", line=14, line_rule="EXACTLY",
+          marker=True)
+    prose_block(ctx, 2, line=14, line_rule="EXACTLY")
+    multi = ctx.p(marker=True)
+    multi.paragraph_format.line_spacing = 1.5
+    ctx.ground["para_formatted"] += 1
+    multi.add_run("Interlinea multipla 1,5. " + c.para(1, 2))
+    ctx.p("Paragrafo con keep_with_next.", keep_next=True, marker=True)
+    ctx.p("Paragrafo con widow_control disattivato.", widow=False)
+    prose_block(ctx, 2)
+
+
+def feature_headings(ctx):
+    """f-07: Title / Subtitle plus Heading 1..4 styles."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    ctx.p(c.subtitle(), style="Subtitle")
+    heading(ctx, c.heading(0), level=1)
+    prose_block(ctx, 2)
+    heading(ctx, c.heading(1), level=2)
+    prose_block(ctx, 2)
+    heading(ctx, c.heading(2), level=3)
+    prose_block(ctx, 2)
+    ctx.p("Titolo di quarto livello", style="Heading 4")
+    prose_block(ctx, 2)
+
+
+def feature_list_bullet(ctx):
+    """f-08: bulleted lists, two nesting levels."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    ctx.list_intro("Le attività di manutenzione comprendono:")
+    for item in c.items(6, "steps"):
+        ctx.list_item(item, NUM_BULLET)
+    prose_block(ctx, 2)
+    ctx.list_intro("Materiali di consumo previsti:")
+    for i, item in enumerate(c.items(5, "steps")):
+        ctx.list_item(item, NUM_BULLET, level=1 if i % 2 else 0)
+    prose_block(ctx, 2)
+
+
+def feature_list_numbered(ctx):
+    """f-09: decimal and lettered numbering, two nesting levels."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    ctx.list_intro("La procedura si articola nelle fasi seguenti:")
+    for step in c.items(6, "steps"):
+        ctx.list_item(step, NUM_DECIMAL)
+    ctx.list_intro("Sottofasi del collaudo finale:")
+    for step in c.items(4, "steps"):
+        ctx.list_item(step, NUM_DECIMAL, level=1)
+    ctx.list_intro("Requisiti minimi del sistema:")
+    for step in c.items(3, "steps"):
+        ctx.list_item(step, NUM_LETTER)
+    prose_block(ctx, 2)
+
+
+def feature_table_basic(ctx):
+    """f-10: plain grid tables with explicit column widths."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    prose_block(ctx, 2)
+    ctx.table_caption("table", 1)
+    ctx.table(c.table_data("specs"), widths_twips=[3600, 3600, 2600])
+    prose_block(ctx, 2)
+    ctx.table_caption("table", 2)
+    ctx.table(c.table_data("components"), widths_twips=[2200, 4800, 2000])
+    prose_block(ctx, 2)
+
+
+def feature_table_merge(ctx):
+    """f-11: gridSpan header row plus vertical merges."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    prose_block(ctx, 2)
+    merged = [
+        ["Valori nominali di funzionamento — gruppi principali", "", ""],
+        ["Gruppo", "Parametro", "Valore"],
+        ["Ventilazione", "Portata aria", "2.400 m³/h"],
+        ["Ventilazione", "Pressione statica", "380 Pa"],
+        ["Elettrico", "Assorbimento", "4,6 kW"],
+        ["Elettrico", "Alimentazione", "400 V / 50 Hz"],
+    ]
+    ctx.table_caption("table", 1)
+    ctx.table(merged, widths_twips=[2200, 4200, 2600],
+              merges=(((0, 0), (0, 2)), ((2, 0), (3, 0)), ((4, 0), (5, 0))))
+    prose_block(ctx, 3)
+
+
+def feature_page_breaks(ctx):
+    """f-12: explicit page breaks and page-break-before."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    prose_block(ctx, 3)
+    ctx.page_break()
+    heading(ctx, "Capitolo dopo interruzione esplicita")
+    prose_block(ctx, 3)
+    ctx.page_break()
+    heading(ctx, "Secondo capitolo dopo interruzione")
+    prose_block(ctx, 3)
+    ctx.p("Paragrafo con interruzione di pagina precedente.",
+          pb_before=True, marker=True)
+    prose_block(ctx, 3)
+
+
+def feature_headers_footers(ctx):
+    """f-13: running header and footer on the single section."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    prose_block(ctx, 8)
+    ctx.set_header(ctx.doc.sections[0],
+                   "MRP — corpus features — f-13", size=9)
+    ctx.set_footer(ctx.doc.sections[0],
+                   "Corpus MRP · intestazioni e piè di pagina · 2026",
+                   size=8)
+
+
+def feature_multi_section(ctx):
+    """f-14: portrait section followed by a landscape section."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    prose_block(ctx, 4)
+    ctx.add_section(landscape=True)
+    ctx.p("Allegato in formato panoramico", bold=True)
+    prose_block(ctx, 3)
+    ctx.table_caption("table", 1)
+    ctx.table(c.table_data("specs"), widths_twips=[4200, 4200, 3600])
+
+
+def feature_tabs(ctx):
+    """f-15: right tab stops with dot leaders."""
+    c = ctx.content
+    ctx.p(c.title(), style="Title")
+    ctx.p("Sommario con punti di riempimento:", marker=True)
+    ctx.tabbed_line("Capitolo primo — Introduzione", "1", 5.5,
+                    bold_left=True)
+    ctx.tabbed_line("Capitolo secondo — Materiali e metodi", "7", 5.5)
+    ctx.tabbed_line("Capitolo terzo — Risultati sperimentali", "19", 5.5)
+    ctx.tabbed_line("Appendice A — Tabelle di riferimento", "27", 5.5)
+    prose_block(ctx, 3)
+    ctx.p("Firma del responsabile:", marker=True)
+    ctx.tabbed_line(c.person(), c.city() + ", 8 novembre 2026", 4.8)
+
+
+FEATURES = {
+    "f-01": (feature_text_only, "identico"),
+    "f-02": (feature_run_format, "identico"),
+    "f-03": (feature_run_visual, "identico"),
+    "f-04": (feature_para_align, "identico"),
+    "f-05": (feature_para_indents, "identico"),
+    "f-06": (feature_para_spacing, "identico"),
+    "f-07": (feature_headings, "identico"),
+    "f-08": (feature_list_bullet, "accettabile"),
+    "f-09": (feature_list_numbered, "accettabile"),
+    "f-10": (feature_table_basic, "accettabile"),
+    "f-11": (feature_table_merge, "accettabile"),
+    "f-12": (feature_page_breaks, "accettabile"),
+    "f-13": (feature_headers_footers, "accettabile"),
+    "f-14": (feature_multi_section, "accettabile"),
+    "f-15": (feature_tabs, "accettabile"),
+}
+
+
+def build_feature(fid, seed):
+    """Build one features-tier document; returns (ctx, tags, expected)."""
+    try:
+        builder, expected = FEATURES[fid]
+    except KeyError:
+        raise KeyError(
+            f"unknown feature id {fid!r}; known: {sorted(FEATURES)}")
+    content = Content("tec", random.Random(f"{seed}:features:{fid}:content"))
+    ctx = Ctx("tec", 1, f"{seed}:features:{fid}", content)
+    builder(ctx)
+    cp = ctx.doc.core_properties
+    cp.title = content.title()
+    cp.author = content.person()
+    cp.subject = f"Corpus sintetico MRP — feature {fid}"
+    cp.created = DT
+    cp.modified = DT
+    return ctx, compute_tags(ctx), expected

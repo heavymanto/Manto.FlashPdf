@@ -84,7 +84,7 @@ class Ctx:
             "numbering": [], "tabs_paragraphs": 0, "page_breaks": 0,
             "line_breaks": 0, "footnotes": 0, "endnotes": 0, "comments": 0,
             "fields": [], "headers": 0, "footers": 0, "markers": [],
-            "quirks": {},
+            "para_formatted": 0, "quirks": {},
         }
         self._setup_page()
 
@@ -177,6 +177,17 @@ class Ctx:
         if align:
             para.alignment = _ALIGN[align]
         pf = para.paragraph_format
+        # Visual paragraph formatting actually applied: feeds the
+        # para-format tag, which must reflect content, not the ladder
+        # grade (the features tier runs at grade 1, T04). Flow hints
+        # (keep_next, widow, pb_before) are deliberately excluded: the
+        # synthetic grade-01 documents use keep_next via heading() and
+        # must keep their certified 3-tag manifests.
+        if (align or before is not None or after is not None
+                or line is not None or ind_left is not None
+                or ind_first is not None or ind_hanging is not None
+                or ctx_spacing is not None):
+            self.ground["para_formatted"] += 1
         if before is not None:
             pf.space_before = Pt(before)
         if after is not None:

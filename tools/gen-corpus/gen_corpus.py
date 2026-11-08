@@ -4,13 +4,26 @@
 """gen-corpus: deterministic generator of the MRP synthetic corpus.
 
 Usage:
-    python gen_corpus.py --out <dir> [--seed 20261108]
+    python gen_corpus.py [--tier synthetic|features|stress]
+                         [--out <dir>] [--seed 20261108]
                          [--genres com,sci,tec,leg,mkt] [--grades 1,2,...]
                          [--verify] [--protocol] [--check-determinism]
+    python gen_corpus.py --verify-only <dir>
 
-Default output: <project root>/testbench/corpus/synthetic (plan decision
-13.2-19). For the Word-laundering handoff (plan decision 13.2-22) the
-reviewer asked for the 50 files in SAMPLES/DOCX.
+Tiers (plan decision 13.2-19, T04):
+    synthetic  50 ladder documents, 5 genres x 10 grades (default out:
+               testbench/corpus/synthetic);
+    features   15 documents f-01..f-15, one isolated feature each
+               (default out: testbench/corpus/features);
+    stress     3 volume vehicles com-long/sci-long/tec-long = ladder
+               grade 6 + ~400 neutral prose paragraphs (default out:
+               testbench/corpus/stress).
+
+The word-laundered canary tier is NOT generated here: it is promoted
+from the frozen SAMPLES tier by promote_laundered.py (decision
+13.2-22), which verifies the parent lineage first.
+
+Default output root: <project root>/testbench/corpus/<tier>.
 """
 import argparse
 import hashlib
@@ -25,40 +38,82 @@ from lxml import etree
 import docx
 from docx.oxml.ns import qn
 
-from scenarios import GENRE_NAMES, build
+from scenarios import GENRE_NAMES, FEATURES, build, build_feature
 
 GENRES = ["com", "sci", "tec", "leg", "mkt"]
 GRADES = list(range(1, 11))
 SEED = 20261108
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MARKER_RE = re.compile(r"\[(?:S|T|L|I)\d+\]")
 
-DEFAULT_OUT = Path(__file__).resolve().parents[3] / "testbench" / "corpus" / "synthetic"
+TIERS = ("synthetic", "features", "stress")
+STRESS_GENRES = ("com", "sci", "tec")
+STRESS_GRADE = 6
+STRESS_EXTRA_PROSE = 400
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_OUT = PROJECT_ROOT / "testbench" / "corpus"
 
 
-def generate(out_dir: Path, seed: int, genres, grades, protocol: bool, verify: bool):
+def generate(out_dir: Path, seed: int, tier: str = "synthetic",
+             genres=None, grades=None, protocol: bool = False,
+             verify: bool = False):
+    """Generate one corpus tier into out_dir; returns an exit code."""
+    if genres is None:
+        genres = list(GENRES)
+    if grades is None:
+        grades = list(GRADES)
+    if tier not in TIERS:
+        raise ValueError(f"unknown tier {tier!r} (known: {TIERS})")
+    if tier != "synthetic" and (genres != GENRES or grades != GRADES):
+        raise ValueError("--genres/--grades select files in the "
+                         "synthetic tier only")
     out_dir.mkdir(parents=True, exist_ok=True)
     entries = []
-    for genre in genres:
-        for grade in grades:
-            fid = f"{genre}-{grade:02d}"
-            ctx, tags, expected = build(genre, grade, seed)
-            path = out_dir / f"{fid}.docx"
-            sha = ctx.save(path)
-            entries.append({
-                "id": fid,
-                "genre": GENRE_NAMES[genre],
-                "grade": grade,
-                "origin": "generated",
-                "expected_class": expected,
-                "tags": tags,
-                "quirks": bool(ctx.ground["quirks"]),
-                "ground_truth": ctx.ground,
-                "sha256": sha,
-            })
-            print(f"  {fid}.docx  {expected:11s}  {len(tags):2d} tag  "
-                  f"{ctx.ground['body_paragraphs']:3d} par  "
-                  f"{len(ctx.ground['tables'])} tbl")
+
+    def record(ctx, fid, genre_name, tags, expected, grade=None,
+               feature=None):
+        path = out_dir / f"{fid}.docx"
+        sha = ctx.save(path)
+        entry = {
+            "id": fid,
+            "genre": genre_name,
+            "origin": "generated",
+            "expected_class": expected,
+            "tags": tags,
+            "quirks": bool(ctx.ground["quirks"]),
+            "ground_truth": ctx.ground,
+            "sha256": sha,
+        }
+        if grade is not None:
+            entry["grade"] = grade
+        if feature is not None:
+            entry["feature"] = feature
+        print(f"  {fid}.docx  {expected:11s}  {len(tags):2d} tag  "
+              f"{ctx.ground['body_paragraphs']:3d} par  "
+              f"{len(ctx.ground['tables'])} tbl")
+        return entry
+
+    if tier == "synthetic":
+        for genre in genres:
+            for grade in grades:
+                fid = f"{genre}-{grade:02d}"
+                ctx, tags, expected = build(genre, grade, seed)
+                entries.append(record(ctx, fid, GENRE_NAMES[genre], tags,
+                                      expected, grade=grade))
+    elif tier == "features":
+        for fid in sorted(FEATURES):
+            ctx, tags, expected = build_feature(fid, seed)
+            entries.append(record(ctx, fid, GENRE_NAMES["tec"], tags,
+                                  expected, feature=fid))
+    else:  # stress
+        for genre in STRESS_GENRES:
+            fid = f"{genre}-long"
+            ctx, tags, expected = build(genre, STRESS_GRADE, seed,
+                                        extra_prose=STRESS_EXTRA_PROSE)
+            entries.append(record(ctx, fid, GENRE_NAMES[genre], tags,
+                                  expected, grade=STRESS_GRADE))
+
     manifest = {
         "generator": {
             "name": "gen-corpus",
@@ -68,12 +123,12 @@ def generate(out_dir: Path, seed: int, genres, grades, protocol: bool, verify: b
             "python_docx": docx.__version__,
             "approach": "python-docx + raw XML injection (plan decision 13.2-19)",
         },
-        "tier": "synthetic",
+        "tier": tier,
         "files": entries,
     }
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
-    if protocol:
+    if protocol and tier == "synthetic":
         write_protocol(out_dir, manifest)
     ok = True
     if verify:
@@ -310,7 +365,7 @@ def verify_out(out_dir: Path, manifest):
 
 
 def check_determinism() -> bool:
-    """Regression check: generation must be reproducible across
+    """Regression check: every tier must be reproducible across
     SEPARATE processes.
 
     An in-process double generation cannot catch nondeterminism
@@ -328,58 +383,100 @@ def check_determinism() -> bool:
     import tempfile
 
     script = Path(__file__).resolve()
+    ok = True
     with tempfile.TemporaryDirectory(prefix="mrp-det-") as tmp:
-        # Output paths of DIFFERENT LENGTHS on purpose: the historical
-        # bug was allocation-history sensitive, and same-length paths
-        # hid it (identical allocation sequences collide identically).
-        outs = [Path(tmp) / "a",
-                Path(tmp) / ("regeneration-" + "x" * 23)]
-        for out in outs:
-            subprocess.run(
-                [sys.executable, str(script), "--out", str(out)],
-                check=True, capture_output=True)
-        hashes = []
-        for out in outs:
-            hashes.append({
-                p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in sorted(out.glob("*.docx"))})
-        diff = sorted(name for name in hashes[0]
-                      if hashes[0][name] != hashes[1].get(name))
-        missing = sorted(set(hashes[0]) ^ set(hashes[1]))
-        count = len(hashes[0])
-    if diff or missing:
-        print(f"DETERMINISM FAILED: {len(diff)} of {count} files differ "
-              f"between two separate processes")
-        for name in diff:
-            print(f"  {name}")
-        if missing:
-            print(f"  file set differs: {missing}")
-        return False
-    print(f"DETERMINISM OK: {count} files identical across two "
-          f"separate processes")
-    return True
+        for tier in TIERS:
+            # Output paths of DIFFERENT LENGTHS on purpose: the
+            # historical bug was allocation-history sensitive, and
+            # same-length paths hid it (identical allocation
+            # sequences collide identically).
+            outs = [Path(tmp) / f"{tier}-a",
+                    Path(tmp) / (tier + "-regeneration-" + "x" * 23)]
+            for out in outs:
+                subprocess.run(
+                    [sys.executable, str(script), "--tier", tier,
+                     "--out", str(out)],
+                    check=True, capture_output=True)
+            hashes = []
+            for out in outs:
+                files = {
+                    p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in sorted(out.glob("*.docx"))}
+                files["manifest.json"] = hashlib.sha256(
+                    (out / "manifest.json").read_bytes()).hexdigest()
+                hashes.append(files)
+            diff = sorted(name for name in hashes[0]
+                          if hashes[0][name] != hashes[1].get(name))
+            missing = sorted(set(hashes[0]) ^ set(hashes[1]))
+            count = len(hashes[0]) - 1  # docx files, without manifest
+            if diff or missing:
+                print(f"DETERMINISM FAILED ({tier}): {len(diff)} of "
+                      f"{count} files differ between two separate "
+                      f"processes")
+                for name in diff:
+                    print(f"  {name}")
+                if missing:
+                    print(f"  file set differs: {missing}")
+                ok = False
+            else:
+                print(f"DETERMINISM OK ({tier}): {count} files + "
+                      f"manifest identical across two separate "
+                      f"processes")
+    return ok
+
+
+def verify_only(directory: Path) -> int:
+    """Validate an existing tier directory without regenerating."""
+    manifest_path = directory / "manifest.json"
+    if not manifest_path.exists():
+        print(f"VERIFY FAILED: no manifest.json in {directory}")
+        return 1
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        print(f"VERIFY FAILED: manifest is not valid JSON/UTF-8: {e}")
+        return 1
+    return 0 if verify_out(directory, manifest) else 1
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--tier", choices=TIERS, default="synthetic",
+                    help="corpus tier to generate (default: synthetic)")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="output directory (default: "
+                         "testbench/corpus/<tier>)")
     ap.add_argument("--seed", type=int, default=SEED)
-    ap.add_argument("--genres", default=",".join(GENRES))
-    ap.add_argument("--grades", default=",".join(str(g) for g in GRADES))
+    ap.add_argument("--genres", default=",".join(GENRES),
+                    help="file selection, synthetic tier only")
+    ap.add_argument("--grades", default=",".join(str(g) for g in GRADES),
+                    help="file selection, synthetic tier only")
     ap.add_argument("--verify", action="store_true")
     ap.add_argument("--protocol", action="store_true")
+    ap.add_argument("--verify-only", type=Path, metavar="DIR",
+                    help="validate an existing tier directory "
+                         "(manifest + files) without regenerating")
     ap.add_argument("--check-determinism", action="store_true",
-                    help="generate twice in separate processes and "
-                         "compare every file hash (regression check)")
+                    help="generate every tier twice in separate "
+                         "processes and compare all file hashes "
+                         "(regression check)")
     args = ap.parse_args(argv)
     if args.check_determinism:
         return 0 if check_determinism() else 1
+    if args.verify_only is not None:
+        return verify_only(args.verify_only)
+    out = args.out if args.out is not None else DEFAULT_OUT / args.tier
     genres = [g.strip() for g in args.genres.split(",") if g.strip()]
     grades = [int(g.strip()) for g in args.grades.split(",") if g.strip()]
     bad = [g for g in genres if g not in GENRES]
     if bad:
         ap.error(f"unknown genres: {bad}")
-    return generate(args.out, args.seed, genres, grades, args.protocol, args.verify)
+    try:
+        return generate(out, args.seed, args.tier, genres, grades,
+                        args.protocol, args.verify)
+    except ValueError as e:
+        ap.error(str(e))
+        return 2
 
 
 if __name__ == "__main__":
