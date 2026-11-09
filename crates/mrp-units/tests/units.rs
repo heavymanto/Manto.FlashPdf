@@ -55,9 +55,11 @@ fn twips_to_emu_exact_factor() {
 
 #[test]
 fn half_points_to_emu_exact_factor() {
-    // 1 half-point = 127 EMU, exactly.
-    assert_eq!(HalfPoints::new(1).to_emu(), Emu::new(127));
-    assert_eq!(HalfPoints::new(24).to_emu(), Emu::new(3_048));
+    // 1 half-point = 6350 EMU, exactly (1 point = 12700 EMU). The
+    // factor originally recorded in ADR-0001 was 127 - off by 50x;
+    // this test and the cross-check below pin the correct one.
+    assert_eq!(HalfPoints::new(1).to_emu(), Emu::new(6350));
+    assert_eq!(HalfPoints::new(24).to_emu(), Emu::new(152_400));
 }
 
 #[test]

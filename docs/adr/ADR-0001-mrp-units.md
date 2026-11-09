@@ -1,11 +1,11 @@
 # ADR-0001 · Crate `mrp-units` — unità tipizzate
 
-- **Stato**: accettata · 8 nov 2026 (T01)
+- **Stato**: accettata · 8 nov 2026 (T01) · **errata corrige** 9 nov 2026 (T06): il fattore «1 half-point = 127 EMU» era errato di 50× — quello corretto è **6 350 EMU** (1 point = 12 700 EMU); scoperto dal test di coerenza incrociata del crate durante il GREEN di T06.
 - **Interfaccia**: I-11 (approvata dal revisore l'8 nov 2026; decisione I-02/1)
 
 ## Contesto
 
-OOXML misura tutto in unità tipizzate distinte: twips per il layout, half-point per i corpi, EMU per immagini e forme. Mescolarle è la fonte classica di bug di impaginazione silenziosi (1 twip = 635 EMU; 1 half-point = 127 EMU). `docx-model`, `fonts` e `layout` hanno tutti bisogno delle stesse unità: senza un crate comune, ognuno definirebbe i propri tipi e le proprie conversioni.
+OOXML misura tutto in unità tipizzate distinte: twips per il layout, half-point per i corpi, EMU per immagini e forme. Mescolarle è la fonte classica di bug di impaginazione silenziosi (1 twip = 635 EMU; 1 half-point = 6350 EMU). `docx-model`, `fonts` e `layout` hanno tutti bisogno delle stesse unità: senza un crate comune, ognuno definirebbe i propri tipi e le proprie conversioni.
 
 ## Decisione
 
