@@ -210,6 +210,26 @@ fn assert_sentence_multiset_equal(ours: &str, golden: &str, label: &str) {
     );
 }
 
+/// R-13 par. 4.1 (amendment ratified 9 nov 2026): the only
+/// documents admitted to the sentence-multiset fallback. Today
+/// just the censused reorder of features/f-02; adding an entry is
+/// a deliberate, censused act.
+const SENTENCE_REORDER_ALLOWLIST: &[&str] = &["features/f-02"];
+
+/// Hardened fallback gate (T07b): when the exact flow diverges,
+/// only allowlisted documents may fall back to the sentence
+/// multiset; every other document fails on the exact flow alone.
+fn assert_flow_matches_fallback(ours: &str, golden: &str, label: &str) {
+    if !SENTENCE_REORDER_ALLOWLIST.contains(&label) {
+        panic!(
+            "{label}: exact word flow diverges and the document is not \
+             in the sentence-reorder allowlist (R-13 par. 4.1)\n{}",
+            divergence_context(ours, golden)
+        );
+    }
+    assert_sentence_multiset_equal(ours, golden, label);
+}
+
 #[test]
 fn text_only_slice_matches_the_golden_references() {
     assert!(
@@ -256,10 +276,11 @@ fn text_only_slice_matches_the_golden_references() {
         let golden_flow = strip_spaces_before_punctuation(&normalize_flow(&golden_raw));
         if ours_flow != golden_flow {
             // The exact flow diverges: either the parser is wrong
-            // (the multiset check below fails) or the measurement
-            // channel reordered whole sentences (the documented
+            // (non-allowlisted documents fail right here, allowlisted
+            // ones in the multiset below) or the measurement channel
+            // reordered whole sentences (the censused, allowlisted
             // f-02 tolerance): same sentences, different order.
-            assert_sentence_multiset_equal(&ours_flow, &golden_flow, &label);
+            assert_flow_matches_fallback(&ours_flow, &golden_flow, &label);
         }
     }
 }
