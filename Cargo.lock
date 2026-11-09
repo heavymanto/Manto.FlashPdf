@@ -108,6 +108,9 @@ dependencies = [
 name = "fonts"
 version = "0.1.0"
 dependencies = [
+ "docx-model",
+ "docx-styles",
+ "ooxml-pkg",
  "ttf-parser",
 ]
 

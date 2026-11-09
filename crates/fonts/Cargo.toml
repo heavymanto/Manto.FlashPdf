@@ -13,6 +13,12 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Slow lane (plan 5, L3): the corpus font check runs on the local
+# bench only (the testbench tree lives outside the repo, AGENTS.md).
+# CI runs `cargo test --workspace` WITHOUT this feature.
+bench = []
+
 [dependencies]
 # ADR-0005 (accepted 9 Nov 2026): name table, vertical metrics, style
 # flags and TTC face parsing. MIT OR Apache-2.0, zero transitive
@@ -24,3 +30,13 @@ ttf-parser = { version = "0.25.1", features = [
     "opentype-layout",
     "variable-fonts",
 ] }
+
+[dev-dependencies]
+# Test side only, L3 corpus walk behind `bench` (I-04 verify plan):
+# the package layer, the model parser and the style resolution that
+# produce the (family, style) requests the store must satisfy. The
+# corpus test is cfg'd out without the feature; the crate itself
+# keeps no dependency on the OOXML side.
+ooxml-pkg = { path = "../ooxml-pkg" }
+docx-model = { path = "../docx-model" }
+docx-styles = { path = "../docx-styles" }
