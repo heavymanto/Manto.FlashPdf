@@ -62,7 +62,7 @@ fn normalize_flow(text: &str) -> String {
 }
 
 /// Tolerance of the measurement channel, golden side only (T07
-/// finding, R-13 par. 4.1 amendment pending ratification).
+/// finding, R-13 par. 4.1 amendment ratified 9 nov 2026).
 ///
 /// LibreOffice leaves a ~1.2 pt gap between an accented glyph and
 /// the following period (justification/kerning segmentation:
@@ -135,15 +135,21 @@ fn divergence_context(ours: &str, golden: &str) -> String {
 /// linguistic (an abbreviation like "S.p.A." splits too), but it
 /// is deterministic and applied to both sides, which is all the
 /// multiset fallback below needs.
+///
+/// No trimming (T07b hardening, R-13 par. 4.1 ratified): fragments
+/// keep their surrounding spaces so a spurious space before ".!?"
+/// diverges the multiset instead of being absorbed. A whole
+/// sentence moved by the channel reorder keeps its leading space
+/// (after normalization every mid-flow fragment starts with one),
+/// which is why the censused f-02 reorder stays tolerated.
 fn sentences(flow: &str) -> Vec<&str> {
     flow.split(['.', '!', '?'])
-        .map(str::trim)
         .filter(|sentence| !sentence.is_empty())
         .collect()
 }
 
 /// Measurement-channel tolerance for reordered sentences (T07
-/// finding, R-13 par. 4.1 amendment pending ratification).
+/// finding, R-13 par. 4.1 amendment ratified 9 nov 2026).
 ///
 /// LibreOffice renders runs of different font sizes on the same
 /// visual line with bounding boxes of different heights, and
