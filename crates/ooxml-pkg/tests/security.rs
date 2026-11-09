@@ -179,6 +179,33 @@ fn concurrent_streams_do_not_deadlock() {
 }
 
 #[test]
+fn stream_serves_parts_larger_than_one_chunk() {
+    // A part bigger than the internal chunk (256 KiB) forces
+    // multiple refills, each re-opening the entry and skipping past
+    // the bytes already served: the stream must reconstruct the
+    // part exactly, and reads smaller than the chunk must be
+    // served from the chunk buffer without extra work.
+    let document = vec![b'z'; 600 * 1024];
+    let bytes = package(&[
+        ("_rels/.rels", PACKAGE_RELS.as_bytes()),
+        ("word/document.xml", &document),
+    ]);
+    let pkg = Package::from_bytes(&bytes).unwrap();
+    let mut stream = pkg.open_stream("word/document.xml").unwrap();
+    let mut read = Vec::new();
+    // Odd-sized slices: partial chunk consumption between refills.
+    let mut buffer = [0u8; 1000];
+    loop {
+        let count = stream.read(&mut buffer).unwrap();
+        if count == 0 {
+            break;
+        }
+        read.extend_from_slice(&buffer[..count]);
+    }
+    assert_eq!(read, document);
+}
+
+#[test]
 fn repeated_reads_count_against_total() {
     // The total counter is cumulative across reads (conservative,
     // documented in I-01's ownership rules). The budget is computed
