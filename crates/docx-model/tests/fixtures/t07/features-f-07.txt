@@ -1,0 +1,38 @@
+Report di collaudo finale – Gruppo di
+Pressurizzazione GP-40
+Genova, 2 dicembre 2026
+
+Descrizione generale
+[S1] La tabella seguente riporta i valori nominali di funzionamento a pieno carico. L'installazione
+dell'apparecchiatura deve essere eseguita da personale qualificato in possesso di specifica abilitazione.
+La versione del firmware installata è riportata sull'etichetta della centralina. La frequenza di
+funzionamento nominale è di 67 Hz con tolleranza di ±2%. La tabella seguente riporta i valori nominali
+di funzionamento a pieno carico. In caso di anomalia il sistema attiva la segnalazione sul pannello di
+supervisione.
+
+Requisiti di installazione
+Il collaudo finale comprende la verifica di tutte le protezioni e dei dispositivi di sicurezza. La tabella
+seguente riporta i valori nominali di funzionamento a pieno carico. In caso di anomalia il sistema attiva
+la segnalazione sul pannello di supervisione.
+[S2] Il sistema di regolazione risulta ricalibrabile senza intervento sulle centrali di campo. In caso di
+anomalia il sistema attiva la segnalazione sul pannello di supervisione. Prima di qualsiasi intervento
+verificare che l'alimentazione elettrica sia effettivamente interrotta. In caso di anomalia il sistema
+attiva la segnalazione sul pannello di supervisione. L'installazione dell'apparecchiatura deve essere
+eseguita da personale qualificato in possesso di specifica abilitazione.
+Procedure di messa in servizio
+La tabella seguente riporta i valori nominali di funzionamento a pieno carico. Prima di qualsiasi
+intervento verificare che l'alimentazione elettrica sia effettivamente interrotta. La tabella seguente
+riporta i valori nominali di funzionamento a pieno carico. L'accesso ai parametri di configurazione è
+protetto da password di livello 2.
+Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta. La
+frequenza di funzionamento nominale è di 51 Hz con tolleranza di ±2%. Il collaudo finale comprende la
+verifica di tutte le protezioni e dei dispositivi di sicurezza. La versione del firmware installata è
+riportata sull'etichetta della centralina.
+Titolo di quarto livello
+[S3] Il collaudo finale comprende la verifica di tutte le protezioni e dei dispositivi di sicurezza. Prima di
+qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta.
+Le operazioni di manutenzione ordinaria devono essere registrate sull'apposito libretto. Il
+collegamento alle reti di campo deve essere eseguito con cavi schermati di sezione adeguata. La tabella
+seguente riporta i valori nominali di funzionamento a pieno carico.
+
+

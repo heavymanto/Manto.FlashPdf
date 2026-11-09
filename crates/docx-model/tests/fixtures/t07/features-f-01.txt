@@ -1,0 +1,27 @@
+Specifiche tecniche di fornitura – Quadro
+Elettrico QD-24
+[S1] L'accesso ai parametri di configurazione è protetto da password di livello 2. L'accesso ai
+parametri di configurazione è protetto da password di livello 2. La frequenza di funzionamento
+nominale è di 64 Hz con tolleranza di ±2%.
+La frequenza di funzionamento nominale è di 85 Hz con tolleranza di ±2%. L'accesso ai parametri di
+configurazione è protetto da password di livello 2.
+In caso di anomalia il sistema attiva la segnalazione sul pannello di supervisione. La frequenza di
+funzionamento nominale è di 53 Hz con tolleranza di ±2%. La frequenza di funzionamento nominale è
+di 41 Hz con tolleranza di ±2%. Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia
+effettivamente interrotta.
+[S2] Il sistema di regolazione risulta ricalibrabile senza intervento sulle centrali di campo. L'accesso ai
+parametri di configurazione è protetto da password di livello 2. Il collegamento alle reti di campo deve
+essere eseguito con cavi schermati di sezione adeguata.
+Il collaudo finale comprende la verifica di tutte le protezioni e dei dispositivi di sicurezza. Il collaudo
+finale comprende la verifica di tutte le protezioni e dei dispositivi di sicurezza. La versione del
+firmware installata è riportata sull'etichetta della centralina. In caso di anomalia il sistema attiva la
+segnalazione sul pannello di supervisione.
+La frequenza di funzionamento nominale è di 20 Hz con tolleranza di ±2%. L'installazione
+dell'apparecchiatura deve essere eseguita da personale qualificato in possesso di specifica abilitazione.
+[S3] La tabella seguente riporta i valori nominali di funzionamento a pieno carico. Il collaudo finale
+comprende la verifica di tutte le protezioni e dei dispositivi di sicurezza.
+La frequenza di funzionamento nominale è di 26 Hz con tolleranza di ±2%. Le operazioni di
+manutenzione ordinaria devono essere registrate sull'apposito libretto.
+Giulia Sartori — Genova
+
+

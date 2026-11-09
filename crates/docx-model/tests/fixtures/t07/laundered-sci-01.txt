@@ -1,0 +1,26 @@
+Caratterizzazione morfologica e
+meccanica di leghe leggere per
+applicazioni strutturali
+Giulia Sartori, Anna Greco – Dipartimento di Ingegneria dei Materiali
+Abstract. Il confronto con la letteratura recente conferma la coerenza degli andamenti osservati.
+Le prove di trazione sono state condotte con velocità di deformazione costante e in condizioni
+ambientali controllate.
+
+Introduzione
+[S1] La campagna di misure è stata completata in 21 settimane di attività di laboratorio. La
+campagna di misure è stata completata in 78 settimane di attività di laboratorio. I provini sono
+stati sottoposti a cicli termici alternati tra -20 °C e +80 °C per una durata complessiva di 40 ore.
+Le incertezze strumentali sono state stimate secondo la procedura interna di taratura. La
+campagna di misure è stata completata in 14 settimane di attività di laboratorio. I risultati
+ottenuti evidenziano una riduzione del 5% della resistenza a fatica dopo il condizionamento. Il
+protocollo sperimentale è stato ripetuto su tre lotti indipendenti per garantirne la robustezza.
+Il confronto con la letteratura recente conferma la coerenza degli andamenti osservati. I dati
+grezzi e le sequenze di elaborazione sono disponibili presso il gruppo di ricerca. L'analisi
+statistica dei dati è stata effettuata considerando un intervallo di confidenza del 95%.
+
+Conclusioni
+[S2] La procedura descritta è direttamente misurabile in termini di incertezza sperimentale. Le
+superfici di frattura sono state osservate al microscopio elettronico a scansione dopo ogni ciclo.
+L'analisi statistica dei dati è stata effettuata considerando un intervallo di confidenza del 95%.
+
+

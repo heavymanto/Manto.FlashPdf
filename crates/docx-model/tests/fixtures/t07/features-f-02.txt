@@ -1,0 +1,24 @@
+Specifiche tecniche di fornitura – Gruppo di
+Pressurizzazione GP-40
+[S1] Formattazione dei run: grassetto, corsivo, sottolineato. L'accesso ai parametri di configurazione è
+protetto da password di livello 2. La versione del firmware installata è riportata sull'etichetta della
+centralina.
+
+Corpo 16 pt. L'installazione dell'apparecchiatura deve essere eseguita da personale
+qualificato in possesso di specifica abilitazione.
+Corpo 9 pt.
+
+Georgia. Trebuchet MS. Le operazioni di manutenzione ordinaria devono essere registrate
+sull'apposito libretto.
+Paragrafo interamente in grassetto.
+Paragrafo interamente in corsivo.
+
+Paragrafo sottolineato con corpo 12.
+[S2] Il sistema di regolazione risulta ricalibrabile senza intervento sulle centrali di campo. Le
+operazioni di manutenzione ordinaria devono essere registrate sull'apposito libretto. L'installazione
+dell'apparecchiatura deve essere eseguita da personale qualificato in possesso di specifica abilitazione.
+Il collegamento alle reti di campo deve essere eseguito con cavi schermati di sezione adeguata. In caso
+di anomalia il sistema attiva la segnalazione sul pannello di supervisione. Il collaudo finale comprende
+la verifica di tutte le protezioni e dei dispositivi di sicurezza.
+
+

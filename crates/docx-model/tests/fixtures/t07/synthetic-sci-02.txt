@@ -1,0 +1,37 @@
+Caratterizzazione morfologica e
+meccanica di membrane polimeriche per
+elettrolisi
+Davide Rinaldi, Giulia Sartori – Dipartimento di Scienze Agrarie e Forestali
+Abstract. Il protocollo sperimentale è stato ripetuto su tre lotti indipendenti per garantirne la
+robustezza. I provini sono stati sottoposti a cicli termici alternati tra -20 °C e +80 °C per una
+durata complessiva di 49 ore.
+
+Introduzione
+[S1] Il protocollo sperimentale è stato ripetuto su tre lotti indipendenti per garantirne la
+robustezza. L'analisi statistica dei dati è stata effettuata considerando un intervallo di confidenza
+del 95%.
+Le prove di trazione sono state condotte con velocità di deformazione costante e in condizioni
+ambientali controllate. Le superfici di frattura sono state osservate al microscopio elettronico a
+scansione dopo ogni ciclo. La campagna di misure è stata completata in 45 settimane di attività
+di laboratorio.
+L'analisi statistica dei dati è stata effettuata considerando un intervallo di confidenza del 95%. I
+risultati ottenuti evidenziano una riduzione del 9% della resistenza a fatica dopo il
+condizionamento. I provini sono stati sottoposti a cicli termici alternati tra -20 °C e +80 °C per
+una durata complessiva di 35 ore. La campagna di misure è stata completata in 75 settimane di
+attività di laboratorio.
+
+Discussione
+[S2] La procedura descritta è direttamente quantificabile in termini di incertezza sperimentale.
+Le incertezze strumentali sono state stimate secondo la procedura interna di taratura. Le
+incertezze strumentali sono state stimate secondo la procedura interna di taratura.
+I risultati ottenuti evidenziano una riduzione del 33% della resistenza a fatica dopo il
+condizionamento. L'analisi statistica dei dati è stata effettuata considerando un intervallo di
+confidenza del 95%. L'analisi statistica dei dati è stata effettuata considerando un intervallo di
+confidenza del 95%.
+
+Conclusioni
+I provini sono stati sottoposti a cicli termici alternati tra -20 °C e +80 °C per una durata
+complessiva di 14 ore. Il confronto con la letteratura recente conferma la coerenza degli
+andamenti osservati.
+
+

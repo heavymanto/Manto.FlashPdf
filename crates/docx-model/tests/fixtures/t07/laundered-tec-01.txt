@@ -1,0 +1,20 @@
+Libretto di manutenzione programmata
+Quadro Elettrico QD-24
+
+Descrizione generale
+[S1] Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta.
+In caso di anomalia il sistema attiva la segnalazione sul pannello di supervisione. In caso di anomalia il
+sistema attiva la segnalazione sul pannello di supervisione. L'accesso ai parametri di configurazione è
+protetto da password di livello 2.
+La frequenza di funzionamento nominale è di 90 Hz con tolleranza di ±2%. In caso di anomalia il
+sistema attiva la segnalazione sul pannello di supervisione.
+La versione del firmware installata è riportata sull'etichetta della centralina. Le operazioni di
+manutenzione ordinaria devono essere registrate sull'apposito libretto. La frequenza di
+funzionamento nominale è di 17 Hz con tolleranza di ±2%.
+[S2] Il sistema di regolazione risulta ritarabile senza intervento sulle centrali di campo. L'installazione
+dell'apparecchiatura deve essere eseguita da personale qualificato in possesso di specifica abilitazione.
+L'installazione dell'apparecchiatura deve essere eseguita da personale qualificato in possesso di
+specifica abilitazione. Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia
+effettivamente interrotta. La versione del firmware installata è riportata sull'etichetta della centralina.
+
+

@@ -1,0 +1,16 @@
+Report di collaudo finale
+Gruppo di Pressurizzazione GP-40
+
+Descrizione generale
+[S1] Le operazioni di manutenzione ordinaria devono essere registrate sull'apposito libretto. Prima di
+qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta.
+Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta.
+Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta.
+Il collegamento alle reti di campo deve essere eseguito con cavi schermati di sezione adeguata. Prima
+di qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta.
+[S2] Il sistema di regolazione risulta ritarabile senza intervento sulle centrali di campo. Il collegamento
+alle reti di campo deve essere eseguito con cavi schermati di sezione adeguata. In caso di anomalia il
+sistema attiva la segnalazione sul pannello di supervisione. Le operazioni di manutenzione ordinaria
+devono essere registrate sull'apposito libretto.
+
+

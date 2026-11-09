@@ -1,0 +1,29 @@
+Report di collaudo finale – Unità di
+Trattamento Aria UTA-300
+[S1] Spaziatura prima 18 pt e dopo 6 pt.
+La frequenza di funzionamento nominale è di 56 Hz con tolleranza di ±2%. In caso di anomalia il
+sistema attiva la segnalazione sul pannello di supervisione. Il collaudo finale comprende la verifica di
+tutte le protezioni e dei dispositivi di sicurezza.
+L'accesso ai parametri di configurazione è protetto da password di livello 2. La versione del firmware
+installata è riportata sull'etichetta della centralina. Le operazioni di manutenzione ordinaria devono
+essere registrate sull'apposito libretto.
+[S2] Il sistema di regolazione risulta ricalibrabile senza intervento sulle centrali di campo. Interlinea
+esatta di 14 pt.
+Il collaudo finale comprende la verifica di tutte le protezioni e dei dispositivi di sicurezza. Le
+operazioni di manutenzione ordinaria devono essere registrate sull'apposito libretto. La frequenza di
+funzionamento nominale è di 11 Hz con tolleranza di ±2%.
+L'installazione dell'apparecchiatura deve essere eseguita da personale qualificato in possesso di
+specifica abilitazione. In caso di anomalia il sistema attiva la segnalazione sul pannello di supervisione.
+Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta.
+[S3] Interlinea multipla 1,5. Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia
+effettivamente interrotta. Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia
+effettivamente interrotta.
+Paragrafo con keep_with_next.
+Paragrafo con widow_control disattivato.
+La tabella seguente riporta i valori nominali di funzionamento a pieno carico. Le operazioni di
+manutenzione ordinaria devono essere registrate sull'apposito libretto.
+[S4] La tabella seguente riporta i valori nominali di funzionamento a pieno carico. Il collegamento alle
+reti di campo deve essere eseguito con cavi schermati di sezione adeguata. La tabella seguente riporta i
+valori nominali di funzionamento a pieno carico.
+
+

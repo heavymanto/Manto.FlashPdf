@@ -1,0 +1,34 @@
+Libretto di manutenzione programmata –
+Quadro Elettrico QD-24
+[S1] Rientro sinistro di 720 twips.
+L'installazione dell'apparecchiatura deve essere eseguita da personale qualificato in possesso
+di specifica abilitazione. L'accesso ai parametri di configurazione è protetto da password di
+livello 2.
+L'installazione dell'apparecchiatura deve essere eseguita da personale qualificato in possesso
+di specifica abilitazione. La versione del firmware installata è riportata sull'etichetta della
+centralina. La tabella seguente riporta i valori nominali di funzionamento a pieno carico. Prima
+di qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta.
+[S2] Il sistema di regolazione risulta ricalibrabile senza intervento sulle centrali di campo.
+Rientro della prima riga di 567 twips.
+Le operazioni di manutenzione ordinaria devono essere registrate sull'apposito libretto. Le
+operazioni di manutenzione ordinaria devono essere registrate sull'apposito libretto. Le operazioni di
+manutenzione ordinaria devono essere registrate sull'apposito libretto.
+Il collegamento alle reti di campo deve essere eseguito con cavi schermati di sezione adeguata.
+La versione del firmware installata è riportata sull'etichetta della centralina.
+[S3] Rientro negativo (hanging) di 567 twips.
+La versione del firmware installata è riportata sull'etichetta della centralina. Prima di qualsiasi
+intervento verificare che l'alimentazione elettrica sia effettivamente interrotta. Le operazioni di
+manutenzione ordinaria devono essere registrate sull'apposito libretto.
+L'installazione dell'apparecchiatura deve essere eseguita da personale qualificato in possesso di
+specifica abilitazione. Prima di qualsiasi intervento verificare che l'alimentazione elettrica sia
+effettivamente interrotta. Prima di qualsiasi intervento verificare che l'alimentazione elettrica
+sia effettivamente interrotta.
+[S4] La versione del firmware installata è riportata sull'etichetta della centralina. Prima di qualsiasi
+intervento verificare che l'alimentazione elettrica sia effettivamente interrotta. La versione del
+firmware installata è riportata sull'etichetta della centralina. In caso di anomalia il sistema attiva la
+segnalazione sul pannello di supervisione.
+In caso di anomalia il sistema attiva la segnalazione sul pannello di supervisione. La tabella seguente
+riporta i valori nominali di funzionamento a pieno carico. La versione del firmware installata è
+riportata sull'etichetta della centralina.
+
+

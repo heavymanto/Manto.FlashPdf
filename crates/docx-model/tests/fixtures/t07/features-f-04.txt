@@ -1,0 +1,36 @@
+Specifiche tecniche di fornitura – Unità di
+Trattamento Aria UTA-300
+[S1] Paragrafo allineato a sinistra (predefinito).
+Le operazioni di manutenzione ordinaria devono essere registrate sull'apposito libretto. In caso di
+anomalia il sistema attiva la segnalazione sul pannello di supervisione. Le operazioni di manutenzione
+ordinaria devono essere registrate sull'apposito libretto.
+La tabella seguente riporta i valori nominali di funzionamento a pieno carico. In caso di anomalia il
+sistema attiva la segnalazione sul pannello di supervisione.
+[S2] Il sistema di regolazione risulta ricalibrabile senza intervento sulle centrali di campo. Paragrafo
+centrato.
+La versione del firmware installata è riportata sull'etichetta della centralina. In caso di anomalia il
+sistema attiva la segnalazione sul pannello di supervisione. In caso di anomalia il sistema attiva la
+segnalazione sul pannello di supervisione. La tabella seguente riporta i valori nominali di
+funzionamento a pieno carico.
+La tabella seguente riporta i valori nominali di funzionamento a pieno carico. La frequenza di
+funzionamento nominale è di 48 Hz con tolleranza di ±2%.
+Paragrafo allineato a destra.
+[S3] Il collaudo finale comprende la verifica di tutte le protezioni e dei dispositivi di sicurezza. Prima di
+qualsiasi intervento verificare che l'alimentazione elettrica sia effettivamente interrotta.
+La versione del firmware installata è riportata sull'etichetta della centralina. L'installazione
+dell'apparecchiatura deve essere eseguita da personale qualificato in possesso di specifica abilitazione.
+La frequenza di funzionamento nominale è di 75 Hz con tolleranza di ±2%. La frequenza di
+funzionamento nominale è di 59 Hz con tolleranza di ±2%.
+Paragrafo giustificato.
+Il collegamento alle reti di campo deve essere eseguito con cavi schermati di sezione adeguata. La
+frequenza di funzionamento nominale è di 12 Hz con tolleranza di ±2%. L'installazione
+dell'apparecchiatura deve essere eseguita da personale qualificato in possesso di specifica abilitazione.
+[S4] Il collaudo finale comprende la verifica di tutte le protezioni e dei dispositivi di sicurezza.
+L'accesso ai parametri di configurazione è protetto da password di livello 2. L'accesso ai parametri di
+configurazione è protetto da password di livello 2.
+In caso di anomalia il sistema attiva la segnalazione sul pannello di supervisione. La tabella seguente
+riporta i valori nominali di funzionamento a pieno carico. Il collegamento alle reti di campo deve
+essere eseguito con cavi schermati di sezione adeguata. Il collegamento alle reti di campo deve essere
+eseguito con cavi schermati di sezione adeguata.
+
+
