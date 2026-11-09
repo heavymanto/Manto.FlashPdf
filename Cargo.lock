@@ -72,6 +72,13 @@ dependencies = [
 [[package]]
 name = "docx-styles"
 version = "0.1.0"
+dependencies = [
+ "docx-model",
+ "mrp-units",
+ "ooxml-pkg",
+ "quick-xml",
+ "zip",
+]
 
 [[package]]
 name = "engine"

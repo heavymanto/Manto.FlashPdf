@@ -1,0 +1,649 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the style resolution (task T08, rule R-01,
+//! interface I-03): tiny in-memory packages, one behavior per
+//! test. The cascade order is R-01 par. 4 (docDefaults -> style
+//! chain -> direct); the value semantics are R-01 par. 4.5.
+
+mod common;
+
+use common::{THEME, bare_docx, styled_docx_with, wrap_body};
+use docx_model::parse;
+use docx_model::{Block, Document, Paragraph, UnderlineStyle, VertAlign};
+use docx_styles::{DroppedProperty, Property, StyleNote, StyleReport, StyleType, Styles, ThemeSlot};
+use mrp_units::{HalfPoints, Twips};
+use ooxml_pkg::Package;
+
+/// docDefaults + the default paragraph style "Normal": the shared
+/// prefix of most fixtures (body resolves to the theme minor font
+/// at 11 pt, 10 pt after, 1.15 line spacing).
+fn base_styles(extra: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US"/>"#,
+            r#"</w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="200" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#,
+            r#"{}"#,
+            r#"</w:styles>"#,
+        ),
+        common::W_NS,
+        extra
+    )
+}
+
+/// Parse a body fragment against the given styles and open the
+/// resolver: the document and the Styles share one package.
+fn resolve_with(inner: &str, styles: &str) -> (Document, Styles) {
+    resolve_parts(&wrap_body(inner), Some(styles), Some(THEME))
+}
+
+/// Parse a body fragment with full control over styles and theme.
+fn resolve_parts(
+    document_xml: &str,
+    styles: Option<&str>,
+    theme: Option<&str>,
+) -> (Document, Styles) {
+    let bytes = styled_docx_with(document_xml, styles, theme);
+    let package = Package::from_bytes(&bytes).expect("package opens");
+    let document = parse(&package).expect("parse succeeds");
+    let styles = Styles::from_package(&package).expect("styles open");
+    (document, styles)
+}
+
+fn paragraph(document: &Document, index: usize) -> &Paragraph {
+    let Block::Paragraph(paragraph) = &document.sections[0].body[index] else {
+        panic!("block {index} is not a paragraph");
+    };
+    paragraph
+}
+
+fn has_note(report: &StyleReport, note: &StyleNote) -> bool {
+    report.notes.iter().any(|found| found == note)
+}
+
+fn dropped_count(report: &StyleReport, property: &Property) -> Option<usize> {
+    report
+        .dropped
+        .iter()
+        .find(|dropped: &&DroppedProperty| &dropped.property == property)
+        .map(|dropped| dropped.count)
+}
+
+#[test]
+fn doc_defaults_and_theme_flow_into_resolution() {
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:r><w:t>corpo</w:t></w:r></w:p>"#,
+        &base_styles(""),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(200)));
+    assert_eq!(
+        props.line_spacing,
+        Some(docx_model::LineSpacing::Multiple(276.0 / 240.0))
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.font_family.as_deref(), Some("Cambria"));
+    assert_eq!(run.font_theme, None);
+    assert_eq!(run.font_size, Some(HalfPoints::new(22)));
+}
+
+#[test]
+fn default_paragraph_style_wins_over_doc_defaults() {
+    // Normal declares spacing after=100: the default style of the
+    // type overrides docDefaults (R-01 par. 4.1).
+    let styles_xml = concat!(
+        r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="200"/></w:pPr></w:pPrDefault></w:docDefaults>"#,
+        r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+        r#"<w:name w:val="Normal"/><w:pPr><w:spacing w:after="100"/></w:pPr></w:style>"#,
+        r#"</w:styles>"#,
+    );
+    let (document, styles) =
+        resolve_parts(&wrap_body(r#"<w:p><w:r><w:t>x</w:t></w:r></w:p>"#), Some(styles_xml), None);
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(100)));
+}
+
+#[test]
+fn based_on_chain_merges_root_to_leaf() {
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Base">"#,
+        r#"<w:name w:val="Base"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:spacing w:before="50" w:after="100"/></w:pPr></w:style>"#,
+        r#"<w:style w:type="paragraph" w:styleId="Mid">"#,
+        r#"<w:name w:val="Mid"/><w:basedOn w:val="Base"/>"#,
+        r#"<w:pPr><w:spacing w:before="100"/></w:pPr></w:style>"#,
+        r#"<w:style w:type="paragraph" w:styleId="Leaf">"#,
+        r#"<w:name w:val="Leaf"/><w:basedOn w:val="Mid"/>"#,
+        r#"<w:pPr><w:spacing w:after="300"/></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Leaf"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    // Root-to-leaf: the closest declaration of each property wins.
+    assert_eq!(props.spacing_before, Some(Twips::new(100)));
+    assert_eq!(props.spacing_after, Some(Twips::new(300)));
+}
+
+#[test]
+fn explicit_ascii_wins_over_theme_reference() {
+    // R-01 D1: an explicit ascii slot beats the theme reference,
+    // both when the style declares it and when the run does.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="GeorgiaBody">"#,
+        r#"<w:name w:val="GeorgiaBody"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:rPr><w:rFonts w:ascii="Georgia" w:asciiTheme="minorHAnsi"/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        concat!(
+            r#"<w:p><w:pPr><w:pStyle w:val="GeorgiaBody"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>"#,
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Trebuchet MS"/></w:rPr><w:t>b</w:t></w:r></w:p>"#,
+        ),
+        &base_styles(extra),
+    );
+    let styled = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(styled.font_family.as_deref(), Some("Georgia"));
+    let direct = styles.resolve_run(paragraph(&document, 1), &paragraph(&document, 1).runs[0]);
+    assert_eq!(direct.font_family.as_deref(), Some("Trebuchet MS"));
+}
+
+#[test]
+fn runs_inherit_the_paragraph_style_rpr() {
+    // R-01 par. 4.2.3: the paragraph style shapes the runs too.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Title">"#,
+        r#"<w:name w:val="Title"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:rPr><w:rFonts w:asciiTheme="majorHAnsi"/><w:sz w:val="52"/><w:color w:val="17365D"/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>titolo</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.font_family.as_deref(), Some("Calibri"));
+    assert_eq!(run.font_size, Some(HalfPoints::new(52)));
+    assert_eq!(
+        run.color,
+        Some(docx_model::Color {
+            r: 0x17,
+            g: 0x36,
+            b: 0x5D
+        })
+    );
+}
+
+#[test]
+fn character_style_overrides_paragraph_style_for_runs() {
+    // R-01 par. 4.2: docDefaults -> paragraph style rPr ->
+    // character style rPr -> direct rPr, each level overriding.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Title">"#,
+        r#"<w:name w:val="Title"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:rPr><w:sz w:val="52"/></w:rPr></w:style>"#,
+        r#"<w:style w:type="character" w:styleId="Strong">"#,
+        r#"<w:name w:val="Strong"/><w:rPr><w:sz w:val="40"/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        concat!(
+            r#"<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr>"#,
+            r#"<w:r><w:rPr><w:rStyle w:val="Strong"/></w:rPr><w:t>a</w:t></w:r>"#,
+            r#"<w:r><w:rPr><w:rStyle w:val="Strong"/><w:sz w:val="30"/></w:rPr><w:t>b</w:t></w:r>"#,
+            r#"<w:r><w:t>c</w:t></w:r>"#,
+            r#"</w:p>"#,
+        ),
+        &base_styles(extra),
+    );
+    let paragraph = paragraph(&document, 0);
+    let character = styles.resolve_run(paragraph, &paragraph.runs[0]);
+    assert_eq!(character.font_size, Some(HalfPoints::new(40)));
+    let direct = styles.resolve_run(paragraph, &paragraph.runs[1]);
+    assert_eq!(direct.font_size, Some(HalfPoints::new(30)));
+    let inherited = styles.resolve_run(paragraph, &paragraph.runs[2]);
+    assert_eq!(inherited.font_size, Some(HalfPoints::new(52)));
+}
+
+#[test]
+fn direct_off_overrides_style_on() {
+    // R-01 par. 4.5: an explicit off is a value that overrides
+    // the style declaration.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="BoldPara">"#,
+        r#"<w:name w:val="BoldPara"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:rPr><w:b/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="BoldPara"/></w:pPr><w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.bold, Some(false));
+}
+
+#[test]
+fn unknown_pstyle_falls_back_to_default_with_note() {
+    // R-01 D2: an unknown style reference resolves as if it were
+    // absent (default of the type) and is noted, never an error.
+    let styles_xml = format!(
+        concat!(
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="200"/></w:pPr></w:pPrDefault></w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/><w:pPr><w:spacing w:after="100"/></w:pPr></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        common::W_NS
+    );
+    let (document, styles) = resolve_parts(
+        &wrap_body(r#"<w:p><w:pPr><w:pStyle w:val="Ghost"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#),
+        Some(&styles_xml),
+        None,
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(100)));
+    assert!(has_note(
+        styles.report(),
+        &StyleNote::UnknownStyleRef {
+            style_id: "Ghost".to_owned()
+        }
+    ));
+}
+
+#[test]
+fn based_on_cycle_is_cut_with_note() {
+    // R-01 D3: a basedOn cycle is truncated at the first repeated
+    // style and noted; never an error, never a loop.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="LoopA">"#,
+        r#"<w:name w:val="LoopA"/><w:basedOn w:val="LoopB"/>"#,
+        r#"<w:pPr><w:spacing w:after="111"/></w:pPr></w:style>"#,
+        r#"<w:style w:type="paragraph" w:styleId="LoopB">"#,
+        r#"<w:name w:val="LoopB"/><w:basedOn w:val="LoopA"/>"#,
+        r#"<w:pPr><w:spacing w:before="222"/></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="LoopA"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(111)));
+    assert_eq!(props.spacing_before, Some(Twips::new(222)));
+    assert!(has_note(
+        styles.report(),
+        &StyleNote::BasedOnCycle {
+            style_id: "LoopA".to_owned()
+        }
+    ));
+}
+
+#[test]
+fn based_on_missing_parent_truncates_with_note() {
+    // R-01 D3: a basedOn pointing at nothing truncates the chain
+    // and is noted.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Orphan">"#,
+        r#"<w:name w:val="Orphan"/><w:basedOn w:val="Nobody"/>"#,
+        r#"<w:pPr><w:spacing w:after="150"/></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Orphan"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(150)));
+    assert!(has_note(
+        styles.report(),
+        &StyleNote::BasedOnMissing {
+            style_id: "Orphan".to_owned(),
+            parent: "Nobody".to_owned()
+        }
+    ));
+}
+
+#[test]
+fn localized_default_style_id_resolves() {
+    // R-01 par. 5 (evidence 7.1): the Word dialect of the
+    // laundered tier localizes style ids; the default is found
+    // through w:default, never through the name.
+    let styles_xml = concat!(
+        r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="200"/></w:pPr></w:pPrDefault></w:docDefaults>"#,
+        r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normale">"#,
+        r#"<w:name w:val="Normal"/><w:pPr><w:spacing w:after="120"/></w:pPr></w:style>"#,
+        r#"</w:styles>"#,
+    );
+    let (document, styles) = resolve_parts(
+        &wrap_body(r#"<w:p><w:r><w:t>x</w:t></w:r></w:p>"#),
+        Some(styles_xml),
+        None,
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(120)));
+}
+
+#[test]
+fn rstyle_through_linked_paragraph_style() {
+    // R-01 D4: an rStyle pointing at a paragraph style resolves
+    // through the character style it is linked to.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Titolo">"#,
+        r#"<w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:link w:val="TitoloCar"/>"#,
+        r#"<w:rPr><w:sz w:val="52"/></w:rPr></w:style>"#,
+        r#"<w:style w:type="character" w:styleId="TitoloCar">"#,
+        r#"<w:name w:val="Title Char"/><w:rPr><w:i/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:r><w:rPr><w:rStyle w:val="Titolo"/></w:rPr><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.italic, Some(true));
+    // The paragraph style rPr still applies underneath the linked
+    // character style.
+    assert_eq!(run.font_size, Some(HalfPoints::new(52)));
+}
+
+#[test]
+fn rstyle_to_wrong_type_is_ignored_with_note() {
+    // R-01 D4: an rStyle toward a non-paragraph, non-character
+    // style is ignored and noted.
+    let extra = concat!(
+        r#"<w:style w:type="table" w:styleId="Tabella">"#,
+        r#"<w:name w:val="Tabella"/><w:rPr><w:b/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:r><w:rPr><w:rStyle w:val="Tabella"/></w:rPr><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.bold, None);
+    assert!(has_note(
+        styles.report(),
+        &StyleNote::WrongStyleType {
+            style_id: "Tabella".to_owned()
+        }
+    ));
+}
+
+#[test]
+fn numpr_without_numid_yields_no_numbering() {
+    // R-01 par. 5 (evidence 7.7): the Subtitle style of the corpus
+    // template carries a numPr without numId; LibreOffice renders
+    // no marker, so there is no numbering to resolve.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Subtitle">"#,
+        r#"<w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:numPr><w:ilvl w:val="1"/></w:numPr></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Subtitle"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.numbering, None);
+}
+
+#[test]
+fn direct_tabs_pass_through_and_style_tabs_are_dropped() {
+    // I-03 extension (9 Nov 2026): the vocabulary carries tabs as
+    // a Vec, R-01 defines no Vec merge - only the direct stops of
+    // the paragraph survive; the style declarations are counted as
+    // dropped.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Tabbed">"#,
+        r#"<w:name w:val="Tabbed"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:tabs><w:tab w:val="center" w:pos="4680"/></w:tabs></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Tabbed"/><w:tabs><w:tab w:val="right" w:pos="9360"/></w:tabs></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.tabs.len(), 1);
+    assert_eq!(props.tabs[0].position, Twips::new(9360));
+    assert_eq!(
+        dropped_count(styles.report(), &Property::Other("w:tabs".to_owned())),
+        Some(1)
+    );
+}
+
+#[test]
+fn missing_styles_part_resolves_directs_only() {
+    // I-03: parts absent => no error, direct properties only, and
+    // the report carries the note (StyleNote::StylesPartMissing,
+    // ratified 9 Nov 2026).
+    let bytes = bare_docx(&wrap_body(
+        r#"<w:p><w:pPr><w:spacing w:after="50"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>x</w:t></w:r></w:p>"#,
+    ));
+    let package = Package::from_bytes(&bytes).expect("package opens");
+    let document = parse(&package).expect("parse succeeds");
+    let styles = Styles::from_package(&package).expect("styles open");
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(50)));
+    assert_eq!(props.spacing_before, None);
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.font_size, Some(HalfPoints::new(24)));
+    assert_eq!(run.font_family, None);
+    assert!(has_note(styles.report(), &StyleNote::StylesPartMissing));
+}
+
+#[test]
+fn theme_unresolved_slot_is_noted() {
+    // R-01 par. 4.4: a theme reference whose theme slot is empty
+    // leaves the font undeclared and is noted per slot.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Themed">"#,
+        r#"<w:name w:val="Themed"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:rPr><w:rFonts w:asciiTheme="majorHAnsi"/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_parts(
+        &wrap_body(r#"<w:p><w:pPr><w:pStyle w:val="Themed"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#),
+        Some(&base_styles(extra)),
+        Some(common::EMPTY_THEME),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.font_family, None);
+    assert!(has_note(
+        styles.report(),
+        &StyleNote::ThemeFontUnresolved {
+            slot: ThemeSlot::Ascii
+        }
+    ));
+}
+
+#[test]
+fn direct_font_theme_reference_resolves_against_theme() {
+    // R-01 par. 4.4 (I-02 amendment): the theme reference of a
+    // direct rPr crosses the parser and resolves here; the
+    // reference is consumed (font_family set, font_theme cleared).
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:r><w:rPr><w:rFonts w:asciiTheme="majorHAnsi"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
+        &base_styles(""),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.font_family.as_deref(), Some("Calibri"));
+    assert_eq!(run.font_theme, None);
+}
+
+#[test]
+fn duplicate_default_first_wins_with_note() {
+    // R-01 D3: two defaults of the same type - the first in
+    // document order wins, and the report notes it.
+    let styles_xml = concat!(
+        r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="200"/></w:pPr></w:pPrDefault></w:docDefaults>"#,
+        r#"<w:style w:type="paragraph" w:default="1" w:styleId="First">"#,
+        r#"<w:name w:val="First"/><w:pPr><w:spacing w:after="100"/></w:pPr></w:style>"#,
+        r#"<w:style w:type="paragraph" w:default="1" w:styleId="Second">"#,
+        r#"<w:name w:val="Second"/><w:pPr><w:spacing w:after="999"/></w:pPr></w:style>"#,
+        r#"</w:styles>"#,
+    );
+    let (document, styles) = resolve_parts(
+        &wrap_body(r#"<w:p><w:r><w:t>x</w:t></w:r></w:p>"#),
+        Some(styles_xml),
+        None,
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(100)));
+    assert!(has_note(
+        styles.report(),
+        &StyleNote::DuplicateDefault {
+            style_type: StyleType::Paragraph
+        }
+    ));
+}
+
+#[test]
+fn duplicate_style_id_first_wins_with_note() {
+    // Two styles sharing one id: the first in document order wins
+    // and the report notes the duplicate.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Dup">"#,
+        r#"<w:name w:val="Dup first"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:spacing w:after="100"/></w:pPr></w:style>"#,
+        r#"<w:style w:type="paragraph" w:styleId="Dup">"#,
+        r#"<w:name w:val="Dup second"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:spacing w:after="999"/></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Dup"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(100)));
+    assert!(has_note(
+        styles.report(),
+        &StyleNote::DuplicateStyleId {
+            style_id: "Dup".to_owned()
+        }
+    ));
+}
+
+#[test]
+fn font_slot_divergence_is_noted() {
+    // R-01 D5: the hAnsi/eastAsia/cs slots are resolved
+    // internally but not carried by the vocabulary; a divergence
+    // from the ascii slot is a note.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Divergent">"#,
+        r#"<w:name w:val="Divergent"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:rPr><w:rFonts w:ascii="Ari" w:hAnsi="Bet"/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Divergent"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.font_family.as_deref(), Some("Ari"));
+    assert!(has_note(
+        styles.report(),
+        &StyleNote::FontSlotDivergence {
+            slot: ThemeSlot::HAnsi
+        }
+    ));
+}
+
+#[test]
+fn underline_none_is_noted_and_undeclared() {
+    // R-01 D8: u val="none" conflates with "not declared"; the
+    // style-level declaration is noted by the resolver.
+    let extra = concat!(
+        r#"<w:style w:type="character" w:styleId="Quiet">"#,
+        r#"<w:name w:val="Quiet"/><w:rPr><w:u w:val="none"/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:r><w:rPr><w:rStyle w:val="Quiet"/></w:rPr><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.underline, None);
+    assert!(has_note(styles.report(), &StyleNote::UnderlineNone));
+}
+
+#[test]
+fn theme_color_without_val_is_noted() {
+    // R-01 D7: a color declared only through themeColor leaves the
+    // color undeclared and is noted.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="ThemedColor">"#,
+        r#"<w:name w:val="ThemedColor"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:rPr><w:color w:themeColor="accent1"/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="ThemedColor"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.color, None);
+    assert!(has_note(styles.report(), &StyleNote::ColorThemeWithoutVal));
+}
+
+#[test]
+fn resolution_is_deterministic() {
+    // I-03 invariant: same Styles, same input, same output - the
+    // resolution is pure and carries no mutable state.
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Normal"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(""),
+    );
+    let paragraph = paragraph(&document, 0);
+    let first = styles.resolve_paragraph(paragraph);
+    let second = styles.resolve_paragraph(paragraph);
+    assert_eq!(first, second);
+    let run_first = styles.resolve_run(paragraph, &paragraph.runs[0]);
+    let run_second = styles.resolve_run(paragraph, &paragraph.runs[0]);
+    assert_eq!(run_first, run_second);
+}
+
+#[test]
+fn dropped_properties_are_counted_on_the_closure() {
+    // R-01 D6/D9 + I-03 extension: the declarations the cascade
+    // drops are counted on the closure of the document references
+    // (docDefaults + referenced styles + ancestors).
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Kerned">"#,
+        r#"<w:name w:val="Kerned"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:rPr><w:kern w:val="28"/><w:sz w:val="40"/><w:szCs w:val="40"/><w:spacing w:val="5"/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Kerned"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let report = styles.report();
+    // docDefaults szCs 22 + Kerned szCs 40.
+    assert_eq!(
+        dropped_count(report, &Property::ComplexScriptVariant),
+        Some(2)
+    );
+    assert_eq!(dropped_count(report, &Property::Kerning), Some(1));
+    assert_eq!(dropped_count(report, &Property::CharacterSpacing), Some(1));
+    assert_eq!(dropped_count(report, &Property::Language), Some(1));
+    let _ = paragraph(&document, 0);
+}
+
+#[test]
+fn underline_and_vertalign_map_through_the_cascade() {
+    // The resolved run carries the vocabulary values of the style
+    // chain (R-01 par. 4.5) - a sanity check that the character
+    // formatting survives the merge, not just the defaults.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Marked">"#,
+        r#"<w:name w:val="Marked"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:rPr><w:u w:val="single"/><w:vertAlign w:val="superscript"/></w:rPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Marked"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.underline, Some(UnderlineStyle::Single));
+    assert_eq!(run.vert_align, Some(VertAlign::Superscript));
+}

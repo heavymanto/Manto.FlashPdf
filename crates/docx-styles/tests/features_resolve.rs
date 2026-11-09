@@ -1,0 +1,328 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 corpus tests of the style resolution (task T08): the five
+//! `features\` files chosen by the reviewer (f-01, f-02, f-03,
+//! f-06, f-07) with expectations hand-computed from the raw XML of
+//! the documents and of the shared python-docx template
+//! (`TMP\t08\red_files.txt` and `details.txt`, session of 9 Nov
+//! 2026). Template facts the values depend on: docDefaults
+//! minorHAnsi + sz 22 / spacing after=200 line=276 auto; theme
+//! major.latin=Calibri, minor.latin=Cambria, ea/cs empty.
+//!
+//! Slow lane: `--features bench`, local bench only (the testbench
+//! tree lives outside the repo, AGENTS.md).
+
+#![cfg(feature = "bench")]
+
+use std::path::{Path, PathBuf};
+
+use docx_model::parse;
+use docx_model::{Block, Color, Document, LineSpacing, Paragraph};
+use docx_styles::{Property, StyleNote, Styles, ThemeSlot};
+use mrp_units::{HalfPoints, Twips};
+use ooxml_pkg::Package;
+
+fn corpus_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../testbench/corpus")
+        .canonicalize()
+        .expect("testbench corpus not found")
+}
+
+fn open_feature(name: &str) -> (Document, Styles) {
+    let path = corpus_root().join("features").join(format!("{name}.docx"));
+    let package = Package::open(&path)
+        .unwrap_or_else(|err| panic!("{}: open failed: {err}", path.display()));
+    let document = parse(&package)
+        .unwrap_or_else(|err| panic!("{}: parse failed: {err}", path.display()));
+    let styles = Styles::from_package(&package)
+        .unwrap_or_else(|err| panic!("{}: styles failed: {err}", path.display()));
+    (document, styles)
+}
+
+fn paragraph(document: &Document, index: usize) -> &Paragraph {
+    let Block::Paragraph(paragraph) = &document.sections[0].body[index] else {
+        panic!("block {index} is not a paragraph");
+    };
+    paragraph
+}
+
+fn dropped_count(styles: &Styles, property: &Property) -> Option<usize> {
+    styles
+        .report()
+        .dropped
+        .iter()
+        .find(|dropped| &dropped.property == property)
+        .map(|dropped| dropped.count)
+}
+
+#[test]
+fn f01_title_resolves_the_full_cascade() {
+    // p[0] carries only pStyle=Title; every effective value comes
+    // from the chain: docDefaults -> Normal -> Title (R-01 par. 4).
+    let (document, styles) = open_feature("f-01");
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.spacing_after, Some(Twips::new(300)));
+    assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.0)));
+    assert!(props.contextual_spacing);
+    assert!(!props.keep_with_next);
+    assert_eq!(props.numbering, None);
+    assert!(props.tabs.is_empty());
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.font_family.as_deref(), Some("Calibri"));
+    assert_eq!(run.font_theme, None);
+    assert_eq!(run.font_size, Some(HalfPoints::new(52)));
+    assert_eq!(
+        run.color,
+        Some(Color {
+            r: 0x17,
+            g: 0x36,
+            b: 0x5D
+        })
+    );
+    assert_eq!(run.bold, None);
+    assert_eq!(run.italic, None);
+}
+
+#[test]
+fn f01_body_resolves_doc_defaults() {
+    // The nine unstyled paragraphs resolve to docDefaults: body
+    // Cambria 11 pt, 10 pt after, 1.15 line spacing (R-01 par. 4.1
+    // and evidence 7.2/7.3).
+    let (document, styles) = open_feature("f-01");
+    for index in 1..10 {
+        let props = styles.resolve_paragraph(paragraph(&document, index));
+        assert_eq!(props.spacing_after, Some(Twips::new(200)));
+        assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.15)));
+        assert!(!props.contextual_spacing);
+        let run = styles.resolve_run(paragraph(&document, index), &paragraph(&document, index).runs[0]);
+        assert_eq!(run.font_family.as_deref(), Some("Cambria"));
+        assert_eq!(run.font_size, Some(HalfPoints::new(22)));
+        assert_eq!(run.color, None);
+    }
+}
+
+#[test]
+fn f01_report_notes_and_dropped() {
+    // The template theme leaves the East-Asian and complex-script
+    // slots empty: noted per slot (R-01 par. 4.4). The closure of
+    // f-01 is docDefaults + Normal + Title (+ the empty default
+    // character style): the formatting the vocabulary does not
+    // carry is counted (R-01 D6/D9).
+    let (document, styles) = open_feature("f-01");
+    let report = styles.report();
+    assert!(report.notes.iter().any(|note| *note
+        == StyleNote::ThemeFontUnresolved {
+            slot: ThemeSlot::EastAsia
+        }));
+    assert!(report.notes.iter().any(|note| *note
+        == StyleNote::ThemeFontUnresolved {
+            slot: ThemeSlot::Cs
+        }));
+    assert_eq!(
+        dropped_count(&styles, &Property::ComplexScriptVariant),
+        Some(2)
+    );
+    assert_eq!(dropped_count(&styles, &Property::Language), Some(1));
+    assert_eq!(dropped_count(&styles, &Property::ParagraphBorder), Some(1));
+    assert_eq!(dropped_count(&styles, &Property::CharacterSpacing), Some(1));
+    assert_eq!(dropped_count(&styles, &Property::Kerning), Some(1));
+    let _ = paragraph(&document, 0);
+}
+
+#[test]
+fn f02_direct_run_formatting_wins() {
+    // Direct run properties override the inherited defaults
+    // (R-01 par. 4.2.5): bold/italic/underline, sizes, explicit
+    // fonts beating the theme reference (D1).
+    let (document, styles) = open_feature("f-02");
+    let body = paragraph(&document, 1);
+    assert_eq!(
+        styles.resolve_run(body, &body.runs[2]).bold,
+        Some(true)
+    );
+    assert_eq!(
+        styles.resolve_run(body, &body.runs[3]).italic,
+        Some(true)
+    );
+    assert_eq!(
+        styles.resolve_run(body, &body.runs[4]).underline,
+        Some(docx_model::UnderlineStyle::Single)
+    );
+    let sizes = paragraph(&document, 2);
+    assert_eq!(
+        styles.resolve_run(sizes, &sizes.runs[0]).font_size,
+        Some(HalfPoints::new(18))
+    );
+    assert_eq!(
+        styles.resolve_run(sizes, &sizes.runs[1]).font_size,
+        Some(HalfPoints::new(32))
+    );
+    let fonts = paragraph(&document, 3);
+    assert_eq!(
+        styles.resolve_run(fonts, &fonts.runs[0]).font_family.as_deref(),
+        Some("Georgia")
+    );
+    assert_eq!(
+        styles.resolve_run(fonts, &fonts.runs[1]).font_family.as_deref(),
+        Some("Trebuchet MS")
+    );
+    assert_eq!(
+        styles.resolve_run(paragraph(&document, 4), &paragraph(&document, 4).runs[0]).bold,
+        Some(true)
+    );
+    assert_eq!(
+        styles.resolve_run(paragraph(&document, 5), &paragraph(&document, 5).runs[0]).italic,
+        Some(true)
+    );
+    let mixed = paragraph(&document, 6);
+    let mixed_run = styles.resolve_run(mixed, &mixed.runs[0]);
+    assert_eq!(mixed_run.font_size, Some(HalfPoints::new(24)));
+    assert_eq!(mixed_run.underline, Some(docx_model::UnderlineStyle::Single));
+}
+
+#[test]
+fn f03_vertalign_highlight_color_and_monospace() {
+    let (document, styles) = open_feature("f-03");
+    let scripts = paragraph(&document, 1);
+    assert_eq!(
+        styles.resolve_run(scripts, &scripts.runs[2]).vert_align,
+        Some(docx_model::VertAlign::Subscript)
+    );
+    assert_eq!(
+        styles.resolve_run(scripts, &scripts.runs[4]).vert_align,
+        Some(docx_model::VertAlign::Superscript)
+    );
+    let colors = paragraph(&document, 2);
+    assert_eq!(
+        styles.resolve_run(colors, &colors.runs[0]).highlight,
+        Some(Color {
+            r: 0xFF,
+            g: 0xFF,
+            b: 0x00
+        })
+    );
+    assert_eq!(
+        styles.resolve_run(colors, &colors.runs[1]).color,
+        Some(Color {
+            r: 0xC0,
+            g: 0x50,
+            b: 0x4D
+        })
+    );
+    let mono = paragraph(&document, 3);
+    let mono_run = styles.resolve_run(mono, &mono.runs[1]);
+    assert_eq!(mono_run.font_family.as_deref(), Some("Consolas"));
+    assert_eq!(mono_run.font_size, Some(HalfPoints::new(18)));
+}
+
+#[test]
+fn f06_direct_spacing_lines_and_flags() {
+    let (document, styles) = open_feature("f-06");
+    // p[1]: direct before/after, line spacing inherited (1.15).
+    let props = styles.resolve_paragraph(paragraph(&document, 1));
+    assert_eq!(props.spacing_before, Some(Twips::new(360)));
+    assert_eq!(props.spacing_after, Some(Twips::new(120)));
+    assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.15)));
+    // p[4]: exact line rule; after still inherited from docDefaults.
+    let props = styles.resolve_paragraph(paragraph(&document, 4));
+    assert_eq!(props.line_spacing, Some(LineSpacing::Exact(Twips::new(280))));
+    assert_eq!(props.spacing_after, Some(Twips::new(200)));
+    assert_eq!(props.spacing_before, None);
+    // p[7]: multiple 1.5.
+    let props = styles.resolve_paragraph(paragraph(&document, 7));
+    assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.5)));
+    // p[8]: keepNext. p[9]: widowControl off (an explicit value).
+    assert!(styles.resolve_paragraph(paragraph(&document, 8)).keep_with_next);
+    assert_eq!(
+        styles.resolve_paragraph(paragraph(&document, 9)).widow_control,
+        Some(false)
+    );
+}
+
+#[test]
+fn f07_heading_chain_resolution() {
+    let (document, styles) = open_feature("f-07");
+    // p[1] Subtitle: italic, major font, 12 pt, accent color; the
+    // numPr without numId yields no numbering (R-01 par. 5).
+    let subtitle = styles.resolve_paragraph(paragraph(&document, 1));
+    assert_eq!(subtitle.numbering, None);
+    assert_eq!(subtitle.spacing_after, Some(Twips::new(200)));
+    assert_eq!(subtitle.line_spacing, Some(LineSpacing::Multiple(1.15)));
+    let run = styles.resolve_run(paragraph(&document, 1), &paragraph(&document, 1).runs[0]);
+    assert_eq!(run.italic, Some(true));
+    assert_eq!(run.font_family.as_deref(), Some("Calibri"));
+    assert_eq!(run.font_size, Some(HalfPoints::new(24)));
+    assert_eq!(
+        run.color,
+        Some(Color {
+            r: 0x4F,
+            g: 0x81,
+            b: 0xBD
+        })
+    );
+    // p[2] Heading1 (+ direct keepNext): 24 pt before, 0 after,
+    // bold 14 pt in the major font, darker blue.
+    let heading1 = styles.resolve_paragraph(paragraph(&document, 2));
+    assert_eq!(heading1.spacing_before, Some(Twips::new(480)));
+    assert_eq!(heading1.spacing_after, Some(Twips::new(0)));
+    assert!(heading1.keep_with_next);
+    let run = styles.resolve_run(paragraph(&document, 2), &paragraph(&document, 2).runs[0]);
+    assert_eq!(run.bold, Some(true));
+    assert_eq!(run.font_size, Some(HalfPoints::new(28)));
+    assert_eq!(
+        run.color,
+        Some(Color {
+            r: 0x36,
+            g: 0x5F,
+            b: 0x91
+        })
+    );
+    assert_eq!(run.font_family.as_deref(), Some("Calibri"));
+    // p[5] Heading2: 10 pt before, 0 after, bold 13 pt.
+    let heading2 = styles.resolve_paragraph(paragraph(&document, 5));
+    assert_eq!(heading2.spacing_before, Some(Twips::new(200)));
+    assert_eq!(heading2.spacing_after, Some(Twips::new(0)));
+    let run = styles.resolve_run(paragraph(&document, 5), &paragraph(&document, 5).runs[0]);
+    assert_eq!(run.bold, Some(true));
+    assert_eq!(run.font_size, Some(HalfPoints::new(26)));
+    // p[8] Heading3 declares no sz: the run inherits 22 from
+    // docDefaults through the chain.
+    let run = styles.resolve_run(paragraph(&document, 8), &paragraph(&document, 8).runs[0]);
+    assert_eq!(run.bold, Some(true));
+    assert_eq!(run.font_size, Some(HalfPoints::new(22)));
+    // p[11] Heading4: keep_with_next comes from the style only
+    // (no direct flag), bold + italic, sz inherited.
+    let heading4 = styles.resolve_paragraph(paragraph(&document, 11));
+    assert!(heading4.keep_with_next);
+    let run = styles.resolve_run(paragraph(&document, 11), &paragraph(&document, 11).runs[0]);
+    assert_eq!(run.bold, Some(true));
+    assert_eq!(run.italic, Some(true));
+    assert_eq!(run.font_size, Some(HalfPoints::new(22)));
+    // p[3] unstyled body: docDefaults.
+    let run = styles.resolve_run(paragraph(&document, 3), &paragraph(&document, 3).runs[0]);
+    assert_eq!(run.font_family.as_deref(), Some("Cambria"));
+    assert_eq!(run.font_size, Some(HalfPoints::new(22)));
+}
+
+#[test]
+fn f07_dropped_counts() {
+    // Closure of f-07: docDefaults + Normal + Title + Subtitle +
+    // Heading1-4 (+ the empty default character style). Every
+    // formatting declaration the vocabulary does not carry is
+    // counted once (R-01 D6/D9, I-03 extension 9 Nov 2026).
+    let (document, styles) = open_feature("f-07");
+    assert_eq!(
+        dropped_count(&styles, &Property::ComplexScriptVariant),
+        Some(11)
+    );
+    assert_eq!(dropped_count(&styles, &Property::Language), Some(1));
+    assert_eq!(dropped_count(&styles, &Property::ParagraphBorder), Some(1));
+    assert_eq!(dropped_count(&styles, &Property::CharacterSpacing), Some(2));
+    assert_eq!(dropped_count(&styles, &Property::Kerning), Some(1));
+    assert_eq!(dropped_count(&styles, &Property::KeepLines), Some(4));
+    assert_eq!(dropped_count(&styles, &Property::OutlineLevel), Some(4));
+    let _ = paragraph(&document, 0);
+}
