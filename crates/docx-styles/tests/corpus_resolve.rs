@@ -51,9 +51,8 @@ fn whole_corpus_resolves_without_error() {
             }
             let package = Package::open(&path)
                 .unwrap_or_else(|err| panic!("{}: open failed: {err}", path.display()));
-            let document = parse(&package).unwrap_or_else(|err| {
-                panic!("{}: parse failed: {err}", path.display())
-            });
+            let document = parse(&package)
+                .unwrap_or_else(|err| panic!("{}: parse failed: {err}", path.display()));
             let styles = Styles::from_package(&package).unwrap_or_else(|err| {
                 panic!(
                     "{}: styles failed (a valid file is never refused): {err}",
@@ -78,9 +77,7 @@ fn whole_corpus_resolves_without_error() {
         resolved >= 78,
         "expected at least 78 corpus documents, resolved {resolved}"
     );
-    eprintln!(
-        "corpus resolution: {resolved} documents, {paragraphs} paragraphs, {runs} runs"
-    );
+    eprintln!("corpus resolution: {resolved} documents, {paragraphs} paragraphs, {runs} runs");
 }
 
 /// Resolve every paragraph and run of a document: never panics,
@@ -120,7 +117,7 @@ fn count_runs(document: &Document) -> usize {
             _ => None,
         })
         .flat_map(|paragraph| &paragraph.runs)
-        .map(|run| run_tree_size(run))
+        .map(run_tree_size)
         .sum()
 }
 

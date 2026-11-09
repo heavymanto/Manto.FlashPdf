@@ -33,10 +33,10 @@ fn corpus_root() -> PathBuf {
 
 fn open_feature(name: &str) -> (Document, Styles) {
     let path = corpus_root().join("features").join(format!("{name}.docx"));
-    let package = Package::open(&path)
-        .unwrap_or_else(|err| panic!("{}: open failed: {err}", path.display()));
-    let document = parse(&package)
-        .unwrap_or_else(|err| panic!("{}: parse failed: {err}", path.display()));
+    let package =
+        Package::open(&path).unwrap_or_else(|err| panic!("{}: open failed: {err}", path.display()));
+    let document =
+        parse(&package).unwrap_or_else(|err| panic!("{}: parse failed: {err}", path.display()));
     let styles = Styles::from_package(&package)
         .unwrap_or_else(|err| panic!("{}: styles failed: {err}", path.display()));
     (document, styles)
@@ -97,7 +97,10 @@ fn f01_body_resolves_doc_defaults() {
         assert_eq!(props.spacing_after, Some(Twips::new(200)));
         assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.15)));
         assert!(!props.contextual_spacing);
-        let run = styles.resolve_run(paragraph(&document, index), &paragraph(&document, index).runs[0]);
+        let run = styles.resolve_run(
+            paragraph(&document, index),
+            &paragraph(&document, index).runs[0],
+        );
         assert_eq!(run.font_family.as_deref(), Some("Cambria"));
         assert_eq!(run.font_size, Some(HalfPoints::new(22)));
         assert_eq!(run.color, None);
@@ -113,14 +116,12 @@ fn f01_report_notes_and_dropped() {
     // carry is counted (R-01 D6/D9).
     let (document, styles) = open_feature("f-01");
     let report = styles.report();
-    assert!(report.notes.iter().any(|note| *note
-        == StyleNote::ThemeFontUnresolved {
-            slot: ThemeSlot::EastAsia
-        }));
-    assert!(report.notes.iter().any(|note| *note
-        == StyleNote::ThemeFontUnresolved {
-            slot: ThemeSlot::Cs
-        }));
+    assert!(report.notes.contains(&StyleNote::ThemeFontUnresolved {
+        slot: ThemeSlot::EastAsia
+    }));
+    assert!(report.notes.contains(&StyleNote::ThemeFontUnresolved {
+        slot: ThemeSlot::Cs
+    }));
     assert_eq!(
         dropped_count(&styles, &Property::ComplexScriptVariant),
         Some(2)
@@ -139,14 +140,8 @@ fn f02_direct_run_formatting_wins() {
     // fonts beating the theme reference (D1).
     let (document, styles) = open_feature("f-02");
     let body = paragraph(&document, 1);
-    assert_eq!(
-        styles.resolve_run(body, &body.runs[2]).bold,
-        Some(true)
-    );
-    assert_eq!(
-        styles.resolve_run(body, &body.runs[3]).italic,
-        Some(true)
-    );
+    assert_eq!(styles.resolve_run(body, &body.runs[2]).bold, Some(true));
+    assert_eq!(styles.resolve_run(body, &body.runs[3]).italic, Some(true));
     assert_eq!(
         styles.resolve_run(body, &body.runs[4]).underline,
         Some(docx_model::UnderlineStyle::Single)
@@ -162,25 +157,38 @@ fn f02_direct_run_formatting_wins() {
     );
     let fonts = paragraph(&document, 3);
     assert_eq!(
-        styles.resolve_run(fonts, &fonts.runs[0]).font_family.as_deref(),
+        styles
+            .resolve_run(fonts, &fonts.runs[0])
+            .font_family
+            .as_deref(),
         Some("Georgia")
     );
     assert_eq!(
-        styles.resolve_run(fonts, &fonts.runs[1]).font_family.as_deref(),
+        styles
+            .resolve_run(fonts, &fonts.runs[1])
+            .font_family
+            .as_deref(),
         Some("Trebuchet MS")
     );
     assert_eq!(
-        styles.resolve_run(paragraph(&document, 4), &paragraph(&document, 4).runs[0]).bold,
+        styles
+            .resolve_run(paragraph(&document, 4), &paragraph(&document, 4).runs[0])
+            .bold,
         Some(true)
     );
     assert_eq!(
-        styles.resolve_run(paragraph(&document, 5), &paragraph(&document, 5).runs[0]).italic,
+        styles
+            .resolve_run(paragraph(&document, 5), &paragraph(&document, 5).runs[0])
+            .italic,
         Some(true)
     );
     let mixed = paragraph(&document, 6);
     let mixed_run = styles.resolve_run(mixed, &mixed.runs[0]);
     assert_eq!(mixed_run.font_size, Some(HalfPoints::new(24)));
-    assert_eq!(mixed_run.underline, Some(docx_model::UnderlineStyle::Single));
+    assert_eq!(
+        mixed_run.underline,
+        Some(docx_model::UnderlineStyle::Single)
+    );
 }
 
 #[test]
@@ -228,16 +236,25 @@ fn f06_direct_spacing_lines_and_flags() {
     assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.15)));
     // p[4]: exact line rule; after still inherited from docDefaults.
     let props = styles.resolve_paragraph(paragraph(&document, 4));
-    assert_eq!(props.line_spacing, Some(LineSpacing::Exact(Twips::new(280))));
+    assert_eq!(
+        props.line_spacing,
+        Some(LineSpacing::Exact(Twips::new(280)))
+    );
     assert_eq!(props.spacing_after, Some(Twips::new(200)));
     assert_eq!(props.spacing_before, None);
     // p[7]: multiple 1.5.
     let props = styles.resolve_paragraph(paragraph(&document, 7));
     assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.5)));
     // p[8]: keepNext. p[9]: widowControl off (an explicit value).
-    assert!(styles.resolve_paragraph(paragraph(&document, 8)).keep_with_next);
+    assert!(
+        styles
+            .resolve_paragraph(paragraph(&document, 8))
+            .keep_with_next
+    );
     assert_eq!(
-        styles.resolve_paragraph(paragraph(&document, 9)).widow_control,
+        styles
+            .resolve_paragraph(paragraph(&document, 9))
+            .widow_control,
         Some(false)
     );
 }

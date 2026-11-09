@@ -1,0 +1,157 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The cascade property bags (R-01 par. 4): the intermediate
+//! representation the style tables merge, one level over the other,
+//! before the final fold onto the I-02 vocabulary. The difference
+//! from `ParagraphProps`/`RunProps`: every field stays optional
+//! here (an explicit off is a value, distinct from absence, R-01
+//! par. 4.5) and the ascii font slot is one composite (explicit
+//! name or theme reference, D1/D5) resolved against the theme only
+//! at the end.
+
+use docx_model::{
+    Alignment, Color, Indent, LineSpacing, NumberingRef, ParagraphProps, RunProps, ThemeFontKind,
+    UnderlineStyle, VertAlign,
+};
+use mrp_units::{HalfPoints, Twips};
+
+/// One ascii-slot declaration: an explicit family name or a theme
+/// reference (D1: the explicit one wins inside a declaration).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SlotRef {
+    Explicit(String),
+    Theme(ThemeFontKind),
+}
+
+/// The four `w:rFonts` slots of one declaration, raw (D5: only
+/// ascii feeds `font_family`; the others are checked for
+/// divergence and dropped from the vocabulary).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct FontSlots {
+    pub ascii: Option<SlotRef>,
+    pub h_ansi: Option<SlotRef>,
+    pub east_asia: Option<SlotRef>,
+    pub cs: Option<SlotRef>,
+}
+
+/// Paragraph properties as the cascade merges them (R-01 par. 4.1).
+/// Tabs are not here: only the direct stops survive (I-03
+/// extension, 9 Nov 2026), style tabs are counted as dropped.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CascadeParagraph {
+    pub alignment: Option<Alignment>,
+    pub line_spacing: Option<LineSpacing>,
+    pub spacing_before: Option<Twips>,
+    pub spacing_after: Option<Twips>,
+    pub indent: Option<Indent>,
+    pub contextual_spacing: Option<bool>,
+    pub page_break_before: Option<bool>,
+    pub keep_with_next: Option<bool>,
+    pub widow_control: Option<bool>,
+    pub numbering: Option<NumberingRef>,
+}
+
+impl CascadeParagraph {
+    /// Overlay a higher-precedence declaration: a field it declares
+    /// replaces the lower one, a field it leaves out passes through
+    /// (R-01 par. 4: property by property).
+    pub(crate) fn overlay(&mut self, higher: &CascadeParagraph) {
+        self.alignment = higher.alignment.or(self.alignment);
+        self.line_spacing = higher.line_spacing.or(self.line_spacing);
+        self.spacing_before = higher.spacing_before.or(self.spacing_before);
+        self.spacing_after = higher.spacing_after.or(self.spacing_after);
+        self.indent = higher.indent.or(self.indent);
+        self.contextual_spacing = higher.contextual_spacing.or(self.contextual_spacing);
+        self.page_break_before = higher.page_break_before.or(self.page_break_before);
+        self.keep_with_next = higher.keep_with_next.or(self.keep_with_next);
+        self.widow_control = higher.widow_control.or(self.widow_control);
+        self.numbering = higher.numbering.or(self.numbering);
+    }
+
+    /// Fold the cascade onto the direct properties of one
+    /// paragraph (R-01 par. 4.1): the I-02 vocabulary is the output.
+    pub(crate) fn finish(&self, direct: &ParagraphProps) -> ParagraphProps {
+        ParagraphProps {
+            alignment: direct.alignment.or(self.alignment),
+            line_spacing: direct.line_spacing.or(self.line_spacing),
+            spacing_before: direct.spacing_before.or(self.spacing_before),
+            spacing_after: direct.spacing_after.or(self.spacing_after),
+            indent: direct.indent.or(self.indent),
+            // The three plain flags conflate "absent" with "off" in
+            // the vocabulary (I-02): the direct parser cannot tell
+            // them apart, so the merge is an OR - a declaration on
+            // at any level stays on. Declared limitation, recorded
+            // in the T08 report.
+            contextual_spacing: self.contextual_spacing.unwrap_or(false)
+                || direct.contextual_spacing,
+            page_break_before: self.page_break_before.unwrap_or(false) || direct.page_break_before,
+            keep_with_next: self.keep_with_next.unwrap_or(false) || direct.keep_with_next,
+            widow_control: direct.widow_control.or(self.widow_control),
+            numbering: direct.numbering.or(self.numbering),
+            // Only the direct stops survive (I-03 extension).
+            tabs: direct.tabs.clone(),
+        }
+    }
+}
+
+/// Run properties as the cascade merges them (R-01 par. 4.2).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CascadeRun {
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<UnderlineStyle>,
+    /// The ascii slot, as one composite (D1/D5).
+    pub ascii: Option<SlotRef>,
+    pub font_size: Option<HalfPoints>,
+    pub color: Option<Color>,
+    pub highlight: Option<Color>,
+    pub vert_align: Option<VertAlign>,
+}
+
+impl CascadeRun {
+    /// Overlay a higher-precedence declaration (R-01 par. 4).
+    pub(crate) fn overlay(&mut self, higher: &CascadeRun) {
+        self.bold = higher.bold.or(self.bold);
+        self.italic = higher.italic.or(self.italic);
+        self.underline = higher.underline.or(self.underline);
+        self.ascii = higher.ascii.clone().or(self.ascii.take());
+        self.font_size = higher.font_size.or(self.font_size);
+        self.color = higher.color.or(self.color);
+        self.highlight = higher.highlight.or(self.highlight);
+        self.vert_align = higher.vert_align.or(self.vert_align);
+    }
+
+    /// Fold the cascade onto the direct properties of one run and
+    /// resolve the theme reference of the ascii slot (R-01
+    /// par. 4.2/4.4). `font_theme` is consumed: the output carries
+    /// the resolved family, never the reference.
+    pub(crate) fn finish(&self, direct: &RunProps, theme: &crate::theme::Theme) -> RunProps {
+        // D1 at the direct level: an explicit family beats the
+        // direct theme reference; either beats the cascade slot.
+        let slot = if let Some(family) = &direct.font_family {
+            Some(SlotRef::Explicit(family.clone()))
+        } else {
+            direct
+                .font_theme
+                .map(SlotRef::Theme)
+                .or_else(|| self.ascii.clone())
+        };
+        let font_family = slot.and_then(|slot| match slot {
+            SlotRef::Explicit(name) => Some(name),
+            SlotRef::Theme(kind) => theme.resolve(kind).map(str::to_owned),
+        });
+        RunProps {
+            bold: direct.bold.or(self.bold),
+            italic: direct.italic.or(self.italic),
+            underline: direct.underline.or(self.underline),
+            font_family,
+            font_theme: None,
+            font_size: direct.font_size.or(self.font_size),
+            color: direct.color.or(self.color),
+            highlight: direct.highlight.or(self.highlight),
+            vert_align: direct.vert_align.or(self.vert_align),
+        }
+    }
+}

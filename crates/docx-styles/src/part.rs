@@ -1,0 +1,599 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The `word/styles.xml` parser (I-03): document defaults and style
+//! definitions, kept raw and faithful. Value semantics are R-01
+//! par. 4.5 (shared with the I-02 parser); what the vocabulary does
+//! not carry is counted per declaration (R-01 D6/D9), never silent.
+//! `w:latentStyles` is ignored entirely (R-01 par. 4.3).
+
+use quick_xml::events::{BytesStart, Event};
+
+use crate::cascade::{CascadeParagraph, CascadeRun, FontSlots, SlotRef};
+use crate::error::StylesError;
+use crate::report::{Property, StyleType};
+use crate::xml::{Scanner, attribute, attribute_i32, attribute_u32, on_off};
+use docx_model::{Alignment, Color, LineSpacing, ThemeFontKind, UnderlineStyle, VertAlign};
+use mrp_units::{HalfPoints, Twips};
+
+/// What one declaration block (`w:docDefaults`, or the `w:pPr` +
+/// `w:rPr` of one style) contributes, plus its transparency data.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Declaration {
+    pub paragraph: CascadeParagraph,
+    pub run: CascadeRun,
+    /// The raw `w:rFonts` slots of the `w:rPr`, for the theme and
+    /// divergence notes (D5).
+    pub fonts: Option<FontSlots>,
+    /// `w:u w:val="none"` somewhere in the rPr (D8).
+    pub underline_none: bool,
+    /// A `w:color` with only `w:themeColor` (D7).
+    pub color_theme_without_val: bool,
+    /// Declarations the vocabulary does not carry, counted (D9).
+    pub dropped: Vec<(Property, usize)>,
+}
+
+/// One `w:style` as written, in document order.
+#[derive(Debug, Clone)]
+pub(crate) struct RawStyle {
+    pub id: String,
+    pub style_type: StyleType,
+    pub is_default: bool,
+    pub based_on: Option<String>,
+    pub link: Option<String>,
+    pub declaration: Declaration,
+}
+
+/// The parsed `word/styles.xml`.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct StylesPart {
+    pub defaults: Declaration,
+    pub styles: Vec<RawStyle>,
+}
+
+/// Parse the whole part.
+pub(crate) fn parse(xml: &str, part: &str) -> Result<StylesPart, StylesError> {
+    let mut scanner = Scanner::new(xml, part);
+    let mut parsed = StylesPart::default();
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                match element.name().as_ref() {
+                    "w:docDefaults" => {
+                        if !empty {
+                            parse_doc_defaults(&mut scanner, &mut parsed.defaults)?;
+                        }
+                    }
+                    "w:latentStyles" => {
+                        // Gallery suggestions for the UI, 137 in the
+                        // python-docx template, 367 in the Word
+                        // dialect: no resolution meaning (R-01
+                        // par. 4.3).
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:style" => {
+                        if let Some(style) = parse_style(&mut scanner, &element, empty)? {
+                            parsed.styles.push(style);
+                        }
+                    }
+                    // The root `w:styles` and anything unknown:
+                    // walked through, never skipped - the style
+                    // definitions sit nested inside it, and a
+                    // dialect may wrap them in more structure.
+                    _ => {}
+                }
+            }
+            Event::Eof => return Ok(parsed),
+            _ => {}
+        }
+    }
+}
+
+/// `w:docDefaults`: the `w:rPrDefault`/`w:pPrDefault` children feed
+/// one declaration. Anything else is skipped.
+fn parse_doc_defaults(
+    scanner: &mut Scanner<'_>,
+    defaults: &mut Declaration,
+) -> Result<(), StylesError> {
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
+                "w:rPrDefault" => {
+                    if !empty {
+                        parse_default_child(scanner, "w:rPrDefault", defaults, true)?;
+                    }
+                }
+                "w:pPrDefault" => {
+                    if !empty {
+                        parse_default_child(scanner, "w:pPrDefault", defaults, false)?;
+                    }
+                }
+                _ => scanner.skip_content(empty)?,
+            },
+            Event::End(element) if element.name().as_ref() == "w:docDefaults" => {
+                return Ok(());
+            }
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// One `w:rPrDefault`/`w:pPrDefault`: its `w:rPr`/`w:pPr` child
+/// feeds the matching side of the declaration.
+fn parse_default_child(
+    scanner: &mut Scanner<'_>,
+    parent: &str,
+    defaults: &mut Declaration,
+    run_side: bool,
+) -> Result<(), StylesError> {
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                match (run_side, element.name().as_ref()) {
+                    (true, "w:rPr") => {
+                        parse_rpr(scanner, defaults, empty)?;
+                    }
+                    (false, "w:pPr") => {
+                        parse_ppr(
+                            scanner,
+                            &mut defaults.paragraph,
+                            &mut defaults.dropped,
+                            empty,
+                        )?;
+                    }
+                    _ => scanner.skip_content(empty)?,
+                }
+            }
+            Event::End(element) if element.name().as_ref() == parent => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// One `w:style`. A style without `w:styleId` is broken beyond use:
+/// skipped, not an error (the resolution never sees it).
+fn parse_style(
+    scanner: &mut Scanner<'_>,
+    element: &BytesStart<'_>,
+    empty: bool,
+) -> Result<Option<RawStyle>, StylesError> {
+    let id = match attribute(scanner, element, "w:styleId")? {
+        Some(id) if !id.is_empty() => id,
+        _ => {
+            scanner.skip_content(empty)?;
+            return Ok(None);
+        }
+    };
+    let style_type = match attribute(scanner, element, "w:type")?.as_deref() {
+        Some("character") => StyleType::Character,
+        Some("table") => StyleType::Table,
+        Some("numbering") => StyleType::Numbering,
+        // The OOXML default when `w:type` is absent.
+        _ => StyleType::Paragraph,
+    };
+    let is_default = matches!(
+        attribute(scanner, element, "w:default")?.as_deref(),
+        Some("true") | Some("1") | Some("on")
+    );
+    let mut style = RawStyle {
+        id,
+        style_type,
+        is_default,
+        based_on: None,
+        link: None,
+        declaration: Declaration::default(),
+    };
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => {
+                    match child.name().as_ref() {
+                        "w:basedOn" => {
+                            style.based_on = attribute(scanner, &child, "w:val")?;
+                            scanner.skip_content(empty)?;
+                        }
+                        "w:link" => {
+                            style.link = attribute(scanner, &child, "w:val")?;
+                            scanner.skip_content(empty)?;
+                        }
+                        "w:pPr" => {
+                            parse_ppr(
+                                scanner,
+                                &mut style.declaration.paragraph,
+                                &mut style.declaration.dropped,
+                                empty,
+                            )?;
+                        }
+                        "w:rPr" => {
+                            parse_rpr(scanner, &mut style.declaration, empty)?;
+                        }
+                        // Name, aliases, next, uiPriority, qFormat,
+                        // rsid, table machinery (`w:tblPr` and
+                        // friends): metadata or other style types'
+                        // machinery, not cascade declarations.
+                        _ => scanner.skip_content(empty)?,
+                    }
+                }
+                Event::End(child) if child.name().as_ref() == "w:style" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(Some(style))
+}
+
+/// One `w:pPr` (R-01 par. 4.5): paragraph declarations, verbatim.
+fn parse_ppr(
+    scanner: &mut Scanner<'_>,
+    paragraph: &mut CascadeParagraph,
+    dropped: &mut Vec<(Property, usize)>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                match element.name().as_ref() {
+                    "w:spacing" => {
+                        paragraph.spacing_before =
+                            attribute_i32(scanner, &element, "w:before")?.map(Twips::new);
+                        paragraph.spacing_after =
+                            attribute_i32(scanner, &element, "w:after")?.map(Twips::new);
+                        if let Some(line) = attribute_i32(scanner, &element, "w:line")? {
+                            let line = Twips::new(line);
+                            paragraph.line_spacing =
+                                match attribute(scanner, &element, "w:lineRule")?.as_deref() {
+                                    Some("exact") => Some(LineSpacing::Exact(line)),
+                                    Some("atLeast") => Some(LineSpacing::AtLeast(line)),
+                                    None | Some("auto") => {
+                                        Some(LineSpacing::Multiple(line.get() as f32 / 240.0))
+                                    }
+                                    _ => {
+                                        drop_one(dropped, Property::Other("w:spacing".to_owned()));
+                                        None
+                                    }
+                                };
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:ind" => {
+                        let indent = docx_model::Indent {
+                            left: attribute_i32(scanner, &element, "w:left")?.map(Twips::new),
+                            right: attribute_i32(scanner, &element, "w:right")?.map(Twips::new),
+                            first_line: attribute_i32(scanner, &element, "w:firstLine")?
+                                .map(Twips::new),
+                            hanging: attribute_i32(scanner, &element, "w:hanging")?.map(Twips::new),
+                        };
+                        if indent != docx_model::Indent::default() {
+                            paragraph.indent = Some(indent);
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:jc" => {
+                        paragraph.alignment =
+                            match attribute(scanner, &element, "w:val")?.as_deref() {
+                                Some("left") | Some("start") => Some(Alignment::Left),
+                                Some("center") => Some(Alignment::Center),
+                                Some("right") | Some("end") => Some(Alignment::Right),
+                                Some("both") => Some(Alignment::Justify),
+                                _ => {
+                                    drop_one(dropped, Property::Other("w:jc".to_owned()));
+                                    None
+                                }
+                            };
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:contextualSpacing" => {
+                        paragraph.contextual_spacing = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:pageBreakBefore" => {
+                        paragraph.page_break_before = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:keepNext" => {
+                        paragraph.keep_with_next = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:widowControl" => {
+                        paragraph.widow_control = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:numPr" => {
+                        paragraph.numbering = parse_numpr(scanner, empty)?;
+                    }
+                    "w:pBdr" => {
+                        drop_one(dropped, Property::ParagraphBorder);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:outlineLvl" => {
+                        drop_one(dropped, Property::OutlineLevel);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:keepLines" => {
+                        drop_one(dropped, Property::KeepLines);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:tabs" => {
+                        // I-03 extension (9 Nov 2026): style tabs do
+                        // not merge; only the direct stops survive.
+                        drop_one(dropped, Property::Other("w:tabs".to_owned()));
+                        scanner.skip_content(empty)?;
+                    }
+                    name => {
+                        drop_one(dropped, Property::Other(name.to_owned()));
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "w:pPr" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// `w:numPr` inside a style (R-01 par. 5): the numbering reference
+/// of a list style. Without `w:numId` there is no numbering at all
+/// (the Subtitle style of the corpus template carries such a
+/// numPr and nothing renders).
+fn parse_numpr(
+    scanner: &mut Scanner<'_>,
+    empty: bool,
+) -> Result<Option<docx_model::NumberingRef>, StylesError> {
+    let mut numbering = None;
+    if !empty {
+        let mut num_id = None;
+        let mut level = 0u32;
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
+                    "w:ilvl" => {
+                        level = attribute_u32(scanner, &element, "w:val")?.unwrap_or(0);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:numId" => {
+                        num_id = attribute_u32(scanner, &element, "w:val")?;
+                        scanner.skip_content(empty)?;
+                    }
+                    _ => scanner.skip_content(empty)?,
+                },
+                Event::End(element) if element.name().as_ref() == "w:numPr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+        if let Some(num_id) = num_id {
+            numbering = Some(docx_model::NumberingRef { num_id, level });
+        }
+    }
+    Ok(numbering)
+}
+
+/// One `w:rPr` (R-01 par. 4.5): character declarations, verbatim.
+fn parse_rpr(
+    scanner: &mut Scanner<'_>,
+    declaration: &mut Declaration,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    let run = &mut declaration.run;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                match element.name().as_ref() {
+                    "w:rFonts" => {
+                        let slots = parse_rfonts(scanner, &element)?;
+                        run.ascii = slots.ascii.clone();
+                        declaration.fonts = Some(slots);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:b" => {
+                        run.bold = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:i" => {
+                        run.italic = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:u" => {
+                        match attribute(scanner, &element, "w:val")?.as_deref() {
+                            Some("single") => run.underline = Some(UnderlineStyle::Single),
+                            Some("double") => run.underline = Some(UnderlineStyle::Double),
+                            Some("dotted") => run.underline = Some(UnderlineStyle::Dotted),
+                            Some("dashed") => run.underline = Some(UnderlineStyle::Dashed),
+                            Some("wavy") => run.underline = Some(UnderlineStyle::Wavy),
+                            // D8: conflates with "not declared";
+                            // noted at the style level.
+                            Some("none") => declaration.underline_none = true,
+                            _ => drop_one(
+                                &mut declaration.dropped,
+                                Property::Other("w:u".to_owned()),
+                            ),
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:sz" => {
+                        run.font_size =
+                            attribute_u32(scanner, &element, "w:val")?.map(HalfPoints::new);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:color" => {
+                        // D7: `w:val` wins; themeColor without val
+                        // leaves the color undeclared and noted.
+                        match attribute(scanner, &element, "w:val")? {
+                            Some(value) if value != "auto" => match rgb(&value) {
+                                Some(color) => run.color = Some(color),
+                                None => drop_one(
+                                    &mut declaration.dropped,
+                                    Property::Other("w:color".to_owned()),
+                                ),
+                            },
+                            _ => {
+                                if attribute(scanner, &element, "w:themeColor")?.is_some() {
+                                    declaration.color_theme_without_val = true;
+                                }
+                            }
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:highlight" => {
+                        if let Some(name) = attribute(scanner, &element, "w:val")?.as_deref() {
+                            match highlight_rgb(name) {
+                                Some(color) => run.highlight = Some(color),
+                                None => drop_one(
+                                    &mut declaration.dropped,
+                                    Property::Other("w:highlight".to_owned()),
+                                ),
+                            }
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:vertAlign" => {
+                        match attribute(scanner, &element, "w:val")?.as_deref() {
+                            Some("superscript") => run.vert_align = Some(VertAlign::Superscript),
+                            Some("subscript") => run.vert_align = Some(VertAlign::Subscript),
+                            Some("baseline") => {}
+                            _ => drop_one(
+                                &mut declaration.dropped,
+                                Property::Other("w:vertAlign".to_owned()),
+                            ),
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    // Complex-script variants (D6).
+                    "w:bCs" | "w:iCs" | "w:szCs" => {
+                        drop_one(&mut declaration.dropped, Property::ComplexScriptVariant);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:kern" => {
+                        drop_one(&mut declaration.dropped, Property::Kerning);
+                        scanner.skip_content(empty)?;
+                    }
+                    // The run `w:spacing` is character spacing, not
+                    // line spacing: dropped under its own name.
+                    "w:spacing" => {
+                        drop_one(&mut declaration.dropped, Property::CharacterSpacing);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:lang" => {
+                        drop_one(&mut declaration.dropped, Property::Language);
+                        scanner.skip_content(empty)?;
+                    }
+                    name => {
+                        drop_one(&mut declaration.dropped, Property::Other(name.to_owned()));
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "w:rPr" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// The four `w:rFonts` slots (R-01 par. 4.4): the explicit
+/// attribute wins over the theme reference of the same slot (D1).
+fn parse_rfonts(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<FontSlots, StylesError> {
+    let slot = |explicit: &str, theme: &str| -> Result<Option<SlotRef>, StylesError> {
+        if let Some(name) = attribute(scanner, element, explicit)? {
+            return Ok(Some(SlotRef::Explicit(name)));
+        }
+        Ok(attribute(scanner, element, theme)?
+            .as_deref()
+            .and_then(theme_font_kind)
+            .map(SlotRef::Theme))
+    };
+    Ok(FontSlots {
+        ascii: slot("w:ascii", "w:asciiTheme")?,
+        h_ansi: slot("w:hAnsi", "w:hAnsiTheme")?,
+        east_asia: slot("w:eastAsia", "w:eastAsiaTheme")?,
+        cs: slot("w:cs", "w:cstheme")?,
+    })
+}
+
+/// One ST_ThemeFont value (R-01 par. 4.4).
+fn theme_font_kind(name: &str) -> Option<ThemeFontKind> {
+    match name {
+        "majorAscii" => Some(ThemeFontKind::MajorAscii),
+        "majorHAnsi" => Some(ThemeFontKind::MajorHAnsi),
+        "majorEastAsia" => Some(ThemeFontKind::MajorEastAsia),
+        "majorBidi" => Some(ThemeFontKind::MajorBidi),
+        "minorAscii" => Some(ThemeFontKind::MinorAscii),
+        "minorHAnsi" => Some(ThemeFontKind::MinorHAnsi),
+        "minorEastAsia" => Some(ThemeFontKind::MinorEastAsia),
+        "minorBidi" => Some(ThemeFontKind::MinorBidi),
+        _ => None,
+    }
+}
+
+/// One `RRGGBB` value (R-01 par. 4.5).
+fn rgb(value: &str) -> Option<Color> {
+    if value.len() != 6 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |range: std::ops::Range<usize>| u8::from_str_radix(value.get(range)?, 16).ok();
+    Some(Color {
+        r: byte(0..2)?,
+        g: byte(2..4)?,
+        b: byte(4..6)?,
+    })
+}
+
+/// The fixed Word palette behind ST_HighlightColor names (R-01
+/// par. 4.5). A format constant, duplicated from the I-02 parser:
+/// the two crates share the semantics, not the code.
+fn highlight_rgb(name: &str) -> Option<Color> {
+    let (r, g, b) = match name {
+        "black" => (0x00, 0x00, 0x00),
+        "blue" => (0x00, 0x00, 0xFF),
+        "cyan" => (0x00, 0xFF, 0xFF),
+        "green" => (0x00, 0xFF, 0x00),
+        "magenta" => (0xFF, 0x00, 0xFF),
+        "red" => (0xFF, 0x00, 0x00),
+        "yellow" => (0xFF, 0xFF, 0x00),
+        "white" => (0xFF, 0xFF, 0xFF),
+        "darkBlue" => (0x00, 0x00, 0x80),
+        "darkCyan" => (0x00, 0x80, 0x80),
+        "darkGreen" => (0x00, 0x80, 0x00),
+        "darkMagenta" => (0x80, 0x00, 0x80),
+        "darkRed" => (0x80, 0x00, 0x00),
+        "darkYellow" => (0x80, 0x80, 0x00),
+        "darkGray" => (0x80, 0x80, 0x80),
+        "lightGray" => (0xC0, 0xC0, 0xC0),
+        _ => return None,
+    };
+    Some(Color { r, g, b })
+}
+
+/// Count one dropped declaration (R-01 D9).
+fn drop_one(dropped: &mut Vec<(Property, usize)>, property: Property) {
+    if let Some(found) = dropped.iter_mut().find(|(found, _)| *found == property) {
+        found.1 += 1;
+    } else {
+        dropped.push((property, 1));
+    }
+}

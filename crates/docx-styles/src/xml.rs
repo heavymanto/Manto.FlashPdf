@@ -1,0 +1,150 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! Private XML scanning for the parts this crate reads
+//! (`word/styles.xml`, the theme, the style references of the
+//! document part). Same conventions as the I-02 parser: streaming
+//! quick-xml, typed errors with byte positions, a nesting limit,
+//! never a panic. Leaner than the document parser: these parts are
+//! shallow and carry no text to unescape.
+
+use quick_xml::Reader;
+use quick_xml::events::{BytesDecl, BytesStart, Event};
+
+use crate::error::StylesError;
+
+/// Maximum element nesting accepted in the parts read here (same
+/// limit as the I-02 parser): anything deeper is hostile input,
+/// stopped with an error instead of a stack overflow.
+const MAX_ELEMENT_DEPTH: usize = 256;
+
+/// One attribute value, unescaped, as an owned string.
+pub(crate) fn attribute(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    key: &str,
+) -> Result<Option<String>, StylesError> {
+    for found in element.attributes() {
+        let found = found.map_err(|_| scanner.xml_error())?;
+        if found.key.as_ref() == key {
+            let value = found
+                .normalized_value(scanner.xml_version)
+                .map_err(|_| scanner.xml_error())?;
+            return Ok(Some(value.into_owned()));
+        }
+    }
+    Ok(None)
+}
+
+/// ST_OnOff (R-01 par. 4.5): a missing `w:val` means on, and so do
+/// `true`/`1`/`on`; `false`/`0`/`off` mean off.
+pub(crate) fn on_off(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<bool, StylesError> {
+    let off = matches!(
+        attribute(scanner, element, "w:val")?.as_deref(),
+        Some("false") | Some("0") | Some("off")
+    );
+    Ok(!off)
+}
+
+/// One attribute value as a signed integer (twips).
+pub(crate) fn attribute_i32(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    key: &str,
+) -> Result<Option<i32>, StylesError> {
+    attribute(scanner, element, key)?
+        .map(|value| value.parse::<i32>())
+        .transpose()
+        .map_err(|_| scanner.xml_error())
+}
+
+/// One attribute value as an unsigned integer.
+pub(crate) fn attribute_u32(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    key: &str,
+) -> Result<Option<u32>, StylesError> {
+    attribute(scanner, element, key)?
+        .map(|value| value.parse::<u32>())
+        .transpose()
+        .map_err(|_| scanner.xml_error())
+}
+
+/// A streaming scanner over one part (I-02 parser conventions,
+/// reduced to what the style parts need).
+pub(crate) struct Scanner<'a> {
+    reader: Reader<&'a [u8]>,
+    depth: usize,
+    part: &'a str,
+    xml_version: quick_xml::XmlVersion,
+}
+
+impl<'a> Scanner<'a> {
+    pub(crate) fn new(xml: &'a str, part: &'a str) -> Self {
+        Self {
+            reader: Reader::from_str(xml),
+            depth: 0,
+            part,
+            xml_version: quick_xml::XmlVersion::Implicit1_0,
+        }
+    }
+
+    /// The next event. `Start` grows the depth (checked against
+    /// the nesting limit), `End` shrinks it, a declaration fixes
+    /// the XML version used for attribute-value normalization.
+    pub(crate) fn next(&mut self) -> Result<Event<'a>, StylesError> {
+        let event = self.reader.read_event().map_err(|_| self.xml_error())?;
+        if let Event::Decl(decl) = &event {
+            self.xml_version = xml_version_of(decl);
+        }
+        match &event {
+            Event::Start(_) => {
+                self.depth += 1;
+                if self.depth > MAX_ELEMENT_DEPTH {
+                    return Err(self.xml_error());
+                }
+            }
+            Event::End(_) => self.depth = self.depth.saturating_sub(1),
+            _ => {}
+        }
+        Ok(event)
+    }
+
+    /// Skip the rest of an element whose `Start` was just read:
+    /// the balanced subtree is consumed, nesting-safe.
+    pub(crate) fn skip_subtree(&mut self) -> Result<(), StylesError> {
+        let depth = self.depth;
+        loop {
+            match self.next()? {
+                Event::End(_) if self.depth < depth => return Ok(()),
+                Event::Eof => return Err(self.xml_error()),
+                _ => {}
+            }
+        }
+    }
+
+    /// Skip the content of an element that was just matched,
+    /// unless it was self-closing (`Empty`): nothing to skip.
+    pub(crate) fn skip_content(&mut self, empty: bool) -> Result<(), StylesError> {
+        if empty { Ok(()) } else { self.skip_subtree() }
+    }
+
+    /// Malformed or truncated XML at the current position.
+    pub(crate) fn xml_error(&self) -> StylesError {
+        StylesError::XmlInvalid {
+            part: self.part.to_owned(),
+            position: usize::try_from(self.reader.buffer_position()).unwrap_or(usize::MAX),
+        }
+    }
+}
+
+/// XML version of a declaration; 1.0 without one. Same logic as
+/// the I-02 parser.
+fn xml_version_of(decl: &BytesDecl<'_>) -> quick_xml::XmlVersion {
+    match decl.version().as_deref() {
+        Ok("1.1") => quick_xml::XmlVersion::Explicit1_1,
+        Ok(_) => quick_xml::XmlVersion::Explicit1_0,
+        Err(_) => quick_xml::XmlVersion::Implicit1_0,
+    }
+}

@@ -1,0 +1,532 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The resolver (I-03): the immutable style tables of one package
+//! and the two pure resolution calls. Construction reads the parts
+//! once, scans the style references of the document part and
+//! precomputes one merge per referenced style (docDefaults + its
+//! `basedOn` chain, root to leaf), so [`Styles::resolve_paragraph`]
+//! and [`Styles::resolve_run`] only fold the last levels (R-01
+//! par. 4).
+//!
+//! The character layers (the default character style, a `w:rStyle`)
+//! overlay the chain declarations of the character style only:
+//! docDefaults enters the cascade exactly once, at the bottom, and
+//! re-overlaying it there would let the document defaults override
+//! the paragraph style (a run of a Title paragraph must keep the
+//! Title size, not fall back to the docDefaults size).
+//!
+//! The report is complete after construction: notes and dropped
+//! counts cover the closure of the document references (I-03
+//! extension, 9 Nov 2026); the resolution adds nothing.
+
+use std::collections::{HashMap, HashSet};
+
+use docx_model::{Paragraph, ParagraphProps, Run, RunProps};
+use ooxml_pkg::Package;
+use quick_xml::events::Event;
+
+use crate::cascade::{CascadeParagraph, CascadeRun, SlotRef};
+use crate::error::StylesError;
+use crate::part::{self, Declaration, RawStyle, StylesPart};
+use crate::report::{StyleNote, StyleReport, StyleType, ThemeSlot};
+use crate::theme::Theme;
+use crate::xml::{Scanner, attribute};
+
+/// Styles and theme of one package, ready for resolution (I-03):
+/// built once per document, immutable, `Send + Sync`.
+pub struct Styles {
+    report: StyleReport,
+    theme: Theme,
+    /// Precomputed merges per style id (referenced styles and
+    /// defaults only: what the document can reach).
+    entries: HashMap<String, StyleEntry>,
+    default_paragraph: Option<String>,
+    default_character: Option<String>,
+    /// docDefaults (empty when the styles part is missing).
+    base_paragraph: CascadeParagraph,
+    base_run: CascadeRun,
+}
+
+/// One precomputed style (I-03: chains merged at construction).
+struct StyleEntry {
+    style_type: StyleType,
+    /// docDefaults + `basedOn` chain, paragraph side.
+    para_merge: CascadeParagraph,
+    /// docDefaults + `basedOn` chain, run side: where the runs of
+    /// a paragraph with this style start (R-01 par. 4.2.3).
+    run_base: CascadeRun,
+    /// What a `w:rStyle` toward this style overlays on top of the
+    /// paragraph base: the chain declarations of the style itself,
+    /// with the linked character style's chain on top for a
+    /// paragraph style (D4). No docDefaults in here - it already
+    /// sits at the bottom of the base.
+    char_overlay: CascadeRun,
+}
+
+/// How the document part references a style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RefKind {
+    Paragraph,
+    Run,
+}
+
+impl Styles {
+    /// Open `word/styles.xml` and the theme of one package (I-03).
+    /// Missing parts are not errors: the resolution works on
+    /// direct properties only and the report carries the notes.
+    /// The style references of the document part are scanned here,
+    /// so the report is complete when construction ends and the
+    /// resolution stays pure.
+    pub fn from_package(pkg: &Package) -> Result<Styles, StylesError> {
+        let mut report = StyleReport::default();
+
+        // The theme part, when related: it resolves the `w:rFonts`
+        // references (R-01 par. 4.4).
+        let theme = match pkg.theme_part() {
+            Some(part) => {
+                let xml = read_as_text(pkg, &part.name)?;
+                Theme::parse(&xml, &part.name)?
+            }
+            None => Theme::empty(),
+        };
+
+        // The styles part: optional in OOXML, canonical fallback
+        // through the package layer (I-01).
+        let parsed = match pkg.styles_part() {
+            Some(part) => {
+                let xml = read_as_text(pkg, &part.name)?;
+                Some(part::parse(&xml, &part.name)?)
+            }
+            None => {
+                report.note(StyleNote::StylesPartMissing);
+                None
+            }
+        };
+
+        // Style references of the document part (I-03 Q1: the
+        // report is built here, `resolve_*` never notes).
+        let references = scan_references(pkg)?;
+
+        let IndexedStyles {
+            defaults,
+            styles,
+            default_paragraph,
+            default_character,
+            by_id,
+        } = index_styles(parsed, &mut report);
+
+        // Roots of the closure: every referenced style (found or
+        // not) plus the defaults of the two types the cascade
+        // uses. Unknown references note and fall back at
+        // resolution (D2); wrong types note too (R-01 par. 5, D4).
+        let mut roots: Vec<usize> = Vec::new();
+        let mut in_roots: HashSet<usize> = HashSet::new();
+        for (kind, id) in &references {
+            match by_id.get(id.as_str()) {
+                None => report.note(StyleNote::UnknownStyleRef {
+                    style_id: id.clone(),
+                }),
+                Some(&index) => {
+                    note_wrong_type(&mut report, *kind, &styles[index]);
+                    if in_roots.insert(index) {
+                        roots.push(index);
+                    }
+                }
+            }
+        }
+        for id in [&default_paragraph, &default_character]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(&index) = by_id.get(id.as_str())
+                && in_roots.insert(index)
+            {
+                roots.push(index);
+            }
+        }
+
+        // Chains of the roots, leaf first: cycles truncate at the
+        // first repeated style, missing parents end the walk (D3).
+        // Every member joins the closure (its declarations count).
+        let mut closure: HashSet<usize> = HashSet::new();
+        let mut chains: Vec<Vec<usize>> = Vec::with_capacity(roots.len());
+        for &root in &roots {
+            let path = walk_chain(root, &styles, &by_id, &mut report);
+            closure.extend(path.iter().copied());
+            chains.push(path);
+        }
+
+        // The transparency report: dropped declarations and
+        // declaration-level notes of the closure plus docDefaults
+        // (deduplicated per variant, I-03 extension).
+        for (index, style) in styles.iter().enumerate() {
+            if closure.contains(&index) {
+                collect_declaration(&mut report, &style.declaration, &theme);
+            }
+        }
+        collect_declaration(&mut report, &defaults, &theme);
+
+        // Precomputed merges, one entry per root.
+        let mut entries = HashMap::with_capacity(roots.len());
+        for (&root, path) in roots.iter().zip(&chains) {
+            let style = &styles[root];
+            // The chain declarations only, root to leaf: the
+            // character layers overlay these; docDefaults enters
+            // the cascade once, at the bottom.
+            let mut para_chain = CascadeParagraph::default();
+            let mut run_chain = CascadeRun::default();
+            for &index in path.iter().rev() {
+                para_chain.overlay(&styles[index].declaration.paragraph);
+                run_chain.overlay(&styles[index].declaration.run);
+            }
+            let mut para_merge = defaults.paragraph.clone();
+            para_merge.overlay(&para_chain);
+            let mut run_base = defaults.run.clone();
+            run_base.overlay(&run_chain);
+            // D4: an rStyle toward a paragraph style resolves
+            // through the linked character style. Without a link
+            // (or toward a missing one) the paragraph style's own
+            // run formatting applies - untested path, documented
+            // in the T08 report.
+            let mut char_overlay = run_chain;
+            if style.style_type == StyleType::Paragraph
+                && let Some(link) = &style.link
+                && let Some(&linked) = by_id.get(link.as_str())
+            {
+                let link_path = walk_chain_silently(linked, &styles, &by_id);
+                let mut linked_chain = CascadeRun::default();
+                for &index in link_path.iter().rev() {
+                    linked_chain.overlay(&styles[index].declaration.run);
+                }
+                char_overlay.overlay(&linked_chain);
+            }
+            entries.insert(
+                style.id.clone(),
+                StyleEntry {
+                    style_type: style.style_type,
+                    para_merge,
+                    run_base,
+                    char_overlay,
+                },
+            );
+        }
+
+        Ok(Styles {
+            report,
+            theme,
+            entries,
+            default_paragraph,
+            default_character,
+            base_paragraph: defaults.paragraph,
+            base_run: defaults.run,
+        })
+    }
+
+    /// The effective properties of one paragraph (R-01 par. 4.1):
+    /// docDefaults + paragraph style chain + direct pPr.
+    pub fn resolve_paragraph(&self, paragraph: &Paragraph) -> ParagraphProps {
+        let base = self
+            .paragraph_entry(paragraph.style_id.as_deref())
+            .map(|entry| &entry.para_merge)
+            .unwrap_or(&self.base_paragraph);
+        base.finish(&paragraph.props)
+    }
+
+    /// The effective properties of one run in the context of its
+    /// paragraph (R-01 par. 4.2): docDefaults + paragraph style
+    /// chain rPr + character style chain rPr + direct rPr. The
+    /// caller walks the runs nested in hyperlinks with the same
+    /// call (I-03).
+    pub fn resolve_run(&self, paragraph: &Paragraph, run: &Run) -> RunProps {
+        let mut cascade = self
+            .paragraph_entry(paragraph.style_id.as_deref())
+            .map(|entry| entry.run_base.clone())
+            .unwrap_or_else(|| self.base_run.clone());
+        match run.style_id.as_deref() {
+            // Without an rStyle the default character style applies
+            // (usually empty, R-01 par. 4.2).
+            None => self.overlay_default_character(&mut cascade),
+            Some(id) => match self.entries.get(id) {
+                // Unknown rStyle: the default of the type (D2).
+                None => self.overlay_default_character(&mut cascade),
+                Some(entry) => match entry.style_type {
+                    // D4: ignored, the note is already in the report.
+                    StyleType::Table | StyleType::Numbering => {}
+                    StyleType::Paragraph | StyleType::Character => {
+                        cascade.overlay(&entry.char_overlay)
+                    }
+                },
+            },
+        }
+        cascade.finish(&run.props, &self.theme)
+    }
+
+    /// The anomalies and dropped properties of the resolution,
+    /// aggregated per document (I-03).
+    pub fn report(&self) -> &StyleReport {
+        &self.report
+    }
+
+    /// The style entry a paragraph resolves through: its pStyle
+    /// when known, else the default of the type (D2 - an unknown
+    /// reference resolves as if absent).
+    fn paragraph_entry(&self, style_id: Option<&str>) -> Option<&StyleEntry> {
+        match style_id {
+            Some(id) => self
+                .entries
+                .get(id)
+                .or_else(|| self.default_entry(self.default_paragraph.as_deref())),
+            None => self.default_entry(self.default_paragraph.as_deref()),
+        }
+    }
+
+    fn default_entry(&self, id: Option<&str>) -> Option<&StyleEntry> {
+        id.and_then(|id| self.entries.get(id))
+    }
+
+    fn overlay_default_character(&self, cascade: &mut CascadeRun) {
+        if let Some(entry) = self.default_entry(self.default_character.as_deref()) {
+            cascade.overlay(&entry.char_overlay);
+        }
+    }
+}
+
+/// Read one part as UTF-8 text (the encoding every Word part of
+/// the corpus uses; anything else is broken).
+fn read_as_text(pkg: &Package, name: &str) -> Result<String, StylesError> {
+    let bytes = pkg.read_part(name)?;
+    std::str::from_utf8(&bytes)
+        .map(str::to_owned)
+        .map_err(|_| StylesError::Encoding(name.to_owned()))
+}
+
+/// The parsed styles part indexed for the closure walk: the
+/// document-order styles, the first-wins id index and the defaults
+/// of the two types the cascade uses.
+struct IndexedStyles {
+    defaults: Declaration,
+    styles: Vec<RawStyle>,
+    default_paragraph: Option<String>,
+    default_character: Option<String>,
+    by_id: HashMap<String, usize>,
+}
+
+/// Index the styles by id, first-wins in document order, and find
+/// the defaults of the two types the cascade uses (D3: the first
+/// default wins, duplicates note). Table and numbering defaults
+/// are not tracked: those style types never join the resolution.
+fn index_styles(parsed: Option<StylesPart>, report: &mut StyleReport) -> IndexedStyles {
+    let Some(parsed) = parsed else {
+        return IndexedStyles {
+            defaults: Declaration::default(),
+            styles: Vec::new(),
+            default_paragraph: None,
+            default_character: None,
+            by_id: HashMap::new(),
+        };
+    };
+    let StylesPart { defaults, styles } = parsed;
+    let mut by_id: HashMap<String, usize> = HashMap::with_capacity(styles.len());
+    let mut default_paragraph = None;
+    let mut default_character = None;
+    for (index, style) in styles.iter().enumerate() {
+        if by_id.contains_key(&style.id) {
+            report.note(StyleNote::DuplicateStyleId {
+                style_id: style.id.clone(),
+            });
+            continue;
+        }
+        by_id.insert(style.id.clone(), index);
+        if !style.is_default {
+            continue;
+        }
+        match style.style_type {
+            StyleType::Paragraph => {
+                if default_paragraph.is_some() {
+                    report.note(StyleNote::DuplicateDefault {
+                        style_type: StyleType::Paragraph,
+                    });
+                } else {
+                    default_paragraph = Some(style.id.clone());
+                }
+            }
+            StyleType::Character => {
+                if default_character.is_some() {
+                    report.note(StyleNote::DuplicateDefault {
+                        style_type: StyleType::Character,
+                    });
+                } else {
+                    default_character = Some(style.id.clone());
+                }
+            }
+            StyleType::Table | StyleType::Numbering => {}
+        }
+    }
+    IndexedStyles {
+        defaults,
+        styles,
+        default_paragraph,
+        default_character,
+        by_id,
+    }
+}
+
+/// Note a reference used where the style type does not fit: an
+/// rStyle toward a table or numbering style is ignored (D4), a
+/// pStyle toward a non-paragraph style is used as if it were one
+/// (R-01 par. 5).
+fn note_wrong_type(report: &mut StyleReport, kind: RefKind, style: &RawStyle) {
+    let wrong = match kind {
+        RefKind::Paragraph => style.style_type != StyleType::Paragraph,
+        RefKind::Run => matches!(style.style_type, StyleType::Table | StyleType::Numbering),
+    };
+    if wrong {
+        report.note(StyleNote::WrongStyleType {
+            style_id: style.id.clone(),
+        });
+    }
+}
+
+/// Walk the `basedOn` chain of one root, leaf first, noting the
+/// anomalies (D3): a missing parent ends the walk, a cycle
+/// truncates at the first repeated style and is attributed to the
+/// referenced leaf.
+fn walk_chain(
+    root: usize,
+    styles: &[RawStyle],
+    by_id: &HashMap<String, usize>,
+    report: &mut StyleReport,
+) -> Vec<usize> {
+    let mut path = vec![root];
+    let mut current = root;
+    loop {
+        let parent = match &styles[current].based_on {
+            Some(parent) => parent.clone(),
+            None => return path,
+        };
+        let Some(&parent_index) = by_id.get(parent.as_str()) else {
+            report.note(StyleNote::BasedOnMissing {
+                style_id: styles[current].id.clone(),
+                parent,
+            });
+            return path;
+        };
+        if path.contains(&parent_index) {
+            report.note(StyleNote::BasedOnCycle {
+                style_id: styles[root].id.clone(),
+            });
+            return path;
+        }
+        path.push(parent_index);
+        current = parent_index;
+    }
+}
+
+/// The same walk without notes: used for the chain of a linked
+/// character style (D4), whose anomalies are not the referenced
+/// leaf's.
+fn walk_chain_silently(
+    start: usize,
+    styles: &[RawStyle],
+    by_id: &HashMap<String, usize>,
+) -> Vec<usize> {
+    let mut path = vec![start];
+    let mut current = start;
+    loop {
+        let parent = match &styles[current].based_on {
+            Some(parent) => parent.clone(),
+            None => return path,
+        };
+        let Some(&parent_index) = by_id.get(parent.as_str()) else {
+            return path;
+        };
+        if path.contains(&parent_index) {
+            return path;
+        }
+        path.push(parent_index);
+        current = parent_index;
+    }
+}
+
+/// Count the dropped declarations of one closure member and check
+/// its declaration-level notes (theme slots, D5/D7/D8).
+fn collect_declaration(report: &mut StyleReport, declaration: &Declaration, theme: &Theme) {
+    for (property, count) in &declaration.dropped {
+        report.drop(property.clone(), *count);
+    }
+    if declaration.underline_none {
+        report.note(StyleNote::UnderlineNone);
+    }
+    if declaration.color_theme_without_val {
+        report.note(StyleNote::ColorThemeWithoutVal);
+    }
+    let Some(fonts) = &declaration.fonts else {
+        return;
+    };
+    let ascii = fonts
+        .ascii
+        .as_ref()
+        .and_then(|slot| resolved_slot(theme, slot));
+    for (slot, reference) in [
+        (ThemeSlot::Ascii, &fonts.ascii),
+        (ThemeSlot::HAnsi, &fonts.h_ansi),
+        (ThemeSlot::EastAsia, &fonts.east_asia),
+        (ThemeSlot::Cs, &fonts.cs),
+    ] {
+        let Some(reference) = reference else {
+            continue;
+        };
+        let Some(value) = resolved_slot(theme, reference) else {
+            // Empty theme slot or missing theme: the reference
+            // stays unresolved (R-01 par. 4.4).
+            report.note(StyleNote::ThemeFontUnresolved { slot });
+            continue;
+        };
+        // D5: a non-ascii slot resolving elsewhere than ascii is a
+        // divergence the vocabulary cannot carry.
+        if slot != ThemeSlot::Ascii && ascii.is_some_and(|ascii| ascii != value) {
+            report.note(StyleNote::FontSlotDivergence { slot });
+        }
+    }
+}
+
+/// The typeface one slot declaration resolves to, `None` when the
+/// theme reference cannot be resolved.
+fn resolved_slot<'a>(theme: &'a Theme, slot: &'a SlotRef) -> Option<&'a str> {
+    match slot {
+        SlotRef::Explicit(name) => Some(name),
+        SlotRef::Theme(kind) => theme.resolve(*kind),
+    }
+}
+
+/// Scan the document part for `w:pStyle`/`w:rStyle` references, in
+/// document order (the closure roots and the unknown/wrong-type
+/// notes come from here).
+fn scan_references(pkg: &Package) -> Result<Vec<(RefKind, String)>, StylesError> {
+    let Some(document) = pkg.document_part() else {
+        return Ok(Vec::new());
+    };
+    let xml = read_as_text(pkg, &document.name)?;
+    let mut scanner = Scanner::new(&xml, &document.name);
+    let mut references = Vec::new();
+    loop {
+        match scanner.next()? {
+            Event::Start(element) | Event::Empty(element) => {
+                let kind = match element.name().as_ref() {
+                    "w:pStyle" => Some(RefKind::Paragraph),
+                    "w:rStyle" => Some(RefKind::Run),
+                    _ => None,
+                };
+                if let Some(kind) = kind
+                    && let Some(id) = attribute(&scanner, &element, "w:val")?
+                {
+                    references.push((kind, id));
+                }
+            }
+            Event::Eof => return Ok(references),
+            _ => {}
+        }
+    }
+}

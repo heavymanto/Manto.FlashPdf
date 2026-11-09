@@ -41,7 +41,7 @@ pub const THEME: &str = concat!(
 /// R-01 par. 4.4).
 pub const EMPTY_THEME: &str = concat!(
     r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-    r#"<a:theme xmlns:a=#,
+    r#"<a:theme xmlns:a="#,
     r#""http://schemas.openxmlformats.org/drawingml/2006/main""#,
     r#"><a:themeElements><a:fontScheme name="Empty">"#,
     r#"<a:majorFont><a:latin typeface=""/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>"#,
@@ -103,11 +103,7 @@ pub fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
 /// the resolution works on direct properties only and the report
 /// carries the notes). The theme, when present, is related from
 /// the document part as OOXML requires.
-pub fn styled_docx_with(
-    document_xml: &str,
-    styles: Option<&str>,
-    theme: Option<&str>,
-) -> Vec<u8> {
+pub fn styled_docx_with(document_xml: &str, styles: Option<&str>, theme: Option<&str>) -> Vec<u8> {
     let mut rels = concat!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,

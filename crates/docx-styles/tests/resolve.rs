@@ -12,7 +12,9 @@ mod common;
 use common::{THEME, bare_docx, styled_docx_with, wrap_body};
 use docx_model::parse;
 use docx_model::{Block, Document, Paragraph, UnderlineStyle, VertAlign};
-use docx_styles::{DroppedProperty, Property, StyleNote, StyleReport, StyleType, Styles, ThemeSlot};
+use docx_styles::{
+    DroppedProperty, Property, StyleNote, StyleReport, StyleType, Styles, ThemeSlot,
+};
 use mrp_units::{HalfPoints, Twips};
 use ooxml_pkg::Package;
 
@@ -105,8 +107,11 @@ fn default_paragraph_style_wins_over_doc_defaults() {
         r#"<w:name w:val="Normal"/><w:pPr><w:spacing w:after="100"/></w:pPr></w:style>"#,
         r#"</w:styles>"#,
     );
-    let (document, styles) =
-        resolve_parts(&wrap_body(r#"<w:p><w:r><w:t>x</w:t></w:r></w:p>"#), Some(styles_xml), None);
+    let (document, styles) = resolve_parts(
+        &wrap_body(r#"<w:p><w:r><w:t>x</w:t></w:r></w:p>"#),
+        Some(styles_xml),
+        None,
+    );
     let props = styles.resolve_paragraph(paragraph(&document, 0));
     assert_eq!(props.spacing_after, Some(Twips::new(100)));
 }
@@ -445,7 +450,9 @@ fn theme_unresolved_slot_is_noted() {
         r#"<w:rPr><w:rFonts w:asciiTheme="majorHAnsi"/></w:rPr></w:style>"#,
     );
     let (document, styles) = resolve_parts(
-        &wrap_body(r#"<w:p><w:pPr><w:pStyle w:val="Themed"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#),
+        &wrap_body(
+            r#"<w:p><w:pPr><w:pStyle w:val="Themed"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        ),
         Some(&base_styles(extra)),
         Some(common::EMPTY_THEME),
     );
