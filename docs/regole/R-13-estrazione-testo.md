@@ -58,6 +58,36 @@ Due verifiche indipendenti, entrambe obbligatorie:
 
 Le fixture si generano una volta dai riferimenti e si fissano nel repo (piano T07).
 
+### 4.1 Tolleranze del canale di misura — **emendamento, in attesa di ratifica**
+
+> Trovate dal gate L2 di T07 il 9 nov 2026, misurate prima di decidere. La mitigazione vive
+> **solo lato golden** (nella normalizzazione del confronto, `tests/golden.rs`); le fixture
+> su disco restano intatte e il flusso MRP è verificato al carattere: un documento che
+> contenesse davvero questi pattern divergerebbe comunque.
+
+1. **Spazio spurio prima della punteggiatura.** LibreOffice lascia ~1,2 pt tra un glifo
+   accentato e il punto successivo e pdftotext 25.07 classifica come separatore di parola
+   qualsiasi gap sopra ~1 pt: il golden contiene «invalidità .» dove il documento dice
+   «invalidità.». Misurato con `pdftotext -bbox` su `refs/synthetic/leg-01.pdf` (gap
+   1,21/1,16 pt, contro ~2,4 pt tra parole). **Censimento sulla fetta: 10 occorrenze
+   golden, 0 reali nei DOCX** — tutte la clausola «a pena di invalidità.» dei 4 documenti
+   legal (synthetic + laundered leg-01/02). Mitigazione: `strip_spaces_before_punctuation`
+   sul solo flusso golden, prima della punteggiatura `.,;:!?`.
+2. **Riordino di frasi intere.** Run di taglie diverse sulla stessa riga visiva producono
+   box con altezze diverse e l'euristica di riga di pdftotext emette il run più piccolo
+   come riga separata, dopo le successive: il golden di `features/f-02` legge «…
+   centralina. Corpo 16 pt. L'installazione … abilitazione. Corpo 9 pt. Georgia.» dove il
+   documento (e l'estratto) dicono «… centralina. Corpo 9 pt. Corpo 16 pt.
+   L'installazione … abilitazione. Georgia.» (misurato su `refs/features/f-02.pdf`:
+   «Corpo 9 pt.» a y=215,45 migra dopo la frase a y=213,55). Replicazione del confronto
+   su tutti i 26 file: **solo f-02 diverge** per questo motivo, e il riordino sposta
+   frasi intatte. Mitigazione: quando il flusso esatto diverge, un fallback esige che i
+   due lati abbiano **lo stesso multiset di frasi** (split deterministico su `.!?`,
+   applicato a entrambi) — il contenuto parola-per-parola resta verificato per ogni
+   documento, si tollera solo l'ordine delle frasi e solo dove il flusso esatto è già
+   fallito. Una frase persa, duplicata o alterata fallisce comunque il gate; l'attivazione
+   del fallback è visibile nel log (`--nocapture`).
+
 ## 5. Casi limite dichiarati (fuori fetta)
 
 Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiarati.
@@ -65,12 +95,33 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
 | Caso | Comportamento |
 |---|---|
 | Spazio unificatore U+00A0 e affini | **As-is**: la normalizzazione tocca solo whitespace ASCII; U+00A0 è un carattere significativo |
-| Testo dentro `w:hyperlink` | **Entra** nel flusso (i run renderizzano); hyperlink contato come feature, mai errore |
-| Campi (`w:fldChar`/`w:instrText`) | `Feature::Other`, zero testo; i documenti con campi restano fuori dal gate testo (LibreOffice renderizza il risultato, che T07 non valuta) |
+| Testo dentro `w:hyperlink` | **Entra** nel flusso (i run renderizzano); mai errore — v. emendamento §5.1 sul conteggio |
+| Campi (`w:fldChar`/`w:instrText`) | `Feature::Field` con istruzione conservata, zero testo — v. emendamento §5.1; i documenti con campi restano fuori dal gate testo (LibreOffice renderizza il risultato, che T07 non valuta) |
 | Revisioni (`w:ins`/`w:del`/`w:delText`) | `Feature::Other`, fuori dal gate testo (LibreOffice renderizza lo stato accettato) |
 | `w:cr` | Come `w:br`: uno spazio |
 | `w:sym` | `Feature::Other` (nessun testo inventato) |
 | Soft hyphen / no-break hyphen | As-is |
+
+### 5.1 Emendamento al conteggio delle feature — **in attesa di ratifica**
+
+> 9 nov 2026, trovato implementando T07 contro il vocabolario I-02 ratificato in T06. Due
+> righe della tabella qui sopra sono state corrette in corso; il testo originale resta
+> citato qui per tracciabilità.
+
+1. **Campi** (`w:fldChar`/`w:instrText`/`w:fldSimple`): riportati come **`Feature::Field`**
+   — variante dedicata del vocabolario I-02 («Dynamic fields (PAGE, TOC, …)») — e non come
+   `Feature::Other` (testo originale). L'istruzione è conservata nel modello come
+   `RunContent::Field(FieldRef { instruction })` (test: `simple_field_is_reported_…`,
+   `complex_field_instruction_…`); il contributo di testo resta zero in ogni caso, anche
+   per il risultato in cache tra `separate` e `end`. Motivo: `Feature::Other` perde
+   l'informazione di che cosa non è supportato; la variante esiste apposta e il fallback
+   del motore potrà decidere per conto suo (es. numeri di pagina).
+2. **Hyperlink**: **non** conteggiati come feature (testo originale: «hyperlink contato
+   come feature»). Il vocabolario I-02 non ha una variante `Feature::Hyperlink` perché
+   l'hyperlink è **supportato struturalmente**: il modello lo porta come
+   `RunContent::Hyperlink` con i run e il target risolto (decisione 10); il testo fluisce.
+   Il rendering come link cliccabile è post-MVP e semmai sarà una feature di output, non
+   di parsing.
 
 ## 6. Che cosa questa regola NON copre
 
