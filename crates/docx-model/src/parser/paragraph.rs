@@ -8,13 +8,16 @@
 use quick_xml::events::{BytesStart, Event};
 
 use crate::error::ModelError;
-use crate::paragraph::{Paragraph, TabAlignment, TabLeader, TabStop};
+use crate::paragraph::{
+    Alignment, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps, TabAlignment,
+    TabLeader, TabStop,
+};
 use crate::run::{FieldRef, Hyperlink, Run, RunContent};
 use crate::unsupported::Feature;
 
 use super::run::parse_run;
 use super::section::SectionProps;
-use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_deferred};
+use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off};
 
 /// Parse one `w:p`. Returns the paragraph and, when its `pPr`
 /// carries a `w:sectPr`, the properties of the section that this
@@ -41,6 +44,7 @@ pub(crate) fn parse_paragraph(
                         "w:pPr" => {
                             let props = parse_ppr(scanner, context)?;
                             paragraph.style_id = props.style_id;
+                            paragraph.props = props.props;
                             paragraph.props.tabs = props.tabs;
                             section_props = props.section;
                         }
@@ -125,9 +129,12 @@ fn attach(paragraph: &mut Paragraph, content: RunContent) {
     }
 }
 
-/// Parse the `w:pPr` of a paragraph: style, tab stops and the
-/// embedded section break. Everything else known is deferred to
-/// T08 (skipped silently); the unknown becomes `Feature::Other`.
+/// Parse the `w:pPr` of a paragraph (R-01 par. 4.5): style, tab
+/// stops, the embedded section break and the direct paragraph
+/// formatting, verbatim. What the vocabulary does not carry is
+/// counted, never silent (R-01 D9); the unknown becomes
+/// `Feature::Other`. The style cascade belongs to `docx-styles`
+/// (I-03).
 fn parse_ppr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -136,6 +143,7 @@ fn parse_ppr(
         style_id: None,
         tabs: Vec::new(),
         section: None,
+        props: ParagraphProps::default(),
     };
 
     loop {
@@ -159,11 +167,88 @@ fn parse_ppr(
                             Some(super::section::parse_section(scanner, context)?)
                         };
                     }
+                    "w:jc" => {
+                        props.props.alignment =
+                            match scanner.attribute(&element, "w:val")?.as_deref() {
+                                Some("left") | Some("start") => Some(Alignment::Left),
+                                Some("center") => Some(Alignment::Center),
+                                Some("right") | Some("end") => Some(Alignment::Right),
+                                Some("both") => Some(Alignment::Justify),
+                                // Other ST values stay undeclared:
+                                // counted, never silent (R-01 D9).
+                                _ => {
+                                    context.note_skipped("w:jc");
+                                    None
+                                }
+                            };
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:spacing" => {
+                        props.props.spacing_before =
+                            scanner.attribute_twips(&element, "w:before")?;
+                        props.props.spacing_after = scanner.attribute_twips(&element, "w:after")?;
+                        if let Some(line) = scanner.attribute_twips(&element, "w:line")? {
+                            props.props.line_spacing =
+                                match scanner.attribute(&element, "w:lineRule")?.as_deref() {
+                                    Some("exact") => Some(LineSpacing::Exact(line)),
+                                    Some("atLeast") => Some(LineSpacing::AtLeast(line)),
+                                    // "auto" is the WordprocessingML default.
+                                    None | Some("auto") => {
+                                        Some(LineSpacing::Multiple(line.get() as f32 / 240.0))
+                                    }
+                                    _ => {
+                                        context.note_skipped("w:spacing");
+                                        None
+                                    }
+                                };
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:ind" => {
+                        let indent = Indent {
+                            left: scanner.attribute_twips(&element, "w:left")?,
+                            right: scanner.attribute_twips(&element, "w:right")?,
+                            first_line: scanner.attribute_twips(&element, "w:firstLine")?,
+                            hanging: scanner.attribute_twips(&element, "w:hanging")?,
+                        };
+                        if indent != Indent::default() {
+                            props.props.indent = Some(indent);
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:contextualSpacing" => {
+                        props.props.contextual_spacing = on_off(scanner, &element)?;
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:pageBreakBefore" => {
+                        props.props.page_break_before = on_off(scanner, &element)?;
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:keepNext" => {
+                        props.props.keep_with_next = on_off(scanner, &element)?;
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:widowControl" => {
+                        props.props.widow_control = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:numPr" => {
+                        props.props.numbering = parse_numpr(scanner, context, empty)?;
+                    }
+                    // R-01 D10: the paragraph-mark rPr is not
+                    // representable in I-02 today (a dedicated field
+                    // lands in T11); the subtree is skipped and
+                    // counted under a qualified name.
+                    "w:rPr" => {
+                        context.note_skipped("w:pPr/w:rPr");
+                        scanner.skip_content(empty)?;
+                    }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
                         scanner.skip_content(empty)?;
                     }
-                    name if is_ppr_deferred(name) => {
+                    name if is_ppr_unrepresented(name) => {
+                        context.note_skipped(name);
                         scanner.skip_content(empty)?;
                     }
                     _ => {
@@ -181,11 +266,62 @@ fn parse_ppr(
     Ok(props)
 }
 
-/// What one `w:pPr` contributes to its paragraph (T07 slice).
+/// What one `w:pPr` contributes to its paragraph.
 struct ParagraphProperties {
     style_id: Option<String>,
     tabs: Vec<TabStop>,
     section: Option<SectionProps>,
+    props: ParagraphProps,
+}
+
+/// Parse `w:numPr` (I-02 decision 9): the numbering reference of a
+/// list paragraph. Without `w:numId` there is no numbering at all
+/// (R-01 par. 5: the Subtitle style of the python-docx template
+/// carries such a numPr and LibreOffice renders no marker).
+fn parse_numpr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+) -> Result<Option<NumberingRef>, ModelError> {
+    let mut numbering = None;
+    if !empty {
+        let mut num_id = None;
+        let mut level = 0u32;
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "w:ilvl" => {
+                            level = scanner.attribute_u32(&element, "w:val")?.unwrap_or(0);
+                            scanner.skip_content(empty)?;
+                        }
+                        "w:numId" => {
+                            num_id = scanner.attribute_u32(&element, "w:val")?;
+                            scanner.skip_content(empty)?;
+                        }
+                        name if is_allowlisted(name) => {
+                            context.note_skipped(name);
+                            scanner.skip_content(empty)?;
+                        }
+                        _ => {
+                            context.note_unsupported(feature_other(element.name().as_ref()));
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "w:numPr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+        if let Some(num_id) = num_id {
+            numbering = Some(NumberingRef { num_id, level });
+        }
+    }
+    Ok(numbering)
 }
 
 /// Parse the `w:tabs` of a paragraph (I-02 decision 9): explicit

@@ -52,17 +52,16 @@ const ALLOWLISTED_ELEMENTS: &[&str] = &[
     "w:lastRenderedPageBreak",
 ];
 
-/// `w:pPr` children known to WordprocessingML but deferred to T08
-/// (paragraph formatting and the style chain): skipped silently,
-/// neither counted nor reported. Anything else inside `w:pPr` is
-/// unknown and becomes `Feature::Other`.
-const PPR_DEFERRED_ELEMENTS: &[&str] = &[
-    "w:keepNext",
+/// `w:pPr` children known to WordprocessingML but not carried by
+/// the I-02 paragraph vocabulary: skipped and **counted**, never
+/// silent (R-01 D9 - the T07 slice skipped them silently). The
+/// children the vocabulary does carry are parsed in `parse_ppr`
+/// (T08); the paragraph-mark `w:rPr` has its own arm (R-01 D10).
+/// Anything else inside `w:pPr` is unknown and becomes
+/// `Feature::Other`.
+const PPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     "w:keepLines",
-    "w:pageBreakBefore",
     "w:framePr",
-    "w:widowControl",
-    "w:numPr",
     "w:suppressLineNumbers",
     "w:pBdr",
     "w:shd",
@@ -76,19 +75,49 @@ const PPR_DEFERRED_ELEMENTS: &[&str] = &[
     "w:bidi",
     "w:adjustRightInd",
     "w:snapToGrid",
-    "w:spacing",
-    "w:ind",
-    "w:contextualSpacing",
     "w:mirrorIndents",
     "w:suppressOverlap",
-    "w:jc",
     "w:textDirection",
     "w:textAlignment",
     "w:textboxTightWrap",
     "w:outlineLvl",
     "w:divId",
     "w:cnfStyle",
-    "w:rPr",
+];
+
+/// `w:rPr` children known to WordprocessingML but not carried by
+/// the I-02 run vocabulary: skipped and counted, never silent
+/// (R-01 D6/D9). `w:spacing` is counted under the qualified name
+/// `w:rPr/w:spacing`: the paragraph `w:spacing` (line spacing) is
+/// parsed, the run one (character spacing) is dropped - same
+/// element name, different meaning. Anything else inside `w:rPr`
+/// is unknown and becomes `Feature::Other`.
+const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
+    // Complex-script variants (R-01 D6).
+    "w:bCs",
+    "w:iCs",
+    "w:szCs",
+    // Kerning, character spacing, language (R-01 D9).
+    "w:kern",
+    "w:spacing",
+    "w:lang",
+    // Common formatting the vocabulary does not carry (yet).
+    "w:strike",
+    "w:dstrike",
+    "w:position",
+    "w:w",
+    "w:em",
+    "w:fitText",
+    "w:shd",
+    // Benign editing/compat state.
+    "w:noProof",
+    "w:snapToGrid",
+    "w:vanish",
+    "w:webHidden",
+    "w:specVanish",
+    "w:rtl",
+    "w:cs",
+    "w:rPrChange",
 ];
 
 /// Parse the main document part of `package` into the document
@@ -352,9 +381,27 @@ pub(crate) fn is_allowlisted(name: &str) -> bool {
     ALLOWLISTED_ELEMENTS.contains(&name)
 }
 
-/// Is this `w:pPr` child known but deferred to T08?
-pub(crate) fn is_ppr_deferred(name: &str) -> bool {
-    PPR_DEFERRED_ELEMENTS.contains(&name)
+/// Is this `w:pPr` child known but not carried by the vocabulary
+/// (R-01 D9: counted, never silent)?
+pub(crate) fn is_ppr_unrepresented(name: &str) -> bool {
+    PPR_UNREPRESENTED_ELEMENTS.contains(&name)
+}
+
+/// Is this `w:rPr` child known but not carried by the vocabulary
+/// (R-01 D6/D9: counted, never silent)?
+pub(crate) fn is_rpr_unrepresented(name: &str) -> bool {
+    RPR_UNREPRESENTED_ELEMENTS.contains(&name)
+}
+
+/// ST_OnOff (R-01 par. 4.5): a missing `w:val` means on, and so do
+/// `true`/`1`/`on`; `false`/`0`/`off` mean off. The explicit off is
+/// a value, distinct from the element being absent.
+pub(crate) fn on_off(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<bool, ModelError> {
+    let off = matches!(
+        scanner.attribute(element, "w:val")?.as_deref(),
+        Some("false") | Some("0") | Some("off")
+    );
+    Ok(!off)
 }
 
 /// The `Feature::Other` payload for an unknown element name.

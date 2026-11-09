@@ -97,6 +97,7 @@ fn run_carries_formatting() {
             italic: Some(false),
             underline: Some(UnderlineStyle::Double),
             font_family: Some("Georgia".to_owned()),
+            font_theme: None,
             font_size: Some(HalfPoints::new(21)),
             color: Some(Color {
                 r: 0x1F,

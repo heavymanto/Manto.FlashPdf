@@ -2,17 +2,20 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! The `w:r` parser: run content (text, tabs, breaks, footnote
-//! references, complex fields) with in-field text suppression
-//! (R-13 par. 5).
+//! The `w:r` parser: direct character formatting (R-01 par. 4.5)
+//! and run content (text, tabs, breaks, footnote references,
+//! complex fields) with in-field text suppression (R-13 par. 5).
 
 use quick_xml::events::{BytesStart, Event};
 
 use crate::error::ModelError;
-use crate::run::{BreakKind, FootnoteId, Run, RunContent};
+use crate::run::{
+    BreakKind, Color, FootnoteId, Run, RunContent, ThemeFontKind, UnderlineStyle, VertAlign,
+};
 use crate::unsupported::Feature;
+use mrp_units::HalfPoints;
 
-use super::{ParseContext, Scanner, feature_other, is_allowlisted};
+use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepresented, on_off};
 
 /// Parse one `w:r` whose `Start` was just read.
 ///
@@ -36,7 +39,7 @@ pub(crate) fn parse_run(
                 match element.name().as_ref() {
                     // Run properties (style, formatting): T08.
                     "w:rPr" => {
-                        scanner.skip_content(empty)?;
+                        parse_rpr(scanner, context, &mut run, empty)?;
                     }
                     "w:t" => {
                         if !empty {
@@ -117,6 +120,198 @@ pub(crate) fn parse_run(
         }
     }
     Ok(run)
+}
+
+/// Parse the `w:rPr` of a run (R-01 par. 4.5): direct character
+/// formatting, verbatim - the style cascade belongs to
+/// `docx-styles` (I-03). What the vocabulary does not carry is
+/// counted, never silent (R-01 D6/D9); the theme reference of the
+/// ascii slot crosses the parser as `font_theme` (R-01 par. 4.4).
+fn parse_rpr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    run: &mut Run,
+    empty: bool,
+) -> Result<(), ModelError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.count_rsid_attributes(&element);
+                match element.name().as_ref() {
+                    "w:rStyle" => {
+                        run.style_id = scanner.attribute(&element, "w:val")?;
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:b" => {
+                        run.props.bold = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:i" => {
+                        run.props.italic = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:u" => {
+                        match scanner.attribute(&element, "w:val")?.as_deref() {
+                            Some("single") => run.props.underline = Some(UnderlineStyle::Single),
+                            Some("double") => run.props.underline = Some(UnderlineStyle::Double),
+                            Some("dotted") => run.props.underline = Some(UnderlineStyle::Dotted),
+                            Some("dashed") => run.props.underline = Some(UnderlineStyle::Dashed),
+                            Some("wavy") => run.props.underline = Some(UnderlineStyle::Wavy),
+                            // R-01 D8: "none" conflates with "not
+                            // declared" (the vocabulary has no off
+                            // variant) - deliberately not counted.
+                            Some("none") => {}
+                            // Other ST values stay undeclared:
+                            // counted, never silent (R-01 D9).
+                            _ => context.note_skipped("w:u"),
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:sz" => {
+                        run.props.font_size = scanner
+                            .attribute_u32(&element, "w:val")?
+                            .map(HalfPoints::new);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:rFonts" => {
+                        // R-01 par. 4.4/D1/D5: the explicit ascii
+                        // slot wins over the theme reference; the
+                        // other slots are not carried by the
+                        // vocabulary (shaping, T10).
+                        match scanner.attribute(&element, "w:ascii")? {
+                            Some(font) => run.props.font_family = Some(font),
+                            None => {
+                                run.props.font_theme = scanner
+                                    .attribute(&element, "w:asciiTheme")?
+                                    .as_deref()
+                                    .and_then(theme_font_kind)
+                            }
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:color" => {
+                        // R-01 par. 4.5/D7: `w:val` wins; `auto` or a
+                        // bare themeColor leaves the color
+                        // undeclared - counted, never silent.
+                        match scanner.attribute(&element, "w:val")? {
+                            Some(value) if value != "auto" => match rgb(&value) {
+                                Some(color) => run.props.color = Some(color),
+                                None => context.note_skipped("w:color"),
+                            },
+                            _ => context.note_skipped("w:color"),
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:highlight" => {
+                        match scanner.attribute(&element, "w:val")?.as_deref() {
+                            Some("none") => {}
+                            Some(name) => match highlight_rgb(name) {
+                                Some(color) => run.props.highlight = Some(color),
+                                None => context.note_skipped("w:highlight"),
+                            },
+                            None => {}
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:vertAlign" => {
+                        match scanner.attribute(&element, "w:val")?.as_deref() {
+                            Some("superscript") => {
+                                run.props.vert_align = Some(VertAlign::Superscript)
+                            }
+                            Some("subscript") => run.props.vert_align = Some(VertAlign::Subscript),
+                            // The ST default: nothing to declare.
+                            Some("baseline") => {}
+                            _ => context.note_skipped("w:vertAlign"),
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    name if is_allowlisted(name) => {
+                        context.note_skipped(name);
+                        scanner.skip_content(empty)?;
+                    }
+                    name if is_rpr_unrepresented(name) => {
+                        // The run `w:spacing` is character spacing;
+                        // qualified so it cannot be confused with
+                        // the parsed paragraph `w:spacing`.
+                        context.note_skipped(if name == "w:spacing" {
+                            "w:rPr/w:spacing"
+                        } else {
+                            name
+                        });
+                        scanner.skip_content(empty)?;
+                    }
+                    _ => {
+                        context.note_unsupported(feature_other(element.name().as_ref()));
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "w:rPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// One ST_ThemeFont value (R-01 par. 4.4); anything else leaves
+/// the slot undeclared.
+fn theme_font_kind(name: &str) -> Option<ThemeFontKind> {
+    match name {
+        "majorAscii" => Some(ThemeFontKind::MajorAscii),
+        "majorHAnsi" => Some(ThemeFontKind::MajorHAnsi),
+        "majorEastAsia" => Some(ThemeFontKind::MajorEastAsia),
+        "majorBidi" => Some(ThemeFontKind::MajorBidi),
+        "minorAscii" => Some(ThemeFontKind::MinorAscii),
+        "minorHAnsi" => Some(ThemeFontKind::MinorHAnsi),
+        "minorEastAsia" => Some(ThemeFontKind::MinorEastAsia),
+        "minorBidi" => Some(ThemeFontKind::MinorBidi),
+        _ => None,
+    }
+}
+
+/// One `RRGGBB` value (R-01 par. 4.5); anything else is not a
+/// color the model can carry.
+fn rgb(value: &str) -> Option<Color> {
+    let byte = |range: std::ops::Range<usize>| u8::from_str_radix(value.get(range)?, 16).ok();
+    if value.len() != 6 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(Color {
+        r: byte(0..2)?,
+        g: byte(2..4)?,
+        b: byte(4..6)?,
+    })
+}
+
+/// The fixed Word palette behind ST_HighlightColor names (R-01
+/// par. 4.5; the corpus exercises "yellow" in f-03).
+fn highlight_rgb(name: &str) -> Option<Color> {
+    let (r, g, b) = match name {
+        "black" => (0x00, 0x00, 0x00),
+        "blue" => (0x00, 0x00, 0xFF),
+        "cyan" => (0x00, 0xFF, 0xFF),
+        "green" => (0x00, 0xFF, 0x00),
+        "magenta" => (0xFF, 0x00, 0xFF),
+        "red" => (0xFF, 0x00, 0x00),
+        "yellow" => (0xFF, 0xFF, 0x00),
+        "white" => (0xFF, 0xFF, 0xFF),
+        "darkBlue" => (0x00, 0x00, 0x80),
+        "darkCyan" => (0x00, 0x80, 0x80),
+        "darkGreen" => (0x00, 0x80, 0x00),
+        "darkMagenta" => (0x80, 0x00, 0x80),
+        "darkRed" => (0x80, 0x00, 0x00),
+        "darkYellow" => (0x80, 0x80, 0x00),
+        "darkGray" => (0x80, 0x80, 0x80),
+        "lightGray" => (0xC0, 0xC0, 0xC0),
+        _ => return None,
+    };
+    Some(Color { r, g, b })
 }
 
 /// The `w:br` type: absent and "textWrapping" are line breaks

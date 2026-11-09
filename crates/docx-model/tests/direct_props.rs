@@ -49,10 +49,22 @@ fn paragraph_jc_maps_to_alignment() {
     let document = parse_body(
         r#"<w:p><w:pPr><w:jc w:val="left"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="right"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="both"/></w:pPr></w:p>"#,
     );
-    assert_eq!(paragraph(&document, 0).props.alignment, Some(Alignment::Left));
-    assert_eq!(paragraph(&document, 1).props.alignment, Some(Alignment::Center));
-    assert_eq!(paragraph(&document, 2).props.alignment, Some(Alignment::Right));
-    assert_eq!(paragraph(&document, 3).props.alignment, Some(Alignment::Justify));
+    assert_eq!(
+        paragraph(&document, 0).props.alignment,
+        Some(Alignment::Left)
+    );
+    assert_eq!(
+        paragraph(&document, 1).props.alignment,
+        Some(Alignment::Center)
+    );
+    assert_eq!(
+        paragraph(&document, 2).props.alignment,
+        Some(Alignment::Right)
+    );
+    assert_eq!(
+        paragraph(&document, 3).props.alignment,
+        Some(Alignment::Justify)
+    );
 }
 
 #[test]
@@ -141,8 +153,9 @@ fn paragraph_without_flags_has_nothing_set() {
 
 #[test]
 fn paragraph_numbering_reference() {
-    let document =
-        parse_body(r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="2"/></w:numPr></w:pPr></w:p>"#);
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="2"/></w:numPr></w:pPr></w:p>"#,
+    );
     assert_eq!(
         paragraph(&document, 0).props.numbering,
         Some(NumberingRef {
@@ -171,13 +184,17 @@ fn unrepresentable_ppr_children_are_counted() {
     );
     assert_eq!(skipped_count(&document, "w:keepLines"), Some(1));
     assert_eq!(skipped_count(&document, "w:pBdr"), Some(1));
-    assert_eq!(paragraph(&document, 0).props.alignment, Some(Alignment::Center));
+    assert_eq!(
+        paragraph(&document, 0).props.alignment,
+        Some(Alignment::Center)
+    );
 }
 
 #[test]
 fn run_rstyle_is_captured() {
-    let document =
-        parse_body(r#"<w:p><w:r><w:rPr><w:rStyle w:val="Strong"/></w:rPr><w:t>x</w:t></w:r></w:p>"#);
+    let document = parse_body(
+        r#"<w:p><w:r><w:rPr><w:rStyle w:val="Strong"/></w:rPr><w:t>x</w:t></w:r></w:p>"#,
+    );
     assert_eq!(run(&document, 0, 0).style_id.as_deref(), Some("Strong"));
 }
 
@@ -198,14 +215,24 @@ fn run_underline_styles() {
     let document = parse_body(
         r#"<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>a</w:t></w:r><w:r><w:rPr><w:u w:val="wavy"/></w:rPr><w:t>b</w:t></w:r></w:p>"#,
     );
-    assert_eq!(run(&document, 0, 0).props.underline, Some(UnderlineStyle::Single));
-    assert_eq!(run(&document, 0, 1).props.underline, Some(UnderlineStyle::Wavy));
+    assert_eq!(
+        run(&document, 0, 0).props.underline,
+        Some(UnderlineStyle::Single)
+    );
+    assert_eq!(
+        run(&document, 0, 1).props.underline,
+        Some(UnderlineStyle::Wavy)
+    );
 }
 
 #[test]
 fn run_font_size_in_half_points() {
-    let document = parse_body(r#"<w:p><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>a</w:t></w:r></w:p>"#);
-    assert_eq!(run(&document, 0, 0).props.font_size, Some(HalfPoints::new(24)));
+    let document =
+        parse_body(r#"<w:p><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>a</w:t></w:r></w:p>"#);
+    assert_eq!(
+        run(&document, 0, 0).props.font_size,
+        Some(HalfPoints::new(24))
+    );
 }
 
 #[test]
@@ -213,7 +240,10 @@ fn run_font_family_explicit() {
     let document = parse_body(
         r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
     );
-    assert_eq!(run(&document, 0, 0).props.font_family.as_deref(), Some("Georgia"));
+    assert_eq!(
+        run(&document, 0, 0).props.font_family.as_deref(),
+        Some("Georgia")
+    );
 }
 
 #[test]
@@ -233,7 +263,8 @@ fn run_font_theme_reference_is_captured() {
 
 #[test]
 fn run_color_hex() {
-    let document = parse_body(r#"<w:p><w:r><w:rPr><w:color w:val="C0504D"/></w:rPr><w:t>a</w:t></w:r></w:p>"#);
+    let document =
+        parse_body(r#"<w:p><w:r><w:rPr><w:color w:val="C0504D"/></w:rPr><w:t>a</w:t></w:r></w:p>"#);
     assert_eq!(
         run(&document, 0, 0).props.color,
         Some(Color {
@@ -248,7 +279,9 @@ fn run_color_hex() {
 fn run_highlight_named_color() {
     // R-01 par. 4.5: ST_HighlightColor names map to the Word
     // palette (the corpus exercises "yellow" in f-03).
-    let document = parse_body(r#"<w:p><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>a</w:t></w:r></w:p>"#);
+    let document = parse_body(
+        r#"<w:p><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
+    );
     assert_eq!(
         run(&document, 0, 0).props.highlight,
         Some(Color {
@@ -264,8 +297,14 @@ fn run_vert_align() {
     let document = parse_body(
         r#"<w:p><w:r><w:rPr><w:vertAlign w:val="subscript"/></w:rPr><w:t>a</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>b</w:t></w:r></w:p>"#,
     );
-    assert_eq!(run(&document, 0, 0).props.vert_align, Some(VertAlign::Subscript));
-    assert_eq!(run(&document, 0, 1).props.vert_align, Some(VertAlign::Superscript));
+    assert_eq!(
+        run(&document, 0, 0).props.vert_align,
+        Some(VertAlign::Subscript)
+    );
+    assert_eq!(
+        run(&document, 0, 1).props.vert_align,
+        Some(VertAlign::Superscript)
+    );
 }
 
 #[test]

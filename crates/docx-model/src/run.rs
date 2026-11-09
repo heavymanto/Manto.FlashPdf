@@ -30,6 +30,11 @@ pub struct RunProps {
     /// Requested font family; substitution happens in `fonts`
     /// (R-10).
     pub font_family: Option<String>,
+    /// Theme reference of the ascii slot (R-01 par. 4.4, I-02
+    /// amendment 9 Nov 2026): declared by `w:asciiTheme`, resolved
+    /// against the theme by `docx-styles` (I-03). An explicit
+    /// [`font_family`](Self::font_family) wins over it (R-01 D1).
+    pub font_theme: Option<ThemeFontKind>,
     /// Font size in half points (24 = 12 pt).
     pub font_size: Option<HalfPoints>,
     /// Text color.
@@ -85,6 +90,23 @@ pub enum UnderlineStyle {
     Dotted,
     Dashed,
     Wavy,
+}
+
+/// One theme font slot of `w:rFonts` (ST_ThemeFont, R-01 par. 4.4):
+/// which font scheme of the theme the slot points to. The parser
+/// only carries the reference; the resolution against `theme1.xml`
+/// belongs to `docx-styles` (I-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ThemeFontKind {
+    MajorAscii,
+    MajorHAnsi,
+    MajorEastAsia,
+    MajorBidi,
+    MinorAscii,
+    MinorHAnsi,
+    MinorEastAsia,
+    MinorBidi,
 }
 
 /// Vertical alignment of the run (I-02 minor enum, decision 6).
