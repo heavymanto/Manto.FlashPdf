@@ -1,0 +1,266 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the direct paragraph and run properties (task T08,
+//! rule R-01 par. 4.5): the parser fills `ParagraphProps` and
+//! `RunProps` with what `document.xml` declares, verbatim. The
+//! cascade (docDefaults, style chains, theme) belongs to
+//! `docx-styles` (I-03) and has its own tests; here only the
+//! declared values and their parse semantics.
+
+mod common;
+
+use common::{docx_bytes, wrap_body};
+use docx_model::parse;
+use docx_model::{Alignment, Block, Color, Document, Indent, LineSpacing, NumberingRef, Run, UnderlineStyle, VertAlign};
+use mrp_units::{HalfPoints, Twips};
+use ooxml_pkg::Package;
+
+fn parse_body(inner: &str) -> Document {
+    let package = Package::from_bytes(&docx_bytes(&wrap_body(inner))).expect("package opens");
+    parse(&package).expect("parse succeeds")
+}
+
+fn paragraph(document: &Document, index: usize) -> &docx_model::Paragraph {
+    let Block::Paragraph(paragraph) = &document.sections[0].body[index] else {
+        panic!("block {index} is not a paragraph");
+    };
+    paragraph
+}
+
+fn run(document: &Document, paragraph_index: usize, run_index: usize) -> &Run {
+    &paragraph(document, paragraph_index).runs[run_index]
+}
+
+fn skipped_count(document: &Document, name: &str) -> Option<usize> {
+    document
+        .skipped_elements()
+        .iter()
+        .find(|element| element.element == name)
+        .map(|element| element.count)
+}
+
+#[test]
+fn paragraph_jc_maps_to_alignment() {
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:jc w:val="left"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="center"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="right"/></w:pPr></w:p><w:p><w:pPr><w:jc w:val="both"/></w:pPr></w:p>"#,
+    );
+    assert_eq!(paragraph(&document, 0).props.alignment, Some(Alignment::Left));
+    assert_eq!(paragraph(&document, 1).props.alignment, Some(Alignment::Center));
+    assert_eq!(paragraph(&document, 2).props.alignment, Some(Alignment::Right));
+    assert_eq!(paragraph(&document, 3).props.alignment, Some(Alignment::Justify));
+}
+
+#[test]
+fn paragraph_without_jc_has_no_alignment() {
+    let document = parse_body(r#"<w:p><w:r><w:t>x</w:t></w:r></w:p>"#);
+    assert_eq!(paragraph(&document, 0).props.alignment, None);
+}
+
+#[test]
+fn paragraph_spacing_before_after_in_twips() {
+    let document =
+        parse_body(r#"<w:p><w:pPr><w:spacing w:before="360" w:after="120"/></w:pPr></w:p>"#);
+    let props = &paragraph(&document, 0).props;
+    assert_eq!(props.spacing_before, Some(Twips::new(360)));
+    assert_eq!(props.spacing_after, Some(Twips::new(120)));
+}
+
+#[test]
+fn paragraph_line_spacing_rules() {
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:spacing w:line="276" w:lineRule="auto"/></w:pPr></w:p><w:p><w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr></w:p><w:p><w:pPr><w:spacing w:line="280" w:lineRule="exact"/></w:pPr></w:p><w:p><w:pPr><w:spacing w:line="300" w:lineRule="atLeast"/></w:pPr></w:p>"#,
+    );
+    assert_eq!(
+        paragraph(&document, 0).props.line_spacing,
+        Some(LineSpacing::Multiple(276.0 / 240.0))
+    );
+    assert_eq!(
+        paragraph(&document, 1).props.line_spacing,
+        Some(LineSpacing::Multiple(1.0))
+    );
+    assert_eq!(
+        paragraph(&document, 2).props.line_spacing,
+        Some(LineSpacing::Exact(Twips::new(280)))
+    );
+    assert_eq!(
+        paragraph(&document, 3).props.line_spacing,
+        Some(LineSpacing::AtLeast(Twips::new(300)))
+    );
+}
+
+#[test]
+fn paragraph_indent_fields() {
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:ind w:left="720" w:right="360" w:firstLine="240" w:hanging="480"/></w:pPr></w:p>"#,
+    );
+    assert_eq!(
+        paragraph(&document, 0).props.indent,
+        Some(Indent {
+            left: Some(Twips::new(720)),
+            right: Some(Twips::new(360)),
+            first_line: Some(Twips::new(240)),
+            hanging: Some(Twips::new(480)),
+        })
+    );
+}
+
+#[test]
+fn paragraph_boolean_flags() {
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:contextualSpacing/><w:pageBreakBefore/><w:keepNext/><w:widowControl/></w:pPr></w:p>"#,
+    );
+    let props = &paragraph(&document, 0).props;
+    assert!(props.contextual_spacing);
+    assert!(props.page_break_before);
+    assert!(props.keep_with_next);
+    assert_eq!(props.widow_control, Some(true));
+}
+
+#[test]
+fn paragraph_widow_control_explicit_off() {
+    // R-01 par. 4.5: an explicit "off" is a value, distinct from
+    // absence (f-06 p[9] exercises this in the corpus).
+    let document = parse_body(r#"<w:p><w:pPr><w:widowControl w:val="0"/></w:pPr></w:p>"#);
+    assert_eq!(paragraph(&document, 0).props.widow_control, Some(false));
+}
+
+#[test]
+fn paragraph_without_flags_has_nothing_set() {
+    let document = parse_body(r#"<w:p/>"#);
+    let props = &paragraph(&document, 0).props;
+    assert!(!props.contextual_spacing);
+    assert!(!props.page_break_before);
+    assert!(!props.keep_with_next);
+    assert_eq!(props.widow_control, None);
+}
+
+#[test]
+fn paragraph_numbering_reference() {
+    let document =
+        parse_body(r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="2"/></w:numPr></w:pPr></w:p>"#);
+    assert_eq!(
+        paragraph(&document, 0).props.numbering,
+        Some(NumberingRef {
+            num_id: 2,
+            level: 1
+        })
+    );
+}
+
+#[test]
+fn paragraph_mark_rpr_is_skipped_and_counted() {
+    // R-01 D10: the paragraph-mark rPr is not representable in
+    // I-02 today; the parser skips it and counts it (field for
+    // T11, where empty-paragraph height needs it).
+    let document =
+        parse_body(r#"<w:p><w:pPr><w:rPr><w:b/></w:rPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#);
+    assert_eq!(skipped_count(&document, "w:pPr/w:rPr"), Some(1));
+}
+
+#[test]
+fn unrepresentable_ppr_children_are_counted() {
+    // R-01 D9: declared but not representable direct properties
+    // are counted, never silent.
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:keepLines/><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="4F81BD"/></w:pBdr><w:jc w:val="center"/></w:pPr></w:p>"#,
+    );
+    assert_eq!(skipped_count(&document, "w:keepLines"), Some(1));
+    assert_eq!(skipped_count(&document, "w:pBdr"), Some(1));
+    assert_eq!(paragraph(&document, 0).props.alignment, Some(Alignment::Center));
+}
+
+#[test]
+fn run_rstyle_is_captured() {
+    let document =
+        parse_body(r#"<w:p><w:r><w:rPr><w:rStyle w:val="Strong"/></w:rPr><w:t>x</w:t></w:r></w:p>"#);
+    assert_eq!(run(&document, 0, 0).style_id.as_deref(), Some("Strong"));
+}
+
+#[test]
+fn run_bold_and_italic_on_and_off() {
+    let document = parse_body(
+        r#"<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>a</w:t></w:r><w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>b</w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>c</w:t></w:r><w:r><w:t>d</w:t></w:r></w:p>"#,
+    );
+    assert_eq!(run(&document, 0, 0).props.bold, Some(true));
+    assert_eq!(run(&document, 0, 1).props.bold, Some(false));
+    assert_eq!(run(&document, 0, 2).props.italic, Some(true));
+    assert_eq!(run(&document, 0, 3).props.bold, None);
+    assert_eq!(run(&document, 0, 3).props.italic, None);
+}
+
+#[test]
+fn run_underline_styles() {
+    let document = parse_body(
+        r#"<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>a</w:t></w:r><w:r><w:rPr><w:u w:val="wavy"/></w:rPr><w:t>b</w:t></w:r></w:p>"#,
+    );
+    assert_eq!(run(&document, 0, 0).props.underline, Some(UnderlineStyle::Single));
+    assert_eq!(run(&document, 0, 1).props.underline, Some(UnderlineStyle::Wavy));
+}
+
+#[test]
+fn run_font_size_in_half_points() {
+    let document = parse_body(r#"<w:p><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>a</w:t></w:r></w:p>"#);
+    assert_eq!(run(&document, 0, 0).props.font_size, Some(HalfPoints::new(24)));
+}
+
+#[test]
+fn run_font_family_explicit() {
+    let document = parse_body(
+        r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
+    );
+    assert_eq!(run(&document, 0, 0).props.font_family.as_deref(), Some("Georgia"));
+}
+
+#[test]
+fn run_color_hex() {
+    let document = parse_body(r#"<w:p><w:r><w:rPr><w:color w:val="C0504D"/></w:rPr><w:t>a</w:t></w:r></w:p>"#);
+    assert_eq!(
+        run(&document, 0, 0).props.color,
+        Some(Color {
+            r: 0xC0,
+            g: 0x50,
+            b: 0x4D
+        })
+    );
+}
+
+#[test]
+fn run_highlight_named_color() {
+    // R-01 par. 4.5: ST_HighlightColor names map to the Word
+    // palette (the corpus exercises "yellow" in f-03).
+    let document = parse_body(r#"<w:p><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>a</w:t></w:r></w:p>"#);
+    assert_eq!(
+        run(&document, 0, 0).props.highlight,
+        Some(Color {
+            r: 0xFF,
+            g: 0xFF,
+            b: 0x00
+        })
+    );
+}
+
+#[test]
+fn run_vert_align() {
+    let document = parse_body(
+        r#"<w:p><w:r><w:rPr><w:vertAlign w:val="subscript"/></w:rPr><w:t>a</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>b</w:t></w:r></w:p>"#,
+    );
+    assert_eq!(run(&document, 0, 0).props.vert_align, Some(VertAlign::Subscript));
+    assert_eq!(run(&document, 0, 1).props.vert_align, Some(VertAlign::Superscript));
+}
+
+#[test]
+fn unrepresentable_rpr_children_are_counted() {
+    // R-01 D6/D9: complex-script variants and other declared
+    // but unrepresentable run properties are counted.
+    let document = parse_body(
+        r#"<w:p><w:r><w:rPr><w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/><w:kern w:val="28"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
+    );
+    let props = &run(&document, 0, 0).props;
+    assert_eq!(props.bold, Some(true));
+    assert_eq!(props.font_size, Some(HalfPoints::new(24)));
+    assert_eq!(skipped_count(&document, "w:bCs"), Some(1));
+    assert_eq!(skipped_count(&document, "w:szCs"), Some(1));
+    assert_eq!(skipped_count(&document, "w:kern"), Some(1));
+}
