@@ -279,3 +279,23 @@ fn spurious_space_before_sentence_punctuation_diverges_the_multiset() {
         "the sentence split absorbs a spurious space before punctuation"
     );
 }
+
+/// T07b, R-13 par. 4.1 ratified hardening: the multiset fallback
+/// is opt-in per document. Same sentences in a different order are
+/// tolerated ONLY for the censused f-02 channel reorder; any other
+/// document must fail on the exact flow alone.
+#[test]
+#[should_panic(expected = "not in the sentence-reorder allowlist")]
+fn non_allowlisted_documents_never_reach_the_sentence_fallback() {
+    let (reordered, original) = ("alfa. gamma. beta. delta.", "alfa. beta. gamma. delta.");
+    assert_flow_matches_fallback(reordered, original, "synthetic/com-01");
+}
+
+/// The censused reorder stays tolerated for the allowlisted
+/// document (mid-flow sentences keep their leading space after
+/// normalization, so the multiset survives the reorder).
+#[test]
+fn allowlisted_document_tolerates_the_censused_reorder() {
+    let (reordered, original) = ("alfa. gamma. beta. delta.", "alfa. beta. gamma. delta.");
+    assert_flow_matches_fallback(reordered, original, "features/f-02");
+}
