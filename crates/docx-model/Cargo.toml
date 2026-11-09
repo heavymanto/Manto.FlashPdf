@@ -12,3 +12,9 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# Internal only (I-02): typed units (I-11/ADR-0001) and the
+# package layer whose PkgError ModelError reuses.
+mrp-units = { path = "../mrp-units" }
+ooxml-pkg = { path = "../ooxml-pkg" }
