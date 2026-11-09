@@ -44,3 +44,25 @@ BSD, Zlib, MPL), registrate con ADR e approvate in revisione.
   controllo esplicito di `CompressionMethod` all'apertura).
 - Da ratificare col revisore: (a) le due dipendenze e versioni; (b) la mancata adozione di zip 9 e
   la questione toolchain locale (mingw/MSVC) che la motivano.
+
+## Estensione T07/T08 — stessi crate, nuovi consumatori (9 nov 2026)
+
+**Stato**: proposta — ratifica del revisore umano attesa a fine sessione, insieme al resto dell'ADR.
+
+A partire da T07 (`docx-model`) e T08 (`docx-styles`) le stesse due dipendenze servono anche fuori
+da `ooxml-pkg`. Nessuna versione nuova, nessun nuovo albero: si estende il perimetro dell'ADR.
+
+| Crate | Versione (Cargo.lock) | Perimetro esteso | Uso |
+|---|---|---|---|
+| `quick-xml` | 0.42.0 | dipendenza anche di `docx-model` (T07) e `docx-styles` (T08) | Parser pull di `word/document.xml`, `word/styles.xml` e `word/theme/theme1.xml`: stesso pattern di scansione (limite profondità 256, errori tipizzati con posizione byte) |
+| `zip` | 2.6.1 | **dev-dependency** di `docx-model` (T07) e `docx-styles` (T08) | Fixture L1 in-memory: pacchetti docx completi costruiti da `ZipWriter` senza toccare il disco |
+
+- Stesso pin del `Cargo.lock` committato: una sola versione di ciascun crate nel grafo del workspace.
+- Licenze invariate (MIT/MIT), albero transitorio invariato (nessun binary nuovo).
+- Scelta di coerenza: i tre parser (ooxml-pkg, docx-model, docx-styles) condividono **la semantica**
+  di scansione quick-xml 0.42 (convenzioni I-02: `element.name().as_ref() → &str`,
+  `attribute.normalized_value(version)`, `buffer_position() → u64`), non il codice: ogni crate ha il
+  proprio scanner privato, dimensionato sulla parte che legge (clean-room e modularità, Sacra 1/8).
+- `docx-styles` legge le parti già aperte da `ooxml-pkg` (`styles_part`, `theme_part`,
+  `document_part`): la dipendenza diretta è solo quick-xml, più `mrp-units`/`docx-model` interni.
+- Contenuto approvato in sessione (I-03 Q4, 9 nov 2026); il presente testo ne è la formalizzazione.
