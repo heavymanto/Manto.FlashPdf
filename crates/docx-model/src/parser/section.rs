@@ -80,9 +80,7 @@ fn handle_section_element(
                 Some("landscape") => Orientation::Landscape,
                 _ => Orientation::Portrait,
             };
-            if !empty {
-                scanner.skip_subtree()?;
-            }
+            scanner.skip_content(empty)?;
         }
         "w:pgMar" => {
             props.page.margins = Margins {
@@ -108,15 +106,11 @@ fn handle_section_element(
                     .attribute_twips(element, "w:gutter")?
                     .unwrap_or_default(),
             };
-            if !empty {
-                scanner.skip_subtree()?;
-            }
+            scanner.skip_content(empty)?;
         }
         "w:headerReference" | "w:footerReference" => {
             parse_header_footer_reference(scanner, context, element, props)?;
-            if !empty {
-                scanner.skip_subtree()?;
-            }
+            scanner.skip_content(empty)?;
         }
         "w:cols" => {
             let count = scanner.attribute_u32(element, "w:num")?.unwrap_or(1);
@@ -126,21 +120,15 @@ fn handle_section_element(
             } else {
                 props.columns = ColumnLayout::Single;
             }
-            if !empty {
-                scanner.skip_subtree()?;
-            }
+            scanner.skip_content(empty)?;
         }
         name if is_allowlisted(name) => {
             context.note_skipped(name);
-            if !empty {
-                scanner.skip_subtree()?;
-            }
+            scanner.skip_content(empty)?;
         }
         _ => {
             context.note_unsupported(feature_other(element.name().as_ref()));
-            if !empty {
-                scanner.skip_subtree()?;
-            }
+            scanner.skip_content(empty)?;
         }
     }
     Ok(())

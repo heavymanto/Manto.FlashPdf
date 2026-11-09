@@ -147,9 +147,7 @@ fn parse_ppr(
                 match element.name().as_ref() {
                     "w:pStyle" => {
                         props.style_id = scanner.attribute(&element, "w:val")?;
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     "w:tabs" => {
                         props.tabs = parse_tabs(scanner, context)?;
@@ -163,20 +161,14 @@ fn parse_ppr(
                     }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     name if is_ppr_deferred(name) => {
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     _ => {
                         context.note_unsupported(feature_other(element.name().as_ref()));
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                 }
             }
@@ -233,14 +225,10 @@ fn parse_tabs(
                             },
                         });
                     }
-                    if !empty {
-                        scanner.skip_subtree()?;
-                    }
+                    scanner.skip_content(empty)?;
                 } else {
                     context.note_unsupported(feature_other(element.name().as_ref()));
-                    if !empty {
-                        scanner.skip_subtree()?;
-                    }
+                    scanner.skip_content(empty)?;
                 }
             }
             Event::End(element) if element.name().as_ref() == "w:tabs" => break,
@@ -337,8 +325,6 @@ fn parse_fld_simple(
 ) -> Result<FieldRef, ModelError> {
     context.note_unsupported(Feature::Field);
     let instruction = scanner.attribute(element, "w:instr")?.unwrap_or_default();
-    if !empty {
-        scanner.skip_subtree()?;
-    }
+    scanner.skip_content(empty)?;
     Ok(FieldRef { instruction })
 }

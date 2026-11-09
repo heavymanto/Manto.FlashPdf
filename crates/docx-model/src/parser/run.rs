@@ -36,9 +36,7 @@ pub(crate) fn parse_run(
                 match element.name().as_ref() {
                     // Run properties (style, formatting): T08.
                     "w:rPr" => {
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     "w:t" => {
                         if !empty {
@@ -52,18 +50,14 @@ pub(crate) fn parse_run(
                         if *field_depth == 0 {
                             run.content.push(RunContent::Tab);
                         }
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     "w:br" => {
                         if *field_depth == 0 {
                             run.content
                                 .push(RunContent::Break(break_kind(scanner, &element)?));
                         }
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     // R-13 par. 5: `w:cr` behaves like a line
                     // break.
@@ -71,17 +65,13 @@ pub(crate) fn parse_run(
                         if *field_depth == 0 {
                             run.content.push(RunContent::Break(BreakKind::Line));
                         }
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     "w:footnoteReference" => {
                         let id = scanner.attribute_u32(&element, "w:id")?.unwrap_or_default();
                         run.content.push(RunContent::FootnoteRef(FootnoteId(id)));
                         context.note_unsupported(Feature::Footnote);
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     "w:fldChar" => {
                         match scanner.attribute(&element, "w:fldCharType")?.as_deref() {
@@ -97,9 +87,7 @@ pub(crate) fn parse_run(
                             // "separate" and friends: markers only.
                             _ => {}
                         }
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     "w:instrText" => {
                         // Field instruction: consumed and discarded
@@ -114,15 +102,11 @@ pub(crate) fn parse_run(
                     }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                     _ => {
                         context.note_unsupported(feature_other(element.name().as_ref()));
-                        if !empty {
-                            scanner.skip_subtree()?;
-                        }
+                        scanner.skip_content(empty)?;
                     }
                 }
             }

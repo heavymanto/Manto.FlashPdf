@@ -77,9 +77,7 @@ fn handle_body_element(
         // skipped (double threshold, I-02 decision 2).
         "w:tbl" => {
             context.note_unsupported(Feature::Table);
-            if !empty {
-                scanner.skip_subtree()?;
-            }
+            scanner.skip_content(empty)?;
         }
         "w:sectPr" => {
             let props = if empty {
@@ -91,15 +89,11 @@ fn handle_body_element(
         }
         name if is_allowlisted(name) => {
             context.note_skipped(name);
-            if !empty {
-                scanner.skip_subtree()?;
-            }
+            scanner.skip_content(empty)?;
         }
         _ => {
             context.note_unsupported(feature_other(element.name().as_ref()));
-            if !empty {
-                scanner.skip_subtree()?;
-            }
+            scanner.skip_content(empty)?;
         }
     }
     Ok(())

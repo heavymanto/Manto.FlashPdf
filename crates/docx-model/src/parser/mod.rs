@@ -243,6 +243,12 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// Skip the content of an element that was just matched,
+    /// unless it was self-closing (`Empty`): nothing to skip.
+    pub(crate) fn skip_content(&mut self, empty: bool) -> Result<(), ModelError> {
+        if empty { Ok(()) } else { self.skip_subtree() }
+    }
+
     /// Malformed or truncated XML at the current position.
     pub(crate) fn xml_error(&self) -> ModelError {
         ModelError::XmlInvalid {
