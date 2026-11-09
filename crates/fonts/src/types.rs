@@ -140,8 +140,13 @@ pub enum FontNote {
     FontDirMissing { path: PathBuf },
 }
 
-/// Aggregate of the resolutions performed so far (pattern
-/// `StyleReport`): typed notes with the outcomes of the cascade.
+/// Aggregate of the resolutions performed so far: typed notes with
+/// the outcomes of the cascade. R-10 par. 4.7 and the I-04 docstring
+/// of `report()` sketch a richer shape (per family+style entries with
+/// counts); this notes-only form is the deviation flagged by the T09
+/// review (rilievo R1), pending the reviewer's ratification: errata
+/// accepting notes-only, or a completion micro-task before the
+/// CLI/bench consume the report.
 #[derive(Debug, Clone, Default)]
 pub struct FontReport {
     pub notes: Vec<FontNote>,

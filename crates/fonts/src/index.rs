@@ -194,12 +194,16 @@ struct Extracted {
 }
 
 /// Reads the identity, style flags and vertical metrics of one face
-/// from its tables. The style comes from the OS/2 selection flags
-/// (`head::macStyle` is not exposed by ttf-parser 0.25; the corpus
-/// fonts and the fixtures set both consistently). The hhea values are
-/// the raw table fields, not the `use_typographic_metrics`-aware
-/// `Face` accessors: R-10 par. 4.6 wants every metric family exposed
-/// separately.
+/// from its tables. The style flags come from ttf-parser's
+/// `is_bold()`/`is_italic()`: OS/2 `fsSelection`, plus a non-zero
+/// `post.italicAngle` which `is_italic()` also honors. R-10 par. 4.4
+/// names `head::macStyle` as the co-source, but ttf-parser 0.25 does
+/// not expose it (errata candidate: the corpus fonts and the fixtures
+/// set fsSelection/macStyle consistently, and the fixtures carry no
+/// `post` table, so the divergence is not observable here). The hhea
+/// values are the raw table fields, not the
+/// `use_typographic_metrics`-aware `Face` accessors: R-10 par. 4.6
+/// wants every metric family exposed separately.
 fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option<Extracted> {
     let family = name_string(face, ttf_parser::name::name_id::FAMILY)?;
     let subfamily =
