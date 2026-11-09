@@ -7,7 +7,7 @@
 
 mod common;
 
-use common::{package, zip_bytes, DOCUMENT_XML, DOC_CT, GENERIC_CONTENT_TYPES, PACKAGE_RELS};
+use common::{DOC_CT, DOCUMENT_XML, GENERIC_CONTENT_TYPES, PACKAGE_RELS, package, zip_bytes};
 use ooxml_pkg::{Package, PkgError, RelKind, TargetMode};
 
 const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -17,9 +17,7 @@ const STYLES_XML: &str = r#"<?xml version="1.0"?><w:styles xmlns:w="urn:x"/>"#;
 
 fn rels(entries: &[(&str, &str, &str)]) -> Vec<u8> {
     // (id, type, target) -> Internal relationship
-    let mut xml = String::from(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-    );
+    let mut xml = String::from(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#);
     xml.push_str(
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
     );
@@ -50,11 +48,7 @@ fn document_part_resolves_via_package_relationships() {
     let content_types = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/main.xml" ContentType="{DOC_CT}"/></Types>"#
     );
-    let package_rels = rels(&[(
-        "rId1",
-        &format!("{OFFICE}/officeDocument"),
-        "word/main.xml",
-    )]);
+    let package_rels = rels(&[("rId1", &format!("{OFFICE}/officeDocument"), "word/main.xml")]);
     let bytes = zip_bytes(&[
         ("[Content_Types].xml", content_types.as_bytes()),
         ("_rels/.rels", &package_rels),
@@ -239,11 +233,7 @@ fn known_relationship_kinds_are_recognized() {
 #[test]
 fn shortcuts_resolve_via_relationships_first() {
     // styles at a non-canonical name: only the relationship finds it.
-    let document_rels = rels(&[(
-        "rId1",
-        &format!("{OFFICE}/styles"),
-        "mystyles.xml",
-    )]);
+    let document_rels = rels(&[("rId1", &format!("{OFFICE}/styles"), "mystyles.xml")]);
     let bytes = package(&[
         ("_rels/.rels", PACKAGE_RELS.as_bytes()),
         ("word/document.xml", DOCUMENT_XML.as_bytes()),
@@ -270,7 +260,10 @@ fn shortcuts_fall_back_to_canonical_names() {
     assert_eq!(pkg.numbering_part().unwrap().name, "word/numbering.xml");
     assert_eq!(pkg.theme_part().unwrap().name, "word/theme/theme1.xml");
     assert_eq!(pkg.settings_part().unwrap().name, "word/settings.xml");
-    assert_eq!(pkg.core_properties_part().unwrap().name, "docProps/core.xml");
+    assert_eq!(
+        pkg.core_properties_part().unwrap().name,
+        "docProps/core.xml"
+    );
 }
 
 #[test]
@@ -301,7 +294,10 @@ fn media_parts_list_word_media() {
     ]);
     let pkg = Package::from_bytes(&bytes).unwrap();
     let names: Vec<&str> = pkg.media_parts().iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, vec!["word/media/image1.png", "word/media/image2.emf"]);
+    assert_eq!(
+        names,
+        vec!["word/media/image1.png", "word/media/image2.emf"]
+    );
 }
 
 #[test]

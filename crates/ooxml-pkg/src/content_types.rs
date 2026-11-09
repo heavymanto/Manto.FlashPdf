@@ -6,8 +6,9 @@
 
 use std::collections::HashMap;
 
-use quick_xml::Reader;
-use quick_xml::events::Event;
+use quick_xml::events::BytesStart;
+
+use crate::xml::{required_attribute, walk_elements};
 
 /// The parsed content types map: `Default` entries by file extension
 /// plus `Override` entries by part name (ECMA-376 Part 2, §10.1.2).
@@ -27,53 +28,16 @@ impl ContentTypes {
     /// required attributes, and a truncated document are not. On
     /// duplicates the last entry wins.
     pub(crate) fn parse(xml: &str) -> Result<Self, String> {
-        let mut reader = Reader::from_str(xml);
         let mut parsed = Self::default();
-        // XML version from the declaration, used for attribute-value
-        // normalization; 1.0 is assumed without a declaration.
-        let mut xml_version = quick_xml::XmlVersion::Implicit1_0;
-        let mut depth: usize = 0;
-        let mut buffer = Vec::new();
-
-        loop {
-            match reader.read_event_into(&mut buffer) {
-                Ok(Event::Decl(decl)) => {
-                    xml_version = match decl.version().as_deref() {
-                        Ok("1.1") => quick_xml::XmlVersion::Explicit1_1,
-                        Ok(_) => quick_xml::XmlVersion::Explicit1_0,
-                        Err(_) => quick_xml::XmlVersion::Implicit1_0,
-                    };
-                }
-                Ok(Event::Start(element)) => {
-                    depth += 1;
-                    parsed.read_element(&element, xml_version)?;
-                }
-                Ok(Event::Empty(element)) => {
-                    // Self-closing element: no depth change, same
-                    // attributes as the opening form.
-                    parsed.read_element(&element, xml_version)?;
-                }
-                Ok(Event::End(_)) => {
-                    depth = depth.saturating_sub(1);
-                }
-                Ok(Event::Eof) => {
-                    if depth != 0 {
-                        return Err("unexpected end of document".to_owned());
-                    }
-                    return Ok(parsed);
-                }
-                // Whitespace, comments, PIs: not meaningful for the
-                // content types map.
-                Ok(_) => {}
-                Err(err) => return Err(format!("XML error: {err}")),
-            }
-            buffer.clear();
-        }
+        walk_elements(xml, &mut |element, xml_version| {
+            parsed.read_element(element, xml_version)
+        })?;
+        Ok(parsed)
     }
 
     fn read_element(
         &mut self,
-        element: &quick_xml::events::BytesStart<'_>,
+        element: &BytesStart<'_>,
         xml_version: quick_xml::XmlVersion,
     ) -> Result<(), String> {
         match element.name().as_ref() {
@@ -120,26 +84,4 @@ impl ContentTypes {
             .get(&extension.to_ascii_lowercase())
             .map(String::as_str)
     }
-}
-
-/// Extract a required attribute value, normalized per the XML
-/// specification version of the document.
-fn required_attribute(
-    element: &quick_xml::events::BytesStart<'_>,
-    key: &str,
-    xml_version: quick_xml::XmlVersion,
-) -> Result<String, String> {
-    for attribute in element.attributes() {
-        let attribute = attribute.map_err(|err| format!("bad attribute: {err}"))?;
-        if attribute.key.as_ref() == key {
-            let value = attribute
-                .normalized_value(xml_version)
-                .map_err(|err| format!("bad attribute value: {err}"))?;
-            return Ok(value.into_owned());
-        }
-    }
-    Err(format!(
-        "missing {key} attribute on <{}>",
-        element.name().as_ref()
-    ))
 }

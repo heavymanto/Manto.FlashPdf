@@ -5,57 +5,15 @@
 //! L1 tests of `ooxml-pkg` (interface I-01, task T05 — cycle 1:
 //! package opening, parts, content types, `read_part`, typed errors).
 //!
-//! Every fixture is a tiny ZIP built in memory with the write side of
-//! the `zip` dependency itself (ADR-0003): no files on disk (except
-//! one `open(path)` test on a temp file), no bench needed.
+//! Fixtures come from the shared `common` module: tiny in-memory ZIPs
+//! built with the write side of the `zip` dependency itself
+//! (ADR-0003). No files on disk (except one `open(path)` test on a
+//! temp file), no bench needed.
 
-use std::io::Write as _;
+mod common;
 
+use common::{DOC_CT, DOCUMENT_XML, PACKAGE_RELS, RELS_CT, minimal_docx, zip_bytes};
 use ooxml_pkg::{Package, PackageOptions, PkgError};
-
-const DOC_CT: &str =
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
-const RELS_CT: &str = "application/vnd.openxmlformats-package.relationships+xml";
-
-const CONTENT_TYPES: &str = concat!(
-    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-    r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#,
-    r#"<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>"#,
-    r#"<Default Extension="xml" ContentType="application/xml"/>"#,
-    r#"<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>"#,
-    r#"</Types>"#,
-);
-
-const PACKAGE_RELS: &str = concat!(
-    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-    r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
-    r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>"#,
-    r#"</Relationships>"#,
-);
-
-const DOCUMENT_XML: &str =
-    r#"<?xml version="1.0"?><w:document xmlns:w="urn:x"><w:body><w:p/></w:body></w:document>"#;
-
-/// Build a minimal in-memory ZIP from (name, data) entries.
-fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default();
-    for (name, data) in entries {
-        writer.start_file(*name, options).expect("start_file");
-        writer.write_all(data).expect("write entry");
-    }
-    writer.finish().expect("finish zip").into_inner()
-}
-
-/// The smallest valid docx-shaped package: content types, package
-/// relationships, one document part.
-fn minimal_docx() -> Vec<u8> {
-    zip_bytes(&[
-        ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
-        ("_rels/.rels", PACKAGE_RELS.as_bytes()),
-        ("word/document.xml", DOCUMENT_XML.as_bytes()),
-    ])
-}
 
 #[test]
 fn opens_minimal_docx_from_bytes() {
@@ -139,7 +97,7 @@ fn rejects_part_without_content_type() {
     // extra.bin has neither an Override nor a Default for its
     // extension: the package is not a valid OPC container.
     let bytes = zip_bytes(&[
-        ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
+        ("[Content_Types].xml", common::CONTENT_TYPES.as_bytes()),
         ("_rels/.rels", PACKAGE_RELS.as_bytes()),
         ("word/document.xml", DOCUMENT_XML.as_bytes()),
         ("word/extra.bin", b"\x00\x01"),

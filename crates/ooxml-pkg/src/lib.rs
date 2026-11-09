@@ -29,6 +29,7 @@ mod error;
 mod options;
 mod package;
 mod relationships;
+mod xml;
 
 pub use error::PkgError;
 pub use options::PackageOptions;

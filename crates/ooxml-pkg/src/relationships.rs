@@ -5,8 +5,9 @@
 //! Relationship parts (`.rels`) of an OPC package (ECMA-376 Part 2):
 //! public types, XML parsing, target resolution.
 
-use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::BytesStart;
+
+use crate::xml::{optional_attribute, required_attribute, walk_elements};
 
 /// One relationship of a source part (I-01).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,49 +66,14 @@ pub(crate) struct RawRelationship {
 /// malformed XML and `Relationship` elements missing their required
 /// attributes are not.
 pub(crate) fn parse_rels(xml: &str) -> Result<Vec<RawRelationship>, String> {
-    let mut reader = Reader::from_str(xml);
     let mut relationships = Vec::new();
-    // XML version from the declaration, used for attribute-value
-    // normalization; 1.0 is assumed without a declaration.
-    let mut xml_version = quick_xml::XmlVersion::Implicit1_0;
-    let mut depth: usize = 0;
-    let mut buffer = Vec::new();
-
-    loop {
-        match reader.read_event_into(&mut buffer) {
-            Ok(Event::Decl(decl)) => {
-                xml_version = match decl.version().as_deref() {
-                    Ok("1.1") => quick_xml::XmlVersion::Explicit1_1,
-                    Ok(_) => quick_xml::XmlVersion::Explicit1_0,
-                    Err(_) => quick_xml::XmlVersion::Implicit1_0,
-                };
-            }
-            Ok(Event::Start(element)) => {
-                depth += 1;
-                if let Some(rel) = read_relationship(&element, xml_version)? {
-                    relationships.push(rel);
-                }
-            }
-            Ok(Event::Empty(element)) => {
-                if let Some(rel) = read_relationship(&element, xml_version)? {
-                    relationships.push(rel);
-                }
-            }
-            Ok(Event::End(_)) => {
-                depth = depth.saturating_sub(1);
-            }
-            Ok(Event::Eof) => {
-                if depth != 0 {
-                    return Err("unexpected end of document".to_owned());
-                }
-                return Ok(relationships);
-            }
-            // Whitespace, comments, PIs: not meaningful here.
-            Ok(_) => {}
-            Err(err) => return Err(format!("XML error: {err}")),
+    walk_elements(xml, &mut |element, xml_version| {
+        if let Some(rel) = read_relationship(element, xml_version)? {
+            relationships.push(rel);
         }
-        buffer.clear();
-    }
+        Ok(())
+    })?;
+    Ok(relationships)
 }
 
 /// Read one `Relationship` element; `None` for other elements.
@@ -210,34 +176,4 @@ pub(crate) fn rel_kind(type_uri: &str) -> RelKind {
     } else {
         RelKind::Other(type_uri.to_owned())
     }
-}
-
-/// Extract a required attribute value, normalized per the XML
-/// specification version of the document.
-fn required_attribute(
-    element: &BytesStart<'_>,
-    key: &str,
-    xml_version: quick_xml::XmlVersion,
-) -> Result<String, String> {
-    optional_attribute(element, key, xml_version)?
-        .ok_or_else(|| format!("missing {key} attribute on <Relationship>"))
-}
-
-/// Extract an optional attribute value, normalized per the XML
-/// specification version of the document.
-fn optional_attribute(
-    element: &BytesStart<'_>,
-    key: &str,
-    xml_version: quick_xml::XmlVersion,
-) -> Result<Option<String>, String> {
-    for attribute in element.attributes() {
-        let attribute = attribute.map_err(|err| format!("bad attribute: {err}"))?;
-        if attribute.key.as_ref() == key {
-            let value = attribute
-                .normalized_value(xml_version)
-                .map_err(|err| format!("bad attribute value: {err}"))?;
-            return Ok(Some(value.into_owned()));
-        }
-    }
-    Ok(None)
 }

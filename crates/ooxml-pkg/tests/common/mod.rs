@@ -51,7 +51,8 @@ pub fn minimal_docx() -> Vec<u8> {
 
 /// A package with the generic content types plus the given entries.
 pub fn package(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut all: Vec<(&str, &[u8])> = vec![("[Content_Types].xml", GENERIC_CONTENT_TYPES.as_bytes())];
+    let mut all: Vec<(&str, &[u8])> =
+        vec![("[Content_Types].xml", GENERIC_CONTENT_TYPES.as_bytes())];
     all.extend_from_slice(entries);
     zip_bytes(&all)
 }
