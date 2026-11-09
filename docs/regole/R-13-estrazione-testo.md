@@ -58,7 +58,7 @@ Due verifiche indipendenti, entrambe obbligatorie:
 
 Le fixture si generano una volta dai riferimenti e si fissano nel repo (piano T07).
 
-### 4.1 Tolleranze del canale di misura — **emendamento, in attesa di ratifica**
+### 4.1 Tolleranze del canale di misura — **emendamento ratificato, 9 nov 2026**
 
 > Trovate dal gate L2 di T07 il 9 nov 2026, misurate prima di decidere. Le fixture su disco
 > restano intatte e il flusso MRP resta verificato al carattere nel confronto esatto
@@ -94,14 +94,14 @@ Le fixture si generano una volta dai riferimenti e si fissano nel repo (piano T0
    fallito. Una frase persa, duplicata o alterata fallisce comunque il gate; l'attivazione
    del fallback è visibile nel log (`--nocapture`).
 
-   **Precisazione e irrigidimento proposto (revisione T07, 9 nov — parte dell'emendamento,
-   in attesa di ratifica).** Lo split attuale trimma ogni frase e il trim **assorbe uno
+   **Precisazione e irrigidimento (revisione T07, 9 nov — parte dell'emendamento
+   ratificato).** Lo split attuale trimma ogni frase e il trim **assorbe uno
    spazio spurio MRP prima di `.!?`**: dentro il fallback, la divergenza è garantita solo
    per `,;:`. Irrigidimento: (a) **allowlist esplicita** dei documenti ammessi al fallback
    (oggi: solo `features/f-02`); (b) split **senza trim**. Verificato fattibile il 9 nov su
    tutti i 26 file della fetta: f-02 resta tollerato, gli altri 25 restano al confronto
    esatto, uno spazio spurio sintetico viene catturato. Implementazione come micro-task
-   RED/GREEN se ratificato.
+   RED/GREEN **T07b** (ratificato in sessione, 9 nov).
 
 ## 5. Casi limite dichiarati (fuori fetta)
 
@@ -117,7 +117,7 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
 | `w:sym` | `Feature::Other` (nessun testo inventato) |
 | Soft hyphen / no-break hyphen | As-is |
 
-### 5.1 Emendamento al conteggio delle feature — **in attesa di ratifica**
+### 5.1 Emendamento al conteggio delle feature — **ratificato, 9 nov 2026**
 
 > 9 nov 2026, trovato implementando T07 contro il vocabolario I-02 ratificato in T06. Due
 > righe della tabella qui sopra sono state corrette in corso; il testo originale resta

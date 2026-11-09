@@ -1,6 +1,7 @@
 # R-14 — Confronto a livelli del banco di prova
 
-> **Bozza dell'agente, 9 nov 2026 — in attesa di ratifica.** Origine: steer del revisore umano
+> **Ratificata dal revisore umano, 9 nov 2026** — bozza dell'agente accettata senza
+> modifiche. Origine: steer del revisore umano
 > in sessione («non una regola sola, ma vari livelli: A == B se dopo i PDF estraiamo il puro
 > testo — non esiste un caso in cui i due testi devono differire; secondo livello la
 > formattazione giusta; terzo la paginazione, soprattutto le tabelle; se la regola empirica
