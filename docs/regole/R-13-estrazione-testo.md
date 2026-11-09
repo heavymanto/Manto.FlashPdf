@@ -60,10 +60,16 @@ Le fixture si generano una volta dai riferimenti e si fissano nel repo (piano T0
 
 ### 4.1 Tolleranze del canale di misura — **emendamento, in attesa di ratifica**
 
-> Trovate dal gate L2 di T07 il 9 nov 2026, misurate prima di decidere. La mitigazione vive
-> **solo lato golden** (nella normalizzazione del confronto, `tests/golden.rs`); le fixture
-> su disco restano intatte e il flusso MRP è verificato al carattere: un documento che
-> contenesse davvero questi pattern divergerebbe comunque.
+> Trovate dal gate L2 di T07 il 9 nov 2026, misurate prima di decidere. Le fixture su disco
+> restano intatte e il flusso MRP resta verificato al carattere nel confronto esatto
+> (pre-fallback): un documento che contenesse davvero questi pattern divergerebbe comunque.
+>
+> **Errata corrige del 9 nov (revisione T07, Sacra 7.1)**: l'intestazione originale diceva
+> «la mitigazione vive solo lato golden» (nella normalizzazione del confronto,
+> `tests/golden.rs`). Vero per la tolleranza 1 — lo strip è applicato al solo flusso
+> golden —, **falso per la tolleranza 2**: il fallback multiset è simmetrico per
+> costruzione, lo split in frasi è applicato a entrambi i lati (come il testo della
+> tolleranza stessa già diceva). Corretto prima della ratifica.
 
 1. **Spazio spurio prima della punteggiatura.** LibreOffice lascia ~1,2 pt tra un glifo
    accentato e il punto successivo e pdftotext 25.07 classifica come separatore di parola
@@ -87,6 +93,15 @@ Le fixture si generano una volta dai riferimenti e si fissano nel repo (piano T0
    documento, si tollera solo l'ordine delle frasi e solo dove il flusso esatto è già
    fallito. Una frase persa, duplicata o alterata fallisce comunque il gate; l'attivazione
    del fallback è visibile nel log (`--nocapture`).
+
+   **Precisazione e irrigidimento proposto (revisione T07, 9 nov — parte dell'emendamento,
+   in attesa di ratifica).** Lo split attuale trimma ogni frase e il trim **assorbe uno
+   spazio spurio MRP prima di `.!?`**: dentro il fallback, la divergenza è garantita solo
+   per `,;:`. Irrigidimento: (a) **allowlist esplicita** dei documenti ammessi al fallback
+   (oggi: solo `features/f-02`); (b) split **senza trim**. Verificato fattibile il 9 nov su
+   tutti i 26 file della fetta: f-02 resta tollerato, gli altri 25 restano al confronto
+   esatto, uno spazio spurio sintetico viene catturato. Implementazione come micro-task
+   RED/GREEN se ratificato.
 
 ## 5. Casi limite dichiarati (fuori fetta)
 
