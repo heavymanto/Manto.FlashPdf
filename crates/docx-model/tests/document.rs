@@ -51,10 +51,7 @@ fn minimal_document_round_trips() {
     assert_eq!(document.sections.len(), 1);
     assert_eq!(document.sections[0].page.width, Twips::new(11_906));
     assert_eq!(document.sections[0].page.height, Twips::new(16_838));
-    assert_eq!(
-        document.sections[0].page.margins.left,
-        Twips::new(1440)
-    );
+    assert_eq!(document.sections[0].page.margins.left, Twips::new(1440));
     assert!(matches!(
         document.sections[0].page.orientation,
         Orientation::Portrait
@@ -97,7 +94,10 @@ fn landscape_section_carries_headers_and_columns() {
         section.headers_footers.default_header.as_deref(),
         Some("word/header1.xml")
     );
-    assert!(matches!(section.columns, ColumnLayout::Multiple { count: 2 }));
+    assert!(matches!(
+        section.columns,
+        ColumnLayout::Multiple { count: 2 }
+    ));
 }
 
 #[test]
@@ -152,12 +152,7 @@ fn doc_properties_hold_core_metadata() {
         author: Some("Ada Byron".to_owned()),
         subject: Some("Bench measurements".to_owned()),
     };
-    let document = Document::from_parts(
-        vec![empty_section()],
-        properties,
-        Vec::new(),
-        Vec::new(),
-    );
+    let document = Document::from_parts(vec![empty_section()], properties, Vec::new(), Vec::new());
     assert_eq!(
         document.properties.title.as_deref(),
         Some("Quarterly report")
@@ -196,7 +191,11 @@ fn model_error_carries_part_position_and_nesting_details() {
     assert!(nesting.to_string().contains("64"));
     assert!(matches!(
         nesting,
-        ModelError::NestingTooDeep { depth: 64, limit: 32, .. }
+        ModelError::NestingTooDeep {
+            depth: 64,
+            limit: 32,
+            ..
+        }
     ));
 }
 

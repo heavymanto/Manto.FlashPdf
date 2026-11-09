@@ -5,12 +5,13 @@
 # ADR (Sacra 9).
 #
 # The toolchain is PINNED to the bench rustc (1.99.1, recorded in
-# testbench/manifest-ambiente.json): a floating "stable" broke the
-# format check on 9 Nov 2026 because newer rustfmt versions changed
-# macro-argument line breaking. The bench compiles with
-# stable-x86_64-pc-windows-gnu; a rust-toolchain.toml with a naked
-# channel would resolve to the msvc host triple on the bench and is
-# deliberately avoided.
+# testbench/manifest-ambiente.json) so the fast lane always lints
+# with the same rustc/rustfmt that formats and tests on the bench:
+# a floating "stable" would eventually diverge (newer rustfmt
+# changes formatting rules over time) and turn the CI red for
+# files that are green on the bench. A rust-toolchain.toml with a
+# naked channel would resolve to the msvc host triple on the
+# bench and is deliberately avoided.
 name: ci
 
 on:
