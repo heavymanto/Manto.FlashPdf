@@ -13,7 +13,10 @@ mod common;
 
 use common::{docx_bytes, wrap_body};
 use docx_model::parse;
-use docx_model::{Alignment, Block, Color, Document, Indent, LineSpacing, NumberingRef, Run, UnderlineStyle, VertAlign};
+use docx_model::{
+    Alignment, Block, Color, Document, Indent, LineSpacing, NumberingRef, Run, ThemeFontKind,
+    UnderlineStyle, VertAlign,
+};
 use mrp_units::{HalfPoints, Twips};
 use ooxml_pkg::Package;
 
@@ -211,6 +214,21 @@ fn run_font_family_explicit() {
         r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
     );
     assert_eq!(run(&document, 0, 0).props.font_family.as_deref(), Some("Georgia"));
+}
+
+#[test]
+fn run_font_theme_reference_is_captured() {
+    // R-01 par. 4.4 (I-02 amendment, 9 Nov 2026): a direct theme
+    // reference of the ascii slot crosses the parser and is
+    // resolved against the theme by docx-styles. The explicit
+    // w:ascii still wins over the theme reference (D1).
+    let document = parse_body(
+        r#"<w:p><w:r><w:rPr><w:rFonts w:asciiTheme="minorHAnsi"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
+    );
+    assert_eq!(
+        run(&document, 0, 0).props.font_theme,
+        Some(ThemeFontKind::MinorHAnsi)
+    );
 }
 
 #[test]
