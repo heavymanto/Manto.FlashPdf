@@ -1,0 +1,179 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The `w:sectPr` parser: page size, margins, header/footer
+//! references and column layout.
+
+use quick_xml::events::{BytesStart, Event};
+
+use crate::document::{ColumnLayout, HeadersFooters, Margins, Orientation, PageSetup};
+use crate::error::ModelError;
+use crate::unsupported::Feature;
+use mrp_units::Twips;
+
+use super::{ParseContext, Scanner, feature_other, is_allowlisted};
+
+/// The section-level properties carried by one `w:sectPr`.
+/// `Default` is what a document without `sectPr` gets (I-02: the
+/// model represents what the document declares): a zeroed page
+/// setup. Built by hand because `PageSetup` (vocabulary, T06)
+/// does not implement `Default`.
+pub(crate) struct SectionProps {
+    pub(crate) page: PageSetup,
+    pub(crate) headers_footers: HeadersFooters,
+    pub(crate) columns: ColumnLayout,
+}
+
+impl Default for SectionProps {
+    fn default() -> Self {
+        Self {
+            page: PageSetup {
+                width: Twips::default(),
+                height: Twips::default(),
+                orientation: Orientation::default(),
+                margins: Margins::default(),
+            },
+            headers_footers: HeadersFooters::default(),
+            columns: ColumnLayout::default(),
+        }
+    }
+}
+
+/// Parse one `w:sectPr` whose `Start` was just read. Child order
+/// does not matter: `pgSz` and `pgMar` write disjoint fields.
+pub(crate) fn parse_section(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+) -> Result<SectionProps, ModelError> {
+    let mut props = SectionProps::default();
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.count_rsid_attributes(&element);
+                handle_section_element(scanner, context, &element, &mut props, empty)?;
+            }
+            Event::End(element) if element.name().as_ref() == "w:sectPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(props)
+}
+
+fn handle_section_element(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    element: &BytesStart<'_>,
+    props: &mut SectionProps,
+    empty: bool,
+) -> Result<(), ModelError> {
+    match element.name().as_ref() {
+        "w:pgSz" => {
+            props.page.width = scanner.attribute_twips(element, "w:w")?.unwrap_or_default();
+            props.page.height = scanner.attribute_twips(element, "w:h")?.unwrap_or_default();
+            props.page.orientation = match scanner.attribute(element, "w:orient")?.as_deref() {
+                // Width and height are already swapped in the
+                // attribute values (I-02 PageSetup contract).
+                Some("landscape") => Orientation::Landscape,
+                _ => Orientation::Portrait,
+            };
+            if !empty {
+                scanner.skip_subtree()?;
+            }
+        }
+        "w:pgMar" => {
+            props.page.margins = Margins {
+                top: scanner
+                    .attribute_twips(element, "w:top")?
+                    .unwrap_or_default(),
+                right: scanner
+                    .attribute_twips(element, "w:right")?
+                    .unwrap_or_default(),
+                bottom: scanner
+                    .attribute_twips(element, "w:bottom")?
+                    .unwrap_or_default(),
+                left: scanner
+                    .attribute_twips(element, "w:left")?
+                    .unwrap_or_default(),
+                header: scanner
+                    .attribute_twips(element, "w:header")?
+                    .unwrap_or_default(),
+                footer: scanner
+                    .attribute_twips(element, "w:footer")?
+                    .unwrap_or_default(),
+                gutter: scanner
+                    .attribute_twips(element, "w:gutter")?
+                    .unwrap_or_default(),
+            };
+            if !empty {
+                scanner.skip_subtree()?;
+            }
+        }
+        "w:headerReference" | "w:footerReference" => {
+            parse_header_footer_reference(scanner, context, element, props)?;
+            if !empty {
+                scanner.skip_subtree()?;
+            }
+        }
+        "w:cols" => {
+            let count = scanner.attribute_u32(element, "w:num")?.unwrap_or(1);
+            if count > 1 {
+                props.columns = ColumnLayout::Multiple { count };
+                context.note_unsupported(Feature::MultiColumn);
+            } else {
+                props.columns = ColumnLayout::Single;
+            }
+            if !empty {
+                scanner.skip_subtree()?;
+            }
+        }
+        name if is_allowlisted(name) => {
+            context.note_skipped(name);
+            if !empty {
+                scanner.skip_subtree()?;
+            }
+        }
+        _ => {
+            context.note_unsupported(feature_other(element.name().as_ref()));
+            if !empty {
+                scanner.skip_subtree()?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Resolve one `w:headerReference` or `w:footerReference` to the
+/// canonical part name via the document relationships (I-01). The
+/// part content itself is parsed with R-09, post-MVP.
+fn parse_header_footer_reference(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    element: &BytesStart<'_>,
+    props: &mut SectionProps,
+) -> Result<(), ModelError> {
+    let Some(id) = scanner.attribute(element, "r:id")? else {
+        return Ok(());
+    };
+    let Some(relationship) = context.relationship(&id) else {
+        // Dangling r:id: nothing to reference (documented gap in
+        // the T07 report).
+        return Ok(());
+    };
+    let target = relationship.target.clone();
+    let kind = scanner.attribute(element, "w:type")?;
+    let is_header = element.name().as_ref() == "w:headerReference";
+    let headers = &mut props.headers_footers;
+    match (is_header, kind.as_deref()) {
+        (true, Some("even")) => headers.even_header = Some(target),
+        (true, Some("first")) => headers.first_header = Some(target),
+        (true, _) => headers.default_header = Some(target),
+        (false, Some("even")) => headers.even_footer = Some(target),
+        (false, Some("first")) => headers.first_footer = Some(target),
+        (false, _) => headers.default_footer = Some(target),
+    }
+    Ok(())
+}

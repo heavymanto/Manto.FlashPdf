@@ -13,13 +13,18 @@
 //! [`mrp_units`] (I-11, ADR-0001): twips, half points, EMU never
 //! mix by accident.
 //!
-//! Status: the vocabulary and the construction contract land in
-//! T06; `parse(pkg)` arrives in T07 against the same types.
+//! Status: the vocabulary landed in T06; the body parser
+//! [`parse`] and the R-13 text extract
+//! [`Document::text_paragraphs`](crate::Document::text_paragraphs)
+//! landed in T07. Style resolution (T08) and the rest of the
+//! pipeline come next.
 
 mod document;
 mod error;
+mod extract;
 mod image;
 mod paragraph;
+mod parser;
 mod run;
 mod table;
 mod unsupported;
@@ -29,11 +34,13 @@ pub use document::{
     Section,
 };
 pub use error::ModelError;
+pub use extract::ParagraphText;
 pub use image::{Dimensions, ImageRef, WrapKind};
 pub use paragraph::{
     Alignment, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps, TabAlignment,
     TabLeader, TabStop,
 };
+pub use parser::parse;
 pub use run::{
     BreakKind, Color, FieldRef, FootnoteId, Hyperlink, Run, RunContent, RunProps, UnderlineStyle,
     VertAlign,

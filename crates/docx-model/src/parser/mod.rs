@@ -1,0 +1,357 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The WordprocessingML parser (task T07, rule R-13, interface
+//! I-02): a streaming pull-parse of the main document part into
+//! the model vocabulary built in T06.
+//!
+//! Design:
+//! - the part is read once with [`Package::read_part`] (a single
+//!   decompression; the streamed [`Package::open_stream`] re-opens
+//!   and re-decompresses the entry on every refill) and parsed
+//!   event by event with `quick-xml`: no DOM, no tree;
+//! - element names match on the full prefixed form (`w:p`): Word,
+//!   LibreOffice and python-docx all serialize with the `w:`
+//!   prefix (documented in the T07 report);
+//! - what the parser does not know is never an error: benign
+//!   allowlisted elements are skipped and counted (I-02 decision
+//!   8), anything else becomes an [`UnsupportedFeature`] (I-02
+//!   principle 2);
+//! - a valid document is never refused (plan 13.2-5): errors are
+//!   only for broken XML, broken encoding or hostile nesting.
+
+mod body;
+mod paragraph;
+mod run;
+mod section;
+
+use quick_xml::Reader;
+use quick_xml::events::{BytesDecl, BytesStart, Event};
+
+use crate::document::{DocProperties, Document};
+use crate::error::ModelError;
+use crate::unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};
+use ooxml_pkg::{Package, PkgError, Relationship};
+
+/// Maximum element nesting accepted in the document part (I-02
+/// parser invariant). Real Word documents stay far below; anything
+/// deeper stops the parse with [`ModelError::NestingTooDeep`],
+/// never a stack overflow.
+const MAX_ELEMENT_DEPTH: usize = 256;
+
+/// Benign elements skipped and counted wherever they appear (I-02
+/// decision 8): Word writes them by the hundreds (revision
+/// markers, spell-check state, bookmarks, render caches); they
+/// carry no text and no layout meaning. `w:rsid*` attributes are
+/// counted the same way, under one name.
+const ALLOWLISTED_ELEMENTS: &[&str] = &[
+    "w:proofErr",
+    "w:bookmarkStart",
+    "w:bookmarkEnd",
+    "w:lastRenderedPageBreak",
+];
+
+/// `w:pPr` children known to WordprocessingML but deferred to T08
+/// (paragraph formatting and the style chain): skipped silently,
+/// neither counted nor reported. Anything else inside `w:pPr` is
+/// unknown and becomes `Feature::Other`.
+const PPR_DEFERRED_ELEMENTS: &[&str] = &[
+    "w:keepNext",
+    "w:keepLines",
+    "w:pageBreakBefore",
+    "w:framePr",
+    "w:widowControl",
+    "w:numPr",
+    "w:suppressLineNumbers",
+    "w:pBdr",
+    "w:shd",
+    "w:suppressAutoHyphens",
+    "w:kinsoku",
+    "w:wordWrap",
+    "w:overflowPunct",
+    "w:topLinePunct",
+    "w:autoSpaceDE",
+    "w:autoSpaceDN",
+    "w:bidi",
+    "w:adjustRightInd",
+    "w:snapToGrid",
+    "w:spacing",
+    "w:ind",
+    "w:contextualSpacing",
+    "w:mirrorIndents",
+    "w:suppressOverlap",
+    "w:jc",
+    "w:textDirection",
+    "w:textAlignment",
+    "w:textboxTightWrap",
+    "w:outlineLvl",
+    "w:divId",
+    "w:cnfStyle",
+    "w:rPr",
+];
+
+/// Parse the main document part of `package` into the document
+/// model (I-02). The T07 entry point.
+///
+/// Core properties (`docProps/core.xml`) are deliberately left
+/// empty: they land in T12 (documented deferral in the T07
+/// report).
+pub fn parse(package: &Package) -> Result<Document, ModelError> {
+    let part = package
+        .document_part()
+        .map(|info| info.name.clone())
+        .ok_or_else(|| {
+            ModelError::Package(PkgError::PartMissing {
+                name: "word/document.xml".to_owned(),
+            })
+        })?;
+    let bytes = package.read_part(&part)?;
+    let xml = std::str::from_utf8(&bytes)
+        .map_err(|err| ModelError::Encoding(format!("part '{part}' is not valid UTF-8: {err}")))?;
+    let rels = package.relationships(&part)?.to_vec();
+
+    let mut context = ParseContext {
+        rels,
+        unsupported: Vec::new(),
+        skipped: Vec::new(),
+    };
+    let mut scanner = Scanner::new(xml, part.clone());
+    let sections = body::parse_body(&mut scanner, &mut context)?;
+    Ok(Document::from_parts(
+        sections,
+        DocProperties::default(),
+        context.unsupported,
+        context.skipped,
+    ))
+}
+
+/// Shared parse state: the relationships of the document part
+/// (hyperlink and header/footer targets, I-01) and the two
+/// transparency reports of I-02, deduplicated.
+pub(crate) struct ParseContext {
+    rels: Vec<Relationship>,
+    unsupported: Vec<UnsupportedFeature>,
+    skipped: Vec<SkippedElement>,
+}
+
+impl ParseContext {
+    /// Record an unsupported feature once per distinct feature:
+    /// one line per feature in the report, not one per encounter.
+    pub(crate) fn note_unsupported(&mut self, feature: Feature) {
+        if !self
+            .unsupported
+            .iter()
+            .any(|found| found.feature == feature)
+        {
+            self.unsupported.push(UnsupportedFeature {
+                feature,
+                stage: Stage::Parser,
+                location: "body".to_owned(),
+            });
+        }
+    }
+
+    /// Count one more allowlisted element (I-02 decision 8).
+    pub(crate) fn note_skipped(&mut self, element: &str) {
+        let name = element.to_owned();
+        if let Some(found) = self.skipped.iter_mut().find(|found| found.element == name) {
+            found.count += 1;
+        } else {
+            self.skipped.push(SkippedElement {
+                element: name,
+                count: 1,
+            });
+        }
+    }
+
+    /// Count the `w:rsid*` attributes of one element (I-02
+    /// decision 8): revision identifiers, no layout meaning. All
+    /// the variants (`w:rsidR`, `w:rsidRPr`, ...) aggregate under
+    /// one report line.
+    pub(crate) fn count_rsid_attributes(&mut self, element: &BytesStart<'_>) {
+        let count = element
+            .attributes()
+            .flatten()
+            .filter(|attribute| attribute.key.as_ref().starts_with("w:rsid"))
+            .count();
+        for _ in 0..count {
+            self.note_skipped("w:rsid*");
+        }
+    }
+
+    /// The relationship with this id, if any (hyperlink and
+    /// header/footer targets).
+    pub(crate) fn relationship(&self, id: &str) -> Option<&Relationship> {
+        self.rels.iter().find(|rel| rel.id == id)
+    }
+}
+
+/// Event source with depth tracking (the nesting limit) and typed
+/// error conversion. Events borrow the source text: nothing is
+/// copied per event.
+pub(crate) struct Scanner<'a> {
+    reader: Reader<&'a [u8]>,
+    depth: usize,
+    part: String,
+    xml_version: quick_xml::XmlVersion,
+}
+
+impl<'a> Scanner<'a> {
+    pub(crate) fn new(xml: &'a str, part: String) -> Self {
+        Self {
+            reader: Reader::from_str(xml),
+            depth: 0,
+            part,
+            xml_version: quick_xml::XmlVersion::Implicit1_0,
+        }
+    }
+
+    /// The next event. `Start` grows the depth (checked against
+    /// the nesting limit), `End` shrinks it, a declaration fixes
+    /// the XML version used for attribute-value normalization.
+    pub(crate) fn next(&mut self) -> Result<Event<'a>, ModelError> {
+        let event = self.reader.read_event().map_err(|_| self.xml_error())?;
+        match &event {
+            Event::Start(_) => {
+                self.depth += 1;
+                if self.depth > MAX_ELEMENT_DEPTH {
+                    return Err(ModelError::NestingTooDeep {
+                        location: self.part.clone(),
+                        depth: self.depth,
+                        limit: MAX_ELEMENT_DEPTH,
+                    });
+                }
+            }
+            Event::End(_) => self.depth = self.depth.saturating_sub(1),
+            Event::Decl(decl) => self.xml_version = xml_version_of(decl),
+            _ => {}
+        }
+        Ok(event)
+    }
+
+    /// Skip the rest of an element whose `Start` was just read:
+    /// the balanced subtree is consumed, nesting-safe.
+    pub(crate) fn skip_subtree(&mut self) -> Result<(), ModelError> {
+        let depth = self.depth;
+        loop {
+            match self.next()? {
+                Event::End(_) if self.depth < depth => return Ok(()),
+                Event::Eof => return Err(self.xml_error()),
+                _ => {}
+            }
+        }
+    }
+
+    /// Malformed or truncated XML at the current position.
+    pub(crate) fn xml_error(&self) -> ModelError {
+        ModelError::XmlInvalid {
+            part: self.part.clone(),
+            position: usize::try_from(self.reader.buffer_position()).unwrap_or(usize::MAX),
+        }
+    }
+
+    /// One attribute value, unescaped, as an owned string.
+    pub(crate) fn attribute(
+        &self,
+        element: &BytesStart<'_>,
+        key: &str,
+    ) -> Result<Option<String>, ModelError> {
+        for attribute in element.attributes() {
+            let attribute = attribute.map_err(|_| self.xml_error())?;
+            if attribute.key.as_ref() == key {
+                let value = attribute
+                    .normalized_value(self.xml_version)
+                    .map_err(|_| self.xml_error())?;
+                return Ok(Some(value.into_owned()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// One attribute value as twips (a signed integer).
+    pub(crate) fn attribute_twips(
+        &self,
+        element: &BytesStart<'_>,
+        key: &str,
+    ) -> Result<Option<mrp_units::Twips>, ModelError> {
+        self.attribute(element, key)?
+            .map(|value| value.parse::<i32>().map(mrp_units::Twips::new))
+            .transpose()
+            .map_err(|_| self.xml_error())
+    }
+
+    /// One attribute value as an unsigned integer.
+    pub(crate) fn attribute_u32(
+        &self,
+        element: &BytesStart<'_>,
+        key: &str,
+    ) -> Result<Option<u32>, ModelError> {
+        self.attribute(element, key)?
+            .map(|value| value.parse::<u32>())
+            .transpose()
+            .map_err(|_| self.xml_error())
+    }
+
+    /// Resolve one entity or character reference (R-13 par. 3:
+    /// entities are unescaped, nothing else changes). docx has no
+    /// DTD, so only the predefined entities and numeric character
+    /// references are legal.
+    pub(crate) fn resolve_reference(
+        &self,
+        reference: &quick_xml::events::BytesRef<'_>,
+    ) -> Result<char, ModelError> {
+        let name: &str = reference;
+        let resolved = match name {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            other => {
+                if let Some(hex) = other
+                    .strip_prefix("#x")
+                    .or_else(|| other.strip_prefix("#X"))
+                {
+                    u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+                } else if let Some(decimal) = other.strip_prefix('#') {
+                    decimal.parse::<u32>().ok().and_then(char::from_u32)
+                } else {
+                    None
+                }
+            }
+        };
+        resolved.ok_or_else(|| self.xml_error())
+    }
+
+    /// The XML version of the document (for EOL and attribute
+    /// normalization).
+    pub(crate) fn xml_version(&self) -> quick_xml::XmlVersion {
+        self.xml_version
+    }
+}
+
+/// XML version of a declaration; 1.0 without one. Same logic as
+/// the internal helper of `ooxml-pkg`.
+fn xml_version_of(decl: &BytesDecl<'_>) -> quick_xml::XmlVersion {
+    match decl.version().as_deref() {
+        Ok("1.1") => quick_xml::XmlVersion::Explicit1_1,
+        Ok(_) => quick_xml::XmlVersion::Explicit1_0,
+        Err(_) => quick_xml::XmlVersion::Implicit1_0,
+    }
+}
+
+/// Is this element name in the I-02 allowlist (skip and count)?
+pub(crate) fn is_allowlisted(name: &str) -> bool {
+    ALLOWLISTED_ELEMENTS.contains(&name)
+}
+
+/// Is this `w:pPr` child known but deferred to T08?
+pub(crate) fn is_ppr_deferred(name: &str) -> bool {
+    PPR_DEFERRED_ELEMENTS.contains(&name)
+}
+
+/// The `Feature::Other` payload for an unknown element name.
+pub(crate) fn feature_other(name: &str) -> Feature {
+    Feature::Other(name.to_owned())
+}

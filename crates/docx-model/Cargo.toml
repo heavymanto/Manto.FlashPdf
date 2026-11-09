@@ -25,6 +25,10 @@ bench = []
 # package layer whose PkgError ModelError reuses.
 mrp-units = { path = "../mrp-units" }
 ooxml-pkg = { path = "../ooxml-pkg" }
+# Same pinned XML pull parser as ooxml-pkg (ADR-0003, extension
+# to this crate pending ratification): streaming event parse of
+# the WordprocessingML body.
+quick-xml = "0.42.0"
 
 [dev-dependencies]
 # Test side only (ADR-0003 pattern): builds the tiny in-memory ZIP

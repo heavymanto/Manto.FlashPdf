@@ -65,6 +65,7 @@ version = "0.1.0"
 dependencies = [
  "mrp-units",
  "ooxml-pkg",
+ "quick-xml",
  "zip",
 ]
 

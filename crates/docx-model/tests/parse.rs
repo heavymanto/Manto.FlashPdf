@@ -300,8 +300,8 @@ fn footnote_reference_is_reported() {
 
 #[test]
 fn document_without_sectpr_has_one_default_section() {
-    let document = parse_body(
-        r#"<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p><w:r><w:t>b</w:t></w:r></w:p>");
+    let document =
+        parse_body(r#"<w:p><w:r><w:t>a</w:t></w:r></w:p><w:p><w:r><w:t>b</w:t></w:r></w:p>"#);
     assert_eq!(document.sections.len(), 1);
     assert_eq!(document.sections[0].body.len(), 2);
     assert_eq!(texts(&document), ["a", "b"]);
