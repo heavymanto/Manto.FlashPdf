@@ -1,0 +1,111 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! Table vocabulary (I-02): double threshold (decision 2) — the
+//! structure is fully parsed here, table *rendering* arrives after
+//! the MVP and is reported via `Feature::Table` in the meantime.
+
+use crate::document::Block;
+use crate::run::Color;
+use mrp_units::Twips;
+
+/// A table: declared column grid and rows of cells (I-02).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Table {
+    /// Declared column widths, in order.
+    pub grid: Vec<Twips>,
+    /// Rows, top to bottom.
+    pub rows: Vec<TableRow>,
+    /// Table-level formatting (R-08).
+    pub props: TableProps,
+}
+
+/// One table row (I-02).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TableRow {
+    pub cells: Vec<TableCell>,
+}
+
+/// One table cell (I-02 decision 3): nested blocks live in the
+/// structure; the layout stage enforces the depth limit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableCell {
+    /// Horizontal merge: this cell spans N grid columns.
+    pub grid_span: u32,
+    /// Vertical merge state.
+    pub v_merge: VMerge,
+    /// Cell content: paragraphs and nested tables.
+    pub content: Vec<Block>,
+}
+
+/// Table-level formatting (I-02, R-08 shape).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TableProps {
+    /// Overall table width.
+    pub width: TableWidth,
+    /// Borders of the table and of its inner grid lines.
+    pub borders: TableBorders,
+}
+
+/// Table width mode (I-02 minor enum, decision 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TableWidth {
+    /// Size to the content / the available width.
+    #[default]
+    Auto,
+    /// Fixed width in twips.
+    Fixed(Twips),
+}
+
+/// Border set of a table (I-02): outer edges and inner grid lines.
+/// Not `Copy`: `Border` carries `BorderStyle::Other(String)`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TableBorders {
+    pub top: Option<Border>,
+    pub bottom: Option<Border>,
+    pub left: Option<Border>,
+    pub right: Option<Border>,
+    /// Horizontal inner grid lines.
+    pub inside_h: Option<Border>,
+    /// Vertical inner grid lines.
+    pub inside_v: Option<Border>,
+}
+
+/// One border line (I-02, R-08). Not `Copy`: the style can carry
+/// an owned `Other(String)` value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Border {
+    pub style: BorderStyle,
+    /// Line width in eighths of a point (`w:sz`, 4 = 0.5 pt).
+    pub size_eighths: u32,
+    /// Border color; `None` = inherit/auto.
+    pub color: Option<Color>,
+}
+
+/// Border styles (I-02 minor enum, decision 6): `Nil` is the
+/// explicit "no border", `Other` preserves anything unknown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BorderStyle {
+    /// No border (explicit).
+    Nil,
+    Single,
+    Double,
+    Dashed,
+    Dotted,
+    /// Anything outside the known vocabulary, raw value preserved.
+    Other(String),
+}
+
+/// Vertical merge state of a cell (I-02 minor enum, decision 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VMerge {
+    /// This cell is not part of a vertical merge.
+    #[default]
+    None,
+    /// The cell where the merge restarts (merge master).
+    Restart,
+    /// The cell continues the merge of the one above.
+    Continue,
+}

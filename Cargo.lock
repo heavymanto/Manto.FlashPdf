@@ -62,6 +62,10 @@ dependencies = [
 [[package]]
 name = "docx-model"
 version = "0.1.0"
+dependencies = [
+ "mrp-units",
+ "ooxml-pkg",
+]
 
 [[package]]
 name = "docx-styles"

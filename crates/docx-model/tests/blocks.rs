@@ -12,7 +12,7 @@ use docx_model::{
     Indent, LineSpacing, Margins, NumberingRef, Orientation, PageSetup, Paragraph, ParagraphProps,
     Run, RunContent, RunProps, Section, SkippedElement, Stage, TabAlignment, TabLeader, TabStop,
     Table, TableBorders, TableCell, TableProps, TableRow, TableWidth, UnderlineStyle,
-    UnsupportedFeature, VertAlign, VMerge, WrapKind,
+    UnsupportedFeature, VMerge, VertAlign, WrapKind,
 };
 use mrp_units::{Emu, HalfPoints, Twips};
 
@@ -35,7 +35,10 @@ fn paragraph_carries_style_props_and_tabs() {
             page_break_before: true,
             keep_with_next: true,
             widow_control: Some(false),
-            numbering: Some(NumberingRef { num_id: 3, level: 1 }),
+            numbering: Some(NumberingRef {
+                num_id: 3,
+                level: 1,
+            }),
             tabs: vec![TabStop {
                 position: Twips::new(7200),
                 alignment: TabAlignment::Right,
@@ -128,7 +131,7 @@ fn run_carries_formatting() {
 
 #[test]
 fn run_content_covers_the_contract_kinds() {
-    let contents = vec![
+    let contents = [
         RunContent::Text("hello".to_owned()),
         RunContent::Break(BreakKind::Page),
         RunContent::Tab,
@@ -235,7 +238,10 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
     assert!(matches!(table.rows[0].cells[0].v_merge, VMerge::Restart));
     assert!(matches!(table.rows[1].cells[0].v_merge, VMerge::Continue));
     assert!(matches!(table.rows[1].cells[1].v_merge, VMerge::None));
-    assert!(matches!(&table.rows[1].cells[1].content[0], Block::Table(_)));
+    assert!(matches!(
+        &table.rows[1].cells[1].content[0],
+        Block::Table(_)
+    ));
     assert!(matches!(
         table.rows[0].cells[0].content[0],
         Block::Paragraph(_)

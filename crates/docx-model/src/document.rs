@@ -1,0 +1,171 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! Document-level vocabulary (I-02): the document, its sections
+//! and their page setup, the block enum, and the core properties
+//! that flow into the PDF metadata.
+
+use crate::paragraph::Paragraph;
+use crate::table::Table;
+use crate::unsupported::{SkippedElement, UnsupportedFeature};
+use mrp_units::Twips;
+
+/// The whole document, as left by the parser (I-02). Immutable
+/// after construction, `Send + Sync`: every downstream stage reads
+/// it from many threads if it wants.
+///
+/// Invariants **guaranteed by the parser** (T07), not by this
+/// constructor: `sections` is never empty, every `ImageRef.part`
+/// exists in the package, nesting depth within the limit, every
+/// `Hyperlink` has at least one run. `from_parts` builds what it
+/// is given: the model is a vocabulary, validation lives upstream.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Document {
+    /// Document sections, in order. Never empty when parsed (T07).
+    pub sections: Vec<Section>,
+    /// Core properties that flow into the PDF metadata.
+    pub properties: DocProperties,
+    /// Unsupported features found by the parser.
+    unsupported: Vec<UnsupportedFeature>,
+    /// Allowlisted benign elements skipped, with counts.
+    skipped: Vec<SkippedElement>,
+}
+
+impl Document {
+    /// Assemble a document from its parts. The parser (T07) is the
+    /// intended caller; tests use it to build documents directly.
+    pub fn from_parts(
+        sections: Vec<Section>,
+        properties: DocProperties,
+        unsupported: Vec<UnsupportedFeature>,
+        skipped: Vec<SkippedElement>,
+    ) -> Self {
+        Self {
+            sections,
+            properties,
+            unsupported,
+            skipped,
+        }
+    }
+
+    /// Unsupported features found by the parser (stage Parser).
+    /// The fallback list is composed by the engine, merging
+    /// parser, layout and its own contributions (decision 7).
+    pub fn unsupported_features(&self) -> &[UnsupportedFeature] {
+        &self.unsupported
+    }
+
+    /// Allowlisted benign elements skipped by the parser, with
+    /// counts (decision 8): transparency for the report.
+    pub fn skipped_elements(&self) -> &[SkippedElement] {
+        &self.skipped
+    }
+}
+
+/// One section of the document (I-02): page setup, header/footer
+/// references and the section's body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Section {
+    /// Page format, orientation and margins.
+    pub page: PageSetup,
+    /// Header/footer part references; content is post-MVP (R-09).
+    pub headers_footers: HeadersFooters,
+    /// Column layout: single is the MVP; more columns go to the
+    /// unsupported list (`Feature::MultiColumn`).
+    pub columns: ColumnLayout,
+    /// The section body: paragraphs and tables, in order.
+    pub body: Vec<Block>,
+}
+
+/// A body block (I-02): the two top-level content kinds.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Block {
+    Paragraph(Paragraph),
+    Table(Table),
+}
+
+/// Page format of a section (I-02): size in twips, orientation
+/// and margins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageSetup {
+    /// Page width, in twips (portrait orientation: the shorter
+    /// side).
+    pub width: Twips,
+    /// Page height, in twips.
+    pub height: Twips,
+    /// Orientation as declared (`w:pgSz w:orient`): with
+    /// Landscape, width and height are already swapped in the
+    /// attribute values.
+    pub orientation: Orientation,
+    /// Page margins.
+    pub margins: Margins,
+}
+
+/// Page orientation (I-02 minor enum, decision 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Orientation {
+    #[default]
+    Portrait,
+    Landscape,
+}
+
+/// Page margins of a section (I-02), in twips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Margins {
+    pub top: Twips,
+    pub right: Twips,
+    pub bottom: Twips,
+    pub left: Twips,
+    /// Distance of the header from the top edge.
+    pub header: Twips,
+    /// Distance of the footer from the bottom edge.
+    pub footer: Twips,
+    /// Extra margin for the binding side.
+    pub gutter: Twips,
+}
+
+/// Header/footer part references of a section (I-02 decision 5):
+/// the model carries which parts the section references; their
+/// *content* is parsed with R-09, post-MVP.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HeadersFooters {
+    /// Part name of the default page header.
+    pub default_header: Option<String>,
+    /// Part name of the default page footer.
+    pub default_footer: Option<String>,
+    /// Part name of the even-page header (requires
+    /// `w:evenAndOddHeaders`).
+    pub even_header: Option<String>,
+    /// Part name of the even-page footer.
+    pub even_footer: Option<String>,
+    /// Part name of the first-page header (requires
+    /// `w:titlePg`).
+    pub first_header: Option<String>,
+    /// Part name of the first-page footer.
+    pub first_footer: Option<String>,
+}
+
+/// Column layout of a section (I-02 minor enum, decision 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ColumnLayout {
+    /// One text column: the MVP.
+    #[default]
+    Single,
+    /// N text columns; goes to the unsupported list
+    /// (`Feature::MultiColumn`).
+    Multiple { count: u32 },
+}
+
+/// Core document properties (I-02, §13.2-6): the subset of
+/// `docProps/core.xml` that flows into the PDF metadata.
+/// `lastModifiedBy` is deliberately not modeled: it never reaches
+/// the PDF.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DocProperties {
+    pub title: Option<String>,
+    /// `dc:creator`.
+    pub author: Option<String>,
+    pub subject: Option<String>,
+}

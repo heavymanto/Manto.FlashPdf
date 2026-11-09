@@ -5,5 +5,40 @@
 //! Internal document model and WordprocessingML parser
 //! (interface I-02): the vocabulary the whole pipeline speaks.
 //!
-//! Created empty in T01; the model arrives in T06, the body parser
-//! in T07.
+//! The model is **faithful to the format, not to editing** (I-02
+//! principle 1): it represents what the `.docx` declares, with no
+//! mutation API. What is not supported is not hidden: it becomes
+//! an [`UnsupportedFeature`] that the engine reads to decide the
+//! fallback (principles 2 and 3). Units are the typed values of
+//! [`mrp_units`] (I-11, ADR-0001): twips, half points, EMU never
+//! mix by accident.
+//!
+//! Status: the vocabulary and the construction contract land in
+//! T06; `parse(pkg)` arrives in T07 against the same types.
+
+mod document;
+mod error;
+mod image;
+mod paragraph;
+mod run;
+mod table;
+mod unsupported;
+
+pub use document::{
+    Block, ColumnLayout, DocProperties, Document, HeadersFooters, Margins, Orientation, PageSetup,
+    Section,
+};
+pub use error::ModelError;
+pub use image::{Dimensions, ImageRef, WrapKind};
+pub use paragraph::{
+    Alignment, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps, TabAlignment,
+    TabLeader, TabStop,
+};
+pub use run::{
+    BreakKind, Color, FieldRef, FootnoteId, Hyperlink, Run, RunContent, RunProps, UnderlineStyle,
+    VertAlign,
+};
+pub use table::{
+    Border, BorderStyle, Table, TableBorders, TableCell, TableProps, TableRow, TableWidth, VMerge,
+};
+pub use unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};
