@@ -12,3 +12,15 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# ADR-0005 (accepted 9 Nov 2026): name table, vertical metrics, style
+# flags and TTC face parsing. MIT OR Apache-2.0, zero transitive
+# dependencies. The feature set (std + opentype-layout +
+# variable-fonts) is the ratified one, aligned with the rustybuzz of
+# T10.
+ttf-parser = { version = "0.25.1", features = [
+    "std",
+    "opentype-layout",
+    "variable-fonts",
+] }

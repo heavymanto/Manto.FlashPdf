@@ -1,0 +1,181 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! Public types of the font store (interface I-04): style flags,
+//! resolution outcomes, face metrics, report notes and errors.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Requested/effective style flags of a face.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FontStyle {
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// Origin of the effective family (R-10 par. 4.1/4.5).
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FontOrigin {
+    /// `FontStoreConfig::extra_dirs[i]`.
+    Configured(usize),
+    /// The canonical Windows font directories.
+    System,
+    /// The OFL bundle shipped with the product.
+    Bundle,
+    /// Nothing resolved: the deterministic fallback face (R-10 4.5).
+    LastResort,
+}
+
+/// A substitution-table hit (R-10 par. 4.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Substitution {
+    /// The requested spelling, e.g. "Calibri".
+    pub original: String,
+    /// The effective family, e.g. "Carlito".
+    pub replacement: String,
+}
+
+/// One indexed face (metrics in font units, R-10 par. 4.6).
+#[derive(Debug, Clone)]
+pub struct FaceInfo {
+    /// nameID 2/17, e.g. "Bold".
+    pub subfamily: String,
+    /// From the OS/2 style flags.
+    pub style: FontStyle,
+    pub metrics: FontMetrics,
+    pub path: PathBuf,
+    /// Index of the face inside its file (TTC).
+    pub face_index: u32,
+}
+
+/// Outcome of resolving one family through the cascade.
+#[derive(Debug, Clone)]
+pub struct ResolvedFamily {
+    /// The requested family (post I-03 cascade).
+    pub requested: String,
+    /// The effective family (post substitution).
+    pub family: String,
+    pub origin: FontOrigin,
+    /// `Some` when the R-10 par. 4.3 table fired.
+    pub substituted: Option<Substitution>,
+    pub faces: Vec<FaceInfo>,
+}
+
+/// The face chosen for one family + style request.
+#[derive(Debug, Clone)]
+pub struct SelectedFont {
+    pub requested: String,
+    pub family: String,
+    pub origin: FontOrigin,
+    pub substituted: Option<Substitution>,
+    pub subfamily: String,
+    /// The style of the chosen face.
+    pub style: FontStyle,
+    /// `true` when the face is not an exact style match (R-10 4.4).
+    pub approximated: bool,
+    pub metrics: FontMetrics,
+    pub path: PathBuf,
+    pub face_index: u32,
+}
+
+/// hhea vertical metrics, in font units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VMetrics {
+    pub ascender: i16,
+    pub descender: i16,
+    pub line_gap: i16,
+}
+
+/// OS/2 usWinAscent/Descent, in font units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WinMetrics {
+    pub ascent: i16,
+    pub descent: i16,
+}
+
+/// Every family of vertical metrics the store exposes (R-10 par. 4.6).
+///
+/// Which one governs the line height is deliberately not decided
+/// here: it is an R-11/T11 decision on bench evidence (R-10 D7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FontMetrics {
+    pub units_per_em: u16,
+    pub hhea: VMetrics,
+    pub os2_typo: VMetrics,
+    pub os2_win: WinMetrics,
+    /// OS/2 v2+ sCapHeight.
+    pub cap_height: Option<i16>,
+}
+
+/// Face bytes ready for the shaper (T10) and the embedder (T12).
+#[derive(Debug, Clone)]
+pub struct FontFace {
+    pub bytes: Arc<[u8]>,
+    pub face_index: u32,
+}
+
+/// Typed transparency notes of the report (pattern `StyleNote`).
+#[non_exhaustive]
+#[derive(Debug, Clone)]
+pub enum FontNote {
+    /// A family fell back to LastResort (R-10 par. 4.5).
+    MissingFont { family: String },
+    /// The requested style had no exact face (R-10 par. 4.4).
+    FaceApproximated {
+        family: String,
+        requested: FontStyle,
+        used: FontStyle,
+    },
+    /// The substitution table fired (R-10 par. 4.3).
+    Substituted {
+        original: String,
+        replacement: String,
+    },
+    /// A file in a source was skipped at indexing time.
+    SkippedInvalidFont { path: PathBuf },
+    /// A configured directory does not exist.
+    FontDirMissing { path: PathBuf },
+}
+
+/// Aggregate of the resolutions performed so far (pattern
+/// `StyleReport`): typed notes with the outcomes of the cascade.
+#[derive(Debug, Clone, Default)]
+pub struct FontReport {
+    pub notes: Vec<FontNote>,
+}
+
+/// The strict outcome of `FontStore::require`: every family that fell
+/// back to LastResort, in request order, deduplicated per family.
+#[derive(Debug, Clone)]
+pub struct MissingFonts {
+    pub families: Vec<String>,
+}
+
+/// Errors of opening the sources (I-04: `resolve`/`select` never
+/// fail; only opening and loading do).
+#[non_exhaustive]
+#[derive(Debug)]
+pub enum FontStoreError {
+    /// A source directory could not be opened (other than missing).
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// Every source was empty or unusable.
+    NoFontsIndexed,
+}
+
+/// Errors of `FontStore::load`.
+#[non_exhaustive]
+#[derive(Debug)]
+pub enum FontError {
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// The face was indexed but does not parse anymore.
+    InvalidFont { path: PathBuf },
+}

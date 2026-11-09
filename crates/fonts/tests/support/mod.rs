@@ -90,7 +90,7 @@ impl FontSpec {
 
 /// A single-face TrueType file.
 pub fn ttf(spec: &FontSpec) -> Vec<u8> {
-    collection(&[spec.clone()])
+    collection(std::slice::from_ref(spec))
 }
 
 /// A TrueType collection: one file, one directory entry per face.
@@ -128,7 +128,7 @@ fn collection(specs: &[FontSpec]) -> Vec<u8> {
         .map(|spec| {
             let mut tables = tables_of(spec);
             // The table directory must be sorted by tag.
-            tables.sort_by(|a, b| a.0.cmp(&b.0));
+            tables.sort_by_key(|table| table.0);
             tables
         })
         .collect();

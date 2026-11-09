@@ -1,0 +1,296 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! Source indexing (R-10 par. 4.1/4.2): scan the directories of the
+//! cascade in a deterministic order, read the identity of every face
+//! from the name table, and build the per-source family index.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::types::{FaceInfo, FontMetrics, FontNote, FontOrigin, FontStyle, VMetrics, WinMetrics};
+
+/// One indexed face. `family` is the face's own nameID 1 spelling, the
+/// name the fallback resolutions report.
+#[derive(Debug, Clone)]
+pub(crate) struct IndexedFace {
+    pub family: String,
+    pub subfamily: String,
+    pub style: FontStyle,
+    pub metrics: FontMetrics,
+    pub path: PathBuf,
+    pub face_index: u32,
+}
+
+impl IndexedFace {
+    fn info(&self) -> FaceInfo {
+        FaceInfo {
+            subfamily: self.subfamily.clone(),
+            style: self.style,
+            metrics: self.metrics,
+            path: self.path.clone(),
+            face_index: self.face_index,
+        }
+    }
+}
+
+/// One family key inside a source: the canonical spelling that
+/// produced the key plus the faces answering to it, in scan order.
+#[derive(Debug, Clone)]
+pub(crate) struct FamilyEntry {
+    pub canonical: String,
+    pub face_indices: Vec<usize>,
+}
+
+impl FamilyEntry {
+    pub fn faces(&self, source: &Source) -> Vec<FaceInfo> {
+        self.face_indices
+            .iter()
+            .map(|&index| source.faces[index].info())
+            .collect()
+    }
+}
+
+/// One source of the cascade: every face it contributed, in the
+/// deterministic scan order (paths sorted lexicographically, faces of
+/// a collection by index, R-10 par. 4.8), plus its family keys.
+///
+/// Families are not merged across sources (out of scope in I-04): the
+/// first source containing a family wins it entirely.
+#[derive(Debug, Clone)]
+pub(crate) struct Source {
+    pub origin: FontOrigin,
+    pub faces: Vec<IndexedFace>,
+    /// Folded family name -> entry.
+    pub families: HashMap<String, FamilyEntry>,
+}
+
+impl Source {
+    /// Case-insensitive, trimmed lookup (R-10 par. 4.2).
+    pub fn lookup(&self, family: &str) -> Option<&FamilyEntry> {
+        self.families.get(&fold(family))
+    }
+}
+
+/// The case-insensitive, trimmed key of a family name (R-10 par. 4.2:
+/// the corpus families are ASCII; no other normalization).
+pub(crate) fn fold(family: &str) -> String {
+    family.trim().to_lowercase()
+}
+
+/// The canonical Windows font directories (R-10 par. 4.1): the
+/// machine fonts always, the per-user directory only when it exists.
+pub(crate) fn system_font_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let windir = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+    dirs.push(PathBuf::from(windir).join("Fonts"));
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let dir = PathBuf::from(local).join(r"Microsoft\Windows\Fonts");
+        if dir.is_dir() {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
+/// Scans one directory into a source. A missing directory is a note,
+/// not an error (R-10 par. 5); any other opening failure is.
+pub(crate) fn scan_dir(
+    dir: &Path,
+    origin: FontOrigin,
+    notes: &mut Vec<FontNote>,
+) -> Result<Source, std::io::Error> {
+    let mut source = Source {
+        origin,
+        faces: Vec::new(),
+        families: HashMap::new(),
+    };
+
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // Absent configured directory: the cascade continues
+            // (R-10 par. 5). An existing but empty directory produces
+            // no note: `FontDirMissing` would be a lie.
+            notes.push(FontNote::FontDirMissing {
+                path: dir.to_path_buf(),
+            });
+            return Ok(source);
+        }
+        Err(error) => return Err(error),
+    };
+
+    // Deterministic scan order (R-10 par. 4.8): sorted paths. Only
+    // font-looking file names are considered; anything else in the
+    // directory is ignored silently, an unreadable or unparsable font
+    // file is skipped and counted below.
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && has_font_extension(path))
+        .collect();
+    paths.sort();
+
+    for path in &paths {
+        index_file(path, &mut source, notes);
+    }
+    Ok(source)
+}
+
+fn has_font_extension(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase()),
+        Some(ref ext) if ext == "ttf" || ext == "otf" || ext == "ttc"
+    )
+}
+
+/// Indexes every face of one font file. A file whose faces all fail
+/// to parse is skipped and counted once (R-10 par. 5): never an error.
+fn index_file(path: &Path, source: &mut Source, notes: &mut Vec<FontNote>) {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            // Unreadable file: same treatment as an unparsable one.
+            notes.push(FontNote::SkippedInvalidFont {
+                path: path.to_path_buf(),
+            });
+            return;
+        }
+    };
+
+    let face_count = ttf_parser::fonts_in_collection(&bytes).unwrap_or(1);
+    let mut indexed_any = false;
+    for face_index in 0..face_count {
+        let Ok(face) = ttf_parser::Face::parse(&bytes, face_index) else {
+            continue;
+        };
+        if let Some(indexed) = extract_face(&face, path, face_index) {
+            let index = source.faces.len();
+            register(source, &indexed.family, index);
+            if let Some(typographic) = &indexed.typographic_family {
+                register(source, typographic, index);
+            }
+            source.faces.push(indexed.face);
+            indexed_any = true;
+        }
+    }
+    if !indexed_any {
+        notes.push(FontNote::SkippedInvalidFont {
+            path: path.to_path_buf(),
+        });
+    }
+}
+
+/// One extracted face plus its typographic family name (nameID 16),
+/// when the file declares one different from nameID 1.
+struct Extracted {
+    face: IndexedFace,
+    /// nameID 1 spelling (also the index key).
+    family: String,
+    /// nameID 16 spelling, when present.
+    typographic_family: Option<String>,
+}
+
+/// Reads the identity, style flags and vertical metrics of one face
+/// from its tables. The style comes from the OS/2 selection flags
+/// (`head::macStyle` is not exposed by ttf-parser 0.25; the corpus
+/// fonts and the fixtures set both consistently). The hhea values are
+/// the raw table fields, not the `use_typographic_metrics`-aware
+/// `Face` accessors: R-10 par. 4.6 wants every metric family exposed
+/// separately.
+fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option<Extracted> {
+    let family = name_string(face, ttf_parser::name::name_id::FAMILY)?;
+    let subfamily =
+        name_string(face, ttf_parser::name::name_id::SUBFAMILY).unwrap_or_else(|| "Regular".into());
+    let typographic_family = name_string(face, ttf_parser::name::name_id::TYPOGRAPHIC_FAMILY)
+        .filter(|name| {
+            // Same key as nameID 1: no duplicate registration.
+            fold(name) != fold(&family)
+        });
+
+    let hhea = &face.tables().hhea;
+    let os2 = face.tables().os2.as_ref();
+    let metrics = FontMetrics {
+        units_per_em: face.units_per_em(),
+        hhea: VMetrics {
+            ascender: hhea.ascender,
+            descender: hhea.descender,
+            line_gap: hhea.line_gap,
+        },
+        os2_typo: os2
+            .map(|os2| VMetrics {
+                ascender: os2.typographic_ascender(),
+                descender: os2.typographic_descender(),
+                line_gap: os2.typographic_line_gap(),
+            })
+            .unwrap_or_default(),
+        os2_win: os2
+            .map(|os2| WinMetrics {
+                ascent: os2.windows_ascender(),
+                // ttf-parser negates the raw unsigned usWinDescent for
+                // its own arithmetic; R-10 par. 4.6 exposes the table
+                // value, so the sign goes back.
+                descent: -os2.windows_descender(),
+            })
+            .unwrap_or_default(),
+        cap_height: os2.and_then(|os2| os2.capital_height()),
+    };
+
+    Some(Extracted {
+        face: IndexedFace {
+            family: family.clone(),
+            subfamily,
+            style: FontStyle {
+                bold: face.is_bold(),
+                italic: face.is_italic(),
+            },
+            metrics,
+            path: path.to_path_buf(),
+            face_index,
+        },
+        family,
+        typographic_family,
+    })
+}
+
+/// First decodable string of a name ID, preferring Windows records.
+fn name_string(face: &ttf_parser::Face, id: u16) -> Option<String> {
+    let names = face.names();
+    let mut fallback = None;
+    for index in 0..names.len() {
+        let Some(name) = names.get(index) else {
+            continue;
+        };
+        if name.name_id != id {
+            continue;
+        }
+        let Some(value) = name.to_string() else {
+            continue;
+        };
+        if name.platform_id == ttf_parser::PlatformId::Windows {
+            return Some(value);
+        }
+        fallback = fallback.or(Some(value));
+    }
+    fallback
+}
+
+/// Registers one face under a family key (folded), keeping the
+/// canonical spelling that first produced the key.
+fn register(source: &mut Source, family: &str, face_index: usize) {
+    let key = fold(family);
+    source
+        .families
+        .entry(key)
+        .and_modify(|entry| {
+            if !entry.face_indices.contains(&face_index) {
+                entry.face_indices.push(face_index);
+            }
+        })
+        .or_insert_with(|| FamilyEntry {
+            canonical: family.to_string(),
+            face_indices: vec![face_index],
+        });
+}

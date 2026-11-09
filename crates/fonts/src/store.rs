@@ -1,0 +1,316 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The font store (interface I-04, rule R-10): the immutable index of
+//! the cascade sources plus the resolution, selection and loading.
+
+use std::fs;
+use std::sync::Mutex;
+
+use crate::config::FontStoreConfig;
+use crate::index::{FamilyEntry, Source, fold, scan_dir, system_font_dirs};
+use crate::types::{
+    FaceInfo, FontError, FontFace, FontNote, FontOrigin, FontReport, FontStoreError, FontStyle,
+    MissingFonts, ResolvedFamily, SelectedFont, Substitution,
+};
+
+/// The substitution table (R-10 par. 4.3, ratified with 5 rows, D3):
+/// metric-compatible OFL substitutes. It fires only when the family
+/// is absent from every source (D4) — on the bench it never fires,
+/// every family the corpus requests is installed.
+const SUBSTITUTIONS: [(&str, &str); 5] = [
+    ("Calibri", "Carlito"),
+    ("Cambria", "Caladea"),
+    ("Arial", "Liberation Sans"),
+    ("Times New Roman", "Liberation Serif"),
+    ("Courier New", "Liberation Mono"),
+];
+
+/// The family of the deterministic LastResort fallback (R-10 4.5).
+const LAST_RESORT_FAMILY: &str = "Carlito";
+
+/// The index of the cascade sources: built once by [`FontStore::open`],
+/// immutable afterwards (I-04 principle 1). The only mutable state is
+/// the report, which accumulates the notes of the resolutions
+/// performed so far through a lock; `load` is the only further I/O.
+///
+/// `Send + Sync`: the batch engine can share one store across threads.
+pub struct FontStore {
+    /// In cascade order: configured directories, system, bundle.
+    sources: Vec<Source>,
+    /// Report notes, appended by `resolve`/`select` (see `report`).
+    notes: Mutex<Vec<FontNote>>,
+}
+
+const _: () = {
+    const fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<FontStore>();
+};
+
+impl FontStore {
+    /// Indexes the sources reading the name tables (R-10 par. 4.1/4.2).
+    /// Files that do not parse are skipped and counted, never an
+    /// error; a store with no font at all is [`FontStoreError::NoFontsIndexed`].
+    pub fn open(config: &FontStoreConfig) -> Result<Self, FontStoreError> {
+        let mut sources = Vec::new();
+        let mut notes = Vec::new();
+
+        for (index, dir) in config.extra_dirs.iter().enumerate() {
+            let source =
+                scan_dir(dir, FontOrigin::Configured(index), &mut notes).map_err(|source| {
+                    FontStoreError::Io {
+                        path: dir.clone(),
+                        source,
+                    }
+                })?;
+            sources.push(source);
+        }
+        if config.include_system {
+            for dir in system_font_dirs() {
+                let source = scan_dir(&dir, FontOrigin::System, &mut notes)
+                    .map_err(|source| FontStoreError::Io { path: dir, source })?;
+                sources.push(source);
+            }
+        }
+        if let Some(bundle) = &config.bundle_dir {
+            let source = scan_dir(bundle, FontOrigin::Bundle, &mut notes).map_err(|source| {
+                FontStoreError::Io {
+                    path: bundle.clone(),
+                    source,
+                }
+            })?;
+            sources.push(source);
+        }
+
+        if sources.iter().all(|source| source.faces.is_empty()) {
+            return Err(FontStoreError::NoFontsIndexed);
+        }
+        Ok(Self {
+            sources,
+            notes: Mutex::new(notes),
+        })
+    }
+
+    /// Resolves a family through the cascade, the substitution table
+    /// and the LastResort fallback (R-10 par. 4.1-4.5). Never fails.
+    pub fn resolve(&self, family: &str) -> ResolvedFamily {
+        let resolved = self.resolve_inner(family);
+        match (&resolved.origin, &resolved.substituted) {
+            (FontOrigin::LastResort, _) => self.push_note(FontNote::MissingFont {
+                family: family.to_string(),
+            }),
+            (_, Some(substitution)) => self.push_note(FontNote::Substituted {
+                original: substitution.original.clone(),
+                replacement: substitution.replacement.clone(),
+            }),
+            _ => {}
+        }
+        resolved
+    }
+
+    /// The same resolution without recording notes: the predicate
+    /// behind `require`.
+    fn resolve_inner(&self, family: &str) -> ResolvedFamily {
+        // 1. The cascade: first source containing the family wins it
+        //    entirely (R-10 par. 4.1, no cross-source merging).
+        for source in &self.sources {
+            if let Some(entry) = source.lookup(family) {
+                return resolved_family(family, entry, source, None);
+            }
+        }
+
+        // 2. The substitution table (R-10 par. 4.3): only when the
+        //    family is absent everywhere; the substitute is looked up
+        //    in the same cascade.
+        let requested = fold(family);
+        for (original, substitute) in SUBSTITUTIONS {
+            if fold(original) != requested {
+                continue;
+            }
+            for source in &self.sources {
+                if let Some(entry) = source.lookup(substitute) {
+                    let substitution = Substitution {
+                        original: family.to_string(),
+                        replacement: entry.canonical.clone(),
+                    };
+                    return resolved_family(family, entry, source, Some(substitution));
+                }
+            }
+        }
+
+        // 3. LastResort (R-10 par. 4.5).
+        self.last_resort(family)
+    }
+
+    /// The deterministic fallback: the Regular face of Carlito when
+    /// indexed, else the first face in scan order.
+    fn last_resort(&self, requested: &str) -> ResolvedFamily {
+        for source in &self.sources {
+            if let Some(entry) = source.lookup(LAST_RESORT_FAMILY) {
+                let face = entry
+                    .face_indices
+                    .iter()
+                    .map(|&index| &source.faces[index])
+                    .find(|face| !face.style.bold && !face.style.italic)
+                    .unwrap_or_else(|| &source.faces[entry.face_indices[0]]);
+                return ResolvedFamily {
+                    requested: requested.to_string(),
+                    family: entry.canonical.clone(),
+                    origin: FontOrigin::LastResort,
+                    substituted: None,
+                    faces: vec![face_info(face)],
+                };
+            }
+        }
+        for source in &self.sources {
+            if let Some(face) = source.faces.first() {
+                return ResolvedFamily {
+                    requested: requested.to_string(),
+                    family: face.family.clone(),
+                    origin: FontOrigin::LastResort,
+                    substituted: None,
+                    faces: vec![face_info(face)],
+                };
+            }
+        }
+        // `open` rejects stores with no face at all.
+        unreachable!("a store always has at least one indexed face")
+    }
+
+    /// Selects the face of a family for a style request (R-10 par.
+    /// 4.4): exact bold/italic match, else the nearest real face with
+    /// `approximated` set and a note. No synthetic styles in the MVP.
+    pub fn select(&self, family: &str, style: FontStyle) -> SelectedFont {
+        let resolved = self.resolve(family);
+        let face = nearest_face(&resolved.faces, style);
+        let approximated = face.style != style;
+        if approximated {
+            self.push_note(FontNote::FaceApproximated {
+                family: resolved.family.clone(),
+                requested: style,
+                used: face.style,
+            });
+        }
+        SelectedFont {
+            requested: resolved.requested,
+            family: resolved.family,
+            origin: resolved.origin,
+            substituted: resolved.substituted,
+            subfamily: face.subfamily.clone(),
+            style: face.style,
+            approximated,
+            metrics: face.metrics,
+            path: face.path.clone(),
+            face_index: face.face_index,
+        }
+    }
+
+    /// The strict API (CLI, bench, T09 guarantee): fails if and only
+    /// if at least one family falls back to LastResort, listing every
+    /// missing family in request order, deduplicated per family.
+    pub fn require(
+        &self,
+        families: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Result<(), MissingFonts> {
+        let mut missing = Vec::new();
+        let mut seen = Vec::new();
+        for family in families {
+            let name = family.as_ref();
+            if !matches!(self.resolve_inner(name).origin, FontOrigin::LastResort) {
+                continue;
+            }
+            let key = fold(name);
+            if !seen.contains(&key) {
+                seen.push(key);
+                // The first requested spelling.
+                missing.push(name.to_string());
+            }
+        }
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(MissingFonts { families: missing })
+        }
+    }
+
+    /// The notes of the resolutions performed so far plus the ones
+    /// collected at indexing time. I-04 sketches a `&FontReport`
+    /// return: the notes accumulate through a lock, so the practical
+    /// shape is a snapshot (an errata candidate for the interface).
+    pub fn report(&self) -> FontReport {
+        FontReport {
+            notes: self
+                .notes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+        }
+    }
+
+    /// Loads the bytes of a face: the only I/O after `open`, stateless
+    /// (Q2) — calling twice reads twice. For the shaper (T10) and the
+    /// embedder (T12).
+    pub fn load(&self, selected: &SelectedFont) -> Result<FontFace, FontError> {
+        let bytes = fs::read(&selected.path).map_err(|source| FontError::Io {
+            path: selected.path.clone(),
+            source,
+        })?;
+        if ttf_parser::Face::parse(&bytes, selected.face_index).is_err() {
+            return Err(FontError::InvalidFont {
+                path: selected.path.clone(),
+            });
+        }
+        Ok(FontFace {
+            bytes: bytes.into(),
+            face_index: selected.face_index,
+        })
+    }
+
+    fn push_note(&self, note: FontNote) {
+        self.notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(note);
+    }
+}
+
+fn resolved_family(
+    requested: &str,
+    entry: &FamilyEntry,
+    source: &Source,
+    substituted: Option<Substitution>,
+) -> ResolvedFamily {
+    ResolvedFamily {
+        requested: requested.to_string(),
+        family: entry.canonical.clone(),
+        origin: source.origin.clone(),
+        substituted,
+        faces: entry.faces(source),
+    }
+}
+
+fn face_info(face: &crate::index::IndexedFace) -> FaceInfo {
+    FaceInfo {
+        subfamily: face.subfamily.clone(),
+        style: face.style,
+        metrics: face.metrics,
+        path: face.path.clone(),
+        face_index: face.face_index,
+    }
+}
+
+/// The face with the smallest style distance from the request —
+/// exact match wins, ties break on scan order (deterministic).
+fn nearest_face(faces: &[FaceInfo], style: FontStyle) -> &FaceInfo {
+    let (index, _) = faces
+        .iter()
+        .enumerate()
+        .min_by_key(|(index, face)| (style_distance(face.style, style), *index))
+        .expect("a resolved family always carries at least one face");
+    &faces[index]
+}
+
+fn style_distance(face: FontStyle, requested: FontStyle) -> u8 {
+    (face.bold != requested.bold) as u8 + (face.italic != requested.italic) as u8
+}
