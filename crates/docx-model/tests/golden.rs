@@ -257,3 +257,19 @@ fn text_only_slice_matches_the_golden_references() {
         }
     }
 }
+
+/// T07b, R-13 par. 4.1 ratified hardening: the fallback split must
+/// not trim. A spurious MRP-side space before ".!?" is a real
+/// divergence and must surface in the sentence multiset (review
+/// finding 1: with trim it was absorbed, leaving the divergence
+/// detectable only for ",;:").
+#[test]
+fn spurious_space_before_sentence_punctuation_diverges_the_multiset() {
+    let ours = normalize_flow("frase uno . Altra frase.");
+    let golden = strip_spaces_before_punctuation(&normalize_flow("frase uno. Altra frase."));
+    assert_ne!(
+        sentence_histogram(&ours),
+        sentence_histogram(&golden),
+        "the sentence split absorbs a spurious space before punctuation"
+    );
+}
