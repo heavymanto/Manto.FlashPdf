@@ -1,0 +1,168 @@
+# R-12 — Interruzioni di pagina
+
+> **Ratificata dal revisore umano** · 10 nov 2026 — bozza black-box del passo 0 di T11
+> accettata in sessione con tutte le decisioni come proposte (D1–D9, lacune §6
+> dichiarate), su sola evidenza del banco (sonde DOCX → LibreOffice 26.2.6.3 → PDF →
+> poppler 25.07.0 `pdftotext -bbox-layout` + corpus leg-02/f-10/f-12/f-14; nessun
+> sorgente LibreOffice letto né tradotto). Serve per: T11 (impaginazione, contratto
+> I-06) · Test: L1 unitari + L3 conteggio pagine della fetta text-only e stress ·
+> Stato: **ratificata** — da qui si cambia solo con ADR.
+
+## 1. Scopo
+
+Definire quando una riga passa alla pagina successiva: l'area di pagina, il criterio
+d'ingresso, il destino della `before` a inizio pagina, il controllo vedove/orfane
+(`w:widowControl`), i vincoli di `w:keepNext`/`w:keepLines`, e il comportamento delle
+interruzioni esplicite (`w:br type=page`, section break). È la regola del «quando si
+gira pagina».
+
+## 2. Origine della regola
+
+Tre fonti, tutte lato banco (sessione T11 passo 0, 10 nov 2026; scratch in `TMP\t11\`):
+
+1. **probe2b** (`probe2b-report.txt`): round 1 di calibrazione — capacità pagina 54
+   righe (Cambria 11 single, passo 12,90, area 70,90–771,00 pt), prima riga a
+   text_top esatto.
+2. **probe2c** (`probe2c-report.txt`): round 2, 17 pagine, blocchi separati da hard
+   break: T1/T2 (before a inizio pagina), P1/P2 (before nel fit), W1–W4 (orphan/widow
+   × widowControl on/off), K1/K2 (keepNext/keepLines).
+3. **Corpus** (`probe3-report.txt`, allineamento ¶→righe 26/26): leg-02 (break
+   geometrico ¶11/¶12), f-10 (widow control su ¶ a 2 righe), f-12 (br page +
+   Heading1 before=480), f-14 (section break nextPage).
+
+## 3. Che cosa dice lo standard (ECMA-376 / ISO 29500)
+
+`w:sectPr` porta `w:pgSz` e `w:pgMar` (geometria), `w:type` (kind del salto sezione,
+default `nextPage`). `w:br w:type="page"` interrompe la pagina. `w:widowControl`
+attiva/disattiva il controllo vedove/orfane (default attivo). `w:keepNext` tiene il
+paragrafo con il successivo, `w:keepLines` impedisce la spezzatura interna. Lo
+standard non quantifica il controllo vedove/orfane né il destino della spaziatura a
+inizio pagina: lo decide il golden (§4).
+
+## 4. La regola
+
+### 4.1 Area di pagina (D1)
+
+Per ogni sezione: `area_testo = pgSz − pgMar` (top/bottom/left/right, twips). Header e
+footer vivono nel margine e **non riducono l'area** (la fetta text-only non ha
+contenuti header/footer; il traboccare dell'header nel corpo è fuori MVP).
+
+### 4.2 Criterio d'ingresso (D2)
+
+Una riga entra nella pagina corrente se:
+
+```
+baseline + D(riga) ≤ limite_inferiore        [twip interi]
+```
+
+La `before` del paragrafo concorre al posizionamento (e quindi al fit) della prima
+riga: la prima riga entra se `baseline_ultima_precedente + D + max(after, before) +
+A + D ≤ limite` (D1 di R-04 per il confine). L'extra leading delle interlinee
+multiple (R-02) sta nel passo verso la riga successiva e **non** nell'ingombro della
+riga corrente.
+
+### 4.3 La riga che non entra (D3)
+
+Apre una pagina nuova: prima baseline = `text_top + A(riga)`. Il flusso riprende
+dalla riga respinta (nessuna riga si perde, nessuna riordina).
+
+### 4.4 `before` soppressa a inizio pagina (D4)
+
+Dopo break naturale, hard break (`w:br type=page`) e section break, la `before` della
+prima ¶ che apre la pagina **non è applicata** (baseline = text_top + A). La `before`
+resta invece applicata a inizio documento (R-04 D5). Simmetricamente, l'`after`
+dell'ultima ¶ della pagina non consuma spazio (R-04 D6).
+
+### 4.5 Controllo vedove/orfane (D5, `w:widowControl`, default ON)
+
+Una ¶ spezzata deve avere **almeno 2 righe per lato**:
+
+- se in fondo alla pagina resterebbe una sola riga (orfana), o in cima alla pagina
+  successiva ne arriverebbe una sola (vedova), il punto di rottura **arretra** finché
+  entrambi i lati hanno ≥ 2 righe;
+- se ciò è impossibile (residuo insufficiente per 2 passi, o ¶ di 2–3 righe), la ¶ va
+  **intera** in pagina nuova (0 + n).
+
+Con `w:widowControl w:val="0"` il break è geometrico puro (solo D2/D3).
+
+### 4.6 `w:keepNext` (D6)
+
+Se la prima riga della ¶ successiva non entra nella stessa pagina, la ¶ con
+`w:keepNext` si sposta intera in pagina nuova, ricorsivamente su catene di ¶
+keepNext.
+
+### 4.7 `w:keepLines` (D7)
+
+La ¶ con `w:keepLines` non si spezza mai: se non entra intera nel residuo, va intera
+in pagina nuova. Prevale su D5 (il vincolo di interezza è più forte del vincolo
+2+2).
+
+### 4.8 Interruzione esplicita di pagina (D8)
+
+`w:br type=page` chiude la pagina corrente: la riga che contiene il break termina lì;
+il contenuto successivo riparte da D3 (pagina nuova, `before` soppressa per la prima
+¶, D4).
+
+### 4.9 Section break (D9)
+
+La ¶ che porta `sectPr` nel proprio `pPr` chiude la sezione (la ¶ stessa appartiene
+alla sezione che chiude). La sezione successiva inizia secondo `w:type`; assente =
+`nextPage` = pagina nuova con la propria geometria (D1). Il valore modellato di
+`w:cols` segue R-15 (vince il primo), ma il rendering a colonne multiple resta fuori
+MVP.
+
+## 5. Casi limite
+
+- **Prima pagina**: il flusso inizia a `text_top + before(prima ¶) + A` (R-04 D5).
+- **¶ che apre pagina con keepNext × keepLines**: entrambi i vincoli si cumulano
+  (l'intero blocco si sposta).
+- **¶ vuota a fine pagina**: avanza di un passo (R-04 D3); se non entra, chiude la
+  pagina senza aprirne contenuto visibile.
+- **Documento che finisce esattamente al limite**: nessuna pagina vuota finale
+  (l'ultima pagina è quella che contiene l'ultima riga).
+- **¶ di una riga sola che non entra**: pagina nuova, nessun coinvolgimento di D5
+  (una ¶ di 1 riga non si spezza).
+
+## 6. Non copre (fuori MVP / lacune dichiarate)
+
+- Colonne multiple, `w:type continuous`, oggetti floating, note a piè di pagina,
+  tabelle come ancore di impaginazione: post-MVP.
+- Header/footer che traboccano nel corpo (fetta pulita, zero contenuti).
+- Interazione keepNext × widow control simultanei sullo stesso confine: il caso
+  semplice è coperto da K1; la catena lunga con spezzatura interna è lacuna
+  dichiarata.
+- `w:br type=column` e interruzioni di colonna: fuori MVP (R-15).
+
+## 7. Evidenza (black-box, 10 nov 2026)
+
+Sonda `probe2c` (A4 com/tec: area 70,90–771,00 pt; Cambria 11 single, passo 12,90;
+capacità 54 righe — `probe2b-report.txt` round 1):
+
+| prova | caso | risultato |
+|---|---|---|
+| capacità | 54 mono-riga | yMax 54ª = 767,49 ≤ 771 ✓; 55ª 780,99 > 771 ✗ (D2) |
+| T1 | before=240, prima ¶ dopo break naturale | yMin = 70,90 esatto → **before soppressa** (D4) |
+| T2 | before=240 dopo `w:br type=page` | yMin = 70,90 → **before soppressa** (D4, D8) |
+| P1 | before=3, residuo 16,41 | entra: 754,59 + 3 + 12,90 = 770,49 ≤ 771 ✓ al centesimo (D2: il before concorre) |
+| P2 | before=300, residuo 16,41 | pagina nuova (D2/D3) |
+| W1 | orphan (1 riga in fondo), control ON | **0+5**: ¶ intera in pagina nuova (D5) |
+| W2 | widow (1 riga in cima), control ON | **3+2**: rottura arretrata (D5) |
+| W3 | orphan, control OFF | **1+4**: geometrico puro |
+| W4 | widow, control OFF | **4+1**: geometrico puro |
+| K1 | keepNext (heading che entrerebbe) | **tirata in pagina nuova** col ¶ seguente (D6) |
+| K2 | keepLines (split 2+3 permesso) | **0+5**: ¶ intera in pagina nuova (D7) |
+
+Corpus (`probe3-report.txt`, allineamento ¶→righe 26/26 sulla fetta):
+
+- **leg-02** (synthetic e laundered, 2 pagine): break geometrico fra ¶11 e ¶12
+  (¶12-L1 avrebbe baseline+D ≈ 767 > limite 756,85); ¶12 intera in pagina 2 dal top
+  85,05 (D2/D3). Gap inter-¶ = passo 14,80 + after 10 (docDefaults) — R-04 ✓.
+- **f-10** (2 pagine, nessun br): ¶08 (2 righe) intera in pagina 2 — lo split sarebbe
+  stato 1+1, vietato da D5; lo spazio residuo (26,01) avrebbe fatto entrare la prima
+  riga (10 + 12,90 ≤ 26,01) ✓ D5 su caso reale.
+- **f-12** (brPage=2): Heading1 `before=480` a inizio pagina dopo `br type=page` →
+  yMin = top + 0,26 (solo Δ A−winAsc del Calibri 14 del canale) → **before soppressa
+  anche qui** ✓ D4/D8; le ¶ vuote con br chiudono la pagina senza consumarne una
+  nuova.
+- **f-14** (2 sezioni): `sectPr` nel pPr di una ¶ vuota → sezione 2 (formato ridotto,
+  limite inferiore 524,40) inizia a pagina nuova dal top ✓ D9/D1.

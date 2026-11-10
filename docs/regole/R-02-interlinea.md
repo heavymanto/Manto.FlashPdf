@@ -15,6 +15,20 @@
 > (titoli). La politica kern-off resta valida per il corpo (evidence-based, §7); kern sopra
 > soglia di corpo e tracking restano post-MVP (lacuna dichiarata in `docs/tdd/T10.tdd.md`).
 
+> **Errata ratificata · 10 nov 2026 (passo 0 di T11, scoperta trasversale)**: le sonde di
+> T10 che validarono la formula misuravano **Cambria**, non Calibri: i run ereditati senza
+> `w:rFonts` risolvono il tema minor del template del generatore (python-docx), che è
+> Cambria (il major è Calibri; coerenza col censimento font T09: «Cambria 78 PDF»,
+> «Calibri 65 PDF» = heading/major). La formula è per-faccia e resta **invariata e
+> confermata su tre facce** con le hhea reali dei TTF del banco (`TMP\t11\font_metrics.py`):
+> Cambria 11 single = 12,90 pt ✓, Calibri 11 = (1536+452+512)/2048×11 = 13,43 ✓,
+> Calibri Light 26 = 31,74 ✓. Nota di canale per T12: la bbox di poppler
+> (`-bbox`/`-bbox-layout`) è alta `winAsc+winDesc` (Calibri 11: 13,42 ✓), quindi la
+> baseline si ricostruisce dal ref come `baseline = yMin + winAsc_pt`; il modello MRP
+> continua a usare le hhea di cui sopra. Il docDefaults del template porta
+> `after=200, line=276 auto`: il corpo del corpus viaggia a interlinea 1,15 (passo
+> misurato 14,80 su leg-02 ✓) — dettaglio registrato in R-04 §7.
+
 ## 1. Scopo
 
 Definire il passo verticale fra due righe consecutive **dello stesso paragrafo**: da quali
