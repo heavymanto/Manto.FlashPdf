@@ -1,0 +1,350 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+"""Freeze the T10 L3 expected classes into the Rust fixture (I-05, R-14).
+
+Reads the measured report the L3 gate writes
+(testbench/reports/lines-l3.txt - generated BEFORE the assertions, so
+a failing gate still leaves the full detail behind), classifies every
+divergent paragraph (structural flags first, XML evidence for the
+flagless: title-style tracking, two-column sections), verifies the
+taxonomy closes against the expected totals, and emits
+crates/shaping/tests/fixtures/t10/l3_expected.rs.
+
+The emitted Rust is NOT rustfmt-formatted: the procedure is
+
+    python tools/fixgen_t10_l3.py
+    cargo fmt -p shaping
+
+and the two steps together reproduce the committed fixture
+byte-for-byte (both are deterministic). Running cargo fmt after the
+freeze is mandatory - the CI format lane checks the whole tree.
+
+Fixtures are frozen ONCE and committed (plan T10): the gate asserts
+the exact equality of the measured and the frozen paragraph sets,
+both directions. Re-generating is a deliberate act (Sacra 5) that
+must be justified in the TDD report: it means a paragraph class
+started or stopped diverging, and the reason must be known first.
+
+Reason classification (frozen 2026-11-10, first full run):
+- numbering 121: numPr with dangling numId 101/102/103 (numbering.xml
+  defines 1-9, never referenced); the reference renders those
+  paragraphs unindented, the model resolves the ListParagraph indent;
+- br-page 40 / br-line 11: hard breaks mirrored as spaces by the
+  R-13 extract;
+- hanging 24 / first-line 3: first-line geometry outside the thread;
+- title-tracking 11: w:spacing + w:kern of the title style, unmodeled;
+- columns 12: two-column sections with a DUPLICATE w:cols pair (the
+  reference honors the first, the model the last);
+- vert-align 3: super/subscript runs shaped at full size.
+
+Usage (from the repo root or anywhere; paths are resolved from the
+repo layout):  python tools/fixgen_t10_l3.py
+"""
+
+from __future__ import annotations
+
+import collections
+import pathlib
+import sys
+import zipfile
+
+from lxml import etree
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+TESTBENCH = REPO_ROOT.parent / "testbench"
+CORPUS = TESTBENCH / "corpus"
+REPORT = TESTBENCH / "reports" / "lines-l3.txt"
+FIXTURE = (
+    REPO_ROOT / "crates" / "shaping" / "tests" / "fixtures" / "t10" / "l3_expected.rs"
+)
+
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+def qn(tag: str) -> str:
+    return W + tag.split(":")[-1]
+
+
+def body_paragraphs(root):
+    body = root.find(qn("w:body"))
+    return [child for child in body if etree.QName(child).localname == "p"]
+
+
+REASONS = {
+    "numbering": "numbered paragraph with dangling numId: the reference renders "
+    "it unindented, the model resolves the ListParagraph indent",
+    "br-page": "hard page break (w:br type=page) mirrored as a space by the text "
+    "extract",
+    "br-line": "hard line break (w:br type=line) mirrored as a space by the text "
+    "extract",
+    "hanging": "hanging indent: the first-line geometry is outside the breaking "
+    "thread",
+    "first-line": "first-line indent: the first-line geometry is outside the "
+    "breaking thread",
+    "vert-align": "super/subscript runs (w:vertAlign) shaped at full size",
+    "title-tracking": "character tracking and kerning of the title style "
+    "(w:spacing/w:kern) unmodeled",
+    "columns": "two-column section with duplicate w:cols: the reference honors "
+    "the first (2 columns), the model the last (single)",
+}
+
+# Flag priority (defensive: no multi-flag paragraph exists in the corpus).
+FLAG_PRIORITY = [
+    "br-page",
+    "br-line",
+    "hanging",
+    "first-line",
+    "numbering",
+    "vert-align",
+]
+
+EXPECTED_TOTALS = {
+    "numbering": 121,
+    "br-page": 40,
+    "br-line": 11,
+    "hanging": 24,
+    "first-line": 3,
+    "vert-align": 3,
+    "title-tracking": 11,
+    "columns": 12,
+}
+EXPECTED_NOT_COMPARABLE = 16
+
+# ---------------------------------------------------------------- read report
+divergent = collections.defaultdict(dict)  # label -> {para: flags}
+not_comparable = collections.defaultdict(set)  # label -> {para}
+current = None
+for line in REPORT.read_text(encoding="utf-8").splitlines():
+    if line.startswith("D "):
+        current = line.split()[1]
+    elif line.startswith("  P ") and "divergent" in line:
+        para = int(line.split()[1])
+        flags = line[line.index("[") + 1 : line.index("]")].split(",")
+        flags = [f for f in flags if f]
+        divergent[current][para] = flags
+    elif line.startswith("  U ") and "not comparable" in line:
+        not_comparable[current].add(int(line.split()[1]))
+
+print(
+    f"report: {sum(len(v) for v in divergent.values())} divergent, "
+    f"{sum(len(v) for v in not_comparable.values())} not comparable"
+)
+
+# ------------------------------------------------- XML evidence for flagless
+cache = {}
+
+
+def load(label):
+    if label not in cache:
+        tier, doc = label.split("/")
+        path = CORPUS / tier / f"{doc}.docx"
+        with zipfile.ZipFile(path) as archive:
+            root = etree.fromstring(archive.read("word/document.xml"))
+            styles = etree.fromstring(archive.read("word/styles.xml"))
+        # style chain: styleId -> basedOn, rPr has spacing?
+        style_info = {}
+        for style in styles.iter(qn("w:style")):
+            sid = style.get(qn("w:styleId"))
+            based = style.find(qn("w:basedOn"))
+            rpr = style.find(qn("w:rPr"))
+            tracking = rpr is not None and rpr.find(qn("w:spacing")) is not None
+            style_info[sid] = {
+                "based": based.get(qn("w:val")) if based is not None else None,
+                "tracking": tracking,
+            }
+        # section boundaries: (closing para index, cols num) + trailing cols
+        body = root.find(qn("w:body"))
+        boundaries = []
+        trailing = "1"
+        index = -1
+        for child in body:
+            name = etree.QName(child).localname
+            if name == "p":
+                index += 1
+                sect = child.find(qn("w:pPr") + "/" + qn("w:sectPr"))
+                if sect is not None:
+                    cols = sect.findall(qn("w:cols"))
+                    num = cols[0].get(qn("w:num")) if cols else None
+                    boundaries.append((index, num or "1"))
+            elif name == "sectPr":
+                cols = child.findall(qn("w:cols"))
+                trailing = (cols[0].get(qn("w:num")) if cols else None) or "1"
+        paragraphs = body_paragraphs(root)
+        cache[label] = {
+            "paragraphs": paragraphs,
+            "style_info": style_info,
+            "boundaries": boundaries,
+            "trailing": trailing,
+        }
+    return cache[label]
+
+
+def in_two_column(label, para):
+    data = load(label)
+    cols = data["trailing"]
+    for close_at, c in data["boundaries"]:
+        if para <= close_at:
+            cols = c
+            break
+    return cols not in ("1", None)
+
+
+def style_chain_tracking(label, para):
+    data = load(label)
+    p = data["paragraphs"][para]
+    ppr = p.find(qn("w:pPr"))
+    sid = None
+    if ppr is not None:
+        ps = ppr.find(qn("w:pStyle"))
+        sid = ps.get(qn("w:val")) if ps is not None else None
+    seen = set()
+    while sid and sid not in seen:
+        seen.add(sid)
+        info = data["style_info"].get(sid)
+        if info is None:
+            return False
+        if info["tracking"]:
+            return True
+        sid = info["based"]
+    return False
+
+
+# ----------------------------------------------------------------- classify
+classified = collections.Counter()
+rows = []  # (label, [(para, reason_key)])
+unexplained = []
+for label in sorted(divergent):
+    per_doc = []
+    for para, flags in sorted(divergent[label].items()):
+        reason = None
+        for flag in FLAG_PRIORITY:
+            if flag in flags:
+                reason = flag
+                break
+        if reason is None:
+            if style_chain_tracking(label, para):
+                reason = "title-tracking"
+            elif in_two_column(label, para):
+                reason = "columns"
+            else:
+                unexplained.append((label, para, flags))
+                continue
+        classified[reason] += 1
+        per_doc.append((para, reason))
+    rows.append((label, per_doc))
+
+print("classified:", dict(classified.most_common()))
+if unexplained:
+    print("UNEXPLAINED:")
+    for label, para, flags in unexplained:
+        print(f"  {label} p{para} flags={flags}")
+    sys.exit(1)
+if dict(classified) != EXPECTED_TOTALS:
+    print(
+        f"taxonomy mismatch:\n  measured   {dict(classified)}\n"
+        f"  expected   {EXPECTED_TOTALS}"
+    )
+    sys.exit(1)
+total_nc = sum(len(v) for v in not_comparable.values())
+if total_nc != EXPECTED_NOT_COMPARABLE:
+    print(f"not-comparable mismatch: {total_nc} != {EXPECTED_NOT_COMPARABLE}")
+    sys.exit(1)
+
+# ------------------------------------------------------------------ emit
+TIER_ORDER = {"features": 0, "synthetic": 1, "laundered": 2, "stress": 3}
+labels = sorted(
+    set([label for label, _ in rows]) | set(not_comparable.keys()),
+    key=lambda label: (TIER_ORDER[label.split("/")[0]], label.split("/")[1]),
+)
+
+const_names = {
+    "numbering": "NUMBERING",
+    "br-page": "BR_PAGE",
+    "br-line": "BR_LINE",
+    "hanging": "HANGING",
+    "first-line": "FIRST_LINE",
+    "vert-align": "VERT_ALIGN",
+    "title-tracking": "TITLE_TRACKING",
+    "columns": "COLUMNS",
+}
+
+out = []
+out.append(
+    """// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The frozen expected classes of the T10 L3 corpus gate (R-14):
+//! which paragraphs of each document the channel cannot compare,
+//! and which comparable paragraphs break differently from the
+//! golden, with the reason. The gate asserts the exact equality of
+//! the measured and these frozen sets, both directions: a paragraph
+//! that starts or stops diverging fails the gate, so no regression
+//! and no improvement passes silently (Sacra 5).
+//!
+//! Frozen once from the first full run of
+//! `crates/shaping/tests/corpus_lines.rs` (report
+//! `testbench/reports/lines-l3.txt`, 10 Nov 2026); regenerating is a
+//! deliberate act justified in the TDD report. Every reason is
+//! backed by the structural flags of the report or by the session
+//! evidence (TMP probes): a documented lacuna of the breaking slice
+//! (numbering, first-line geometry, tracking/kerning, vertAlign,
+//! multi-column sections) or a mirror limit of the text extract
+//! (hard breaks as spaces)."""
+)
+
+for key, name in const_names.items():
+    out.append(f'const R_{name}: &str = "{REASONS[key]}";')
+out.append("")
+
+out.append("/// The expected classes of one document.")
+out.append("pub struct ExpectedDoc {")
+out.append("    pub tier: &'static str,")
+out.append("    pub id: &'static str,")
+out.append("    /// Paragraphs the channel cannot reconstruct (`U` in the golden")
+out.append("    /// artifact): the set must equal the artifact's, so the frozen")
+out.append("    /// measurement and the frozen expectations describe the same")
+out.append("    /// alignment.")
+out.append("    pub not_comparable: &'static [usize],")
+out.append("    /// Comparable paragraphs whose `Line::text` sequence diverges")
+out.append("    /// from the golden, with the frozen reason.")
+out.append("    pub divergent: &'static [(usize, &'static str)],")
+out.append("}")
+out.append("")
+out.append("/// The frozen expectations, one entry per document that has any;")
+out.append("/// a document without an entry defaults to nothing divergent and")
+out.append("/// nothing not comparable.")
+out.append("pub const EXPECTED: &[ExpectedDoc] = &[")
+
+for label in labels:
+    tier, doc = label.split("/")
+    nc = sorted(not_comparable.get(label, set()))
+    div = []
+    for label2, per_doc in rows:
+        if label2 == label:
+            div = per_doc
+            break
+    nc_repr = ", ".join(str(i) for i in nc)
+    out.append("    ExpectedDoc {")
+    out.append(f'        tier: "{tier}",')
+    out.append(f'        id: "{doc}",')
+    out.append(f"        not_comparable: &[{nc_repr}],")
+    if div:
+        out.append("        divergent: &[")
+        for para, reason in div:
+            out.append(f"            ({para}, R_{const_names[reason]}),")
+        out.append("        ],")
+    else:
+        out.append("        divergent: &[],")
+    out.append("    },")
+out.append("];")
+out.append("")
+
+FIXTURE.write_text("\n".join(out), encoding="utf-8")
+print(f"written: {FIXTURE}")
+print(
+    f"entries: {len(labels)} docs, "
+    f"{sum(len(d) for _, d in rows)} divergent, {total_nc} not comparable"
+)
+print("next step (mandatory): cargo fmt -p shaping")
