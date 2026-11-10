@@ -1,0 +1,177 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! Bench-side corpus helpers for the golden line gates (T10, I-05
+//! "Verifica"): the production slice that turns a corpus document
+//! into shaper input plus the breaking thread, shared by the L2
+//! sample gate (`golden_lines.rs`) and the L3 corpus gate
+//! (`corpus_lines.rs`). Each gate includes it with `#[path]`, so
+//! every test binary compiles it on its own and the L1 fast lane
+//! never pulls the OOXML side.
+//!
+//! Nothing here is frozen: faces, sizes and widths resolve from the
+//! documents on every run. The frozen parts of the gates live
+//! elsewhere (the L2 fixture, the L3 golden artifact), per Sacra 5.
+
+use std::path::{Path, PathBuf};
+
+use docx_model::{Block, Document, Paragraph, Run, RunContent, Section};
+use docx_styles::Styles;
+use fonts::{FontFace, FontStore, FontStyle};
+use shaping::ShapeRun;
+
+/// The testbench corpus: `<repo>/../../../testbench/corpus`.
+pub fn corpus_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../testbench/corpus")
+        .canonicalize()
+        .expect("testbench corpus not found: expected the repo-inside-root layout")
+}
+
+/// The top-level body paragraphs of the document in document order,
+/// each with the section it belongs to (tables excluded): the same
+/// walk the golden side freezes paragraph indices over. The
+/// paragraph that carries a section break closes its section and
+/// belongs to it (`w:sectPr` inside `w:pPr`, OOXML; the parser
+/// agrees), so the indices are stable across sections.
+pub fn body_pairs(document: &Document) -> Vec<(&Section, &Paragraph)> {
+    let mut out = Vec::new();
+    for section in &document.sections {
+        for block in &section.body {
+            if let Block::Paragraph(paragraph) = block {
+                out.push((section, paragraph));
+            }
+        }
+    }
+    out
+}
+
+/// The breaking thread of a paragraph (pt): text width of the page
+/// minus the resolved left and right indents (R-05 is not frozen
+/// here: it is resolved from the document every run). First-line
+/// and hanging indents are not part of the thread: they shape the
+/// first line only and are a later concern; the L3 expected
+/// classes carry the paragraphs that use them.
+pub fn thread_width(section: &Section, styles: &Styles, paragraph: &Paragraph) -> f64 {
+    let mut width = section.page.width.to_points()
+        - section.page.margins.left.to_points()
+        - section.page.margins.right.to_points();
+    if let Some(indent) = styles.resolve_paragraph(paragraph).indent {
+        if let Some(left) = indent.left {
+            width -= left.to_points();
+        }
+        if let Some(right) = indent.right {
+            width -= right.to_points();
+        }
+    }
+    width
+}
+
+/// The text chunks of a paragraph in document order, hyperlink runs
+/// included (their text is visible in the reference, R-13 par. 5;
+/// they are resolved with the same `resolve_run` call, I-03). Tabs
+/// and breaks become one space, mirroring the R-13 extract.
+pub fn text_chunks(paragraph: &Paragraph) -> Vec<(&Run, String)> {
+    fn walk<'a>(run: &'a Run, out: &mut Vec<(&'a Run, String)>) {
+        for content in &run.content {
+            match content {
+                RunContent::Text(value) => out.push((run, value.clone())),
+                RunContent::Hyperlink(hyperlink) => {
+                    for nested in &hyperlink.runs {
+                        walk(nested, out);
+                    }
+                }
+                RunContent::Tab | RunContent::Break(_) => out.push((run, " ".to_string())),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for run in &paragraph.runs {
+        walk(run, &mut out);
+    }
+    out
+}
+
+/// The resolved runs of a paragraph, ready for the shaper: every
+/// chunk keeps its resolved face and size, so mixed-font paragraphs
+/// shape with their real advances. The face resolver is the
+/// caller's: the L2 gate resolves through the store on every chunk,
+/// the L3 gate memoizes the loaded faces (the corpus repeats a
+/// handful of families over thousands of paragraphs).
+pub fn shape_runs_with(
+    styles: &Styles,
+    paragraph: &Paragraph,
+    face_for: &mut impl FnMut(&str, bool, bool) -> FontFace,
+) -> Vec<ShapeRun> {
+    let mut runs = Vec::new();
+    for (run, text) in text_chunks(paragraph) {
+        if text.is_empty() {
+            continue;
+        }
+        let props = styles.resolve_run(paragraph, run);
+        let family = props
+            .font_family
+            .as_deref()
+            .expect("resolved run must carry a family (docDefaults, R-01)");
+        let size_pt = props
+            .font_size
+            .expect("resolved run must carry a size (docDefaults, R-01)")
+            .to_points();
+        let bold = props.bold.unwrap_or(false);
+        let italic = props.italic.unwrap_or(false);
+        runs.push(ShapeRun {
+            text,
+            face: face_for(family, bold, italic),
+            size_pt,
+        });
+    }
+    runs
+}
+
+/// The plain face resolver: select and load through the store, no
+/// memoization.
+pub fn store_face(store: &FontStore, family: &str, bold: bool, italic: bool) -> FontFace {
+    let selected = store.select(family, FontStyle { bold, italic });
+    store
+        .load(&selected)
+        .expect("the selected face must load (bench fonts are installed)")
+}
+
+/// The golden-side channel tolerance (R-13 par. 4.1), mirrored from
+/// `testbench/tools/golden_lines_l3.py`: whitespace runs collapse to
+/// one space, the ends trim, a space before punctuation goes -
+/// `pdftotext -layout` measures words, not spacing. Applied to
+/// `Line::text` before the L3 comparison so both sides carry the
+/// same cleanup; the break positions are unaffected (they are the
+/// line sequence itself).
+// The L2 gate does not compare through the channel: per-binary
+// analysis, shared support.
+#[allow(dead_code)]
+pub fn channel_clean(text: &str) -> String {
+    let mut collapsed = String::with_capacity(text.len());
+    let mut pending_space = false;
+    for character in text.chars() {
+        if character.is_whitespace() {
+            pending_space = true;
+        } else {
+            if pending_space && !collapsed.is_empty() {
+                collapsed.push(' ');
+            }
+            pending_space = false;
+            collapsed.push(character);
+        }
+    }
+    let mut out = String::with_capacity(collapsed.len());
+    let mut previous_space = false;
+    for character in collapsed.chars() {
+        if previous_space && matches!(character, '.' | ';' | ',' | ':' | '!' | '?') {
+            // The space before the punctuation is dropped.
+        } else {
+            out.push(character);
+        }
+        previous_space = character == ' ';
+    }
+    out
+}
