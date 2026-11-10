@@ -1,6 +1,6 @@
 # ADR-0004 · `PkgError::RelsInvalid(String)` — errore tipizzato per `.rels` illeggibili
 
-**Stato**: proposto (9 nov 2026) — ratifica del revisore umano attesa a fine sessione
+**Stato**: **ratificata dal revisore umano** · 10 nov 2026
 **Task**: T05 · **Interfaccia**: estende I-01 (`DOC/Interfacce/I-01-ooxml-pkg.md`, approvata)
 
 ## Contesto

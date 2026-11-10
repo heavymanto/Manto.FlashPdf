@@ -1,6 +1,6 @@
 # ADR-0001 · Crate `mrp-units` — unità tipizzate
 
-- **Stato**: accettata · 8 nov 2026 (T01) · **errata corrige** 9 nov 2026 (T06): il fattore «1 half-point = 127 EMU» era errato di 50× — quello corretto è **6 350 EMU** (1 point = 12 700 EMU); scoperto dal test di coerenza incrociata del crate durante il GREEN di T06.
+- **Stato**: accettata · 8 nov 2026 (T01) · **errata corrige** 9 nov 2026 (T06): il fattore «1 half-point = 127 EMU» era errato di 50× — quello corretto è **6 350 EMU** (1 point = 12 700 EMU); scoperto dal test di coerenza incrociata del crate durante il GREEN di T06. **Errata ratificata dal revisore · 10 nov 2026.**
 - **Interfaccia**: I-11 (approvata dal revisore l'8 nov 2026; decisione I-02/1)
 
 ## Contesto

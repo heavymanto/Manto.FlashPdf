@@ -1,6 +1,6 @@
 # ADR-0003 · Dipendenze esterne di `ooxml-pkg`: zip e quick-xml
 
-**Stato**: proposto (9 nov 2026) — ratifica del revisore umano attesa a fine sessione, come da prassi
+**Stato**: **ratificata dal revisore umano** · 10 nov 2026 — originale (T05), estensione T07/T08 e nota T09 ratificate insieme in sessione, come raccomandato
 **Task**: T05 · **Interfaccia**: I-01 (`DOC/Interfacce/I-01-ooxml-pkg.md`, approvata)
 
 ## Contesto
@@ -42,12 +42,12 @@ BSD, Zlib, MPL), registrate con ADR e approvate in revisione.
 - Il comportamento «entry cifrata» e «compressione non supportata» di zip 2.6 viene mappato su
   `PkgError::Encrypted` / `UnsupportedCompression` (match sulla costante `PASSWORD_REQUIRED` e
   controllo esplicito di `CompressionMethod` all'apertura).
-- Da ratificare col revisore: (a) le due dipendenze e versioni; (b) la mancata adozione di zip 9 e
+- Ratificato col revisore il 10 nov 2026: (a) le due dipendenze e versioni; (b) la mancata adozione di zip 9 e
   la questione toolchain locale (mingw/MSVC) che la motivano.
 
 ## Estensione T07/T08 — stessi crate, nuovi consumatori (9 nov 2026)
 
-**Stato**: proposta — ratifica del revisore umano attesa a fine sessione, insieme al resto dell'ADR.
+**Stato**: **ratificata** · 10 nov 2026, insieme al resto dell'ADR.
 
 A partire da T07 (`docx-model`) e T08 (`docx-styles`) le stesse due dipendenze servono anche fuori
 da `ooxml-pkg`. Nessuna versione nuova, nessun nuovo albero: si estende il perimetro dell'ADR.
