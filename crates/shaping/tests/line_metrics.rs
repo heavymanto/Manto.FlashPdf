@@ -54,16 +54,20 @@ fn cambria_metrics() -> LineMetrics {
 #[test]
 fn line_metrics_carry_the_hhea_reference_numbers() {
     // R-02 par. 4.1/4.2 (D1, D2): the metric is hhea, the gap goes
-    // into the ascent. Cambria 11: ascesa 10.45 pt, discesa 2.45
-    // pt, single 258 tw (par. 7).
+    // into the ascent, f64 raw - par. 4.9 rounds only at the twip.
+    // The par. 7 numbers (ascesa 10,45, discesa 2,45) are the
+    // 2-decimal presentation of the measurement channel; the formula
+    // values are 1946/2048 x 11 and 455/2048 x 11, and the twip is
+    // where the two readings meet: 258 (GREEN amendment of the RED,
+    // which asserted the presentation values at 1e-9).
     let metrics = cambria_metrics();
     assert!(
-        approx(metrics.ascent_pt, 10.45),
+        approx(metrics.ascent_pt, 1946.0 / 2048.0 * 11.0),
         "ascent: {}",
         metrics.ascent_pt
     );
     assert!(
-        approx(metrics.descent_pt, 2.45),
+        approx(metrics.descent_pt, 455.0 / 2048.0 * 11.0),
         "descent: {}",
         metrics.descent_pt
     );

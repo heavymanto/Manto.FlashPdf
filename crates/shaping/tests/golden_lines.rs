@@ -87,7 +87,7 @@ fn thread_width(section: &Section, styles: &Styles, paragraph: &Paragraph) -> f6
 /// they are resolved with the same `resolve_run` call, I-03). Tabs
 /// and breaks become spaces, mirroring the R-13 extract: the L2
 /// samples carry none, the mirror keeps the walk honest anyway.
-fn text_chunks<'a>(paragraph: &'a Paragraph) -> Vec<(&'a Run, String)> {
+fn text_chunks(paragraph: &Paragraph) -> Vec<(&Run, String)> {
     fn walk<'a>(run: &'a Run, out: &mut Vec<(&'a Run, String)>) {
         for content in &run.content {
             match content {

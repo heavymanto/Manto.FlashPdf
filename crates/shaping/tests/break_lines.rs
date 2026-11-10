@@ -109,8 +109,11 @@ fn hyphen_division_takes_the_rightmost_hyphen() {
 #[test]
 fn nbsp_is_never_a_break_opportunity() {
     // R-03 par. 4.6: U+00A0 is not an opportunity; in overflow the
-    // word is cut mid-way and the NBSP is not lost.
-    let lines = break_uniform("aa\u{a0}bb", 3.0);
+    // word is cut mid-way and the NBSP is not lost. The thread is
+    // 4.0 so the emergency cut lands after the 'b' - at the last
+    // glyph that fits (par. 4.4); the RED said 3.0, which cuts at
+    // "aa\u{a0}" (GREEN amendment: the expected text was 4 pt wide).
+    let lines = break_uniform("aa\u{a0}bb", 4.0);
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0].text, "aa\u{a0}b");
     assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);

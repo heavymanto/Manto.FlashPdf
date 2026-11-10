@@ -1,0 +1,148 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! Public types of the I-05 contract: the shaper input (`ShapeRun`),
+//! its output (`ShapedText`), the broken `Line` and the R-02 vertical
+//! metrics.
+
+use fonts::FontFace;
+
+/// The hyphen-division threshold factor of R-03 (D5): `c = k x body`
+/// with `k` the center of the measured bracket [1.83; 1.87] em.
+/// Changing it is a calibration event (ADR), not a refactor.
+pub const K_HYPHEN_DIVISION: f64 = 1.85;
+
+/// A run ready for shaping (I-05): already resolved by the style and
+/// font layers - text, chosen face, body size.
+#[derive(Debug, Clone)]
+pub struct ShapeRun {
+    /// UTF-8 text of the run.
+    pub text: String,
+    /// Face bytes and index (I-04 `load`).
+    pub face: FontFace,
+    /// Body size in pt.
+    pub size_pt: f64,
+}
+
+/// A shaped paragraph (I-05): glyph advances in pt, per-run metrics,
+/// everything indexed from zero. Owned by the caller; nothing borrows
+/// the `Shaper`.
+#[derive(Debug)]
+pub struct ShapedText {
+    /// The full paragraph text (runs concatenated in document order).
+    pub(crate) text: String,
+    /// Per-run geometry and vertical metrics, in run order.
+    pub(crate) runs: Vec<RunInfo>,
+    /// All glyphs, flat, in document order (byte offsets in `text`).
+    pub(crate) glyphs: Vec<Glyph>,
+    /// `prefix[i]` = advance of `glyphs[..i]` in pt; `prefix[0] = 0`.
+    pub(crate) prefix: Vec<f64>,
+}
+
+/// Per-run geometry and R-02 metrics (internal).
+#[derive(Debug)]
+pub(crate) struct RunInfo {
+    /// Body size in pt (owner of `c`, I-05 Q6).
+    pub(crate) size_pt: f64,
+    /// R-02 par. 4.1: hhea ascent with the gap folded in.
+    pub(crate) ascent_pt: f64,
+    /// R-02 par. 4.1: hhea descent, positive.
+    pub(crate) descent_pt: f64,
+    /// R-02 par. 4.4: `round((asc + gap - desc) / upem * size * 20)`.
+    pub(crate) single_tw: i32,
+}
+
+/// One shaped glyph (internal): the byte range of the text it covers
+/// (the advance lives in the prefix sums). Decompositions share a
+/// cluster (empty range); ligatures span up to the next distinct
+/// cluster - no character is ever lost or doubled.
+#[derive(Debug)]
+pub(crate) struct Glyph {
+    /// Index into `ShapedText::runs`.
+    pub(crate) run: usize,
+    /// First byte of the covered text (start of the cluster).
+    pub(crate) byte_start: usize,
+    /// One past the last byte (start of the next glyph's cluster).
+    pub(crate) byte_end: usize,
+}
+
+/// A line produced by `ShapedText::break_lines` (I-05).
+#[derive(Debug)]
+pub struct Line {
+    /// Glyph range `[start, end)` inside the `ShapedText`.
+    pub glyph_start: usize,
+    pub glyph_end: usize,
+    /// Line text as the measurement channel sees it: words separated,
+    /// the division hyphen stays at the end of the line, the breaking
+    /// space is excluded, NBSP is kept.
+    pub text: String,
+    /// Effective line width in pt: internal spaces included, breaking
+    /// space excluded.
+    pub width_pt: f64,
+    /// How the line closes (R-03 par. 4.1-4.4).
+    pub break_kind: BreakKind,
+    /// Vertical metrics of the line (R-02 par. 4.2/4.4: max per metric
+    /// over the runs present).
+    pub metrics: LineMetrics,
+}
+
+/// How a line closes (R-03 par. 4.1-4.4).
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BreakKind {
+    /// Break after a space (the space is not counted).
+    Space,
+    /// Eligible division after a hyphen (the R-03 par. 4.3 threshold
+    /// passed).
+    HyphenDivision,
+    /// Emergency cut at the last glyph that fits (R-03 par. 4.4).
+    EmergencyCut,
+    /// The last line of the paragraph.
+    ParagraphEnd,
+}
+
+/// Vertical metrics of a line (R-02).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineMetrics {
+    /// Max of the run ascents (hhea, gap included).
+    pub ascent_pt: f64,
+    /// Max of the run descents (hhea, positive).
+    pub descent_pt: f64,
+    /// Max of the run singles, in twips.
+    pub single_tw: i32,
+}
+
+/// The paragraph line-spacing rule (I-05): translated by the caller
+/// from `w:spacing`; no OOXML inside this crate.
+#[derive(Debug, Clone, Copy)]
+pub enum LineRule {
+    /// `auto`: `line` is the 240ths multiple (240 = single).
+    Auto { line: i32 },
+    /// `atLeast`: `twips` is the minimum line height.
+    AtLeast { twips: i32 },
+    /// `exact`: `twips` is the exact line height.
+    Exact { twips: i32 },
+}
+
+/// Failures of `Shaper::shape` (I-05): valid inputs never fail; the
+/// double check of I-04 `load` makes this a defense in depth.
+#[non_exhaustive]
+#[derive(Debug)]
+pub enum ShapingError {
+    /// Face bytes not parseable by rustybuzz.
+    InvalidFace { face_index: u32 },
+}
+
+impl std::fmt::Display for ShapingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ShapingError::InvalidFace { face_index } => write!(
+                f,
+                "face at index {face_index} is not parseable by the shaper"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ShapingError {}

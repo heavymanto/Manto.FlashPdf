@@ -61,12 +61,17 @@ impl FaceSpec {
     }
 
     /// Sets the hhea vertical metrics (ascender, descender, gap).
+    // The R-02 knobs are read by the `line_metrics` gate only; each
+    // test binary compiles this module on its own, so `break_lines`
+    // sees them as dead. Shared support, per-binary analysis.
+    #[allow(dead_code)]
     pub fn with_hhea(mut self, ascender: i16, descender: i16, gap: i16) -> Self {
         self.hhea = (ascender, descender, gap);
         self
     }
 
     /// Sets the units per em.
+    #[allow(dead_code)]
     pub fn with_units_per_em(mut self, units: u16) -> Self {
         self.units_per_em = units;
         self
@@ -275,7 +280,7 @@ fn cmap_table(glyphs: &[(char, u16)]) -> Vec<u8> {
     b.u16(search_range as u16);
     b.u16(selector as u16);
     b.u16((count * 2 - search_range) as u16); // rangeShift
-    for (end, _, _) in &segments {
+    for (_, end, _) in &segments {
         b.u16(*end as u16);
     }
     b.u16(0); // reservedPad

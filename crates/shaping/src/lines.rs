@@ -1,0 +1,201 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The line law R-03 (I-05): break opportunities, greedy on the
+//! rightmost eligible one, the hyphen-division threshold, the
+//! emergency cut. The base classifier is `unicode-linebreak`
+//! (ADR-0006), filtered down to what the golden does: only after a
+//! space or a hyphen, never after NBSP, dot or slash.
+
+use unicode_linebreak::linebreaks;
+
+use crate::types::{BreakKind, K_HYPHEN_DIVISION, Line, LineMetrics, ShapedText};
+
+/// A break opportunity of R-03 par. 4.1, already filtered: strictly
+/// inside the text, after a space or after a hyphen.
+struct Opportunity {
+    /// Byte position: the break happens after the character ending
+    /// here.
+    pos: usize,
+    /// `true`: after a hyphen (a division candidate, subject to the
+    /// par. 4.3 threshold); `false`: after a space.
+    hyphen: bool,
+}
+
+impl ShapedText {
+    /// The full paragraph text, runs in document order (I-05:
+    /// conservation and debug).
+    pub fn full_text(&self) -> String {
+        self.text.clone()
+    }
+
+    /// Breaks the shaped text on the given thread (I-05): the right
+    /// margin minus the resolved indents, in pt. Never fails: a line
+    /// always has at least one glyph; a thread thinner than the first
+    /// glyph degenerates into one-glyph lines (emergency cut).
+    pub fn break_lines(&self, width_pt: f64) -> Vec<Line> {
+        let opportunities = self.opportunities();
+        let total = self.glyphs.len();
+        let mut lines = Vec::new();
+        let mut start = 0usize;
+
+        while start < total {
+            // The whole remainder fits: the paragraph ends here.
+            if self.prefix[total] - self.prefix[start] <= width_pt {
+                lines.push(self.line(start, total, BreakKind::ParagraphEnd));
+                break;
+            }
+
+            // R-03 par. 4.2: the rightmost eligible opportunity whose
+            // piece fits; retreat left when it does not.
+            let start_byte = self.glyphs[start].byte_start;
+            let mut chosen: Option<(usize, usize, BreakKind)> = None;
+            for opportunity in opportunities.iter().rev() {
+                if opportunity.pos <= start_byte {
+                    // Everything further left belongs to closed lines.
+                    break;
+                }
+                // The glyph carrying the break character: the last one
+                // starting before the break position.
+                let carrier = self.glyphs_partition(opportunity.pos) - 1;
+                if opportunity.hyphen {
+                    let piece = self.prefix[carrier + 1] - self.prefix[start];
+                    if piece > width_pt {
+                        continue;
+                    }
+                    if self.hyphen_eligible(opportunity, width_pt - piece) {
+                        chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision));
+                        break;
+                    }
+                } else {
+                    // A space break is always eligible when it fits
+                    // (R-03 par. 4.2) - but never an empty line.
+                    if carrier <= start {
+                        continue;
+                    }
+                    let piece = self.prefix[carrier] - self.prefix[start];
+                    if piece > width_pt {
+                        continue;
+                    }
+                    let next = self.glyphs_partition(opportunity.pos);
+                    chosen = Some((carrier, next, BreakKind::Space));
+                    break;
+                }
+            }
+
+            // R-03 par. 4.4: no eligible opportunity - cut at the last
+            // glyph that fits, one glyph minimum.
+            let (end, next, mut kind) = match chosen {
+                Some(found) => found,
+                None => {
+                    let mut end = start + 1;
+                    while end < total && self.prefix[end + 1] - self.prefix[start] <= width_pt {
+                        end += 1;
+                    }
+                    (end, end, BreakKind::EmergencyCut)
+                }
+            };
+            // The line that exhausts the paragraph closes it.
+            if end >= total {
+                kind = BreakKind::ParagraphEnd;
+            }
+            lines.push(self.line(start, end, kind));
+            start = next;
+        }
+
+        lines
+    }
+
+    /// The R-03 par. 4.3 threshold: a hyphen division whose piece fits
+    /// is eligible iff `slack <= run + c`, where `run` is the maximal
+    /// ASCII alphanumeric run that follows the hyphen and `c` scales
+    /// with the body of the run owning the first character after it
+    /// (I-05 Q6).
+    fn hyphen_eligible(&self, opportunity: &Opportunity, slack: f64) -> bool {
+        let first_after = self.glyphs_partition(opportunity.pos);
+        // The letter run: maximal ASCII alphanumeric sequence after
+        // the hyphen (R-03 par. 5.3: letters and digits ASCII).
+        let mut letter_end = opportunity.pos;
+        for character in self.text[opportunity.pos..].chars() {
+            if character.is_ascii_alphanumeric() {
+                letter_end += character.len_utf8();
+            } else {
+                break;
+            }
+        }
+        let last_after = self.glyphs_partition(letter_end);
+        let run_width = if first_after < last_after {
+            self.prefix[last_after] - self.prefix[first_after]
+        } else {
+            0.0
+        };
+        // The owner of c: the run of the glyph covering the first
+        // character after the hyphen.
+        let owner = self.glyphs[self.glyphs_partition_inclusive(opportunity.pos) - 1].run;
+        let c = K_HYPHEN_DIVISION * self.runs[owner].size_pt;
+        slack <= run_width + c
+    }
+
+    /// R-03 par. 4.1 opportunities, ascending by position: every
+    /// `unicode-linebreak` break strictly inside the text that follows
+    /// a space or a hyphen. NBSP, dots and slashes never pass the
+    /// filter; the end of the text is not a line break here (the
+    /// paragraph end closes the last line).
+    fn opportunities(&self) -> Vec<Opportunity> {
+        let mut out = Vec::new();
+        for (pos, _) in linebreaks(&self.text) {
+            if pos >= self.text.len() {
+                continue;
+            }
+            match self.text[..pos].chars().next_back() {
+                Some(' ') => out.push(Opportunity { pos, hyphen: false }),
+                Some('-') => out.push(Opportunity { pos, hyphen: true }),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// First glyph index whose text starts at or after `pos`.
+    fn glyphs_partition(&self, pos: usize) -> usize {
+        self.glyphs.partition_point(|glyph| glyph.byte_start < pos)
+    }
+
+    /// First glyph index whose text starts strictly after `pos`
+    /// (i.e. one past the glyph covering `pos`).
+    fn glyphs_partition_inclusive(&self, pos: usize) -> usize {
+        self.glyphs.partition_point(|glyph| glyph.byte_start <= pos)
+    }
+
+    /// Builds the line `[start, end)`: text from the raw byte range
+    /// (no normalization - the breaking space is excluded by
+    /// construction, the NBSP is kept), width from the prefix sums,
+    /// metrics as the max per metric over the runs present (R-02
+    /// par. 4.2/4.4).
+    fn line(&self, start: usize, end: usize, kind: BreakKind) -> Line {
+        let first = self.glyphs[start].byte_start;
+        let last = self.glyphs[end - 1].byte_end;
+        let mut ascent = f64::NEG_INFINITY;
+        let mut descent = f64::NEG_INFINITY;
+        let mut single = i32::MIN;
+        for glyph in &self.glyphs[start..end] {
+            let info = &self.runs[glyph.run];
+            ascent = ascent.max(info.ascent_pt);
+            descent = descent.max(info.descent_pt);
+            single = single.max(info.single_tw);
+        }
+        Line {
+            glyph_start: start,
+            glyph_end: end,
+            text: self.text[first..last].to_string(),
+            width_pt: self.prefix[end] - self.prefix[start],
+            break_kind: kind,
+            metrics: LineMetrics {
+                ascent_pt: ascent,
+                descent_pt: descent,
+                single_tw: single,
+            },
+        }
+    }
+}
