@@ -1,0 +1,192 @@
+# R-02 — Interlinea: il passo verticale fra le righe
+
+> **Ratificata dal revisore umano** · 10 nov 2026 — bozza black-box del passo 0 accettata
+> in sessione con tutte le decisioni come proposte (D1–D9; D7 = `atLeast` ratificata su
+> sola evidenza sonda, lacuna §5.1 dichiarata), su sola evidenza del banco (sonde DOCX →
+> LibreOffice 26.2.6.3 → PDF → poppler 25.07.0 `pdftotext -bbox-layout`; nessun sorgente
+> LibreOffice letto né tradotto). Serve per: T10 (righe, contratto I-05) · Test: L1 unitari
+> + L2 golden (bascule) · Stato: **ratificata** — da qui si cambia solo con ADR.
+
+## 1. Scopo
+
+Definire il passo verticale fra due righe consecutive **dello stesso paragrafo**: da quali
+metriche del font nascono ascesa e discesa di un run, come si costruisce la scatola di una
+riga mista, quale formula lega il `lineRule` (`auto`/`atLeast`/`exact`) al passo osservato,
+e dove cadono gli arrotondamenti. È la regola del «quanto scende la baseline».
+
+## 2. Origine della regola
+
+Quattro fonti, tutte lato banco (sessione T10 passo 0, 10 nov 2026; sonda scratch in
+`TMP\t10\`, numeri salienti al §7):
+
+1. **probe1** (`probe-report.txt`): matrice lineRule × corpo (9/10/11/16/26 pt) × 6 famiglie
+   del banco (Calibri, Calibri Light, Cambria, Consolas, Georgia, Trebuchet MS); verifica
+   kerning (`w:kern`), legature e `vertAlign`.
+2. **probe3** (`probe3-report.txt`): 38 punti M1–M38 con righe **miste** per famiglia e
+   corpo — verifica della formula del passo e della collocazione del gap.
+3. **Censimento del corpus** (`testbench\reports\lines-census.txt`, 78 documenti; tool
+   `testbench\tools\census_lines.py`, promosso da scratch): che cosa del §4 il corpus
+   esercita davvero (e che cosa no).
+4. **Metriche dei font** (`metrics-out.txt`, ttf-parser sulle facce di sistema del banco):
+   tabella hhea/typo/win per le 6 famiglie, per decidere *quale* metrica usa il golden.
+
+## 3. Che cosa dice lo standard (ECMA-376 / ISO 29500)
+
+`w:pPr/w:spacing` porta `w:line` (twentieths of a point) e `w:lineRule`
+(`auto` | `atLeast` | `exact`): `auto` interpreta `w:line` come multiplo dell'interlinea
+singola (240 = 1×, 276 = 1,15×, 360 = 1,5×); `atLeast` come minimo assoluto in twips;
+`exact` come altezza esatta della riga in twips, anche a costo di tagliare il contenuto.
+Lo standard **non** dice quale metrica del font definisca l'altezza della riga né come si
+combinino run diversi: questo lo decide il golden, nero su bianco al §4.
+
+## 4. La regola
+
+### 4.1 Metriche del run (D1, D2)
+
+Per un run con faccia risolta da R-10 (famiglia F, upm U) a corpo `s` pt:
+
+```
+ascesa(run)  = (hhea_asc + hhea_gap) / U × s     [pt]
+discesa(run) = (−hhea_desc)        / U × s       [pt]   (hhea_desc è negativo nel file)
+single_tw(run) = round( (hhea_asc + hhea_gap − hhea_desc) / U × s × 20 )   [twip]
+```
+
+- la metrica è **hhea** (Horizontal Header), non OS/2 typo né win (D1);
+- il **line gap va nell'ascesa**, non nella discesa e non ripartito (D2).
+
+### 4.2 La scatola di riga (D3)
+
+Una riga è l'insieme di run che condividono la baseline. La riga non ha altezza propria:
+è una coppia
+
+```
+A(riga) = max sulle ascese dei run della riga      [pt]
+D(riga) = max sulle discese dei run della riga     [pt]
+```
+
+Ogni run porta il proprio gap dentro la propria ascesa; vince il max (D3).
+
+### 4.3 Il passo fra le righe (D4)
+
+Fra la riga *i* e la riga *i+1* (stesso paragrafo):
+
+```
+passo(i → i+1) = round_twips( D_i + A_{i+1} ) + extra_{i+1}        [twip]
+round_twips(x_pt) = round( x_pt × 20 )        (arrotondamento al twip più vicino)
+```
+
+Il termine naturale **usa l'ascesa della riga successiva**: la distanza fra baseline è
+«quanto scendo sotto la riga sopra» + «quanto salgo sopra la baseline sotto», e il secondo
+pezzo appartiene alla riga che arriva. `extra` dipende dal `lineRule` del paragrafo ed è
+sempre calcolato con i valori della **riga successiva** (D4).
+
+### 4.4 Il «single» di riga (D5)
+
+```
+single_tw(riga) = max sui run della riga di single_tw(run)         [twip]
+```
+
+Per righe monofonte coincide con `single_tw` dell'unico run; per righe miste vince il
+run con il single più grande, non il run dominante dell'ascesa né una media (verifica M18).
+
+### 4.5 `lineRule = auto`, `w:line = L` (D6)
+
+```
+extra_{i+1} = trunc( (L − 240) / 240 × single_tw(riga i+1) )       [twip]
+```
+
+L = 240 → extra = 0 (interlinea singola); L = 276 (default del corpus) → extra =
+trunc(0,15 × single); L = 360 → extra = trunc(0,5 × single).
+
+### 4.6 `lineRule = atLeast`, `w:line = N` (D7)
+
+```
+extra_{i+1} = max( 0, N − single_tw(riga i+1) )                    [twip]
+```
+
+Il confronto è fra `N` e il single della riga che arriva, non col passo naturale: se la
+riga mista è già più alta del suo single, il passo resta quello naturale.
+
+### 4.7 `lineRule = exact`, `w:line = N` (D8)
+
+```
+extra_{i+1} = N − round_twips( D_i + A_{i+1} )                     [twip]
+```
+
+Il passo è `N` esatto: il contenuto non conta, `extra` può essere negativo (righe
+attaccate o sovrapposte, glifi che si toccano).
+
+### 4.8 `vertAlign` apice/pedice (D9)
+
+`w:vertAlign` = `superscript`/`subscript` sposta e riduce il glifo renderizzato ma **non
+modifica** ascesa/discesa/single che il run contribuisce alla riga: il run continua a
+contare con la metrica del suo font al suo corpo (verifica probe1: nessun effetto
+misurabile).
+
+### 4.9 Unità e arrotondamenti
+
+Il calcolo avviene in f64 pt (R-06: arrotondamento a 4 decimali solo all'emissione PDF);
+`round_twips` arrotonda al twip più vicino (half-away-from-zero assunto, nessun punto
+verificato cade sul pareggio); `trunc` tronca verso zero; `extra` è sempre un twip intero.
+
+## 5. Casi limite dichiarati
+
+1. **`atLeast` non è esercitata dal corpus** (0 occorrenze su 78 documenti): la D7 poggia
+   sola sulla sonda probe1.
+2. **`exact` nel corpus** compare solo in f-06 (3 paragrafi, `line=280`): verificata lì e
+   sulle sonde.
+3. **`vertAlign`**: «nessun effetto» e «effetto sotto la soglia dell'arrotondamento al
+   twip» sono indistinguibili con questo canale di misura; si ratifica la lettura semplice.
+4. **`w:line` senza `w:lineRule`**: non presente nel corpus né nelle sonde — comportamento
+   non misurato, dichiarato aperto.
+5. **`L < 240`** (interlinea compressa): la formula auto darebbe extra negativo; non
+   esercitato da corpus né sonde — dichiarato aperto.
+6. **Gap di famiglie diverse sulla stessa riga**: verificato che il gap sta nell'ascesa
+   (M38); il confronto incrociato fra gap di famiglie diverse non è separabile con le
+   sonde fatte — si assume il max delle ascese già includente i rispettivi gap (D3).
+
+## 6. Che cosa questa regola NON copre
+
+- **Gap fra paragrafi** (`w:before`/`w:after`, `contextualSpacing`, prima baseline del
+  paragrafo, `w:id` del fratello precedente): è R-11, task separato.
+- **Kerning**: `w:kern` assente dal corpus; fuori dal perimetro MVP (dichiarato al census).
+- **Legature**: metricamente neutre (±0,02 pt sulle sonde); appartengono allo shaping I-05.
+- Tabelle, campi, `w:snapToGrid`, griglia del documento.
+
+## 7. Evidenza raccolta (10 nov 2026, banco locale)
+
+| Artefatto (scratch `TMP\t10\`) | Che cosa dimostra |
+|---|---|
+| `probe-report.txt` (probe1) | matrice lineRule × corpo × 6 famiglie; hhea scelta (Georgia 11: hhea 12,50 vs typo 11,75; Trebuchet 11: 12,75 vs 10,35); `w:kern` assente; legature ±0,02 pt; `vertAlign` senza effetto |
+| `probe3-report.txt` (probe3) | 38/38 punti M1–M38: formula §4.3 verificata (scarto ≤ 0,05 pt); M18: single di riga mista = max sui run; M38 (Calibri Light 26 sopra, Cambria 11 sotto): passo 16,95 = 6,50 + 10,45 → il gap sta nell'ascesa |
+| `testbench\reports\lines-census.txt` (tool `testbench\tools\census_lines.py`, promosso da scratch il 10 nov; le sonde probe restano in `TMP\t10\`) | corpus: docDefaults `line=276 auto`, stili Header/Footer/Title/Caption `line=240 auto`, f-06 `exact 280` ×3 + `auto 360` ×1; `atLeast` 0 occorrenze; 7 901 paragrafi, 1 405 403 caratteri |
+| `metrics-out.txt` | hhea/typo/win delle 6 famiglie (es. Cambria: asc 1946, desc −455, gap 0, upm 2048) |
+
+Metriche di riferimento (Cambria 11 pt): ascesa 10,45 pt, discesa 2,45 pt, single 258 tw
+(12,90 pt).
+
+## 8. Esempio minimo
+
+Paragrafo Cambria 11, `lineRule=auto L=360` (1,5 righe). Ogni riga: A = 10,45, D = 2,45,
+single_tw = 258.
+
+```
+passo = round_twips(2,45 + 10,45) + trunc((360−240)/240 × 258)
+      = round(258,0) + trunc(129,0) = 258 + 129 = 387 tw = 19,35 pt
+```
+
+Stesso paragrafo con `exact 280`: passo = 280 tw fissi (extra = 280 − 258 = 22).
+
+## 9. Decisioni ratificate (10 nov 2026, revisore umano — tutte come proposte)
+
+| # | Decisione | Alternativa scartata |
+|---|---|---|
+| D1 | metrica hhea per ascesa/discesa/single | OS/2 typo (Georgia/Trebuchet smentiscono), OS/2 win |
+| D2 | line gap nell'ascesa | nella discesa, ripartito (M38) |
+| D3 | scatola di riga = max ascese / max discese | run dominante unico, media |
+| D4 | passo = round_twips(D_i + A_{i+1}) + extra, ascesa della riga successiva | ascesa della riga sopra; extra sulla riga sopra |
+| D5 | single di riga mista = max dei single dei run | single del run dominante, media (M18) |
+| D6 | auto: extra = trunc((L−240)/240 × single_tw(riga successiva)) | round invece di trunc; single della riga sopra |
+| D7 | atLeast: extra = max(0, N − single_tw(riga successiva)) | confronto col passo naturale |
+| D8 | exact: passo = N, extra può essere negativo | clamp a 0 |
+| D9 | vertAlign sup/sub senza effetto sui metrici di riga | metrica ridotta del glifo apice/pedice |

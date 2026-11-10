@@ -1,0 +1,177 @@
+# R-03 — Spezzatura delle righe: opportunità, greedy, soglia del trattino, taglio d'emergenza
+
+> **Ratificata dal revisore umano** · 10 nov 2026 — bozza black-box del passo 0 accettata
+> in sessione con tutte le decisioni come proposte (D1–D7; D5: c = k × corpo con k = 1,85 em
+> al centro del bracket misurato [1,83; 1,87]), su sola evidenza del banco (sonde DOCX →
+> LibreOffice 26.2.6.3 → PDF → poppler 25.07.0; nessun sorgente LibreOffice letto né
+> tradotto). Serve per: T10 (righe, contratto I-05) · Test: L1 unitari + L2 golden (punti
+> di a capo) · Stato: **ratificata** — da qui si cambia solo con ADR.
+
+## 1. Scopo
+
+Definire dove finisce una riga dentro un paragrafo a larghezza data: quali punti del testo
+sono **opportunità di rottura**, in che ordine si scelgono (greedy), quando una divisione
+dopo trattino che *entrerebbe* viene comunque **rifiutata** (soglia), e che cosa fa il
+golden quando nulla entra (taglio d'emergenza). È la regola del «dove si spezza la riga».
+
+## 2. Origine della regola
+
+Cinque catene di sonde black-box (sessione T10 passo 0, 9–10 nov 2026; scratch in
+`TMP\t10\`, numeri al §7):
+
+1. **probe2** (scala di larghezze, 1 871 righe): serie U (URL), H (multi-trattino),
+   P/D (punti), S (slash), N (NBSP).
+2. **probe4** (discriminatori di ipotesi): F1/F2 (parola lunga, pezzo fisso), F4 (pezzo
+   corto), F7 (transizione fine dell'URL).
+3. **probe5** (driver strutturale): V1/V2/V3 (punto nel pezzo / nel resto / mai),
+   V4 ('aa-' a slack alto), V5 (multi-trattino).
+4. **probe6** (pinning della costante): 5 famiglie Cambria 11 (run a larghezza e numero di
+   caratteri variabili), Georgia 11, Cambria 22.
+5. **probe1 + census** (contesto: kerning assente, legature neutre, corpo del corpus).
+
+## 3. Che cosa dice lo standard
+
+ECMA-376 non definisce l'algoritmo di spezzatura: il layout è lasciato
+all'implementazione. Lo standard fornisce solo i token (spazio U+0020, NBSP U+00A0,
+trattino U+002D, `w:wordWrap`, `w:autoHyphenation`). La legge qui sotto è quindi
+**ricostruzione del golden**, non trascrizione dello standard. L'algoritmo Unicode
+(UAX #14) non è la legge del golden: punti e slash non sono opportunità per LO in questi
+contesti (serie P/D/S).
+
+## 4. La regola
+
+Sia «filo» il bordo destro dell'area di testo del paragrafo (margini − rientri).
+
+### 4.1 Opportunità di rottura (D1)
+
+- **dopo ogni spazio** U+0020 (lo spazio resta a fine riga e non conta nel filo);
+- **dopo ogni trattino** U+002D interno a una parola (il trattino resta a fine riga).
+
+NON sono opportunità: NBSP U+00A0, punto `.`, slash `/`, e nessun punto interno a parola
+diverso dal trattino. Il taglio interno alle parole esiste solo come emergenza (§4.4).
+
+### 4.2 Greedy sull'opportunità idonea più a destra (D2)
+
+La riga si chiude sull'**opportunità idonea più a destra** il cui pezzo entra nel filo.
+Le roture da spazio sono sempre idonee; le divisioni dopo trattino sono idonee solo se
+passano la soglia §4.3. Se l'opportunità più a destra non è idonea, si retrocede alla
+successiva verso sinistra (anche una rottura da spazio: la parola intera scende).
+
+### 4.3 Idoneità della divisione dopo trattino (D3)
+
+Una divisione dopo trattino, il cui pezzo entra nel filo, è **idonea** sse:
+
+```
+slack ≤ run + c
+slack = filo − fine del pezzo sulla riga corrente            [pt]
+run   = larghezza del primo run di lettere del resto         [pt]
+        (sequenza massimale di lettere che segue il trattino,
+         fino al primo non-lettera o fine parola)
+c     = k × corpo,  k ∈ [1,83; 1,87] em  (misurato ≈ 1,85)   [pt]
+```
+
+Il confronto usa la **struttura del resto**, non del pezzo: un punto nel pezzo è
+irrilevante (V1), un punto nello spazio dopo il primo run di lettere abbassa la soglia
+(V2). Formulazione equivalente: si divide sse `pezzo + run + c ≥ filo`.
+
+### 4.4 Taglio d'emergenza (D4)
+
+Se **nessuna** opportunità idonea entra e la parola sfonda il filo: la riga si taglia
+all'**ultimo carattere che entra**. Il taglio può lasciare anche un solo carattere sulla
+riga dopo (nessuna larghezza minima); sulla riga di resto non si ri-taglia se esiste
+un'opportunità utilizzabile (la parola successiva che entra, una divisione idonea).
+
+### 4.5 La costante c (D5)
+
+- Cambria 11: **c ∈ [20,1; 20,6) pt** (intersezione di 5 famiglie di run + URL; ≈ 20,3 pt);
+- c è **costante al variare di larghezza e numero di caratteri del run** (q×6/10/14,
+  i×10/20: stessa c; D vs B = stessi caratteri, soglia diversa → non è una legge a
+  caratteri);
+- c **scala col corpo**: Cambria 22 → c ∈ [34,3; 42,3) pt, coerente con 2 × 20,3 (una c
+  assoluta sarebbe smentita già a W244);
+- Georgia 11: c ∈ [19,4; 25,4) pt — coerente, ma non separata da un k familiare diverso.
+
+Proprietario di c per parole con run **misti per corpo**: assunto il corpo del run che
+contiene il primo carattere dopo il trattino (non misurato, lacuna §5.4).
+
+### 4.6 NBSP (D6)
+
+U+00A0 non è opportunità e avanza come uno spazio: la coppia di parole resta unita; in
+overflow vale il taglio d'emergenza a metà parola (serie N).
+
+## 5. Casi limite dichiarati
+
+1. **Valore esatto di k**: bracket [1,83; 1,87] em (passo di scansione 2 pt = ±1 pt su c).
+   Ratificato il valore centrale: 1,85 em. Se il banco L2 mostra divergenze su casi di
+   transizione, sonda di raffittamento a passo 1 pt.
+2. **Georgia**: bracket compatibile con k ≈ 1,85 ma largo (passo 6 pt): dipendenza dalla
+   famiglia non esclusa né provata.
+3. **«Lettera» per il run**: sonde fatte con [a-z]; proposta: lettere e cifre ASCII;
+   estensione Unicode ( Lettere accentate, CJK) da verificare solo se il corpus la esercita.
+4. **Corpo misto sulla parola tagliata**: proprietario di c non misurato (§4.5).
+5. **Parole multi-trattino**: «run di lettere fino al primo non-lettera» e «run esteso
+   fino a fine resto» sono **osservazionalmente equivalenti** quando c > avanco del
+   trattino (se il pezzo fino al trattino successivo sfora, la slack del pezzo precedente
+   è < run₁ + trattino < run₁ + c → sempre idonea). Caso residuo non esercitato: pezzo₂
+   entra ma non idoneo, e pezzo₁ con slack sopra soglia — richiede larghezze artificiali.
+6. **Trattino doppio** (`aa--bb`, run vuoto) e trattino di fine parola: non testati.
+7. **Sillabazione automatica** (`w:autoHyphenation`): fuori dal perimetro MVP.
+8. **Testo da destra a sinistra, CJK, `w:wordWrap=false`**: fuori scope.
+
+## 6. Che cosa questa regola NON copre
+
+- **Giustificazione** (`w:jc = both`): allarga gli spazi dopo la spezzatura — regola
+  separata, post-MVP.
+- Tabulazioni, `w:br` (ritorno esplicito), cornici di testo.
+- Shaping dei glifi (legature, kerning) e avanza dei caratteri: contratto I-05; le sonde
+  dicono kerning assente (`w:kern` non nel corpus) e legature metricamente neutre (±0,02 pt).
+- Larghezza del filo: arriva da margini e rientri (I-05 / impaginazione).
+
+## 7. Evidenza raccolta (9–10 nov 2026, banco locale)
+
+Misure di riferimento (Cambria 11): pezzo `www.sito-` 48,8 pt · coda
+`.it/negozio/categoria` 99,9 pt · URL intero 188,4 pt · resto 139,6 pt · run `esempio`
+39,7 pt (= 139,6 − 99,9; **correzione**: il 34,7–34,9 delle note di sessione era un errore
+di misura — con 39,7 l'URL dà c ∈ [19,4; 21,4), coerente con probe6) · `q`×10 = 60,1 ·
+`i`×10 = 30,6 · `i`×20 = 61,1 · Georgia: pezzo 49,1, `q`×10 = 61,5 · Cambria 22: pezzo
+97,5, `q`×10 = 120,2.
+
+| Sonda | Esito chiave |
+|---|---|
+| probe2 U (URL) | divisione rifiutata oltre soglia; il rifiuto è taglio d'emergenza al filo |
+| probe2 H / F4 | greedy puro: opportunità più a destra che entra, sempre usata |
+| probe2 S, N, P/D | `/` mai opportunità; NBSP mai opportunità (taglia a metà parola); punti mai |
+| probe4 F1, F2 | parola 328 pt: rifiuti a slack 64,6/76,8 → soglia parola/3 morta; pezzo 48,8 fisso |
+| probe4 F4 | 'aa-' (pezzo 14,3) usata a slack 125,6 → soglia 1,25×pezzo morta |
+| probe4 F7 | transizione URL: usata a slack 59,1 (W108), rifiutata a 61,1 (W110) |
+| probe5 V1/V3 | resto di sole lettere (run 126,5): usata fino a slack 101,1/103,4 |
+| probe5 V2 | punti/slash nel resto: rifiutata ≥ 63,4, usata ≤ 58,4 → il driver è il primo run |
+| probe5 V4 | 'aa-' usata a slack 155,6 e 175,6 (run 180,3 → T ≈ 200) |
+| probe5 V5 | multi-trattino: rightmost greedy confermato (W150 → secondo trattino) |
+| probe6 A–E | Cambria 11: T = run + c con c ∈ [20,1; 20,6) pt; legge a caratteri morta (D vs B); c costante in larghezza (E vs B) |
+| probe6 G, Z | Georgia c ∈ [19,4; 25,4); Cambria 22 c ∈ [34,3; 42,3) → c ∝ corpo |
+
+Transizioni probe6 (usata → rifiutata, slack = W − pezzo): A(q6) 55,2→57,2 · B(q10)
+79,2→81,2 · C(q14) 103,2→105,2 · D(i10) 49,2→51,2 · E(i20) 81,2→83,2 · G(Georgia)
+80,9→86,9 · Z(22pt) 154,5→162,5.
+
+## 8. Esempio minimo
+
+Parola `www.sito-esempio.it/negozio/categoria` (188,4 pt), Cambria 11, riga fresca:
+
+- **W = 108**: pezzo 48,8 → slack 59,2; soglia = 39,7 + 20,3 = 60,0 ≥ 59,2 → **divisione
+  usata**, riga = `www.sito-`.
+- **W = 110**: slack 61,2 > 60,0 → **non idonea**; nessuna opportunità a sinistra →
+  taglio d'emergenza: `www.sito-esempio.it/n` al filo.
+
+## 9. Decisioni ratificate (10 nov 2026, revisore umano — tutte come proposte)
+
+| # | Decisione | Alternativa scartata |
+|---|---|---|
+| D1 | opportunità: spazio e dopo-trattino; mai NBSP, punto, slash | UAX #14 (punti/slash non sono opportunità per il golden) |
+| D2 | greedy sull'idonea più a destra che entra; retrocedere a sinistra se non idonea | Knuth; primo-fit; ottimo globale |
+| D3 | idoneità trattino: slack ≤ run + c (struttura del resto) | slack assoluta; frazione di parola/pezzo (probe4); resto intero; soglia a caratteri (probe6) |
+| D4 | emergenza: ultimo carattere che entra, anche 1 carattere sotto; niente ri-taglio se c'è opportunità | larghezza minima del pezzo; ri-taglio sempre |
+| D5 | c = k × corpo, k = 1,85 em (bracket [1,83; 1,87]) | c assoluta in pt (smentita a 22 pt); c a caratteri |
+| D6 | NBSP non opportunità, avanza come spazio | NBSP opportunità |
+| D7 | «lettera» = lettere e cifre ASCII (estensione Unicode solo su evidenza del corpus) | classi UAX #14 complete |
