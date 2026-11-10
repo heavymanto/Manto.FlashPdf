@@ -101,6 +101,13 @@ famiglie originali.
 Le proprietà del run (I-03) portano `bold`/`italic`. La faccia si sceglie tra quelle
 indicizzate della famiglia usando `OS/2::fsSelection` + `head::macStyle`:
 
+> **Errata ratificata · 10 nov 2026**: `head::macStyle` non è consultabile — ttf-parser
+> 0.25 non lo espone (ADR-0005). La sorgente effettiva dei flag di stile è
+> `is_bold()`/`is_italic()` di ttf-parser: OS/2 `fsSelection`, con `is_italic()` che
+> onora anche un `post.italicAngle` non nullo. Il caso divergente (italicAngle ≠ 0 con
+> fsSelection non-italic) non esiste nel corpus né nelle fixture L1 (che non scrivono la
+> tabella `post`).
+
 - match esatto (regular/bold/italic/bold-italic) → quella faccia;
 - faccia mancante → la **faccia reale più vicina** (regular per un run bold su famiglia
   solo-regular, ecc.) + nota tipizzata `FaceApproximated` nel report.
@@ -129,6 +136,11 @@ punti è del layout con la formula di R-06 §4.7):
 - `hhea`: ascender, descender, line_gap;
 - `OS/2` typo: ascender, descender, line_gap; `OS/2` win: ascent, descent;
 - `OS/2` v2+: `cap_height` (opzionale).
+
+> **Conferma · 10 nov 2026**: `usWinDescent` è il valore **grezzo di tabella, senza
+> segno** (positivo, es. 700), come da specifica OS/2. ttf-parser lo espone negato
+> (`windows_descender()`, per la sua aritmetica interna) e il codice rimonta il segno:
+> «dal file» = valore di tabella senza segno.
 
 Si espongono **tutte** le famiglie di metriche verticali: quale governi l'altezza di
 riga è decisione di R-11/T11, su evidenza del banco, e non va bruciata qui (§9-D7).
@@ -159,6 +171,12 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
 | Famiglia non risolvibile in nessuna sorgente | LastResort + nota `MissingFont`; `require` fallisce elencandola (§4.5) |
 | Nome famiglia richiesto vuoto | Non è di questa regola: il default quando lo slot ascii è `None` appartiene a R-11/T11 |
 | Famiglia richiesta con maiuscole/spazi diversi («calibri », «CALIBRI») | Match case-insensitive con trim (§4.2) |
+
+> **Omologazione · 10 nov 2026**: solo i file con estensione `.ttf`/`.otf`/`.ttc` sono
+> candidati all'indicizzazione; ogni altro file è ignorato **in silenzio** (nessuna nota),
+> anche se il contenuto fosse un font valido — evita note spurie nelle cartelle di sistema
+> (eula.txt, readme…). Un font con estensione atipica va esposto con l'estensione giusta in
+> una cartella configurata.
 
 ## 6. Che cosa questa regola NON copre
 
@@ -249,7 +267,8 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
   prima faccia disponibile) + nota; il rendering non si ferma mai. L'API severa
   `require` fallisce elencando le famiglie in LastResort (soggetto del RED T09).
 - **D6 — Selezione faccia**: match esatto su fsSelection/macStyle, altrimenti faccia
-  reale più vicina + nota; niente sintesi in MVP.
+  reale più vicina + nota; niente sintesi in MVP. *(Errata 10 nov 2026 sui flag consultati:
+  v. §4.4.)*
 - **D7 — Metriche**: units_per_em + hhea + OS/2 (typo e win) + cap_height; la scelta
   dell'altezza di riga è rimandata a R-11/T11 su evidenza del banco.
 - **D8 — Report**: aggregato per risoluzione (famiglia+stile) con conteggi e note

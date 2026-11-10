@@ -66,3 +66,8 @@ da `ooxml-pkg`. Nessuna versione nuova, nessun nuovo albero: si estende il perim
 - `docx-styles` legge le parti già aperte da `ooxml-pkg` (`styles_part`, `theme_part`,
   `document_part`): la dipendenza diretta è solo quick-xml, più `mrp-units`/`docx-model` interni.
 - Contenuto approvato in sessione (I-03 Q4, 9 nov 2026); il presente testo ne è la formalizzazione.
+- **Nota T09 (10 nov 2026, ratificata in sessione)**: anche la lane `bench` del crate `fonts` usa
+  crate interne del workspace (`ooxml-pkg`, `docx-model`, `docx-styles`) come dev-dependencies dietro
+  la feature `bench` (solo lato test, cfg-gate). Nessuna dipendenza esterna nuova: l'unica dipendenza
+  esterna di `fonts` resta ttf-parser (ADR-0005). L'estensione governa dunque anche le
+  dev-dependencies **interne** delle lane di test dei crate, oltre alle due dipendenze esterne.
