@@ -31,6 +31,7 @@ mod types;
 pub use config::FontStoreConfig;
 pub use store::FontStore;
 pub use types::{
-    FaceInfo, FontError, FontFace, FontMetrics, FontNote, FontOrigin, FontReport, FontStoreError,
-    FontStyle, MissingFonts, ResolvedFamily, SelectedFont, Substitution, VMetrics, WinMetrics,
+    FaceInfo, FontError, FontFace, FontMetrics, FontNote, FontOrigin, FontReport, FontResolution,
+    FontStoreError, FontStyle, MissingFonts, ResolvedFamily, SelectedFont, Substitution, VMetrics,
+    WinMetrics,
 };

@@ -140,16 +140,42 @@ pub enum FontNote {
     FontDirMissing { path: PathBuf },
 }
 
-/// Aggregate of the resolutions performed so far: typed notes with
-/// the outcomes of the cascade. R-10 par. 4.7 and the I-04 docstring
-/// of `report()` sketch a richer shape (per family+style entries with
-/// counts); this notes-only form is the deviation flagged by the T09
-/// review (rilievo R1), pending the reviewer's ratification: errata
-/// accepting notes-only, or a completion micro-task before the
-/// CLI/bench consume the report.
+/// One aggregate row of the report: every `select` call with the same
+/// (folded family, style) request folds into one row — the first
+/// requested spelling is the one the row keeps — with the count of
+/// the calls that folded into it (R-10 par. 4.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontResolution {
+    /// The first requested family spelling, e.g. "Calibri".
+    pub requested: String,
+    /// The effective family, post substitution (e.g. "Carlito").
+    pub family: String,
+    /// The requested style — the second half of the aggregate key.
+    pub requested_style: FontStyle,
+    pub origin: FontOrigin,
+    /// `Some` when the R-10 par. 4.3 table fired.
+    pub substituted: Option<Substitution>,
+    /// The subfamily of the selected face, e.g. "Bold".
+    pub subfamily: String,
+    /// The style of the selected face.
+    pub style: FontStyle,
+    /// `true` when the face is not an exact style match (R-10 4.4).
+    pub approximated: bool,
+    /// How many `select` calls folded into this row.
+    pub count: usize,
+}
+
+/// Aggregate of the resolutions performed so far (R-10 par. 4.7): the
+/// typed notes — with multiplicity, indexing time included — plus one
+/// row per (folded family, style) selection, in first-request order,
+/// with counts. The rows are the completion micro-task T09b of the
+/// 10 Nov 2026 review (rilievo R1, ratified): the sum of the counts
+/// equals the number of `select` calls performed (I-04), while
+/// `resolve` alone does not aggregate.
 #[derive(Debug, Clone, Default)]
 pub struct FontReport {
     pub notes: Vec<FontNote>,
+    pub resolutions: Vec<FontResolution>,
 }
 
 /// The strict outcome of `FontStore::require`: every family that fell

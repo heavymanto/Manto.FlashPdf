@@ -11,8 +11,8 @@ use std::sync::Mutex;
 use crate::config::FontStoreConfig;
 use crate::index::{FamilyEntry, Source, fold, scan_dir, system_font_dirs};
 use crate::types::{
-    FaceInfo, FontError, FontFace, FontNote, FontOrigin, FontReport, FontStoreError, FontStyle,
-    MissingFonts, ResolvedFamily, SelectedFont, Substitution,
+    FaceInfo, FontError, FontFace, FontNote, FontOrigin, FontReport, FontResolution,
+    FontStoreError, FontStyle, MissingFonts, ResolvedFamily, SelectedFont, Substitution,
 };
 
 /// The substitution table (R-10 par. 4.3, ratified with 5 rows, D3):
@@ -32,8 +32,9 @@ const LAST_RESORT_FAMILY: &str = "Carlito";
 
 /// The index of the cascade sources: built once by [`FontStore::open`],
 /// immutable afterwards (I-04 principle 1). The only mutable state is
-/// the report, which accumulates the notes of the resolutions
-/// performed so far through a lock; `load` is the only further I/O.
+/// the report, which accumulates the notes of the resolutions and the
+/// aggregate rows of the selections performed so far through locks;
+/// `load` is the only further I/O.
 ///
 /// `Send + Sync`: the batch engine can share one store across threads.
 pub struct FontStore {
@@ -41,6 +42,10 @@ pub struct FontStore {
     sources: Vec<Source>,
     /// Report notes, appended by `resolve`/`select` (see `report`).
     notes: Mutex<Vec<FontNote>>,
+    /// Aggregate report rows, appended and counted by `select` only
+    /// (see `report`): `resolve` walks the cascade without
+    /// aggregating.
+    resolutions: Mutex<Vec<FontResolution>>,
 }
 
 const _: () = {
@@ -89,6 +94,7 @@ impl FontStore {
         Ok(Self {
             sources,
             notes: Mutex::new(notes),
+            resolutions: Mutex::new(Vec::new()),
         })
     }
 
@@ -192,7 +198,7 @@ impl FontStore {
                 used: face.style,
             });
         }
-        SelectedFont {
+        let selected = SelectedFont {
             requested: resolved.requested,
             family: resolved.family,
             origin: resolved.origin,
@@ -203,7 +209,9 @@ impl FontStore {
             metrics: face.metrics,
             path: face.path.clone(),
             face_index: face.face_index,
-        }
+        };
+        self.record_resolution(family, style, &selected);
+        selected
     }
 
     /// The strict API (CLI, bench, T09 guarantee): fails if and only
@@ -234,14 +242,20 @@ impl FontStore {
         }
     }
 
-    /// The notes of the resolutions performed so far plus the ones
-    /// collected at indexing time. I-04 sketches a `&FontReport`
-    /// return: the notes accumulate through a lock, so the practical
-    /// shape is a snapshot (an errata candidate for the interface).
+    /// The aggregate of the resolutions performed so far: the typed
+    /// notes (indexing time included) and one row per (folded family,
+    /// style) selection with counts (R-10 par. 4.7). A snapshot, not
+    /// a reference: the state accumulates through locks (errata
+    /// ratified 10 Nov 2026).
     pub fn report(&self) -> FontReport {
         FontReport {
             notes: self
                 .notes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
+            resolutions: self
+                .resolutions
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone(),
@@ -272,6 +286,42 @@ impl FontStore {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(note);
+    }
+
+    /// Folds one selection into the aggregate report (R-10 par. 4.7):
+    /// the row of the (folded family, style) request increments its
+    /// count, a new request appends its row in first-request order.
+    /// Only `select` aggregates; the sum of the counts equals the
+    /// number of `select` calls performed (I-04).
+    fn record_resolution(
+        &self,
+        requested: &str,
+        requested_style: FontStyle,
+        selected: &SelectedFont,
+    ) {
+        let mut resolutions = self
+            .resolutions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let key = fold(requested);
+        if let Some(row) = resolutions
+            .iter_mut()
+            .find(|row| fold(&row.requested) == key && row.requested_style == requested_style)
+        {
+            row.count += 1;
+        } else {
+            resolutions.push(FontResolution {
+                requested: requested.to_string(),
+                family: selected.family.clone(),
+                requested_style,
+                origin: selected.origin.clone(),
+                substituted: selected.substituted.clone(),
+                subfamily: selected.subfamily.clone(),
+                style: selected.style,
+                approximated: selected.approximated,
+                count: 1,
+            });
+        }
     }
 }
 
