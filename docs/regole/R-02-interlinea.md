@@ -7,6 +7,14 @@
 > LibreOffice letto né tradotto). Serve per: T10 (righe, contratto I-05) · Test: L1 unitari
 > + L2 golden (bascule) · Stato: **ratificata** — da qui si cambia solo con ADR.
 
+> **Errata ratificata · 10 nov 2026 (chiusura T10, rilievo F5 della revisione)**: il §6
+> dichiarava «kerning assente dal corpus» — falso. Il congelamento L3 di T10 ha documentato
+> `w:kern val=28` presente a 26 pt sugli stili Title/Titolo di 11 ¶ del corpus (classe
+> attesa `title-tracking`): `val=28` è la soglia in half-point (14 pt) sotto la quale il
+> kern è disattivo — coerente con kern-off a corpo 10–11 (sonde) e kern attivo a 26
+> (titoli). La politica kern-off resta valida per il corpo (evidence-based, §7); kern sopra
+> soglia di corpo e tracking restano post-MVP (lacuna dichiarata in `docs/tdd/T10.tdd.md`).
+
 ## 1. Scopo
 
 Definire il passo verticale fra due righe consecutive **dello stesso paragrafo**: da quali
@@ -149,7 +157,9 @@ verificato cade sul pareggio); `trunc` tronca verso zero; `extra` è sempre un t
 
 - **Gap fra paragrafi** (`w:before`/`w:after`, `contextualSpacing`, prima baseline del
   paragrafo, `w:id` del fratello precedente): è R-11, task separato.
-- **Kerning**: `w:kern` assente dal corpus; fuori dal perimetro MVP (dichiarato al census).
+- **Kerning**: assente dalle sonde e dal corpo del corpus, ma presente a 26 pt sugli stili
+  Title (`w:kern val=28`, soglia 14 pt in half-point — errata del 10 nov 2026 in testa al
+  file; classe L3 `title-tracking`); kern sopra soglia e tracking fuori dal perimetro MVP.
 - **Legature**: metricamente neutre (±0,02 pt sulle sonde); appartengono allo shaping I-05.
 - Tabelle, campi, `w:snapToGrid`, griglia del documento.
 

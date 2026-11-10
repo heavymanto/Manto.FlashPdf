@@ -7,6 +7,13 @@
 > tradotto). Serve per: T10 (righe, contratto I-05) · Test: L1 unitari + L2 golden (punti
 > di a capo) · Stato: **ratificata** — da qui si cambia solo con ADR.
 
+> **Errata ratificata · 10 nov 2026 (chiusura T10, rilievo F5 della revisione)**: il §2 e
+> il §6 dichiaravano il kerning «assente» dal corpus — falso. Il congelamento L3 di T10 ha
+> documentato `w:kern val=28` (soglia 14 pt in half-point) presente a 26 pt sugli stili
+> Title/Titolo di 11 ¶ (classe attesa `title-tracking`). La spezzatura non cambia: la
+> politica kern-off resta (evidence-based per il corpo, dove la soglia non è mai superata);
+> kern sopra soglia e tracking sono post-MVP (report `docs/tdd/T10.tdd.md`).
+
 ## 1. Scopo
 
 Definire dove finisce una riga dentro un paragrafo a larghezza data: quali punti del testo
@@ -27,7 +34,8 @@ Cinque catene di sonde black-box (sessione T10 passo 0, 9–10 nov 2026; scratch
    V4 ('aa-' a slack alto), V5 (multi-trattino).
 4. **probe6** (pinning della costante): 5 famiglie Cambria 11 (run a larghezza e numero di
    caratteri variabili), Georgia 11, Cambria 22.
-5. **probe1 + census** (contesto: kerning assente, legature neutre, corpo del corpus).
+5. **probe1 + census** (contesto: kerning assente a corpo normale — errata del 10 nov 2026:
+   presente a 26 pt sugli stili Title, v. §6 —, legature neutre, corpo del corpus).
 
 ## 3. Che cosa dice lo standard
 
@@ -124,7 +132,9 @@ overflow vale il taglio d'emergenza a metà parola (serie N).
   separata, post-MVP.
 - Tabulazioni, `w:br` (ritorno esplicito), cornici di testo.
 - Shaping dei glifi (legature, kerning) e avanza dei caratteri: contratto I-05; le sonde
-  dicono kerning assente (`w:kern` non nel corpus) e legature metricamente neutre (±0,02 pt).
+  dicono legature metricamente neutre (±0,02 pt) e kerning assente a corpo normale — errata
+  del 10 nov 2026: `w:kern val=28` presente a 26 pt sugli stili Title (classe L3
+  `title-tracking`); kern sopra soglia e tracking post-MVP.
 - Larghezza del filo: arriva da margini e rientri (I-05 / impaginazione).
 
 ## 7. Evidenza raccolta (9–10 nov 2026, banco locale)
