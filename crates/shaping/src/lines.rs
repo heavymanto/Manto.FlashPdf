@@ -58,7 +58,7 @@ impl ShapedText {
                 }
                 // The glyph carrying the break character: the last one
                 // starting before the break position.
-                let carrier = self.glyphs_partition(opportunity.pos) - 1;
+                let carrier = self.first_glyph_at_or_after(opportunity.pos) - 1;
                 if opportunity.hyphen {
                     let piece = self.prefix[carrier + 1] - self.prefix[start];
                     if piece > width_pt {
@@ -78,7 +78,7 @@ impl ShapedText {
                     if piece > width_pt {
                         continue;
                     }
-                    let next = self.glyphs_partition(opportunity.pos);
+                    let next = self.first_glyph_at_or_after(opportunity.pos);
                     chosen = Some((carrier, next, BreakKind::Space));
                     break;
                 }
@@ -113,7 +113,7 @@ impl ShapedText {
     /// with the body of the run owning the first character after it
     /// (I-05 Q6).
     fn hyphen_eligible(&self, opportunity: &Opportunity, slack: f64) -> bool {
-        let first_after = self.glyphs_partition(opportunity.pos);
+        let first_after = self.first_glyph_at_or_after(opportunity.pos);
         // The letter run: maximal ASCII alphanumeric sequence after
         // the hyphen (R-03 par. 5.3: letters and digits ASCII).
         let mut letter_end = opportunity.pos;
@@ -124,7 +124,7 @@ impl ShapedText {
                 break;
             }
         }
-        let last_after = self.glyphs_partition(letter_end);
+        let last_after = self.first_glyph_at_or_after(letter_end);
         let run_width = if first_after < last_after {
             self.prefix[last_after] - self.prefix[first_after]
         } else {
@@ -132,7 +132,7 @@ impl ShapedText {
         };
         // The owner of c: the run of the glyph covering the first
         // character after the hyphen.
-        let owner = self.glyphs[self.glyphs_partition_inclusive(opportunity.pos) - 1].run;
+        let owner = self.glyphs[self.first_glyph_strictly_after(opportunity.pos) - 1].run;
         let c = K_HYPHEN_DIVISION * self.runs[owner].size_pt;
         slack <= run_width + c
     }
@@ -158,13 +158,13 @@ impl ShapedText {
     }
 
     /// First glyph index whose text starts at or after `pos`.
-    fn glyphs_partition(&self, pos: usize) -> usize {
+    fn first_glyph_at_or_after(&self, pos: usize) -> usize {
         self.glyphs.partition_point(|glyph| glyph.byte_start < pos)
     }
 
     /// First glyph index whose text starts strictly after `pos`
     /// (i.e. one past the glyph covering `pos`).
-    fn glyphs_partition_inclusive(&self, pos: usize) -> usize {
+    fn first_glyph_strictly_after(&self, pos: usize) -> usize {
         self.glyphs.partition_point(|glyph| glyph.byte_start <= pos)
     }
 

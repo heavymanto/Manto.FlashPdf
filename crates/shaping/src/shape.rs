@@ -127,40 +127,13 @@ impl Shaper {
             let direction = buffer.direction();
             let script = buffer.script();
 
-            let key = PlanKey {
-                bytes: Arc::as_ptr(&run.face.bytes) as *const u8 as usize,
-                index: run.face.face_index,
+            let plan = self.plan_for(
+                &face,
+                &run.face.bytes,
+                run.face.face_index,
                 direction,
                 script,
-            };
-            let cached = {
-                let cache = self.plans.lock().expect("shaper plan cache poisoned");
-                cache.get(&key).map(|entry| Arc::clone(&entry.plan))
-            };
-            let plan = match cached {
-                Some(plan) => plan,
-                None => {
-                    // Built outside the lock: slow, nothing to contend.
-                    let plan = Arc::new(ShapePlan::new(
-                        &face,
-                        direction,
-                        Some(script),
-                        None,
-                        &plan_features(),
-                    ));
-                    self.plans
-                        .lock()
-                        .expect("shaper plan cache poisoned")
-                        .insert(
-                            key,
-                            PlanEntry {
-                                keepalive: Arc::clone(&run.face.bytes),
-                                plan: Arc::clone(&plan),
-                            },
-                        );
-                    plan
-                }
-            };
+            );
 
             let shaped = rustybuzz::shape_with_plan(&face, &plan, buffer);
             let glyph_infos = shaped.glyph_infos();
@@ -205,5 +178,54 @@ impl Shaper {
             glyphs,
             prefix,
         })
+    }
+
+    /// The compiled plan for a face and segment properties, cached
+    /// per face: the key is the face bytes address (pinned by the
+    /// entry for as long as it lives) plus index, direction and
+    /// script. Built outside the lock on first sight - plan
+    /// compilation is the expensive part, the lock only guards the
+    /// map.
+    fn plan_for(
+        &self,
+        face: &rustybuzz::Face<'_>,
+        bytes: &Arc<[u8]>,
+        face_index: u32,
+        direction: Direction,
+        script: Script,
+    ) -> Arc<ShapePlan> {
+        let key = PlanKey {
+            bytes: Arc::as_ptr(bytes) as *const u8 as usize,
+            index: face_index,
+            direction,
+            script,
+        };
+        let cached = {
+            let cache = self.plans.lock().expect("shaper plan cache poisoned");
+            cache.get(&key).map(|entry| Arc::clone(&entry.plan))
+        };
+        match cached {
+            Some(plan) => plan,
+            None => {
+                let plan = Arc::new(ShapePlan::new(
+                    face,
+                    direction,
+                    Some(script),
+                    None,
+                    &plan_features(),
+                ));
+                self.plans
+                    .lock()
+                    .expect("shaper plan cache poisoned")
+                    .insert(
+                        key,
+                        PlanEntry {
+                            keepalive: Arc::clone(bytes),
+                            plan: Arc::clone(&plan),
+                        },
+                    );
+                plan
+            }
+        }
     }
 }
