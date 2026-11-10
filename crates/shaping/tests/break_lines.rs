@@ -210,3 +210,61 @@ fn full_text_returns_the_runs_in_order() {
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
     assert_eq!(shaped.full_text(), "ab\u{a0}cd");
 }
+
+#[test]
+fn empty_runs_are_transparent_to_the_line_law() {
+    // Plan rule 8 (the empty edge case) and I-05 principle 2: a run
+    // with no text contributes no glyphs, no metrics and no width -
+    // breaking the same paragraph with and without an empty run
+    // between two real runs must produce the very same lines. The
+    // two real runs carry different sizes so a misattributed
+    // RunInfo index would show in the line metrics.
+    let text = "aaaabbbb";
+    let face = uniform_face(text, 100);
+    let with_empty = vec![
+        ShapeRun {
+            text: "aaaa".to_string(),
+            face: face.clone(),
+            size_pt: 20.0,
+        },
+        ShapeRun {
+            text: String::new(),
+            face: face.clone(),
+            size_pt: SIZE,
+        },
+        ShapeRun {
+            text: "bbbb".to_string(),
+            face: face.clone(),
+            size_pt: SIZE,
+        },
+    ];
+    let control = vec![
+        ShapeRun {
+            text: "aaaa".to_string(),
+            face: face.clone(),
+            size_pt: 20.0,
+        },
+        ShapeRun {
+            text: "bbbb".to_string(),
+            face,
+            size_pt: SIZE,
+        },
+    ];
+    let broken_with = Shaper::new()
+        .shape(&with_empty)
+        .expect("shaping must succeed")
+        .break_lines(100.0);
+    let broken_without = Shaper::new()
+        .shape(&control)
+        .expect("shaping must succeed")
+        .break_lines(100.0);
+
+    assert_eq!(broken_with.len(), broken_without.len());
+    for (with, without) in broken_with.iter().zip(&broken_without) {
+        assert_eq!(with.text, without.text);
+        assert_eq!(with.width_pt, without.width_pt);
+        assert_eq!(with.break_kind, without.break_kind);
+        assert_eq!(with.metrics, without.metrics);
+    }
+    assert_eq!(broken_with[0].text, text);
+}
