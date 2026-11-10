@@ -6,18 +6,19 @@
 //! hermetic fixtures — `include_system = false`, every font generated
 //! in memory by the support builder — one behavior per test.
 //!
-//! RED stage: the `fonts` crate does not implement the I-04 contract
-//! yet, so this suite does not compile (unresolved imports). That
-//! compile-time failure is the expected RED, the same pattern as the
-//! T07/T08 interface REDs.
+//! Both RED stages were compile-time: T09 referenced the whole I-04
+//! contract before the crate existed, and the T09b completion
+//! micro-task (10 Nov 2026 review, rilievo R1) referenced the
+//! `FontReport` aggregate rows (`FontResolution`, counts) before they
+//! existed — the same pattern as the T07/T08 interface REDs.
 
 mod support;
 
 use std::path::PathBuf;
 
 use fonts::{
-    FontNote, FontOrigin, FontStore, FontStoreConfig, FontStoreError, FontStyle, MissingFonts,
-    Substitution,
+    FontNote, FontOrigin, FontResolution, FontStore, FontStoreConfig, FontStoreError, FontStyle,
+    MissingFonts, Substitution,
 };
 use support::{FontSpec, TempDir, ttc, ttf};
 
@@ -544,4 +545,158 @@ fn the_same_config_produces_the_same_resolution() {
             .collect::<Vec<_>>();
         assert_eq!(a, b, "family {family:?}");
     }
+}
+
+/// I-04, docstring of `report()` (completion micro-task T09b): the
+/// report aggregates the selections per (folded family, style) — one
+/// row per distinct request, in first-request order, with the count
+/// of the calls that folded into it; the first requested spelling is
+/// the one the row keeps.
+#[test]
+fn report_aggregates_selections_per_folded_family_and_style() {
+    let dir = TempDir::new("aggregate");
+    dir.write(
+        "carlito-regular.ttf",
+        &ttf(&FontSpec::new("Carlito", "Regular")),
+    );
+    dir.write("carlito-bold.ttf", &ttf(&FontSpec::new("Carlito", "Bold")));
+    let store = open_store(vec![dir.path().to_path_buf()], None);
+
+    let bold = FontStyle {
+        bold: true,
+        italic: false,
+    };
+    let regular = FontStyle::default();
+
+    store.select("Carlito", bold);
+    store.select("Carlito", bold);
+    // Same folded key as "Carlito" (R-10 par. 4.2): one row.
+    store.select("  CARLITO ", bold);
+    store.select("Carlito", regular);
+
+    let report = store.report();
+    assert_eq!(
+        report.resolutions,
+        vec![
+            FontResolution {
+                requested: "Carlito".to_string(),
+                family: "Carlito".to_string(),
+                requested_style: bold,
+                origin: FontOrigin::Configured(0),
+                substituted: None,
+                subfamily: "Bold".to_string(),
+                style: bold,
+                approximated: false,
+                count: 3,
+            },
+            FontResolution {
+                requested: "Carlito".to_string(),
+                family: "Carlito".to_string(),
+                requested_style: regular,
+                origin: FontOrigin::Configured(0),
+                substituted: None,
+                subfamily: "Regular".to_string(),
+                style: regular,
+                approximated: false,
+                count: 1,
+            },
+        ],
+        "one row per (folded family, style), first-request order"
+    );
+    let counted: usize = report.resolutions.iter().map(|row| row.count).sum();
+    assert_eq!(counted, 4, "the counts must cover every select call");
+}
+
+/// I-04 invariant ("the report counts the resolutions actually
+/// performed"): only `select` aggregates — a `resolve` walk leaves
+/// the rows empty — and a LastResort selection still reports its
+/// outcome row.
+#[test]
+fn resolve_does_not_aggregate_only_select_counts() {
+    let dir = TempDir::new("resolve-only");
+    write_regular(&dir, "carlito.ttf", "Carlito");
+    let store = open_store(vec![dir.path().to_path_buf()], None);
+
+    let _ = store.resolve("Carlito");
+    let _ = store.resolve("Fantasy Serif");
+    let _ = store.resolve("Carlito");
+    assert!(
+        store.report().resolutions.is_empty(),
+        "resolve alone must not aggregate"
+    );
+
+    let _ = store.select("Fantasy Serif", FontStyle::default());
+    assert_eq!(
+        store.report().resolutions,
+        vec![FontResolution {
+            requested: "Fantasy Serif".to_string(),
+            family: "Carlito".to_string(),
+            requested_style: FontStyle::default(),
+            origin: FontOrigin::LastResort,
+            substituted: None,
+            subfamily: "Regular".to_string(),
+            style: FontStyle::default(),
+            approximated: false,
+            count: 1,
+        }]
+    );
+}
+
+/// R-10 par. 4.3 + 4.7: a substituted selection reports the effective
+/// family, its origin and the substitution itself in its aggregate
+/// row.
+#[test]
+fn substituted_selections_report_the_effective_family() {
+    let bundle = TempDir::new("substituted-row");
+    write_regular(&bundle, "carlito.ttf", "Carlito");
+    let store = open_store(Vec::new(), Some(bundle.path().to_path_buf()));
+
+    let _ = store.select("Calibri", FontStyle::default());
+    assert_eq!(
+        store.report().resolutions,
+        vec![FontResolution {
+            requested: "Calibri".to_string(),
+            family: "Carlito".to_string(),
+            requested_style: FontStyle::default(),
+            origin: FontOrigin::Bundle,
+            substituted: Some(Substitution {
+                original: "Calibri".to_string(),
+                replacement: "Carlito".to_string(),
+            }),
+            subfamily: "Regular".to_string(),
+            style: FontStyle::default(),
+            approximated: false,
+            count: 1,
+        }]
+    );
+}
+
+/// R-10 par. 4.4 + 4.7: an approximated selection reports the nearest
+/// real face — its subfamily and style — with `approximated` set,
+/// next to the style that was requested.
+#[test]
+fn approximated_selections_report_the_nearest_real_face() {
+    let dir = TempDir::new("approximated-row");
+    write_regular(&dir, "georgia.ttf", "Georgia");
+    let store = open_store(vec![dir.path().to_path_buf()], None);
+
+    let bold = FontStyle {
+        bold: true,
+        italic: false,
+    };
+    let _ = store.select("Georgia", bold);
+    assert_eq!(
+        store.report().resolutions,
+        vec![FontResolution {
+            requested: "Georgia".to_string(),
+            family: "Georgia".to_string(),
+            requested_style: bold,
+            origin: FontOrigin::Configured(0),
+            substituted: None,
+            subfamily: "Regular".to_string(),
+            style: FontStyle::default(),
+            approximated: true,
+            count: 1,
+        }]
+    );
 }
