@@ -1,0 +1,209 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 suite of the line breaker (task T10, interface I-05, rule
+//! R-03): hermetic fixtures — an in-memory TrueType face where every
+//! character advances a known width — so every opportunity and
+//! threshold below is arithmetic, not typography.
+//!
+//! Fast lane: no corpus, no bench, no I/O beyond the in-memory font
+//! bytes. The L2 golden gate lives in `golden_lines.rs` behind the
+//! `bench` feature.
+
+mod support;
+
+use fonts::FontFace;
+use shaping::{BreakKind, K_HYPHEN_DIVISION, Line, ShapeRun, Shaper};
+use support::{FaceSpec, face};
+
+/// Body size of every shaped run unless a test says otherwise.
+const SIZE: f64 = 10.0;
+
+/// A face where every character of `text` advances `units` font
+/// units (upem 1000, so 100 units = 1 pt at `SIZE`).
+fn uniform_face(text: &str, units: u16) -> FontFace {
+    let mut spec = FaceSpec::new();
+    for character in text.chars() {
+        spec = spec.with_glyph(character, units);
+    }
+    face(&spec)
+}
+
+/// One run of `text`, every character 1 pt wide, broken on a thread
+/// of `width_pt` points.
+fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
+    let runs = vec![ShapeRun {
+        text: text.to_string(),
+        face: uniform_face(text, 100),
+        size_pt: SIZE,
+    }];
+    let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
+    shaped.break_lines(width_pt)
+}
+
+/// The comparable projection of a line list: text and break kind.
+fn projection(lines: &[Line]) -> Vec<(String, BreakKind)> {
+    lines
+        .iter()
+        .map(|line| (line.text.clone(), line.break_kind))
+        .collect()
+}
+
+#[test]
+fn space_breaks_close_on_the_rightmost_opportunity_that_fits() {
+    // "aaa bbb" is 7 pt (the inner space counts); "aaa bbb ccc"
+    // would be 11. The rightmost fitting opportunity wins (D2).
+    let lines = break_uniform("aaa bbb ccc", 7.0);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].text, "aaa bbb");
+    assert_eq!(lines[0].break_kind, BreakKind::Space);
+    assert_eq!(lines[0].width_pt, 7.0);
+    assert_eq!(lines[1].text, "ccc");
+    assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
+}
+
+#[test]
+fn hyphen_division_is_used_within_the_threshold() {
+    // R-03 par. 4.3/4.5, the par. 8 transition rebuilt with a
+    // programmable face: piece "aaaa-" is 5 pt, the first letter
+    // run of the rest ("bb") is 2 pt, c = K x SIZE. The division
+    // is eligible iff slack <= run + c (D3, D5).
+    let tail = "d".repeat(24);
+    let text = format!("aaaa-bb.cc{tail}");
+    let threshold = 5.0 + 2.0 + K_HYPHEN_DIVISION * SIZE;
+    let lines = break_uniform(&text, threshold - 0.5);
+    assert_eq!(lines[0].text, "aaaa-");
+    assert_eq!(lines[0].break_kind, BreakKind::HyphenDivision);
+}
+
+#[test]
+fn hyphen_division_beyond_the_threshold_falls_back_to_emergency_cut() {
+    // The other side of the R-03 par. 8 transition: slack above
+    // run + c makes the division ineligible, there is no
+    // opportunity to the left, so the word is cut at the last
+    // character that fits (D4) - exactly the golden behaviour of
+    // the W = 110 reference case.
+    let tail = "d".repeat(24);
+    let text = format!("aaaa-bb.cc{tail}");
+    let threshold = 5.0 + 2.0 + K_HYPHEN_DIVISION * SIZE;
+    let lines = break_uniform(&text, threshold + 0.5);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].text, format!("aaaa-bb.cc{}", "d".repeat(16)));
+    assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(lines[1].text, "d".repeat(8));
+    assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
+}
+
+#[test]
+fn hyphen_division_takes_the_rightmost_hyphen() {
+    // probe5 V5: with two hyphens the greedy picks the rightmost
+    // one whose piece fits ("aa-bb-" is 6 pt, "aa-bb-cc" is 8).
+    let lines = break_uniform("aa-bb-cc", 6.5);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].text, "aa-bb-");
+    assert_eq!(lines[0].break_kind, BreakKind::HyphenDivision);
+    assert_eq!(lines[1].text, "cc");
+}
+
+#[test]
+fn nbsp_is_never_a_break_opportunity() {
+    // R-03 par. 4.6: U+00A0 is not an opportunity; in overflow the
+    // word is cut mid-way and the NBSP is not lost.
+    let lines = break_uniform("aa\u{a0}bb", 3.0);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].text, "aa\u{a0}b");
+    assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(lines[1].text, "b");
+}
+
+#[test]
+fn dot_and_slash_are_never_break_opportunities() {
+    // R-03 par. 4.1: only the hyphen breaks inside a word.
+    let lines = break_uniform("aa.bb/cc", 4.0);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].text, "aa.b");
+    assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(lines[1].text, "b/cc");
+}
+
+#[test]
+fn emergency_cut_leaves_a_single_character_on_the_next_line() {
+    // R-03 par. 4.4: no minimum width for the remainder - one
+    // character below is fine.
+    let lines = break_uniform("aaaaaa", 5.0);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].text, "aaaaa");
+    assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(lines[1].text, "a");
+    assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
+}
+
+#[test]
+fn emergency_cut_degenerates_to_one_glyph_lines_below_one_glyph() {
+    // I-05: a thread thinner than the first glyph degenerates into
+    // one-glyph lines - a line always has at least one glyph.
+    let lines = break_uniform("aaa", 0.5);
+    assert_eq!(projection(&lines).len(), 3);
+    for line in &lines {
+        assert!(!line.text.is_empty(), "no line may be empty");
+        assert_eq!(line.text, "a");
+    }
+    assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(lines[1].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(lines[2].break_kind, BreakKind::ParagraphEnd);
+}
+
+#[test]
+fn a_huge_thread_yields_one_paragraph_end_line() {
+    let lines = break_uniform("aaa bbb", 1000.0);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].text, "aaa bbb");
+    assert_eq!(lines[0].break_kind, BreakKind::ParagraphEnd);
+}
+
+#[test]
+fn breaking_is_deterministic() {
+    // I-05: same runs and thread, same lines, glyph for glyph.
+    let text = "aaa bbb ccc dd-ee ff";
+    let first = break_uniform(text, 7.3);
+    let second = break_uniform(text, 7.3);
+    assert_eq!(projection(&first), projection(&second));
+}
+
+#[test]
+fn lines_recompose_the_paragraph_text() {
+    // I-05 conservation: joining the line texts - a space after
+    // every space break, nothing after a hyphen division or an
+    // emergency cut - rebuilds the paragraph, NBSP included.
+    let text = "one-two three\u{a0}four five";
+    let lines = break_uniform(text, 11.3);
+    let mut rebuilt = String::new();
+    for (index, line) in lines.iter().enumerate() {
+        rebuilt.push_str(&line.text);
+        if index + 1 < lines.len() && line.break_kind == BreakKind::Space {
+            rebuilt.push(' ');
+        }
+    }
+    assert_eq!(rebuilt, text);
+}
+
+#[test]
+fn full_text_returns_the_runs_in_order() {
+    let text = "ab\u{a0}cd";
+    let face = uniform_face(text, 100);
+    let runs = vec![
+        ShapeRun {
+            text: "ab".to_string(),
+            face: face.clone(),
+            size_pt: SIZE,
+        },
+        ShapeRun {
+            text: "\u{a0}cd".to_string(),
+            face,
+            size_pt: SIZE,
+        },
+    ];
+    let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
+    assert_eq!(shaped.full_text(), "ab\u{a0}cd");
+}

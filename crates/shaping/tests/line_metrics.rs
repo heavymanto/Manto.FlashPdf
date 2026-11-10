@@ -1,0 +1,174 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 suite of the line metrics (task T10, interface I-05, rule
+//! R-02): hermetic fixtures — the reference numbers of the rule
+//! itself, rebuilt with the in-memory face builder (Cambria hhea
+//! at 11 pt) and with literal metrics for the pure advance
+//! arithmetic.
+//!
+//! Fast lane: no corpus, no bench, no I/O beyond the in-memory font
+//! bytes.
+
+mod support;
+
+use shaping::{LineMetrics, LineRule, ShapeRun, Shaper};
+use support::{FaceSpec, face};
+
+/// R-02 par. 7 (Cambria): upm 2048, hhea ascender 1946, descender
+/// -455, line gap 0.
+const CAMBRIA_UNITS: u16 = 2048;
+const CAMBRIA_ASCENDER: i16 = 1946;
+const CAMBRIA_DESCENDER: i16 = -455;
+const CAMBRIA_GAP: i16 = 0;
+/// Cambria body size of the R-02 par. 8 example.
+const CAMBRIA_SIZE: f64 = 11.0;
+
+fn approx(value: f64, expected: f64) -> bool {
+    (value - expected).abs() < 1e-9
+}
+
+/// The metrics of the single line of `runs` on a thread that holds
+/// everything.
+fn metrics_of(runs: Vec<ShapeRun>) -> LineMetrics {
+    let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
+    let lines = shaped.break_lines(1000.0);
+    assert_eq!(lines.len(), 1, "the thread must hold the whole sample");
+    lines.into_iter().next().expect("one line").metrics
+}
+
+/// The R-02 reference line: Cambria hhea at 11 pt.
+fn cambria_metrics() -> LineMetrics {
+    let spec = FaceSpec::new()
+        .with_units_per_em(CAMBRIA_UNITS)
+        .with_hhea(CAMBRIA_ASCENDER, CAMBRIA_DESCENDER, CAMBRIA_GAP)
+        .with_glyph('x', 1024);
+    metrics_of(vec![ShapeRun {
+        text: "xx".to_string(),
+        face: face(&spec),
+        size_pt: CAMBRIA_SIZE,
+    }])
+}
+
+#[test]
+fn line_metrics_carry_the_hhea_reference_numbers() {
+    // R-02 par. 4.1/4.2 (D1, D2): the metric is hhea, the gap goes
+    // into the ascent. Cambria 11: ascesa 10.45 pt, discesa 2.45
+    // pt, single 258 tw (par. 7).
+    let metrics = cambria_metrics();
+    assert!(
+        approx(metrics.ascent_pt, 10.45),
+        "ascent: {}",
+        metrics.ascent_pt
+    );
+    assert!(
+        approx(metrics.descent_pt, 2.45),
+        "descent: {}",
+        metrics.descent_pt
+    );
+    assert_eq!(metrics.single_tw, 258);
+}
+
+#[test]
+fn a_mixed_line_takes_the_max_of_each_metric() {
+    // R-02 par. 4.2/4.4 (D3, D5, verification M18): max of the
+    // ascents, max of the descents, max of the singles - not the
+    // dominant run, not an average. upm 1000, hhea 800/-200/0:
+    // 10 pt -> 8.0/2.0/200, 20 pt -> 16.0/4.0/400.
+    let spec = FaceSpec::new().with_glyph('a', 100).with_glyph('b', 100);
+    let small = ShapeRun {
+        text: "aa".to_string(),
+        face: face(&spec),
+        size_pt: 10.0,
+    };
+    let large = ShapeRun {
+        text: "bb".to_string(),
+        face: face(&spec),
+        size_pt: 20.0,
+    };
+    let metrics = metrics_of(vec![small, large]);
+    assert!(
+        approx(metrics.ascent_pt, 16.0),
+        "ascent: {}",
+        metrics.ascent_pt
+    );
+    assert!(
+        approx(metrics.descent_pt, 4.0),
+        "descent: {}",
+        metrics.descent_pt
+    );
+    assert_eq!(metrics.single_tw, 400);
+}
+
+#[test]
+fn line_advance_tw_reproduces_the_r02_example() {
+    // R-02 par. 8: Cambria 11, auto. L = 240 -> 258 tw;
+    // L = 360 -> 258 + trunc(0.5 x 258) = 387 tw. The corpus
+    // default L = 276 -> 258 + trunc(0.15 x 258) = 296 tw.
+    let metrics = cambria_metrics();
+    let single = LineRule::Auto { line: 240 };
+    assert_eq!(shaping::line_advance_tw(&metrics, &metrics, &single), 258);
+    let one_and_a_half = LineRule::Auto { line: 360 };
+    assert_eq!(
+        shaping::line_advance_tw(&metrics, &metrics, &one_and_a_half),
+        387
+    );
+    let corpus_default = LineRule::Auto { line: 276 };
+    assert_eq!(
+        shaping::line_advance_tw(&metrics, &metrics, &corpus_default),
+        296
+    );
+}
+
+#[test]
+fn line_advance_at_least_never_shrinks_below_the_natural_step() {
+    // R-02 par. 4.6 (D7): the comparison is with the single of the
+    // arriving line; a smaller N leaves the natural step.
+    let metrics = LineMetrics {
+        ascent_pt: 10.45,
+        descent_pt: 2.45,
+        single_tw: 258,
+    };
+    let tighter = LineRule::AtLeast { twips: 200 };
+    assert_eq!(shaping::line_advance_tw(&metrics, &metrics, &tighter), 258);
+    let looser = LineRule::AtLeast { twips: 300 };
+    assert_eq!(shaping::line_advance_tw(&metrics, &metrics, &looser), 300);
+}
+
+#[test]
+fn line_advance_exact_is_exact_even_below_the_natural_step() {
+    // R-02 par. 4.7 (D8): the step is N, the extra may be
+    // negative - no clamp.
+    let metrics = LineMetrics {
+        ascent_pt: 10.45,
+        descent_pt: 2.45,
+        single_tw: 258,
+    };
+    let reference = LineRule::Exact { twips: 280 };
+    assert_eq!(
+        shaping::line_advance_tw(&metrics, &metrics, &reference),
+        280
+    );
+    let tight = LineRule::Exact { twips: 200 };
+    assert_eq!(shaping::line_advance_tw(&metrics, &metrics, &tight), 200);
+}
+
+#[test]
+fn line_advance_uses_the_ascent_of_the_arriving_line() {
+    // R-02 par. 4.3 (D4): the natural term is D_i + A_{i+1} - the
+    // ascent belongs to the line that arrives. round_twips(2.45 +
+    // 16.0) = 369 tw, auto single so no extra.
+    let above = LineMetrics {
+        ascent_pt: 10.45,
+        descent_pt: 2.45,
+        single_tw: 258,
+    };
+    let below = LineMetrics {
+        ascent_pt: 16.0,
+        descent_pt: 4.0,
+        single_tw: 400,
+    };
+    let single = LineRule::Auto { line: 240 };
+    assert_eq!(shaping::line_advance_tw(&above, &below, &single), 369);
+}
