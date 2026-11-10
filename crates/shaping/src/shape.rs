@@ -97,7 +97,7 @@ impl Shaper {
         let mut prefix: Vec<f64> = Vec::with_capacity(64);
         prefix.push(0.0);
 
-        for (run_index, run) in runs.iter().enumerate() {
+        for run in runs.iter() {
             if run.text.is_empty() {
                 continue;
             }
@@ -142,6 +142,10 @@ impl Shaper {
             let run_start = text.len();
             text.push_str(&run.text);
             let run_end = text.len();
+            // The glyph-to-run index is the position in `infos`, not
+            // in the input slice: empty runs are skipped above, so
+            // the two would desynchronize (review F2).
+            let run_info_index = infos.len();
             infos.push(RunInfo {
                 size_pt: size,
                 ascent_pt,
@@ -165,7 +169,7 @@ impl Shaper {
                 let running = prefix.last().copied().unwrap_or(0.0) + advance_pt;
                 prefix.push(running);
                 glyphs.push(Glyph {
-                    run: run_index,
+                    run: run_info_index,
                     byte_start,
                     byte_end,
                 });
