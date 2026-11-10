@@ -12,3 +12,32 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# Slow lane (plan par. 5): the golden line gates run on the local
+# bench only (the testbench corpus and the frozen fixtures live in
+# the repo, but the gate compares against documents outside it,
+# AGENTS.md). CI runs `cargo test --workspace` WITHOUT this feature.
+bench = []
+
+[dependencies]
+# ADR-0006 (accepted 10 Nov 2026): full shaping - ligatures,
+# contextual forms, clusters. MIT. Leans on ttf-parser ^0.25, the
+# same major as the 0.25.1 pinned in ADR-0005: one copy in the tree.
+rustybuzz = "0.20.1"
+# ADR-0006 (accepted 10 Nov 2026): base break-opportunity
+# classifier, filtered by rule R-03 (NBSP/dot/slash never
+# opportunities, hyphen threshold). Apache-2.0, zero transitive
+# dependencies. Reviewer-confirmed (Q1, 10 Nov 2026).
+unicode-linebreak = "0.1.5"
+
+[dev-dependencies]
+# Test side only, L2 golden gate behind `bench` (I-05 verify plan):
+# the package layer, the model parser, the style resolution and the
+# font store that produce the resolved runs the shaper must break.
+# The golden test is cfg'd out without the feature; the crate itself
+# keeps no dependency on the OOXML side.
+ooxml-pkg = { path = "../ooxml-pkg" }
+docx-model = { path = "../docx-model" }
+docx-styles = { path = "../docx-styles" }
+fonts = { path = "../fonts" }
