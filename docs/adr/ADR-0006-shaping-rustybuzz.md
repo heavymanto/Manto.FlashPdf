@@ -1,7 +1,8 @@
 # ADR-0006 · Dipendenze esterne di `shaping`: rustybuzz e unicode-linebreak
 
 **Stato**: accettata (10 nov 2026, sessione T10 passo 0) — ratificata dal revisore umano
-insieme a R-02, R-03 e I-05, come proposto.
+insieme a R-02, R-03 e I-05, come proposto. **Emendata in sessione RED T10** (stesso
+giorno): albero al RED registrato e clausola Unicode-3.0 accettata (§ «Emendamento»).
 **Task**: T10 · **Interfaccia**: I-05 (`DOC/Interfacce/I-05-shaping.md`, approvata) ·
 **Regole**: R-02, R-03 (ratificate)
 
@@ -61,3 +62,42 @@ permissive (MIT, Apache 2.0, BSD, Zlib, MPL) registrate con ADR e approvate in r
 - Nessuna doppia copia di `ttf-parser` (major 0.25 condivisa con `fonts`).
 - Costanti di taratura (`K_HYPHEN_DIVISION` = 1,85, R-03 D5) restano nel nostro codice,
   non nella libreria: la legge resta nostra, l'engine è sostituibile.
+
+## Emendamento · 10 nov 2026 (sessione RED T10): albero al RED, clausola Unicode-3.0
+
+Il RED di T10 (commit `88903a2`) ha eseguito la verifica prevista in «Conseguenze».
+`cargo tree -p shaping`: 13 crate terzi raggiungibili, `ttf-parser` **unificata** alla
+0.25.1 (una sola copia nel grafo, condivisa con `fonts`: il pin di ADR-0005 regge),
+`unicode-linebreak` senza transitive. Licenze dichiarate verificate via
+`cargo metadata`: tutte permissive, tranne un rilievo.
+
+**Rilievo**: `unicode-properties` 0.1.5 — transitiva dura di rustybuzz, nessun feature
+flag la esclude — dichiara `(MIT OR Apache-2.0) AND Unicode-3.0`: il crate incorpora le
+tabelle dati del consorzio Unicode, che portano la **Unicode License V3**. La scelta
+MIT/Apache copre il codice, non i dati incorporati: l'AND non si aggira. Letto il testo
+(`LICENSE-UNICODE` nella copia del registry locale): permittiva in stile BSD — uso,
+copia, modifica, merge, pubblicazione, distribuzione e vendita «without restriction»;
+unica condizione il copyright/permission notice con le copie o nella documentazione
+associata; nessun copyleft, nessun obbligo di rilascio sorgente; il nome «Unicode» non
+si usa in pubblicità senza autorizzazione scritta.
+
+**Fatto correlato emerso dal gate**: la stessa clausola era già presente nel grafo
+risolto fin da T05, invisibile ai build: `unicode-ident` 1.0.27 (via
+`zip` → `arbitrary` → `derive_arbitrary` → `proc-macro2`), dove `arbitrary` è
+dipendenza di zip dietro `cfg(fuzzing)` — cfg mai attiva da noi, quindi mai compilata:
+solo lock. Con `unicode-properties` la clausola entra invece per la prima volta nei
+binari (dipendenza dura di rustybuzz).
+
+**Decisione ratificata dal revisore umano (10 nov 2026, «ratifica l'accettazione»)**:
+la whitelist di Sacra 9 si estende con **Unicode-3.0**, limitatamente ai dati Unicode
+incorporati in crate del grafo di dipendenze (i due casi sopra). Il veto GPL/AGPL non è
+toccato; questa ADR è il veicolo di registrazione previsto da Sacra 9 («approvate in
+revisione e registrate con ADR»).
+
+**Check irrigidito e reso ripetibile**: `tools/check_licenses.py` verifica le licenze
+dichiarate di ogni crate terzo del resolve multi-piattaforma (superset di ogni build
+reale: copre anche le dipendenze target-gated) con semantica AND corretta — ogni
+congiunto dell'espressione SPDX deve essere soddisfatto dalla whitelist; è così che la
+clausola Unicode viene colta, non solo i rami OR. Le espressioni con `WITH` non sono
+interpretate: falliscono rumorosamente e decide l'umano. Output al RED: 34 crate terzi
+nel grafo workspace, 34 ammesse, 0 respinte.
