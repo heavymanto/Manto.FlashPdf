@@ -15,6 +15,7 @@ members = [
     "crates/layout",
     "crates/pdf-out",
     "crates/engine",
+    "crates/batch",
     "crates/ffi",
     "crates/cli",
 ]

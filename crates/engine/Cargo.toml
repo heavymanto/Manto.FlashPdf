@@ -4,7 +4,7 @@
 
 [package]
 name = "engine"
-description = "Conversion orchestration and fallback control"
+description = "Conversion orchestration and fallback control (I-08)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,3 +12,24 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# The whole T12 walk moves here from `cli::compose` (I-08 Q5): the
+# engine owns package -> model -> styles -> fonts -> shaping ->
+# layout -> composition -> render, with the font store and the
+# shaper built once in `Engine::new` and reused across documents
+# (I-08 Q2, probe evidence: the per-document store scan is 85-95%
+# of the CLI T12 cost per document).
+mrp-units = { path = "../mrp-units" }
+ooxml-pkg = { path = "../ooxml-pkg" }
+docx-model = { path = "../docx-model" }
+docx-styles = { path = "../docx-styles" }
+fonts = { path = "../fonts" }
+shaping = { path = "../shaping" }
+layout = { path = "../layout" }
+pdf-out = { path = "../pdf-out" }
+
+[dev-dependencies]
+# Test side only (ADR-0003 pattern): builds the tiny in-memory ZIP
+# fixtures of the L1 tests.
+zip = { version = "2", default-features = false, features = ["deflate-miniz"] }

@@ -1,0 +1,34 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+[package]
+name = "batch"
+description = "Multi-document batch: discovery, merge, report, progress (I-09)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Slow lane (plan 5, L3): the corpus migration gate runs on the
+# local bench only (the testbench tree lives outside the repo,
+# AGENTS.md). CI runs `cargo test --workspace` WITHOUT this feature.
+bench = []
+
+[dependencies]
+# The engine is injected (I-09 principle 1: batch coordinates, it
+# never converts on its own and never builds the engine), and the
+# merge of the converted documents is the pure I-07 amendment.
+engine = { path = "../engine" }
+pdf-out = { path = "../pdf-out" }
+
+[dev-dependencies]
+# Test side only: the fixture builder shared with the engine L1
+# suite via #[path] (ZIP side) and the font store configuration the
+# hermetic engine options carry.
+zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
+fonts = { path = "../fonts" }

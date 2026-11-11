@@ -1,0 +1,553 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! Test support for the `engine` and `batch` L1 suites (task T13):
+//! hermetic end-to-end fixtures - minimal TrueType fonts and tiny
+//! in-memory docx packages - so the tests never touch the machine's
+//! fonts (I-04 Q4 precedent) and no side effect survives a test.
+//!
+//! The font builder merges the three T09/T10/T12 precedents, because
+//! an end-to-end fixture must satisfy every consumer of the walk at
+//! once: the `fonts` store (name table identity, OS/2 style and
+//! metrics), the shaper (cmap, programmable hmtx advances) and the
+//! subsetter at render time (glyf/loca with empty outlines, post
+//! header). The `batch` suite includes this module via `#[path]`:
+//! same rationale as the intra-crate shares of T10 (Sacra 8: the
+//! context is written once, not rediscovered).
+//!
+//! Table checksums are zero: no parser in play verifies them.
+
+#![allow(dead_code)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use fonts::FontStoreConfig;
+
+// ------------------------------------------------------------------ temp dir
+
+static DIR_COUNTER: AtomicU32 = AtomicU32::new(0);
+
+/// A unique directory under the system temp dir, removed on drop.
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    pub fn new(tag: &str) -> Self {
+        let n = DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("mrp-t13-{tag}-{}-{n}", std::process::id()));
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self(path)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// Writes `bytes` to `name` inside the directory and returns the
+    /// full path.
+    pub fn write(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, bytes).expect("write fixture file");
+        path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+// ------------------------------------------------------------- font builder
+
+/// The family every fixture requests (`w:rFonts w:ascii`).
+pub const PROBE_FAMILY: &str = "Probe";
+
+/// Specification of one minimal end-to-end TrueType face: identity
+/// (name table), style and metrics (OS/2, hhea) and shaping data
+/// (cmap plus per-glyph hmtx advances).
+#[derive(Clone)]
+pub struct FaceSpec {
+    pub family: String,
+    pub subfamily: String,
+    pub units_per_em: u16,
+    /// hhea: ascender, descender (negative), line gap.
+    pub hhea: (i16, i16, i16),
+    /// (character, advance in font units). Glyph ids are assigned in
+    /// ascending codepoint order starting from 1; `.notdef` (glyph
+    /// 0) advances 0.
+    pub glyphs: Vec<(char, u16)>,
+}
+
+impl FaceSpec {
+    /// The fixture face: family "Probe", regular, 1000 units per
+    /// em, hhea 800/-200/0, mapping the ASCII letters and the space
+    /// at 500 units.
+    pub fn probe() -> Self {
+        let letters: Vec<(char, u16)> = "abcdefghijklmnopqrstuvwxyz"
+            .chars()
+            .chain("ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars())
+            .map(|c| (c, 500))
+            .collect();
+        Self {
+            family: PROBE_FAMILY.to_string(),
+            subfamily: "Regular".to_string(),
+            units_per_em: 1000,
+            hhea: (800, -200, 0),
+            glyphs: letters,
+        }
+        .with_glyph(' ', 250)
+    }
+
+    /// Maps `character` to a glyph advancing `units` font units; a
+    /// repeated character keeps the last advance.
+    pub fn with_glyph(mut self, character: char, units: u16) -> Self {
+        if let Some(entry) = self
+            .glyphs
+            .iter_mut()
+            .find(|(mapped, _)| *mapped == character)
+        {
+            entry.1 = units;
+        } else {
+            self.glyphs.push((character, units));
+        }
+        self
+    }
+}
+
+impl Default for FaceSpec {
+    fn default() -> Self {
+        Self::probe()
+    }
+}
+
+/// A single-face TrueType file with every table the walk reads.
+pub fn ttf(spec: &FaceSpec) -> Vec<u8> {
+    let num_glyphs = 1 + spec.glyphs.len() as u16;
+    let mut tables: Vec<([u8; 4], Vec<u8>)> = vec![
+        (*b"OS/2", os2_table()),
+        (*b"cmap", cmap_table(&spec.glyphs)),
+        // Empty outlines: every loca offset equal, glyf of length 0.
+        (*b"glyf", Vec::new()),
+        (*b"head", head_table(spec.units_per_em)),
+        (*b"hhea", hhea_table(spec, num_glyphs)),
+        (*b"hmtx", hmtx_table(&spec.glyphs)),
+        (*b"loca", loca_table(num_glyphs)),
+        (*b"maxp", maxp_table(num_glyphs)),
+        (*b"name", name_table(spec)),
+        (*b"post", post_table()),
+    ];
+    // The table directory must be sorted by tag.
+    tables.sort_by_key(|table| table.0);
+    assemble(&tables)
+}
+
+/// Writes the probe face into `dir` as `Probe.ttf` (the store scans
+/// the directory for `.ttf` files).
+pub fn write_probe_font(dir: &TempDir) {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+}
+
+/// The hermetic store configuration: one extra directory (the
+/// fixture dir), no system fonts, no bundle.
+pub fn font_config(dir: &TempDir) -> FontStoreConfig {
+    FontStoreConfig {
+        extra_dirs: vec![dir.path().to_path_buf()],
+        bundle_dir: None,
+        include_system: false,
+    }
+}
+
+/// Mapped characters sorted by codepoint, as (codepoint, glyph id,
+/// advance): glyph ids are 1-based and ascend with the codepoint.
+fn mapped(glyphs: &[(char, u16)]) -> Vec<(u32, u16, u16)> {
+    let mut entries: Vec<(u32, u16)> = glyphs
+        .iter()
+        .map(|(character, units)| (u32::from(*character), *units))
+        .collect();
+    entries.sort_by_key(|(code, _)| *code);
+    entries.dedup_by(|a, b| a.0 == b.0);
+    entries
+        .into_iter()
+        .enumerate()
+        .map(|(index, (code, units))| (code, index as u16 + 1, units))
+        .collect()
+}
+
+struct Buf(Vec<u8>);
+
+impl Buf {
+    fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    fn u16(&mut self, value: u16) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn i16(&mut self, value: i16) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn u32(&mut self, value: u32) {
+        self.0.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn bytes(&mut self, value: &[u8]) {
+        self.0.extend_from_slice(value);
+    }
+}
+
+fn assemble(tables: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let num = tables.len() as u16;
+    let selector = u32::from(num).ilog2();
+    let search_range = (1 << selector) * 16;
+
+    let mut out = Buf::new();
+    out.u32(0x0001_0000); // sfnt version: TrueType
+    out.u16(num);
+    out.u16(search_range as u16);
+    out.u16(selector as u16);
+    out.u16((u32::from(num) * 16 - search_range) as u16);
+
+    let data_start = 12 + 16 * tables.len();
+    let mut offset = data_start;
+    for (tag, bytes) in tables {
+        out.bytes(tag);
+        out.u32(0); // checksum: not verified by the parsers
+        out.u32(offset as u32);
+        out.u32(bytes.len() as u32);
+        offset += bytes.len().div_ceil(4) * 4;
+    }
+    for (_, bytes) in tables {
+        out.bytes(bytes);
+        let pad = bytes.len() % 4;
+        if pad != 0 {
+            out.bytes(&[0; 3][..4 - pad]);
+        }
+    }
+    out.0
+}
+
+fn head_table(units_per_em: u16) -> Vec<u8> {
+    let mut b = Buf::new();
+    b.u32(0x0001_0000); // version
+    b.u32(0); // font revision
+    b.u32(0); // checksum adjustment (not verified)
+    b.u32(0x5F0F_3CF5); // magic number
+    b.u16(0); // flags
+    b.u16(units_per_em);
+    b.u32(0);
+    b.u32(0); // created
+    b.u32(0);
+    b.u32(0); // modified
+    b.i16(0);
+    b.i16(0); // xMin, yMin
+    b.i16(1000);
+    b.i16(1000); // xMax, yMax
+    b.u16(0); // mac style: regular
+    b.u16(8); // lowest readable PPEM
+    b.i16(2); // direction hint
+    b.i16(0); // indexToLocFormat: short
+    b.i16(0); // glyph data format
+    b.0
+}
+
+fn hhea_table(spec: &FaceSpec, num_glyphs: u16) -> Vec<u8> {
+    let mut b = Buf::new();
+    b.u32(0x0001_0000); // version
+    b.i16(spec.hhea.0);
+    b.i16(spec.hhea.1);
+    b.i16(spec.hhea.2);
+    b.u16(600); // advance width max
+    b.i16(0);
+    b.i16(0); // min side bearings
+    b.i16(600); // xMaxExtent
+    b.i16(1); // caret slope rise
+    b.i16(0); // caret slope run
+    b.i16(0); // caret offset
+    for _ in 0..4 {
+        b.i16(0); // reserved
+    }
+    b.i16(0); // metric data format
+    b.u16(num_glyphs); // number of h metrics
+    b.0
+}
+
+fn hmtx_table(glyphs: &[(char, u16)]) -> Vec<u8> {
+    let mut b = Buf::new();
+    // Glyph 0 (.notdef): zero advance.
+    b.u16(0);
+    b.i16(0); // left side bearing
+    for (_, _, units) in mapped(glyphs) {
+        b.u16(units);
+        b.i16(0); // left side bearing
+    }
+    b.0
+}
+
+/// Short loca format: `num_glyphs + 1` offsets, all zero (every
+/// glyph empty, glyf of length 0).
+fn loca_table(num_glyphs: u16) -> Vec<u8> {
+    let mut b = Buf::new();
+    for _ in 0..=num_glyphs {
+        b.u16(0);
+    }
+    b.0
+}
+
+fn maxp_table(num_glyphs: u16) -> Vec<u8> {
+    let mut b = Buf::new();
+    b.u32(0x0001_0000); // version 1.0
+    b.u16(num_glyphs);
+    for _ in 0..13 {
+        b.u16(0);
+    }
+    b.0
+}
+
+/// A name table with the identity records the store reads: family
+/// (1), subfamily (2), full name (4), PostScript name (6).
+fn name_table(spec: &FaceSpec) -> Vec<u8> {
+    let records: Vec<(u16, String)> = vec![
+        (1, spec.family.clone()),
+        (2, spec.subfamily.clone()),
+        (4, format!("{} {}", spec.family, spec.subfamily)),
+        (
+            6,
+            format!(
+                "{}-{}",
+                spec.family.replace(' ', ""),
+                spec.subfamily.replace(' ', "")
+            ),
+        ),
+    ];
+
+    let mut b = Buf::new();
+    b.u16(0); // format
+    b.u16(records.len() as u16);
+    b.u16((6 + 12 * records.len()) as u16); // string offset
+    let mut strings = Buf::new();
+    for (id, value) in &records {
+        let encoded: Vec<u8> = value
+            .encode_utf16()
+            .flat_map(|unit| unit.to_be_bytes())
+            .collect();
+        b.u16(3); // platform: Windows
+        b.u16(1); // encoding: Unicode BMP
+        b.u16(0x0409); // language: en-US
+        b.u16(*id);
+        b.u16(encoded.len() as u16);
+        b.u16(strings.0.len() as u16);
+        strings.bytes(&encoded);
+    }
+    b.bytes(&strings.0);
+    b.0
+}
+
+/// The common 32-byte post header, version 3.0 (no glyph names):
+/// underline position -100, thickness 50 (plausible, unused by the
+/// plain fixtures).
+fn post_table() -> Vec<u8> {
+    let mut b = Buf::new();
+    b.u32(0x0003_0000); // version 3.0
+    b.u32(0); // italic angle: 0.0
+    b.i16(-100); // underline position
+    b.i16(50); // underline thickness
+    b.u32(0); // is fixed pitch
+    b.u32(0); // min mem type 42
+    b.u32(0); // max mem type 42
+    b.u32(0); // min mem type 1
+    b.u32(0); // max mem type 1
+    b.0
+}
+
+/// An OS/2 version 4 table with regular style and plausible metrics
+/// (the values the store reads for style and vertical metrics).
+fn os2_table() -> Vec<u8> {
+    let mut b = Buf::new();
+    b.u16(4); // version 4
+    b.i16(500); // average char width
+    b.u16(400); // weight class: regular
+    b.u16(5); // width class: normal
+    b.u16(0); // embedding: installable
+    for _ in 0..10 {
+        b.i16(0); // subscript, superscript, strikeout
+    }
+    b.i16(0); // family class
+    b.bytes(&[0; 10]); // panose
+    for _ in 0..4 {
+        b.u32(1); // unicode ranges: basic latin
+    }
+    b.bytes(b"MRP0"); // vendor id
+    b.u16(1 << 6); // selection: regular
+    b.u16(0x20); // first char index
+    b.u16(0x7E); // last char index
+    b.i16(730); // typo ascender
+    b.i16(-270); // typo descender
+    b.i16(0); // typo line gap
+    b.u16(850); // win ascent
+    b.u16(250); // win descent
+    b.u32(1); // code page ranges: latin 1
+    b.u32(0);
+    b.i16(500); // x height
+    b.i16(700); // cap height
+    b.u16(0); // default char
+    b.u16(0x20); // break char: space
+    b.u16(1); // max context
+    b.u16(0); // lower point size
+    b.u16(0); // upper point size
+    b.u32(0); // unicode ranges 4-7
+    b.u32(0);
+    b.u32(0);
+    b.u32(0);
+    b.u32(0); // code page ranges 2
+    b.u32(0);
+    b.u32(0x0000_FFFF); // variation selectors and beyond: none read
+    b.u32(0);
+    b.u32(0);
+    b.u32(0);
+    b.u32(0);
+    b.u32(0);
+    b.0
+}
+
+fn cmap_table(glyphs: &[(char, u16)]) -> Vec<u8> {
+    // Segments of contiguous codepoints: glyph ids ascend with the
+    // codepoint, so one idDelta per segment maps them all.
+    let entries = mapped(glyphs);
+    let mut segments: Vec<(u32, u32, u16)> = Vec::new(); // (start, end, first glyph)
+    for (code, glyph, _) in &entries {
+        match segments.last_mut() {
+            Some(last) if last.1 + 1 == *code => last.1 = *code,
+            _ => segments.push((*code, *code, *glyph)),
+        }
+    }
+    // The required 0xFFFF terminator.
+    segments.push((0xFFFF, 0xFFFF, 1));
+
+    let count = segments.len();
+    let selector = (count as u32).ilog2().min(15);
+    let search_range = 2 * (1 << selector);
+    let subtable_len = 16 + 8 * count;
+
+    let mut b = Buf::new();
+    b.u16(0); // version
+    b.u16(1); // num tables
+    b.u16(3); // platform: Windows
+    b.u16(1); // encoding: Unicode BMP
+    b.u32(12); // subtable offset
+    // Format 4 subtable.
+    b.u16(4); // format
+    b.u16(subtable_len as u16);
+    b.u16(0); // language
+    b.u16((count * 2) as u16); // segCountX2
+    b.u16(search_range as u16);
+    b.u16(selector as u16);
+    b.u16((count * 2 - search_range) as u16); // rangeShift
+    for (_, end, _) in &segments {
+        b.u16(*end as u16);
+    }
+    b.u16(0); // reservedPad
+    for (start, _, _) in &segments {
+        b.u16(*start as u16);
+    }
+    for (start, _, glyph) in &segments {
+        b.i16(glyph.wrapping_sub(*start as u16) as i16);
+    }
+    for _ in &segments {
+        b.u16(0); // idRangeOffset: idDelta math only
+    }
+    b.0
+}
+
+// ------------------------------------------------------------ docx builder
+
+const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
+
+const PACKAGE_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
+
+/// One fixture document: a page size in twips, one run per
+/// paragraph (probe font, 11 pt) and optional raw body XML (e.g. a
+/// `w:tbl` for the fallback decision tests).
+pub struct DocxSpec {
+    /// (width, height) of the page in twips.
+    pub page: (i32, i32),
+    /// Text of each paragraph.
+    pub paragraphs: Vec<String>,
+    /// Raw WordprocessingML injected into the body before the
+    /// sectPr.
+    pub extra_body: String,
+}
+
+impl DocxSpec {
+    /// A one-page-capable A4 document with the given paragraphs.
+    pub fn a4(paragraphs: &[&str]) -> Self {
+        Self {
+            page: (11906, 16838),
+            paragraphs: paragraphs.iter().map(|text| (*text).to_string()).collect(),
+            extra_body: String::new(),
+        }
+    }
+
+    /// Adds raw body XML (unsupported-feature probes).
+    pub fn with_extra_body(mut self, extra: &str) -> Self {
+        self.extra_body = extra.to_string();
+        self
+    }
+}
+
+/// The docx ZIP bytes of `spec`.
+pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
+    let mut body = String::new();
+    for text in &spec.paragraphs {
+        body.push_str(&format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="{PROBE_FAMILY}" w:hAnsi="{PROBE_FAMILY}"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#
+        ));
+    }
+    body.push_str(&spec.extra_body);
+    let document = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{W_NS}"><w:body>{body}<w:sectPr><w:pgSz w:w="{}" w:h="{}"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr></w:body></w:document>"#,
+        spec.page.0, spec.page.1
+    );
+
+    let entries: Vec<(&str, &[u8])> = vec![
+        ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
+        ("_rels/.rels", PACKAGE_RELS.as_bytes()),
+        ("word/document.xml", document.as_bytes()),
+    ];
+    zip_bytes(&entries)
+}
+
+/// A minimal one-cell table, for the Feature::Table probes.
+pub const TABLE_BODY: &str = r#"<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#;
+
+fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, data) in entries {
+        writer.start_file(*name, options).expect("start_file");
+        writer.write_all(data).expect("write entry");
+    }
+    writer.finish().expect("finish zip").into_inner()
+}
+
+// ------------------------------------------------------------- fixtures
+
+/// Writes a docx fixture with the given paragraphs and returns its
+/// path.
+pub fn write_docx(dir: &TempDir, name: &str, paragraphs: &[&str]) -> PathBuf {
+    dir.write(name, &docx_bytes(&DocxSpec::a4(paragraphs)))
+}
+
+/// Writes a docx fixture with extra raw body XML (unsupported
+/// features) and returns its path.
+pub fn write_docx_with_body(dir: &TempDir, name: &str, extra_body: &str) -> PathBuf {
+    let spec = DocxSpec::a4(&["Body text"]).with_extra_body(extra_body);
+    dir.write(name, &docx_bytes(&spec))
+}
