@@ -1,0 +1,108 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the typed error paths (task T12, interface I-07):
+//! `render` fails only on incoherent composition — a run without
+//! its font, a glyph the face does not carry, a face index the file
+//! does not have — never as a panic, never on a valid document.
+
+mod support;
+
+use mrp_units::Twips;
+use pdf_out::{
+    Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, RenderDocument, RenderFont, RenderLine,
+    RenderPage, render,
+};
+
+use support::{FaceSpec, face_bytes, to_unicode};
+
+fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
+    RenderDocument {
+        pages: vec![RenderPage {
+            width_tw: Twips::new(11906),
+            height_tw: Twips::new(16838),
+            lines: vec![RenderLine {
+                baseline_tw: Twips::new(2000),
+                runs: vec![PlacedRun {
+                    font: 0,
+                    size_pt: 11.0,
+                    x_tw: Twips::new(1440),
+                    color: Color {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                    },
+                    underline: false,
+                    glyphs: glyph_ids
+                        .iter()
+                        .map(|id| PlacedGlyph {
+                            id: *id,
+                            advance_pt: 3.0,
+                        })
+                        .collect(),
+                }],
+            }],
+        }],
+        fonts: vec![font],
+        metadata: Metadata {
+            title: None,
+            author: None,
+            subject: None,
+            producer: "MRP test".to_string(),
+        },
+    }
+}
+
+fn probe_font(spec: &FaceSpec) -> RenderFont {
+    RenderFont {
+        name: "ProbeFace".to_string(),
+        bytes: face_bytes(spec),
+        face_index: 0,
+        units_per_em: spec.units_per_em,
+        underline: pdf_out::PostUnderline {
+            position_units: spec.post.0,
+            thickness_units: spec.post.1,
+        },
+        to_unicode: to_unicode(spec),
+    }
+}
+
+#[test]
+fn a_glyph_the_face_does_not_carry_is_a_typed_error() {
+    // The face has three glyphs (0..=2); the run asks for 900.
+    let spec = FaceSpec::new().with_glyph('a', 300).with_glyph('b', 300);
+    let doc = probe_document(probe_font(&spec), &[900]);
+    let error = render(&doc).expect_err("an out-of-range glyph is incoherent");
+    assert!(
+        matches!(error, pdf_out::PdfOutError::InvalidDocument(_)),
+        "unexpected error: {error:?}"
+    );
+}
+
+#[test]
+fn a_face_index_the_file_does_not_have_is_a_typed_error() {
+    // Single-face file, index 3.
+    let spec = FaceSpec::new().with_glyph('a', 300);
+    let mut font = probe_font(&spec);
+    font.face_index = 3;
+    let doc = probe_document(font, &[1]);
+    let error = render(&doc).expect_err("a missing face index is incoherent");
+    assert!(
+        matches!(error, pdf_out::PdfOutError::InvalidDocument(_)),
+        "unexpected error: {error:?}"
+    );
+}
+
+#[test]
+fn the_error_message_names_the_cause() {
+    let spec = FaceSpec::new().with_glyph('a', 300);
+    let mut doc = probe_document(probe_font(&spec), &[1]);
+    doc.fonts.clear();
+    let error = render(&doc).expect_err("a run without its font is incoherent");
+    let PdfOutError::InvalidDocument(message) = &error;
+    assert!(
+        !message.is_empty(),
+        "the message must say what is incoherent: {error:?}"
+    );
+}

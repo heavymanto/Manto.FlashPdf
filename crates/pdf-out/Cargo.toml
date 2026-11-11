@@ -12,3 +12,13 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# R-06 at emission: twips -> points via the typed units (I-11).
+mrp-units = { path = "../mrp-units" }
+# ADR-0007 (ratified 11 Nov 2026, T12 step 0 Q3): the PDF structure
+# writer and the font subsetter. subsetter keeps its default features
+# OFF: `variable-fonts` would pull skrifa/write-fonts/kurbo, which
+# the MVP does not need (variable fonts are out of scope, I-04).
+pdf-writer = "0.15.0"
+subsetter = { version = "0.2.6", default-features = false }

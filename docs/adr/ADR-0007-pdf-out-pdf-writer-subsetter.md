@@ -65,3 +65,26 @@ e approvate in revisione.
   byte emessi.
 - subsetter senza `variable-fonts`: i variable font (se mai modellati,
   post-MVP) richiederanno un emendamento di questa ADR.
+
+## Emendamento (errata sull'albero, proposto al RED di T12 · 11 nov 2026 —
+## in attesa di ratifica del revisore)
+
+L'albero registrato al RED (`cargo tree -p pdf-out`, commit del RED T12)
+smentisce due affermazioni della sezione Decisione: `pdf-writer` 0.15.0
+**porta quattro dipendenze** (bitflags 2.13.2, itoa 1.0.19, memchr 2.8.3,
+ryu 1.0.23 — lo stack di formattazione numerica) e `subsetter` 0.2.6 senza
+feature default **porta `rustc-hash` 2.1.3**. La decisione **non cambia**:
+tutte le transitive sono permissive e ammissibili per scelta di licenza
+(Sacra 9, licenze OR — si elegge il membro in whitelist):
+
+| Crate | Versione | Licenza | Membro eletto |
+|---|---|---|---|
+| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | MIT |
+| `itoa` | 1.0.19 | MIT OR Apache-2.0 | MIT |
+| `memchr` | 2.8.3 | Unlicense OR MIT | MIT |
+| `ryu` | 1.0.23 | Apache-2.0 OR BSL-1.0 | Apache-2.0 |
+| `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT | Apache-2.0 |
+
+Nessuna GPL/AGPL, nessuna licenza copyleft nell'albero. Il vincolo
+`default-features = false` su subsetter resta (evita skrifa/write-fonts/
+kurbo); il pin resta `Cargo.lock` committato.

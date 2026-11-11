@@ -1,0 +1,178 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the font embedding (task T12, interface I-07 Q2):
+//! every used face is embedded as a Type0/CID Identity-H subset with
+//! a ToUnicode CMap built from the composition map.
+//!
+//! RED stage: compile-time (the contract types do not exist yet).
+
+mod support;
+
+use mrp_units::Twips;
+use pdf_out::{
+    Color, Metadata, PlacedGlyph, PlacedRun, RenderDocument, RenderFont, RenderLine, RenderPage,
+    render,
+};
+
+use support::{FaceSpec, face_bytes, glyph_id, to_unicode};
+
+fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
+    let glyphs: Vec<PlacedGlyph> = used
+        .iter()
+        .map(|character| PlacedGlyph {
+            id: glyph_id(spec, *character),
+            advance_pt: 3.0,
+        })
+        .collect();
+    RenderDocument {
+        pages: vec![RenderPage {
+            width_tw: Twips::new(11906),
+            height_tw: Twips::new(16838),
+            lines: vec![RenderLine {
+                baseline_tw: Twips::new(2000),
+                runs: vec![PlacedRun {
+                    font: 0,
+                    size_pt: 11.0,
+                    x_tw: Twips::new(1440),
+                    color: Color {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                    },
+                    underline: false,
+                    glyphs,
+                }],
+            }],
+        }],
+        fonts: vec![RenderFont {
+            name: name.to_string(),
+            bytes: face_bytes(spec),
+            face_index: 0,
+            units_per_em: spec.units_per_em,
+            underline: pdf_out::PostUnderline {
+                position_units: spec.post.0,
+                thickness_units: spec.post.1,
+            },
+            to_unicode: to_unicode(spec),
+        }],
+        metadata: Metadata {
+            title: None,
+            author: None,
+            subject: None,
+            producer: "MRP test".to_string(),
+        },
+    }
+}
+
+#[test]
+fn fonts_are_embedded_as_type0_cid_identity_h() {
+    let spec = FaceSpec::new().with_glyph('H', 330);
+    let bytes = render(&document_on(&spec, "ProbeFace", &['H'])).expect("render must succeed");
+
+    for needle in [
+        &b"/Subtype /Type0"[..],
+        b"/Encoding /Identity-H",
+        b"/CIDFontType2",
+        b"/ToUnicode",
+        b"/FontFile2",
+    ] {
+        assert!(
+            bytes.windows(needle.len()).any(|w| w == needle),
+            "the output must contain {needle:?}"
+        );
+    }
+}
+
+#[test]
+fn the_base_font_carries_the_subset_tag() {
+    let spec = FaceSpec::new().with_glyph('H', 330);
+    let bytes = render(&document_on(&spec, "ProbeFace", &['H'])).expect("render must succeed");
+    let needle = b"/BaseFont /AAAAAA+ProbeFace";
+    assert!(
+        bytes.windows(needle.len()).any(|w| w == needle),
+        "the embedded face must be named with the deterministic subset tag"
+    );
+}
+
+#[test]
+fn the_embedded_program_is_a_subset_of_the_face() {
+    // Ten mapped glyphs, two used: the embedded FontFile2 must be a
+    // smaller sfnt program than the original face bytes.
+    let mut spec = FaceSpec::new();
+    for character in "abcdefghij".chars() {
+        spec = spec.with_glyph(character, 300);
+    }
+    let original = support::ttf(&spec);
+    let bytes = render(&document_on(&spec, "ProbeFace", &['a', 'b'])).expect("render must succeed");
+
+    let embedded = support::Emitted::new(bytes);
+    let programs: Vec<Vec<u8>> = embedded
+        .objects()
+        .into_iter()
+        .filter(|(_, body)| body.windows(8).any(|w| w == b"/Length1"))
+        .filter_map(|(_, body)| {
+            let at = body
+                .windows(6)
+                .position(|w| w == b"stream")
+                .expect("a /Length1 object carries a stream");
+            let start = at + 6;
+            let start = start
+                + if body[start..].starts_with(b"\r\n") {
+                    2
+                } else {
+                    1
+                };
+            let end = body
+                .windows(9)
+                .position(|w| w == b"endstream")
+                .expect("the stream ends");
+            Some(body[start..end].to_vec())
+        })
+        .collect();
+    assert_eq!(programs.len(), 1, "exactly one embedded font program");
+    let program = &programs[0];
+    assert_eq!(&program[..4], &0x0001_0000u32.to_be_bytes(), "sfnt magic");
+    assert!(
+        program.len() < original.len(),
+        "the subset ({}) must be smaller than the face ({})",
+        program.len(),
+        original.len()
+    );
+}
+
+#[test]
+fn the_to_unicode_cmap_maps_the_used_glyphs() {
+    let spec = FaceSpec::new().with_glyph('H', 330).with_glyph('i', 220);
+    let bytes = render(&document_on(&spec, "ProbeFace", &['H', 'i'])).expect("render must succeed");
+
+    // bfchar entries: <glyph id> <unicode, UTF-16BE>. 'H' is glyph 1
+    // -> U+0048, 'i' is glyph 2 -> U+0069.
+    for needle in [
+        &b"beginbfchar"[..],
+        b"<0001> <0048>",
+        b"<0002> <0069>",
+        b"endbfchar",
+    ] {
+        assert!(
+            bytes.windows(needle.len()).any(|w| w == needle),
+            "the ToUnicode CMap must map the used glyphs: {needle:?}"
+        );
+    }
+}
+
+#[test]
+fn a_used_glyph_without_a_to_unicode_entry_is_a_typed_error() {
+    // The face knows both glyphs; the composition map is missing the
+    // entry for the second one.
+    let spec = FaceSpec::new().with_glyph('H', 330).with_glyph('i', 220);
+    let mut doc = document_on(&spec, "ProbeFace", &['H', 'i']);
+    let removed = doc.fonts[0].to_unicode.remove(&2);
+    assert_eq!(removed.as_deref(), Some("i"), "fixture: entry 2 existed");
+    let error = render(&doc).expect_err("an unmapped used glyph is incoherent");
+    assert!(
+        matches!(error, pdf_out::PdfOutError::InvalidDocument(_)),
+        "unexpected error: {error:?}"
+    );
+}
