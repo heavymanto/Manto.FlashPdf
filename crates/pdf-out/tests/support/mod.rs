@@ -131,6 +131,19 @@ pub fn to_unicode(spec: &FaceSpec) -> BTreeMap<u16, String> {
         .collect()
 }
 
+/// The per-glyph widths of a face, as the I-07 amendment has the
+/// composition build them: the advance in font units normalized to
+/// the 1000-unit glyph space (size-independent by construction).
+pub fn widths(spec: &FaceSpec) -> BTreeMap<u16, u16> {
+    mapped(&spec.glyphs)
+        .into_iter()
+        .map(|(_, id, units)| {
+            let normalized = (f64::from(units) * 1000.0 / f64::from(spec.units_per_em)).round();
+            (id, normalized as u16)
+        })
+        .collect()
+}
+
 /// A single-face TrueType file with the tables a subsetter reads.
 pub fn ttf(spec: &FaceSpec) -> Vec<u8> {
     let num_glyphs = 1 + spec.glyphs.len() as u16;

@@ -274,3 +274,16 @@ fn convert_is_a_typed_entry_point() {
     accepts::<cli::ConvertError>();
     let _: fn(&Path) -> Result<Vec<u8>, cli::ConvertError> = cli::convert;
 }
+
+#[test]
+fn glyph_widths_normalize_to_the_thousand_unit_space() {
+    // The I-07 amendment law: the natural advance in pt, divided
+    // by the body size that produced it, times 1000 - the width in
+    // the 1000-unit glyph space, independent of the run size
+    // (kern-off: the shaped advance is the natural one).
+    assert_eq!(cli::compose::glyph_width_units(3.3, 11.0), 300);
+    assert_eq!(cli::compose::glyph_width_units(6.6, 13.2), 500);
+    // Rounding, both directions.
+    assert_eq!(cli::compose::glyph_width_units(3.335, 11.0), 303);
+    assert_eq!(cli::compose::glyph_width_units(3.34, 11.0), 304);
+}
