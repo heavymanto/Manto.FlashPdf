@@ -100,7 +100,10 @@ fn the_error_message_names_the_cause() {
     let mut doc = probe_document(probe_font(&spec), &[1]);
     doc.fonts.clear();
     let error = render(&doc).expect_err("a run without its font is incoherent");
-    let PdfOutError::InvalidDocument(message) = &error;
+    let message = match &error {
+        PdfOutError::InvalidDocument(message) => message,
+        _ => panic!("unexpected error: {error:?}"),
+    };
     assert!(
         !message.is_empty(),
         "the message must say what is incoherent: {error:?}"

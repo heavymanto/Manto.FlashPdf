@@ -4,9 +4,17 @@
 
 //! L1 tests of the Info dict metadata (task T12, interface I-07
 //! Q4): title/author/subject from `core.xml` travel as PDF text
-//! strings (UTF-16BE with BOM), the producer is the fixed product
-//! string, absent fields stay absent, `dc:description` is not
-//! copied (parity with the observed reference behavior).
+//! strings, the producer is the fixed product string, absent
+//! fields stay absent, `dc:description` is not copied (parity with
+//! the observed reference behavior).
+//!
+//! Fixture correction, documented at GREEN (precedent: the T11
+//! corrections): pdf-writer's `TextStr` writes bare-ASCII payloads
+//! (bytes 32..=126) as PDF literal strings `(value)` and only
+//! non-ASCII ones as UTF-16BE hex `<FEFF...>` (object.rs of
+//! pdf-writer 0.15, upstream test `test_primitive!(TextStr("Hallo"),
+//! b"(Hallo)")`). The RED assumed UTF-16BE for every value; the
+//! helper below now mirrors the actual serialization law instead.
 //!
 //! RED stage: compile-time (the contract types do not exist yet).
 
@@ -27,13 +35,25 @@ fn empty_pages_document(metadata: Metadata) -> RenderDocument {
     }
 }
 
-/// The PDF literal-string bytes of `text`: UTF-16BE with BOM.
+/// The PDF serialization of a text string, mirroring pdf-writer's
+/// `TextStr` law: literal `(value)` for bare-ASCII payloads, hex
+/// UTF-16BE with BOM otherwise (`<FEFF...>`, uppercase hex digits -
+/// upstream test `test_primitive!(TextStr("??!"), b"<FEFFD83DDE000021>")`).
 fn pdf_text_string(text: &str) -> Vec<u8> {
-    let mut bytes = vec![0xFE, 0xFF];
-    for unit in text.encode_utf16() {
-        bytes.extend_from_slice(&unit.to_be_bytes());
+    if text.bytes().all(|b| (32..=126).contains(&b)) {
+        let mut bytes = vec![b'('];
+        bytes.extend_from_slice(text.as_bytes());
+        bytes.push(b')');
+        bytes
+    } else {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"<FEFF");
+        for unit in text.encode_utf16() {
+            bytes.extend_from_slice(format!("{unit:04X}").as_bytes());
+        }
+        bytes.push(b'>');
+        bytes
     }
-    bytes
 }
 
 #[test]
@@ -56,7 +76,7 @@ fn the_info_dict_carries_the_core_properties() {
         needle.extend_from_slice(&pdf_text_string(value));
         assert!(
             bytes.windows(needle.len()).any(|w| w == needle),
-            "the Info dict must carry {key:?} = {value:?} as a UTF-16BE text string"
+            "the Info dict must carry {key:?} = {value:?} as a text string"
         );
     }
 }
@@ -76,8 +96,11 @@ fn absent_fields_stay_absent() {
             "an absent field must not appear: {key:?}"
         );
     }
+    // Fixture correction, documented at GREEN: the window must be
+    // as wide as the 9-byte needle - a size-8 window can never
+    // match it (the RED would have been vacuously red).
     assert!(
-        bytes.windows(8).any(|w| w == b"/Producer"),
+        bytes.windows(b"/Producer".len()).any(|w| w == b"/Producer"),
         "the producer is always present"
     );
 }

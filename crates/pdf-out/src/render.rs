@@ -1,0 +1,392 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The render entry point (I-07): `render(&RenderDocument)` builds
+//! the whole PDF through pdf-writer (ADR-0007). Pure, no I/O,
+//! deterministic - no dates, no clocks, fixed object numbering.
+
+use std::collections::BTreeSet;
+
+use pdf_writer::types::{CidFontType, SystemInfo, UnicodeCmap};
+use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Settings, Str, TextStr};
+use subsetter::GlyphRemapper;
+
+use crate::numbers::round4;
+use crate::types::{Color, PdfOutError, RenderDocument, RenderFont, RenderPage};
+use crate::underline::underline_geometry;
+
+/// The deterministic subset tag every embedded face carries
+/// (I-07: no randomness in the /BaseFont).
+const SUBSET_TAG: &[u8] = b"AAAAAA+";
+
+/// Renders the document to PDF bytes (I-07). Fails only on an
+/// incoherent composition (typed error, never a panic); an empty
+/// document is a valid zero-page PDF.
+pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
+    // Pass 1 - validation and subsetting. Every used glyph must have
+    // its Unicode map entry; every face must survive subsetting.
+    // Errors surface before a single PDF byte is written.
+    let used = used_glyphs(document)?;
+    let subsets = subset_fonts(document, &used)?;
+
+    // Pass 2 - the PDF itself. Fixed object numbering, no dates:
+    // the same document always renders to the same bytes. Compact
+    // serialization (no pretty padding): smaller output, like the
+    // reference.
+    let mut pdf = Pdf::with_settings(Settings { pretty: false });
+    let mut refs = Refs::new();
+    let catalog_id = refs.next();
+    let page_tree_id = refs.next();
+    let font_ids: Vec<FontIds> = (0..document.fonts.len())
+        .map(|_| FontIds {
+            type0: refs.next(),
+            cid: refs.next(),
+            descriptor: refs.next(),
+            file: refs.next(),
+            cmap: refs.next(),
+        })
+        .collect();
+    let page_ids: Vec<(Ref, Ref)> = (0..document.pages.len())
+        .map(|_| (refs.next(), refs.next()))
+        .collect();
+    let info_id = refs.next();
+
+    pdf.catalog(catalog_id).pages(page_tree_id);
+    pdf.pages(page_tree_id)
+        .kids(page_ids.iter().map(|&(page, _)| page))
+        .count(page_ids.len() as i32);
+
+    for (index, font) in document.fonts.iter().enumerate() {
+        write_font(&mut pdf, &font_ids[index], font, &subsets[index]);
+    }
+
+    let context = PageContext {
+        document,
+        font_ids: &font_ids,
+        subsets: &subsets,
+    };
+    for ((page_id, content_id), page) in page_ids.iter().zip(&document.pages) {
+        write_page(
+            &mut pdf,
+            *page_id,
+            *content_id,
+            page_tree_id,
+            page,
+            &context,
+        );
+    }
+
+    let mut info = pdf.document_info(info_id);
+    if let Some(title) = &document.metadata.title {
+        info.title(TextStr(title));
+    }
+    if let Some(author) = &document.metadata.author {
+        info.author(TextStr(author));
+    }
+    if let Some(subject) = &document.metadata.subject {
+        info.subject(TextStr(subject));
+    }
+    info.producer(TextStr(&document.metadata.producer));
+    info.finish();
+
+    Ok(pdf.finish())
+}
+
+/// The five objects every embedded face needs.
+struct FontIds {
+    type0: Ref,
+    cid: Ref,
+    descriptor: Ref,
+    file: Ref,
+    cmap: Ref,
+}
+
+/// Sequential object numbering: deterministic by construction.
+struct Refs {
+    next: i32,
+}
+
+impl Refs {
+    fn new() -> Self {
+        Self { next: 1 }
+    }
+
+    fn next(&mut self) -> Ref {
+        let r = Ref::new(self.next);
+        self.next += 1;
+        r
+    }
+}
+
+/// A face subset: the remapper (old glyph id -> subset id) and the
+/// subsetted program bytes.
+struct FontSubset {
+    remapper: GlyphRemapper,
+    program: Vec<u8>,
+}
+
+/// Collects the glyph ids each font must carry, validating the run
+/// references and the Unicode map coverage on the way.
+fn used_glyphs(document: &RenderDocument) -> Result<Vec<BTreeSet<u16>>, PdfOutError> {
+    let mut used: Vec<BTreeSet<u16>> = vec![BTreeSet::new(); document.fonts.len()];
+    for (page_index, page) in document.pages.iter().enumerate() {
+        for line in &page.lines {
+            for run in &line.runs {
+                let Some(font) = document.fonts.get(run.font) else {
+                    return Err(PdfOutError::InvalidDocument(format!(
+                        "page {page_index}: run references font {} but the document has {}",
+                        run.font,
+                        document.fonts.len()
+                    )));
+                };
+                for glyph in &run.glyphs {
+                    if !font.to_unicode.contains_key(&glyph.id) {
+                        return Err(PdfOutError::InvalidDocument(format!(
+                            "font {} ({}): glyph {} is used but has no ToUnicode entry",
+                            run.font, font.name, glyph.id
+                        )));
+                    }
+                    used[run.font].insert(glyph.id);
+                }
+            }
+        }
+    }
+    Ok(used)
+}
+
+/// Subsets every face to its used glyphs (ADR-0007: subsetter
+/// without default features). The remapper keeps .notdef at 0 and
+/// assigns the used ids in ascending order - the PDF content and
+/// the ToUnicode map speak the subset ids.
+fn subset_fonts(
+    document: &RenderDocument,
+    used: &[BTreeSet<u16>],
+) -> Result<Vec<FontSubset>, PdfOutError> {
+    let mut subsets = Vec::with_capacity(document.fonts.len());
+    for (index, font) in document.fonts.iter().enumerate() {
+        validate_face_index(font, index)?;
+        let glyphs: Vec<u16> = used[index].iter().copied().collect();
+        let remapper = GlyphRemapper::new_from_glyphs_sorted(&glyphs);
+        let program =
+            subsetter::subset(&font.bytes, font.face_index, &remapper).map_err(|error| {
+                PdfOutError::InvalidDocument(format!(
+                    "font {} ({}): subsetting failed: {error}",
+                    index, font.name
+                ))
+            })?;
+        subsets.push(FontSubset { remapper, program });
+    }
+    Ok(subsets)
+}
+
+/// Validates that the face index exists in the font file: a plain
+/// sfnt carries exactly one face (index 0), a collection declares
+/// its count at offset 8. The subsetter silently ignores the index
+/// on a plain sfnt, so the check is ours.
+fn validate_face_index(font: &RenderFont, font_index: usize) -> Result<(), PdfOutError> {
+    let exists = match font.bytes.get(..4) {
+        // `ttcf`: a collection, valid indices are 0..numFonts.
+        Some([b't', b't', b'c', b'f']) => font
+            .bytes
+            .get(8..12)
+            .map(|slice| u32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]]))
+            .map(|num_fonts| font.face_index < num_fonts)
+            .unwrap_or(false),
+        // Any other sfnt flavor: one face, index 0 only.
+        Some(_) => font.face_index == 0,
+        None => false,
+    };
+    if exists {
+        Ok(())
+    } else {
+        Err(PdfOutError::InvalidDocument(format!(
+            "font {} ({}): face index {} does not exist in the program",
+            font_index, font.name, font.face_index
+        )))
+    }
+}
+
+/// Writes the five objects of one face: Type0 font, CIDFontType2
+/// descendant, font descriptor, FontFile2 stream and ToUnicode CMap.
+fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubset) {
+    // The /BaseFont name with the deterministic subset tag.
+    let mut base = Vec::with_capacity(SUBSET_TAG.len() + font.name.len());
+    base.extend_from_slice(SUBSET_TAG);
+    base.extend_from_slice(font.name.as_bytes());
+    let base_font = Name(&base);
+
+    let identity = SystemInfo {
+        registry: Str(b"Adobe"),
+        ordering: Str(b"Identity"),
+        supplement: 0,
+    };
+
+    pdf.type0_font(ids.type0)
+        .base_font(base_font)
+        .encoding_predefined(Name(b"Identity-H"))
+        .descendant_font(ids.cid)
+        .to_unicode(ids.cmap);
+
+    pdf.cid_font(ids.cid)
+        .subtype(CidFontType::Type2)
+        .base_font(base_font)
+        .system_info(identity)
+        .font_descriptor(ids.descriptor)
+        .default_width(1000.0);
+
+    pdf.font_descriptor(ids.descriptor)
+        .name(base_font)
+        .font_file2(ids.file);
+
+    // The font program stream, uncompressed (declared gap: no
+    // compression in T12). /Length1 is the uncompressed length.
+    let mut file = pdf.stream(ids.file, &subset.program);
+    file.pair(Name(b"Length1"), subset.program.len() as i32);
+    file.finish();
+
+    // ToUnicode (I-07: always present): subset glyph id -> Unicode.
+    let mut cmap = UnicodeCmap::new(
+        Name(b"MRP-Identity-UCS"),
+        SystemInfo {
+            registry: Str(b"Adobe"),
+            ordering: Str(b"UCS"),
+            supplement: 0,
+        },
+    );
+    for (old, text) in &font.to_unicode {
+        // Only the used glyphs made it into the subset; the map
+        // covers exactly those (validated in pass 1).
+        if let Some(new) = subset.remapper.get(*old) {
+            cmap.pair_with_multiple(new, text.chars());
+        }
+    }
+    let cmap_data = cmap.finish();
+    pdf.cmap(ids.cmap, cmap_data.as_slice())
+        .name(Name(b"MRP-Identity-UCS"))
+        .system_info(SystemInfo {
+            registry: Str(b"Adobe"),
+            ordering: Str(b"UCS"),
+            supplement: 0,
+        })
+        .finish();
+}
+
+/// Everything a page needs beyond its own data: the document (font
+/// programs and metadata of the underline law) and the per-font
+/// object ids and subsets.
+struct PageContext<'a> {
+    document: &'a RenderDocument,
+    font_ids: &'a [FontIds],
+    subsets: &'a [FontSubset],
+}
+
+/// Writes one page object and its content stream.
+fn write_page(
+    pdf: &mut Pdf,
+    page_id: Ref,
+    content_id: Ref,
+    page_tree_id: Ref,
+    page: &RenderPage,
+    context: &PageContext<'_>,
+) {
+    let width = round4(page.width_tw.to_points());
+    let height = round4(page.height_tw.to_points());
+
+    let mut page_writer = pdf.page(page_id);
+    page_writer
+        .parent(page_tree_id)
+        .media_box(Rect::new(0.0, 0.0, width as f32, height as f32))
+        .contents(content_id);
+    {
+        let mut resources = page_writer.resources();
+        let mut fonts = resources.fonts();
+        for (index, ids) in context.font_ids.iter().enumerate() {
+            let name = format!("F{index}");
+            fonts.pair(Name(name.as_bytes()), ids.type0);
+        }
+        fonts.finish();
+        resources.finish();
+    }
+    page_writer.finish();
+
+    let content = page_content(page, context);
+    let content = content.finish();
+    pdf.stream(content_id, content.as_slice());
+}
+
+/// One underline stroke to paint after the text objects: the line
+/// width, the endpoints and the color.
+struct UnderlineStroke {
+    width_pt: f64,
+    from: (f64, f64),
+    to: (f64, f64),
+    color: Color,
+}
+
+/// Builds the content stream of one page: per-glyph absolute `Tm`
+/// placement (the MRP emission dialect - no kerning math in the
+/// stream, every glyph carries its own matrix) plus the underline
+/// strokes of the law, painted outside the text objects (path
+/// operators are not allowed between BT and ET).
+fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
+    let height = round4(page.height_tw.to_points());
+    let mut content = Content::new();
+    let mut strokes: Vec<UnderlineStroke> = Vec::new();
+
+    content.begin_text();
+    for line in &page.lines {
+        let baseline = round4(line.baseline_tw.to_points());
+        let y = round4(height - baseline);
+        for run in &line.runs {
+            let font_name = format!("F{}", run.font);
+            content.set_font(Name(font_name.as_bytes()), round4(run.size_pt) as f32);
+            content.set_fill_rgb(
+                round4(run.color.r) as f32,
+                round4(run.color.g) as f32,
+                round4(run.color.b) as f32,
+            );
+
+            let mut x = round4(run.x_tw.to_points());
+            let run_start = x;
+            for glyph in &run.glyphs {
+                content.set_text_matrix([1.0, 0.0, 0.0, 1.0, x as f32, y as f32]);
+                let cid = context.subsets[run.font]
+                    .remapper
+                    .get(glyph.id)
+                    .expect("pass 1 validated every used glyph");
+                content.show(Str(&cid.to_be_bytes()));
+                x = round4(x + glyph.advance_pt);
+            }
+
+            // The underline law stroke, in the run color, spanning
+            // the run extent.
+            if run.underline && !run.glyphs.is_empty() {
+                let geometry = underline_geometry(&context.document.fonts[run.font], run.size_pt);
+                strokes.push(UnderlineStroke {
+                    width_pt: geometry.thickness_pt,
+                    from: (run_start, round4(y + geometry.offset_pt)),
+                    to: (x, round4(y + geometry.offset_pt)),
+                    color: run.color,
+                });
+            }
+        }
+    }
+    content.end_text();
+
+    for stroke in strokes {
+        content.save_state();
+        content.set_line_width(round4(stroke.width_pt) as f32);
+        content.set_stroke_rgb(
+            round4(stroke.color.r) as f32,
+            round4(stroke.color.g) as f32,
+            round4(stroke.color.b) as f32,
+        );
+        content.move_to(stroke.from.0 as f32, stroke.from.1 as f32);
+        content.line_to(stroke.to.0 as f32, stroke.to.1 as f32);
+        content.stroke();
+        content.restore_state();
+    }
+
+    content
+}

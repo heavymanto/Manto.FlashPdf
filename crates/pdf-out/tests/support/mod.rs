@@ -21,6 +21,15 @@
 //! interpreter (`w`/`m`/`l`/`S`) and a decimal-precision scanner for
 //! the R-06 law. It assumes the MRP content dialect: absolute page
 //! coordinates (no `cm` inside text runs), one font size per `Tf`.
+//! It decodes both PDF string forms - hex and literal with escapes -
+//! because pdf-writer picks the form by payload content (`Str` law:
+//! all-ASCII bytes, CIDs included, become escaped literals).
+
+// Shared support, per-binary analysis: every L1 suite includes this
+// module but uses a different slice of it, and the dead-code lint
+// runs per test binary (precedent: the shaping T10 support, there
+// per-item).
+#![allow(dead_code)]
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -495,7 +504,8 @@ fn numbers_in(bytes: &[u8], max: usize) -> Vec<f64> {
 #[derive(Debug, Clone)]
 enum Token {
     Name(Vec<u8>),
-    HexStr(Vec<u8>),
+    /// A string (hex or literal), decoded to its raw bytes.
+    Str(Vec<u8>),
     Num(f64),
     Op(Vec<u8>),
     ArrayOpen,
@@ -531,26 +541,130 @@ fn tokenize(stream: &[u8]) -> Vec<Token> {
                 while i < stream.len() && stream[i] != b'>' {
                     i += 1;
                 }
-                tokens.push(Token::HexStr(stream[start..i].to_vec()));
+                tokens.push(Token::Str(decode_hex(&stream[start..i])));
                 i += 1; // the '>'
+            }
+            b'(' => {
+                // pdf-writer writes CID payloads with ASCII bytes as
+                // literal strings with octal escapes (`Str` law), so
+                // the reader must decode both string forms.
+                let (bytes, next) = literal_string(stream, i);
+                tokens.push(Token::Str(bytes));
+                i = next;
             }
             _ => {
                 let start = i;
                 while i < stream.len() && !is_delim(stream[i]) {
                     i += 1;
                 }
+                if i == start {
+                    // An unhandled delimiter (a stray `>`): skip it
+                    // instead of looping forever.
+                    i += 1;
+                    continue;
+                }
                 let raw = &stream[start..i];
-                if let Ok(text) = std::str::from_utf8(raw) {
-                    if let Ok(value) = text.parse::<f64>() {
-                        tokens.push(Token::Num(value));
-                        continue;
-                    }
+                if let Ok(text) = std::str::from_utf8(raw)
+                    && let Ok(value) = text.parse::<f64>()
+                {
+                    tokens.push(Token::Num(value));
+                    continue;
                 }
                 tokens.push(Token::Op(raw.to_vec()));
             }
         }
     }
     tokens
+}
+
+/// Decodes a literal string starting at `start` (the opening
+/// paren): backslash escapes (`\n \r \t \b \f \( \) \\`, up to
+/// three octal digits, line continuation) and balanced inner
+/// parentheses. Returns the decoded bytes and the index just after
+/// the closing paren.
+fn literal_string(stream: &[u8], start: usize) -> (Vec<u8>, usize) {
+    let mut bytes = Vec::new();
+    let mut depth = 0usize;
+    let mut i = start;
+    while i < stream.len() {
+        let b = stream[i];
+        match b {
+            b'\\' => {
+                let Some(&escaped) = stream.get(i + 1) else {
+                    break;
+                };
+                i += 2;
+                match escaped {
+                    b'n' => bytes.push(b'\n'),
+                    b'r' => bytes.push(b'\r'),
+                    b't' => bytes.push(b'\t'),
+                    b'b' => bytes.push(0x08),
+                    b'f' => bytes.push(0x0C),
+                    b'(' | b')' | b'\\' => bytes.push(escaped),
+                    b'0'..=b'7' => {
+                        let mut value = u32::from(escaped - b'0');
+                        for _ in 0..2 {
+                            match stream.get(i) {
+                                Some(&digit @ b'0'..=b'7') => {
+                                    value = value * 8 + u32::from(digit - b'0');
+                                    i += 1;
+                                }
+                                _ => break,
+                            }
+                        }
+                        bytes.push(value as u8);
+                    }
+                    _ => {} // line continuation or unknown escape
+                }
+            }
+            b'(' => {
+                depth += 1;
+                if depth > 1 {
+                    bytes.push(b);
+                }
+                i += 1;
+            }
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    i += 1;
+                    break;
+                }
+                bytes.push(b);
+                i += 1;
+            }
+            _ => {
+                bytes.push(b);
+                i += 1;
+            }
+        }
+    }
+    (bytes, i)
+}
+
+/// Decodes the hex digits of a hex string (whitespace ignored; an
+/// odd trailing digit is padded with zero).
+fn decode_hex(digits: &[u8]) -> Vec<u8> {
+    fn value(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
+    let clean: Vec<u8> = digits
+        .iter()
+        .copied()
+        .filter(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+        .collect();
+    let mut bytes = Vec::with_capacity(clean.len() / 2);
+    for pair in clean.chunks(2) {
+        let high = value(pair[0]).unwrap_or(0);
+        let low = pair.get(1).and_then(|b| value(*b)).unwrap_or(0);
+        bytes.push(high << 4 | low);
+    }
+    bytes
 }
 
 fn is_delim(b: u8) -> bool {
@@ -637,13 +751,16 @@ pub fn text_shows(stream: &[u8]) -> Vec<TextShow> {
             }
             b"Tj" | b"TJ" => {
                 for token in &operands {
-                    if let Token::HexStr(hex) = token {
+                    if let Token::Str(bytes) = token {
                         shows.push(TextShow {
                             x: tm[4],
                             y: tm[5],
                             size,
                             fill,
-                            hex: String::from_utf8_lossy(hex).to_string(),
+                            hex: bytes
+                                .iter()
+                                .map(|byte| format!("{byte:02X}"))
+                                .collect::<String>(),
                         });
                     }
                 }
@@ -708,11 +825,9 @@ pub fn strokes(stream: &[u8]) -> Vec<Stroke> {
                     points.push((nums[0], nums[1]));
                 }
             }
-            b"S" => {
-                if !points.is_empty() {
-                    strokes.push(Stroke { width, points });
-                    points = Vec::new();
-                }
+            b"S" if !points.is_empty() => {
+                strokes.push(Stroke { width, points });
+                points = Vec::new();
             }
             _ => {}
         }

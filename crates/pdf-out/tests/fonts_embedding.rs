@@ -71,9 +71,12 @@ fn fonts_are_embedded_as_type0_cid_identity_h() {
     let spec = FaceSpec::new().with_glyph('H', 330);
     let bytes = render(&document_on(&spec, "ProbeFace", &['H'])).expect("render must succeed");
 
+    // Fixture correction, documented at GREEN: `render` serializes
+    // compactly (no pretty padding), so the key is followed directly
+    // by the value - `/Subtype/Type0`, not `/Subtype /Type0`.
     for needle in [
-        &b"/Subtype /Type0"[..],
-        b"/Encoding /Identity-H",
+        &b"/Subtype/Type0"[..],
+        b"/Encoding/Identity-H",
         b"/CIDFontType2",
         b"/ToUnicode",
         b"/FontFile2",
@@ -89,7 +92,7 @@ fn fonts_are_embedded_as_type0_cid_identity_h() {
 fn the_base_font_carries_the_subset_tag() {
     let spec = FaceSpec::new().with_glyph('H', 330);
     let bytes = render(&document_on(&spec, "ProbeFace", &['H'])).expect("render must succeed");
-    let needle = b"/BaseFont /AAAAAA+ProbeFace";
+    let needle = b"/BaseFont/AAAAAA+ProbeFace";
     assert!(
         bytes.windows(needle.len()).any(|w| w == needle),
         "the embedded face must be named with the deterministic subset tag"
@@ -112,7 +115,7 @@ fn the_embedded_program_is_a_subset_of_the_face() {
         .objects()
         .into_iter()
         .filter(|(_, body)| body.windows(8).any(|w| w == b"/Length1"))
-        .filter_map(|(_, body)| {
+        .map(|(_, body)| {
             let at = body
                 .windows(6)
                 .position(|w| w == b"stream")
@@ -128,7 +131,7 @@ fn the_embedded_program_is_a_subset_of_the_face() {
                 .windows(9)
                 .position(|w| w == b"endstream")
                 .expect("the stream ends");
-            Some(body[start..end].to_vec())
+            body[start..end].to_vec()
         })
         .collect();
     assert_eq!(programs.len(), 1, "exactly one embedded font program");
