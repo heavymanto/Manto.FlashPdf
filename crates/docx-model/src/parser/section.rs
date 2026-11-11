@@ -122,6 +122,24 @@ fn handle_section_element(
             }
             scanner.skip_content(empty)?;
         }
+        "w:docGrid" => {
+            // I-02 amendment (11 Nov 2026, T14 passo 0 Q8a): the
+            // inert form - no `w:type`, or `w:type="default"` - is
+            // the boilerplate Word writes in every sectPr
+            // (ECMA-376: no active grid) and is skipped and counted
+            // like the other benign elements; an active grid
+            // (`lines`, `linesAndChars`, `snapToChars`) changes the
+            // layout and stays unsupported. The first allowlist
+            // entry conditioned on attributes.
+            let kind = scanner.attribute(element, "w:type")?;
+            let inert = kind.as_deref().is_none_or(|value| value == "default");
+            if inert {
+                context.note_skipped("w:docGrid");
+            } else {
+                context.note_unsupported(feature_other("w:docGrid"));
+            }
+            scanner.skip_content(empty)?;
+        }
         name if is_allowlisted(name) => {
             context.note_skipped(name);
             scanner.skip_content(empty)?;

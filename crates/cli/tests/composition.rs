@@ -12,7 +12,6 @@
 //! point do not exist yet).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use cli::align::{ComposedLine, LineGlyph, LineRun};
 use cli::compose::{ToUnicodeBuilder, assemble_document, fill_color, metadata, postscript_name};
@@ -264,15 +263,18 @@ fn every_page_takes_the_size_of_its_section() {
     assert_eq!(document.pages[0].height_tw, Twips::new(14000));
 }
 
-// The file-level entry point (the T12 scope): pinned here so the
-// signature cannot drift silently. Its behavior - the whole
+// The library entry point (the I-12 surface, T14): pinned here so
+// the signature cannot drift silently. Its behavior - the whole
 // pipeline on real documents - is the L3 gate's territory (bench
-// feature), not an L1 concern.
+// feature), not an L1 concern. The T12 `convert` entry point is
+// gone: `run` owns the same behavior (single-document form), and
+// `run_with` is the injected-engine half the hermetic suite
+// exercises.
 #[test]
-fn convert_is_a_typed_entry_point() {
+fn run_is_a_typed_entry_point() {
     fn accepts<T: std::error::Error + Send + Sync + 'static>() {}
     accepts::<cli::ConvertError>();
-    let _: fn(&Path) -> Result<Vec<u8>, cli::ConvertError> = cli::convert;
+    let _: fn(std::vec::IntoIter<std::ffi::OsString>) -> std::process::ExitCode = cli::run;
 }
 
 #[test]

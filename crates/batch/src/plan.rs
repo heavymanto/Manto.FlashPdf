@@ -71,6 +71,10 @@ pub enum ExistingFiles {
     Skip,
     /// Replace the existing output.
     Overwrite,
+    /// The existing output is an error for this file (I-09
+    /// amendment, 11 Nov 2026 - the I-12 Q7 default): the run fails
+    /// the row without calling the engine, and the batch goes on.
+    Error,
 }
 
 /// The planned batch: what `run` executes (I-09 `BatchPlan`). The
@@ -110,6 +114,9 @@ pub enum FileAction {
     SkipExisting,
     /// The output exists and the options say overwrite.
     OverwriteExisting,
+    /// The output exists and the options say that is an error (I-09
+    /// amendment): `run` fails this row without calling the engine.
+    ErrorExisting,
 }
 
 /// Builds the plan (I-09): discovery, output paths, actions. Never
@@ -215,5 +222,6 @@ fn action_for(output: &Path, existing: ExistingFiles) -> FileAction {
     match existing {
         ExistingFiles::Skip => FileAction::SkipExisting,
         ExistingFiles::Overwrite => FileAction::OverwriteExisting,
+        ExistingFiles::Error => FileAction::ErrorExisting,
     }
 }

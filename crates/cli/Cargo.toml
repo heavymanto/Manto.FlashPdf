@@ -20,20 +20,24 @@ name = "mrp"
 path = "src/main.rs"
 
 [dependencies]
-# Thin over the engine since T13 (I-08 Q5): the whole walk - and
-# the composition modules the L1 suites address - lives there.
+# The whole conversion walk lives in the engine (I-08 Q5); the
+# batch form drives `batch` (I-09) over the same injected engine.
 engine = { path = "../engine" }
+batch = { path = "../batch" }
+# The report rows name the I-02 features of the fallback reasons.
+docx-model = { path = "../docx-model" }
+# ADR-0008: argument parsing and JSON report, both confined to
+# this crate (the GUI T15 uses `batch` directly and sees neither).
+clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context"] }
+serde_json = "1"
 
 [dev-dependencies]
 # The L1 suites of T12 address the composition types directly.
-docx-model = { path = "../docx-model" }
 layout = { path = "../layout" }
 mrp-units = { path = "../mrp-units" }
 pdf-out = { path = "../pdf-out" }
-# T14 RED (ADR-0008, test side): `serde_json` parses the report the
-# suite reads back; `fonts` and `zip` serve the hermetic fixture
-# module shared with the engine/batch suites via #[path] (the probe
-# font and the in-memory docx builder).
-serde_json = "1"
+# The T14 suite includes the hermetic fixture module shared with
+# the engine/batch suites via #[path] (the probe font and the
+# in-memory docx builder).
 fonts = { path = "../fonts" }
 zip = { version = "2", default-features = false, features = ["deflate-miniz"] }

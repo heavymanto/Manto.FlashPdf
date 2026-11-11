@@ -94,7 +94,10 @@ fn two_positionals_parse_as_the_single_command() {
 fn the_single_command_rejects_any_flag() {
     // I-12: two positionals, no flags at all - not even --report.
     let result = parse(&["mrp", "in.docx", "out.pdf", "--report", "r.json"]);
-    assert!(result.is_err(), "a flag in the single form is a usage error");
+    assert!(
+        result.is_err(),
+        "a flag in the single form is a usage error"
+    );
 }
 
 #[test]
@@ -125,7 +128,11 @@ fn a_directory_parses_with_the_defaults() {
         panic!("one positional is the batch form");
     };
     match args.input {
-        InputArg::Directory { root, pattern, recursive } => {
+        InputArg::Directory {
+            root,
+            pattern,
+            recursive,
+        } => {
             assert_eq!(root, PathBuf::from("docs"));
             assert!(pattern.is_none());
             assert!(!recursive);
@@ -136,13 +143,17 @@ fn a_directory_parses_with_the_defaults() {
 
 #[test]
 fn a_directory_takes_pattern_and_recursive() {
-    let cli = parse(&["mrp", "docs", "--pattern", "rep-*.docx", "--recursive"])
-        .expect("parse succeeds");
+    let cli =
+        parse(&["mrp", "docs", "--pattern", "rep-*.docx", "--recursive"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
     match args.input {
-        InputArg::Directory { root, pattern, recursive } => {
+        InputArg::Directory {
+            root,
+            pattern,
+            recursive,
+        } => {
             assert_eq!(root, PathBuf::from("docs"));
             assert_eq!(pattern.as_deref(), Some("rep-*.docx"));
             assert!(recursive);
@@ -226,7 +237,13 @@ fn the_existing_flags_parse() {
 #[test]
 fn out_dir_merge_report_and_dry_run_parse() {
     let cli = parse(&[
-        "mrp", "docs", "--out-dir", "pdf", "--report", "r.json", "--dry-run",
+        "mrp",
+        "docs",
+        "--out-dir",
+        "pdf",
+        "--report",
+        "r.json",
+        "--dry-run",
     ])
     .expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
@@ -252,8 +269,8 @@ fn the_single_command_converts_and_writes_the_pdf() {
     let engine = hermetic_engine(&dir);
     let input = dir.path().join("doc.docx");
     let output = dir.path().join("doc.pdf");
-    let cli = parse_os(&["mrp".into(), input.into(), output.clone().into()])
-        .expect("parse succeeds");
+    let cli =
+        parse_os(&["mrp".into(), input.into(), output.clone().into()]).expect("parse succeeds");
     run_ok(&engine, &cli);
     assert_pdf(&output);
 }
@@ -266,8 +283,8 @@ fn a_failed_single_conversion_exits_1() {
     dir.write("bad.docx", b"not a zip package");
     let input = dir.path().join("bad.docx");
     let output = dir.path().join("bad.pdf");
-    let cli = parse_os(&["mrp".into(), input.into(), output.clone().into()])
-        .expect("parse succeeds");
+    let cli =
+        parse_os(&["mrp".into(), input.into(), output.clone().into()]).expect("parse succeeds");
     let code = run_code(&engine, &cli);
     assert!(code == ExitCode::from(1), "expected exit 1, got {code:?}");
     assert!(!output.exists(), "a failed conversion writes nothing");
@@ -392,7 +409,10 @@ fn merge_writes_one_pdf_with_the_summed_pages() {
     write_docx(&dir, "b.docx", &["beta"]);
     let report = dir.path().join("report.json");
     let engine = hermetic_engine(&dir);
-    let cli = batch_cli(dir.path(), &["--merge", "merged.pdf", "--report", "report.json"]);
+    let cli = batch_cli(
+        dir.path(),
+        &["--merge", "merged.pdf", "--report", "report.json"],
+    );
     run_ok(&engine, &cli);
     let merged = dir.path().join("merged.pdf");
     assert_pdf(&merged);
@@ -433,7 +453,10 @@ fn report_rows_follow_the_plan_order_with_relative_paths() {
     assert_eq!(value["converted"], serde_json::json!(2));
     assert_eq!(value["failed"], serde_json::json!(0));
     assert_eq!(value["skipped"], serde_json::json!(0));
-    assert!(value.get("merged").is_none(), "no merged key outside a merge");
+    assert!(
+        value.get("merged").is_none(),
+        "no merged key outside a merge"
+    );
     let rows = value["rows"].as_array().expect("rows");
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["file"], serde_json::json!("a.docx"));

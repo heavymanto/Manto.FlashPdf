@@ -163,6 +163,18 @@ pub fn run(
                 (FileStatus::Skipped, FallbackDecision::Convert)
             }
             _ if plan.dry_run => (FileStatus::Planned, FallbackDecision::Convert),
+            crate::FileAction::ErrorExisting => {
+                // I-09 amendment / I-12 Q7: the collision is a row
+                // failure, not a run abort. The engine is never
+                // called; the message names the output and the way
+                // out. No progress event exists for this - the
+                // report row and the exit code carry it.
+                let message = format!(
+                    "{}: the output already exists (choose overwrite or skip)",
+                    entry.output.display()
+                );
+                (FileStatus::Failed(message), FallbackDecision::Convert)
+            }
             _ => {
                 progress.event(BatchEvent::Started {
                     index,
