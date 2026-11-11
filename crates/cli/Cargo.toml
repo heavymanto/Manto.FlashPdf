@@ -13,6 +13,12 @@ repository.workspace = true
 [lints]
 workspace = true
 
+# The product binary is `mrp`; the crate keeps its `cli` name (the
+# workspace layout of T01).
+[[bin]]
+name = "mrp"
+path = "src/main.rs"
+
 [dependencies]
 # The composition walks the whole pipeline (T12 scope): package
 # opening, the model, the style resolution, the font store, the

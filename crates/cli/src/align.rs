@@ -1,0 +1,143 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The `w:jc` placement law (task T12, CLI composition): the final
+//! origin and advances of a line's glyphs inside its R-05 box. Pure
+//! math over the box, the line width and the glyph advances - the
+//! walk that produces the inputs lives in [`crate::compose`].
+
+use docx_model::Alignment;
+use mrp_units::Twips;
+use pdf_out::{PlacedGlyph, PlacedRun};
+
+/// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
+/// from zero. Declared duplication of `shaping`/`layout`: the
+/// crates pin the rule independently (T11a precedent).
+fn round_twips(points: f64) -> i32 {
+    (points * 20.0).round() as i32
+}
+
+/// A run of the line being placed: everything `PlacedRun` carries
+/// except the origin and the glyphs. The `font` index addresses the
+/// render document's font table.
+#[derive(Debug, Clone)]
+pub struct LineRun {
+    /// Index into `RenderDocument::fonts`.
+    pub font: usize,
+    /// Body size in pt.
+    pub size_pt: f64,
+    /// Fill color (u8 RGB resolved to the unit range).
+    pub color: pdf_out::Color,
+    /// Whether the run draws the underline stroke (I-07 carries a
+    /// single flag: the Word underline variety is a declared
+    /// simplification).
+    pub underline: bool,
+}
+
+/// One glyph of the line being placed.
+#[derive(Debug, Clone, Copy)]
+pub struct LineGlyph {
+    /// Glyph id in the face.
+    pub id: u16,
+    /// Natural horizontal advance in pt at the run size.
+    pub advance_pt: f64,
+    /// Index into the line's run table.
+    pub run: usize,
+    /// Whether the glyph covers plain spaces (U+0020): the justify
+    /// stretch target. NBSP is kept but never stretched.
+    pub stretchable: bool,
+}
+
+/// One composed line ready for placement: the run and glyph data of
+/// a broken line plus what the `w:jc` law needs. Built by the
+/// composition walk; placed by [`place_line`].
+#[derive(Debug, Clone)]
+pub struct ComposedLine {
+    /// Resolved paragraph alignment (`w:jc`).
+    pub alignment: Alignment,
+    /// Whether the line closes its paragraph (R-03 `ParagraphEnd`):
+    /// the justify exemption. A line closed by a space, a hyphen
+    /// division or an emergency cut is still stretched.
+    pub last_line: bool,
+    /// The runs present in the line, indexed by `LineGlyph::run`.
+    pub runs: Vec<LineRun>,
+    /// The glyphs of the line, in order (the breaking space is not
+    /// part of the range, I-05).
+    pub glyphs: Vec<LineGlyph>,
+    /// Effective line width in pt: internal spaces included,
+    /// breaking space excluded (I-05 `Line::width_pt`).
+    pub width_pt: f64,
+}
+
+/// Places one line in its box (the ratified T12 law): left lines
+/// start at the box left, centered lines split the slack, right
+/// lines take it all, justified lines stretch every space glyph
+/// equally - unless the line closes the paragraph (exemption) or
+/// carries no space (nothing to stretch: the line stays natural,
+/// like the reference). Glyphs group into `PlacedRun`s by
+/// contiguous run span; the advances stay f64 pt (R-06: rounding
+/// happens at PDF emission), only the origins round to twips.
+pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<PlacedRun> {
+    if line.glyphs.is_empty() {
+        return Vec::new();
+    }
+    let box_width_pt = f64::from(box_width_tw) / 20.0;
+    let slack_pt = box_width_pt - line.width_pt;
+
+    // The justify stretch: only when there is room, the paragraph
+    // is not closing on this line, and a space can carry the extra.
+    let stretch_count = line.glyphs.iter().filter(|glyph| glyph.stretchable).count();
+    let justified = line.alignment == Alignment::Justify
+        && !line.last_line
+        && slack_pt > 0.0
+        && stretch_count > 0;
+    let extra_pt = if justified {
+        slack_pt / stretch_count as f64
+    } else {
+        0.0
+    };
+
+    // The origin shift of the whole line (justify acts from the
+    // left, like the reference).
+    let shift_pt = match line.alignment {
+        Alignment::Center => slack_pt / 2.0,
+        Alignment::Right => slack_pt,
+        _ => 0.0,
+    };
+    let line_x_tw = box_left_tw + round_twips(shift_pt);
+
+    let mut placed = Vec::new();
+    let mut cursor_pt = 0.0f64;
+    let mut index = 0usize;
+    while index < line.glyphs.len() {
+        // One contiguous span of one run.
+        let run_index = line.glyphs[index].run;
+        let span_x_tw = line_x_tw + round_twips(cursor_pt);
+        let mut glyphs = Vec::new();
+        while index < line.glyphs.len() && line.glyphs[index].run == run_index {
+            let glyph = &line.glyphs[index];
+            let advance_pt = if glyph.stretchable {
+                glyph.advance_pt + extra_pt
+            } else {
+                glyph.advance_pt
+            };
+            glyphs.push(PlacedGlyph {
+                id: glyph.id,
+                advance_pt,
+            });
+            cursor_pt += advance_pt;
+            index += 1;
+        }
+        let run = &line.runs[run_index];
+        placed.push(PlacedRun {
+            font: run.font,
+            size_pt: run.size_pt,
+            x_tw: Twips::new(span_x_tw),
+            color: run.color,
+            underline: run.underline,
+            glyphs,
+        });
+    }
+    placed
+}

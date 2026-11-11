@@ -9,4 +9,9 @@
 //! glyph-to-Unicode map from the shaper clusters, the metadata and
 //! the `pdf-out` render document.
 //!
-//! The binary (`src/main.rs`) is a thin wrapper over the entry point.
+//! The binary (`src/main.rs`) is a thin wrapper over [`convert`].
+
+pub mod align;
+pub mod compose;
+
+pub use compose::{ConvertError, convert};
