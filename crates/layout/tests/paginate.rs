@@ -273,13 +273,30 @@ fn exact_fit_with_before_stays_on_the_page() {
 
 #[test]
 fn fourteen_lines_split_thirteen_and_one() {
+    // Pure geometric fit (D5 off: with the default widow control a
+    // 13+1 split would retreat to 12+2 - see the widow suite).
     // Baselines 1200 + 300k: the 13th line (4800, +D = 4900) fits,
     // the 14th (5100) does not.
-    let pages = run(&document(vec![para(lines(body(), 14))]));
+    let pages = run(&document(vec![ParagraphFlow {
+        widow_control: false,
+        ..para(lines(body(), 14))
+    }]));
     assert_eq!(pages.len(), 2);
     assert_eq!(pages[0].lines.len(), 13);
     assert_eq!(pages[0].lines[12].baseline_tw, 4800);
     assert_eq!(baselines(&pages[1]), vec![1200]);
+}
+
+#[test]
+fn fourteen_lines_with_widow_control_retreat_to_twelve() {
+    // D5 (default on): the geometric 13+1 split would leave the
+    // last line alone on page 2 - a widow - so the break point
+    // retreats until both sides have at least 2 lines: 12+2.
+    let pages = run(&document(vec![para(lines(body(), 14))]));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0].lines.len(), 12);
+    assert_eq!(pages[0].lines[11].baseline_tw, 4500);
+    assert_eq!(baselines(&pages[1]), vec![1200, 1500]);
 }
 
 #[test]
