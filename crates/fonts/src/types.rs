@@ -96,6 +96,17 @@ pub struct WinMetrics {
     pub descent: i16,
 }
 
+/// The post header underline metrics (I-04 amendment, ratified
+/// 11 Nov 2026): raw `underlinePosition`/`underlineThickness`
+/// table fields, in font units. They live in the common 32-byte
+/// header, present in every version of the table including 3.0
+/// (no glyph names) — the T12 underline law reads them from there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PostMetrics {
+    pub underline_position: i16,
+    pub underline_thickness: i16,
+}
+
 /// Every family of vertical metrics the store exposes (R-10 par. 4.6).
 ///
 /// Which one governs the line height is deliberately not decided
@@ -108,6 +119,8 @@ pub struct FontMetrics {
     pub os2_win: WinMetrics,
     /// OS/2 v2+ sCapHeight.
     pub cap_height: Option<i16>,
+    /// post header underline metrics (I-04 amendment).
+    pub post: PostMetrics,
 }
 
 /// Face bytes ready for the shaper (T10) and the embedder (T12).

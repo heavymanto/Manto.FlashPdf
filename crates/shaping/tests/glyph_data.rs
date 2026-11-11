@@ -147,7 +147,10 @@ fn run_accessors_expose_face_and_size() {
 fn line_ranges_read_the_same_glyph_stream() {
     // `Line::glyph_start/glyph_end` are the read key of the
     // amendment: the glyphs of a line are exactly the range the
-    // existing contract already exposes.
+    // existing contract already exposes. Fixture correction
+    // (documented at GREEN): the breaking space is excluded from the
+    // line's glyph range, exactly as it is from its width (T10,
+    // lines.rs Space case: `end` is the space carrier itself).
     let spec = FaceSpec::new().with_glyph('a', 300).with_glyph(' ', 150);
     let text = shape_one(&spec, "a a", 10.0);
     let lines = text.break_lines(6.0); // "a a" = 7.5 pt > 6: two lines
@@ -156,5 +159,16 @@ fn line_ranges_read_the_same_glyph_stream() {
     let glyphs: Vec<&str> = (line0.glyph_start..line0.glyph_end)
         .map(|i| text.glyph(i).cluster)
         .collect();
-    assert_eq!(glyphs.join(""), "a ", "the first line holds 'a '");
+    assert_eq!(glyphs.join(""), "a", "the first line holds 'a' only");
+    assert_eq!(line0.glyph_end, 1, "the range stops at the space glyph");
+
+    let line1 = &lines[1];
+    let glyphs: Vec<&str> = (line1.glyph_start..line1.glyph_end)
+        .map(|i| text.glyph(i).cluster)
+        .collect();
+    assert_eq!(
+        glyphs.join(""),
+        "a",
+        "the second line starts after the space"
+    );
 }

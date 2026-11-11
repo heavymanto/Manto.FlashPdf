@@ -10,7 +10,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::types::{FaceInfo, FontMetrics, FontNote, FontOrigin, FontStyle, VMetrics, WinMetrics};
+use crate::types::{
+    FaceInfo, FontMetrics, FontNote, FontOrigin, FontStyle, PostMetrics, VMetrics, WinMetrics,
+};
 
 /// One indexed face. `family` is the face's own nameID 1 spelling, the
 /// name the fallback resolutions report.
@@ -199,8 +201,8 @@ struct Extracted {
 /// `post.italicAngle` which `is_italic()` also honors. R-10 par. 4.4
 /// names `head::macStyle` as the co-source, but ttf-parser 0.25 does
 /// not expose it (errata candidate: the corpus fonts and the fixtures
-/// set fsSelection/macStyle consistently, and the fixtures carry no
-/// `post` table, so the divergence is not observable here). The hhea
+/// set fsSelection/macStyle consistently, so the divergence is not
+/// observable here). The hhea
 /// values are the raw table fields, not the
 /// `use_typographic_metrics`-aware `Face` accessors: R-10 par. 4.6
 /// wants every metric family exposed separately.
@@ -240,6 +242,16 @@ fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option
             })
             .unwrap_or_default(),
         cap_height: os2.and_then(|os2| os2.capital_height()),
+        // The common post header is present in every version incl.
+        // 3.0; a face without the table at all falls back to zeros.
+        post: face
+            .tables()
+            .post
+            .map(|post| PostMetrics {
+                underline_position: post.underline_metrics.position,
+                underline_thickness: post.underline_metrics.thickness,
+            })
+            .unwrap_or_default(),
     };
 
     Some(Extracted {

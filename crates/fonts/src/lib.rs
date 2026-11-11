@@ -32,6 +32,6 @@ pub use config::FontStoreConfig;
 pub use store::FontStore;
 pub use types::{
     FaceInfo, FontError, FontFace, FontMetrics, FontNote, FontOrigin, FontReport, FontResolution,
-    FontStoreError, FontStyle, MissingFonts, ResolvedFamily, SelectedFont, Substitution, VMetrics,
-    WinMetrics,
+    FontStoreError, FontStyle, MissingFonts, PostMetrics, ResolvedFamily, SelectedFont,
+    Substitution, VMetrics, WinMetrics,
 };

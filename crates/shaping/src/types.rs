@@ -40,9 +40,63 @@ pub struct ShapedText {
     pub(crate) prefix: Vec<f64>,
 }
 
+impl ShapedText {
+    /// The data of one glyph (I-05 amendment): run index, glyph id,
+    /// advance and offsets in pt, and the covered text (the cluster).
+    /// The glyph-to-Unicode map of the ToUnicode CMap (I-07) is
+    /// built in composition from these - no new semantics here.
+    pub fn glyph(&self, index: usize) -> GlyphData<'_> {
+        let glyph = &self.glyphs[index];
+        GlyphData {
+            run: glyph.run,
+            id: glyph.id,
+            advance_pt: self.prefix[index + 1] - self.prefix[index],
+            x_offset_pt: glyph.x_offset_pt,
+            y_offset_pt: glyph.y_offset_pt,
+            cluster: self
+                .text
+                .get(glyph.byte_start..glyph.byte_end)
+                .unwrap_or(""),
+        }
+    }
+
+    /// The face of a run (I-05 amendment): a clone of the `Arc`-shared
+    /// bytes the run was shaped with.
+    pub fn run_face(&self, run: usize) -> FontFace {
+        self.runs[run].face.clone()
+    }
+
+    /// The body size of a run in pt (I-05 amendment).
+    pub fn run_size_pt(&self, run: usize) -> f64 {
+        self.runs[run].size_pt
+    }
+}
+
+/// Per-glyph exposure of the shaper output (I-05 amendment): what
+/// the I-07 composition needs to place a glyph and build the
+/// ToUnicode map.
+#[derive(Debug, Clone, Copy)]
+pub struct GlyphData<'a> {
+    /// Index into the runs of the `ShapedText`.
+    pub run: usize,
+    /// Glyph id in the face.
+    pub id: u32,
+    /// Horizontal advance in pt.
+    pub advance_pt: f64,
+    /// Placement offset in pt (GPOS marks; zero without positioning).
+    pub x_offset_pt: f64,
+    /// Placement offset in pt (GPOS marks; zero without positioning).
+    pub y_offset_pt: f64,
+    /// The slice of paragraph text the glyph covers.
+    pub cluster: &'a str,
+}
+
 /// Per-run geometry and R-02 metrics (internal).
 #[derive(Debug)]
 pub(crate) struct RunInfo {
+    /// The face the run was shaped with (I-05 amendment: the
+    /// composition needs it back).
+    pub(crate) face: FontFace,
     /// Body size in pt (owner of `c`, I-05 Q6).
     pub(crate) size_pt: f64,
     /// R-02 par. 4.1: hhea ascent with the gap folded in.
@@ -54,13 +108,20 @@ pub(crate) struct RunInfo {
 }
 
 /// One shaped glyph (internal): the byte range of the text it covers
-/// (the advance lives in the prefix sums). Decompositions share a
-/// cluster (empty range); ligatures span up to the next distinct
-/// cluster - no character is ever lost or doubled.
+/// (the advance lives in the prefix sums), the glyph id and the GPOS
+/// placement offsets. Decompositions share a cluster (empty range);
+/// ligatures span up to the next distinct cluster - no character is
+/// ever lost or doubled.
 #[derive(Debug)]
 pub(crate) struct Glyph {
     /// Index into `ShapedText::runs`.
     pub(crate) run: usize,
+    /// Glyph id in the face (rustybuzz codepoint).
+    pub(crate) id: u32,
+    /// GPOS placement offset in pt.
+    pub(crate) x_offset_pt: f64,
+    /// GPOS placement offset in pt.
+    pub(crate) y_offset_pt: f64,
     /// First byte of the covered text (start of the cluster).
     pub(crate) byte_start: usize,
     /// One past the last byte (start of the next glyph's cluster).

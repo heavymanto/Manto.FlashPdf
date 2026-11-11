@@ -147,6 +147,7 @@ impl Shaper {
             // the two would desynchronize (review F2).
             let run_info_index = infos.len();
             infos.push(RunInfo {
+                face: run.face.clone(),
                 size_pt: size,
                 ascent_pt,
                 descent_pt,
@@ -170,6 +171,9 @@ impl Shaper {
                 prefix.push(running);
                 glyphs.push(Glyph {
                     run: run_info_index,
+                    id: info.glyph_id,
+                    x_offset_pt: position.x_offset as f64 / upem * size,
+                    y_offset_pt: position.y_offset as f64 / upem * size,
                     byte_start,
                     byte_end,
                 });

@@ -110,6 +110,9 @@ pub fn ttf(spec: &FontSpec) -> Vec<u8> {
 }
 
 /// A TrueType collection: one file, one directory entry per face.
+/// Not every test binary using this support module needs it, hence
+/// the allow (the dead-code lint is per test crate).
+#[allow(dead_code)]
 pub fn ttc(specs: &[FontSpec]) -> Vec<u8> {
     collection(specs)
 }
