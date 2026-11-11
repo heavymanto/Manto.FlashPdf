@@ -154,6 +154,10 @@ dependencies = [
 [[package]]
 name = "layout"
 version = "0.1.0"
+dependencies = [
+ "docx-model",
+ "shaping",
+]
 
 [[package]]
 name = "libm"

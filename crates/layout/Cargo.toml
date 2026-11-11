@@ -12,3 +12,11 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# I-06 (approved 10 Nov 2026, errata 11 Nov 2026): the layout input
+# is the composition of the I-02 vocabulary (`BorderBottom`, the
+# paragraph-boundary border of R-04 section 4.1 errata) and the I-05
+# line metrics (`LineRule`, `LineMetrics`: the sources of the step).
+docx-model = { path = "../docx-model" }
+shaping = { path = "../shaping" }
