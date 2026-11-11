@@ -49,12 +49,17 @@ struct PlanKey {
 /// Title style, 26 pt in this corpus) is still laid out un-kerned.
 /// Modeling it means a resolved-run flag and an I-05 amendment - a
 /// deliberate decision, not a silent one.
+///
+/// `ccmp` is off too (reviewer decision, 11 Nov 2026): Cambria's
+/// `ccmp` splits precomposed letters ("è") into base plus combining
+/// mark, sharing one cluster; the reference embeds the precomposed
+/// glyph and the text channel would read "eè". With `ccmp` off the
+/// cmap glyph is used as is.
 fn plan_features() -> Vec<rustybuzz::Feature> {
-    vec![rustybuzz::Feature::new(
-        rustybuzz::ttf_parser::Tag::from_bytes(b"kern"),
-        0,
-        ..,
-    )]
+    vec![
+        rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(b"kern"), 0, ..),
+        rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(b"ccmp"), 0, ..),
+    ]
 }
 
 /// The shaper (I-05): one shape plan per face and segment properties,
