@@ -51,7 +51,10 @@ fn cambria_shaped(text: &str) -> shaping::ShapedText {
 fn precomposed_grave_e_is_a_single_glyph_covering_the_cluster() {
     let shaped = cambria_shaped("è");
     let only = shaped.glyph(0);
-    assert_eq!(only.cluster, "è", "the first glyph must cover the whole letter");
+    assert_eq!(
+        only.cluster, "è",
+        "the first glyph must cover the whole letter"
+    );
     assert!(
         only.x_offset_pt.abs() < 1e-9,
         "a precomposed glyph is placed at its origin, got offset {}",
