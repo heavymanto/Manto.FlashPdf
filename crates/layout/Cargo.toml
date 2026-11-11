@@ -13,6 +13,13 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Slow lane (plan par. 5): the corpus page-count gate runs on the
+# local bench only (the testbench corpus and the frozen artifacts
+# live outside the repo, AGENTS.md). CI runs `cargo test --workspace`
+# WITHOUT this feature.
+bench = []
+
 [dependencies]
 # I-06 (approved 10 Nov 2026, errata 11 Nov 2026): the layout input
 # is the composition of the I-02 vocabulary (`BorderBottom`, the
@@ -20,3 +27,13 @@ workspace = true
 # line metrics (`LineRule`, `LineMetrics`: the sources of the step).
 docx-model = { path = "../docx-model" }
 shaping = { path = "../shaping" }
+
+[dev-dependencies]
+# Test side only, L3 corpus gate behind `bench` (I-06 verify plan):
+# the package layer, the style resolution and the font store that
+# compose the corpus documents into `layout::Document`. The gate is
+# cfg'd out without the feature; the crate itself keeps no
+# dependency on the OOXML side.
+ooxml-pkg = { path = "../ooxml-pkg" }
+docx-styles = { path = "../docx-styles" }
+fonts = { path = "../fonts" }

@@ -156,6 +156,9 @@ name = "layout"
 version = "0.1.0"
 dependencies = [
  "docx-model",
+ "docx-styles",
+ "fonts",
+ "ooxml-pkg",
  "shaping",
 ]
 
