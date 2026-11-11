@@ -7,6 +7,23 @@
 > Serve per: T11 (impaginazione, contratto I-06) · Test: L1 unitari + L3 conteggio
 > pagine della fetta text-only · Stato: **ratificata** — da qui si cambia solo con ADR.
 
+> **Errata ratificata · 11 nov 2026 (stadio RED di T11, sonda probe5b)**: il §4.1 come
+> ratificato era internamente incoerente — l'evidenza leg-02 (confine = passo 14,80 +
+> 10 di after, entrambe le ¶ a 1,15) dimostrava che al confine entra un termine extra,
+> ma la formula non lo prevedeva. La sonda discriminante sul corpus (`TMP\t11\red\`)
+> ha separato i tre contributi: (1) l'extra del `lineRule` presente al confine è
+> **quello della riga che parte** — regola di A calcolata sul single dell'ultima riga
+> di A — non quello della riga che arriva (intra-¶ resta «in arrivo», vedi la nota
+> omonima in R-02; le due si distinguono solo su single diversi, assenti nel corpo
+> uniforme del corpus); (2) `max(after, before)` confermato ora anche non degenere
+> (max(300,100) = 300, la somma scartata di −5,00); (3) il residuo +5,00 pt esatto dei
+> confini Title→X del corpus è il **bordo inferiore di paragrafo** dello stile Title
+> (`w:pBdr`/`w:bottom`: `w:space` 4 pt + `w:sz 8/8` = 1 pt), che somma sotto l'extra
+> dell'ultima riga e prima dello spacing. Formula emendata al §4.1; evidenza probe5b
+> (15/15 confini e 25/25 passi intra-¶ esatti, tolleranza ≤ 0,02 pt) al §7. Il bordo
+> entra nel modello col micro-task **T11a** (parse `w:pBdr`, emendamento I-02).
+
+
 ## 1. Scopo
 
 Definire lo spazio verticale fra due paragrafi consecutivi: come si combinano `w:after`
@@ -38,13 +55,15 @@ golden, nero su bianco al §4.
 
 ## 4. La regola
 
-### 4.1 Il confine fra due paragrafi (D1, D4)
+### 4.1 Il confine fra due paragrafi (D1, D4; **errata 11 nov 2026**)
 
 Fra la riga ultima di A e la riga prima di B:
 
 ```
 baseline_prima(B) = baseline_ultima(A) + D(riga ultima di A)
+                                  + extra( regola di A, single dell'ultima riga di A )
                                   + max( after(A), before(B) )    [twip]
+                                  + bordo_sotto(A)                [twip]
                                   + A(riga prima di B)
 ```
 
@@ -52,6 +71,18 @@ con A e D di R-02 (ascesa hhea+gap, discesa hhea, per riga). Lo spazio fra i par
 è il **massimo** fra `after(A)` e `before(B)`, non la somma (D1); la formula completa
 (D4) colloca quello spazio **sopra** l'ascesa della prima riga di B e **sotto** la
 discesa dell'ultima riga di A.
+
+L'**extra** è la stessa funzione di R-02 §4.4 (per `auto`: `trunc((L−240)/240 ×
+single)`; per `atLeast`: `max(0, N − single)`) applicata però alla regola del
+paragrafo che **parte** e al single della sua **ultima riga**: al confine sopravvive
+l'extra dell'ultima riga di A, mentre la prima riga di B arriva senza il suo (probe5b
+Q02→Q03 e Q03→Q04: il single è quello di A in entrambe le direzioni). Intra-¶ la
+regola resta «extra sulla riga in arrivo» (nota in R-02).
+
+Il **bordo sotto** di A vale `w:space + w:sz/8` pt (twip in layout) del
+`w:pBdr/w:bottom` risolto di A, 0 se assente; sta sotto l'extra dell'ultima riga e
+prima dello spacing `max(after, before)`. Nel corpus vive nello stile Title
+(micro-task T11a: parse + cascata).
 
 ### 4.2 Ogni confine è indipendente (D2)
 
@@ -99,6 +130,13 @@ R-06). Il confine fra paragrafi è un numero intero di twip.
 - Spaziatura fra ¶ dentro tabelle o attorno a floating: fuori dalla fetta T11,
   post-MVP.
 - Interazione con keepNext/keepLines a fine pagina: governata da R-12 D6/D7.
+- **Bordo a fine pagina/fit**: il contributo di `bordo_sotto` nel test di capienza
+  (`baseline + D + extra + bordo ≤ limite`) non è misurato — nel corpus il Title è
+  sempre la ¶00 con margine ampio. Modello: il bordo entra nel box della ¶ e concorre
+  al fit; da verificare con sonda dedicata se un documento reale lo esercita.
+- **Bordo sull'ultima ¶ del documento** e **interazione bordo × widow/keep**: non
+  testate. Bordi laterali/superiori e `w:between`: fuori MVP (nel corpus compare solo
+  `bottom` sullo stile Title).
 
 ## 7. Evidenza (black-box, 10 nov 2026)
 
@@ -120,3 +158,27 @@ Calibri): spazio extra misurato = top-delta − passo:
   ricostruzione baseline via `winAsc` del canale, errata R-02).
 - Inizio documento: F01 before=18 → 70,90 + 18,00 esatto (`probe2b-report.txt`, Cambria) ✓ (D5).
 - Corpus: leg-02 ¶04→¶05 gap 24,80 = passo 14,80 + after 10,00 del docDefaults ✓.
+
+### 7.1 Evidenza dell'errata (probe5b, 11 nov 2026)
+
+Sonda `probe5b_boundary.py` (`TMP\t11\red\probe5b-report.txt`): documento di controllo
+su base com-01 (template del corpus, formattazione diretta), 21 ¶ su 2 pagine —
+repliche del confine Title→body senza bordo, ¶ misti 26↔11 pt, test max non degenere,
+ancore, repliche pBdr. **15/15 confini e 25/25 passi intra-¶ esatti (≤ 0,02 pt).**
+
+| prova | misurato | legge errata | alternativa scartata |
+|---|---|---|---|
+| Q01→Q02 replica f-01 senza bordo | 31,95 | 31,95 ✓ | extra di B: 33,85 (−1,90) |
+| Q02→Q03 A=Cambria 276, B=Calibri 276 | 29,60 | extra su single di A 1,90 ✓ | single di B 4,75 → 32,43 |
+| Q03→Q04 A=Calibri 276, B=Cambria 276 | 36,70 | extra su single di A 4,75 ✓ | single di B 1,90 → 33,85 |
+| Q05→Q06 Cambria 240→276 (stessa faccia) | 27,90 | extra di A (240) = 0 ✓ | extra di B → 29,80 |
+| Q14→Q15 max(300,100) | 29,80 | max = 300tw ✓ | somma 400tw → 34,80 (−5,00) |
+| Q17→Q18 pBdr space=4 sz=8 | 36,95 | +5,00 ✓ | — |
+| Q19→Q20 pBdr space=0 sz=8 | 32,95 | +1,00 ✓ | — |
+| Q07 transizione intra-¶ 26→11 | 18,85 | extra riga in arrivo ✓ | in partenza → 21,70 |
+| Q08 transizione intra-¶ 11→26 | 32,45 | extra riga in arrivo ✓ | in partenza → 29,59 |
+| Q00/Q11 ancore doc-start/pagina | 81,35/96,15 | `text_top (+before) + A` ✓ | winAsc → 95,66 |
+
+Conferma incrociata sul corpus (probe_boundary.py): Subtitle→body 25,60 ✓, Heading1→body
+16,50 ✓, Title→body 36,95 = 31,95 + 5,00 del bordo ✓, Title→Subtitle 38,15 ✓, body→body
+24,80 ✓ — tutti esatti con la formula emendata.

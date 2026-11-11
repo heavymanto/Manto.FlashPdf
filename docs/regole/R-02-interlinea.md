@@ -15,6 +15,16 @@
 > (titoli). La politica kern-off resta valida per il corpo (evidence-based, §7); kern sopra
 > soglia di corpo e tracking restano post-MVP (lacuna dichiarata in `docs/tdd/T10.tdd.md`).
 
+> **Nota di chiarimento ratificata · 11 nov 2026 (stadio RED di T11, sonda probe5b)**:
+> l'extra «calcolato sulla riga in arrivo» (§4.4) vale **entro lo stesso paragrafo**.
+> La prima prova con single diversi fra righe consecutive (transizioni 26 pt ↔ 11 pt
+> nella stessa ¶, probe5b Q07/Q08) lo conferma: 18,85 e 32,45 esatti con l'extra del
+> single della riga in arrivo. Al **confine fra paragrafi** l'extra che sopravvive nel
+> passo è invece quello dell'**ultima riga del paragrafo che parte** (regola e single
+> di A) — legge al confine in R-04 §4.1 errata. La formula intra-¶ e
+> `shaping::line_advance_tw` restano **invariate**; il passo di confine ha la sua
+> funzione dedicata (`shaping::boundary_advance_tw`, emendamento I-05).
+
 > **Errata ratificata · 10 nov 2026 (passo 0 di T11, scoperta trasversale)**: le sonde di
 > T10 che validarono la formula misuravano **Cambria**, non Calibri: i run ereditati senza
 > `w:rFonts` risolvono il tema minor del template del generatore (python-docx), che è
