@@ -21,6 +21,7 @@ dependencies = [
 name = "batch"
 version = "0.1.0"
 dependencies = [
+ "docx-model",
  "engine",
  "fonts",
  "pdf-out",

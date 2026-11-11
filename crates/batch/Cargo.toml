@@ -29,6 +29,8 @@ pdf-out = { path = "../pdf-out" }
 [dev-dependencies]
 # Test side only: the fixture builder shared with the engine L1
 # suite via #[path] (ZIP side) and the font store configuration the
-# hermetic engine options carry.
+# hermetic engine options carry. `docx-model` brings the `Feature`
+# vocabulary the fallback-decision assertions speak (I-02).
 zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
 fonts = { path = "../fonts" }
+docx-model = { path = "../docx-model" }

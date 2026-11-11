@@ -3,11 +3,13 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 //! L1 tests of the discovery and planning side of the batch (task
-//! T13, interface I-09): only `.docx` files (case-insensitive
-//! extension), zero results as an empty plan, the missing root as a
-//! typed error, lexicographic ordering for directories versus
-//! caller order for explicit files, opt-in recursion, name patterns,
-//! the separate-file output paths and the skip/overwrite planning.
+//! T13, interface I-09; realigned to the contract by the micro-task
+//! T13a after the review finding M1): only `.docx` files
+//! (case-insensitive extension), zero results as an empty plan, the
+//! missing root as a typed error, lexicographic ordering for
+//! directories versus caller order for explicit files, opt-in
+//! recursion, name patterns, the separate-file output paths, the
+//! skip/overwrite planning and the output mode carried by the plan.
 //!
 //! RED stage: compile-time. The `batch` contract types do not exist
 //! yet (E0432).
@@ -84,8 +86,14 @@ fn zero_matches_yield_an_empty_plan() {
 fn a_missing_root_is_a_typed_error() {
     let dir = TempDir::new("missing-root");
     let missing = dir.path().join("nowhere");
-    let error = plan(&directory_options(missing)).expect_err("a missing root fails");
-    assert!(matches!(error, batch::BatchError::InvalidRoot(_)));
+    let error = plan(&directory_options(missing.clone())).expect_err("a missing root fails");
+    match error {
+        batch::BatchError::InvalidRoot(path) => assert_eq!(
+            path, missing,
+            "the typed error carries the offending path (I-09)"
+        ),
+        other => panic!("unexpected error: {other:?}"),
+    }
 }
 
 #[test]
@@ -258,4 +266,20 @@ fn the_plan_records_the_dry_run_flag() {
     options.dry_run = true;
     let planned = plan(&options).expect("the plan builds");
     assert!(planned.dry_run, "the plan carries the dry-run flag");
+}
+
+/// The plan carries the whole `OutputMode` (I-09), not a bare merge
+/// path: `run` must be able to tell "one shared output" from the
+/// separate-file mode on the plan alone.
+#[test]
+fn the_plan_carries_the_output_mode() {
+    let dir = TempDir::new("plan-output");
+    touch(&dir, "a.docx");
+
+    let mut options = directory_options(dir.path().to_path_buf());
+    options.output = OutputMode::Merge {
+        file: PathBuf::from("out/merged.pdf"),
+    };
+    let planned: batch::BatchPlan = plan(&options).expect("the plan builds");
+    assert!(matches!(planned.output, OutputMode::Merge { .. }));
 }

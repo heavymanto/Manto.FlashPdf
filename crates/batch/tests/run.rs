@@ -3,10 +3,12 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 //! L1 tests of the execution side of the batch (task T13, interface
-//! I-09): one PDF per file, the merged PDF in plan order with the
-//! summed page count, the dry-run that touches nothing, the
-//! per-file failure that does not abort, the skipped output left
-//! alone, and the progress events.
+//! I-09; realigned to the contract by the micro-task T13a after the
+//! review finding M1): one PDF per file, the merged PDF in plan
+//! order with the summed page count, the dry-run that touches
+//! nothing, the per-file failure that does not abort, the skipped
+//! output left alone, the progress events and the per-row fallback
+//! decision.
 //!
 //! RED stage: compile-time. The `batch` contract types do not exist
 //! yet (E0432).
@@ -21,12 +23,13 @@ use std::path::PathBuf;
 use batch::{
     BatchEvent, BatchOptions, ExistingFiles, FileStatus, InputSpec, OutputMode, Pattern, plan, run,
 };
-use engine::{Engine, EngineOptions};
+use docx_model::Feature;
+use engine::{Engine, EngineOptions, FallbackDecision};
 
 #[path = "../../engine/tests/support/mod.rs"]
 mod support;
 
-use support::{TempDir, font_config, write_docx, write_probe_font};
+use support::{TempDir, font_config, write_docx, write_docx_with_body, write_probe_font, TABLE_BODY};
 
 /// A fixture directory with the probe font and `names.len()` docx
 /// files, plus the engine over it.
@@ -78,13 +81,31 @@ struct Recorder {
 impl batch::Progress for Recorder {
     fn event(&self, event: BatchEvent) {
         let label = match event {
-            BatchEvent::Started { index, .. } => format!("started:{index}"),
+            // `total` is the plan size (I-09): the GUI progress bar
+            // needs the denominator on the very first event.
+            BatchEvent::Started { index, total, .. } => format!("started:{index}/{total}"),
             BatchEvent::Converted { index, .. } => format!("converted:{index}"),
             BatchEvent::Failed { index, .. } => format!("failed:{index}"),
             BatchEvent::Skipped { index } => format!("skipped:{index}"),
             BatchEvent::Merged { .. } => "merged".to_string(),
         };
         self.seen.borrow_mut().push(label);
+    }
+}
+
+/// Records the rendered error of every `Failed` event: pins that the
+/// event carries the typed `EngineError` (I-09), not a pre-formatted
+/// string.
+#[derive(Default)]
+struct FailureRecorder {
+    failures: RefCell<Vec<String>>,
+}
+
+impl batch::Progress for FailureRecorder {
+    fn event(&self, event: BatchEvent) {
+        if let BatchEvent::Failed { error, .. } = event {
+            self.failures.borrow_mut().push(error.to_string());
+        }
     }
 }
 
@@ -160,6 +181,12 @@ fn dry_run_converts_and_writes_nothing() {
     let report = run(&engine, &planned, &recorder).expect("the dry batch runs");
     assert!(!out.join("a.pdf").is_file(), "nothing is written");
     assert!(matches!(report.rows[0].status, FileStatus::Planned));
+    // A dry-run row never composes: the decision stays the default
+    // (I-09 errata, clarification 3).
+    assert!(matches!(
+        report.rows[0].decision,
+        FallbackDecision::Convert
+    ));
     assert!(
         recorder.seen.borrow().is_empty(),
         "a dry run emits no progress events"
@@ -187,13 +214,29 @@ fn a_failing_file_does_not_abort_the_batch() {
         dry_run: false,
     };
     let planned = plan(&options).expect("the plan builds");
-    let report = run(&engine, &planned, &Recorder::default()).expect("the batch still runs");
+    let recorder = FailureRecorder::default();
+    let report = run(&engine, &planned, &recorder).expect("the batch still runs");
 
     assert!(matches!(report.rows[0].status, FileStatus::Failed(_)));
     assert!(matches!(
         report.rows[1].status,
         FileStatus::Converted { .. }
     ));
+    // A failed row has no composed document: the decision stays the
+    // default (I-09 errata, clarification 3).
+    assert!(matches!(
+        report.rows[0].decision,
+        FallbackDecision::Convert
+    ));
+    // The event carries the typed EngineError (I-09): its Display
+    // names the failing stage, not a bare string.
+    let failures = recorder.failures.borrow().clone();
+    assert_eq!(failures.len(), 1, "one failed event");
+    assert!(
+        failures[0].contains("does not open"),
+        "the typed error speaks: {}",
+        failures[0]
+    );
     assert!(
         dir.path().join("pdf").join("good.pdf").is_file(),
         "the good file is converted after the failure"
@@ -232,8 +275,8 @@ fn progress_sees_every_file_in_order() {
     run(&engine, &planned, &recorder).expect("the batch runs");
     assert_eq!(
         recorder.seen.borrow().clone(),
-        vec!["started:0", "converted:0", "started:1", "converted:1"],
-        "one start and one outcome per entry, in plan order"
+        vec!["started:0/2", "converted:0", "started:1/2", "converted:1"],
+        "one start (with the plan total) and one outcome per entry, in plan order"
     );
 }
 
@@ -275,4 +318,49 @@ fn the_pattern_filter_reaches_the_run() {
 
     assert!(out.join("keep-report.pdf").is_file());
     assert!(!out.join("drop-notes.pdf").is_file());
+}
+
+/// The report carries the fallback decision of every row (I-09,
+/// `FileReport.decision`): a plain document converts, a document
+/// with a table reports the fallback with its reasons. The decision
+/// produced by `engine.compose` is not discarded.
+#[test]
+fn the_report_carries_the_fallback_decision_per_row() {
+    let dir = TempDir::new("decision");
+    write_probe_font(&dir);
+    write_docx(&dir, "plain.docx", &["Hello world"]);
+    write_docx_with_body(&dir, "table.docx", TABLE_BODY);
+    let options = EngineOptions {
+        fonts: font_config(&dir),
+    };
+    let engine = Engine::new(&options).expect("the hermetic engine builds");
+
+    let options = BatchOptions {
+        input: InputSpec::Files(vec![
+            dir.path().join("plain.docx"),
+            dir.path().join("table.docx"),
+        ]),
+        output: OutputMode::SeparateFiles {
+            dir: dir.path().join("pdf"),
+        },
+        existing: ExistingFiles::Overwrite,
+        dry_run: false,
+    };
+    let planned = plan(&options).expect("the plan builds");
+    let report = run(&engine, &planned, &Recorder::default()).expect("the batch runs");
+
+    assert_eq!(report.rows.len(), 2);
+    assert!(matches!(
+        report.rows[0].decision,
+        FallbackDecision::Convert,
+    ));
+    match &report.rows[1].decision {
+        FallbackDecision::Fallback(reasons) => assert!(
+            reasons
+                .iter()
+                .any(|reason| matches!(reason.feature, Feature::Table)),
+            "the table shows in the reasons: {reasons:?}"
+        ),
+        other => panic!("the table document must recommend the fallback: {other:?}"),
+    }
 }
