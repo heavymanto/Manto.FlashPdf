@@ -104,6 +104,17 @@ pub fn postscript_name(family: &str, subfamily: &str) -> String {
     }
 }
 
+/// The width of one glyph in the 1000-unit glyph space (I-07
+/// amendment): the natural advance in pt, normalized by the body
+/// size that produced it. Size-independent by construction
+/// (the advance scales with the size), and the shaped advance is
+/// the natural one because kerning is off (the T10 policy) - so
+/// any run of the face fixes the entry. Rounded half away from
+/// zero, like every MRP rounding law (R-06 spirit).
+pub fn glyph_width_units(advance_pt: f64, size_pt: f64) -> u16 {
+    (advance_pt / size_pt * 1000.0).round() as u16
+}
+
 /// The fixed producer string (I-07 Q4): the product name and
 /// version, deterministic per build.
 fn producer() -> String {
@@ -512,7 +523,13 @@ impl Walk<'_> {
                 run: data.run,
                 stretchable,
             });
-            table.note(line_runs[data.run].font, id, data.cluster);
+            table.note(
+                line_runs[data.run].font,
+                id,
+                data.cluster,
+                data.advance_pt,
+                line_runs[data.run].size_pt,
+            );
         }
         Ok((
             LineFlow {
@@ -597,13 +614,16 @@ impl Walk<'_> {
 /// (family, style) request - the corpus repeats a handful of
 /// families over thousands of paragraphs and loading re-parses the
 /// face - faces deduplicated by (effective family, subfamily), the
-/// ToUnicode maps accumulated per face.
+/// ToUnicode maps and the /W width maps accumulated per face.
 struct FontTable {
     by_request: HashMap<(String, bool, bool), usize>,
     by_face: HashMap<(String, String), usize>,
     faces: Vec<FontFace>,
     fonts: Vec<RenderFont>,
     builders: Vec<ToUnicodeBuilder>,
+    /// Per-glyph widths in the 1000-unit glyph space (I-07
+    /// amendment), accumulated per face.
+    widths: Vec<BTreeMap<u16, u16>>,
 }
 
 impl FontTable {
@@ -614,6 +634,7 @@ impl FontTable {
             faces: Vec::new(),
             fonts: Vec::new(),
             builders: Vec::new(),
+            widths: Vec::new(),
         }
     }
 
@@ -648,8 +669,10 @@ impl FontTable {
                         thickness_units: selected.metrics.post.underline_thickness,
                     },
                     to_unicode: BTreeMap::new(),
+                    widths: BTreeMap::new(),
                 });
                 self.builders.push(ToUnicodeBuilder::new());
+                self.widths.push(BTreeMap::new());
                 self.faces.push(face);
                 self.by_face.insert(face_key, index);
                 index
@@ -659,18 +682,27 @@ impl FontTable {
         Ok((self.faces[index].clone(), index))
     }
 
-    /// Notes a placed glyph's cluster into its font's map.
-    fn note(&mut self, font: usize, id: u16, cluster: &str) {
+    /// Notes a placed glyph into its font's maps: the Unicode
+    /// cluster and the natural width in the 1000-unit glyph space
+    /// (first write wins - the same glyph always carries the same
+    /// font data).
+    fn note(&mut self, font: usize, id: u16, cluster: &str, advance_pt: f64, size_pt: f64) {
         self.builders[font].note(id, cluster);
+        self.widths[font]
+            .entry(id)
+            .or_insert_with(|| glyph_width_units(advance_pt, size_pt));
     }
 
-    /// Finishes the render fonts with their Unicode maps.
+    /// Finishes the render fonts with their Unicode maps and their
+    /// per-glyph widths.
     fn finish(self) -> Vec<RenderFont> {
         self.fonts
             .into_iter()
             .zip(self.builders)
-            .map(|(mut font, builder)| {
+            .zip(self.widths)
+            .map(|((mut font, builder), widths)| {
                 font.to_unicode = builder.finish();
+                font.widths = widths;
                 font
             })
             .collect()

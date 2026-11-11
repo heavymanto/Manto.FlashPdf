@@ -15,7 +15,7 @@ use pdf_out::{
     RenderPage, render,
 };
 
-use support::{FaceSpec, face_bytes, to_unicode};
+use support::{FaceSpec, face_bytes, to_unicode, widths};
 
 fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
     RenderDocument {
@@ -65,6 +65,7 @@ fn probe_font(spec: &FaceSpec) -> RenderFont {
             thickness_units: spec.post.1,
         },
         to_unicode: to_unicode(spec),
+        widths: widths(spec),
     }
 }
 

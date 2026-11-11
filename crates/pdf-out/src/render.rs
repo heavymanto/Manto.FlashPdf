@@ -147,6 +147,12 @@ fn used_glyphs(document: &RenderDocument) -> Result<Vec<BTreeSet<u16>>, PdfOutEr
                             run.font, font.name, glyph.id
                         )));
                     }
+                    if !font.widths.contains_key(&glyph.id) {
+                        return Err(PdfOutError::InvalidDocument(format!(
+                            "font {} ({}): glyph {} is used but has no /W width entry",
+                            run.font, font.name, glyph.id
+                        )));
+                    }
                     used[run.font].insert(glyph.id);
                 }
             }
@@ -228,12 +234,48 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
         .descendant_font(ids.cid)
         .to_unicode(ids.cmap);
 
-    pdf.cid_font(ids.cid)
-        .subtype(CidFontType::Type2)
-        .base_font(base_font)
-        .system_info(identity)
-        .font_descriptor(ids.descriptor)
-        .default_width(1000.0);
+    {
+        let mut cid_font = pdf.cid_font(ids.cid);
+        cid_font
+            .subtype(CidFontType::Type2)
+            .base_font(base_font)
+            .system_info(identity)
+            .font_descriptor(ids.descriptor)
+            .default_width(1000.0);
+
+        // The /W array (I-07 amendment): per-glyph widths in the
+        // 1000-unit glyph space, translated to the subset ids with
+        // the same remapper the content stream and ToUnicode
+        // speak. The map iterates in ascending original-id order
+        // and the remapper assigns the subset ids in that same
+        // order, so contiguous subset runs collapse into one
+        // `c [w1 w2 ...]` entry; widths of glyphs the pages never
+        // use stay out of the subset.
+        let mut widths = cid_font.widths();
+        // One pending consecutive run: its first subset id and its
+        // widths, flushed when the next id is not contiguous.
+        let mut pending: Option<(u16, Vec<f32>)> = None;
+        for (old, width) in &font.widths {
+            let Some(new) = subset.remapper.get(*old) else {
+                continue;
+            };
+            let width = f32::from(*width);
+            match pending.take() {
+                Some((start, mut values)) if start + values.len() as u16 == new => {
+                    values.push(width);
+                    pending = Some((start, values));
+                }
+                Some((start, values)) => {
+                    widths.consecutive(start, values);
+                    pending = Some((new, vec![width]));
+                }
+                None => pending = Some((new, vec![width])),
+            }
+        }
+        if let Some((start, values)) = pending {
+            widths.consecutive(start, values);
+        }
+    }
 
     pdf.font_descriptor(ids.descriptor)
         .name(base_font)

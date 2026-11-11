@@ -17,7 +17,7 @@ use pdf_out::{
     RenderPage, render,
 };
 
-use support::{FaceSpec, count_decimals_and_check_law, face_bytes, text_shows, to_unicode};
+use support::{FaceSpec, count_decimals_and_check_law, face_bytes, text_shows, to_unicode, widths};
 
 /// The face of the placement fixtures: 'H' advances 330 units,
 /// 'i' 220, at 1000 units per em.
@@ -73,6 +73,7 @@ fn probe_font(spec: &FaceSpec, name: &str) -> RenderFont {
             thickness_units: spec.post.1,
         },
         to_unicode: to_unicode(spec),
+        widths: widths(spec),
     }
 }
 

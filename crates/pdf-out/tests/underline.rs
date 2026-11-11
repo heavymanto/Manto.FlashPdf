@@ -28,7 +28,7 @@ use pdf_out::{
     render, underline_geometry,
 };
 
-use support::{FaceSpec, face_bytes, glyph_id, to_unicode};
+use support::{FaceSpec, face_bytes, glyph_id, to_unicode, widths};
 
 /// One frozen point: (upem, thick, pos, size, expected thickness,
 /// expected offset). Every row is a measured stroke, never a
@@ -76,6 +76,7 @@ fn law_font(upem: u16, position: i16, thickness: i16) -> RenderFont {
             thickness_units: thickness,
         },
         to_unicode: to_unicode(&spec),
+        widths: widths(&spec),
     }
 }
 
@@ -145,6 +146,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
                 thickness_units: 116,
             },
             to_unicode: to_unicode(&spec),
+            widths: widths(&spec),
         }],
         metadata: Metadata {
             title: None,

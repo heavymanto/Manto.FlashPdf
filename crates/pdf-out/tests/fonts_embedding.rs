@@ -16,7 +16,7 @@ use pdf_out::{
     render,
 };
 
-use support::{FaceSpec, face_bytes, glyph_id, to_unicode};
+use support::{FaceSpec, face_bytes, glyph_id, to_unicode, widths};
 
 fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
     let glyphs: Vec<PlacedGlyph> = used
@@ -56,6 +56,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
                 thickness_units: spec.post.1,
             },
             to_unicode: to_unicode(spec),
+            widths: widths(spec),
         }],
         metadata: Metadata {
             title: None,

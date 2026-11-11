@@ -93,7 +93,6 @@ fn widths_map(pdf: &[u8]) -> BTreeMap<u16, f64> {
         .position(|w| w == b"/W")
         .expect("the CIDFont declares a /W array");
     let bytes = &cid_font[at + 2..];
-
     fn skip_whitespace(bytes: &[u8], cursor: &mut usize) {
         while *cursor < bytes.len() && bytes[*cursor].is_ascii_whitespace() {
             *cursor += 1;
@@ -121,10 +120,14 @@ fn widths_map(pdf: &[u8]) -> BTreeMap<u16, f64> {
 
     let mut map = BTreeMap::new();
     let mut cursor = 0usize;
+    skip_whitespace(bytes, &mut cursor);
+    if bytes.get(cursor) == Some(&b'[') {
+        cursor += 1; // the outer /W array opening (compact emission)
+    }
     loop {
         skip_whitespace(bytes, &mut cursor);
         if cursor >= bytes.len() || !bytes[cursor].is_ascii_digit() {
-            break; // the dict closes (`>>`)
+            break; // the array and the dict close (`]]`, `>>`)
         }
         let Some(first) = read_number(bytes, &mut cursor) else {
             break;
@@ -191,9 +194,7 @@ fn the_widths_are_translated_to_the_subset_ids() {
 #[test]
 fn the_widths_normalize_to_the_thousand_unit_glyph_space() {
     // 500 units at 2000 units per em: 250 in the 1000-unit space.
-    let spec = FaceSpec::new()
-        .with_units_per_em(2000)
-        .with_glyph('H', 500);
+    let spec = FaceSpec::new().with_units_per_em(2000).with_glyph('H', 500);
     let bytes = render(&document_on(&spec, "ProbeFace", &['H'])).expect("render must succeed");
     let map = widths_map(&bytes);
     assert_eq!(map, BTreeMap::from([(1u16, 250.0)]));

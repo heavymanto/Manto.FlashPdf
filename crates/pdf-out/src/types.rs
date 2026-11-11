@@ -89,6 +89,15 @@ pub struct RenderFont {
     pub underline: PostUnderline,
     /// Glyph id -> Unicode string (one or more chars).
     pub to_unicode: BTreeMap<u16, String>,
+    /// Glyph id -> advance width in the 1000-unit glyph space (I-07
+    /// amendment, ratified 11 Nov 2026): font data, not placement
+    /// data - the width the renderer declares in the CIDFont `/W`
+    /// array so the text channel (word segmentation, copy and
+    /// paste) sees the real metrics instead of the `/DW` default.
+    /// Built by the composition from the natural shaped advance
+    /// (size-independent); keyed by the original glyph id, like
+    /// `to_unicode`, and translated to the subset ids at emission.
+    pub widths: BTreeMap<u16, u16>,
 }
 
 /// The post header underline metrics, in font units (I-04
@@ -136,8 +145,8 @@ pub struct UnderlineGeometry {
 #[derive(Debug)]
 pub enum PdfOutError {
     /// The document does not compose: a run without its font, a used
-    /// glyph without a Unicode map entry, a face the subsetting
-    /// rejects. The message names the cause.
+    /// glyph without a Unicode map or /W width entry, a face the
+    /// subsetting rejects. The message names the cause.
     InvalidDocument(String),
 }
 
