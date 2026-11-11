@@ -30,3 +30,10 @@ docx-model = { path = "../docx-model" }
 layout = { path = "../layout" }
 mrp-units = { path = "../mrp-units" }
 pdf-out = { path = "../pdf-out" }
+# T14 RED (ADR-0008, test side): `serde_json` parses the report the
+# suite reads back; `fonts` and `zip` serve the hermetic fixture
+# module shared with the engine/batch suites via #[path] (the probe
+# font and the in-memory docx builder).
+serde_json = "1"
+fonts = { path = "../fonts" }
+zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
