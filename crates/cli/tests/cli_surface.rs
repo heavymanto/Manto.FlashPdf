@@ -474,14 +474,17 @@ fn report_rows_mark_fallbacks_with_reasons() {
 
 #[test]
 fn the_report_is_stable_across_runs_modulo_timings() {
-    // I-12 determinism: same batch, same report - the only moving
-    // part is `ms`. No timestamps anywhere.
+    // I-12 determinism (errata: modulo `ms`): same batch, same
+    // report - the only moving part is `ms`. No timestamps
+    // anywhere. `--overwrite` because the second run would collide
+    // with the first output under the Q7 default (fixture fix,
+    // documented: the test pins the report, not the collision).
     let dir = TempDir::new("t14-stable");
     support::write_probe_font(&dir);
     write_docx(&dir, "a.docx", &["alpha"]);
     let report = dir.path().join("report.json");
     let engine = hermetic_engine(&dir);
-    let cli = batch_cli(dir.path(), &["--report", "report.json"]);
+    let cli = batch_cli(dir.path(), &["--report", "report.json", "--overwrite"]);
 
     run_ok(&engine, &cli);
     let first = std::fs::read_to_string(&report).expect("read the first report");
