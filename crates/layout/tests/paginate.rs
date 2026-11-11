@@ -17,9 +17,7 @@
 //! `line_advance_tw`/`boundary_advance_tw`.
 
 use docx_model::{BorderBottom, BorderStyle};
-use layout::{
-    paginate, Box, Document, LayoutError, LineFlow, Page, ParagraphFlow, SectionFrame,
-};
+use layout::{Box, Document, LayoutError, LineFlow, Page, ParagraphFlow, SectionFrame, paginate};
 use shaping::{LineMetrics, LineRule};
 
 /// The standard frame: text top 1000, bottom 5000, column from
@@ -403,7 +401,14 @@ fn widow_control_off_leaves_one_line_behind() {
         },
     ]));
     assert_eq!(pages.len(), 2);
-    assert_eq!(pages[0].lines.last().expect("B line 0 on page 1").baseline_tw, 4800);
+    assert_eq!(
+        pages[0]
+            .lines
+            .last()
+            .expect("B line 0 on page 1")
+            .baseline_tw,
+        4800
+    );
     assert_eq!(baselines(&pages[1]), vec![1200, 1500, 1800, 2100]);
 }
 
@@ -509,8 +514,10 @@ fn page_break_after_splits_the_paragraph() {
 
 #[test]
 fn after_a_hard_break_the_next_line_starts_at_text_top() {
-    // No step and no `before` after a hard break: the second line
-    // starts at the plain 1200 despite before=500.
+    // R-04 D5 + R-12 D8: the before applies once at the document
+    // start (line 0 at 1000 + 200 + 500 = 1700); after the hard
+    // break the next line restarts at the plain text top 1200 -
+    // no step and no second application of the before.
     let mut flow = ParagraphFlow {
         spacing_before_tw: 500,
         ..para(lines(body(), 2))
@@ -518,7 +525,7 @@ fn after_a_hard_break_the_next_line_starts_at_text_top() {
     flow.lines[0].page_break_after = true;
     let pages = run(&document(vec![flow]));
     assert_eq!(pages.len(), 2);
-    assert_eq!(baselines(&pages[0]), vec![1200]);
+    assert_eq!(baselines(&pages[0]), vec![1700]);
     assert_eq!(baselines(&pages[1]), vec![1200]);
 }
 
@@ -574,13 +581,19 @@ fn section_index_out_of_range_is_rejected() {
             ..para(lines(body(), 1))
         }],
     };
-    assert!(matches!(paginate(&doc), Err(LayoutError::InvalidDocument(_))));
+    assert!(matches!(
+        paginate(&doc),
+        Err(LayoutError::InvalidDocument(_))
+    ));
 }
 
 #[test]
 fn empty_line_list_is_rejected() {
     let doc = document(vec![para(vec![])]);
-    assert!(matches!(paginate(&doc), Err(LayoutError::InvalidDocument(_))));
+    assert!(matches!(
+        paginate(&doc),
+        Err(LayoutError::InvalidDocument(_))
+    ));
 }
 
 #[test]
@@ -615,7 +628,12 @@ fn box_places_the_line_in_the_column() {
     }])]));
     let placed: &Box = &pages[0].lines[0].box_tw;
     assert_eq!(
-        (placed.x0_tw, placed.y0_tw, placed.width_tw, placed.height_tw),
+        (
+            placed.x0_tw,
+            placed.y0_tw,
+            placed.width_tw,
+            placed.height_tw
+        ),
         (1720, 1000, 5000, 300)
     );
 }
