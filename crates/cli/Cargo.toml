@@ -12,3 +12,16 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# The composition walks the whole pipeline (T12 scope): package
+# opening, the model, the style resolution, the font store, the
+# shaper, the paginator and the renderer. All internal crates.
+mrp-units = { path = "../mrp-units" }
+ooxml-pkg = { path = "../ooxml-pkg" }
+docx-model = { path = "../docx-model" }
+docx-styles = { path = "../docx-styles" }
+fonts = { path = "../fonts" }
+shaping = { path = "../shaping" }
+layout = { path = "../layout" }
+pdf-out = { path = "../pdf-out" }
