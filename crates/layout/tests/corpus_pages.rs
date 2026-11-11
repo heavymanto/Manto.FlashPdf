@@ -42,6 +42,7 @@ use ooxml_pkg::Package;
 use shaping::Shaper;
 
 #[path = "../../docx-model/tests/fixtures/t07/slice.rs"]
+#[allow(dead_code)]
 mod slice;
 
 #[path = "fixtures/t11/pages_expected.rs"]

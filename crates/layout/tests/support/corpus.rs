@@ -160,10 +160,8 @@ pub fn compose_document(
                     });
                     segment_texts.push("(pilcrow)".to_string());
                 }
-                if closes_page {
-                    if let Some(last) = segment.last_mut() {
-                        last.page_break_after = true;
-                    }
+                if closes_page && let Some(last) = segment.last_mut() {
+                    last.page_break_after = true;
                 }
                 lines.extend(segment);
                 texts.extend(segment_texts);
