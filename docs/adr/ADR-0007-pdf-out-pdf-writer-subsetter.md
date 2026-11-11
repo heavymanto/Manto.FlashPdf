@@ -67,7 +67,7 @@ e approvate in revisione.
   post-MVP) richiederanno un emendamento di questa ADR.
 
 ## Emendamento (errata sull'albero, proposto al RED di T12 · 11 nov 2026 —
-## in attesa di ratifica del revisore)
+## ratificato dal revisore alla chiusura T12, stesso giorno, come raccomandato)
 
 L'albero registrato al RED (`cargo tree -p pdf-out`, commit del RED T12)
 smentisce due affermazioni della sezione Decisione: `pdf-writer` 0.15.0
