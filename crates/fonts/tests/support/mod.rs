@@ -64,6 +64,10 @@ pub struct FontSpec {
     /// OS/2 win: ascent, descent.
     pub win: (u16, u16),
     pub cap_height: i16,
+    /// post header: underline position, underline thickness (the
+    /// I-04 amendment ratified 11 Nov 2026 — the fields are part of
+    /// the common post header, present in every version incl. 3.0).
+    pub post: (i16, i16),
     /// Typographic family (nameID 16) when different from nameID 1.
     pub typographic_family: Option<String>,
 }
@@ -83,8 +87,20 @@ impl FontSpec {
             typo: (730, -270, 0),
             win: (850, 250),
             cap_height: 700,
+            post: (-100, 50),
             typographic_family: None,
         }
+    }
+
+    /// Sets the post header underline metrics (position, thickness).
+    // The post knobs are read by the `post_metrics` gate only; each
+    // test binary compiles this module on its own, so `store` and
+    // `corpus_fonts` see them as dead. Shared support, per-binary
+    // analysis.
+    #[allow(dead_code)]
+    pub fn with_post(mut self, position: i16, thickness: i16) -> Self {
+        self.post = (position, thickness);
+        self
     }
 }
 
@@ -167,7 +183,25 @@ fn tables_of(spec: &FontSpec) -> Vec<([u8; 4], Vec<u8>)> {
         (*b"hmtx", hmtx_table()),
         (*b"maxp", maxp_table()),
         (*b"name", name_table(spec)),
+        (*b"post", post_table(spec)),
     ]
+}
+
+/// The common 32-byte post header (version 3.0: no glyph names). The
+/// underline fields are read by the store (I-04 amendment); the
+/// italic angle is zero — upright probe faces only.
+fn post_table(spec: &FontSpec) -> Vec<u8> {
+    let mut b = Buf::new();
+    b.u32(0x0003_0000); // version 3.0
+    b.u32(0); // italic angle: 0.0
+    b.i16(spec.post.0); // underline position
+    b.i16(spec.post.1); // underline thickness
+    b.u32(0); // is fixed pitch
+    b.u32(0); // min mem type 42
+    b.u32(0); // max mem type 42
+    b.u32(0); // min mem type 1
+    b.u32(0); // max mem type 1
+    b.0
 }
 
 fn font_size(tables: &[([u8; 4], Vec<u8>)]) -> usize {
