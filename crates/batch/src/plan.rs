@@ -73,15 +73,16 @@ pub enum ExistingFiles {
     Overwrite,
 }
 
-/// The planned batch: what `run` executes. Carries the dry-run flag
-/// and, in merge mode, the merge target - the entries alone cannot
-/// tell "one shared output" from a coincidence of paths.
+/// The planned batch: what `run` executes (I-09 `BatchPlan`). The
+/// plan carries the whole `OutputMode` - not a bare merge path - so
+/// `run` tells "one shared output" from the separate-file mode on
+/// the plan alone, and the dry-run flag travels with it.
 #[derive(Debug, Clone)]
-pub struct Plan {
+pub struct BatchPlan {
     /// The entries, in execution order.
     pub entries: Vec<PlannedFile>,
-    /// The merged-PDF target (`Some` in merge mode).
-    pub merge: Option<PathBuf>,
+    /// The output side: one PDF per entry, or the one merged PDF.
+    pub output: OutputMode,
     /// Whether `run` should only report (convert nothing, write
     /// nothing, emit no progress).
     pub dry_run: bool,
@@ -114,7 +115,7 @@ pub enum FileAction {
 /// Builds the plan (I-09): discovery, output paths, actions. Never
 /// converts, never writes - a missing output directory is not an
 /// error here, `run` creates it on demand.
-pub fn plan(options: &BatchOptions) -> Result<Plan, BatchError> {
+pub fn plan(options: &BatchOptions) -> Result<BatchPlan, BatchError> {
     let inputs = discover(options)?;
     let entries = inputs
         .into_iter()
@@ -128,12 +129,9 @@ pub fn plan(options: &BatchOptions) -> Result<Plan, BatchError> {
             }
         })
         .collect();
-    Ok(Plan {
+    Ok(BatchPlan {
         entries,
-        merge: match &options.output {
-            OutputMode::Merge { file } => Some(file.clone()),
-            OutputMode::SeparateFiles { .. } => None,
-        },
+        output: options.output.clone(),
         dry_run: options.dry_run,
     })
 }
@@ -149,14 +147,13 @@ fn discover(options: &BatchOptions) -> Result<Vec<PathBuf>, BatchError> {
             recursive,
         } => {
             if !root.is_dir() {
-                return Err(BatchError::InvalidRoot(format!(
-                    "{} is not a directory",
-                    root.display()
-                )));
+                return Err(BatchError::InvalidRoot(root.clone()));
             }
             let mut found = Vec::new();
+            // A walk failure is the same typed error: the contract
+            // carries the path, not the io detail (I-09).
             walk(root, *recursive, &mut found)
-                .map_err(|err| BatchError::InvalidRoot(format!("{}: {err}", root.display())))?;
+                .map_err(|_| BatchError::InvalidRoot(root.clone()))?;
             // I-09 Q8: lexicographic on the full path, independent
             // of the filesystem order.
             found.sort();

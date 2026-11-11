@@ -29,7 +29,9 @@ use engine::{Engine, EngineOptions, FallbackDecision};
 #[path = "../../engine/tests/support/mod.rs"]
 mod support;
 
-use support::{TempDir, font_config, write_docx, write_docx_with_body, write_probe_font, TABLE_BODY};
+use support::{
+    TABLE_BODY, TempDir, font_config, write_docx, write_docx_with_body, write_probe_font,
+};
 
 /// A fixture directory with the probe font and `names.len()` docx
 /// files, plus the engine over it.
@@ -183,10 +185,7 @@ fn dry_run_converts_and_writes_nothing() {
     assert!(matches!(report.rows[0].status, FileStatus::Planned));
     // A dry-run row never composes: the decision stays the default
     // (I-09 errata, clarification 3).
-    assert!(matches!(
-        report.rows[0].decision,
-        FallbackDecision::Convert
-    ));
+    assert!(matches!(report.rows[0].decision, FallbackDecision::Convert));
     assert!(
         recorder.seen.borrow().is_empty(),
         "a dry run emits no progress events"
@@ -224,10 +223,7 @@ fn a_failing_file_does_not_abort_the_batch() {
     ));
     // A failed row has no composed document: the decision stays the
     // default (I-09 errata, clarification 3).
-    assert!(matches!(
-        report.rows[0].decision,
-        FallbackDecision::Convert
-    ));
+    assert!(matches!(report.rows[0].decision, FallbackDecision::Convert));
     // The event carries the typed EngineError (I-09): its Display
     // names the failing stage, not a bare string.
     let failures = recorder.failures.borrow().clone();
@@ -350,10 +346,7 @@ fn the_report_carries_the_fallback_decision_per_row() {
     let report = run(&engine, &planned, &Recorder::default()).expect("the batch runs");
 
     assert_eq!(report.rows.len(), 2);
-    assert!(matches!(
-        report.rows[0].decision,
-        FallbackDecision::Convert,
-    ));
+    assert!(matches!(report.rows[0].decision, FallbackDecision::Convert,));
     match &report.rows[1].decision {
         FallbackDecision::Fallback(reasons) => assert!(
             reasons

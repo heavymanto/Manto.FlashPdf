@@ -14,17 +14,20 @@
 //! in the same batch (I-07 amendment) - no arbitrary PDF is ever
 //! parsed. Sequential in T13 (I-09 Q12); rayon arrives at T14.
 //!
-//! Implemented in T13 (RED `acc23cd`).
+//! Implemented in T13 (RED `acc23cd`); realigned to the contract
+//! text by the micro-task T13a (review finding M1).
 
 mod pattern;
 mod plan;
 mod run;
 
+use std::path::PathBuf;
+
 pub use pattern::Pattern;
 pub use plan::{
-    BatchOptions, ExistingFiles, FileAction, InputSpec, OutputMode, Plan, PlannedFile, plan,
+    BatchOptions, BatchPlan, ExistingFiles, FileAction, InputSpec, OutputMode, PlannedFile, plan,
 };
-pub use run::{BatchEvent, BatchReport, FileStatus, MergedSummary, Progress, ReportRow, run};
+pub use run::{BatchEvent, BatchReport, FileReport, FileStatus, MergedSummary, Progress, run};
 
 /// Failures of the batch (typed, never a panic): planning problems
 /// and output writes. Per-file conversion failures are NOT here -
@@ -34,8 +37,8 @@ pub use run::{BatchEvent, BatchReport, FileStatus, MergedSummary, Progress, Repo
 #[derive(Debug)]
 pub enum BatchError {
     /// The input root does not exist, is not a directory, or
-    /// cannot be walked. The message names the path.
-    InvalidRoot(String),
+    /// cannot be walked (I-09: the path, not a message).
+    InvalidRoot(PathBuf),
     /// The name pattern is not valid (empty, or contains path
     /// separators). The message names the pattern.
     InvalidPattern(String),
@@ -47,7 +50,9 @@ pub enum BatchError {
 impl std::fmt::Display for BatchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BatchError::InvalidRoot(message) => write!(f, "the input root is invalid: {message}"),
+            BatchError::InvalidRoot(path) => {
+                write!(f, "the input root is invalid: {}", path.display())
+            }
             BatchError::InvalidPattern(message) => {
                 write!(f, "the name pattern is invalid: {message}")
             }

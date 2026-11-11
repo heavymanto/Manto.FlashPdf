@@ -2,24 +2,28 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! The execution side of the batch (I-09): walks the plan with an
-//! injected engine, writes the outputs (or the one merged PDF),
-//! reports every file and tells the progress trait everything, in
-//! order. Sequential in T13 (Q12). One failing file never aborts
-//! the run: it becomes a `Failed` row and the batch goes on.
+//! The execution side of the batch (I-09, realigned to the contract
+//! by the micro-task T13a): walks the plan with an injected engine,
+//! writes the outputs (or the one merged PDF), reports every file
+//! and tells the progress trait everything, in order. Every row
+//! carries the fallback decision `engine.compose` produced - the
+//! information future tasks prioritize (I-09 `FileReport.decision`).
+//! Sequential in T13 (Q12). One failing file never aborts the run:
+//! it becomes a `Failed` row and the batch goes on.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use engine::Engine;
+use engine::{Engine, EngineError, FallbackDecision};
 use pdf_out::{RenderDocument, merge as merge_documents, render};
 
-use crate::{BatchError, Plan};
+use crate::{BatchError, BatchPlan, OutputMode};
 
 /// Progress notification of the batch (I-09 Q9): typed events,
 /// owned payloads, one trait method - the CLI prints, the GUI
-/// updates, a test records.
+/// updates, a test records. The events are not `Clone`: the `Failed`
+/// payload owns the typed `EngineError` (I-09), which has no `Clone`.
 pub trait Progress {
     /// One event, in plan order.
     fn event(&self, event: BatchEvent);
@@ -27,12 +31,15 @@ pub trait Progress {
 
 /// One batch event (I-09 Q9): what just happened, with the plan
 /// index it happened to. All payloads are owned.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum BatchEvent {
-    /// A conversion attempt starts.
+    /// A conversion attempt starts, with the plan total (the GUI
+    /// progress bar denominator).
     Started {
         /// The plan index of the entry.
         index: usize,
+        /// How many entries the plan carries.
+        total: usize,
         /// The input path.
         input: PathBuf,
     },
@@ -43,23 +50,26 @@ pub enum BatchEvent {
         index: usize,
         /// The page count of the produced document.
         pages: usize,
+        /// Wall-clock conversion time.
+        ms: u128,
     },
-    /// One entry failed; the batch continues.
+    /// One entry failed; the batch continues. The error is the typed
+    /// `EngineError` (I-09): the report row carries the pre-formatted
+    /// message, the event carries the error itself.
     Failed {
         /// The plan index of the entry.
         index: usize,
-        /// The failure, already rendered as text.
-        error: String,
+        /// The failure, typed.
+        error: EngineError,
     },
     /// A planned skip was honored (the engine was never called).
     Skipped {
         /// The plan index of the entry.
         index: usize,
     },
-    /// The merged PDF was written.
+    /// The merged PDF was written (the path lives in the report's
+    /// `MergedSummary`, not here: the event says what happened).
     Merged {
-        /// The merged PDF path.
-        file: PathBuf,
         /// How many documents were fused.
         files: usize,
         /// The summed page count.
@@ -72,19 +82,26 @@ pub enum BatchEvent {
 #[derive(Debug, Default)]
 pub struct BatchReport {
     /// One row per entry, in plan order.
-    pub rows: Vec<ReportRow>,
+    pub rows: Vec<FileReport>,
     /// The merge summary (merge mode, not dry-run, at least one
     /// converted document).
     pub merged: Option<MergedSummary>,
 }
 
-/// One report row.
+/// One report row (I-09 `FileReport`): the input, what happened to
+/// it, and the fallback decision of the conversion - the information
+/// the future tasks prioritize (which documents LibreOffice should
+/// take). Rows that never composed (failed, skipped, dry-run) carry
+/// the default `Convert` decision: no recommendation is possible
+/// without a composed document (I-09 errata, clarification 3).
 #[derive(Debug)]
-pub struct ReportRow {
+pub struct FileReport {
     /// The input `.docx`.
     pub input: PathBuf,
     /// What happened to it.
     pub status: FileStatus,
+    /// The fallback decision (I-08) of this row.
+    pub decision: FallbackDecision,
 }
 
 /// The status of one input file.
@@ -100,9 +117,11 @@ pub enum FileStatus {
     /// Planned skip honored: the output was left alone.
     Skipped,
     /// The conversion failed; the batch went on. The message names
-    /// the cause.
+    /// the cause (formatted before the typed error moved into the
+    /// progress event).
     Failed(String),
-    /// A dry-run row: nothing was converted.
+    /// A dry-run row: nothing was converted (ratified by the I-09
+    /// errata of 11 Nov 2026).
     Planned,
 }
 
@@ -126,30 +145,37 @@ pub struct MergedSummary {
 /// this engine produced).
 pub fn run(
     engine: &Engine,
-    plan: &Plan,
+    plan: &BatchPlan,
     progress: &dyn Progress,
 ) -> Result<BatchReport, BatchError> {
-    let mut rows = Vec::with_capacity(plan.entries.len());
+    let total = plan.entries.len();
+    let merge_target = match &plan.output {
+        OutputMode::Merge { file } => Some(file),
+        OutputMode::SeparateFiles { .. } => None,
+    };
+    let mut rows = Vec::with_capacity(total);
     let mut documents: Vec<RenderDocument> = Vec::new();
 
     for (index, entry) in plan.entries.iter().enumerate() {
-        let status = match entry.action {
+        let (status, decision) = match entry.action {
             crate::FileAction::SkipExisting => {
                 progress.event(BatchEvent::Skipped { index });
-                FileStatus::Skipped
+                (FileStatus::Skipped, FallbackDecision::Convert)
             }
-            _ if plan.dry_run => FileStatus::Planned,
+            _ if plan.dry_run => (FileStatus::Planned, FallbackDecision::Convert),
             _ => {
                 progress.event(BatchEvent::Started {
                     index,
+                    total,
                     input: entry.input.clone(),
                 });
                 let started = Instant::now();
                 match engine.compose(&entry.input) {
                     Ok(composed) => {
+                        let decision = composed.decision;
                         let pages = composed.document.pages.len();
                         let ms = started.elapsed().as_millis();
-                        if plan.merge.is_none() {
+                        if merge_target.is_none() {
                             let bytes = render(&composed.document).map_err(|err| {
                                 BatchError::Write(format!("{}: {err}", entry.output.display()))
                             })?;
@@ -157,26 +183,28 @@ pub fn run(
                         } else {
                             documents.push(composed.document);
                         }
-                        progress.event(BatchEvent::Converted { index, pages });
-                        FileStatus::Converted { pages, ms }
+                        progress.event(BatchEvent::Converted { index, pages, ms });
+                        (FileStatus::Converted { pages, ms }, decision)
                     }
                     Err(err) => {
-                        progress.event(BatchEvent::Failed {
-                            index,
-                            error: err.to_string(),
-                        });
-                        FileStatus::Failed(err.to_string())
+                        // The row keeps the message, the event keeps
+                        // the typed error: EngineError is not Clone,
+                        // so the string forms before the move.
+                        let message = err.to_string();
+                        progress.event(BatchEvent::Failed { index, error: err });
+                        (FileStatus::Failed(message), FallbackDecision::Convert)
                     }
                 }
             }
         };
-        rows.push(ReportRow {
+        rows.push(FileReport {
             input: entry.input.clone(),
             status,
+            decision,
         });
     }
 
-    let merged = match (&plan.merge, plan.dry_run) {
+    let merged = match (merge_target, plan.dry_run) {
         (Some(file), false) if !documents.is_empty() => {
             let document = merge_documents(&documents)
                 .map_err(|err| BatchError::Write(format!("{}: {err}", file.display())))?;
@@ -185,11 +213,7 @@ pub fn run(
             let bytes = render(&document)
                 .map_err(|err| BatchError::Write(format!("{}: {err}", file.display())))?;
             write_pdf(file, &bytes)?;
-            progress.event(BatchEvent::Merged {
-                file: file.clone(),
-                files,
-                pages,
-            });
+            progress.event(BatchEvent::Merged { files, pages });
             Some(MergedSummary {
                 file: file.clone(),
                 files,
