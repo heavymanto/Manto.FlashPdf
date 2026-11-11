@@ -63,7 +63,9 @@ const PPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     "w:keepLines",
     "w:framePr",
     "w:suppressLineNumbers",
-    "w:pBdr",
+    // `w:pBdr` left this list in T11a (I-02 amendment, 11 Nov
+    // 2026): its bottom side is parsed; the other sides are
+    // counted under qualified names inside the subtree parser.
     "w:shd",
     "w:suppressAutoHyphens",
     "w:kinsoku",

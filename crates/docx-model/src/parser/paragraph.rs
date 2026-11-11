@@ -9,10 +9,11 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::ModelError;
 use crate::paragraph::{
-    Alignment, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps, TabAlignment,
-    TabLeader, TabStop,
+    Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
+    TabAlignment, TabLeader, TabStop,
 };
 use crate::run::{FieldRef, Hyperlink, Run, RunContent};
+use crate::table::BorderStyle;
 use crate::unsupported::Feature;
 
 use super::run::parse_run;
@@ -235,6 +236,9 @@ fn parse_ppr(
                     "w:numPr" => {
                         props.props.numbering = parse_numpr(scanner, context, empty)?;
                     }
+                    "w:pBdr" => {
+                        props.props.border_bottom = parse_pbdr(scanner, context, empty)?;
+                    }
                     // R-01 D10: the paragraph-mark rPr is not
                     // representable in I-02 today (a dedicated field
                     // lands in T11); the subtree is skipped and
@@ -272,6 +276,109 @@ struct ParagraphProperties {
     tabs: Vec<TabStop>,
     section: Option<SectionProps>,
     props: ParagraphProps,
+}
+
+/// Parse `w:pBdr` (I-02 amendment, 11 Nov 2026): only the bottom
+/// side is modeled - it feeds the paragraph-boundary step (R-04
+/// section 4.1 errata). The other sides are counted under their
+/// qualified names, never silent (R-01 D9); anything unknown
+/// inside the subtree becomes `Feature::Other`.
+fn parse_pbdr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+) -> Result<Option<BorderBottom>, ModelError> {
+    let mut bottom = None;
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "w:bottom" => {
+                            bottom = parse_border_bottom(scanner, &element)?;
+                            // A side without `w:val` cannot say what
+                            // it is: counted, never silent (R-01
+                            // D9). A `nil` bottom is a value and
+                            // stays parsed.
+                            if bottom.is_none() {
+                                context.note_skipped("w:pBdr/w:bottom");
+                            }
+                            scanner.skip_content(empty)?;
+                        }
+                        "w:top" => {
+                            context.note_skipped("w:pBdr/w:top");
+                            scanner.skip_content(empty)?;
+                        }
+                        "w:left" => {
+                            context.note_skipped("w:pBdr/w:left");
+                            scanner.skip_content(empty)?;
+                        }
+                        "w:right" => {
+                            context.note_skipped("w:pBdr/w:right");
+                            scanner.skip_content(empty)?;
+                        }
+                        "w:between" => {
+                            context.note_skipped("w:pBdr/w:between");
+                            scanner.skip_content(empty)?;
+                        }
+                        name if is_allowlisted(name) => {
+                            context.note_skipped(name);
+                            scanner.skip_content(empty)?;
+                        }
+                        _ => {
+                            context.note_unsupported(feature_other(element.name().as_ref()));
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "w:pBdr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(bottom)
+}
+
+/// Parse one `w:bottom` side (I-02 amendment): `w:val` (style),
+/// `w:sz` (eighths of a point) and `w:space` (points). The color
+/// is not carried: the border feeds the vertical geometry only,
+/// rendering concerns land in T12. Without `w:val` there is no
+/// border to model: the side is counted, never silent.
+fn parse_border_bottom(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+) -> Result<Option<BorderBottom>, ModelError> {
+    let Some(value) = scanner.attribute(element, "w:val")? else {
+        return Ok(None);
+    };
+    // "nil" and "none" are the explicit no-border of ST_Border;
+    // anything unknown is preserved raw (the BorderStyle
+    // contract).
+    let style = match value.as_str() {
+        "nil" | "none" => BorderStyle::Nil,
+        "single" => BorderStyle::Single,
+        "double" => BorderStyle::Double,
+        "dashed" => BorderStyle::Dashed,
+        "dotted" => BorderStyle::Dotted,
+        other => BorderStyle::Other(other.to_owned()),
+    };
+    let width_eighths = scanner
+        .attribute_u32(element, "w:sz")?
+        .map(|sz| sz.min(u8::MAX as u32) as u8)
+        .unwrap_or(0);
+    let space_pt = scanner
+        .attribute_u32(element, "w:space")?
+        .map(|space| space.min(u8::MAX as u32) as u8)
+        .unwrap_or(0);
+    Ok(Some(BorderBottom {
+        style,
+        width_eighths,
+        space_pt,
+    }))
 }
 
 /// Parse `w:numPr` (I-02 decision 9): the numbering reference of a

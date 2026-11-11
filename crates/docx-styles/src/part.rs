@@ -14,7 +14,10 @@ use crate::cascade::{CascadeParagraph, CascadeRun, FontSlots, SlotRef};
 use crate::error::StylesError;
 use crate::report::{Property, StyleType};
 use crate::xml::{Scanner, attribute, attribute_i32, attribute_u32, on_off};
-use docx_model::{Alignment, Color, LineSpacing, ThemeFontKind, UnderlineStyle, VertAlign};
+use docx_model::{
+    Alignment, BorderBottom, BorderStyle, Color, LineSpacing, ThemeFontKind, UnderlineStyle,
+    VertAlign,
+};
 use mrp_units::{HalfPoints, Twips};
 
 /// What one declaration block (`w:docDefaults`, or the `w:pPr` +
@@ -319,8 +322,7 @@ fn parse_ppr(
                         paragraph.numbering = parse_numpr(scanner, empty)?;
                     }
                     "w:pBdr" => {
-                        drop_one(dropped, Property::ParagraphBorder);
-                        scanner.skip_content(empty)?;
+                        parse_pbdr(scanner, paragraph, dropped, empty)?;
                     }
                     "w:outlineLvl" => {
                         drop_one(dropped, Property::OutlineLevel);
@@ -347,6 +349,83 @@ fn parse_ppr(
             _ => {}
         }
     }
+}
+
+/// `w:pBdr` inside a style (I-02 amendment, 11 Nov 2026): only the
+/// bottom side is modeled - it feeds the paragraph-boundary step
+/// (R-04 section 4.1 errata; in the corpus it lives in the Title
+/// and IntenseQuote styles, never in a direct pPr). The other
+/// sides are counted as dropped, never silent (R-01 D9).
+fn parse_pbdr(
+    scanner: &mut Scanner<'_>,
+    paragraph: &mut CascadeParagraph,
+    dropped: &mut Vec<(Property, usize)>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
+                "w:bottom" => {
+                    if let Some(border) = parse_border_bottom(scanner, &element)? {
+                        paragraph.border_bottom = Some(border);
+                    } else {
+                        // Without `w:val` there is no border to
+                        // model: counted, never silent.
+                        drop_one(dropped, Property::ParagraphBorder);
+                    }
+                    scanner.skip_content(empty)?;
+                }
+                "w:top" | "w:left" | "w:right" | "w:between" => {
+                    drop_one(dropped, Property::ParagraphBorder);
+                    scanner.skip_content(empty)?;
+                }
+                name => {
+                    drop_one(dropped, Property::Other(name.to_owned()));
+                    scanner.skip_content(empty)?;
+                }
+            },
+            Event::End(element) if element.name().as_ref() == "w:pBdr" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// One `w:bottom` side of a `w:pBdr` (I-02 amendment): `w:val`
+/// (style), `w:sz` (eighths of a point) and `w:space` (points),
+/// matching the I-02 parser semantics one to one. The color is
+/// not carried: the border feeds the vertical geometry only.
+fn parse_border_bottom(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+) -> Result<Option<BorderBottom>, StylesError> {
+    let Some(value) = attribute(scanner, element, "w:val")? else {
+        return Ok(None);
+    };
+    let style = match value.as_str() {
+        "nil" | "none" => BorderStyle::Nil,
+        "single" => BorderStyle::Single,
+        "double" => BorderStyle::Double,
+        "dashed" => BorderStyle::Dashed,
+        "dotted" => BorderStyle::Dotted,
+        other => BorderStyle::Other(other.to_owned()),
+    };
+    let width_eighths = attribute_u32(scanner, element, "w:sz")?
+        .map(|sz| sz.min(u8::MAX as u32) as u8)
+        .unwrap_or(0);
+    let space_pt = attribute_u32(scanner, element, "w:space")?
+        .map(|space| space.min(u8::MAX as u32) as u8)
+        .unwrap_or(0);
+    Ok(Some(BorderBottom {
+        style,
+        width_eighths,
+        space_pt,
+    }))
 }
 
 /// `w:numPr` inside a style (R-01 par. 5): the numbering reference

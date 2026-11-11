@@ -37,8 +37,8 @@ pub use error::ModelError;
 pub use extract::ParagraphText;
 pub use image::{Dimensions, ImageRef, WrapKind};
 pub use paragraph::{
-    Alignment, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps, TabAlignment,
-    TabLeader, TabStop,
+    Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
+    TabAlignment, TabLeader, TabStop,
 };
 pub use parser::parse;
 pub use run::{

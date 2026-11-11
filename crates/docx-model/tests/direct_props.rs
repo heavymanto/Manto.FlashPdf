@@ -181,9 +181,7 @@ fn unrepresentable_ppr_children_are_counted() {
     // are counted, never silent. (`w:pBdr` left this list in T11a:
     // its bottom side is parsed, the other sides have their own
     // test below.)
-    let document = parse_body(
-        r#"<w:p><w:pPr><w:keepLines/><w:jc w:val="center"/></w:pPr></w:p>"#,
-    );
+    let document = parse_body(r#"<w:p><w:pPr><w:keepLines/><w:jc w:val="center"/></w:pPr></w:p>"#);
     assert_eq!(skipped_count(&document, "w:keepLines"), Some(1));
     assert_eq!(
         paragraph(&document, 0).props.alignment,
@@ -260,8 +258,9 @@ fn pbdr_nil_and_unknown_values_and_missing_attributes() {
             space_pt: 0
         })
     );
-    let document =
-        parse_body(r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="wave" w:sz="4"/></w:pBdr></w:pPr></w:p>"#);
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="wave" w:sz="4"/></w:pBdr></w:pPr></w:p>"#,
+    );
     assert_eq!(
         paragraph(&document, 0).props.border_bottom,
         Some(BorderBottom {

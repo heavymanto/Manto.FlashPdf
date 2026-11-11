@@ -12,8 +12,8 @@
 //! at the end.
 
 use docx_model::{
-    Alignment, Color, Indent, LineSpacing, NumberingRef, ParagraphProps, RunProps, ThemeFontKind,
-    UnderlineStyle, VertAlign,
+    Alignment, BorderBottom, Color, Indent, LineSpacing, NumberingRef, ParagraphProps, RunProps,
+    ThemeFontKind, UnderlineStyle, VertAlign,
 };
 use mrp_units::{HalfPoints, Twips};
 
@@ -51,6 +51,9 @@ pub(crate) struct CascadeParagraph {
     pub keep_with_next: Option<bool>,
     pub widow_control: Option<bool>,
     pub numbering: Option<NumberingRef>,
+    /// Bottom paragraph border (I-02 amendment, 11 Nov 2026): a
+    /// declared `Nil` is a value and suppresses a lower `Single`.
+    pub border_bottom: Option<BorderBottom>,
 }
 
 impl CascadeParagraph {
@@ -68,6 +71,7 @@ impl CascadeParagraph {
         self.keep_with_next = higher.keep_with_next.or(self.keep_with_next);
         self.widow_control = higher.widow_control.or(self.widow_control);
         self.numbering = higher.numbering.or(self.numbering);
+        self.border_bottom = higher.border_bottom.clone().or(self.border_bottom.take());
     }
 
     /// Fold the cascade onto the direct properties of one
@@ -92,6 +96,10 @@ impl CascadeParagraph {
             numbering: direct.numbering.or(self.numbering),
             // Only the direct stops survive (I-03 extension).
             tabs: direct.tabs.clone(),
+            border_bottom: direct
+                .border_bottom
+                .clone()
+                .or_else(|| self.border_bottom.clone()),
         }
     }
 }

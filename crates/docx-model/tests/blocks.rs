@@ -44,6 +44,7 @@ fn paragraph_carries_style_props_and_tabs() {
                 alignment: TabAlignment::Right,
                 leader: Some(TabLeader::Dots),
             }],
+            border_bottom: None,
         },
         runs: Vec::new(),
     };

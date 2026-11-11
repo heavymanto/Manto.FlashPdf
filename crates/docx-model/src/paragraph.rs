@@ -7,6 +7,7 @@
 //! tab stops.
 
 use crate::run::Run;
+use crate::table::BorderStyle;
 use mrp_units::Twips;
 
 /// A paragraph of the body (I-02).
@@ -48,6 +49,10 @@ pub struct ParagraphProps {
     pub numbering: Option<NumberingRef>,
     /// Tab stops (decision 9): ready for T07/T11.
     pub tabs: Vec<TabStop>,
+    /// Bottom paragraph border (`w:pBdr/w:bottom`, I-02 amendment
+    /// of 11 Nov 2026): feeds the paragraph-boundary step (R-04
+    /// section 4.1 errata). `None` = inherit from the style chain.
+    pub border_bottom: Option<BorderBottom>,
 }
 
 /// Horizontal alignment (I-02 minor enum, decision 6).
@@ -86,6 +91,24 @@ pub struct Indent {
     pub first_line: Option<Twips>,
     /// First line pulled back to the left (hanging indent).
     pub hanging: Option<Twips>,
+}
+
+/// The bottom paragraph border (I-02 amendment, 11 Nov 2026):
+/// only what the paragraph-boundary step of R-04 section 4.1
+/// (errata) needs. The vertical contribution in layout is
+/// `space_pt + width_eighths / 8` points; `Nil` contributes
+/// nothing. Not `Copy`: the style can carry `BorderStyle::Other`.
+/// The other sides stay out of MVP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BorderBottom {
+    /// Border style; reuses the table enum. `Nil` is the explicit
+    /// "no border" and, as a value, suppresses a lower
+    /// declaration in the cascade (R-01 par. 4.5).
+    pub style: BorderStyle,
+    /// Line width in eighths of a point (`w:sz`, 8 = 1 pt).
+    pub width_eighths: u8,
+    /// Gap between border and text in points (`w:space`).
+    pub space_pt: u8,
 }
 
 /// Reference to a list numbering definition (I-02 decision 9):

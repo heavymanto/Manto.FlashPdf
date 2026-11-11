@@ -102,7 +102,9 @@ pub enum Property {
     /// `w:spacing` inside `w:rPr` (character spacing, not line
     /// spacing).
     CharacterSpacing,
-    /// `w:pBdr` (visible in the goldens: the bar under titles).
+    /// `w:pBdr` sides other than the modeled `w:bottom` (I-02
+    /// amendment, 11 Nov 2026: the bottom feeds the boundary step;
+    /// the bar under titles is parsed, the other sides drop).
     ParagraphBorder,
     /// `w:outlineLvl`.
     OutlineLevel,
