@@ -20,14 +20,13 @@ name = "mrp"
 path = "src/main.rs"
 
 [dependencies]
-# The composition walks the whole pipeline (T12 scope): package
-# opening, the model, the style resolution, the font store, the
-# shaper, the paginator and the renderer. All internal crates.
-mrp-units = { path = "../mrp-units" }
-ooxml-pkg = { path = "../ooxml-pkg" }
+# Thin over the engine since T13 (I-08 Q5): the whole walk - and
+# the composition modules the L1 suites address - lives there.
+engine = { path = "../engine" }
+
+[dev-dependencies]
+# The L1 suites of T12 address the composition types directly.
 docx-model = { path = "../docx-model" }
-docx-styles = { path = "../docx-styles" }
-fonts = { path = "../fonts" }
-shaping = { path = "../shaping" }
 layout = { path = "../layout" }
+mrp-units = { path = "../mrp-units" }
 pdf-out = { path = "../pdf-out" }

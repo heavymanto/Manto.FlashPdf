@@ -14,4 +14,46 @@
 //! in the same batch (I-07 amendment) - no arbitrary PDF is ever
 //! parsed. Sequential in T13 (I-09 Q12); rayon arrives at T14.
 //!
-//! RED stage of T13: the contract types do not exist yet.
+//! Implemented in T13 (RED `acc23cd`).
+
+mod pattern;
+mod plan;
+mod run;
+
+pub use pattern::Pattern;
+pub use plan::{
+    BatchOptions, ExistingFiles, FileAction, InputSpec, OutputMode, Plan, PlannedFile, plan,
+};
+pub use run::{BatchEvent, BatchReport, FileStatus, MergedSummary, Progress, ReportRow, run};
+
+/// Failures of the batch (typed, never a panic): planning problems
+/// and output writes. Per-file conversion failures are NOT here -
+/// they become `Failed` rows of the report and the batch goes on
+/// (I-09 principle: one bad file never aborts the run).
+#[non_exhaustive]
+#[derive(Debug)]
+pub enum BatchError {
+    /// The input root does not exist, is not a directory, or
+    /// cannot be walked. The message names the path.
+    InvalidRoot(String),
+    /// The name pattern is not valid (empty, or contains path
+    /// separators). The message names the pattern.
+    InvalidPattern(String),
+    /// An output PDF could not be written (or the merged PDF could
+    /// not be produced). The message names the path and the cause.
+    Write(String),
+}
+
+impl std::fmt::Display for BatchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BatchError::InvalidRoot(message) => write!(f, "the input root is invalid: {message}"),
+            BatchError::InvalidPattern(message) => {
+                write!(f, "the name pattern is invalid: {message}")
+            }
+            BatchError::Write(message) => write!(f, "the output does not write: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for BatchError {}

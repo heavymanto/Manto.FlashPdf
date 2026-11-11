@@ -1,0 +1,88 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The merge amendment of the render contract (I-07, Q6 ratified
+//! 11 Nov 2026): fuses the render documents MRP produced in the
+//! same batch into one. Pages concatenate in the input order (the
+//! plan order of I-09), the font table unifies with the run
+//! references remapped, and the document metadata drops except the
+//! producer of the first document - no invented information.
+//!
+//! Pure over the inputs: no I/O, no clocks; `render` of a merge is
+//! deterministic like any other document. Arbitrary PDFs are not
+//! parsed here (a declared non-goal of I-09: merging foreign PDFs
+//! is a separate feature, if ever, with its own ADR).
+
+use crate::types::{Metadata, PdfOutError, RenderDocument, RenderFont};
+
+/// Fuses `documents` into one render document (I-07 amendment).
+/// Faces deduplicate by `(bytes, face_index)` - the same program in
+/// the same collection slot is the same face, wherever it was
+/// selected first; the Unicode and width maps of a re-met face
+/// merge in with first-write-wins semantics, exactly like the
+/// composition builders accumulate them. The batch is never empty
+/// (the caller plans it), but an empty slice is a typed error, not
+/// a panic.
+pub fn merge(documents: &[RenderDocument]) -> Result<RenderDocument, PdfOutError> {
+    let Some(first) = documents.first() else {
+        return Err(PdfOutError::InvalidDocument(
+            "nothing to merge: the batch is empty".to_string(),
+        ));
+    };
+    let producer = first.metadata.producer.clone();
+
+    let mut pages = Vec::new();
+    let mut fonts: Vec<RenderFont> = Vec::new();
+    for document in documents {
+        // Old font index -> merged index, per document.
+        let mut remap = Vec::with_capacity(document.fonts.len());
+        for font in &document.fonts {
+            let merged = match fonts.iter().position(|existing| {
+                existing.face_index == font.face_index && existing.bytes == font.bytes
+            }) {
+                Some(index) => {
+                    // Same face met through another document: the
+                    // glyph coverage is the union of both uses.
+                    let existing = &mut fonts[index];
+                    for (id, text) in &font.to_unicode {
+                        existing
+                            .to_unicode
+                            .entry(*id)
+                            .or_insert_with(|| text.clone());
+                    }
+                    for (id, width) in &font.widths {
+                        existing.widths.entry(*id).or_insert(*width);
+                    }
+                    index
+                }
+                None => {
+                    let index = fonts.len();
+                    fonts.push(font.clone());
+                    index
+                }
+            };
+            remap.push(merged);
+        }
+        for page in &document.pages {
+            let mut page = page.clone();
+            for line in &mut page.lines {
+                for run in &mut line.runs {
+                    run.font = remap[run.font];
+                }
+            }
+            pages.push(page);
+        }
+    }
+
+    Ok(RenderDocument {
+        pages,
+        fonts,
+        metadata: Metadata {
+            title: None,
+            author: None,
+            subject: None,
+            producer,
+        },
+    })
+}

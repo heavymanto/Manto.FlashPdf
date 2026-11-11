@@ -56,13 +56,10 @@ name = "cli"
 version = "0.1.0"
 dependencies = [
  "docx-model",
- "docx-styles",
- "fonts",
+ "engine",
  "layout",
  "mrp-units",
- "ooxml-pkg",
  "pdf-out",
- "shaping",
 ]
 
 [[package]]

@@ -21,11 +21,13 @@
 //!
 //! Implemented in T12.
 
+mod merge;
 mod numbers;
 mod render;
 mod types;
 mod underline;
 
+pub use merge::merge;
 pub use render::render;
 pub use types::{
     Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, PostUnderline, RenderDocument,

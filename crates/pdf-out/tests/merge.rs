@@ -87,7 +87,7 @@ fn merge_rejects_an_empty_batch() {
 #[test]
 fn merge_of_one_document_keeps_it_intact() {
     let doc = one_page_document(11906, &face_a(), 0);
-    let merged = merge(&[doc.clone()]).expect("a single document merges");
+    let merged = merge(std::slice::from_ref(&doc)).expect("a single document merges");
     assert_eq!(merged.pages.len(), 1);
     assert_eq!(merged.pages[0].width_tw, Twips::new(11906));
     assert_eq!(merged.fonts.len(), 1);

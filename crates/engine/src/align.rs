@@ -2,10 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! The `w:jc` placement law (task T12, CLI composition): the final
-//! origin and advances of a line's glyphs inside its R-05 box. Pure
-//! math over the box, the line width and the glyph advances - the
-//! walk that produces the inputs lives in [`crate::compose`].
+//! The `w:jc` placement law (task T12 in the CLI, engine crate
+//! since T13, I-08 Q5): the final origin and advances of a line's
+//! glyphs inside its R-05 box. Pure math over the box, the line
+//! width and the glyph advances - the walk that produces the
+//! inputs lives in [`crate::compose`].
 
 use docx_model::Alignment;
 use mrp_units::Twips;

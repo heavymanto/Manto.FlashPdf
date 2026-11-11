@@ -2,12 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! The composition (task T12, CLI): the production promotion of the
-//! T10/T11 bench walk - the same segments, the same thread, the same
-//! breaking and pagination - extended with the placement side the
-//! gates never needed: the glyph data of every broken line (I-05
-//! amendment), the `w:jc` law ([`crate::align`]), the render font
-//! table with its ToUnicode maps (I-07) and the metadata.
+//! The composition (task T12 in the CLI, engine crate since T13,
+//! I-08 Q5): the production promotion of the T10/T11 bench walk -
+//! the same segments, the same thread, the same breaking and
+//! pagination - extended with the placement side the gates never
+//! needed: the glyph data of every broken line (I-05 amendment),
+//! the `w:jc` law ([`crate::align`]), the render font table with
+//! its ToUnicode maps (I-07) and the metadata.
 //!
 //! Declared simplifications, all inherited from the frozen gates:
 //! tables are skipped (not part of the T12 text-only scope);
@@ -21,21 +22,18 @@
 //! position).
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
 
 use docx_model::{
     Alignment, Block, BreakKind as WordBreak, Color as DocxColor, DocProperties, Document,
-    LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section, parse,
+    LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section,
 };
 use docx_styles::Styles;
-use fonts::{FontFace, FontStore, FontStoreConfig, FontStyle};
-use layout::{Document as LayoutDocument, LineFlow, Page, ParagraphFlow, SectionFrame, paginate};
-use ooxml_pkg::Package;
-use pdf_out::{
-    Metadata, PostUnderline, RenderDocument, RenderFont, RenderLine, RenderPage, render,
-};
+use fonts::{FontFace, FontStore, FontStyle};
+use layout::{Document as LayoutDocument, LineFlow, Page, ParagraphFlow, SectionFrame};
+use pdf_out::{Metadata, PostUnderline, RenderDocument, RenderFont, RenderLine, RenderPage};
 use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper};
 
+use crate::EngineError;
 use crate::align::{ComposedLine, LineGlyph, LineRun, place_line};
 
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
@@ -116,8 +114,8 @@ pub fn glyph_width_units(advance_pt: f64, size_pt: f64) -> u16 {
 }
 
 /// The fixed producer string (I-07 Q4): the product name and
-/// version, deterministic per build.
-fn producer() -> String {
+/// version, deterministic per build. Engine-internal since T13.
+pub(crate) fn producer() -> String {
     format!("MRP {}", env!("CARGO_PKG_VERSION"))
 }
 
@@ -162,153 +160,35 @@ pub fn assemble_document(
     }
 }
 
-/// Failures of the conversion (typed, never a panic): each stage
-/// keeps its own error, plus the composition guarantees.
-#[non_exhaustive]
-#[derive(Debug)]
-pub enum ConvertError {
-    /// The package could not be opened (I-01).
-    Open(ooxml_pkg::PkgError),
-    /// The document part could not be parsed (I-02).
-    Parse(docx_model::ModelError),
-    /// The style tables could not be read (I-03).
-    Styles(docx_styles::StylesError),
-    /// The font store could not be opened (I-04).
-    FontStore(fonts::FontStoreError),
-    /// A selected face could not be loaded (I-04).
-    FontLoad(fonts::FontError),
-    /// A run could not be shaped (I-05).
-    Shape(shaping::ShapingError),
-    /// The document does not paginate (I-06).
-    Layout(layout::LayoutError),
-    /// The render document is incoherent (I-07).
-    Render(pdf_out::PdfOutError),
-    /// The document violates a composition guarantee: a resolved
-    /// run without family or size (docDefaults, R-01), a glyph id
-    /// beyond u16. The message names the cause.
-    Incoherent(String),
-}
-
-impl std::fmt::Display for ConvertError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ConvertError::Open(err) => write!(f, "the package does not open: {err}"),
-            ConvertError::Parse(err) => write!(f, "the document does not parse: {err}"),
-            ConvertError::Styles(err) => write!(f, "the styles do not resolve: {err}"),
-            ConvertError::FontStore(err) => write!(f, "the font store does not open: {err:?}"),
-            ConvertError::FontLoad(err) => write!(f, "the face does not load: {err:?}"),
-            ConvertError::Shape(err) => write!(f, "the run does not shape: {err}"),
-            ConvertError::Layout(err) => write!(f, "the document does not paginate: {err}"),
-            ConvertError::Render(err) => write!(f, "the document does not render: {err}"),
-            ConvertError::Incoherent(message) => {
-                write!(f, "the document does not compose: {message}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ConvertError {}
-
-impl From<ooxml_pkg::PkgError> for ConvertError {
-    fn from(err: ooxml_pkg::PkgError) -> Self {
-        ConvertError::Open(err)
-    }
-}
-
-impl From<docx_model::ModelError> for ConvertError {
-    fn from(err: docx_model::ModelError) -> Self {
-        ConvertError::Parse(err)
-    }
-}
-
-impl From<docx_styles::StylesError> for ConvertError {
-    fn from(err: docx_styles::StylesError) -> Self {
-        ConvertError::Styles(err)
-    }
-}
-
-impl From<fonts::FontStoreError> for ConvertError {
-    fn from(err: fonts::FontStoreError) -> Self {
-        ConvertError::FontStore(err)
-    }
-}
-
-impl From<fonts::FontError> for ConvertError {
-    fn from(err: fonts::FontError) -> Self {
-        ConvertError::FontLoad(err)
-    }
-}
-
-impl From<shaping::ShapingError> for ConvertError {
-    fn from(err: shaping::ShapingError) -> Self {
-        ConvertError::Shape(err)
-    }
-}
-
-impl From<layout::LayoutError> for ConvertError {
-    fn from(err: layout::LayoutError) -> Self {
-        ConvertError::Layout(err)
-    }
-}
-
-impl From<pdf_out::PdfOutError> for ConvertError {
-    fn from(err: pdf_out::PdfOutError) -> Self {
-        ConvertError::Render(err)
-    }
-}
-
-/// Converts one `.docx` package to PDF bytes (the T12 entry point):
-/// the whole pipeline - package, model, styles, fonts, shaping,
-/// breaking, pagination, placement, rendering. The same file
-/// converts to the same bytes (I-07 determinism); nothing panics
-/// and nothing hangs (the package limits of I-01 apply).
-pub fn convert(docx: &Path) -> Result<Vec<u8>, ConvertError> {
-    let package = Package::open(docx)?;
-    let document = parse(&package)?;
-    let styles = Styles::from_package(&package)?;
-    let store = FontStore::open(&FontStoreConfig {
-        include_system: true,
-        ..FontStoreConfig::default()
-    })?;
-    let shaper = Shaper::new();
-    let composed = compose(&document, &styles, &store, &shaper)?;
-    let pages = paginate(&composed.layout)?;
-    let render_document = assemble_document(
-        &composed.section_sizes,
-        &composed.lines,
-        &pages,
-        composed.fonts,
-        metadata(&document.properties, &producer()),
-    );
-    Ok(render(&render_document)?)
-}
-
-/// The composed document: the paginator input plus everything the
-/// placement needs that `layout` deliberately does not carry (I-06:
-/// no text in the layout input).
-struct Composed {
-    layout: LayoutDocument,
+/// The composed walk output: everything the engine needs to finish
+/// the document - the paginator input plus the placement data that
+/// `layout` deliberately does not carry (I-06: no text in the
+/// layout input). Renamed from the T12 `Composed` when that name
+/// became the public compose result (I-08 amendment).
+pub(crate) struct WalkOutput {
+    pub(crate) layout: LayoutDocument,
     /// Per paragraph, its lines in the same order as
     /// `ParagraphFlow::lines` - the placement key of I-06.
-    lines: Vec<Vec<ComposedLine>>,
+    pub(crate) lines: Vec<Vec<ComposedLine>>,
     /// Page size per section index, in twips.
-    section_sizes: Vec<(i32, i32)>,
+    pub(crate) section_sizes: Vec<(i32, i32)>,
     /// The finished render fonts (with their ToUnicode maps).
-    fonts: Vec<RenderFont>,
+    pub(crate) fonts: Vec<RenderFont>,
 }
-
 /// Composes one document into the layout input plus the placement
 /// data: every section as a frame (R-12 D1), every top-level
 /// paragraph with its resolved properties (R-04) and its broken
 /// lines (I-05) - the same walk the T10/T11 gates froze, now
 /// retaining the glyphs. Tables are skipped: they are not
 /// pagination anchors in the text-only scope (declared lacuna).
-fn compose(
+/// Engine-internal since T13 (I-08 Q5): the entry points are
+/// `Engine::convert`/`Engine::compose`.
+pub(crate) fn compose_document(
     document: &Document,
     styles: &Styles,
     store: &FontStore,
     shaper: &Shaper,
-) -> Result<Composed, ConvertError> {
+) -> Result<WalkOutput, EngineError> {
     let sections: Vec<SectionFrame> = document
         .sections
         .iter()
@@ -421,7 +301,7 @@ fn compose(
         }
     }
 
-    Ok(Composed {
+    Ok(WalkOutput {
         layout: LayoutDocument {
             sections,
             paragraphs,
@@ -454,7 +334,7 @@ impl Walk<'_> {
         &self,
         chunks: &[Chunk<'_>],
         table: &mut FontTable,
-    ) -> Result<(Vec<ShapeRun>, Vec<LineRun>), ConvertError> {
+    ) -> Result<(Vec<ShapeRun>, Vec<LineRun>), EngineError> {
         let mut shape_runs = Vec::new();
         let mut line_runs = Vec::new();
         for chunk in chunks {
@@ -463,7 +343,7 @@ impl Walk<'_> {
             }
             let props = self.styles.resolve_run(self.paragraph, chunk.run);
             let family = props.font_family.clone().ok_or_else(|| {
-                ConvertError::Incoherent(
+                EngineError::Incoherent(
                     "a resolved run carries no font family (docDefaults, R-01)".to_string(),
                 )
             })?;
@@ -471,7 +351,7 @@ impl Walk<'_> {
                 .font_size
                 .map(|size| size.to_points())
                 .ok_or_else(|| {
-                    ConvertError::Incoherent(
+                    EngineError::Incoherent(
                         "a resolved run carries no font size (docDefaults, R-01)".to_string(),
                     )
                 })?;
@@ -509,12 +389,12 @@ impl Walk<'_> {
         broken_line: &shaping::Line,
         line_runs: &[LineRun],
         table: &mut FontTable,
-    ) -> Result<(LineFlow, ComposedLine), ConvertError> {
+    ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let mut glyphs = Vec::with_capacity(broken_line.glyph_end - broken_line.glyph_start);
         for index in broken_line.glyph_start..broken_line.glyph_end {
             let data = shaped.glyph(index);
             let id = u16::try_from(data.id).map_err(|_| {
-                ConvertError::Incoherent(format!("glyph id {} exceeds the u16 face range", data.id))
+                EngineError::Incoherent(format!("glyph id {} exceeds the u16 face range", data.id))
             })?;
             let stretchable = is_space_cluster(data.cluster);
             glyphs.push(LineGlyph {
@@ -550,7 +430,7 @@ impl Walk<'_> {
 
     /// The flow/placement pair of an empty paragraph or segment
     /// (R-04 D3: one pilcrow step, no visible glyph).
-    fn pilcrow(&self, table: &mut FontTable) -> Result<(LineFlow, ComposedLine), ConvertError> {
+    fn pilcrow(&self, table: &mut FontTable) -> Result<(LineFlow, ComposedLine), EngineError> {
         let metrics = self.pilcrow_metrics(table)?;
         Ok((
             LineFlow {
@@ -573,10 +453,10 @@ impl Walk<'_> {
     /// (R-04 D3): the paragraph's default run - `Run::default()`
     /// resolved through the style cascade - shaped on a probe
     /// glyph.
-    fn pilcrow_metrics(&self, table: &mut FontTable) -> Result<LineMetrics, ConvertError> {
+    fn pilcrow_metrics(&self, table: &mut FontTable) -> Result<LineMetrics, EngineError> {
         let props = self.styles.resolve_run(self.paragraph, &Run::default());
         let family = props.font_family.clone().ok_or_else(|| {
-            ConvertError::Incoherent(
+            EngineError::Incoherent(
                 "a resolved run carries no font family (docDefaults, R-01)".to_string(),
             )
         })?;
@@ -584,7 +464,7 @@ impl Walk<'_> {
             .font_size
             .map(|size| size.to_points())
             .ok_or_else(|| {
-                ConvertError::Incoherent(
+                EngineError::Incoherent(
                     "a resolved run carries no font size (docDefaults, R-01)".to_string(),
                 )
             })?;
@@ -605,7 +485,7 @@ impl Walk<'_> {
             .next()
             .map(|line| line.metrics)
             .ok_or_else(|| {
-                ConvertError::Incoherent("the pilcrow probe glyph produced no line".to_string())
+                EngineError::Incoherent("the pilcrow probe glyph produced no line".to_string())
             })
     }
 }
@@ -647,7 +527,7 @@ impl FontTable {
         family: &str,
         bold: bool,
         italic: bool,
-    ) -> Result<(FontFace, usize), ConvertError> {
+    ) -> Result<(FontFace, usize), EngineError> {
         let request = (family.to_string(), bold, italic);
         if let Some(&index) = self.by_request.get(&request) {
             return Ok((self.faces[index].clone(), index));
