@@ -14,8 +14,8 @@ mod common;
 use common::{docx_bytes, wrap_body};
 use docx_model::parse;
 use docx_model::{
-    Alignment, Block, Color, Document, Indent, LineSpacing, NumberingRef, Run, ThemeFontKind,
-    UnderlineStyle, VertAlign,
+    Alignment, Block, BorderBottom, BorderStyle, Color, Document, Indent, LineSpacing,
+    NumberingRef, Run, ThemeFontKind, UnderlineStyle, VertAlign,
 };
 use mrp_units::{HalfPoints, Twips};
 use ooxml_pkg::Package;
@@ -178,16 +178,116 @@ fn paragraph_mark_rpr_is_skipped_and_counted() {
 #[test]
 fn unrepresentable_ppr_children_are_counted() {
     // R-01 D9: declared but not representable direct properties
-    // are counted, never silent.
+    // are counted, never silent. (`w:pBdr` left this list in T11a:
+    // its bottom side is parsed, the other sides have their own
+    // test below.)
     let document = parse_body(
-        r#"<w:p><w:pPr><w:keepLines/><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="4F81BD"/></w:pBdr><w:jc w:val="center"/></w:pPr></w:p>"#,
+        r#"<w:p><w:pPr><w:keepLines/><w:jc w:val="center"/></w:pPr></w:p>"#,
     );
     assert_eq!(skipped_count(&document, "w:keepLines"), Some(1));
-    assert_eq!(skipped_count(&document, "w:pBdr"), Some(1));
     assert_eq!(
         paragraph(&document, 0).props.alignment,
         Some(Alignment::Center)
     );
+}
+
+#[test]
+fn pbdr_bottom_is_parsed() {
+    // I-02 amendment (T11a, R-04 section 4.1 errata): the bottom
+    // paragraph border feeds the paragraph-boundary step. This is
+    // the Title-style declaration of the corpus template (the
+    // +5.00 pt of the Title->body boundary: space 4 pt + sz 8/8
+    // pt); the color is not carried - the border feeds the
+    // vertical geometry only.
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="4F81BD"/></w:pBdr></w:pPr></w:p>"#,
+    );
+    assert_eq!(
+        paragraph(&document, 0).props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Single,
+            width_eighths: 8,
+            space_pt: 4
+        })
+    );
+    assert_eq!(skipped_count(&document, "w:pBdr"), None);
+}
+
+#[test]
+fn pbdr_sides_other_than_bottom_are_counted() {
+    // Only `bottom` is modeled (I-02 amendment): the other sides
+    // stay out of MVP and are counted under their qualified names,
+    // never silent (R-01 D9).
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="1"/><w:left w:val="single" w:sz="4" w:space="1"/><w:bottom w:val="double" w:sz="4" w:space="0"/><w:right w:val="single" w:sz="4" w:space="1"/></w:pBdr></w:pPr></w:p>"#,
+    );
+    assert_eq!(
+        paragraph(&document, 0).props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Double,
+            width_eighths: 4,
+            space_pt: 0
+        })
+    );
+    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), Some(1));
+    assert_eq!(skipped_count(&document, "w:pBdr/w:left"), Some(1));
+    assert_eq!(skipped_count(&document, "w:pBdr/w:right"), Some(1));
+    assert_eq!(skipped_count(&document, "w:pBdr"), None);
+}
+
+#[test]
+fn pbdr_without_bottom_parses_no_border() {
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="1"/></w:pBdr></w:pPr></w:p>"#,
+    );
+    assert_eq!(paragraph(&document, 0).props.border_bottom, None);
+    assert_eq!(skipped_count(&document, "w:pBdr/w:top"), Some(1));
+}
+
+#[test]
+fn pbdr_nil_and_unknown_values_and_missing_attributes() {
+    // "nil" is the explicit no-border (it must survive the cascade
+    // as a value, not an absence, R-01 par. 4.5); anything unknown
+    // is preserved raw; a missing w:sz or w:space defaults to zero
+    // (both attributes are optional in the schema).
+    let document =
+        parse_body(r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="nil"/></w:pBdr></w:pPr></w:p>"#);
+    assert_eq!(
+        paragraph(&document, 0).props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Nil,
+            width_eighths: 0,
+            space_pt: 0
+        })
+    );
+    let document =
+        parse_body(r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="wave" w:sz="4"/></w:pBdr></w:pPr></w:p>"#);
+    assert_eq!(
+        paragraph(&document, 0).props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Other("wave".to_owned()),
+            width_eighths: 4,
+            space_pt: 0
+        })
+    );
+}
+
+#[test]
+fn pbdr_bottom_without_val_is_counted() {
+    // `w:val` is required by the schema; a side that cannot say
+    // what it is cannot become a border: counted, never silent.
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:pBdr><w:bottom w:sz="8" w:space="4"/></w:pBdr></w:pPr></w:p>"#,
+    );
+    assert_eq!(paragraph(&document, 0).props.border_bottom, None);
+    assert_eq!(skipped_count(&document, "w:pBdr/w:bottom"), Some(1));
+}
+
+#[test]
+fn pbdr_empty_element_carries_nothing() {
+    let document = parse_body(r#"<w:p><w:pPr><w:pBdr/></w:pPr></w:p>"#);
+    assert_eq!(paragraph(&document, 0).props.border_bottom, None);
+    assert_eq!(skipped_count(&document, "w:pBdr"), None);
 }
 
 #[test]

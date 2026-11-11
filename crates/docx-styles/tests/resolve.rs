@@ -11,7 +11,9 @@ mod common;
 
 use common::{THEME, bare_docx, styled_docx_with, wrap_body};
 use docx_model::parse;
-use docx_model::{Block, Document, Paragraph, UnderlineStyle, VertAlign};
+use docx_model::{
+    Block, BorderBottom, BorderStyle, Document, Paragraph, UnderlineStyle, VertAlign,
+};
 use docx_styles::{
     DroppedProperty, Property, StyleNote, StyleReport, StyleType, Styles, ThemeSlot,
 };
@@ -137,6 +139,82 @@ fn based_on_chain_merges_root_to_leaf() {
     // Root-to-leaf: the closest declaration of each property wins.
     assert_eq!(props.spacing_before, Some(Twips::new(100)));
     assert_eq!(props.spacing_after, Some(Twips::new(300)));
+}
+
+#[test]
+fn style_border_bottom_cascades_to_the_paragraph() {
+    // I-02 amendment (T11a, R-04 section 4.1 errata): the
+    // style-declared bottom border reaches the resolved
+    // properties. In the corpus it lives in the Title style, never
+    // in a direct pPr.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Title">"#,
+        r#"<w:name w:val="Title"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4"/></w:pBdr></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(
+        props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Single,
+            width_eighths: 8,
+            space_pt: 4
+        })
+    );
+}
+
+#[test]
+fn direct_border_bottom_wins_over_the_style() {
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Title">"#,
+        r#"<w:name w:val="Title"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4"/></w:pBdr></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Title"/><w:pBdr><w:bottom w:val="dashed" w:sz="12" w:space="2"/></w:pBdr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(
+        props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Dashed,
+            width_eighths: 12,
+            space_pt: 2
+        })
+    );
+}
+
+#[test]
+fn border_bottom_nil_is_a_value_and_overrides_a_lower_single() {
+    // R-01 par. 4.5: an explicit off is a value, distinct from
+    // absence. A leaf style declaring w:val="nil" suppresses the
+    // border of its parent style instead of falling through to it.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Bordered">"#,
+        r#"<w:name w:val="Bordered"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4"/></w:pBdr></w:pPr></w:style>"#,
+        r#"<w:style w:type="paragraph" w:styleId="Plain">"#,
+        r#"<w:name w:val="Plain"/><w:basedOn w:val="Bordered"/>"#,
+        r#"<w:pPr><w:pBdr><w:bottom w:val="nil"/></w:pBdr></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Plain"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(
+        props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Nil,
+            width_eighths: 0,
+            space_pt: 0
+        })
+    );
 }
 
 #[test]

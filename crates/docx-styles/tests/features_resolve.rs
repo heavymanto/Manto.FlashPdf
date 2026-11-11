@@ -19,7 +19,7 @@
 use std::path::{Path, PathBuf};
 
 use docx_model::parse;
-use docx_model::{Block, Color, Document, LineSpacing, Paragraph};
+use docx_model::{Block, BorderBottom, BorderStyle, Color, Document, LineSpacing, Paragraph};
 use docx_styles::{Property, StyleNote, Styles, ThemeSlot};
 use mrp_units::{HalfPoints, Twips};
 use ooxml_pkg::Package;
@@ -127,10 +127,32 @@ fn f01_report_notes_and_dropped() {
         Some(2)
     );
     assert_eq!(dropped_count(&styles, &Property::Language), Some(1));
-    assert_eq!(dropped_count(&styles, &Property::ParagraphBorder), Some(1));
+    // The Title pBdr is parsed since T11a (I-02 amendment): only
+    // its bottom exists, so nothing drops as ParagraphBorder
+    // anymore.
+    assert_eq!(dropped_count(&styles, &Property::ParagraphBorder), None);
     assert_eq!(dropped_count(&styles, &Property::CharacterSpacing), Some(1));
     assert_eq!(dropped_count(&styles, &Property::Kerning), Some(1));
     let _ = paragraph(&document, 0);
+}
+
+#[test]
+fn f01_title_carries_the_bottom_border() {
+    // T11a regression (ratified 11 Nov 2026): in the corpus the
+    // paragraph border lives in the Title style - pBdr/w:bottom
+    // single, sz=8, space=4 - the +5.00 pt of the Title->body
+    // boundary step (R-04 section 4.1 errata). Resolved, the
+    // Title paragraph of f-01 (p[0]) carries it.
+    let (document, styles) = open_feature("f-01");
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(
+        props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Single,
+            width_eighths: 8,
+            space_pt: 4
+        })
+    );
 }
 
 #[test]
@@ -336,7 +358,8 @@ fn f07_dropped_counts() {
         Some(11)
     );
     assert_eq!(dropped_count(&styles, &Property::Language), Some(1));
-    assert_eq!(dropped_count(&styles, &Property::ParagraphBorder), Some(1));
+    // Title pBdr parsed since T11a: no ParagraphBorder drop.
+    assert_eq!(dropped_count(&styles, &Property::ParagraphBorder), None);
     assert_eq!(dropped_count(&styles, &Property::CharacterSpacing), Some(2));
     assert_eq!(dropped_count(&styles, &Property::Kerning), Some(1));
     assert_eq!(dropped_count(&styles, &Property::KeepLines), Some(4));
