@@ -17,7 +17,7 @@ mod metrics;
 mod shape;
 mod types;
 
-pub use metrics::line_advance_tw;
+pub use metrics::{boundary_advance_tw, line_advance_tw};
 pub use shape::Shaper;
 pub use types::{
     BreakKind, K_HYPHEN_DIVISION, Line, LineMetrics, LineRule, ShapeRun, ShapedText, ShapingError,

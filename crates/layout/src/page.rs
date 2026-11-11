@@ -1,0 +1,50 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The pagination output (I-06): pages and placed lines.
+
+/// A produced page (I-06): 0-based index, the section whose
+/// geometry it follows and the placed lines, in reading order.
+/// Pages only materialize with content - a document that ends on
+/// a page break has no trailing empty page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    /// Dense 0-based index: the n-th produced page has index n.
+    pub index: usize,
+    /// Section the page belongs to (R-12 D1).
+    pub section: usize,
+    /// The placed lines, top to bottom.
+    pub lines: Vec<PageLine>,
+}
+
+/// A line placed on a page (I-06): the reference to the composed
+/// line, its baseline and its rendering box.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageLine {
+    /// Index of the paragraph in `Document::paragraphs`.
+    pub paragraph: usize,
+    /// Index of the line in `ParagraphFlow::lines`.
+    pub line: usize,
+    /// Baseline in twips, absolute in the page (R-04 D4 /
+    /// R-12 D2-D3).
+    pub baseline_tw: i32,
+    /// The rendering box: everything T12 needs to place the line
+    /// without recomputing geometry.
+    pub box_tw: Box,
+}
+
+/// A line box in twips (I-06): x from the R-05 thread of the
+/// line, y from the R-02 metrics around the baseline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Box {
+    /// Left edge of the line box in page coordinates.
+    pub x0_tw: i32,
+    /// Top edge: one ascent above the baseline.
+    pub y0_tw: i32,
+    /// Width of the line box (the R-05 thread the line was
+    /// broken to).
+    pub width_tw: i32,
+    /// Vertical extent: ascent plus descent of the line.
+    pub height_tw: i32,
+}

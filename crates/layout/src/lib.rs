@@ -2,8 +2,22 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! Document layout: paragraphs, tables, pages, headers and footers.
-//! Paragraph properties (alignment, indents, spacing, line height)
-//! and page breaks (margins and explicit breaks).
+//! Document layout: from the broken lines to the pages (I-06,
+//! task T11). `paginate` places the composed document - section
+//! geometry (R-12 D1), paragraphs with resolved properties (R-04)
+//! and broken lines with their R-02 metrics (I-05) - onto pages
+//! applying the paragraph rhythm (R-04, the section 4.1 errata
+//! boundary included) and the page-break laws (R-12): the fit
+//! test, the suppressed `before` at a page top, widows and
+//! orphans, keepNext/keepLines, hard and section breaks.
 //!
-//! Created empty in T01; implemented in T11.
+//! Pure computation on already-composed input: no OOXML, no I/O,
+//! no fonts - T12 renders the placed boxes.
+
+mod document;
+mod error;
+mod page;
+
+pub use document::{Document, LineFlow, ParagraphFlow, SectionFrame, paginate};
+pub use error::LayoutError;
+pub use page::{Box, Page, PageLine};
