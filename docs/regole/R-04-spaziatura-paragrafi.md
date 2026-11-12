@@ -23,6 +23,29 @@
 > (15/15 confini e 25/25 passi intra-¶ esatti, tolleranza ≤ 0,02 pt) al §7. Il bordo
 > entra nel modello col micro-task **T11a** (parse `w:pBdr`, emendamento I-02).
 
+> **Seconda errata ratificata · 12 nov 2026 (T12a passo 0, sonda probe-exact)**:
+> nella formula, `D_ultimaA` e `A_primaB` sono le **parti effettive** delle
+> righe — le parti di box della errata R-02 §4.7 (`a = round(0,8·N)`,
+> `d = round(0,2·N)`) quando la riga appartiene a una ¶ `exact`, le parti font
+> altrimenti. Le ¶ `exact` **non portano termine extra** al confine: il loro
+> contributo è interamente nel box. `max(after, before)` e `bordo_sotto(A)`
+> sono invariati (prova E12→E13: max(300,100) = 15,00 anche con exact).
+> Formula emendata:
+>
+> ```
+> baseline_prima(B) = baseline_ultima(A) + d_eff(ultima riga di A)
+>                                       + a_eff(prima riga di B)
+>                                       + extra(regola di A, single dell'ultima riga di A)   [0 se exact]
+>                                       + max( after(A), before(B) )
+>                                       + bordo_sotto(A)
+> ```
+>
+> Evidenza: 16/16 confini esatti ≤ 0,03 pt su base com-01 (facce Cambria 11 /
+> Calibri 26, N = 280/400/700/200 tw, confini misti per regola e faccia;
+> `TMP\t12a\passo0\probe-exact-report.txt`). L'ipotesi registrata in T12
+> («extra = `exact − single` della riga che parte») è confutata: l'extra si
+> spezza fra riga che parte e riga che arriva, e la somma delle parti dà N.
+
 
 ## 1. Scopo
 
@@ -55,26 +78,29 @@ golden, nero su bianco al §4.
 
 ## 4. La regola
 
-### 4.1 Il confine fra due paragrafi (D1, D4; **errata 11 nov 2026**)
+### 4.1 Il confine fra due paragrafi (D1, D4; **errate 11 nov 2026 e 12 nov 2026**)
 
 Fra la riga ultima di A e la riga prima di B:
 
 ```
-baseline_prima(B) = baseline_ultima(A) + D(riga ultima di A)
+baseline_prima(B) = baseline_ultima(A) + d_eff(riga ultima di A)
                                   + extra( regola di A, single dell'ultima riga di A )
                                   + max( after(A), before(B) )    [twip]
                                   + bordo_sotto(A)                [twip]
-                                  + A(riga prima di B)
+                                  + a_eff(riga prima di B)
 ```
 
-con A e D di R-02 (ascesa hhea+gap, discesa hhea, per riga). Lo spazio fra i paragrafi
+con `d_eff`/`a_eff` le parti effettive delle righe (seconda errata: parti di
+box della errata R-02 §4.7 per le righe di ¶ `exact`, discesa/ascesa font
+altrimenti). Lo spazio fra i paragrafi
 è il **massimo** fra `after(A)` e `before(B)`, non la somma (D1); la formula completa
 (D4) colloca quello spazio **sopra** l'ascesa della prima riga di B e **sotto** la
 discesa dell'ultima riga di A.
 
 L'**extra** è la stessa funzione di R-02 §4.4 (per `auto`: `trunc((L−240)/240 ×
-single)`; per `atLeast`: `max(0, N − single)`) applicata però alla regola del
-paragrafo che **parte** e al single della sua **ultima riga**: al confine sopravvive
+single)`; per `atLeast`: `max(0, N − single)`; per `exact`: **0**, il contributo
+è nel box — seconda errata) applicata però alla regola del paragrafo che
+**parte** e al single della sua **ultima riga**: al confine sopravvive
 l'extra dell'ultima riga di A, mentre la prima riga di B arriva senza il suo (probe5b
 Q02→Q03 e Q03→Q04: il single è quello di A in entrambe le direzioni). Intra-¶ la
 regola resta «extra sulla riga in arrivo» (nota in R-02).

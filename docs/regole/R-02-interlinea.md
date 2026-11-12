@@ -139,7 +139,7 @@ extra_{i+1} = max( 0, N − single_tw(riga i+1) )                    [twip]
 Il confronto è fra `N` e il single della riga che arriva, non col passo naturale: se la
 riga mista è già più alta del suo single, il passo resta quello naturale.
 
-### 4.7 `lineRule = exact`, `w:line = N` (D8)
+### 4.7 `lineRule = exact`, `w:line = N` (D8; **errata 12 nov 2026**)
 
 ```
 extra_{i+1} = N − round_twips( D_i + A_{i+1} )                     [twip]
@@ -147,6 +147,23 @@ extra_{i+1} = N − round_twips( D_i + A_{i+1} )                     [twip]
 
 Il passo è `N` esatto: il contenuto non conta, `extra` può essere negativo (righe
 attaccate o sovrapposte, glifi che si toccano).
+
+> **Errata ratificata · 12 nov 2026 (T12a passo 0, sonda probe-exact)** — Il
+> passo intra-¶ resta `N` (invariato). In più, il **box verticale della riga**
+> è `N` con la baseline all'80%: `a = round(0,8·N)`, `d = round(0,2·N)` in
+> twip (la somma dà esattamente N: `0,8N` e `0,2N` non cadono mai su un
+> pareggio). Le parti di box **sostituiscono** A e D della riga in ogni uso
+> verticale: termine naturale del confine di ¶ (R-04 §4.1 errata), ancora a
+> cima pagina, test di capienza, box di render. Split **piatto**: indipendente
+> dalla faccia (Cambria e Calibri verificati), da N (280/400/700/200 tw) e
+> **senza clamp** quando N < single (la riga taglia il contenuto, D8; N=200 su
+> Cambria 11: passi 10,00 esatti). `single_tw` della riga resta quello font
+> (mai consumato dalle regole exact). Evidenza: 16/16 confini + 3/3 ancore a
+> cima pagina + 19/19 passi intra-¶ esatti ≤ 0,03 pt
+> (`TMP\t12a\passo0\probe-exact-report.txt`). Lacune dichiarate: capienza a
+> fondo pagina con discesa di box (modello box-coerente, non sondata), ancora
+> a inizio documento con `before` + exact (composizione delle leggi, non
+> sondata), ¶ vuota exact (per costruzione), pBdr sotto ¶ exact (non sondato).
 
 ### 4.8 `vertAlign` apice/pedice (D9)
 
