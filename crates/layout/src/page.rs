@@ -2,7 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! The pagination output (I-06): pages and placed lines.
+//! The pagination output (I-06): pages, placed lines and the
+//! pBdr bottom rules.
+
+use docx_model::Color;
 
 /// A produced page (I-06): 0-based index, the section whose
 /// geometry it follows and the placed lines, in reading order.
@@ -16,6 +19,32 @@ pub struct Page {
     pub section: usize,
     /// The placed lines, top to bottom.
     pub lines: Vec<PageLine>,
+    /// The pBdr bottom rules of the page (I-06 amendment,
+    /// 12 Nov 2026): one per bordered paragraph that ends here,
+    /// in reading order. Pure output: never concurs to the fit.
+    pub rules: Vec<PageRule>,
+}
+
+/// One pBdr bottom rule on a page (I-06 amendment, 12 Nov 2026):
+/// the ratified drawing law (probe `TMP\t12c\passo0\rule-law.txt`)
+/// resolved to pure geometry, in page coordinates measured from
+/// the page top like `baseline_tw`. The top edge is the baseline
+/// of the last line of the bordered paragraph plus its effective
+/// descent plus `w:space` (the ratified law reads "baseline minus
+/// D_eff minus space" in PDF y-up coordinates); the thickness is
+/// `w:sz / 8` points extending downward.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageRule {
+    /// Left edge of the rule, in twips (the paragraph box).
+    pub x0_tw: i32,
+    /// Right edge of the rule, in twips.
+    pub x1_tw: i32,
+    /// Top edge of the stroke, in twips from the page top.
+    pub top_tw: i32,
+    /// Stroke thickness in twips (`w:sz / 8` points).
+    pub thickness_tw: i32,
+    /// Stroke color; `None` is the Word default (black).
+    pub color: Option<Color>,
 }
 
 /// A line placed on a page (I-06): the reference to the composed

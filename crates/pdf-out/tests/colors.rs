@@ -73,6 +73,7 @@ fn palette_document(underline: bool) -> RenderDocument {
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines,
+            rules: Vec::new(),
         }],
         fonts: vec![RenderFont {
             name: "ProbeFace".to_string(),

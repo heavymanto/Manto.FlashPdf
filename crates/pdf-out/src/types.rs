@@ -26,13 +26,35 @@ pub struct RenderDocument {
     pub metadata: Metadata,
 }
 
-/// One output page (I-07): its size in twips and the placed lines.
+/// One output page (I-07): its size in twips, the placed lines
+/// and the pBdr bottom rules.
 #[derive(Debug, Clone)]
 pub struct RenderPage {
     pub width_tw: Twips,
     pub height_tw: Twips,
     /// The placed lines, top to bottom.
     pub lines: Vec<RenderLine>,
+    /// The pBdr bottom rules (I-07 amendment, 12 Nov 2026): one
+    /// horizontal stroke each, painted after the text objects.
+    pub rules: Vec<RenderRule>,
+}
+
+/// One pBdr bottom rule to draw (I-07 amendment, 12 Nov 2026):
+/// the geometry arrives already resolved from the layout (I-06);
+/// here it is pure drawing - the same path the underline law
+/// uses, with the floor-safe color channel of T12b.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderRule {
+    /// Left edge of the rule, in twips.
+    pub x0_tw: Twips,
+    /// Right edge of the rule, in twips.
+    pub x1_tw: Twips,
+    /// Top edge of the stroke, in twips from the page top.
+    pub top_tw: Twips,
+    /// Stroke thickness in twips (`w:sz / 8` points).
+    pub thickness_tw: Twips,
+    /// Stroke color; `None` is the Word default (black).
+    pub color: Option<Color>,
 }
 
 /// One placed line (I-07): the baseline distance from the page top

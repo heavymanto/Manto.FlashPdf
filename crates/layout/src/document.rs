@@ -11,7 +11,7 @@ use docx_model::{BorderBottom, BorderStyle};
 use shaping::LineMetrics;
 
 use crate::error::LayoutError;
-use crate::page::{Box, Page, PageLine};
+use crate::page::{Box, Page, PageLine, PageRule};
 
 /// The geometry of one section (I-06, R-12 D1): the text area and
 /// the single column, in twips.
@@ -189,16 +189,53 @@ fn block_fits_fresh_page(doc: &Document, placed: &[PageLine], pi: usize, li: usi
     baseline + descent_tw(&last_eff) <= frame.text_bottom_tw
 }
 
+/// The pBdr bottom rules of one page (I-06 amendment, 12 Nov
+/// 2026): a rule fires under the last placed line of a bordered
+/// paragraph - only the page where the paragraph ends carries it.
+/// The law (probe `TMP\t12c\passo0\rule-law.txt`, 20 rules on the
+/// refs) in page coordinates - measured from the page top like
+/// `baseline_tw`, so "below the baseline" adds: top edge =
+/// baseline + D_eff + `w:space`, thickness = `w:sz / 8` points
+/// downward, extents = the line box of that last line (the R-05
+/// thread; a single-line firstLine indent narrows the box, a
+/// declared gap of the ratified law).
+fn page_rules(doc: &Document, lines: &[PageLine]) -> Vec<PageRule> {
+    let mut rules = Vec::new();
+    for placed in lines {
+        let para = &doc.paragraphs[placed.paragraph];
+        if placed.line != para.lines.len() - 1 {
+            continue;
+        }
+        let Some(border) = para.border_bottom.as_ref() else {
+            continue;
+        };
+        if border.style == BorderStyle::Nil {
+            continue;
+        }
+        let eff = effective_metrics(para, &para.lines[placed.line]);
+        rules.push(PageRule {
+            x0_tw: placed.box_tw.x0_tw,
+            x1_tw: placed.box_tw.x0_tw + placed.box_tw.width_tw,
+            top_tw: placed.baseline_tw + descent_tw(&eff) + round_twips(border.space_pt as f64),
+            thickness_tw: round_twips(border.width_eighths as f64 / 8.0),
+            color: border.color,
+        });
+    }
+    rules
+}
+
 /// Close the page under construction (I-06): pages only
 /// materialize with content.
-fn close_page(pages: &mut Vec<Page>, current: &mut Vec<PageLine>, section: usize) {
+fn close_page(pages: &mut Vec<Page>, current: &mut Vec<PageLine>, section: usize, doc: &Document) {
     if current.is_empty() {
         return;
     }
+    let rules = page_rules(doc, current);
     pages.push(Page {
         index: pages.len(),
         section,
         lines: std::mem::take(current),
+        rules,
     });
 }
 
@@ -264,7 +301,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
         // Section change (R-12 D9: nextPage default).
         if li == 0 && current_section != para.section {
-            close_page(&mut pages, &mut current, current_section);
+            close_page(&mut pages, &mut current, current_section, doc);
             current_section = para.section;
             last = None;
         }
@@ -273,7 +310,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         // page; the next one restarts at the text top, with no
         // step and no `before`.
         if last.is_some_and(|l| doc.paragraphs[l.paragraph].lines[l.line].page_break_after) {
-            close_page(&mut pages, &mut current, current_section);
+            close_page(&mut pages, &mut current, current_section, doc);
             last = None;
         }
 
@@ -421,10 +458,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             None => (pi, li),
         };
         current.truncate(split);
-        close_page(&mut pages, &mut current, current_section);
+        close_page(&mut pages, &mut current, current_section, doc);
         last = None;
         (pi, li) = moved_start;
     }
-    close_page(&mut pages, &mut current, current_section);
+    close_page(&mut pages, &mut current, current_section, doc);
     Ok(pages)
 }

@@ -54,6 +54,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
                     glyphs,
                 }],
             }],
+            rules: Vec::new(),
         }],
         fonts: vec![RenderFont {
             name: name.to_string(),

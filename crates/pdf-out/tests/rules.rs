@@ -70,13 +70,14 @@ fn document(rules: Vec<RenderRule>) -> RenderDocument {
 }
 
 /// The corpus Title rule: single/8/4 in accent blue, under a
-/// baseline of 896 with D_eff 44 - top edge 896 - 44 - 80 = 772
-/// twips, thickness 1 pt, column 720..11186 twips (A4, 720 margins).
+/// baseline of 896 with D_eff 44 - top edge 896 + 44 + 80 = 1020
+/// twips (51.0 pt from the page top), thickness 1 pt, column
+/// 720..11186 twips (A4, 720 margins).
 fn title_rule(color: Option<Color>) -> RenderRule {
     RenderRule {
         x0_tw: Twips::new(720),
         x1_tw: Twips::new(11186),
-        top_tw: Twips::new(772),
+        top_tw: Twips::new(1020),
         thickness_tw: Twips::new(20),
         color,
     }
@@ -122,15 +123,16 @@ fn assert_component(channel: &str, emitted: f64, byte: u8) {
 #[test]
 fn one_rule_draws_one_horizontal_stroke() {
     // The ratified geometry: line width = thickness (1 pt), the
-    // centerline at top edge - thickness/2 in document coordinates
-    // (y up), flipped at emission: 841.9 - (38.6 - 0.5) = 803.8.
+    // centerline at top edge + thickness/2 in document coordinates
+    // (from the page top), flipped at emission:
+    // 841.9 - (51.0 + 0.5) = 790.4.
     let strokes = page_strokes(&document(vec![title_rule(accent())]));
     assert_eq!(strokes.len(), 1, "exactly one stroke per rule");
     let stroke = &strokes[0];
     assert_eq!(stroke.width, 1.0);
     assert_eq!(
         stroke.points,
-        vec![(36.0, 803.8), (559.3, 803.8)],
+        vec![(36.0, 790.4), (559.3, 790.4)],
         "the stroke spans the rule extents at the centerline"
     );
     assert_component("r", stroke.color.0, 0x4F);
@@ -158,7 +160,7 @@ fn rules_draw_in_order_after_the_text() {
     doc.pages[0].rules.push(RenderRule {
         x0_tw: Twips::new(720),
         x1_tw: Twips::new(11186),
-        top_tw: Twips::new(1572),
+        top_tw: Twips::new(1820),
         thickness_tw: Twips::new(10),
         color: None,
     });

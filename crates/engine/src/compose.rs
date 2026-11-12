@@ -30,7 +30,9 @@ use docx_model::{
 use docx_styles::Styles;
 use fonts::{FontFace, FontStore, FontStyle};
 use layout::{Document as LayoutDocument, LineFlow, Page, ParagraphFlow, SectionFrame};
-use pdf_out::{Metadata, PostUnderline, RenderDocument, RenderFont, RenderLine, RenderPage};
+use pdf_out::{
+    Metadata, PostUnderline, RenderDocument, RenderFont, RenderLine, RenderPage, RenderRule,
+};
 use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper};
 
 use crate::EngineError;
@@ -146,10 +148,24 @@ pub fn assemble_document(
                     }
                 })
                 .collect();
+            let rules = page
+                .rules
+                .iter()
+                .map(|rule| RenderRule {
+                    x0_tw: mantoconvert_units::Twips::new(rule.x0_tw),
+                    x1_tw: mantoconvert_units::Twips::new(rule.x1_tw),
+                    top_tw: mantoconvert_units::Twips::new(rule.top_tw),
+                    thickness_tw: mantoconvert_units::Twips::new(rule.thickness_tw),
+                    // `None` stays `None`: the Word default (black)
+                    // is decided at drawing time (I-07).
+                    color: rule.color.map(|color| fill_color(Some(color))),
+                })
+                .collect();
             RenderPage {
                 width_tw: mantoconvert_units::Twips::new(width_tw),
                 height_tw: mantoconvert_units::Twips::new(height_tw),
                 lines,
+                rules,
             }
         })
         .collect();

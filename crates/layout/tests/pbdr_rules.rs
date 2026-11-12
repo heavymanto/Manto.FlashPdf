@@ -8,12 +8,18 @@
 //! under its last line, on the page where the paragraph ends.
 //!
 //! The ratified drawing law (black-box probe `TMP\t12c\passo0\
-//! rule-law.txt`, 20 rules on the refs): **top edge = baseline of
-//! the last line - D_eff - space_pt**, thickness **w = sz/8 pt
-//! downward**; D_eff is the effective descent of that line (hhea
-//! for `auto`, the exact box for `exact`, law T12a); the extents
-//! are the paragraph box (the column of the last line). The rule
-//! is pure output: it never concurs to the fit.
+//! rule-law.txt`, 20 rules on the refs), in page coordinates
+//! measured from the page top like `baseline_tw`: **top edge =
+//! baseline of the last line + D_eff + space_pt** (the ratified
+//! law reads "baseline - D_eff - space" in PDF y-up coordinates;
+//! the RED fixtures first pinned the minus in this y-down system
+//! and were corrected before GREEN - the rule must sit *below*
+//! the baseline, probe Delta = D_eff + space + w/2), thickness
+//! **w = sz/8 pt downward**; D_eff is the effective descent of
+//! that line (hhea for `auto`, the exact box for `exact`, law
+//! T12a); the extents are the paragraph box (the column of the
+//! last line). The rule is pure output: it never concurs to the
+//! fit.
 //!
 //! The frame of every test: text area from y=1000 to y=5000 twips,
 //! column at x=1000, 6000 twips wide. The body line: A=200, D=100,
@@ -99,7 +105,7 @@ fn accent() -> Option<Color> {
 #[test]
 fn rule_follows_the_ratified_law() {
     // One bordered line at baseline 1200: top edge =
-    // 1200 - D(100) - space(4pt = 80) = 1020, thickness =
+    // 1200 + D(100) + space(4pt = 80) = 1380, thickness =
     // sz/8 = 1pt = 20 twips, extents = the column (1000..7000).
     let pages = run(&document(vec![ParagraphFlow {
         border_bottom: Some(title_border(accent())),
@@ -111,7 +117,7 @@ fn rule_follows_the_ratified_law() {
         vec![PageRule {
             x0_tw: 1000,
             x1_tw: 7000,
-            top_tw: 1020,
+            top_tw: 1380,
             thickness_tw: 20,
             color: accent(),
         }]
@@ -122,14 +128,14 @@ fn rule_follows_the_ratified_law() {
 fn rule_sits_under_the_last_line_only() {
     // A two-line bordered paragraph: baselines 1200 and 1500, one
     // rule - anchored at the second baseline:
-    // 1500 - 100 - 80 = 1320.
+    // 1500 + 100 + 80 = 1680.
     let pages = run(&document(vec![ParagraphFlow {
         border_bottom: Some(title_border(accent())),
         ..para(lines(body(), 2))
     }]));
     assert_eq!(pages.len(), 1);
     assert_eq!(pages[0].rules.len(), 1);
-    assert_eq!(pages[0].rules[0].top_tw, 1320);
+    assert_eq!(pages[0].rules[0].top_tw, 1680);
 }
 
 #[test]
@@ -164,15 +170,15 @@ fn rule_lands_on_the_page_where_the_paragraph_ends() {
     assert_eq!(pages.len(), 2);
     assert!(pages[0].rules.is_empty());
     assert_eq!(pages[1].rules.len(), 1);
-    // Page 2 restarts at the text top: baseline 1200, rule at 1020.
-    assert_eq!(pages[1].rules[0].top_tw, 1020);
+    // Page 2 restarts at the text top: baseline 1200, rule at 1380.
+    assert_eq!(pages[1].rules[0].top_tw, 1380);
 }
 
 #[test]
 fn exact_rule_uses_the_box_descent() {
     // Law T12a: under `exact { 400 }` the line box is 400 twips
     // with the baseline at 80% - A_eff = 320, D_eff = 80. First
-    // baseline 1000 + 320 = 1320; rule top = 1320 - 80 - 80 = 1160.
+    // baseline 1000 + 320 = 1320; rule top = 1320 + 80 + 80 = 1480.
     let pages = run(&document(vec![ParagraphFlow {
         line_rule: LineRule::Exact { twips: 400 },
         border_bottom: Some(title_border(accent())),
@@ -180,7 +186,7 @@ fn exact_rule_uses_the_box_descent() {
     }]));
     assert_eq!(pages.len(), 1);
     assert_eq!(pages[0].rules.len(), 1);
-    assert_eq!(pages[0].rules[0].top_tw, 1160);
+    assert_eq!(pages[0].rules[0].top_tw, 1480);
 }
 
 #[test]
@@ -207,8 +213,16 @@ fn rules_are_pure_output_for_a_single_paragraph() {
     }]));
     assert_eq!(plain.len(), bordered.len());
     assert_eq!(
-        plain[0].lines.iter().map(|l| l.baseline_tw).collect::<Vec<_>>(),
-        bordered[0].lines.iter().map(|l| l.baseline_tw).collect::<Vec<_>>()
+        plain[0]
+            .lines
+            .iter()
+            .map(|l| l.baseline_tw)
+            .collect::<Vec<_>>(),
+        bordered[0]
+            .lines
+            .iter()
+            .map(|l| l.baseline_tw)
+            .collect::<Vec<_>>()
     );
     assert_eq!(bordered[0].rules.len(), 1);
 }

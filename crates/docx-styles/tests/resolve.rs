@@ -162,7 +162,8 @@ fn style_border_bottom_cascades_to_the_paragraph() {
         Some(BorderBottom {
             style: BorderStyle::Single,
             width_eighths: 8,
-            space_pt: 4
+            space_pt: 4,
+            color: None
         })
     );
 }
@@ -184,7 +185,8 @@ fn direct_border_bottom_wins_over_the_style() {
         Some(BorderBottom {
             style: BorderStyle::Dashed,
             width_eighths: 12,
-            space_pt: 2
+            space_pt: 2,
+            color: None
         })
     );
 }
@@ -212,7 +214,8 @@ fn border_bottom_nil_is_a_value_and_overrides_a_lower_single() {
         Some(BorderBottom {
             style: BorderStyle::Nil,
             width_eighths: 0,
-            space_pt: 0
+            space_pt: 0,
+            color: None
         })
     );
 }

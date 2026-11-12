@@ -195,8 +195,8 @@ fn pbdr_bottom_is_parsed() {
     // paragraph border feeds the paragraph-boundary step. This is
     // the Title-style declaration of the corpus template (the
     // +5.00 pt of the Title->body boundary: space 4 pt + sz 8/8
-    // pt); the color is not carried - the border feeds the
-    // vertical geometry only.
+    // pt); since T12c the color rides too (D7: an explicit val
+    // wins).
     let document = parse_body(
         r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="4F81BD"/></w:pBdr></w:pPr></w:p>"#,
     );
@@ -205,7 +205,12 @@ fn pbdr_bottom_is_parsed() {
         Some(BorderBottom {
             style: BorderStyle::Single,
             width_eighths: 8,
-            space_pt: 4
+            space_pt: 4,
+            color: Some(Color {
+                r: 0x4F,
+                g: 0x81,
+                b: 0xBD
+            })
         })
     );
     assert_eq!(skipped_count(&document, "w:pBdr"), None);
@@ -224,7 +229,8 @@ fn pbdr_sides_other_than_bottom_are_counted() {
         Some(BorderBottom {
             style: BorderStyle::Double,
             width_eighths: 4,
-            space_pt: 0
+            space_pt: 0,
+            color: None
         })
     );
     assert_eq!(skipped_count(&document, "w:pBdr/w:top"), Some(1));
@@ -255,7 +261,8 @@ fn pbdr_nil_and_unknown_values_and_missing_attributes() {
         Some(BorderBottom {
             style: BorderStyle::Nil,
             width_eighths: 0,
-            space_pt: 0
+            space_pt: 0,
+            color: None
         })
     );
     let document = parse_body(
@@ -266,7 +273,8 @@ fn pbdr_nil_and_unknown_values_and_missing_attributes() {
         Some(BorderBottom {
             style: BorderStyle::Other("wave".to_owned()),
             width_eighths: 4,
-            space_pt: 0
+            space_pt: 0,
+            color: None
         })
     );
 }

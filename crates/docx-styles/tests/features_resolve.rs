@@ -142,7 +142,8 @@ fn f01_title_carries_the_bottom_border() {
     // paragraph border lives in the Title style - pBdr/w:bottom
     // single, sz=8, space=4 - the +5.00 pt of the Title->body
     // boundary step (R-04 section 4.1 errata). Resolved, the
-    // Title paragraph of f-01 (p[0]) carries it.
+    // Title paragraph of f-01 (p[0]) carries it, color included
+    // since T12c (the corpus declares the accent blue).
     let (document, styles) = open_feature("f-01");
     let props = styles.resolve_paragraph(paragraph(&document, 0));
     assert_eq!(
@@ -150,7 +151,12 @@ fn f01_title_carries_the_bottom_border() {
         Some(BorderBottom {
             style: BorderStyle::Single,
             width_eighths: 8,
-            space_pt: 4
+            space_pt: 4,
+            color: Some(Color {
+                r: 0x4F,
+                g: 0x81,
+                b: 0xBD
+            })
         })
     );
 }

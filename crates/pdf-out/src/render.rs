@@ -357,9 +357,10 @@ fn write_page(
     pdf.stream(content_id, content.as_slice());
 }
 
-/// One underline stroke to paint after the text objects: the line
-/// width, the endpoints and the color.
-struct UnderlineStroke {
+/// One stroke to paint after the text objects (the underline law
+/// and the pBdr rules): the line width, the endpoints and the
+/// color.
+struct PageStroke {
     width_pt: f64,
     from: (f64, f64),
     to: (f64, f64),
@@ -369,12 +370,13 @@ struct UnderlineStroke {
 /// Builds the content stream of one page: per-glyph absolute `Tm`
 /// placement (the MantoConvertPdf emission dialect - no kerning math in the
 /// stream, every glyph carries its own matrix) plus the underline
-/// strokes of the law, painted outside the text objects (path
+/// strokes of the law and the pBdr bottom rules (I-07 amendment,
+/// 12 Nov 2026), painted outside the text objects (path
 /// operators are not allowed between BT and ET).
 fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     let height = round4(page.height_tw.to_points());
     let mut content = Content::new();
-    let mut strokes: Vec<UnderlineStroke> = Vec::new();
+    let mut strokes: Vec<PageStroke> = Vec::new();
 
     content.begin_text();
     for line in &page.lines {
@@ -407,7 +409,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
             // the run extent.
             if run.underline && !run.glyphs.is_empty() {
                 let geometry = underline_geometry(&context.document.fonts[run.font], run.size_pt);
-                strokes.push(UnderlineStroke {
+                strokes.push(PageStroke {
                     width_pt: geometry.thickness_pt,
                     from: (run_start, round4(y + geometry.offset_pt)),
                     to: (x, round4(y + geometry.offset_pt)),
@@ -417,6 +419,28 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         }
     }
     content.end_text();
+
+    // The pBdr bottom rules (I-07 amendment): one horizontal
+    // stroke per rule, after the underline strokes. The centerline
+    // sits at top edge + thickness/2 in page coordinates (from the
+    // top), flipped at emission.
+    for rule in &page.rules {
+        let top = round4(rule.top_tw.to_points());
+        let thickness = round4(rule.thickness_tw.to_points());
+        strokes.push(PageStroke {
+            width_pt: thickness,
+            from: (
+                round4(rule.x0_tw.to_points()),
+                round4(height - top - thickness / 2.0),
+            ),
+            to: (
+                round4(rule.x1_tw.to_points()),
+                round4(height - top - thickness / 2.0),
+            ),
+            // The Word default of a colorless border is black.
+            color: rule.color.unwrap_or_default(),
+        });
+    }
 
     for stroke in strokes {
         content.save_state();

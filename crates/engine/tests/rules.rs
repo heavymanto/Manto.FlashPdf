@@ -59,15 +59,15 @@ fn a_direct_pbdr_reaches_the_render_document() {
 
     // The probe face at 11 pt: hhea 800/-200 at 1000 upem gives
     // A = 176 and D = 44 twips. First baseline = 720 + 176 = 896;
-    // ratified law: top = 896 - 44 - space(80) = 772, thickness
-    // sz/8 = 20 twips, extents = the column (720..11186 on A4
-    // with 720 twip margins).
+    // ratified law (page coordinates, from the top): top = 896 +
+    // 44 + space(80) = 1020, thickness sz/8 = 20 twips, extents =
+    // the column (720..11186 on A4 with 720 twip margins).
     assert_eq!(
         composed.document.pages[0].rules,
         vec![RenderRule {
             x0_tw: Twips::new(720),
             x1_tw: Twips::new(11186),
-            top_tw: Twips::new(772),
+            top_tw: Twips::new(1020),
             thickness_tw: Twips::new(20),
             color: Some(Color {
                 r: f64::from(0x4F) / 255.0,

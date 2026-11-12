@@ -222,6 +222,7 @@ fn boundary_adds_the_bottom_border() {
                 style: BorderStyle::Single,
                 width_eighths: 8,
                 space_pt: 4,
+                color: None,
             }),
             ..para(lines(body(), 1))
         },
@@ -240,6 +241,7 @@ fn nil_border_contributes_nothing() {
                 style: BorderStyle::Nil,
                 width_eighths: 8,
                 space_pt: 4,
+                color: None,
             }),
             ..para(lines(body(), 1))
         },
@@ -708,6 +710,7 @@ fn sweep_three_hundred_paragraphs_keeps_invariants() {
                 style: BorderStyle::Single,
                 width_eighths: 8,
                 space_pt: 4,
+                color: None,
             });
         }
         let shift = 240 * (i % 2) as i32;

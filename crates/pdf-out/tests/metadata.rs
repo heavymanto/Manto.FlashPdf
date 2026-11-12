@@ -29,6 +29,7 @@ fn empty_pages_document(metadata: Metadata) -> RenderDocument {
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: Vec::new(),
+            rules: Vec::new(),
         }],
         fonts: Vec::new(),
         metadata,

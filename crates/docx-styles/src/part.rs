@@ -33,6 +33,9 @@ pub(crate) struct Declaration {
     pub underline_none: bool,
     /// A `w:color` with only `w:themeColor` (D7).
     pub color_theme_without_val: bool,
+    /// A pBdr bottom color with only `w:themeColor` (I-02
+    /// amendment 12 Nov 2026, D7 mirrored on the border).
+    pub border_color_theme_without_val: bool,
     /// Declarations the vocabulary does not carry, counted (D9).
     pub dropped: Vec<(Property, usize)>,
 }
@@ -149,6 +152,7 @@ fn parse_default_child(
                             scanner,
                             &mut defaults.paragraph,
                             &mut defaults.dropped,
+                            &mut defaults.border_color_theme_without_val,
                             empty,
                         )?;
                     }
@@ -215,6 +219,7 @@ fn parse_style(
                                 scanner,
                                 &mut style.declaration.paragraph,
                                 &mut style.declaration.dropped,
+                                &mut style.declaration.border_color_theme_without_val,
                                 empty,
                             )?;
                         }
@@ -242,6 +247,7 @@ fn parse_ppr(
     scanner: &mut Scanner<'_>,
     paragraph: &mut CascadeParagraph,
     dropped: &mut Vec<(Property, usize)>,
+    border_color_theme_without_val: &mut bool,
     empty: bool,
 ) -> Result<(), StylesError> {
     if empty {
@@ -322,7 +328,13 @@ fn parse_ppr(
                         paragraph.numbering = parse_numpr(scanner, empty)?;
                     }
                     "w:pBdr" => {
-                        parse_pbdr(scanner, paragraph, dropped, empty)?;
+                        parse_pbdr(
+                            scanner,
+                            paragraph,
+                            dropped,
+                            border_color_theme_without_val,
+                            empty,
+                        )?;
                     }
                     "w:outlineLvl" => {
                         drop_one(dropped, Property::OutlineLevel);
@@ -360,6 +372,7 @@ fn parse_pbdr(
     scanner: &mut Scanner<'_>,
     paragraph: &mut CascadeParagraph,
     dropped: &mut Vec<(Property, usize)>,
+    border_color_theme_without_val: &mut bool,
     empty: bool,
 ) -> Result<(), StylesError> {
     if empty {
@@ -371,7 +384,12 @@ fn parse_pbdr(
         match event {
             Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
                 "w:bottom" => {
-                    if let Some(border) = parse_border_bottom(scanner, &element)? {
+                    if let Some(border) = parse_border_bottom(
+                        scanner,
+                        &element,
+                        dropped,
+                        border_color_theme_without_val,
+                    )? {
                         paragraph.border_bottom = Some(border);
                     } else {
                         // Without `w:val` there is no border to
@@ -397,12 +415,16 @@ fn parse_pbdr(
 }
 
 /// One `w:bottom` side of a `w:pBdr` (I-02 amendment): `w:val`
-/// (style), `w:sz` (eighths of a point) and `w:space` (points),
-/// matching the I-02 parser semantics one to one. The color is
-/// not carried: the border feeds the vertical geometry only.
+/// (style), `w:sz` (eighths of a point), `w:space` (points) and
+/// `w:color` (amendment 12 Nov 2026: the run-color law D7 mirrored
+/// on the border - `w:val` wins; an unparsable value is dropped,
+/// a bare themeColor is noted), matching the I-02 parser semantics
+/// one to one.
 fn parse_border_bottom(
     scanner: &Scanner<'_>,
     element: &BytesStart<'_>,
+    dropped: &mut Vec<(Property, usize)>,
+    border_color_theme_without_val: &mut bool,
 ) -> Result<Option<BorderBottom>, StylesError> {
     let Some(value) = attribute(scanner, element, "w:val")? else {
         return Ok(None);
@@ -421,10 +443,32 @@ fn parse_border_bottom(
     let space_pt = attribute_u32(scanner, element, "w:space")?
         .map(|space| space.min(u8::MAX as u32) as u8)
         .unwrap_or(0);
+    // D7 mirrored: an explicit non-`auto` `w:color` wins over the
+    // `w:themeColor` next to it; anything else declared leaves the
+    // color undeclared - dropped or noted, never silent.
+    let color = match attribute(scanner, element, "w:color")? {
+        Some(value) if value != "auto" => match rgb(&value) {
+            Some(color) => Some(color),
+            None => {
+                drop_one(
+                    dropped,
+                    Property::Other("w:pBdr/w:bottom/w:color".to_owned()),
+                );
+                None
+            }
+        },
+        _ => {
+            if attribute(scanner, element, "w:themeColor")?.is_some() {
+                *border_color_theme_without_val = true;
+            }
+            None
+        }
+    };
     Ok(Some(BorderBottom {
         style,
         width_eighths,
         space_pt,
+        color,
     }))
 }
 

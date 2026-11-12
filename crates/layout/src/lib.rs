@@ -20,4 +20,4 @@ mod page;
 
 pub use document::{Document, LineFlow, ParagraphFlow, SectionFrame, paginate};
 pub use error::LayoutError;
-pub use page::{Box, Page, PageLine};
+pub use page::{Box, Page, PageLine, PageRule};

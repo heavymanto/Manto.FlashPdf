@@ -16,7 +16,7 @@ use crate::run::{FieldRef, Hyperlink, Run, RunContent};
 use crate::table::BorderStyle;
 use crate::unsupported::Feature;
 
-use super::run::parse_run;
+use super::run::{parse_run, rgb};
 use super::section::SectionProps;
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off};
 
@@ -298,7 +298,7 @@ fn parse_pbdr(
                     context.count_rsid_attributes(&element);
                     match element.name().as_ref() {
                         "w:bottom" => {
-                            bottom = parse_border_bottom(scanner, &element)?;
+                            bottom = parse_border_bottom(scanner, &element, context)?;
                             // A side without `w:val` cannot say what
                             // it is: counted, never silent (R-01
                             // D9). A `nil` bottom is a value and
@@ -344,13 +344,15 @@ fn parse_pbdr(
 }
 
 /// Parse one `w:bottom` side (I-02 amendment): `w:val` (style),
-/// `w:sz` (eighths of a point) and `w:space` (points). The color
-/// is not carried: the border feeds the vertical geometry only,
-/// rendering concerns land in T12. Without `w:val` there is no
-/// border to model: the side is counted, never silent.
+/// `w:sz` (eighths of a point), `w:space` (points) and `w:color`
+/// (the run-color law D7, amendment 12 Nov 2026: `w:val` wins;
+/// `auto` and a bare `w:themeColor` leave the color undeclared -
+/// counted, never silent). Without `w:val` there is no border to
+/// model: the side is counted, never silent.
 fn parse_border_bottom(
     scanner: &Scanner<'_>,
     element: &BytesStart<'_>,
+    context: &mut ParseContext,
 ) -> Result<Option<BorderBottom>, ModelError> {
     let Some(value) = scanner.attribute(element, "w:val")? else {
         return Ok(None);
@@ -374,10 +376,36 @@ fn parse_border_bottom(
         .attribute_u32(element, "w:space")?
         .map(|space| space.min(u8::MAX as u32) as u8)
         .unwrap_or(0);
+    // The run-color law D7, mirrored on the attribute form: an
+    // explicit non-`auto` `w:color` wins over the `w:themeColor`
+    // sitting next to it; `auto`, an unparsable value or a bare
+    // themeColor leave the color undeclared - counted, never
+    // silent. No color attribute at all is simply the Word
+    // default: nothing to count.
+    let color = match scanner.attribute(element, "w:color")? {
+        Some(value) if value != "auto" => match rgb(&value) {
+            Some(color) => Some(color),
+            None => {
+                context.note_skipped("w:pBdr/w:bottom/w:color");
+                None
+            }
+        },
+        Some(_) => {
+            context.note_skipped("w:pBdr/w:bottom/w:color");
+            None
+        }
+        None => {
+            if scanner.attribute(element, "w:themeColor")?.is_some() {
+                context.note_skipped("w:pBdr/w:bottom/w:color");
+            }
+            None
+        }
+    };
     Ok(Some(BorderBottom {
         style,
         width_eighths,
         space_pt,
+        color,
     }))
 }
 

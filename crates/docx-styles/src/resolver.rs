@@ -462,6 +462,9 @@ fn collect_declaration(report: &mut StyleReport, declaration: &Declaration, them
     if declaration.color_theme_without_val {
         report.note(StyleNote::ColorThemeWithoutVal);
     }
+    if declaration.border_color_theme_without_val {
+        report.note(StyleNote::BorderColorThemeWithoutVal);
+    }
     let Some(fonts) = &declaration.fonts else {
         return;
     };

@@ -54,6 +54,10 @@ pub enum StyleNote {
     /// A style color declared only through `w:themeColor`: no
     /// `w:val`, no color (D7).
     ColorThemeWithoutVal,
+    /// A pBdr bottom color declared only through `w:themeColor`:
+    /// no `w:val`, no color (I-02 amendment 12 Nov 2026, D7
+    /// mirrored on the border).
+    BorderColorThemeWithoutVal,
     /// A style underline declared as `none`: conflates with "not
     /// declared" (D8, `UnderlineStyle` has no off variant).
     UnderlineNone,

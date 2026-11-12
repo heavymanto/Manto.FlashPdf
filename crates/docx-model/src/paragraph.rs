@@ -6,7 +6,7 @@
 //! properties (R-02, R-05), numbering references (decision 9) and
 //! tab stops.
 
-use crate::run::Run;
+use crate::run::{Color, Run};
 use crate::table::BorderStyle;
 use mantoconvert_units::Twips;
 
@@ -109,6 +109,11 @@ pub struct BorderBottom {
     pub width_eighths: u8,
     /// Gap between border and text in points (`w:space`).
     pub space_pt: u8,
+    /// Border color (`w:color`, I-02 amendment 12 Nov 2026): the
+    /// run-color law D7 - `w:val` wins, `auto` and a bare
+    /// `w:themeColor` leave it undeclared. `None` means the Word
+    /// default (black) at drawing time.
+    pub color: Option<Color>,
 }
 
 /// Reference to a list numbering definition (I-02 decision 9):

@@ -276,8 +276,9 @@ fn theme_font_kind(name: &str) -> Option<ThemeFontKind> {
 }
 
 /// One `RRGGBB` value (R-01 par. 4.5); anything else is not a
-/// color the model can carry.
-fn rgb(value: &str) -> Option<Color> {
+/// color the model can carry. Shared with the paragraph parser
+/// (the pBdr color, I-02 amendment 12 Nov 2026).
+pub(crate) fn rgb(value: &str) -> Option<Color> {
     let byte = |range: std::ops::Range<usize>| u8::from_str_radix(value.get(range)?, 16).ok();
     if value.len() != 6 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
