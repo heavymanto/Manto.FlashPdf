@@ -18,7 +18,7 @@
 //! uncompressed streams, so byte-level scanning works. It provides:
 //! object/stream extraction, a text-show interpreter (BT/ET with
 //! `Tf`/`Tm`/`Td`/`Tj`/`TJ`, fill color via `rg`), a stroke
-//! interpreter (`w`/`m`/`l`/`S`) and a decimal-precision scanner for
+//! interpreter (`w`/`RG`/`m`/`l`/`S`) and a decimal-precision scanner for
 //! the R-06 law. It assumes the MantoConvertPdf content dialect: absolute page
 //! coordinates (no `cm` inside text runs), one font size per `Tf`.
 //! It decodes both PDF string forms - hex and literal with escapes -
@@ -786,18 +786,21 @@ pub fn text_shows(stream: &[u8]) -> Vec<TextShow> {
 
 // -------------------------------------------------------- stroke reading
 
-/// One stroked path: the line width in force and its points.
+/// One stroked path: the line width, the stroke color in force
+/// (`RG`, parsed like a consumer would) and its points.
 #[derive(Debug, Clone)]
 pub struct Stroke {
     pub width: f64,
+    pub color: (f64, f64, f64),
     pub points: Vec<(f64, f64)>,
 }
 
-/// Interprets `w`/`m`/`l`/`S` of a content stream.
+/// Interprets `w`/`RG`/`m`/`l`/`S` of a content stream.
 pub fn strokes(stream: &[u8]) -> Vec<Stroke> {
     let tokens = tokenize(stream);
     let mut strokes = Vec::new();
     let mut width = 0.0f64;
+    let mut color = (0.0f64, 0.0, 0.0);
     let mut points: Vec<(f64, f64)> = Vec::new();
 
     let mut i = 0usize;
@@ -827,6 +830,11 @@ pub fn strokes(stream: &[u8]) -> Vec<Stroke> {
                     width = *value;
                 }
             }
+            b"RG" => {
+                if nums.len() == 3 {
+                    color = (nums[0], nums[1], nums[2]);
+                }
+            }
             b"m" => {
                 points.clear();
                 if nums.len() == 2 {
@@ -839,7 +847,7 @@ pub fn strokes(stream: &[u8]) -> Vec<Stroke> {
                 }
             }
             b"S" if !points.is_empty() => {
-                strokes.push(Stroke { width, points });
+                strokes.push(Stroke { width, color, points });
                 points = Vec::new();
             }
             _ => {}
