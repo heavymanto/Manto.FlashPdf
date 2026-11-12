@@ -51,7 +51,7 @@ fn canonicalizes_leading_slash_on_read() {
 
 #[test]
 fn opens_from_file_with_and_without_options() {
-    let path = std::env::temp_dir().join(format!("mrp-ooxml-{}.docx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("mantoconvert-ooxml-{}.docx", std::process::id()));
     std::fs::write(&path, minimal_docx()).expect("write temp docx");
     let with_default = Package::open(&path).expect("open with defaults");
     let with_options =

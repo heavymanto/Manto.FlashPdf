@@ -8,7 +8,7 @@
 
 use crate::document::Block;
 use crate::run::Color;
-use mrp_units::Twips;
+use mantoconvert_units::Twips;
 
 /// A table: declared column grid and rows of cells (I-02).
 #[derive(Debug, Clone, PartialEq, Default)]

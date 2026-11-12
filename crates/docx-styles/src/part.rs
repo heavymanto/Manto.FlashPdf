@@ -18,7 +18,7 @@ use docx_model::{
     Alignment, BorderBottom, BorderStyle, Color, LineSpacing, ThemeFontKind, UnderlineStyle,
     VertAlign,
 };
-use mrp_units::{HalfPoints, Twips};
+use mantoconvert_units::{HalfPoints, Twips};
 
 /// What one declaration block (`w:docDefaults`, or the `w:pPr` +
 /// `w:rPr` of one style) contributes, plus its transparency data.

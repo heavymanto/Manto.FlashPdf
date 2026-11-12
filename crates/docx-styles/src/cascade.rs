@@ -15,7 +15,7 @@ use docx_model::{
     Alignment, BorderBottom, Color, Indent, LineSpacing, NumberingRef, ParagraphProps, RunProps,
     ThemeFontKind, UnderlineStyle, VertAlign,
 };
-use mrp_units::{HalfPoints, Twips};
+use mantoconvert_units::{HalfPoints, Twips};
 
 /// One ascii-slot declaration: an explicit family name or a theme
 /// reference (D1: the explicit one wins inside a declaration).

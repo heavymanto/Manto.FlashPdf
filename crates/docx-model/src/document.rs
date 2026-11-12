@@ -9,7 +9,7 @@
 use crate::paragraph::Paragraph;
 use crate::table::Table;
 use crate::unsupported::{SkippedElement, UnsupportedFeature};
-use mrp_units::Twips;
+use mantoconvert_units::Twips;
 
 /// The whole document, as left by the parser (I-02). Immutable
 /// after construction, `Send + Sync`: every downstream stage reads

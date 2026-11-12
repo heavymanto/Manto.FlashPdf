@@ -24,7 +24,7 @@ bench = []
 # Internal only (I-03): typed units, the package layer that reads
 # styles.xml and the theme, and the model vocabulary the
 # resolution outputs.
-mrp-units = { path = "../mrp-units" }
+mantoconvert-units = { path = "../mantoconvert-units" }
 ooxml-pkg = { path = "../ooxml-pkg" }
 docx-model = { path = "../docx-model" }
 # Same pinned XML pull parser as the rest of the workspace
@@ -33,6 +33,6 @@ quick-xml = "0.42.0"
 
 [dev-dependencies]
 # Test side only (ADR-0003 pattern): builds the tiny in-memory ZIP
-# fixtures of the L1 tests. (mrp-units, ooxml-pkg and docx-model
+# fixtures of the L1 tests. (mantoconvert-units, ooxml-pkg and docx-model
 # are regular dependencies and therefore already visible.)
 zip = { version = "2", default-features = false, features = ["deflate-miniz"] }

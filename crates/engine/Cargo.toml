@@ -20,7 +20,7 @@ workspace = true
 # shaper built once in `Engine::new` and reused across documents
 # (I-08 Q2, probe evidence: the per-document store scan is 85-95%
 # of the CLI T12 cost per document).
-mrp-units = { path = "../mrp-units" }
+mantoconvert-units = { path = "../mantoconvert-units" }
 ooxml-pkg = { path = "../ooxml-pkg" }
 docx-model = { path = "../docx-model" }
 docx-styles = { path = "../docx-styles" }

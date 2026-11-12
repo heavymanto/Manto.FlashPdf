@@ -141,7 +141,7 @@ pub struct Composed {
 /// it travels in the report, it does not route the file.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FallbackDecision {
-    /// Inside the MVP perimeter: MRP converted it.
+    /// Inside the MVP perimeter: MantoConvertPdf converted it.
     Convert,
     /// Beyond the perimeter: LibreOffice is recommended, with the
     /// reasons.

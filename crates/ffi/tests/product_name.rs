@@ -15,7 +15,7 @@
 fn the_native_dll_is_named_mantoconvert() {
     let manifest = include_str!("../Cargo.toml");
     assert!(
-        manifest.contains("[[lib]]"),
+        manifest.contains("[lib]"),
         "the ffi crate must declare its lib section"
     );
     assert!(

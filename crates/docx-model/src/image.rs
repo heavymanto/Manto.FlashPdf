@@ -6,7 +6,7 @@
 //! in the package, the model carries the reference and the declared
 //! dimensions only. `pdf-out` reads the part when it is used.
 
-use mrp_units::Emu;
+use mantoconvert_units::Emu;
 
 /// Reference to an image part of the package (I-02).
 #[derive(Debug, Clone, PartialEq)]

@@ -10,7 +10,7 @@
 //! that CLI and GUI each implement their own way.
 //!
 //! The engine is injected: `run` receives a `&Engine` and never
-//! builds one. The merge fuses the `RenderDocument`s MRP produced
+//! builds one. The merge fuses the `RenderDocument`s MantoConvertPdf produced
 //! in the same batch (I-07 amendment) - no arbitrary PDF is ever
 //! parsed. Sequential in T13 (I-09 Q12); rayon arrives at T14.
 //!

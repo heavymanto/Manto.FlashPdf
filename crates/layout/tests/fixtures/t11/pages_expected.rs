@@ -3,7 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 //! The frozen expected page counts of the T11 L3 corpus gate (R-14):
-//! the MRP page count of every document of the gate, with the reason
+//! the MantoConvertPdf page count of every document of the gate, with the reason
 //! when it diverges from the reference count in the golden artifact.
 //! The gate asserts the exact equality of the measured and these
 //! frozen counts, and of their document sets, both directions: a
@@ -16,16 +16,16 @@
 //! `tools/fixgen_t11_l3.py`; regenerating is a deliberate act
 //! justified in the TDD report.
 
-const R_TABLES: &str = "tables not modeled (T11 slice lacuna): the reference spends their height, MRP paginates the text alone";
-const R_TABLES_AND_LEADING_BREAK: &str = "tables not modeled (T11 slice lacuna) and a page break at the start of an empty paragraph: the reference leaves a text-less page before the keepNext heading, MRP keeps the paragraph mark on the previous page";
+const R_TABLES: &str = "tables not modeled (T11 slice lacuna): the reference spends their height, MantoConvertPdf paginates the text alone";
+const R_TABLES_AND_LEADING_BREAK: &str = "tables not modeled (T11 slice lacuna) and a page break at the start of an empty paragraph: the reference leaves a text-less page before the keepNext heading, MantoConvertPdf keeps the paragraph mark on the previous page";
 
 /// The expected page count of one document.
 pub struct ExpectedDoc {
     pub tier: &'static str,
     pub id: &'static str,
-    /// The frozen MRP page count of the freeze run.
+    /// The frozen MantoConvertPdf page count of the freeze run.
     pub pages: usize,
-    /// Why MRP differs from the reference page count, when it does
+    /// Why MantoConvertPdf differs from the reference page count, when it does
     /// (`None` when the counts agree).
     pub reason: Option<&'static str>,
 }

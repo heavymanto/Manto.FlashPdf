@@ -5,7 +5,7 @@
 //! The number laws of the emission (R-06, ratified 11 Nov 2026):
 //! every value handed to the PDF writer is rounded to four decimal
 //! digits, half away from zero, before it becomes an `f32`. The
-//! helper stays private: `mrp-units` has no rounding of its own and
+//! helper stays private: `mantoconvert-units` has no rounding of its own and
 //! the interface I-11 is not amended for this.
 
 /// R-06 at emission: `v` rounded to 4 decimals, half away from zero

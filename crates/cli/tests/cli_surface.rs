@@ -43,7 +43,7 @@ fn parse_os(args: &[OsString]) -> Result<Cli, UsageError> {
 
 /// A batch-form CLI over `input` (one positional) plus extra flags.
 fn batch_cli(input: &Path, extra: &[&str]) -> Cli {
-    let mut args: Vec<OsString> = vec!["mrp".into(), input.as_os_str().to_owned()];
+    let mut args: Vec<OsString> = vec!["mantoconvert".into(), input.as_os_str().to_owned()];
     args.extend(extra.iter().map(OsString::from));
     parse_os(&args).expect("parse succeeds")
 }
@@ -130,7 +130,7 @@ fn usage_messages_name_the_product_binary() {
 
 #[test]
 fn two_positionals_parse_as_the_single_command() {
-    let cli = parse(&["mrp", "in.docx", "out.pdf"]).expect("parse succeeds");
+    let cli = parse(&["mantoconvert", "in.docx", "out.pdf"]).expect("parse succeeds");
     match cli.command {
         Command::Single { input, output } => {
             assert_eq!(input, PathBuf::from("in.docx"));
@@ -143,7 +143,7 @@ fn two_positionals_parse_as_the_single_command() {
 #[test]
 fn the_single_command_rejects_any_flag() {
     // I-12: two positionals, no flags at all - not even --report.
-    let result = parse(&["mrp", "in.docx", "out.pdf", "--report", "r.json"]);
+    let result = parse(&["mantoconvert", "in.docx", "out.pdf", "--report", "r.json"]);
     assert!(
         result.is_err(),
         "a flag in the single form is a usage error"
@@ -152,7 +152,7 @@ fn the_single_command_rejects_any_flag() {
 
 #[test]
 fn a_missing_input_is_a_usage_error() {
-    assert!(parse(&["mrp"]).is_err());
+    assert!(parse(&["mantoconvert"]).is_err());
     assert!(parse(&[]).is_err());
 }
 
@@ -160,7 +160,7 @@ fn a_missing_input_is_a_usage_error() {
 
 #[test]
 fn a_single_file_parses_as_a_batch_of_one() {
-    let cli = parse(&["mrp", "in.docx"]).expect("parse succeeds");
+    let cli = parse(&["mantoconvert", "in.docx"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -173,7 +173,7 @@ fn a_single_file_parses_as_a_batch_of_one() {
 
 #[test]
 fn a_directory_parses_with_the_defaults() {
-    let cli = parse(&["mrp", "docs"]).expect("parse succeeds");
+    let cli = parse(&["mantoconvert", "docs"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -193,8 +193,14 @@ fn a_directory_parses_with_the_defaults() {
 
 #[test]
 fn a_directory_takes_pattern_and_recursive() {
-    let cli =
-        parse(&["mrp", "docs", "--pattern", "rep-*.docx", "--recursive"]).expect("parse succeeds");
+    let cli = parse(&[
+        "mantoconvert",
+        "docs",
+        "--pattern",
+        "rep-*.docx",
+        "--recursive",
+    ])
+    .expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -215,14 +221,14 @@ fn a_directory_takes_pattern_and_recursive() {
 #[test]
 fn the_pattern_flag_requires_a_directory_input() {
     // A file input has one name: filtering it makes no sense.
-    assert!(parse(&["mrp", "in.docx", "--pattern", "*.docx"]).is_err());
+    assert!(parse(&["mantoconvert", "in.docx", "--pattern", "*.docx"]).is_err());
     // A glob positional brings its own pattern.
-    assert!(parse(&["mrp", "docs/rep-*.docx", "--pattern", "x.docx"]).is_err());
+    assert!(parse(&["mantoconvert", "docs/rep-*.docx", "--pattern", "x.docx"]).is_err());
 }
 
 #[test]
 fn a_glob_positional_splits_into_root_and_pattern() {
-    let cli = parse(&["mrp", "docs/rep-*.docx"]).expect("parse succeeds");
+    let cli = parse(&["mantoconvert", "docs/rep-*.docx"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -237,7 +243,7 @@ fn a_glob_positional_splits_into_root_and_pattern() {
 
 #[test]
 fn a_bare_glob_uses_the_current_directory_as_root() {
-    let cli = parse(&["mrp", "rep-?.docx"]).expect("parse succeeds");
+    let cli = parse(&["mantoconvert", "rep-?.docx"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -254,30 +260,40 @@ fn a_bare_glob_uses_the_current_directory_as_root() {
 fn a_glob_input_is_never_recursive() {
     // The I-09 pattern has no `**`: a recursive glob would silently
     // lie about what it matches.
-    assert!(parse(&["mrp", "docs/rep-*.docx", "--recursive"]).is_err());
+    assert!(parse(&["mantoconvert", "docs/rep-*.docx", "--recursive"]).is_err());
 }
 
 // -------------------------------------------- parsing: flags, mutual
 
 #[test]
 fn out_dir_and_merge_are_exclusive() {
-    assert!(parse(&["mrp", "docs", "--out-dir", "pdf", "--merge", "out.pdf"]).is_err());
+    assert!(
+        parse(&[
+            "mantoconvert",
+            "docs",
+            "--out-dir",
+            "pdf",
+            "--merge",
+            "out.pdf"
+        ])
+        .is_err()
+    );
 }
 
 #[test]
 fn overwrite_and_skip_are_exclusive() {
-    assert!(parse(&["mrp", "docs", "--overwrite", "--skip"]).is_err());
+    assert!(parse(&["mantoconvert", "docs", "--overwrite", "--skip"]).is_err());
 }
 
 #[test]
 fn the_existing_flags_parse() {
-    let cli = parse(&["mrp", "docs", "--overwrite"]).expect("parse succeeds");
+    let cli = parse(&["mantoconvert", "docs", "--overwrite"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
     assert!(matches!(args.existing, Existing::Overwrite));
 
-    let cli = parse(&["mrp", "docs", "--skip"]).expect("parse succeeds");
+    let cli = parse(&["mantoconvert", "docs", "--skip"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -287,7 +303,7 @@ fn the_existing_flags_parse() {
 #[test]
 fn out_dir_merge_report_and_dry_run_parse() {
     let cli = parse(&[
-        "mrp",
+        "mantoconvert",
         "docs",
         "--out-dir",
         "pdf",
@@ -303,7 +319,7 @@ fn out_dir_merge_report_and_dry_run_parse() {
     assert_eq!(args.report, Some(PathBuf::from("r.json")));
     assert!(args.dry_run);
 
-    let cli = parse(&["mrp", "docs", "--merge", "out.pdf"]).expect("parse succeeds");
+    let cli = parse(&["mantoconvert", "docs", "--merge", "out.pdf"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -319,8 +335,8 @@ fn the_single_command_converts_and_writes_the_pdf() {
     let engine = hermetic_engine(&dir);
     let input = dir.path().join("doc.docx");
     let output = dir.path().join("doc.pdf");
-    let cli =
-        parse_os(&["mrp".into(), input.into(), output.clone().into()]).expect("parse succeeds");
+    let cli = parse_os(&["mantoconvert".into(), input.into(), output.clone().into()])
+        .expect("parse succeeds");
     run_ok(&engine, &cli);
     assert_pdf(&output);
 }
@@ -333,8 +349,8 @@ fn a_failed_single_conversion_exits_1() {
     dir.write("bad.docx", b"not a zip package");
     let input = dir.path().join("bad.docx");
     let output = dir.path().join("bad.pdf");
-    let cli =
-        parse_os(&["mrp".into(), input.into(), output.clone().into()]).expect("parse succeeds");
+    let cli = parse_os(&["mantoconvert".into(), input.into(), output.clone().into()])
+        .expect("parse succeeds");
     let code = run_code(&engine, &cli);
     assert!(code == ExitCode::from(1), "expected exit 1, got {code:?}");
     assert!(!output.exists(), "a failed conversion writes nothing");

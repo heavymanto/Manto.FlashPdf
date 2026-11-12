@@ -93,7 +93,7 @@ dependencies = [
  "engine",
  "fonts",
  "layout",
- "mrp-units",
+ "mantoconvert-units",
  "pdf-out",
  "serde_json",
  "zip",
@@ -138,7 +138,7 @@ dependencies = [
 name = "docx-model"
 version = "0.1.0"
 dependencies = [
- "mrp-units",
+ "mantoconvert-units",
  "ooxml-pkg",
  "quick-xml",
  "zip",
@@ -149,7 +149,7 @@ name = "docx-styles"
 version = "0.1.0"
 dependencies = [
  "docx-model",
- "mrp-units",
+ "mantoconvert-units",
  "ooxml-pkg",
  "quick-xml",
  "zip",
@@ -163,7 +163,7 @@ dependencies = [
  "docx-styles",
  "fonts",
  "layout",
- "mrp-units",
+ "mantoconvert-units",
  "ooxml-pkg",
  "pdf-out",
  "shaping",
@@ -246,6 +246,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "mantoconvert-units"
+version = "0.1.0"
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -262,10 +266,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mrp-units"
-version = "0.1.0"
-
-[[package]]
 name = "ooxml-pkg"
 version = "0.1.0"
 dependencies = [
@@ -277,7 +277,7 @@ dependencies = [
 name = "pdf-out"
 version = "0.1.0"
 dependencies = [
- "mrp-units",
+ "mantoconvert-units",
  "pdf-writer",
  "subsetter",
 ]

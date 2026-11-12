@@ -82,7 +82,7 @@ fn probe_metadata() -> Metadata {
         title: None,
         author: None,
         subject: None,
-        producer: "MRP test".to_string(),
+        producer: "MantoConvertPdf test".to_string(),
     }
 }
 

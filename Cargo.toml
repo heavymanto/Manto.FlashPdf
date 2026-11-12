@@ -1,4 +1,4 @@
-# MRP - Manto Rust PDF: DOCX to PDF converter.
+# MantoConvertPdf: DOCX to PDF converter.
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
@@ -6,7 +6,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/mrp-units",
+    "crates/mantoconvert-units",
     "crates/ooxml-pkg",
     "crates/docx-model",
     "crates/docx-styles",
@@ -24,7 +24,7 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "MPL-2.0"
-repository = "https://github.com/heavymanto/Manto.RustPdf"
+repository = "https://github.com/heavymanto/MantoConvertPdf"
 
 [workspace.lints.clippy]
 all = "warn"

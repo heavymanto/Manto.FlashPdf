@@ -152,7 +152,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
             title: None,
             author: None,
             subject: None,
-            producer: "MRP test".to_string(),
+            producer: "MantoConvertPdf test".to_string(),
         },
     }
 }

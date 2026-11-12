@@ -21,7 +21,7 @@
 //!
 //! Metrics are exposed in font units (fractions of em); converting
 //! them to points is the layout's job (R-06 par. 4.7), so this crate
-//! does not depend on `mrp-units`.
+//! does not depend on `mantoconvert-units`.
 
 mod config;
 mod index;

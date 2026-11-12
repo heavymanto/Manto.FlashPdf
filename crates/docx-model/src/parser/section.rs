@@ -10,7 +10,7 @@ use quick_xml::events::{BytesStart, Event};
 use crate::document::{ColumnLayout, HeadersFooters, Margins, Orientation, PageSetup};
 use crate::error::ModelError;
 use crate::unsupported::Feature;
-use mrp_units::Twips;
+use mantoconvert_units::Twips;
 
 use super::{ParseContext, Scanner, feature_other, is_allowlisted};
 

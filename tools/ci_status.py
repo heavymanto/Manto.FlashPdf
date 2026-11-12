@@ -1,7 +1,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-"""Show the latest GitHub Actions runs for the private MRP repository.
+"""Show the latest GitHub Actions runs for the private MantoConvertPdf repository.
 
 Uses the credential stored by git credential manager for github.com;
 the token is read in-process and never printed.
@@ -14,7 +14,7 @@ import subprocess
 import sys
 import urllib.request
 
-REPO = "heavymanto/Manto.RustPdf"
+REPO = "heavymanto/MantoConvertPdf"
 
 
 def _token() -> str:

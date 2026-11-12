@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! L1 tests of `mrp-units` (interface I-11, task T06 — cycle 1):
+//! L1 tests of `mantoconvert-units` (interface I-11, task T06 — cycle 1):
 //! the three typed units of the OOXML world and their explicit
 //! conversions. One unit factor wrong here is a silent layout bug
 //! in every document: the factors are pinned by tests, not by

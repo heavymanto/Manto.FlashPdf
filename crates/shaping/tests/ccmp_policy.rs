@@ -7,7 +7,7 @@
 //! precomposed letters. Cambria's `ccmp` lookup splits "è" into the
 //! base `e` plus a combining grave mark placed by a negative offset;
 //! the reference (LibreOffice) embeds the precomposed glyph, and the
-//! MRP text channel reads `eè` because the mark carries the cluster.
+//! MantoConvertPdf text channel reads `eè` because the mark carries the cluster.
 //! With `ccmp` off the cmap glyph of "è" is used as is.
 //!
 //! The observable is the first glyph covering the whole cluster: when

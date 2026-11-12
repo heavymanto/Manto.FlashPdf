@@ -1,7 +1,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-"""Shared drivers for the MRP test bench: LibreOffice and poppler.
+"""Shared drivers for the MantoConvertPdf test bench: LibreOffice and poppler.
 
 Bench-side tooling only: Python, versioned in the repository under
 GIT/tools/bench, never part of the shipped product. Paths follow the
@@ -42,12 +42,12 @@ def _run(cmd: list[str], timeout: int = 120) -> subprocess.CompletedProcess:
 def find_poppler() -> Path | None:
     """Locate the poppler binary directory.
 
-    Order: MRP_POPPLER_BIN env var, PATH, then the winget install of
+    Order: CONVERTER_POPPLER_BIN env var, PATH, then the winget install of
     oschwartz10612.Poppler (T00 prerequisite).
     """
     import os
 
-    env = os.environ.get("MRP_POPPLER_BIN")
+    env = os.environ.get("CONVERTER_POPPLER_BIN")
     if env and (Path(env) / "pdftoppm.exe").exists():
         return Path(env)
     which = shutil.which("pdftoppm")
@@ -75,7 +75,7 @@ def poppler_bin() -> Path:
             raise RuntimeError(
                 "poppler not found: install it with "
                 "'winget install oschwartz10612.Poppler' or set "
-                "MRP_POPPLER_BIN")
+                "CONVERTER_POPPLER_BIN")
         _POPPLER_BIN = found
     return _POPPLER_BIN
 

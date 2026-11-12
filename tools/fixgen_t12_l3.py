@@ -31,7 +31,7 @@ probe_bands.py):
   identical (T10 L3: 0 divergent) and the body bands sit at the
   baseline of the accettabile documents.
 - synthetic+laundered sci-01 and sci-02: the title takes 3 lines in
-  the reference vs 2 in MRP (T10 title-tracking gap, P0 divergent in
+  the reference vs 2 in MantoConvertPdf (T10 title-tracking gap, P0 divergent in
   lines-l3.txt) + the pBdr bottom rule is not drawn + two themed
   colors off by one (#17365C/#17365D and #365E90/#365F91).
 - features/f-05: first-line/hanging indent geometry on 3 paragraphs
@@ -68,7 +68,7 @@ R_TITLE_ZONE = (
     "identical (T10 L3) and body bands at the accettabile baseline"
 )
 R_TITLE_THREE_LINES = (
-    "title takes 3 lines in the reference vs 2 in MRP (T10 title-tracking "
+    "title takes 3 lines in the reference vs 2 in MantoConvertPdf (T10 title-tracking "
     "gap: w:spacing/w:kern of the Title style) + pBdr bottom rule not "
     "drawn (T12 gap) + themed colors off by one (#17365C vs #17365D and "
     "#365E90 vs #365F91, micro-task T12b)"

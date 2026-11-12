@@ -36,7 +36,8 @@ pub struct TempDir(PathBuf);
 impl TempDir {
     pub fn new(tag: &str) -> Self {
         let n = DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("mrp-t13-{tag}-{}-{n}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("mantoconvert-t13-{tag}-{}-{n}", std::process::id()));
         fs::create_dir_all(&path).expect("create temp dir");
         Self(path)
     }
@@ -381,7 +382,7 @@ fn os2_table() -> Vec<u8> {
     for _ in 0..4 {
         b.u32(1); // unicode ranges: basic latin
     }
-    b.bytes(b"MRP0"); // vendor id
+    b.bytes(b"MantoConvertPdf0"); // vendor id
     b.u16(1 << 6); // selection: regular
     b.u16(0x20); // first char index
     b.u16(0x7E); // last char index

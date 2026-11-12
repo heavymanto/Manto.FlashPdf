@@ -56,7 +56,7 @@ fn a_minimal_docx_converts_to_a_pdf_without_fallback() {
     assert_eq!(
         conversion.decision,
         FallbackDecision::Convert,
-        "a text-only document stays with MRP"
+        "a text-only document stays with MantoConvertPdf"
     );
 }
 

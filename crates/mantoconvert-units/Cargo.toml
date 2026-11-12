@@ -3,7 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 [package]
-name = "mrp-units"
+name = "mantoconvert-units"
 description = "Typed units shared by docx-model, fonts and layout (I-11)"
 version.workspace = true
 edition.workspace = true

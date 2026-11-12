@@ -25,7 +25,7 @@ R_TITLE_ZONE = (
 
 #: Reason: see tools/fixgen_t12_l3.py for the evidence.
 R_TITLE_THREE_LINES = (
-    "title takes 3 lines in the reference vs 2 in MRP (T10 title-tracking gap: w:spacing/w:kern of the Title style) + pBdr bottom rule not drawn (T12 gap) + themed colors off by one (#17365C vs #17365D and #365E90 vs #365F91, micro-task T12b)"
+    "title takes 3 lines in the reference vs 2 in MantoConvertPdf (T10 title-tracking gap: w:spacing/w:kern of the Title style) + pBdr bottom rule not drawn (T12 gap) + themed colors off by one (#17365C vs #17365D and #365E90 vs #365F91, micro-task T12b)"
 )
 
 #: Reason: see tools/fixgen_t12_l3.py for the evidence.

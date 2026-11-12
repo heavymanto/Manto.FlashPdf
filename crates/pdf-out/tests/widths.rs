@@ -71,7 +71,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
             title: None,
             author: None,
             subject: None,
-            producer: "MRP test".to_string(),
+            producer: "MantoConvertPdf test".to_string(),
         },
     }
 }

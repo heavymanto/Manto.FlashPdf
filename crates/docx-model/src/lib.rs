@@ -10,7 +10,7 @@
 //! mutation API. What is not supported is not hidden: it becomes
 //! an [`UnsupportedFeature`] that the engine reads to decide the
 //! fallback (principles 2 and 3). Units are the typed values of
-//! [`mrp_units`] (I-11, ADR-0001): twips, half points, EMU never
+//! [`mantoconvert_units`] (I-11, ADR-0001): twips, half points, EMU never
 //! mix by accident.
 //!
 //! Status: the vocabulary landed in T06; the body parser

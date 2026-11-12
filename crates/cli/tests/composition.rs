@@ -60,20 +60,23 @@ fn metadata_maps_the_core_properties() {
         author: Some("Davide Rinaldi".to_string()),
         subject: Some("Offerta commerciale".to_string()),
     };
-    let mapped = metadata(&properties, "MRP 0.1.0");
+    let mapped = metadata(&properties, "MantoConvertPdf 0.1.0");
     assert_eq!(mapped.title.as_deref(), Some("Preventivo n. 2026/1"));
     assert_eq!(mapped.author.as_deref(), Some("Davide Rinaldi"));
     assert_eq!(mapped.subject.as_deref(), Some("Offerta commerciale"));
-    assert_eq!(mapped.producer, "MRP 0.1.0");
+    assert_eq!(mapped.producer, "MantoConvertPdf 0.1.0");
 }
 
 #[test]
 fn absent_core_properties_stay_absent() {
-    let mapped = metadata(&DocProperties::default(), "MRP 0.1.0");
+    let mapped = metadata(&DocProperties::default(), "MantoConvertPdf 0.1.0");
     assert_eq!(mapped.title, None);
     assert_eq!(mapped.author, None);
     assert_eq!(mapped.subject, None);
-    assert_eq!(mapped.producer, "MRP 0.1.0", "the producer is fixed");
+    assert_eq!(
+        mapped.producer, "MantoConvertPdf 0.1.0",
+        "the producer is fixed"
+    );
 }
 
 #[test]

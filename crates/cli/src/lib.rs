@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! MRP command line library (task T14, interface I-12): the
-//! complete user surface. The single-document form (`mrp in.docx
+//! MantoConvertPdf command line library (task T14, interface I-12): the
+//! complete user surface. The single-document form (`mantoconvert in.docx
 //! out.pdf`) keeps the T12/T13 behavior (byte-identical gate); the
 //! batch form - one polymorphic positional plus flags - drives
 //! `batch` (I-09) over one engine. The CLI holds no conversion,
@@ -53,7 +53,7 @@ pub struct Cli {
 /// One of the two forms of the command line (I-12).
 #[derive(Debug, Clone)]
 pub enum Command {
-    /// `mrp in.docx out.pdf` - unchanged since T12 (the
+    /// `mantoconvert in.docx out.pdf` - unchanged since T12 (the
     /// byte-identical gate): two positionals, no flags, exit 0/1.
     Single {
         /// The input `.docx`.
@@ -167,7 +167,7 @@ impl UsageError {
         if self.help {
             println!("{}", self.message);
         } else {
-            eprintln!("mrp: {}", self.message);
+            eprintln!("mantoconvert: {}", self.message);
         }
     }
 }
@@ -215,7 +215,7 @@ where
             || skip;
         if flagged {
             return Err(UsageError::semantic(
-                "the single-document form (mrp <in.docx> <out.pdf>) takes no flags",
+                "the single-document form (mantoconvert <in.docx> <out.pdf>) takes no flags",
             ));
         }
         return Ok(Cli {
@@ -304,7 +304,7 @@ where
     let engine = match Engine::new(&engine::EngineOptions::default()) {
         Ok(engine) => engine,
         Err(err) => {
-            eprintln!("mrp: {err}");
+            eprintln!("mantoconvert: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -317,12 +317,12 @@ fn run_single(engine: &Engine, input: &Path, output: &Path) -> ExitCode {
         Ok(conversion) => match write_file(output, &conversion.pdf) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
-                eprintln!("mrp: the output does not write: {err}");
+                eprintln!("mantoconvert: the output does not write: {err}");
                 ExitCode::FAILURE
             }
         },
         Err(err) => {
-            eprintln!("mrp: {err}");
+            eprintln!("mantoconvert: {err}");
             ExitCode::FAILURE
         }
     }
@@ -344,7 +344,7 @@ fn run_batch(engine: &Engine, args: &BatchArgs) -> ExitCode {
         | InputArg::Glob { pattern: text, .. } => match Pattern::new(text) {
             Ok(pattern) => Some(pattern),
             Err(err) => {
-                eprintln!("mrp: {err}");
+                eprintln!("mantoconvert: {err}");
                 return ExitCode::from(2);
             }
         },
@@ -396,7 +396,7 @@ fn run_batch(engine: &Engine, args: &BatchArgs) -> ExitCode {
                 BatchError::InvalidRoot(_) | BatchError::InvalidPattern(_) => 2,
                 _ => 1,
             };
-            eprintln!("mrp: {err}");
+            eprintln!("mantoconvert: {err}");
             return ExitCode::from(code);
         }
     };
@@ -416,14 +416,14 @@ fn run_batch(engine: &Engine, args: &BatchArgs) -> ExitCode {
     let outcome = match batch::run(engine, &plan, &progress) {
         Ok(outcome) => outcome,
         Err(err) => {
-            eprintln!("mrp: {err}");
+            eprintln!("mantoconvert: {err}");
             return ExitCode::FAILURE;
         }
     };
     if let Some(report_path) = &args.report {
         let path = resolve(report_path, &anchor);
         if let Err(err) = report::write(&path, &outcome, &anchor) {
-            eprintln!("mrp: the report does not write: {err}");
+            eprintln!("mantoconvert: the report does not write: {err}");
             return ExitCode::FAILURE;
         }
     }
@@ -441,7 +441,7 @@ fn run_batch(engine: &Engine, args: &BatchArgs) -> ExitCode {
 /// The clap command (ADR-0008: Builder API, minimal features).
 fn clap_command() -> clap::Command {
     use clap::Arg;
-    clap::Command::new("mrp")
+    clap::Command::new("mantoconvert")
         .about("Convert DOCX to PDF: one file, or a whole batch")
         .arg(
             Arg::new("input")
@@ -454,7 +454,7 @@ fn clap_command() -> clap::Command {
             Arg::new("output")
                 .value_parser(clap::value_parser!(PathBuf))
                 .index(2)
-                .help("The output PDF (single-document form: mrp <in.docx> <out.pdf>)"),
+                .help("The output PDF (single-document form: mantoconvert <in.docx> <out.pdf>)"),
         )
         .arg(
             Arg::new("out-dir")

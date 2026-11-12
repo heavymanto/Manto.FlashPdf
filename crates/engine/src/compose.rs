@@ -108,7 +108,7 @@ pub fn postscript_name(family: &str, subfamily: &str) -> String {
 /// (the advance scales with the size), and the shaped advance is
 /// the natural one because kerning is off (the T10 policy) - so
 /// any run of the face fixes the entry. Rounded half away from
-/// zero, like every MRP rounding law (R-06 spirit).
+/// zero, like every MantoConvertPdf rounding law (R-06 spirit).
 pub fn glyph_width_units(advance_pt: f64, size_pt: f64) -> u16 {
     (advance_pt / size_pt * 1000.0).round() as u16
 }
@@ -116,7 +116,7 @@ pub fn glyph_width_units(advance_pt: f64, size_pt: f64) -> u16 {
 /// The fixed producer string (I-07 Q4): the product name and
 /// version, deterministic per build. Engine-internal since T13.
 pub(crate) fn producer() -> String {
-    format!("MRP {}", env!("CARGO_PKG_VERSION"))
+    format!("MantoConvertPdf {}", env!("CARGO_PKG_VERSION"))
 }
 
 /// Assembles the render document (I-07) from the paginator output
@@ -141,14 +141,14 @@ pub fn assemble_document(
                 .map(|placed| {
                     let composed = &paragraphs[placed.paragraph][placed.line];
                     RenderLine {
-                        baseline_tw: mrp_units::Twips::new(placed.baseline_tw),
+                        baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
                         runs: place_line(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                     }
                 })
                 .collect();
             RenderPage {
-                width_tw: mrp_units::Twips::new(width_tw),
-                height_tw: mrp_units::Twips::new(height_tw),
+                width_tw: mantoconvert_units::Twips::new(width_tw),
+                height_tw: mantoconvert_units::Twips::new(height_tw),
                 lines,
             }
         })

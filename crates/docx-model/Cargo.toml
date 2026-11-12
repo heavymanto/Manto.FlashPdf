@@ -23,7 +23,7 @@ bench = []
 [dependencies]
 # Internal only (I-02): typed units (I-11/ADR-0001) and the
 # package layer whose PkgError ModelError reuses.
-mrp-units = { path = "../mrp-units" }
+mantoconvert-units = { path = "../mantoconvert-units" }
 ooxml-pkg = { path = "../ooxml-pkg" }
 # Same pinned XML pull parser as ooxml-pkg (ADR-0003, extension
 # to this crate pending ratification): streaming event parse of
@@ -33,6 +33,6 @@ quick-xml = "0.42.0"
 [dev-dependencies]
 # Test side only (ADR-0003 pattern): builds the tiny in-memory ZIP
 # fixtures of the L1 tests. No extra dependency beyond the pinned
-# workspace one. (mrp-units and ooxml-pkg are regular dependencies
+# workspace one. (mantoconvert-units and ooxml-pkg are regular dependencies
 # and therefore already visible to the tests.)
 zip = { version = "2", default-features = false, features = ["deflate-miniz"] }

@@ -9,7 +9,7 @@
 //! inputs lives in [`crate::compose`].
 
 use docx_model::Alignment;
-use mrp_units::Twips;
+use mantoconvert_units::Twips;
 use pdf_out::{PlacedGlyph, PlacedRun};
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away

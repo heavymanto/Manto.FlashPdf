@@ -61,16 +61,19 @@ fn the_info_dict_carries_the_core_properties() {
     let doc = empty_pages_document(Metadata {
         title: Some("Preventivo n. 2026/1".to_string()),
         author: Some("Davide Rinaldi".to_string()),
-        subject: Some("Corpus sintetico MRP — commerciale".to_string()),
-        producer: "MRP 0.1.0".to_string(),
+        subject: Some("Corpus sintetico MantoConvertPdf — commerciale".to_string()),
+        producer: "MantoConvertPdf 0.1.0".to_string(),
     });
     let bytes = render(&doc).expect("render must succeed");
 
     for (key, value) in [
         (&b"/Title"[..], "Preventivo n. 2026/1"),
         (b"/Author", "Davide Rinaldi"),
-        (b"/Subject", "Corpus sintetico MRP — commerciale"),
-        (b"/Producer", "MRP 0.1.0"),
+        (
+            b"/Subject",
+            "Corpus sintetico MantoConvertPdf — commerciale",
+        ),
+        (b"/Producer", "MantoConvertPdf 0.1.0"),
     ] {
         let mut needle = key.to_vec();
         needle.extend_from_slice(&pdf_text_string(value));
@@ -87,7 +90,7 @@ fn absent_fields_stay_absent() {
         title: None,
         author: None,
         subject: None,
-        producer: "MRP 0.1.0".to_string(),
+        producer: "MantoConvertPdf 0.1.0".to_string(),
     });
     let bytes = render(&doc).expect("render must succeed");
     for key in [&b"/Title"[..], b"/Author", b"/Subject"] {

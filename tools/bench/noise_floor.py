@@ -34,7 +34,7 @@ import bench
 import ssim as ssim_mod
 
 WORKDIR_DEFAULT = (Path.home() / "AppData" / "Local" / "Temp" / "opencode"
-                   / "mrp-t00-noise")
+                   / "mantoconvert-t00-noise")
 
 
 def collect_docs(args) -> list[Path]:

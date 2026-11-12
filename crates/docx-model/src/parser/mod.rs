@@ -311,9 +311,9 @@ impl<'a> Scanner<'a> {
         &self,
         element: &BytesStart<'_>,
         key: &str,
-    ) -> Result<Option<mrp_units::Twips>, ModelError> {
+    ) -> Result<Option<mantoconvert_units::Twips>, ModelError> {
         self.attribute(element, key)?
-            .map(|value| value.parse::<i32>().map(mrp_units::Twips::new))
+            .map(|value| value.parse::<i32>().map(mantoconvert_units::Twips::new))
             .transpose()
             .map_err(|_| self.xml_error())
     }

@@ -7,7 +7,7 @@
 //! references).
 
 use crate::image::ImageRef;
-use mrp_units::HalfPoints;
+use mantoconvert_units::HalfPoints;
 
 /// A run: one sequence of text with uniform formatting (I-02).
 #[derive(Debug, Clone, PartialEq, Default)]

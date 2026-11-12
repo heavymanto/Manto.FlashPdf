@@ -1,6 +1,8 @@
-# MRP — Manto Rust PDF
+# MantoConvertPdf
 
 Convertitore **DOCX → PDF** in Rust: più veloce di LibreOffice di ordini di grandezza, qualità visiva comparabile, distribuito come **DLL nativa, pacchetto NuGet, CLI e piccola GUI desktop** — quattro accessi, un solo motore.
+
+> Il prodotto era chiamato «MRP» fino al 12 novembre 2026: le menzioni nei report storici (`docs/tdd/`, ADR, regole) restano quelle di allora.
 
 Licenza: **MPL 2.0** (intestazione in ogni file sorgente).
 
@@ -8,7 +10,7 @@ Licenza: **MPL 2.0** (intestazione in ogni file sorgente).
 
 ```text
 crates/
-├── mrp-units/     # unità tipizzate: Twips, HalfPoints, Emu (I-11)
+├── mantoconvert-units/  # unità tipizzate: Twips, HalfPoints, Emu (I-11)
 ├── ooxml-pkg/     # pacchetto OOXML: ZIP, content types, relazioni (I-01)
 ├── docx-model/    # modello interno + parser WordprocessingML (I-02)
 ├── docx-styles/   # risoluzione stili, numerazione, tema
@@ -51,4 +53,4 @@ I **documenti di verità** (architettura, piano TDD, specifiche e interfacce) so
 - Le interfacce approvate (I-xx) si cambiano solo con ADR.
 - **Clean-room sacro**: nessun codice LibreOffice qui dentro — il sapere LO passa solo da `docs/regole/` scritte dal revisore umano.
 
-> Repo **privato** `heavymanto/Manto.RustPdf`. Il progetto vive in `D:\SVILUPPO\MantoRustPdf`; le regole per gli agenti sono in `AGENTS.md` alla radice.
+> Repo **privato** `heavymanto/MantoConvertPdf`. Il progetto vive in `D:\SVILUPPO\MantoConvertPdf`; le regole per gli agenti sono in `AGENTS.md` alla radice.

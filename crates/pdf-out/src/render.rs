@@ -289,7 +289,7 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
 
     // ToUnicode (I-07: always present): subset glyph id -> Unicode.
     let mut cmap = UnicodeCmap::new(
-        Name(b"MRP-Identity-UCS"),
+        Name(b"MantoConvertPdf-Identity-UCS"),
         SystemInfo {
             registry: Str(b"Adobe"),
             ordering: Str(b"UCS"),
@@ -305,7 +305,7 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
     }
     let cmap_data = cmap.finish();
     pdf.cmap(ids.cmap, cmap_data.as_slice())
-        .name(Name(b"MRP-Identity-UCS"))
+        .name(Name(b"MantoConvertPdf-Identity-UCS"))
         .system_info(SystemInfo {
             registry: Str(b"Adobe"),
             ordering: Str(b"UCS"),
@@ -367,7 +367,7 @@ struct UnderlineStroke {
 }
 
 /// Builds the content stream of one page: per-glyph absolute `Tm`
-/// placement (the MRP emission dialect - no kerning math in the
+/// placement (the MantoConvertPdf emission dialect - no kerning math in the
 /// stream, every glyph carries its own matrix) plus the underline
 /// strokes of the law, painted outside the text objects (path
 /// operators are not allowed between BT and ET).

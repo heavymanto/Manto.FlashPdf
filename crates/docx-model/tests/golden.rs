@@ -124,7 +124,7 @@ fn divergence_context(ours: &str, golden: &str) -> String {
         format!("…{context}…")
     };
     format!(
-        "word flow diverges at char {divergence}\n  MRP:    {}\n  golden: {}",
+        "word flow diverges at char {divergence}\n  MantoConvertPdf:    {}\n  golden: {}",
         show(ours),
         show(golden)
     )
@@ -202,7 +202,7 @@ fn assert_sentence_multiset_equal(ours: &str, golden: &str, label: &str) {
         }
     }
     panic!(
-        "{label}: sentence multiset differs ({} missing from MRP, {} extra)\n  \
+        "{label}: sentence multiset differs ({} missing from MantoConvertPdf, {} extra)\n  \
          missing: {missing:?}\n  extra: {extra:?}\n{}",
         missing.len(),
         extra.len(),
@@ -286,7 +286,7 @@ fn text_only_slice_matches_the_golden_references() {
 }
 
 /// T07b, R-13 par. 4.1 ratified hardening: the fallback split must
-/// not trim. A spurious MRP-side space before ".!?" is a real
+/// not trim. A spurious MantoConvertPdf-side space before ".!?" is a real
 /// divergence and must surface in the sentence multiset (review
 /// finding 1: with trim it was absorbed, leaving the divergence
 /// detectable only for ",;:").

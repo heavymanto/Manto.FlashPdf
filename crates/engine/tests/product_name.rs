@@ -8,7 +8,7 @@
 //! ToUnicode CMap carries the product name too. Both are visible
 //! bytes of every conversion, so the rename is pinned here.
 //!
-//! RED stage: runtime - the strings still say MRP.
+//! RED stage: runtime - the strings still say MantoConvertPdf.
 //!
 //! Hermetic by construction: the same fixture directory pattern of
 //! the engine suite (probe font only, no system fonts).
@@ -41,7 +41,8 @@ fn the_pdf_names_the_product_mantoconvertpdf() {
         "the Info dict must name the product: expected {expected_producer:?}"
     );
     assert!(
-        !pdf.windows(b"Producer(MRP ".len()).any(|window| window == b"Producer(MRP "),
+        !pdf.windows(b"Producer(MRP ".len())
+            .any(|window| window == b"Producer(MRP "),
         "the old MRP producer must be gone"
     );
     // The ToUnicode CMap name carries the product name as well.
@@ -51,8 +52,7 @@ fn the_pdf_names_the_product_mantoconvertpdf() {
         "the CMap name must name the product"
     );
     assert!(
-        !pdf
-            .windows(b"MRP-Identity-UCS".len())
+        !pdf.windows(b"MRP-Identity-UCS".len())
             .any(|window| window == b"MRP-Identity-UCS"),
         "the old MRP CMap name must be gone"
     );

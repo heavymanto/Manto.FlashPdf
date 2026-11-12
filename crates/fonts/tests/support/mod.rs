@@ -26,7 +26,10 @@ pub struct TempDir(PathBuf);
 impl TempDir {
     pub fn new(tag: &str) -> Self {
         let n = DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("mrp-fonts-{tag}-{}-{n}", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "mantoconvert-fonts-{tag}-{}-{n}",
+            std::process::id()
+        ));
         fs::create_dir_all(&path).expect("create temp dir");
         Self(path)
     }
@@ -373,6 +376,10 @@ fn os2_table(spec: &FontSpec) -> Vec<u8> {
     for _ in 0..4 {
         b.u32(1); // unicode ranges: basic latin
     }
+    // The OS/2 vendor id is a fixed 4-byte tag: `MRP0` is the
+    // historical fixture-internal tag (kept as-is by the
+    // MantoConvertPdf rename - it is not product surface, and any
+    // other length would shift the whole table).
     b.bytes(b"MRP0"); // vendor id
     let mut selection: u16 = 0;
     if spec.italic {

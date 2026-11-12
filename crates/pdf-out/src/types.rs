@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mrp_units::Twips;
+use mantoconvert_units::Twips;
 
 /// The input of `render` (I-07): pages, fonts and metadata. Pure
 /// data - no I/O, no clocks, no locale. The composition has already
