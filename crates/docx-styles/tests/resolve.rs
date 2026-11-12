@@ -12,7 +12,7 @@ mod common;
 use common::{THEME, bare_docx, styled_docx_with, wrap_body};
 use docx_model::parse;
 use docx_model::{
-    Block, BorderBottom, BorderStyle, Document, Paragraph, UnderlineStyle, VertAlign,
+    Block, BorderBottom, BorderStyle, Color, Document, Paragraph, UnderlineStyle, VertAlign,
 };
 use docx_styles::{
     DroppedProperty, Property, StyleNote, StyleReport, StyleType, Styles, ThemeSlot,
@@ -214,6 +214,91 @@ fn border_bottom_nil_is_a_value_and_overrides_a_lower_single() {
             width_eighths: 0,
             space_pt: 0
         })
+    );
+}
+
+#[test]
+fn style_border_color_cascades_to_the_paragraph() {
+    // I-02 amendment (T12c): the `w:color` of the style border
+    // rides the border through the cascade - D7: an explicit val
+    // wins over the `w:themeColor` sitting next to it (the shape
+    // every corpus Title border has).
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Title">"#,
+        r#"<w:name w:val="Title"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="4F81BD" w:themeColor="accent1"/></w:pBdr></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(
+        props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Single,
+            width_eighths: 8,
+            space_pt: 4,
+            color: Some(Color {
+                r: 0x4F,
+                g: 0x81,
+                b: 0xBD
+            })
+        })
+    );
+}
+
+#[test]
+fn direct_border_color_wins_over_the_style() {
+    // The border is one value: a direct declaration replaces the
+    // style one wholesale, its color included.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Title">"#,
+        r#"<w:name w:val="Title"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="4F81BD"/></w:pBdr></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Title"/><w:pBdr><w:bottom w:val="dashed" w:sz="12" w:space="2" w:color="365F91"/></w:pBdr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(
+        props.border_bottom,
+        Some(BorderBottom {
+            style: BorderStyle::Dashed,
+            width_eighths: 12,
+            space_pt: 2,
+            color: Some(Color {
+                r: 0x36,
+                g: 0x5F,
+                b: 0x91
+            })
+        })
+    );
+}
+
+#[test]
+fn border_theme_color_without_val_is_noted() {
+    // I-02 amendment (T12c): a border color declared only through
+    // `w:themeColor` leaves the color undeclared and noted in the
+    // transparency report - the border itself still cascades (it
+    // feeds the vertical geometry of R-04 section 4.1).
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Title">"#,
+        r#"<w:name w:val="Title"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:themeColor="accent1"/></w:pBdr></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    let border = props.border_bottom.as_ref().expect("the border cascades");
+    assert_eq!(border.style, BorderStyle::Single);
+    assert_eq!(border.color, None);
+    assert!(
+        has_note(styles.report(), &StyleNote::BorderColorThemeWithoutVal),
+        "the transparency report must note the theme-only border color"
     );
 }
 
