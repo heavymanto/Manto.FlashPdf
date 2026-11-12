@@ -121,6 +121,29 @@ fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
     }
 }
 
+/// The effective vertical metrics of a line (R-02 section 4.7
+/// errata, task T12a): under `exact { twips: N }` the line box is N
+/// tall with the baseline at 80% - `a = round(0.8 * N)` and
+/// `d = N - a` in twips (0.8N and 0.2N never land on a rounding
+/// tie, so the parts sum to exactly N) - and those box parts
+/// replace the font parts in every vertical use: the page-top
+/// anchor, the boundary natural term (R-04 section 4.1 second
+/// errata), the fit test and the rendering box. `single_tw` stays
+/// font-based: the exact rule reads no single.
+fn effective_metrics(para: &ParagraphFlow, line: &LineFlow) -> LineMetrics {
+    match para.line_rule {
+        shaping::LineRule::Exact { twips } => {
+            let ascent_tw = (twips as f64 * 0.8).round() as i32;
+            LineMetrics {
+                ascent_pt: ascent_tw as f64 / 20.0,
+                descent_pt: (twips - ascent_tw) as f64 / 20.0,
+                single_tw: line.metrics.single_tw,
+            }
+        }
+        _ => line.metrics,
+    }
+}
+
 /// The vertical step between two consecutive lines of a run
 /// (R-02 within a paragraph, R-04 section 4.1 errata across the
 /// boundary: the extra and the border belong to the departing
@@ -130,10 +153,12 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
     let next_para = &doc.paragraphs[next.0];
     let prev_line = &prev_para.lines[prev.1];
     let next_line = &next_para.lines[next.1];
+    let prev_eff = effective_metrics(prev_para, prev_line);
+    let next_eff = effective_metrics(next_para, next_line);
     if prev.0 == next.0 {
-        shaping::line_advance_tw(&prev_line.metrics, &next_line.metrics, &prev_para.line_rule)
+        shaping::line_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
     } else {
-        shaping::boundary_advance_tw(&prev_line.metrics, &next_line.metrics, &prev_para.line_rule)
+        shaping::boundary_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
             + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
             + border_bottom_tw(prev_para.border_bottom.as_ref())
     }
@@ -153,13 +178,15 @@ fn block_fits_fresh_page(doc: &Document, placed: &[PageLine], pi: usize, li: usi
     run.extend((li..para.lines.len()).map(|j| (pi, j)));
 
     let first = &doc.paragraphs[run[0].0].lines[run[0].1];
-    let mut baseline = frame.text_top_tw + ascent_tw(&first.metrics);
+    let first_eff = effective_metrics(&doc.paragraphs[run[0].0], first);
+    let mut baseline = frame.text_top_tw + ascent_tw(&first_eff);
     for (&prev, &next) in run.iter().zip(run.iter().skip(1)) {
         baseline += step_between(doc, prev, next);
     }
     let (last_par, last_line) = run[run.len() - 1];
     let last = &doc.paragraphs[last_par].lines[last_line];
-    baseline + descent_tw(&last.metrics) <= frame.text_bottom_tw
+    let last_eff = effective_metrics(&doc.paragraphs[last_par], last);
+    baseline + descent_tw(&last_eff) <= frame.text_bottom_tw
 }
 
 /// Close the page under construction (I-06): pages only
@@ -251,12 +278,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         }
 
         let line = &para.lines[li];
+        // The effective parts of the line under placement (R-02
+        // section 4.7 errata): the exact box replaces the font
+        // parts in the anchor, the fit test and the render box.
+        let eff = effective_metrics(para, line);
 
         // Candidate baseline (R-12 D3 for a page top, R-02 within
         // the paragraph, R-04 section 4.1 errata at a boundary).
         let baseline = match last {
             None => {
-                let mut baseline = frame.text_top_tw + ascent_tw(&line.metrics);
+                let mut baseline = frame.text_top_tw + ascent_tw(&eff);
                 if at_document_start {
                     baseline += para.spacing_before_tw;
                 }
@@ -266,9 +297,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 let step = if li == 0 {
                     step_between(doc, (prev.paragraph, prev.line), (pi, 0))
                 } else {
+                    let prev_line = &doc.paragraphs[prev.paragraph].lines[prev.line];
                     shaping::line_advance_tw(
-                        &doc.paragraphs[prev.paragraph].lines[prev.line].metrics,
-                        &line.metrics,
+                        &effective_metrics(para, prev_line),
+                        &eff,
                         &para.line_rule,
                     )
                 };
@@ -279,16 +311,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         // The fit test (R-12 D2): `baseline + descent <= bottom`.
         // An empty page places the line anyway - the progress
         // rule.
-        if baseline + descent_tw(&line.metrics) <= frame.text_bottom_tw || current.is_empty() {
+        if baseline + descent_tw(&eff) <= frame.text_bottom_tw || current.is_empty() {
             current.push(PageLine {
                 paragraph: pi,
                 line: li,
                 baseline_tw: baseline,
                 box_tw: Box {
                     x0_tw: frame.text_left_tw + line.box_left_tw,
-                    y0_tw: baseline - ascent_tw(&line.metrics),
+                    y0_tw: baseline - ascent_tw(&eff),
                     width_tw: line.box_width_tw,
-                    height_tw: ascent_tw(&line.metrics) + descent_tw(&line.metrics),
+                    height_tw: ascent_tw(&eff) + descent_tw(&eff),
                 },
             });
             last = Some(LastPlaced {

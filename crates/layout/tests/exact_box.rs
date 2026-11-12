@@ -240,14 +240,16 @@ fn boundary_exact_spacing_max_is_unchanged() {
 
 #[test]
 fn fit_test_uses_box_descent() {
-    // Frame bottom 2040: the second line of the exact(700)
-    // paragraph sits at 1224 + 700 = 1924; the box descent 140 does
-    // not fit (1924 + 140 = 2064 > 2040) while the font descent
-    // would (2024 <= 2040). Widow control off: the geometric break
-    // moves the line - page 2 anchors it at 1000 + 560 = 1560.
+    // Frame bottom 2380: the first line of the exact(700)
+    // paragraph anchors at 1000 + 560 = 1560 (fits: 1560 + 140 =
+    // 1700); the second sits at 1560 + 700 = 2260, where the box
+    // descent 140 does not fit (2260 + 140 = 2400 > 2380) while
+    // the font descent would (2360 <= 2380). Widow control off:
+    // the geometric break moves the line - page 2 anchors it at
+    // 1000 + 560 = 1560 again.
     let doc = Document {
         sections: vec![SectionFrame {
-            text_bottom_tw: 2040,
+            text_bottom_tw: 2380,
             ..frame()
         }],
         paragraphs: vec![ParagraphFlow {
@@ -257,6 +259,6 @@ fn fit_test_uses_box_descent() {
     };
     let pages = run(&doc);
     assert_eq!(pages.len(), 2);
-    assert_eq!(baselines(&pages[0]), vec![1224]);
+    assert_eq!(baselines(&pages[0]), vec![1560]);
     assert_eq!(baselines(&pages[1]), vec![1560]);
 }
