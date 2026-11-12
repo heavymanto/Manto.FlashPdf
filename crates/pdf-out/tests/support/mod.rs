@@ -847,7 +847,11 @@ pub fn strokes(stream: &[u8]) -> Vec<Stroke> {
                 }
             }
             b"S" if !points.is_empty() => {
-                strokes.push(Stroke { width, color, points });
+                strokes.push(Stroke {
+                    width,
+                    color,
+                    points,
+                });
                 points = Vec::new();
             }
             _ => {}

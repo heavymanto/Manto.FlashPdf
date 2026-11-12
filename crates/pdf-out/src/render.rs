@@ -12,7 +12,7 @@ use pdf_writer::types::{CidFontType, SystemInfo, UnicodeCmap};
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Settings, Str, TextStr};
 use subsetter::GlyphRemapper;
 
-use crate::numbers::round4;
+use crate::numbers::{color4, round4};
 use crate::types::{Color, PdfOutError, RenderDocument, RenderFont, RenderPage};
 use crate::underline::underline_geometry;
 
@@ -383,10 +383,12 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         for run in &line.runs {
             let font_name = format!("F{}", run.font);
             content.set_font(Name(font_name.as_bytes()), round4(run.size_pt) as f32);
+            // T12b: color components use the floor-safe law, not the
+            // positional round4.
             content.set_fill_rgb(
-                round4(run.color.r) as f32,
-                round4(run.color.g) as f32,
-                round4(run.color.b) as f32,
+                color4(run.color.r) as f32,
+                color4(run.color.g) as f32,
+                color4(run.color.b) as f32,
             );
 
             let mut x = round4(run.x_tw.to_points());
@@ -419,10 +421,11 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     for stroke in strokes {
         content.save_state();
         content.set_line_width(round4(stroke.width_pt) as f32);
+        // T12b: same floor-safe law as the fill of the owning run.
         content.set_stroke_rgb(
-            round4(stroke.color.r) as f32,
-            round4(stroke.color.g) as f32,
-            round4(stroke.color.b) as f32,
+            color4(stroke.color.r) as f32,
+            color4(stroke.color.g) as f32,
+            color4(stroke.color.b) as f32,
         );
         content.move_to(stroke.from.0 as f32, stroke.from.1 as f32);
         content.line_to(stroke.to.0 as f32, stroke.to.1 as f32);

@@ -39,9 +39,7 @@ const PALETTE: &[(u8, u8, u8)] = &[
 /// The face of the color fixtures: 'H' advances 330 units at 1000
 /// units per em.
 fn color_face() -> FaceSpec {
-    FaceSpec::new()
-        .with_units_per_em(1000)
-        .with_glyph('H', 330)
+    FaceSpec::new().with_units_per_em(1000).with_glyph('H', 330)
 }
 
 /// A one-page A4 document with one run of one glyph per palette

@@ -16,6 +16,36 @@ pub(crate) fn round4(v: f64) -> f64 {
     (v * 10_000.0).round() / 10_000.0
 }
 
+/// T12b at emission: a color component. Components that sit on a
+/// byte fraction (`byte / 255`, the only colors OOXML carries) are
+/// rounded to 4 decimals and then nudged up one unit while a
+/// consumer that parses the emitted decimal, multiplies by 255 and
+/// floors would read the neighboring byte (0x5D -> 0.3647 ->
+/// 92.9985 -> floor 92). One nudge covers every byte fraction: the
+/// round4 error is at most half a unit while a nudge adds 0.0255 in
+/// scaled space, so both floor and nearest consumers land on the
+/// source byte and the value stays within the R-06 four-decimal
+/// law. Any other value (test fixtures with arbitrary fractions)
+/// keeps plain `round4`, and positions keep it unconditionally:
+/// only the byte color channel is floor-exact.
+pub(crate) fn color4(v: f64) -> f64 {
+    let scaled = v * 255.0;
+    if (scaled - scaled.round()).abs() > 1e-9 {
+        return round4(v);
+    }
+    let byte = scaled.round();
+    let mut units = (v * 10_000.0).round();
+    // The bound only guards malformed inputs: every byte fraction
+    // converges in one nudge.
+    for _ in 0..3 {
+        if (units / 10_000.0 * 255.0).floor() >= byte {
+            break;
+        }
+        units += 1.0;
+    }
+    units / 10_000.0
+}
+
 /// Round to a multiple of `0.1`, half away from zero (underline law).
 pub(crate) fn round_tenth(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
