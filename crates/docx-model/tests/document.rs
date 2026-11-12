@@ -10,7 +10,7 @@ use docx_model::{
     ColumnLayout, DocProperties, Document, Feature, HeadersFooters, Margins, ModelError,
     Orientation, PageSetup, Section, SkippedElement, Stage, UnsupportedFeature,
 };
-use mrp_units::Twips;
+use mantoconvert_units::Twips;
 use ooxml_pkg::PkgError;
 
 /// A4 portrait with Word's default 1-inch margins.

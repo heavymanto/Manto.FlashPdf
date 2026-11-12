@@ -17,7 +17,7 @@ use cli::align::{ComposedLine, LineGlyph, LineRun};
 use cli::compose::{ToUnicodeBuilder, assemble_document, fill_color, metadata, postscript_name};
 use docx_model::{Alignment, Color as DocxColor, DocProperties};
 use layout::{Box, Page, PageLine};
-use mrp_units::Twips;
+use mantoconvert_units::Twips;
 use pdf_out::{Color, Metadata};
 
 fn black_run() -> LineRun {

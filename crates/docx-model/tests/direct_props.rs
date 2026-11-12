@@ -17,7 +17,7 @@ use docx_model::{
     Alignment, Block, BorderBottom, BorderStyle, Color, Document, Indent, LineSpacing,
     NumberingRef, Run, ThemeFontKind, UnderlineStyle, VertAlign,
 };
-use mrp_units::{HalfPoints, Twips};
+use mantoconvert_units::{HalfPoints, Twips};
 use ooxml_pkg::Package;
 
 fn parse_body(inner: &str) -> Document {

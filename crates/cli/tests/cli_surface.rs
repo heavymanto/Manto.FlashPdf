@@ -79,6 +79,56 @@ fn assert_pdf(path: &Path) {
 // ------------------------------------------------------ parsing: forms
 
 #[test]
+fn the_binary_is_named_after_the_product() {
+    // Micro-task T14c (the MantoConvertPdf rename): the product
+    // binary is `mantoconvert`, declared in the crate manifest. The
+    // declaration-test precedent (the signature pins): the artifact
+    // name is part of the product surface, and this is the only L1
+    // place it lives.
+    let manifest = include_str!("../Cargo.toml");
+    assert!(
+        manifest.contains("[[bin]]"),
+        "the cli crate must declare its binary"
+    );
+    assert!(
+        manifest.contains("name = \"mantoconvert\""),
+        "the product binary must be mantoconvert, not the old mrp"
+    );
+}
+
+#[test]
+fn the_help_usage_names_the_product_binary() {
+    // Micro-task T14c: the usage line of --help follows the invoked
+    // name (argv[0], what the binary filename will be), not the
+    // clap `Command::new` string - this pins that behavior with the
+    // product name.
+    let err = parse(&["mantoconvert", "--help"]).expect_err("help is a usage stop");
+    assert!(err.is_help(), "--help must be the help text, not an error");
+    let message = err.to_string();
+    assert!(
+        message.contains("Usage: mantoconvert"),
+        "the usage line must name the product binary: {message}"
+    );
+    assert!(
+        !message.contains("Usage: mrp"),
+        "the old mrp name must be gone from the usage line"
+    );
+}
+
+#[test]
+fn usage_messages_name_the_product_binary() {
+    // Micro-task T14c: the semantic usage errors spell the
+    // single-document form with the binary name.
+    let err = parse(&["mantoconvert", "in.docx", "out.pdf", "--dry-run"])
+        .expect_err("flags are rejected in the single form");
+    let message = err.to_string();
+    assert!(
+        message.contains("mantoconvert <in.docx> <out.pdf>"),
+        "the usage message must name the product binary: {message}"
+    );
+}
+
+#[test]
 fn two_positionals_parse_as_the_single_command() {
     let cli = parse(&["mrp", "in.docx", "out.pdf"]).expect("parse succeeds");
     match cli.command {

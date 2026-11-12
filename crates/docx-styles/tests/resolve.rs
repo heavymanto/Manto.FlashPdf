@@ -17,7 +17,7 @@ use docx_model::{
 use docx_styles::{
     DroppedProperty, Property, StyleNote, StyleReport, StyleType, Styles, ThemeSlot,
 };
-use mrp_units::{HalfPoints, Twips};
+use mantoconvert_units::{HalfPoints, Twips};
 use ooxml_pkg::Package;
 
 /// docDefaults + the default paragraph style "Normal": the shared

@@ -15,7 +15,7 @@ use docx_model::{
     Block, BreakKind, Document, Feature, FootnoteId, ModelError, RunContent, TabAlignment,
     TabLeader,
 };
-use mrp_units::Twips;
+use mantoconvert_units::Twips;
 use ooxml_pkg::Package;
 
 /// Parse a body fragment wrapped into a full single-section

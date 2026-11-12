@@ -12,7 +12,7 @@ use docx_model::{
     Alignment, Border, BorderStyle, BreakKind, Feature, FieldRef, RunContent, Stage, TabAlignment,
     TabLeader, UnderlineStyle, VMerge, VertAlign, WrapKind,
 };
-use mrp_units::Twips;
+use mantoconvert_units::Twips;
 
 #[test]
 fn every_feature_variant_is_part_of_the_vocabulary() {

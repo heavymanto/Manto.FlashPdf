@@ -14,7 +14,7 @@ use docx_model::{
     Table, TableBorders, TableCell, TableProps, TableRow, TableWidth, UnderlineStyle,
     UnsupportedFeature, VMerge, VertAlign, WrapKind,
 };
-use mrp_units::{Emu, HalfPoints, Twips};
+use mantoconvert_units::{Emu, HalfPoints, Twips};
 
 #[test]
 fn paragraph_carries_style_props_and_tabs() {

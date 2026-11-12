@@ -8,7 +8,7 @@
 //! in every document: the factors are pinned by tests, not by
 //! memory.
 
-use mrp_units::{Emu, HalfPoints, Twips};
+use mantoconvert_units::{Emu, HalfPoints, Twips};
 
 #[test]
 fn twips_round_trip_and_sign() {

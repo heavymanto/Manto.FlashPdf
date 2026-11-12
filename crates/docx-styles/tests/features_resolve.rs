@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use docx_model::parse;
 use docx_model::{Block, BorderBottom, BorderStyle, Color, Document, LineSpacing, Paragraph};
 use docx_styles::{Property, StyleNote, Styles, ThemeSlot};
-use mrp_units::{HalfPoints, Twips};
+use mantoconvert_units::{HalfPoints, Twips};
 use ooxml_pkg::Package;
 
 fn corpus_root() -> PathBuf {
