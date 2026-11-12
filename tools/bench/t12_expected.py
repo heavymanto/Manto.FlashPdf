@@ -15,7 +15,10 @@ the TDD report. Every reason was verified numerically and adjudicated
 (R-14, option A ratified 11 Nov 2026): the known gaps stay frozen
 here, the two NEW defects (exact-spacing boundary drift, themed color
 off by one) are registered as micro-tasks T12a/T12b and their fixes
-get a deliberate re-freeze."""
+get a deliberate re-freeze. First re-freeze: 12 Nov 2026 (T12a) -
+features/f-06 moved from diverso to accettabile after the exact
+line-box fix (errata R-02 par. 4.7 + R-04 par. 4.1), the only class
+that moved on the whole slice."""
 
 
 #: Reason: see tools/fixgen_t12_l3.py for the evidence.
@@ -33,18 +36,13 @@ R_INDENT_GEOMETRY = (
     "first-line/hanging indent geometry on 3 paragraphs (T10 gap, first-line class) + pBdr bottom rule not drawn (T12 gap) + title color off by one (#17365C vs #17365D, micro-task T12b)"
 )
 
-#: Reason: see tools/fixgen_t12_l3.py for the evidence.
-R_BOUNDARY_DRIFT = (
-    "paragraph-boundary advance in exact line-spacing sections 0.35-1.10 pt tighter than the reference (cumulative drift -3.30 pt at the page bottom; NEW defect, micro-task T12a) + pBdr bottom rule not drawn (T12 gap) + title color off by one (#17365C vs #17365D, NEW defect, micro-task T12b)"
-)
-
 #: (tier, id, class) of every document of the gate.
 EXPECTED: list[tuple[str, str, str]] = [
     ("features", "f-01", "accettabile"),
     ("features", "f-02", "accettabile"),
     ("features", "f-04", "accettabile"),
     ("features", "f-05", "diverso"),
-    ("features", "f-06", "diverso"),
+    ("features", "f-06", "accettabile"),
     ("features", "f-07", "accettabile"),
     ("synthetic", "com-01", "accettabile"),
     ("synthetic", "com-02", "accettabile"),
@@ -71,7 +69,6 @@ EXPECTED: list[tuple[str, str, str]] = [
 #: "tier/id" -> reason, for every document expected to be diverso.
 REASONS: dict[str, str] = {
     "features/f-05": R_INDENT_GEOMETRY,
-    "features/f-06": R_BOUNDARY_DRIFT,
     "synthetic/leg-02": R_TITLE_ZONE,
     "synthetic/sci-01": R_TITLE_THREE_LINES,
     "synthetic/sci-02": R_TITLE_THREE_LINES,

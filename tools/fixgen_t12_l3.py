@@ -43,6 +43,15 @@ probe_bands.py):
   bottom rule not drawn + title color off by one (NEW defect,
   micro-task T12b).
 
+First re-freeze (12 Nov 2026, T12a, ratified in session): after the
+exact line-box fix (errata R-02 par. 4.7 + R-04 par. 4.1, commits
+1206288/740c13d/0badff9) f-06 improved from diverso to accettabile
+(min_ssim 0.951875 >= 0.93): removed from the diverso set here, the
+only class that moved on the whole slice (0 identico / 19 accettabile
+/ 7 diverso). Classes only ever improve toward the golden; the
+remaining f-06 gaps (pBdr bottom rule not drawn, T12c) stay visible in
+its residual SSIM.
+
 Usage (from the repo root or anywhere):
     python -X utf8 tools/fixgen_t12_l3.py
 """
@@ -78,13 +87,9 @@ R_INDENT_GEOMETRY = (
     "first-line class) + pBdr bottom rule not drawn (T12 gap) + title "
     "color off by one (#17365C vs #17365D, micro-task T12b)"
 )
-R_BOUNDARY_DRIFT = (
-    "paragraph-boundary advance in exact line-spacing sections 0.35-1.10 "
-    "pt tighter than the reference (cumulative drift -3.30 pt at the page "
-    "bottom; NEW defect, micro-task T12a) + pBdr bottom rule not drawn "
-    "(T12 gap) + title color off by one (#17365C vs #17365D, NEW defect, "
-    "micro-task T12b)"
-)
+#: The f-06 boundary-drift reason was removed at the T12a re-freeze
+#: (12 Nov 2026): the exact line-box fix moved the document to
+#: accettabile (min_ssim 0.951875 >= 0.93).
 REASONS = {
     "synthetic/leg-02": R_TITLE_ZONE,
     "laundered/leg-02": R_TITLE_ZONE,
@@ -93,7 +98,6 @@ REASONS = {
     "synthetic/sci-02": R_TITLE_THREE_LINES,
     "laundered/sci-02": R_TITLE_THREE_LINES,
     "features/f-05": R_INDENT_GEOMETRY,
-    "features/f-06": R_BOUNDARY_DRIFT,
 }
 EXPECTED_DIVERGENT = set(REASONS)
 
@@ -140,7 +144,6 @@ REASON_NAMES = {
     R_TITLE_ZONE: "R_TITLE_ZONE",
     R_TITLE_THREE_LINES: "R_TITLE_THREE_LINES",
     R_INDENT_GEOMETRY: "R_INDENT_GEOMETRY",
-    R_BOUNDARY_DRIFT: "R_BOUNDARY_DRIFT",
 }
 
 out = []
@@ -162,7 +165,10 @@ the TDD report. Every reason was verified numerically and adjudicated
 (R-14, option A ratified 11 Nov 2026): the known gaps stay frozen
 here, the two NEW defects (exact-spacing boundary drift, themed color
 off by one) are registered as micro-tasks T12a/T12b and their fixes
-get a deliberate re-freeze."""
+get a deliberate re-freeze. First re-freeze: 12 Nov 2026 (T12a) -
+features/f-06 moved from diverso to accettabile after the exact
+line-box fix (errata R-02 par. 4.7 + R-04 par. 4.1), the only class
+that moved on the whole slice."""
 '''
 )
 out.append("")
