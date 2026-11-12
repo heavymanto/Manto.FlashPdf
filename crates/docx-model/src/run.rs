@@ -41,8 +41,10 @@ pub struct RunProps {
     pub color: Option<Color>,
     /// Highlight background color.
     pub highlight: Option<Color>,
-    /// Superscript/subscript: parsed now, rendered post-MVP
-    /// (reported as `Feature::VertAlign`).
+    /// Superscript/subscript (T12d law, ratified 12 Nov 2026): the
+    /// composition reduces the size and shifts the baseline; since
+    /// then a modeled feature, no longer in the I-02 unsupported
+    /// vocabulary.
     pub vert_align: Option<VertAlign>,
 }
 

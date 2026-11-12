@@ -79,6 +79,12 @@ pub struct PlacedRun {
     pub color: Color,
     /// Whether the run draws the underline law stroke.
     pub underline: bool,
+    /// Baseline offset in twips (I-07 amendment, ratified 12 Nov
+    /// 2026): positive raises the run above the line baseline
+    /// (superscript), negative lowers it (subscript); zero stays on
+    /// the baseline. The size and the glyphs arrive already reduced
+    /// from the composition - the vertAlign law lives there.
+    pub baseline_offset_tw: Twips,
     /// The glyphs, in order.
     pub glyphs: Vec<PlacedGlyph>,
 }

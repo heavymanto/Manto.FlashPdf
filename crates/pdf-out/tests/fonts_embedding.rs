@@ -42,6 +42,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
                         b: 0.0,
                     },
                     underline: false,
+                    baseline_offset_tw: Twips::new(0),
                     glyphs,
                 }],
             }],

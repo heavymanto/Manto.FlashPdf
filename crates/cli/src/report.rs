@@ -131,7 +131,6 @@ fn feature_name(feature: &docx_model::Feature) -> String {
         Feature::Comment => "Comment".to_owned(),
         Feature::Table => "Table".to_owned(),
         Feature::Numbering => "Numbering".to_owned(),
-        Feature::VertAlign => "VertAlign".to_owned(),
         Feature::Other(name) => format!("Other({name})"),
         // `Feature` is non-exhaustive (I-02): a variant this CLI
         // does not know yet reports under its Debug name, which

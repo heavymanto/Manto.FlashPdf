@@ -28,7 +28,6 @@ fn every_feature_variant_is_part_of_the_vocabulary() {
         Feature::Comment,
         Feature::Table,
         Feature::Numbering,
-        Feature::VertAlign,
         Feature::Other("w:fancy".to_owned()),
     ];
     for feature in &features {

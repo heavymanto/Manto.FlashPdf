@@ -61,6 +61,7 @@ fn palette_document(underline: bool) -> RenderDocument {
                     b: f64::from(b) / 255.0,
                 },
                 underline,
+                baseline_offset_tw: Twips::new(0),
                 glyphs: vec![PlacedGlyph {
                     id: glyph_id(&spec, 'H'),
                     advance_pt: 3.63,

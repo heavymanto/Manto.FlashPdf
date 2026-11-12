@@ -44,6 +44,7 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
                     x_tw: Twips::new(1440),
                     color,
                     underline,
+                    baseline_offset_tw: Twips::new(0),
                     glyphs: vec![
                         PlacedGlyph {
                             id: support::glyph_id(&spec, 'H'),

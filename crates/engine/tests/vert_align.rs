@@ -54,49 +54,65 @@ fn metrics(face: (u16, i16, i16, i16)) -> VMetrics {
     }
 }
 
-/// One frozen point of the law: (face, body size, kind, expected
-/// reduced size, expected baseline offset in twips).
+/// One frozen point of the law.
+struct FrozenPoint {
+    face: (u16, i16, i16, i16),
+    /// Body size in pt.
+    size: f64,
+    kind: VertAlign,
+    /// Expected reduced size.
+    want_size: f64,
+    /// Expected baseline offset in twips.
+    want_offset: i32,
+}
+
 #[rustfmt::skip]
-const FROZEN: [((u16, i16, i16, i16), f64, VertAlign, f64, i32); 8] = [
+const FROZEN: [FrozenPoint; 8] = [
     // ref sci-03, Cambria 11: +4.400 / -1.000 pt measured exactly.
-    (CAMBRIA, 11.0, VertAlign::Superscript, 6.4, 88),
-    (CAMBRIA, 11.0, VertAlign::Subscript, 6.4, -20),
+    FrozenPoint { face: CAMBRIA, size: 11.0, kind: VertAlign::Superscript, want_size: 6.4, want_offset: 88 },
+    FrozenPoint { face: CAMBRIA, size: 11.0, kind: VertAlign::Subscript, want_size: 6.4, want_offset: -20 },
     // probe5 curve, Cambria 26: raise 10.4 / drop 2.4 pt measured.
-    (CAMBRIA, 26.0, VertAlign::Superscript, 15.1, 208),
-    (CAMBRIA, 26.0, VertAlign::Subscript, 15.1, -48),
+    FrozenPoint { face: CAMBRIA, size: 26.0, kind: VertAlign::Superscript, want_size: 15.1, want_offset: 208 },
+    FrozenPoint { face: CAMBRIA, size: 26.0, kind: VertAlign::Subscript, want_size: 15.1, want_offset: -48 },
     // probe5 curve, Calibri 26: raise 10.6 / drop 2.7 pt measured.
-    (CALIBRI, 26.0, VertAlign::Superscript, 15.1, 212),
-    (CALIBRI, 26.0, VertAlign::Subscript, 15.1, -54),
+    FrozenPoint { face: CALIBRI, size: 26.0, kind: VertAlign::Superscript, want_size: 15.1, want_offset: 212 },
+    FrozenPoint { face: CALIBRI, size: 26.0, kind: VertAlign::Subscript, want_size: 15.1, want_offset: -54 },
     // probe5, Calibri 11 subscript: drop 1.2 pt measured.
-    (CALIBRI, 11.0, VertAlign::Subscript, 6.4, -24),
+    FrozenPoint { face: CALIBRI, size: 11.0, kind: VertAlign::Subscript, want_size: 6.4, want_offset: -24 },
     // The 0.1 pt grid: 0.58 * 9 = 5.22 -> 5.2; the law pins 3.6
     // where the reference emits 3.7 (declared wobble lacuna).
-    (CAMBRIA, 9.0, VertAlign::Superscript, 5.2, 72),
+    FrozenPoint { face: CAMBRIA, size: 9.0, kind: VertAlign::Superscript, want_size: 5.2, want_offset: 72 },
 ];
 
 #[test]
 fn the_law_reproduces_the_frozen_points() {
-    for (face, size, kind, want_size, want_offset) in FROZEN {
-        let placement = vert_align_run(size, metrics(face), face.0, kind);
+    for point in &FROZEN {
+        let placement = vert_align_run(point.size, metrics(point.face), point.face.0, point.kind);
         assert!(
-            (placement.size_pt - want_size).abs() < 1e-9,
-            "reduced size at {size} pt ({kind:?}, face {face:?}): got {}, want {want_size}",
-            placement.size_pt
+            (placement.size_pt - point.want_size).abs() < 1e-9,
+            "reduced size at {} pt ({:?}, face {:?}): got {}, want {}",
+            point.size,
+            point.kind,
+            point.face,
+            placement.size_pt,
+            point.want_size
         );
         assert_eq!(
-            placement.baseline_offset_tw, want_offset,
-            "baseline offset at {size} pt ({kind:?}, face {face:?})"
+            placement.baseline_offset_tw, point.want_offset,
+            "baseline offset at {} pt ({:?}, face {:?})",
+            point.size, point.kind, point.face
         );
     }
 }
 
 #[test]
 fn the_offset_lives_on_the_tenth_of_a_point_grid() {
-    // 0.58 * 7 = 4.06 -> 4.1; delta 2.9; probe face ascent 0.8 em:
-    // 2.32 -> 2.3 pt = 46 twips; descent 0.2 em: 0.58 -> 0.6 pt.
+    // 0.58 * 7 = 4.06 -> 4.1; delta 2.9; Cambria ascent 0.950195 em:
+    // 2.7556 -> 2.8 pt = 56 twips; descent 0.222168 em: 0.6443 ->
+    // 0.6 pt = 12 twips.
     let super_run = vert_align_run(7.0, metrics(CAMBRIA), CAMBRIA.0, VertAlign::Superscript);
     assert!((super_run.size_pt - 4.1).abs() < 1e-9);
-    assert_eq!(super_run.baseline_offset_tw, 46);
+    assert_eq!(super_run.baseline_offset_tw, 56);
     let sub_run = vert_align_run(7.0, metrics(CAMBRIA), CAMBRIA.0, VertAlign::Subscript);
     assert_eq!(sub_run.baseline_offset_tw, -12);
 }
@@ -107,17 +123,19 @@ fn the_offset_lives_on_the_tenth_of_a_point_grid() {
 /// 11 pt (`w:sz` in half points).
 const RPR: &str = r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#;
 
-/// `qq [super 3] rr`: the corpus shape of a superscript run.
+/// `qq [super n] rr`: the corpus shape of a superscript run. The
+/// vertAlign text is a letter because the probe face maps letters
+/// and the space, not digits.
 fn super_body() -> String {
     format!(
-        r#"<w:p><w:r>{RPR}<w:t xml:space="preserve">qq </w:t></w:r><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:vertAlign w:val="superscript"/></w:rPr><w:t>3</w:t></w:r><w:r>{RPR}<w:t xml:space="preserve"> rr</w:t></w:r></w:p>"#
+        r#"<w:p><w:r>{RPR}<w:t xml:space="preserve">qq </w:t></w:r><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:vertAlign w:val="superscript"/></w:rPr><w:t>n</w:t></w:r><w:r>{RPR}<w:t xml:space="preserve"> rr</w:t></w:r></w:p>"#
     )
 }
 
-/// `qq [sub 2] rr`: the corpus shape of a subscript run.
+/// `qq [sub n] rr`: the corpus shape of a subscript run.
 fn sub_body() -> String {
     format!(
-        r#"<w:p><w:r>{RPR}<w:t xml:space="preserve">qq </w:t></w:r><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:vertAlign w:val="subscript"/></w:rPr><w:t>2</w:t></w:r><w:r>{RPR}<w:t xml:space="preserve"> rr</w:t></w:r></w:p>"#
+        r#"<w:p><w:r>{RPR}<w:t xml:space="preserve">qq </w:t></w:r><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:vertAlign w:val="subscript"/></w:rPr><w:t>n</w:t></w:r><w:r>{RPR}<w:t xml:space="preserve"> rr</w:t></w:r></w:p>"#
     )
 }
 
@@ -125,7 +143,7 @@ fn sub_body() -> String {
 /// runs, no `w:vertAlign`.
 fn plain_body() -> String {
     format!(
-        r#"<w:p><w:r>{RPR}<w:t xml:space="preserve">qq </w:t></w:r><w:r>{RPR}<w:t>3</w:t></w:r><w:r>{RPR}<w:t xml:space="preserve"> rr</w:t></w:r></w:p>"#
+        r#"<w:p><w:r>{RPR}<w:t xml:space="preserve">qq </w:t></w:r><w:r>{RPR}<w:t>n</w:t></w:r><w:r>{RPR}<w:t xml:space="preserve"> rr</w:t></w:r></w:p>"#
     )
 }
 
@@ -198,7 +216,9 @@ fn a_vertalign_run_does_not_change_the_line_box() {
     // (R-02/R-04 untouched, ratified with the law).
     let (plain_dir, plain_docx) = fixture("twin-plain", &plain_body());
     let (va_dir, va_docx) = fixture("twin-va", &super_body());
-    let plain = engine(&plain_dir).compose(&plain_docx).expect("plain composes");
+    let plain = engine(&plain_dir)
+        .compose(&plain_docx)
+        .expect("plain composes");
     let va = engine(&va_dir).compose(&va_docx).expect("va composes");
 
     assert_eq!(

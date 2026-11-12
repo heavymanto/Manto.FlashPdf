@@ -25,10 +25,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
     Alignment, Block, BreakKind as WordBreak, Color as DocxColor, DocProperties, Document,
-    LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section,
+    LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section, VertAlign,
 };
 use docx_styles::Styles;
-use fonts::{FontFace, FontStore, FontStyle};
+use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
 use layout::{Document as LayoutDocument, LineFlow, Page, ParagraphFlow, SectionFrame};
 use pdf_out::{
     Metadata, PostUnderline, RenderDocument, RenderFont, RenderLine, RenderPage, RenderRule,
@@ -119,6 +119,60 @@ pub fn glyph_width_units(advance_pt: f64, size_pt: f64) -> u16 {
 /// version, deterministic per build. Engine-internal since T13.
 pub(crate) fn producer() -> String {
     format!("MantoConvertPdf {}", env!("CARGO_PKG_VERSION"))
+}
+
+/// The placement of one vertAlign run (T12d law, ratified 12 Nov
+/// 2026): the reduced body size and the baseline offset.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VertAlignPlacement {
+    /// The reduced body size of the run, in pt.
+    pub size_pt: f64,
+    /// The baseline offset in twips: positive raises the run
+    /// (superscript), negative lowers it (subscript).
+    pub baseline_offset_tw: i32,
+}
+
+/// The vertAlign rendering law (T12d, ratified 12 Nov 2026; black
+/// box evidence in `TMP\t12d\passo0\`, no LibreOffice source read):
+/// with `s` the resolved size of the run and
+/// `va = round0.1(0.58 * s)`, a superscript renders at size `va`
+/// raised by `round0.1((hhea asc + gap)_em * (s - va))` pt and a
+/// subscript at size `va` lowered by
+/// `round0.1(|hhea desc|_em * (s - va))` pt, on the hhea metrics of
+/// the run's face. The reduced run aligns its top (superscript) or
+/// bottom (subscript) with the body run's, so it never dominates
+/// the line box: the R-02/R-04 line metrics are untouched.
+///
+/// The 0.1 pt grid is the emission grid the reference showed on the
+/// corpus faces; the residual +/-0.1 pt wobble of three Cambria
+/// curve points and the Calibri off-grid emissions are a declared
+/// lacuna (bozza section 5).
+pub fn vert_align_run(
+    size_pt: f64,
+    hhea: VMetrics,
+    units_per_em: u16,
+    kind: VertAlign,
+) -> VertAlignPlacement {
+    /// Nearest tenth of a point, half away from zero (R-06 spirit).
+    fn round_tenth(points: f64) -> f64 {
+        (points * 10.0).round() / 10.0
+    }
+    let reduced = round_tenth(0.58 * size_pt);
+    let delta = size_pt - reduced;
+    let em = f64::from(units_per_em);
+    let offset_pt = match kind {
+        VertAlign::Superscript => {
+            round_tenth(f64::from(hhea.ascender + hhea.line_gap) / em * delta)
+        }
+        VertAlign::Subscript => -round_tenth(f64::from(-hhea.descender) / em * delta),
+        // The enum is non-exhaustive (I-02 style): a future kind
+        // the parser does not produce yet stays on the baseline.
+        _ => 0.0,
+    };
+    VertAlignPlacement {
+        size_pt: reduced,
+        baseline_offset_tw: (offset_pt * 20.0).round() as i32,
+    }
 }
 
 /// Assembles the render document (I-07) from the paginator output
@@ -377,16 +431,25 @@ impl Walk<'_> {
                 props.bold.unwrap_or(false),
                 props.italic.unwrap_or(false),
             )?;
+            // The vertAlign law (T12d): the reduced size shapes the
+            // glyphs and widths, the offset shifts the baseline at
+            // emission. The line box is untouched by construction.
+            let placement = props.vert_align.map(|kind| {
+                let metrics = table.face_metrics(font_index);
+                vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
+            });
+            let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
             shape_runs.push(ShapeRun {
                 text: chunk.text.clone(),
                 face,
-                size_pt,
+                size_pt: run_size_pt,
             });
             line_runs.push(LineRun {
                 font: font_index,
-                size_pt,
+                size_pt: run_size_pt,
                 color: fill_color(props.color),
                 underline: props.underline.is_some(),
+                baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
             });
         }
         Ok((shape_runs, line_runs))
@@ -515,6 +578,9 @@ struct FontTable {
     by_request: HashMap<(String, bool, bool), usize>,
     by_face: HashMap<(String, String), usize>,
     faces: Vec<FontFace>,
+    /// The vertical metrics of every face (T12d): the vertAlign law
+    /// reads the hhea of the run's face.
+    metrics: Vec<FontMetrics>,
     fonts: Vec<RenderFont>,
     builders: Vec<ToUnicodeBuilder>,
     /// Per-glyph widths in the 1000-unit glyph space (I-07
@@ -528,10 +594,16 @@ impl FontTable {
             by_request: HashMap::new(),
             by_face: HashMap::new(),
             faces: Vec::new(),
+            metrics: Vec::new(),
             fonts: Vec::new(),
             builders: Vec::new(),
             widths: Vec::new(),
         }
+    }
+
+    /// The vertical metrics of the face behind a render font index.
+    fn face_metrics(&self, index: usize) -> FontMetrics {
+        self.metrics[index]
     }
 
     /// Selects and loads the face for one (family, style) request,
@@ -570,6 +642,7 @@ impl FontTable {
                 self.builders.push(ToUnicodeBuilder::new());
                 self.widths.push(BTreeMap::new());
                 self.faces.push(face);
+                self.metrics.push(selected.metrics);
                 self.by_face.insert(face_key, index);
                 index
             }

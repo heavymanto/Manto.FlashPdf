@@ -381,10 +381,13 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     content.begin_text();
     for line in &page.lines {
         let baseline = round4(line.baseline_tw.to_points());
-        let y = round4(height - baseline);
         for run in &line.runs {
             let font_name = format!("F{}", run.font);
             content.set_font(Name(font_name.as_bytes()), round4(run.size_pt) as f32);
+            // T12d: the vertAlign offset shifts this run's baseline
+            // (positive = up in the y-up emission space); the line
+            // baseline itself stays untouched.
+            let y = round4(height - baseline + run.baseline_offset_tw.to_points());
             // T12b: color components use the floor-safe law, not the
             // positional round4.
             content.set_fill_rgb(

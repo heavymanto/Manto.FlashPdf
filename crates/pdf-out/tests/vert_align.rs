@@ -48,11 +48,7 @@ fn va_document() -> RenderDocument {
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 baseline_tw: Twips::new(2000),
-                runs: vec![
-                    run('H', 11.0, 0),
-                    run('i', 6.4, 88),
-                    run('j', 6.4, -18),
-                ],
+                runs: vec![run('H', 11.0, 0), run('i', 6.4, 88), run('j', 6.4, -18)],
             }],
             rules: Vec::new(),
         }],
@@ -92,11 +88,7 @@ fn an_offset_run_emits_at_the_shifted_baseline() {
     let shows = text_shows(&content);
     assert_eq!(shows.len(), 3, "one show per glyph");
 
-    let expected = [
-        (11.0, 741.9),
-        (6.4, 746.3),
-        (6.4, 741.0),
-    ];
+    let expected = [(11.0, 741.9), (6.4, 746.3), (6.4, 741.0)];
     for (show, (want_size, want_y)) in shows.iter().zip(expected) {
         assert!(
             (show.size - want_size).abs() < 1e-6,

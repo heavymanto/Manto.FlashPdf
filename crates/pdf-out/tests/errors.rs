@@ -34,6 +34,7 @@ fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
                         b: 0.0,
                     },
                     underline: false,
+                    baseline_offset_tw: Twips::new(0),
                     glyphs: glyph_ids
                         .iter()
                         .map(|id| PlacedGlyph {

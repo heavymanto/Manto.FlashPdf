@@ -34,6 +34,10 @@ pub struct LineRun {
     /// single flag: the Word underline variety is a declared
     /// simplification).
     pub underline: bool,
+    /// Baseline offset in twips (I-07 amendment, T12d): positive
+    /// raises the run (superscript), negative lowers it (subscript).
+    /// Zero for every plain run.
+    pub baseline_offset_tw: i32,
 }
 
 /// One glyph of the line being placed.
@@ -137,6 +141,7 @@ pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
             x_tw: Twips::new(span_x_tw),
             color: run.color,
             underline: run.underline,
+            baseline_offset_tw: Twips::new(run.baseline_offset_tw),
             glyphs,
         });
     }

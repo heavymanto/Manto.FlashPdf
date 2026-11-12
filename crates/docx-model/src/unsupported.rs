@@ -33,8 +33,6 @@ pub enum Feature {
     /// List numbering rendering not available yet (double
     /// threshold - decision 9).
     Numbering,
-    /// Superscript/subscript rendering comes in a later phase.
-    VertAlign,
     /// Anything outside the known vocabulary, raw name preserved.
     Other(String),
 }

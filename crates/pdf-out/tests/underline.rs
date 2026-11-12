@@ -123,6 +123,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
                         b: 0.0,
                     },
                     underline,
+                    baseline_offset_tw: Twips::new(0),
                     glyphs: vec![
                         PlacedGlyph {
                             id: glyph_id(&spec, 'H'),

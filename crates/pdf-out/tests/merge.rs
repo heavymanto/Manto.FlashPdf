@@ -61,6 +61,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
                     x_tw: Twips::new(1440),
                     color: Color::default(),
                     underline: false,
+                    baseline_offset_tw: Twips::new(0),
                     glyphs: vec![PlacedGlyph {
                         id: support::glyph_id(spec, spec.glyphs[0].0),
                         advance_pt: 3.63,
@@ -127,6 +128,7 @@ fn merge_unifies_the_font_table_and_remaps_the_runs() {
         x_tw: Twips::new(2400),
         color: Color::default(),
         underline: false,
+        baseline_offset_tw: Twips::new(0),
         glyphs: vec![PlacedGlyph {
             id: support::glyph_id(&face_b(), 'B'),
             advance_pt: 2.42,
