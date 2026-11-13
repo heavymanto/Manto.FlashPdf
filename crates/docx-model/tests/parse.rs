@@ -225,12 +225,21 @@ fn unknown_body_element_is_feature_other_never_error() {
 }
 
 #[test]
-fn table_is_reported_and_content_skipped() {
+fn table_without_grid_is_reported_and_out_of_the_flow() {
+    // T17a: the table structure enters the model; without a
+    // declared grid there is no geometry (law L1), so the honest
+    // `Feature::Table` stays. The R-13 flow keeps carrying body
+    // paragraphs only (I-02 decision 2).
     let document = parse_body(
         r#"<w:p><w:r><w:t>prima</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>dentro la tabella</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>dopo</w:t></w:r></w:p>"#,
     );
     assert_eq!(texts(&document), ["prima", "dopo"]);
     assert!(features(&document).contains(&&Feature::Table));
+    assert_eq!(document.sections[0].body.len(), 3);
+    assert!(matches!(
+        &document.sections[0].body[1],
+        Block::Table(_)
+    ));
 }
 
 #[test]

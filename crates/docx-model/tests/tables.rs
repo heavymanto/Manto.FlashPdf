@@ -1,0 +1,330 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the table parser (task T17a, interface I-02
+//! amendment, campaign "50 uguali"): `w:tbl` enters the model as a
+//! typed structure - grid, rows, cells with span/vMerge/shd/tcW,
+//! cell paragraphs reusing the paragraph model. The vocabulary gate
+//! keeps `Feature::Table` for everything outside the measured
+//! subset (T17 passo 0 census: 98 tables, `tblLayout=fixed` always,
+//! no direct tblInd/tblCellMar/tblBorders/trHeight/...): the
+//! fallback stays honest while rendering arrives with T17e.
+//!
+//! RED stage: compile-time - the `Table.style_id` and the
+//! `TableCell.shd`/`TableCell.width` fields do not exist yet.
+
+mod common;
+
+use common::{docx_bytes, wrap_body};
+use docx_model::parse;
+use docx_model::{Block, Color, Document, Feature, TableWidth, VMerge};
+use mantoconvert_units::Twips;
+use ooxml_pkg::Package;
+
+/// Parse a body fragment wrapped into a full single-section
+/// document.
+fn parse_body(inner: &str) -> Document {
+    let package = Package::from_bytes(&docx_bytes(&wrap_body(inner))).expect("package opens");
+    parse(&package).expect("parse succeeds")
+}
+
+/// The unsupported features, for assertions.
+fn features(document: &Document) -> Vec<&Feature> {
+    document
+        .unsupported_features()
+        .iter()
+        .map(|found| &found.feature)
+        .collect()
+}
+
+/// The first body block as a table, or panic.
+fn first_table(document: &Document) -> &docx_model::Table {
+    let Block::Table(table) = &document.sections[0].body[0] else {
+        panic!("the first body block is not a table");
+    };
+    table
+}
+
+/// The measured vocabulary table prologue: style, auto width, fixed
+/// layout and the (inert for this vocabulary) conditional-format
+/// hints.
+const TABLE_PR: &str = r#"<w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>"#;
+
+/// A two-column grid, as the laundered corpus writes it.
+const TABLE_GRID: &str = r#"<w:tblGrid><w:gridCol w:w="4675"/><w:gridCol w:w="4675"/></w:tblGrid>"#;
+
+#[test]
+fn in_vocabulary_table_parses_into_the_model() {
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:tcW w:w="4675" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Cella uno</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="F2DCDB"/></w:tcPr><w:p><w:r><w:t>Cella due</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#
+    ));
+
+    let table = first_table(&document);
+    assert_eq!(
+        table.grid,
+        vec![Twips::new(4675), Twips::new(4675)],
+        "the grid is honored verbatim (law L1)"
+    );
+    assert_eq!(
+        table.style_id.as_deref(),
+        Some("Grigliatabella"),
+        "the table style reference travels to the style stage (T17b)"
+    );
+    assert_eq!(table.props.width, TableWidth::Auto);
+    assert_eq!(table.rows.len(), 1);
+
+    let cells = &table.rows[0].cells;
+    assert_eq!(cells.len(), 2);
+    // First cell: dxa width, no merge, no shading, one paragraph.
+    assert_eq!(cells[0].grid_span, 1);
+    assert_eq!(cells[0].v_merge, VMerge::None);
+    assert_eq!(cells[0].width, TableWidth::Fixed(Twips::new(4675)));
+    assert_eq!(cells[0].shd, None);
+    assert_eq!(cells[0].content.len(), 1);
+    let Block::Paragraph(paragraph) = &cells[0].content[0] else {
+        panic!("cell content is the paragraph model");
+    };
+    assert_eq!(paragraph.runs.len(), 1);
+    // Second cell: no tcW declared, clear shading with a hex fill.
+    assert_eq!(cells[1].width, TableWidth::Auto);
+    assert_eq!(
+        cells[1].shd,
+        Some(Color {
+            r: 0xF2,
+            g: 0xDC,
+            b: 0xDB
+        }),
+        "shd clear + hex fill is the cell background color (law L6)"
+    );
+
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "the measured vocabulary is inside the perimeter, got {:?}",
+        features(&document)
+    );
+}
+
+#[test]
+fn table_cell_text_stays_out_of_the_paragraph_flow() {
+    // I-02 decision 2 stands: the R-13 flow carries body paragraphs
+    // only; the cell text lives in the model, not in the extract.
+    let document = parse_body(&format!(
+        r#"<w:p><w:r><w:t>prima</w:t></w:r></w:p><w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:p><w:r><w:t>dentro la tabella</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>dopo</w:t></w:r></w:p>"#
+    ));
+    let texts: Vec<String> = document
+        .text_paragraphs()
+        .into_iter()
+        .map(|paragraph| paragraph.text)
+        .collect();
+    assert_eq!(texts, ["prima", "dopo"]);
+    assert_eq!(document.sections[0].body.len(), 3);
+    assert!(matches!(
+        &document.sections[0].body[1],
+        Block::Table(_)
+    ));
+}
+
+#[test]
+fn vmerge_restart_and_bare_continue() {
+    // ECMA-376: `w:vMerge` without `w:val` continues the merge of
+    // the cell above; `restart` opens the region.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p/></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:vMerge w:val="continue"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    let table = first_table(&document);
+    assert_eq!(table.rows[0].cells[0].v_merge, VMerge::Restart);
+    assert_eq!(table.rows[1].cells[0].v_merge, VMerge::Continue);
+    assert_eq!(table.rows[2].cells[0].v_merge, VMerge::Continue);
+}
+
+#[test]
+fn gridspan_is_carried_verbatim() {
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>caption</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#
+    ));
+    let table = first_table(&document);
+    assert_eq!(table.rows[0].cells.len(), 1);
+    assert_eq!(table.rows[0].cells[0].grid_span, 2);
+    // No inner vertical border through a span (law L5): pure
+    // rendering consequence, the model carries the span only.
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "gridSpan is in the measured vocabulary, got {:?}",
+        features(&document)
+    );
+}
+
+#[test]
+fn shd_without_fill_or_with_auto_is_no_shading() {
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="auto"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:shd w:val="clear"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    let table = first_table(&document);
+    assert_eq!(table.rows[0].cells[0].shd, None);
+    assert_eq!(table.rows[0].cells[1].shd, None);
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "auto or missing fill is no shading, got {:?}",
+        features(&document)
+    );
+}
+
+#[test]
+fn shd_with_a_non_clear_val_keeps_the_feature() {
+    // Only `clear` + hex fill is measured (18 cells, F2DCDB);
+    // anything else is out of the subset and stays honest.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:shd w:val="solid" w:fill="F2DCDB"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&document).contains(&&Feature::Table));
+    // The structure is still parsed: the note marks the fallback,
+    // it never drops content.
+    assert!(matches!(
+        &document.sections[0].body[0],
+        Block::Table(_)
+    ));
+}
+
+#[test]
+fn autofit_or_missing_layout_keeps_the_feature() {
+    // The census has `tblLayout=fixed` on all 98 tables; a missing
+    // tblPr means content-driven layout (the ECMA default), both
+    // outside the subset.
+    let autofit = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblLayout w:type="autofit"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        features(&autofit).contains(&&Feature::Table),
+        "autofit is out of the measured vocabulary"
+    );
+
+    let bare = parse_body(&format!(
+        r#"<w:tbl>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        features(&bare).contains(&&Feature::Table),
+        "a table without tblLayout defaults to autofit"
+    );
+    // Both still parse: the grid is there in both.
+    assert_eq!(first_table(&autofit).grid.len(), 2);
+    assert_eq!(first_table(&bare).grid.len(), 2);
+}
+
+#[test]
+fn missing_grid_keeps_the_feature() {
+    // The geometry is the grid cumsum (law L1): without a declared
+    // grid there is nothing to lay out - honest fallback, structure
+    // still parsed.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}<w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&document).contains(&&Feature::Table));
+    let table = first_table(&document);
+    assert!(table.grid.is_empty());
+    assert_eq!(table.rows.len(), 1);
+}
+
+#[test]
+fn gridcol_without_width_keeps_the_feature() {
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}<w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&document).contains(&&Feature::Table));
+}
+
+#[test]
+fn row_properties_out_of_vocabulary_keep_the_feature() {
+    // `trHeight`, `cantSplit` and `tblHeader` never appear in the
+    // 50 documents (census): out of the subset, noted, rows still
+    // parsed.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:trHeight w:val="400"/><w:cantSplit/><w:tblHeader/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&document).contains(&&Feature::Table));
+    assert_eq!(first_table(&document).rows.len(), 1);
+}
+
+#[test]
+fn cell_properties_out_of_vocabulary_keep_the_feature() {
+    // `vAlign`, `tcBorders` and a percentage `tcW` are outside the
+    // measured subset.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:vAlign w:val="center"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcBorders><w:top w:val="single" w:sz="4"/></w:tcBorders></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="5000" w:type="pct"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&document).contains(&&Feature::Table));
+    assert_eq!(first_table(&document).rows[0].cells.len(), 3);
+}
+
+#[test]
+fn table_properties_out_of_vocabulary_keep_the_feature() {
+    // Direct `tblInd`, `tblCellMar` and `tblBorders` never appear
+    // in the 50 (they live in the style chain, T17b).
+    let document = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblLayout w:type="fixed"/><w:tblInd w:w="200" w:type="dxa"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&document).contains(&&Feature::Table));
+
+    let cellmar = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="200" w:type="dxa"/></w:tblCellMar></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&cellmar).contains(&&Feature::Table));
+
+    let borders = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblLayout w:type="fixed"/><w:tblBorders><w:top w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&borders).contains(&&Feature::Table));
+}
+
+#[test]
+fn nested_table_is_parsed_and_reported() {
+    // Nesting is declared out of scope (2 cases in the 50): the
+    // structure is parsed (the model supports it, I-02 decision 3)
+    // and the note keeps the fallback honest.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:p><w:r><w:t>esterna</w:t></w:r></w:p><w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:p><w:r><w:t>interna</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&document).contains(&&Feature::Table));
+    let table = first_table(&document);
+    let Block::Table(nested) = &table.rows[0].cells[0].content[1] else {
+        panic!("the nested table lives in the cell content");
+    };
+    assert_eq!(nested.grid.len(), 2, "the nested grid is parsed");
+}
+
+#[test]
+fn tbl_look_is_skipped_and_counted() {
+    // The conditional-format hints are inert for the measured
+    // vocabulary (no banded styles): benign, skipped and counted,
+    // never an unsupported feature.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "tblLook is not a fallback reason, got {:?}",
+        features(&document)
+    );
+    let counted = document
+        .skipped_elements()
+        .iter()
+        .find(|skipped| skipped.element == "w:tblLook")
+        .expect("tblLook is counted");
+    assert_eq!(counted.count, 1);
+}
+
+#[test]
+fn sectpr_inside_a_cell_keeps_the_feature() {
+    // A section break inside a cell paragraph is legal OOXML and
+    // outside the subset: noted, and the section it would close is
+    // not closed (the body section survives).
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:pPr></w:p></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&document).contains(&&Feature::Table));
+    assert_eq!(
+        document.sections.len(),
+        1,
+        "a cell sectPr must not close the body section"
+    );
+}

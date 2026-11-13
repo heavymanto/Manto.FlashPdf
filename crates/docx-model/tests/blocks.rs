@@ -197,6 +197,8 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                 cells: vec![TableCell {
                     grid_span: 2,
                     v_merge: VMerge::Restart,
+                    shd: None,
+                    width: TableWidth::Auto,
                     content: vec![Block::Paragraph(Paragraph::default())],
                 }],
             },
@@ -205,22 +207,32 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                     TableCell {
                         grid_span: 1,
                         v_merge: VMerge::Continue,
+                        shd: None,
+                        width: TableWidth::Auto,
                         content: Vec::new(),
                     },
                     TableCell {
                         grid_span: 1,
                         v_merge: VMerge::None,
+                        shd: Some(Color {
+                            r: 0xF2,
+                            g: 0xDC,
+                            b: 0xDB,
+                        }),
+                        width: TableWidth::Fixed(Twips::new(4675)),
                         // Nested tables live in the structure
                         // (I-02 decision 3); rendering decides later.
                         content: vec![Block::Table(Table {
                             grid: vec![Twips::new(2000)],
                             rows: Vec::new(),
+                            style_id: None,
                             props: TableProps::default(),
                         })],
                     },
                 ],
             },
         ],
+        style_id: Some("Grigliatabella".to_owned()),
         props: TableProps {
             width: TableWidth::Fixed(Twips::new(9350)),
             borders: TableBorders {
@@ -259,6 +271,19 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
         BorderStyle::Single
     ));
     assert_eq!(table.props.borders.top.as_ref().unwrap().size_eighths, 4);
+    assert_eq!(table.style_id.as_deref(), Some("Grigliatabella"));
+    assert_eq!(
+        table.rows[1].cells[1].shd,
+        Some(Color {
+            r: 0xF2,
+            g: 0xDC,
+            b: 0xDB
+        })
+    );
+    assert_eq!(
+        table.rows[1].cells[1].width,
+        TableWidth::Fixed(Twips::new(4675))
+    );
 }
 
 #[test]

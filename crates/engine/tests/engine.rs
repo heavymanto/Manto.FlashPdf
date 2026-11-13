@@ -155,6 +155,30 @@ fn an_unsupported_feature_recommends_the_fallback() {
 }
 
 #[test]
+fn a_parsed_table_keeps_the_honest_fallback_from_the_walk() {
+    // T17a (campaign "50 uguali"): an in-vocabulary table is parsed
+    // into the model, so the parser no longer reports it - but the
+    // walk cannot render it until T17e. The double threshold (I-02
+    // decision 2) stays honest: the walk owns the reason, at the
+    // block location (the parser's note would say "body").
+    let dir = TempDir::new("table-walk");
+    write_probe_font(&dir);
+    let docx = write_docx_with_body(&dir, "table.docx", support::GRID_TABLE_BODY);
+    let engine = engine(&dir);
+
+    let conversion = engine.convert(&docx).expect("the document still converts");
+    let FallbackDecision::Fallback(reasons) = conversion.decision else {
+        panic!("an unrendered table must recommend the fallback");
+    };
+    assert!(
+        reasons
+            .iter()
+            .any(|reason| reason.feature == Feature::Table && reason.location == "body[1]"),
+        "the walk must own the table reason at its block, got {reasons:?}"
+    );
+}
+
+#[test]
 fn the_engine_is_send_and_sync() {
     // I-08 Q12: rayon at T14 shares one engine across threads, so
     // the type must be `Send + Sync` once and forever.

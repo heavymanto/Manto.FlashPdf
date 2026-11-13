@@ -649,8 +649,15 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
     zip_bytes(&entries)
 }
 
-/// A minimal one-cell table, for the Feature::Table probes.
+/// A minimal one-cell table, for the `Feature::Table` probes (no
+/// declared grid: out of the measured vocabulary).
 pub const TABLE_BODY: &str = r#"<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#;
+
+/// A table inside the measured vocabulary (T17a): style reference,
+/// auto width, fixed layout, inert `tblLook`, a declared two-column
+/// grid and one dxa cell. The parser builds it; the walk cannot
+/// render it until T17e.
+pub const GRID_TABLE_BODY: &str = r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="4675"/><w:gridCol w:w="4675"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4675" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>cella</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
 
 fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
     use std::io::Write as _;
