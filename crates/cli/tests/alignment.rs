@@ -62,6 +62,7 @@ fn simple_line(
     ComposedLine {
         alignment,
         last_line,
+        marker: None,
         runs: vec![run(0)],
         glyphs,
         width_pt,

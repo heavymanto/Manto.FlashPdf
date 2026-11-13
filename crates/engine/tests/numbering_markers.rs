@@ -126,11 +126,7 @@ fn compose(dir: &TempDir, body: String) -> engine::Composed {
 
 /// The glyph ids of the first run of `line`, in order.
 fn first_run_ids(line: &pdf_out::RenderLine) -> Vec<u16> {
-    line.runs[0]
-        .glyphs
-        .iter()
-        .map(|glyph| glyph.id)
-        .collect()
+    line.runs[0].glyphs.iter().map(|glyph| glyph.id).collect()
 }
 
 #[test]
@@ -175,7 +171,12 @@ fn counters_advance_per_paragraph() {
     let period = glyph_id(&face, '.').expect("the face maps '.'");
     let expected: Vec<Vec<u16>> = ['1', '2', '3']
         .iter()
-        .map(|digit| vec![glyph_id(&face, *digit).expect("the face maps the digit"), period])
+        .map(|digit| {
+            vec![
+                glyph_id(&face, *digit).expect("the face maps the digit"),
+                period,
+            ]
+        })
         .collect();
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 3);
@@ -196,7 +197,12 @@ fn counters_are_independent_per_numid_and_start_override_applies() {
     let period = glyph_id(&face, '.').expect("the face maps '.'");
     let expected: Vec<Vec<u16>> = ['1', '2', '5']
         .iter()
-        .map(|digit| vec![glyph_id(&face, *digit).expect("the face maps the digit"), period])
+        .map(|digit| {
+            vec![
+                glyph_id(&face, *digit).expect("the face maps the digit"),
+                period,
+            ]
+        })
         .collect();
     let lines = &composed.document.pages[0].lines;
     for (line, expected) in lines.iter().zip(expected) {
@@ -220,7 +226,12 @@ fn shallow_paragraph_resets_the_deeper_counters() {
     let period = glyph_id(&face, '.').expect("the face maps '.'");
     let expected: Vec<Vec<u16>> = ['1', '1', '2', '1']
         .iter()
-        .map(|digit| vec![glyph_id(&face, *digit).expect("the face maps the digit"), period])
+        .map(|digit| {
+            vec![
+                glyph_id(&face, *digit).expect("the face maps the digit"),
+                period,
+            ]
+        })
         .collect();
     let lines = &composed.document.pages[0].lines;
     for (line, expected) in lines.iter().zip(expected) {
@@ -243,7 +254,10 @@ fn bullet_level_reports_feature_other_without_marker() {
         FallbackDecision::Fallback(reasons) => {
             assert_eq!(reasons.len(), 1);
             let feature = format!("{:?}", reasons[0].feature).to_lowercase();
-            assert!(feature.contains("bullet"), "the reason names the bullet, got {feature}");
+            assert!(
+                feature.contains("bullet"),
+                "the reason names the bullet, got {feature}"
+            );
         }
         FallbackDecision::Convert => panic!("a bullet level must report a fallback reason"),
     }

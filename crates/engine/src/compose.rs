@@ -24,10 +24,10 @@
 use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
-    Alignment, Block, BreakKind as WordBreak, Color as DocxColor, DocProperties, Document,
+    Alignment, Block, BreakKind as WordBreak, Color as DocxColor, DocProperties, Document, Feature,
     LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section, VertAlign,
 };
-use docx_styles::Styles;
+use docx_styles::{NumberingFormat, NumberingInstance, Styles};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
 use layout::{Document as LayoutDocument, LineFlow, Page, ParagraphFlow, SectionFrame};
 use pdf_out::{
@@ -36,7 +36,8 @@ use pdf_out::{
 use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper};
 
 use crate::EngineError;
-use crate::align::{ComposedLine, LineGlyph, LineRun, place_line};
+use crate::FallbackReason;
+use crate::align::{ComposedLine, LineGlyph, LineRun, MarkerRun, place_line};
 
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
@@ -244,6 +245,10 @@ pub(crate) struct WalkOutput {
     pub(crate) section_sizes: Vec<(i32, i32)>,
     /// The finished render fonts (with their ToUnicode maps).
     pub(crate) fonts: Vec<RenderFont>,
+    /// The fallback reasons the walk itself found (T16c): the
+    /// numbering levels that do not count in decimal. The engine
+    /// merges them with the parser's list (I-08 decision 7).
+    pub(crate) fallback_reasons: Vec<FallbackReason>,
 }
 /// Composes one document into the layout input plus the placement
 /// data: every section as a frame (R-12 D1), every top-level
@@ -287,9 +292,16 @@ pub(crate) fn compose_document(
     // pStyle, `None` for the default style. Built in walk order -
     // the assignment is deterministic for a deterministic input.
     let mut style_keys: HashMap<Option<String>, u32> = HashMap::new();
+    // The numbering counters (T16c, golden law L2): one table per
+    // numId, one counter per level. A counter first read at its
+    // start (the startOverride of the instance wins, the restart
+    // shape of the 50-target corpus); use-then-increment; a
+    // shallower paragraph resets the deeper levels.
+    let mut numbering_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
+    let mut fallback_reasons: Vec<FallbackReason> = Vec::new();
 
     for (section_index, section) in document.sections.iter().enumerate() {
-        for block in &section.body {
+        for (block_index, block) in section.body.iter().enumerate() {
             let Block::Paragraph(paragraph) = block else {
                 continue; // tables: not part of the T12 text-only scope
             };
@@ -305,6 +317,51 @@ pub(crate) fn compose_document(
                 box_width_tw,
                 width_pt,
             };
+
+            // T16c: the numbering of this paragraph - the counter
+            // update and the marker of its first line, or the
+            // honest fallback reason when the level does not count
+            // in decimal (a bullet, any other format, a level the
+            // abstract does not define). A dangling numId (T12f)
+            // touches nothing here.
+            let mut marker: Option<MarkerRun> = None;
+            if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
+                && let Some(instance) = styles.numbering_instance(numbering.num_id)
+            {
+                let ilvl = numbering.level;
+                let counts = matches!(
+                    instance.levels.get(&ilvl).map(|level| &level.num_fmt),
+                    Some(NumberingFormat::Decimal)
+                );
+                if counts {
+                    let level = &instance.levels[&ilvl];
+                    let counters = numbering_counters.entry(numbering.num_id).or_default();
+                    let value = match counters.get(&ilvl) {
+                        Some(value) => *value,
+                        None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
+                    };
+                    marker = walk.marker(instance, ilvl, value, counters, &mut table)?;
+                    // Use-then-increment: the marker just shaped
+                    // read `value`; the next paragraph of this level
+                    // sees `value + 1`. A shallower paragraph resets
+                    // the deeper levels (law L2).
+                    counters.insert(ilvl, value + 1);
+                    counters.retain(|&lvl, _| lvl <= ilvl);
+                } else {
+                    let name = match instance.levels.get(&ilvl).map(|level| &level.num_fmt) {
+                        Some(NumberingFormat::Bullet) => "bullet".to_string(),
+                        Some(NumberingFormat::Other(raw)) => raw.clone(),
+                        // A level the abstract does not define: no
+                        // format to read (the 360/360 geometry of
+                        // T16b still applies).
+                        _ => "none".to_string(),
+                    };
+                    fallback_reasons.push(FallbackReason {
+                        feature: Feature::Other(format!("numbering: {name}")),
+                        location: format!("body[{block_index}]"),
+                    });
+                }
+            }
 
             let mut segment_list = segments(paragraph);
             // A paragraph ENDING with a page break closes the page
@@ -354,6 +411,14 @@ pub(crate) fn compose_document(
                 if closes_page && let Some((flow, _)) = pairs.last_mut() {
                     flow.page_break_after = true;
                 }
+                // The marker belongs to the paragraph's first line,
+                // whatever segment produced it (T16c): `take` hands
+                // it to the first segment that composes lines.
+                if let Some(marker) = marker.take()
+                    && let Some((_, composed)) = pairs.first_mut()
+                {
+                    composed.marker = Some(marker);
+                }
                 for (flow, placed) in pairs {
                     flow_lines.push(flow);
                     placed_lines.push(placed);
@@ -392,6 +457,7 @@ pub(crate) fn compose_document(
         lines,
         section_sizes,
         fonts: table.finish(),
+        fallback_reasons,
     })
 }
 
@@ -518,6 +584,7 @@ impl Walk<'_> {
             ComposedLine {
                 alignment: self.alignment,
                 last_line: matches!(broken_line.break_kind, BreakKind::ParagraphEnd),
+                marker: None,
                 runs: line_runs.to_vec(),
                 glyphs,
                 width_pt: broken_line.width_pt,
@@ -539,6 +606,7 @@ impl Walk<'_> {
             ComposedLine {
                 alignment: self.alignment,
                 last_line: true,
+                marker: None,
                 runs: Vec::new(),
                 glyphs: Vec::new(),
                 width_pt: 0.0,
@@ -592,6 +660,141 @@ impl Walk<'_> {
                 EngineError::Incoherent("the pilcrow probe glyph produced no line".to_string())
             })
     }
+
+    /// The numbering marker of this paragraph's first line (T16c):
+    /// the level text expanded with the counters, shaped with the
+    /// default run's face (the pilcrow pattern - the corpus levels
+    /// carry no dedicated `rPr`, a declared lacuna) and offset into
+    /// the hanging zone. `None` when the level text references a
+    /// level the instance does not define: the marker is not
+    /// representable and the caller reports the reason.
+    fn marker(
+        &self,
+        instance: &NumberingInstance,
+        ilvl: u32,
+        value: u32,
+        counters: &BTreeMap<u32, u32>,
+        table: &mut FontTable,
+    ) -> Result<Option<MarkerRun>, EngineError> {
+        let level = &instance.levels[&ilvl];
+        let Some(text) = expand_level_text(&level.lvl_text, instance, ilvl, value, counters) else {
+            return Ok(None);
+        };
+        let props = self.styles.resolve_run(self.paragraph, &Run::default());
+        let family = props.font_family.clone().ok_or_else(|| {
+            EngineError::Incoherent(
+                "a resolved run carries no font family (docDefaults, R-01)".to_string(),
+            )
+        })?;
+        let size_pt = props
+            .font_size
+            .map(|size| size.to_points())
+            .ok_or_else(|| {
+                EngineError::Incoherent(
+                    "a resolved run carries no font size (docDefaults, R-01)".to_string(),
+                )
+            })?;
+        let (face, font_index) = table.select(
+            self.store,
+            &family,
+            props.bold.unwrap_or(false),
+            props.italic.unwrap_or(false),
+        )?;
+        let shaped = self.shaper.shape(&[ShapeRun {
+            text,
+            face,
+            size_pt,
+            // The marker keeps the pilcrow calibration: one
+            // untracked, un-kerned probe (the corpus levels declare
+            // no kern or tracking).
+            kern: false,
+            tracking_pt: 0.0,
+        }])?;
+        // Every marker glyph on one line: the break has no room to
+        // act on (an unbreakable prefix).
+        let Some(broken) = shaped.break_lines(f64::INFINITY).into_iter().next() else {
+            return Ok(None);
+        };
+        let mut glyphs = Vec::with_capacity(broken.glyph_end - broken.glyph_start);
+        for index in broken.glyph_start..broken.glyph_end {
+            let data = shaped.glyph(index);
+            let id = u16::try_from(data.id).map_err(|_| {
+                EngineError::Incoherent(format!("glyph id {} exceeds the u16 face range", data.id))
+            })?;
+            glyphs.push(LineGlyph {
+                id,
+                advance_pt: data.advance_pt,
+                run: 0,
+                stretchable: false,
+            });
+            table.note(font_index, id, data.cluster, data.advance_pt, size_pt);
+        }
+        if glyphs.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(MarkerRun {
+            run: LineRun {
+                font: font_index,
+                size_pt,
+                color: fill_color(props.color),
+                underline: false,
+                baseline_offset_tw: 0,
+            },
+            glyphs,
+            x_offset_tw: -level.hanging_tw.get(),
+        }))
+    }
+}
+
+/// Expands a level text (T16c): every `%N` becomes the counter of
+/// level N-1 - the own level reads the value in use, every other
+/// level its current counter or, when never touched, its start (the
+/// startOverride of the instance wins). A `%` not followed by a
+/// digit stays literal. `None` when the text references a level the
+/// instance does not define.
+fn expand_level_text(
+    text: &str,
+    instance: &NumberingInstance,
+    own_level: u32,
+    own_value: u32,
+    counters: &BTreeMap<u32, u32>,
+) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut index = 0usize;
+    while index < chars.len() {
+        if chars[index] == '%' {
+            let mut digits = String::new();
+            let mut scan = index + 1;
+            while scan < chars.len() && chars[scan].is_ascii_digit() {
+                digits.push(chars[scan]);
+                scan += 1;
+            }
+            if !digits.is_empty() {
+                let level = digits.parse::<u32>().ok()?.checked_sub(1)?;
+                let value = if level == own_level {
+                    own_value
+                } else {
+                    match counters.get(&level) {
+                        Some(value) => *value,
+                        None => {
+                            let referenced = instance.levels.get(&level)?;
+                            *instance
+                                .start_overrides
+                                .get(&level)
+                                .unwrap_or(&referenced.start)
+                        }
+                    }
+                };
+                out.push_str(&value.to_string());
+                index = scan;
+                continue;
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    Some(out)
 }
 
 /// The render font table under construction: selections memoized by

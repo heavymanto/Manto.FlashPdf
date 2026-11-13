@@ -54,6 +54,23 @@ pub struct LineGlyph {
     pub stretchable: bool,
 }
 
+/// The numbering marker of a paragraph's first line (T16c): the
+/// shaped level text ("1.") placed in the hanging zone, at
+/// `x_offset_tw` from the box left (negative: the marker leads the
+/// text). A fixed prefix - never stretched, never shifted by the
+/// `w:jc` law (declared decision, ratifica differita).
+#[derive(Debug, Clone)]
+pub struct MarkerRun {
+    /// The marker's run data (font, size, color).
+    pub run: LineRun,
+    /// The shaped marker glyphs, in order (the `run` field of each
+    /// is unused: the marker carries one run).
+    pub glyphs: Vec<LineGlyph>,
+    /// X offset from the box left, in twips: `-hanging` of the
+    /// level (golden law L1, `TMP\t16\passo0\word-level-report.txt`).
+    pub x_offset_tw: i32,
+}
+
 /// One composed line ready for placement: the run and glyph data of
 /// a broken line plus what the `w:jc` law needs. Built by the
 /// composition walk; placed by [`place_line`].
@@ -65,6 +82,10 @@ pub struct ComposedLine {
     /// the justify exemption. A line closed by a space, a hyphen
     /// division or an emergency cut is still stretched.
     pub last_line: bool,
+    /// The numbering marker of the paragraph's first line (T16c):
+    /// `None` on every other line and on every paragraph whose
+    /// level does not count in decimal.
+    pub marker: Option<MarkerRun>,
     /// The runs present in the line, indexed by `LineGlyph::run`.
     pub runs: Vec<LineRun>,
     /// The glyphs of the line, in order (the breaking space is not
@@ -84,8 +105,35 @@ pub struct ComposedLine {
 /// contiguous run span; the advances stay f64 pt (R-06: rounding
 /// happens at PDF emission), only the origins round to twips.
 pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<PlacedRun> {
+    let mut placed = Vec::new();
+    // The numbering marker (T16c): a fixed prefix of the first line
+    // - never stretched, never shifted by `w:jc`, sitting in the
+    // hanging zone before the box. It renders even when the line
+    // carries no glyph of its own (an empty numbered paragraph:
+    // the marker is real text, declared decision).
+    if let Some(marker) = &line.marker
+        && !marker.glyphs.is_empty()
+    {
+        let glyphs = marker
+            .glyphs
+            .iter()
+            .map(|glyph| PlacedGlyph {
+                id: glyph.id,
+                advance_pt: glyph.advance_pt,
+            })
+            .collect();
+        placed.push(PlacedRun {
+            font: marker.run.font,
+            size_pt: marker.run.size_pt,
+            x_tw: Twips::new(box_left_tw + marker.x_offset_tw),
+            color: marker.run.color,
+            underline: marker.run.underline,
+            baseline_offset_tw: Twips::new(marker.run.baseline_offset_tw),
+            glyphs,
+        });
+    }
     if line.glyphs.is_empty() {
-        return Vec::new();
+        return placed;
     }
     let box_width_pt = f64::from(box_width_tw) / 20.0;
     let slack_pt = box_width_pt - line.width_pt;
@@ -112,7 +160,6 @@ pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
     };
     let line_x_tw = box_left_tw + round_twips(shift_pt);
 
-    let mut placed = Vec::new();
     let mut cursor_pt = 0.0f64;
     let mut index = 0usize;
     while index < line.glyphs.len() {

@@ -122,6 +122,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     let first = ComposedLine {
         alignment: Alignment::Justify,
         last_line: false,
+        marker: None,
         runs: vec![black_run()],
         glyphs: vec![
             LineGlyph {
@@ -148,6 +149,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     let last = ComposedLine {
         alignment: Alignment::Justify,
         last_line: true,
+        marker: None,
         runs: vec![black_run()],
         glyphs: vec![LineGlyph {
             id: 42,
@@ -160,6 +162,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     let pilcrow = ComposedLine {
         alignment: Alignment::Left,
         last_line: true,
+        marker: None,
         runs: Vec::new(),
         glyphs: Vec::new(),
         width_pt: 0.0,

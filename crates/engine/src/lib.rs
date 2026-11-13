@@ -104,8 +104,8 @@ impl Engine {
         let package = Package::open(docx)?;
         let model = docx_model::parse(&package)?;
         let styles = Styles::from_package(&package)?;
-        let decision = fallback_decision(&model);
         let walked = compose::compose_document(&model, &styles, &self.store, &self.shaper)?;
+        let decision = fallback_decision(&model, walked.fallback_reasons);
         let pages = paginate(&walked.layout)?;
         let document = assemble_document(
             &walked.section_sizes,
@@ -160,9 +160,10 @@ pub struct FallbackReason {
 }
 
 /// The trigger table: every unsupported feature of the model is a
-/// reason; an empty list converts.
-fn fallback_decision(model: &Document) -> FallbackDecision {
-    let reasons: Vec<FallbackReason> = model
+/// reason, plus the walk's own contributions (T16c: the numbering
+/// levels that do not count in decimal) - an empty list converts.
+fn fallback_decision(model: &Document, extra: Vec<FallbackReason>) -> FallbackDecision {
+    let mut reasons: Vec<FallbackReason> = model
         .unsupported_features()
         .iter()
         .map(|unsupported| FallbackReason {
@@ -170,6 +171,7 @@ fn fallback_decision(model: &Document) -> FallbackDecision {
             location: unsupported.location.clone(),
         })
         .collect();
+    reasons.extend(extra);
     if reasons.is_empty() {
         FallbackDecision::Convert
     } else {
