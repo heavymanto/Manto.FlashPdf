@@ -24,12 +24,14 @@
 use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
-    Alignment, Block, BreakKind as WordBreak, Color as DocxColor, DocProperties, Document, Feature,
-    LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section, VertAlign,
+    Alignment, Block, BorderBottom, BreakKind as WordBreak, Color as DocxColor, DocProperties,
+    Document, Feature, LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section, Table,
+    TableCell, VMerge, VertAlign,
 };
-use docx_styles::{NumberingFormat, NumberingInstance, Styles};
+use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
 use layout::{Document as LayoutDocument, LineFlow, Page, ParagraphFlow, SectionFrame};
+use mantoconvert_units::Twips;
 use pdf_out::{
     Metadata, PostUnderline, RenderDocument, RenderFont, RenderLine, RenderPage, RenderRule,
 };
@@ -249,6 +251,77 @@ pub(crate) struct WalkOutput {
     /// numbering levels that do not count in decimal. The engine
     /// merges them with the parser's list (I-08 decision 7).
     pub(crate) fallback_reasons: Vec<FallbackReason>,
+    /// The composed tables (T17c): cell composition only, consumed
+    /// by the render at T17e - the layout interleaving is T17d.
+    pub(crate) tables: Vec<ComposedTable>,
+    /// The finished fonts of the cell composition (T17c isolation
+    /// law): they stay out of `fonts` until T17e merges the tables,
+    /// so the rendered PDF does not move.
+    pub(crate) table_fonts: Vec<RenderFont>,
+}
+
+/// One composed table (T17c, I-08 amendment - ratifica differita
+/// alla revisione di campagna): the cell composition the render
+/// consumes at T17e. The declared grid travels verbatim (law L1),
+/// the style chain resolved by T17b with it; the section index
+/// places the table in the document flow for the T17d
+/// interleaving.
+#[derive(Debug, Clone)]
+pub struct ComposedTable {
+    /// Section the table belongs to.
+    pub section: usize,
+    /// The declared column grid (`w:gridCol`), verbatim.
+    pub grid: Vec<Twips>,
+    /// The resolved table style chain (T17b, `resolve_table`).
+    pub resolution: TableResolution,
+    /// Rows, top to bottom.
+    pub rows: Vec<ComposedTableRow>,
+}
+
+/// One composed table row (T17c): its height and its cells.
+#[derive(Debug, Clone)]
+pub struct ComposedTableRow {
+    /// Row height in twips (law L2): the max across the row's
+    /// non-Continue cells; a row of Continue cells only is 0.
+    pub height_tw: i32,
+    /// Cells, left to right.
+    pub cells: Vec<ComposedTableCell>,
+}
+
+/// One composed table cell (T17c): the merged geometry and the
+/// composed paragraphs. A `Continue` cell carries none - the
+/// merged region belongs to its restart row (law L5; the census
+/// found zero continue cells with text across the campaign).
+#[derive(Debug, Clone)]
+pub struct ComposedTableCell {
+    /// Grid columns this cell spans (`w:gridSpan`).
+    pub span: u32,
+    /// Vertical merge state (`w:vMerge`).
+    pub v_merge: VMerge,
+    /// Cell background (`w:shd`, law L6): the fill renders at T17e.
+    pub shd: Option<DocxColor>,
+    /// The cell's composed paragraphs, top to bottom.
+    pub paragraphs: Vec<ComposedCellParagraph>,
+}
+
+/// One cell paragraph composed on the cell box (T17c): the resolved
+/// R-04 properties plus its broken lines. `flow_lines` and `lines`
+/// stay index-aligned, like the document walk's.
+#[derive(Debug, Clone)]
+pub struct ComposedCellParagraph {
+    /// Line spacing rule of the paragraph (R-02, resolved through
+    /// the L7 underlay).
+    pub line_rule: LineRule,
+    /// `w:spacing w:before` in twips (resolved, R-04).
+    pub spacing_before_tw: i32,
+    /// `w:spacing w:after` in twips (resolved, R-04).
+    pub spacing_after_tw: i32,
+    /// The paragraph's bottom border (R-04 section 4.1 errata).
+    pub border_bottom: Option<BorderBottom>,
+    /// The broken lines, pagination-ready (I-06 shape).
+    pub flow_lines: Vec<LineFlow>,
+    /// The same lines with their glyphs (I-05 amendment).
+    pub lines: Vec<ComposedLine>,
 }
 /// Composes one document into the layout input plus the placement
 /// data: every section as a frame (R-12 D1), every top-level
@@ -286,8 +359,14 @@ pub(crate) fn compose_document(
         .collect();
 
     let mut table = FontTable::new();
+    // T17c: the cell composition shapes on its own table - the
+    // isolation law. A face only used inside cells never enters the
+    // render fonts, so the PDF bytes cannot move (byte-identity
+    // over the campaign pairs); T17e merges the two tables.
+    let mut cell_fonts = FontTable::new();
     let mut paragraphs: Vec<ParagraphFlow> = Vec::new();
     let mut lines: Vec<Vec<ComposedLine>> = Vec::new();
+    let mut tables: Vec<ComposedTable> = Vec::new();
     // Interning of the style identity (T16a): one key per distinct
     // pStyle, `None` for the default style. Built in walk order -
     // the assignment is deterministic for a deterministic input.
@@ -303,16 +382,28 @@ pub(crate) fn compose_document(
     for (section_index, section) in document.sections.iter().enumerate() {
         for (block_index, block) in section.body.iter().enumerate() {
             let Block::Paragraph(paragraph) = block else {
-                // T17a: an in-vocabulary table is parsed into the
-                // model, so the parser no longer reports it - but
-                // the walk cannot render it until T17e. The double
-                // threshold (I-02 decision 2) stays honest: the
-                // walk owns the reason, at the block location.
-                if matches!(block, Block::Table(_)) {
+                // T17a/T17c: an in-vocabulary table is parsed into
+                // the model, so the parser no longer reports it -
+                // but the walk cannot render it until T17e. The
+                // double threshold (I-02 decision 2) stays honest:
+                // the walk owns the reason, at the block location,
+                // while the cell composition (T17c) travels with
+                // the result for the T17e render.
+                if let Block::Table(docx_table) = block {
                     fallback_reasons.push(FallbackReason {
                         feature: Feature::Table,
                         location: format!("body[{block_index}]"),
                     });
+                    if let Some(composed) = compose_table(
+                        docx_table,
+                        section_index,
+                        styles,
+                        store,
+                        shaper,
+                        &mut cell_fonts,
+                    )? {
+                        tables.push(composed);
+                    }
                 }
                 continue;
             };
@@ -469,7 +560,242 @@ pub(crate) fn compose_document(
         section_sizes,
         fonts: table.finish(),
         fallback_reasons,
+        tables,
+        table_fonts: cell_fonts.finish(),
     })
+}
+
+/// The walk services a cell composition needs (T17c): what
+/// `compose_table` already holds, with the cell font table the
+/// isolation law keeps apart from the render fonts.
+struct CellContext<'a> {
+    styles: &'a Styles,
+    store: &'a FontStore,
+    shaper: &'a Shaper,
+    fonts: &'a mut FontTable,
+}
+
+/// Composes one table (T17c, laws from the passo 0 black-box
+/// probes): every cell paragraph shaped on the cell box (`column
+/// minus 216` tw wide at `column start + 108` from the table's
+/// left border, law L1; a `gridSpan` cell at the spanned width)
+/// and the row height as the max across the row's non-Continue
+/// cells (law L2). `None` when the table carries no grid: the
+/// parser's honest reason already covers it. Nested tables inside
+/// cells compose nothing (the outer cell's paragraphs still do);
+/// numbering inside cells renders no marker (gap 5 of the passo 0
+/// verbale); the `exact` line rule keeps its font metrics (the
+/// T12a box law is T17d territory, declared gap).
+fn compose_table(
+    table: &Table,
+    section: usize,
+    styles: &Styles,
+    store: &FontStore,
+    shaper: &Shaper,
+    fonts: &mut FontTable,
+) -> Result<Option<ComposedTable>, EngineError> {
+    if table.grid.is_empty() {
+        return Ok(None);
+    }
+    let resolution = styles.resolve_table(table);
+    let mut rows = Vec::with_capacity(table.rows.len());
+    for row in &table.rows {
+        let mut cells = Vec::with_capacity(row.cells.len());
+        let mut column = 0usize;
+        let mut height_tw = 0;
+        for cell in &row.cells {
+            let start = column.min(table.grid.len());
+            let end = (start + cell.grid_span.max(1) as usize).min(table.grid.len());
+            let start_tw: i32 = table.grid[..start].iter().map(|tw| tw.get()).sum();
+            let width_tw: i32 = table.grid[start..end].iter().map(|tw| tw.get()).sum();
+            let composed = if cell.v_merge == VMerge::Continue {
+                // Law L5: the continued region belongs to its
+                // restart row - no text, no height contribution.
+                ComposedTableCell {
+                    span: cell.grid_span,
+                    v_merge: cell.v_merge,
+                    shd: cell.shd,
+                    paragraphs: Vec::new(),
+                }
+            } else {
+                let composed = ComposedTableCell {
+                    span: cell.grid_span,
+                    v_merge: cell.v_merge,
+                    shd: cell.shd,
+                    paragraphs: compose_cell_paragraphs(
+                        table,
+                        cell,
+                        &mut CellContext {
+                            styles,
+                            store,
+                            shaper,
+                            fonts,
+                        },
+                        start_tw,
+                        width_tw,
+                    )?,
+                };
+                height_tw = height_tw.max(cell_height(&composed));
+                composed
+            };
+            cells.push(composed);
+            column = end;
+        }
+        rows.push(ComposedTableRow { height_tw, cells });
+    }
+    Ok(Some(ComposedTable {
+        section,
+        grid: table.grid.clone(),
+        resolution,
+        rows,
+    }))
+}
+
+/// Composes the paragraphs of one cell (T17c) on the cell box (law
+/// L1: `left = column start + 108`, `width = column - 216`): each
+/// resolves on the L7 underlay (docDefaults -> the table style
+/// chain's pPr -> the paragraph style chain -> the direct
+/// properties) and shapes through the same walk the body text
+/// uses, on the caller's dedicated font table. A hard page break
+/// inside a cell splits the segments but closes no page - the
+/// row-granular split is T17d (declared gap).
+fn compose_cell_paragraphs(
+    table: &Table,
+    cell: &TableCell,
+    ctx: &mut CellContext<'_>,
+    start_tw: i32,
+    width_tw: i32,
+) -> Result<Vec<ComposedCellParagraph>, EngineError> {
+    let box_left_tw = start_tw + 108;
+    let box_width_tw = (width_tw - 216).max(0);
+    let width_pt = box_width_tw as f64 / 20.0;
+    let mut out = Vec::new();
+    for block in &cell.content {
+        let Block::Paragraph(paragraph) = block else {
+            // A nested table inside a cell composes nothing (the
+            // passo 0 perimeter; the parser's reason stays).
+            continue;
+        };
+        let resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
+        let walk = Walk {
+            paragraph,
+            styles: ctx.styles,
+            shaper: ctx.shaper,
+            store: ctx.store,
+            alignment: resolved.alignment.unwrap_or_default(),
+            box_left_tw,
+            box_width_tw,
+            width_pt,
+        };
+        let fonts = &mut *ctx.fonts;
+        let mut flow_lines: Vec<LineFlow> = Vec::new();
+        let mut placed_lines: Vec<ComposedLine> = Vec::new();
+        for chunks in segments(paragraph) {
+            let (shape_runs, line_runs) = walk.runs(&chunks, fonts)?;
+            let shaped = if shape_runs.is_empty() {
+                None
+            } else {
+                Some(ctx.shaper.shape(&shape_runs)?)
+            };
+            match &shaped {
+                None => {
+                    let (flow, placed) = walk.pilcrow(fonts)?;
+                    flow_lines.push(flow);
+                    placed_lines.push(placed);
+                }
+                Some(shaped) => {
+                    let broken = shaped.break_lines(width_pt);
+                    if broken.is_empty() {
+                        let (flow, placed) = walk.pilcrow(fonts)?;
+                        flow_lines.push(flow);
+                        placed_lines.push(placed);
+                    } else {
+                        for line in &broken {
+                            let (flow, placed) = walk.line(shaped, line, &line_runs, fonts)?;
+                            flow_lines.push(flow);
+                            placed_lines.push(placed);
+                        }
+                    }
+                }
+            }
+        }
+        out.push(ComposedCellParagraph {
+            line_rule: line_rule(resolved.line_spacing),
+            spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
+            spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
+            border_bottom: resolved.border_bottom.clone(),
+            flow_lines,
+            lines: placed_lines,
+        });
+    }
+    Ok(out)
+}
+
+/// The height of one cell's content (law L2): `ascent(first) +
+/// steps + descent(last)` with the same R-02/R-04 arithmetic the
+/// paginator places body text with - within a paragraph
+/// `line_advance_tw`, across paragraphs `boundary_advance_tw +
+/// max(after, before) + the bottom border`. A cell without
+/// paragraphs (a Continue cell) has no height.
+fn cell_height(cell: &ComposedTableCell) -> i32 {
+    let mut lines: Vec<(usize, &LineFlow)> = Vec::new();
+    for (index, paragraph) in cell.paragraphs.iter().enumerate() {
+        for line in &paragraph.flow_lines {
+            lines.push((index, line));
+        }
+    }
+    let Some((_, first)) = lines.first() else {
+        return 0;
+    };
+    let mut total = ascent_tw(&first.metrics);
+    for pair in lines.windows(2) {
+        let (prev_index, prev_line) = pair[0];
+        let (next_index, next_line) = pair[1];
+        if prev_index == next_index {
+            let rule = &cell.paragraphs[prev_index].line_rule;
+            total += shaping::line_advance_tw(&prev_line.metrics, &next_line.metrics, rule);
+        } else {
+            let prev_para = &cell.paragraphs[prev_index];
+            let next_para = &cell.paragraphs[next_index];
+            total += shaping::boundary_advance_tw(
+                &prev_line.metrics,
+                &next_line.metrics,
+                &prev_para.line_rule,
+            ) + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
+                + border_bottom_tw(prev_para.border_bottom.as_ref());
+        }
+    }
+    if let Some((_, last)) = lines.last() {
+        total += descent_tw(&last.metrics);
+    }
+    total
+}
+
+/// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
+/// from zero. Declared duplication of `layout` and `shaping` - the
+/// crates pin the rule independently (the T11a precedent).
+fn round_twips(points: f64) -> i32 {
+    (points * 20.0).round() as i32
+}
+
+fn ascent_tw(metrics: &LineMetrics) -> i32 {
+    round_twips(metrics.ascent_pt)
+}
+
+fn descent_tw(metrics: &LineMetrics) -> i32 {
+    round_twips(metrics.descent_pt)
+}
+
+/// The bottom-border term of the boundary step (R-04 section 4.1
+/// errata): `space + width/8` points; absence and `Nil` contribute
+/// nothing. Declared duplication of `layout` (the T12c precedent).
+fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
+    match border {
+        Some(border) if border.style != docx_model::BorderStyle::Nil => {
+            round_twips(border.space_pt as f64 + border.width_eighths as f64 / 8.0)
+        }
+        _ => 0,
+    }
 }
 
 /// The per-paragraph context of the walk: the resolved geometry and

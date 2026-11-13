@@ -115,9 +115,7 @@ fn empty_para() -> String {
 /// shd) around its paragraph content.
 fn cell(width: u32, props: &str, paragraphs: &str) -> String {
     format!(
-        concat!(
-            r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>{}</w:tcPr>{}</w:tc>"#,
-        ),
+        concat!(r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>{}</w:tcPr>{}</w:tc>"#,),
         width, props, paragraphs
     )
 }
@@ -204,7 +202,7 @@ fn cell_shapes_at_the_column_minus_216_box() {
     let paragraph = &cell.paragraphs[0];
     assert_eq!(paragraph.flow_lines.len(), 2);
     assert_eq!(paragraph.lines.len(), 2);
-    assert!(paragraph.lines[0].glyphs.len() > 0, "the text shaped");
+    assert!(!paragraph.lines[0].glyphs.is_empty(), "the text shaped");
     for line in &paragraph.flow_lines {
         assert_eq!(line.box_left_tw, 108);
         assert_eq!(line.box_width_tw, 3784);
@@ -289,12 +287,13 @@ fn gridspan_cell_shapes_at_the_spanned_width() {
         ),
         &para(&mid_text()),
     );
-    let narrow = cell(2000, r#"<w:shd w:val="clear" w:color="auto" w:fill="F2DCDB"/>"#, &para(&mid_text()));
-    let plain = cell(2000, "", &para("zz"));
-    let body = table(
-        &[2000, 2000],
-        &(row(&spanned) + &row(&(narrow + &plain))),
+    let narrow = cell(
+        2000,
+        r#"<w:shd w:val="clear" w:color="auto" w:fill="F2DCDB"/>"#,
+        &para(&mid_text()),
     );
+    let plain = cell(2000, "", &para("zz"));
+    let body = table(&[2000, 2000], &(row(&spanned) + &row(&(narrow + &plain))));
     let composed = fixture(&dir, &body);
     let table = the_table(&composed);
     assert_eq!(table.rows[0].cells[0].span, 2);
@@ -361,9 +360,7 @@ fn cell_paragraphs_resolve_on_the_table_style() {
     let dir = TempDir::new("cell-resolution");
     let plain = para("alpha");
     let direct = format!(
-        concat!(
-            r#"<w:p><w:pPr><w:spacing w:after="100"/></w:pPr>{}</w:p>"#,
-        ),
+        concat!(r#"<w:p><w:pPr><w:spacing w:after="100"/></w:pPr>{}</w:p>"#,),
         run("beta")
     );
     let body = table(
@@ -441,12 +438,10 @@ fn cell_fonts_stay_out_of_the_render_fonts() {
         ..FaceSpec::probe()
     };
     dir.write("ProbeTwo.ttf", &ttf(&probe_two));
-    let other_run = format!(
-        concat!(
-            r#"<w:r><w:rPr><w:rFonts w:ascii="ProbeTwo" w:hAnsi="ProbeTwo"/>"#,
-            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
-            r#"<w:t xml:space="preserve">alpha</w:t></w:r>"#,
-        ),
+    let other_run = concat!(
+        r#"<w:r><w:rPr><w:rFonts w:ascii="ProbeTwo" w:hAnsi="ProbeTwo"/>"#,
+        r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+        r#"<w:t xml:space="preserve">alpha</w:t></w:r>"#,
     );
     let cell_xml = format!("<w:p>{other_run}</w:p>");
     let body = table(&[4000], &row(&cell(4000, "", &cell_xml)));
@@ -455,9 +450,11 @@ fn cell_fonts_stay_out_of_the_render_fonts() {
     assert_eq!(composed.document.fonts[0].name, "Probe");
     assert_eq!(composed.table_fonts.len(), 1);
     assert_eq!(composed.table_fonts[0].name, "ProbeTwo");
-    assert!(the_cell(&composed, 0, 0).paragraphs[0].lines[0]
-        .glyphs
-        .len() > 0);
+    assert!(
+        !the_cell(&composed, 0, 0).paragraphs[0].lines[0]
+            .glyphs
+            .is_empty()
+    );
 }
 
 #[test]
