@@ -1,0 +1,500 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the table cell composition (task T17c, campaign "50
+//! uguali", interface I-08 amendment - ratifica differita alla
+//! revisione di campagna, pattern batch T12). The laws come from the
+//! T17 passo 0 probes (`TMP\t17\passo0\verbale-passo0.md`, black-box
+//! on the golden master) and the T17c pre-RED census
+//! (`TMP\t17\t17c\vmerge-restart-census.txt`: all 42 vMerge restart
+//! cells of the campaign are single-line, zero continue cells carry
+//! text):
+//!
+//! - **L1**: a cell paragraph shapes in the box `column - 216` tw
+//!   wide (108 tw margin each side), at `column start + 108` from
+//!   the table's left border - the grid is honored verbatim, a
+//!   `gridSpan` cell at the spanned width.
+//! - **L2**: the row height is the max across the row's cells of
+//!   the cell content height - `ascent(first) + steps + descent
+//!   (last)` with the same R-02/R-04 arithmetic the paginator
+//!   places body text with (a single-line Calibri probe row: 176 +
+//!   44 = 220 tw = the measured 13.40 pt pitch at 11 pt). An empty
+//!   cell counts one pilcrow line; a `vMerge` continue cell
+//!   composes nothing (law L5: the continued region belongs to its
+//!   restart row); a restart cell contributes to its own row.
+//! - **L7**: the cell paragraphs resolve on the table style's pPr
+//!   underlay (`resolve_cell_paragraph`, T17b): the Grigliatabella
+//!   `after=0 line=240` wins over the docDefaults.
+//! - **Isolation**: the cell composition shapes on its own font
+//!   table - the render fonts of the document stay untouched until
+//!   the render consumes the tables (T17e), so the PDF output does
+//!   not move (byte-identity over the 50 campaign pairs) and the
+//!   `Feature::Table` fallback reason stays honest: composing is
+//!   not rendering.
+//!
+//! Probe face at 11 pt: A = 176 tw, D = 44 tw, auto-240 step = 220
+//! tw; a letter advances 5.5 pt, a space 2.75 pt. Column 4000 tw
+//! boxes at 3784 tw = 189.2 pt: the 8-word fixture text (195.25 pt)
+//! wraps to 2 lines, the 7-word one (170.5 pt) fits; column 2000 tw
+//! boxes at 1784 tw = 88.2 pt: the 7-word text wraps to 3 lines.
+
+mod support;
+
+use docx_model::{Border, BorderStyle, Color, Feature, VMerge};
+use docx_styles::CellMargins;
+use engine::compose::{ComposedTable, ComposedTableCell};
+use engine::{Composed, Engine, EngineOptions, FallbackDecision};
+use mantoconvert_units::Twips;
+use shaping::LineRule;
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+/// The corpus styles: docDefaults (Probe 11 pt, after=200,
+/// line=276), an empty default paragraph style and the table chain
+/// `Grigliatabella` -> `Tabellanormale` exactly as the campaign
+/// census dumped it (`TMP\t17\passo0\census-table-styles.txt`).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr>"#,
+            r#"<w:spacing w:after="200" w:line="276" w:lineRule="auto"/>"#,
+            r#"</w:pPr></w:pPrDefault></w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="table" w:default="1" w:styleId="Tabellanormale">"#,
+            r#"<w:name w:val="Normal Table"/>"#,
+            r#"<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar>"#,
+            r#"<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>"#,
+            r#"<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>"#,
+            r#"</w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="Grigliatabella">"#,
+            r#"<w:name w:val="Table Grid"/><w:basedOn w:val="Tabellanormale"/>"#,
+            r#"<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#,
+            r#"<w:tblPr><w:tblBorders>"#,
+            r#"<w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"</w:tblBorders></w:tblPr></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// One probe run at 11 pt.
+fn run(text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{}</w:t></w:r>"#,
+        ),
+        text
+    )
+}
+
+/// One cell paragraph with the probe run.
+fn para(text: &str) -> String {
+    format!("<w:p>{}</w:p>", run(text))
+}
+
+/// One empty cell paragraph (the pilcrow case).
+fn empty_para() -> String {
+    "<w:p></w:p>".to_string()
+}
+
+/// One cell: `w:tcW` and raw `w:tcPr` properties (vMerge, gridSpan,
+/// shd) around its paragraph content.
+fn cell(width: u32, props: &str, paragraphs: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>{}</w:tcPr>{}</w:tc>"#,
+        ),
+        width, props, paragraphs
+    )
+}
+
+/// One row of cells.
+fn row(cells: &str) -> String {
+    format!("<w:tr>{cells}</w:tr>")
+}
+
+/// One Grigliatabella table with a fixed layout and the given grid.
+fn table(grid: &[i32], rows: &str) -> String {
+    let cols: String = grid
+        .iter()
+        .map(|w| format!(r#"<w:gridCol w:w="{w}"/>"#))
+        .collect();
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
+            r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid>{}</w:tblGrid>{}</w:tbl>"#,
+        ),
+        cols, rows
+    )
+}
+
+/// The 8-word fixture text: 195.25 pt - two lines in a 4000 tw
+/// column (189.2 pt), one line in a span of two such columns.
+fn wide_text() -> String {
+    "aaaa bbbb cccc dddd eeee ffff gggg hhhh".to_string()
+}
+
+/// The 7-word fixture text: 170.5 pt - one line at 189.2 pt, three
+/// lines at 88.2 pt (a 2000 tw column).
+fn mid_text() -> String {
+    "aaaa bbbb cccc dddd eeee ffff gggg".to_string()
+}
+
+/// Composes a document whose body carries one paragraph ("Body
+/// text", body[0]) and the raw `body` XML (body[1] on) against the
+/// corpus styles.
+fn fixture(dir: &TempDir, body: &str) -> Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(
+            &DocxSpec::a4(&["Body text"])
+                .with_extra_body(body)
+                .with_styles(&styles()),
+        ),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The single composed table of a fixture.
+fn the_table(composed: &Composed) -> &ComposedTable {
+    assert_eq!(composed.tables.len(), 1, "one table in the fixture");
+    &composed.tables[0]
+}
+
+/// One cell of a fixture table.
+fn the_cell(composed: &Composed, row: usize, column: usize) -> &ComposedTableCell {
+    &the_table(composed).rows[row].cells[column]
+}
+
+#[test]
+fn cell_shapes_at_the_column_minus_216_box() {
+    // Law L1: the cell text boxes at column start + 108 from the
+    // table's left border, 216 tw narrower than the column. The
+    // 8-word text (195.25 pt) wraps to two lines in the 4000 tw
+    // column (189.2 pt) and would fit in the raw column - the box
+    // is what breaks.
+    let dir = TempDir::new("cell-box");
+    let body = table(
+        &[4000, 3000],
+        &row(&(cell(4000, "", &para(&wide_text())) + &cell(3000, "", &para("beta")))),
+    );
+    let composed = fixture(&dir, &body);
+    let cell = the_cell(&composed, 0, 0);
+    assert_eq!(cell.paragraphs.len(), 1);
+    let paragraph = &cell.paragraphs[0];
+    assert_eq!(paragraph.flow_lines.len(), 2);
+    assert_eq!(paragraph.lines.len(), 2);
+    assert!(paragraph.lines[0].glyphs.len() > 0, "the text shaped");
+    for line in &paragraph.flow_lines {
+        assert_eq!(line.box_left_tw, 108);
+        assert_eq!(line.box_width_tw, 3784);
+    }
+    let second = &the_cell(&composed, 0, 1).paragraphs[0];
+    assert_eq!(second.flow_lines.len(), 1);
+    assert_eq!(second.flow_lines[0].box_left_tw, 4108);
+    assert_eq!(second.flow_lines[0].box_width_tw, 2784);
+}
+
+#[test]
+fn row_height_is_the_max_across_cells() {
+    // Law L2: A(176) + step(220) + D(44) = 440 for the two-line
+    // cell, 220 for the single-line one - the row takes the max.
+    let dir = TempDir::new("row-max");
+    let body = table(
+        &[4000, 3000],
+        &row(&(cell(4000, "", &para(&wide_text())) + &cell(3000, "", &para("beta")))),
+    );
+    let composed = fixture(&dir, &body);
+    assert_eq!(the_table(&composed).rows[0].height_tw, 440);
+}
+
+#[test]
+fn empty_cell_counts_one_pilcrow_line() {
+    // Law L2: an empty cell is one empty paragraph - one pilcrow
+    // line, no glyphs, the full 220 tw step (the measured 13.40 pt
+    // rows of empty cells).
+    let dir = TempDir::new("empty-cell");
+    let body = table(
+        &[4000, 3000],
+        &row(&(cell(4000, "", &empty_para()) + &cell(3000, "", &empty_para()))),
+    );
+    let composed = fixture(&dir, &body);
+    let cell = the_cell(&composed, 0, 0);
+    assert_eq!(cell.paragraphs.len(), 1);
+    assert_eq!(cell.paragraphs[0].flow_lines.len(), 1);
+    assert_eq!(cell.paragraphs[0].lines[0].glyphs.len(), 0);
+    assert_eq!(the_table(&composed).rows[0].height_tw, 220);
+}
+
+#[test]
+fn continue_cells_compose_nothing() {
+    // Law L5: the continued region belongs to its restart row - a
+    // vMerge continue cell carries no text and no height; the
+    // restart cell composes and contributes to its own row.
+    let dir = TempDir::new("vmerge-continue");
+    let restart = cell(4000, r#"<w:vMerge w:val="restart"/>"#, &para("alpha"));
+    let normal = cell(3000, "", &para("beta"));
+    let cont = cell(4000, r#"<w:vMerge w:val="continue"/>"#, &para("dropped"));
+    let after = cell(3000, "", &para("gamma"));
+    let body = table(
+        &[4000, 3000],
+        &(row(&(restart + &normal)) + &row(&(cont + &after))),
+    );
+    let composed = fixture(&dir, &body);
+    let table = the_table(&composed);
+    assert_eq!(table.rows[0].height_tw, 220);
+    assert_eq!(table.rows[0].cells[0].v_merge, VMerge::Restart);
+    assert_eq!(table.rows[0].cells[0].paragraphs.len(), 1);
+    assert_eq!(table.rows[1].height_tw, 220);
+    assert_eq!(table.rows[1].cells[0].v_merge, VMerge::Continue);
+    assert!(
+        table.rows[1].cells[0].paragraphs.is_empty(),
+        "a continue cell composes nothing"
+    );
+}
+
+#[test]
+fn gridspan_cell_shapes_at_the_spanned_width() {
+    // Law L1: a gridSpan cell boxes at the spanned width (4000 tw
+    // of two 2000 tw columns) - the 7-word text (170.5 pt) fits
+    // there in one line and wraps to three in the single column.
+    // The shd fill travels to the composed cell (law L6, render at
+    // T17e).
+    let dir = TempDir::new("gridspan");
+    let spanned = cell(
+        4000,
+        concat!(
+            r#"<w:gridSpan w:val="2"/>"#,
+            r#"<w:shd w:val="clear" w:color="auto" w:fill="F2DCDB"/>"#,
+        ),
+        &para(&mid_text()),
+    );
+    let narrow = cell(2000, r#"<w:shd w:val="clear" w:color="auto" w:fill="F2DCDB"/>"#, &para(&mid_text()));
+    let plain = cell(2000, "", &para("zz"));
+    let body = table(
+        &[2000, 2000],
+        &(row(&spanned) + &row(&(narrow + &plain))),
+    );
+    let composed = fixture(&dir, &body);
+    let table = the_table(&composed);
+    assert_eq!(table.rows[0].cells[0].span, 2);
+    let spanned = &table.rows[0].cells[0].paragraphs[0];
+    assert_eq!(spanned.flow_lines.len(), 1);
+    assert_eq!(spanned.flow_lines[0].box_left_tw, 108);
+    assert_eq!(spanned.flow_lines[0].box_width_tw, 3784);
+    assert_eq!(table.rows[0].height_tw, 220);
+    assert_eq!(
+        table.rows[0].cells[0].shd,
+        Some(Color {
+            r: 0xF2,
+            g: 0xDC,
+            b: 0xDB
+        })
+    );
+    let narrow = &table.rows[1].cells[0].paragraphs[0];
+    assert_eq!(narrow.flow_lines.len(), 3);
+    assert_eq!(narrow.flow_lines[0].box_width_tw, 1784);
+    // A(176) + two steps (440) + D(44) = 660: the row takes the max.
+    assert_eq!(table.rows[1].height_tw, 660);
+}
+
+#[test]
+fn the_table_style_resolution_travels() {
+    // T17b consumed end to end: the composed table carries the
+    // resolved chain - the six single 0.5 pt sides from
+    // Grigliatabella, the 0/108/0/108 margins and the 0 indent from
+    // Tabellanormale.
+    let dir = TempDir::new("resolution");
+    let body = table(&[4000], &row(&cell(4000, "", &para("alpha"))));
+    let composed = fixture(&dir, &body);
+    let resolution = &the_table(&composed).resolution;
+    let side = Border {
+        style: BorderStyle::Single,
+        size_eighths: 4,
+        color: None,
+    };
+    assert_eq!(resolution.borders.top, Some(side.clone()));
+    assert_eq!(resolution.borders.bottom, Some(side.clone()));
+    assert_eq!(resolution.borders.left, Some(side.clone()));
+    assert_eq!(resolution.borders.right, Some(side.clone()));
+    assert_eq!(resolution.borders.inside_h, Some(side.clone()));
+    assert_eq!(resolution.borders.inside_v, Some(side));
+    assert_eq!(
+        resolution.cell_margins,
+        Some(CellMargins {
+            top: Twips::new(0),
+            bottom: Twips::new(0),
+            left: Twips::new(108),
+            right: Twips::new(108),
+        })
+    );
+    assert_eq!(resolution.indent, Some(Twips::new(0)));
+    assert_eq!(the_table(&composed).grid, vec![Twips::new(4000)]);
+    assert_eq!(the_table(&composed).section, 0);
+}
+
+#[test]
+fn cell_paragraphs_resolve_on_the_table_style() {
+    // Law L7 through the engine: the Grigliatabella pPr underlay
+    // wins over the docDefaults (after=0, single spacing); a direct
+    // w:spacing still wins over the style.
+    let dir = TempDir::new("cell-resolution");
+    let plain = para("alpha");
+    let direct = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:after="100"/></w:pPr>{}</w:p>"#,
+        ),
+        run("beta")
+    );
+    let body = table(
+        &[4000, 3000],
+        &row(&(cell(4000, "", &plain) + &cell(3000, "", &direct))),
+    );
+    let composed = fixture(&dir, &body);
+    let plain = &the_cell(&composed, 0, 0).paragraphs[0];
+    assert_eq!(plain.spacing_after_tw, 0);
+    assert_eq!(plain.spacing_before_tw, 0);
+    assert!(matches!(plain.line_rule, LineRule::Auto { line: 240 }));
+    let direct = &the_cell(&composed, 0, 1).paragraphs[0];
+    assert_eq!(direct.spacing_after_tw, 100);
+}
+
+#[test]
+fn two_cell_paragraphs_step_the_boundary() {
+    // Two single-line paragraphs in one cell: the R-04 boundary
+    // (220 tw at after=0) sits between them - the same 440 tw as a
+    // wrapped two-line cell.
+    let dir = TempDir::new("cell-boundary");
+    let two = para("alpha") + &para("beta");
+    let body = table(&[4000], &row(&cell(4000, "", &two)));
+    let composed = fixture(&dir, &body);
+    let cell = the_cell(&composed, 0, 0);
+    assert_eq!(cell.paragraphs.len(), 2);
+    assert_eq!(cell.paragraphs[0].flow_lines.len(), 1);
+    assert_eq!(cell.paragraphs[1].flow_lines.len(), 1);
+    assert_eq!(the_table(&composed).rows[0].height_tw, 440);
+}
+
+#[test]
+fn the_fallback_reason_stays_until_the_render() {
+    // Composing is not rendering: the walk still owns the honest
+    // Feature::Table reason at the block location (T17a perimeter
+    // amendment) - the render that would discharge it is T17e.
+    let dir = TempDir::new("reason-stays");
+    let body = table(&[4000], &row(&cell(4000, "", &para("alpha"))));
+    let composed = fixture(&dir, &body);
+    match &composed.decision {
+        FallbackDecision::Fallback(reasons) => assert!(
+            reasons
+                .iter()
+                .any(|reason| matches!(reason.feature, Feature::Table)
+                    && reason.location == "body[1]"),
+            "the table reason stays: {reasons:?}"
+        ),
+        FallbackDecision::Convert => {
+            panic!("the table still needs the LibreOffice fallback (render is T17e)")
+        }
+    }
+}
+
+#[test]
+fn the_render_document_stays_unchanged() {
+    // The render path consumes the tables at T17e: until then the
+    // paginated document carries the body paragraph only - the
+    // table text never reaches the pages.
+    let dir = TempDir::new("render-unchanged");
+    let body = table(&[4000], &row(&cell(4000, "", &para(&wide_text()))));
+    let composed = fixture(&dir, &body);
+    assert_eq!(composed.document.pages.len(), 1);
+    assert_eq!(composed.document.pages[0].lines.len(), 1);
+}
+
+#[test]
+fn cell_fonts_stay_out_of_the_render_fonts() {
+    // The isolation law: the cell composition shapes on its own
+    // font table. A face only used inside cells (ProbeTwo) never
+    // enters the render fonts - the PDF bytes cannot move - while
+    // the table composition carries its own copy for T17e.
+    let dir = TempDir::new("font-isolation");
+    let probe_two = FaceSpec {
+        family: "ProbeTwo".to_string(),
+        ..FaceSpec::probe()
+    };
+    dir.write("ProbeTwo.ttf", &ttf(&probe_two));
+    let other_run = format!(
+        concat!(
+            r#"<w:r><w:rPr><w:rFonts w:ascii="ProbeTwo" w:hAnsi="ProbeTwo"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">alpha</w:t></w:r>"#,
+        ),
+    );
+    let cell_xml = format!("<w:p>{other_run}</w:p>");
+    let body = table(&[4000], &row(&cell(4000, "", &cell_xml)));
+    let composed = fixture(&dir, &body);
+    assert_eq!(composed.document.fonts.len(), 1);
+    assert_eq!(composed.document.fonts[0].name, "Probe");
+    assert_eq!(composed.table_fonts.len(), 1);
+    assert_eq!(composed.table_fonts[0].name, "ProbeTwo");
+    assert!(the_cell(&composed, 0, 0).paragraphs[0].lines[0]
+        .glyphs
+        .len() > 0);
+}
+
+#[test]
+fn a_nested_table_inside_a_cell_is_skipped() {
+    // Nesting is out of the declared scope (passo 0): the outer
+    // cell composes its paragraphs, the nested table contributes
+    // nothing - the parser's nesting reason keeps the fallback
+    // honest.
+    let dir = TempDir::new("nested-skip");
+    let nested = table(&[1000], &row(&cell(1000, "", &para("inner"))));
+    let outer = format!("{}{nested}", para("outer"));
+    let body = table(&[4000], &row(&cell(4000, "", &outer)));
+    let composed = fixture(&dir, &body);
+    assert_eq!(composed.tables.len(), 1, "only the outer table composes");
+    assert_eq!(
+        the_cell(&composed, 0, 0).paragraphs.len(),
+        1,
+        "the nested table adds no paragraph"
+    );
+    assert!(matches!(composed.decision, FallbackDecision::Fallback(_)));
+}
+
+#[test]
+fn a_table_without_a_grid_is_not_composed() {
+    // A table the parser left without a grid (out of the measured
+    // vocabulary) composes nothing: the walk keeps the honest
+    // reason and the composition stays empty.
+    let dir = TempDir::new("no-grid");
+    let body = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
+            r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tr>{}</w:tr></w:tbl>"#,
+        ),
+        cell(4000, "", &para("alpha"))
+    );
+    let composed = fixture(&dir, &body);
+    assert!(composed.tables.is_empty());
+    assert!(matches!(composed.decision, FallbackDecision::Fallback(_)));
+}
