@@ -25,6 +25,7 @@
 
 mod cascade;
 mod error;
+mod numbering;
 mod part;
 mod report;
 mod resolver;
@@ -32,5 +33,6 @@ mod theme;
 mod xml;
 
 pub use error::StylesError;
+pub use numbering::{NumberingFormat, NumberingInstance, NumberingLevel};
 pub use report::{DroppedProperty, Property, StyleNote, StyleReport, StyleType, ThemeSlot};
 pub use resolver::Styles;

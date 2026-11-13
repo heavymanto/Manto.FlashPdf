@@ -75,7 +75,9 @@ pub(crate) fn attribute_u32(
 /// reduced to what the style parts need).
 pub(crate) struct Scanner<'a> {
     reader: Reader<&'a [u8]>,
-    depth: usize,
+    /// Current element depth: `Start` grows it, `End` shrinks it.
+    /// The numbering parser (T16b) reads it to scope its blocks.
+    pub(crate) depth: usize,
     part: &'a str,
     xml_version: quick_xml::XmlVersion,
 }

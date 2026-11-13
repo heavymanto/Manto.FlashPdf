@@ -1,0 +1,339 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The numbering index (task T16b, interface I-03 amendment,
+//! "ratifica differita"): the full parse of `word/numbering.xml`.
+//! Every `w:num` instance resolves to the levels of its
+//! abstractNum - format, marker text, geometry and start - plus the
+//! per-level `startOverride` table (the restart instances of the
+//! Word vocabulary). The laws measured on the golden master live in
+//! `TMP\t16\passo0\word-level-report.txt`; the T12f probe D pinned
+//! the 360/360 default of a level without `w:ind`.
+//!
+//! The index feeds two consumers: the dangling test of the indent
+//! suppression (R-05 par. 4.6 errata, T12f - a numId absent here
+//! dangles) and the level-geometry replacement of the same rule
+//! (T16b). The marker rendering (counters, text) is T16c and reads
+//! the same tables.
+
+use std::collections::{BTreeMap, HashMap};
+
+use mantoconvert_units::Twips;
+use quick_xml::events::Event;
+
+use crate::error::StylesError;
+use crate::xml::{Scanner, attribute, attribute_i32, attribute_u32};
+
+/// The list default geometry (T12f probe D): a level without
+/// `w:ind` - and a level the abstract does not define - carries
+/// left=360, hanging=360.
+pub(crate) const DEFAULT_LEFT_TW: i32 = 360;
+pub(crate) const DEFAULT_HANGING_TW: i32 = 360;
+
+/// The format of one numbering level (T16b): only what the marker
+/// rendering of the measured vocabulary needs. `Decimal` counts,
+/// `Bullet` is the honest unsupported marker (T16c), everything
+/// else classifies as `Other` with the raw `w:numFmt` value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NumberingFormat {
+    Decimal,
+    Bullet,
+    Other(String),
+}
+
+impl NumberingFormat {
+    fn from_raw(value: &str) -> Self {
+        match value {
+            "decimal" => NumberingFormat::Decimal,
+            "bullet" => NumberingFormat::Bullet,
+            other => NumberingFormat::Other(other.to_string()),
+        }
+    }
+}
+
+/// One level of an abstractNum (T16b): the marker text, the format,
+/// the geometry and the start value, all defaulted - a level read
+/// without `w:ind` carries the 360/360 default, `w:start` defaults
+/// to 1 and an absent `w:numFmt` classifies as `Other("none")`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NumberingLevel {
+    /// The `w:numFmt` classification.
+    pub num_fmt: NumberingFormat,
+    /// The `w:lvlText` marker template (`%1.`).
+    pub lvl_text: String,
+    /// Left edge of the level text box.
+    pub left_tw: Twips,
+    /// The marker zone (`left - hanging` is where the golden puts
+    /// the marker); never a text offset.
+    pub hanging_tw: Twips,
+    /// The `w:start` counter value.
+    pub start: u32,
+}
+
+/// One `w:num` instance (T16b): the levels of its abstractNum, by
+/// `w:ilvl`, and the `w:startOverride` table the restart instances
+/// carry (numId 11 of the 50-target corpus overrides every level).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NumberingInstance {
+    /// The levels of the abstractNum, by ilvl. An abstract the
+    /// numbering part does not define leaves this empty - every
+    /// ilvl then renders at the 360/360 default.
+    pub levels: BTreeMap<u32, NumberingLevel>,
+    /// The `w:startOverride` values, by ilvl.
+    pub start_overrides: BTreeMap<u32, u32>,
+}
+
+/// The left edge one numbered paragraph resolves to: the level's
+/// when the abstract defines it, the 360 default when it does not.
+pub(crate) fn level_left_tw(instance: &NumberingInstance, ilvl: u32) -> Twips {
+    instance
+        .levels
+        .get(&ilvl)
+        .map(|level| level.left_tw)
+        .unwrap_or_else(|| Twips::new(DEFAULT_LEFT_TW))
+}
+
+/// Parse `word/numbering.xml` into the index of the defined numIds
+/// (T16b). A `w:num` without `w:abstractNumId` is dropped - its
+/// numId dangles like an undefined one.
+pub(crate) fn parse_numberings(
+    xml: &str,
+    part: &str,
+) -> Result<HashMap<u32, NumberingInstance>, StylesError> {
+    let mut scanner = Scanner::new(xml, part);
+    let mut abstracts: HashMap<u32, BTreeMap<u32, NumberingLevel>> = HashMap::new();
+    let mut nums: Vec<(u32, Option<u32>, BTreeMap<u32, u32>)> = Vec::new();
+    loop {
+        let event = scanner.next()?;
+        let (empty, element) = match &event {
+            Event::Start(element) => (false, element),
+            Event::Empty(element) => (true, element),
+            Event::Eof => break,
+            _ => continue,
+        };
+        match element.name().as_ref() {
+            "w:abstractNum" => {
+                let id = attribute_u32(&scanner, element, "w:abstractNumId")?;
+                match id {
+                    Some(id) => {
+                        let levels = if empty {
+                            BTreeMap::new()
+                        } else {
+                            parse_levels(&mut scanner)?
+                        };
+                        abstracts.insert(id, levels);
+                    }
+                    // Without the id the block cannot be referenced:
+                    // its subtree is skipped.
+                    None => scanner.skip_content(empty)?,
+                }
+            }
+            "w:num" => {
+                let id = attribute_u32(&scanner, element, "w:numId")?;
+                match id {
+                    Some(id) => {
+                        let (abstract_id, overrides) = if empty {
+                            (None, BTreeMap::new())
+                        } else {
+                            parse_num_body(&mut scanner)?
+                        };
+                        nums.push((id, abstract_id, overrides));
+                    }
+                    None => scanner.skip_content(empty)?,
+                }
+            }
+            // The root and every other top-level element: the
+            // blocks above consume their own subtrees, nothing to
+            // skip here (skipping would swallow the whole part).
+            _ => {}
+        }
+    }
+
+    let mut numberings = HashMap::new();
+    for (num_id, abstract_id, overrides) in nums {
+        let Some(abstract_id) = abstract_id else {
+            continue; // no abstractNumId: the numId dangles
+        };
+        let levels = abstracts.get(&abstract_id).cloned().unwrap_or_default();
+        numberings.insert(
+            num_id,
+            NumberingInstance {
+                levels,
+                start_overrides: overrides,
+            },
+        );
+    }
+    Ok(numberings)
+}
+
+/// The `w:lvl` children of one `w:abstractNum`, by ilvl.
+fn parse_levels(scanner: &mut Scanner<'_>) -> Result<BTreeMap<u32, NumberingLevel>, StylesError> {
+    let mut levels = BTreeMap::new();
+    let depth = scanner.depth;
+    loop {
+        let event = scanner.next()?;
+        let (empty, element) = match &event {
+            Event::Start(element) => (false, element),
+            Event::Empty(element) => (true, element),
+            Event::End(_) if scanner.depth < depth => return Ok(levels),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => continue,
+        };
+        if element.name().as_ref() == "w:lvl"
+            && let Some(ilvl) = attribute_u32(scanner, element, "w:ilvl")?
+        {
+            let level = parse_level(scanner, empty)?;
+            levels.insert(ilvl, level);
+        } else {
+            scanner.skip_content(empty)?;
+        }
+    }
+}
+
+/// One `w:lvl` block: start, format, text and the `w:ind` geometry
+/// of the level.
+fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel, StylesError> {
+    let mut level = NumberingLevel {
+        num_fmt: NumberingFormat::Other("none".to_string()),
+        lvl_text: String::new(),
+        left_tw: Twips::new(DEFAULT_LEFT_TW),
+        hanging_tw: Twips::new(DEFAULT_HANGING_TW),
+        start: 1,
+    };
+    if empty {
+        return Ok(level);
+    }
+    let depth = scanner.depth;
+    loop {
+        let event = scanner.next()?;
+        let (self_empty, element) = match &event {
+            Event::Start(element) => (false, element),
+            Event::Empty(element) => (true, element),
+            Event::End(_) if scanner.depth < depth => return Ok(level),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => continue,
+        };
+        match element.name().as_ref() {
+            "w:start" => {
+                if let Some(start) = attribute_u32(scanner, element, "w:val")? {
+                    level.start = start;
+                }
+                scanner.skip_content(self_empty)?;
+            }
+            "w:numFmt" => {
+                if let Some(value) = attribute(scanner, element, "w:val")? {
+                    level.num_fmt = NumberingFormat::from_raw(&value);
+                }
+                scanner.skip_content(self_empty)?;
+            }
+            "w:lvlText" => {
+                if let Some(text) = attribute(scanner, element, "w:val")? {
+                    level.lvl_text = text;
+                }
+                scanner.skip_content(self_empty)?;
+            }
+            "w:pPr" => parse_level_ind(scanner, self_empty, &mut level)?,
+            // The marker rPr (dedicated font or size) is a declared
+            // lacuna of the measured vocabulary (T16 passo 0, n. 6).
+            _ => scanner.skip_content(self_empty)?,
+        }
+    }
+}
+
+/// The `w:ind` inside the level `w:pPr`: left and hanging, both
+/// defaulted. A `w:firstLine` in a level is out of the measured
+/// vocabulary (declared lacuna).
+fn parse_level_ind(
+    scanner: &mut Scanner<'_>,
+    empty: bool,
+    level: &mut NumberingLevel,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    let depth = scanner.depth;
+    loop {
+        let event = scanner.next()?;
+        let (self_empty, element) = match &event {
+            Event::Start(element) => (false, element),
+            Event::Empty(element) => (true, element),
+            Event::End(_) if scanner.depth < depth => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => continue,
+        };
+        if element.name().as_ref() == "w:ind" {
+            if let Some(left) = attribute_i32(scanner, element, "w:left")? {
+                level.left_tw = Twips::new(left);
+            }
+            if let Some(hanging) = attribute_i32(scanner, element, "w:hanging")? {
+                level.hanging_tw = Twips::new(hanging);
+            }
+        }
+        scanner.skip_content(self_empty)?;
+    }
+}
+
+/// One `w:num` block: the abstractNumId it instantiates and the
+/// per-level `w:startOverride` values.
+fn parse_num_body(
+    scanner: &mut Scanner<'_>,
+) -> Result<(Option<u32>, BTreeMap<u32, u32>), StylesError> {
+    let mut abstract_id = None;
+    let mut overrides = BTreeMap::new();
+    let depth = scanner.depth;
+    loop {
+        let event = scanner.next()?;
+        let (self_empty, element) = match &event {
+            Event::Start(element) => (false, element),
+            Event::Empty(element) => (true, element),
+            Event::End(_) if scanner.depth < depth => return Ok((abstract_id, overrides)),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => continue,
+        };
+        match element.name().as_ref() {
+            "w:abstractNumId" => {
+                abstract_id = attribute_u32(scanner, element, "w:val")?;
+                scanner.skip_content(self_empty)?;
+            }
+            "w:lvlOverride" => {
+                let ilvl = attribute_u32(scanner, element, "w:ilvl")?;
+                match ilvl {
+                    Some(ilvl) => {
+                        let value = if self_empty {
+                            None
+                        } else {
+                            parse_start_override(scanner)?
+                        };
+                        if let Some(value) = value {
+                            overrides.insert(ilvl, value);
+                        }
+                    }
+                    None => scanner.skip_content(self_empty)?,
+                }
+            }
+            _ => scanner.skip_content(self_empty)?,
+        }
+    }
+}
+
+/// The `w:startOverride` value inside one `w:lvlOverride`.
+fn parse_start_override(scanner: &mut Scanner<'_>) -> Result<Option<u32>, StylesError> {
+    let depth = scanner.depth;
+    loop {
+        let event = scanner.next()?;
+        let (self_empty, element) = match &event {
+            Event::Start(element) => (false, element),
+            Event::Empty(element) => (true, element),
+            Event::End(_) if scanner.depth < depth => return Ok(None),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => continue,
+        };
+        if element.name().as_ref() == "w:startOverride" {
+            let value = attribute_u32(scanner, element, "w:val")?;
+            scanner.skip_content(self_empty)?;
+            return Ok(value);
+        }
+        scanner.skip_content(self_empty)?;
+    }
+}

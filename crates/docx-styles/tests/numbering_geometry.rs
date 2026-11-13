@@ -183,8 +183,10 @@ fn direct_first_line_and_hanging_survive() {
     // The direct firstLine/hanging slots survive on a defined
     // numbered paragraph (declared decision, ratifica differita);
     // the level still provides the left.
-    let (document, styles) =
-        resolve(&numbered(0, r#"<w:ind w:firstLine="500" w:hanging="200"/>"#));
+    let (document, styles) = resolve(&numbered(
+        0,
+        r#"<w:ind w:firstLine="500" w:hanging="200"/>"#,
+    ));
     let props = styles.resolve_paragraph(paragraph(&document, 0));
     assert_eq!(props.indent, Some(indent(720, None, Some(500), Some(200))));
 }
@@ -243,5 +245,11 @@ fn start_overrides_parse_per_level() {
     assert_eq!(restart.start_overrides.len(), 2);
     assert_eq!(restart.start_overrides[&0], 1);
     assert_eq!(restart.start_overrides[&1], 1);
-    assert!(styles.numbering_instance(10).unwrap().start_overrides.is_empty());
+    assert!(
+        styles
+            .numbering_instance(10)
+            .unwrap()
+            .start_overrides
+            .is_empty()
+    );
 }

@@ -23,12 +23,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use docx_model::{Paragraph, ParagraphProps, Run, RunProps};
+use docx_model::{Indent, Paragraph, ParagraphProps, Run, RunProps};
 use ooxml_pkg::Package;
 use quick_xml::events::Event;
 
 use crate::cascade::{CascadeParagraph, CascadeRun, SlotRef};
 use crate::error::StylesError;
+use crate::numbering::NumberingInstance;
 use crate::part::{self, Declaration, RawStyle, StylesPart};
 use crate::report::{StyleNote, StyleReport, StyleType, ThemeSlot};
 use crate::theme::Theme;
@@ -47,12 +48,14 @@ pub struct Styles {
     /// docDefaults (empty when the styles part is missing).
     base_paragraph: CascadeParagraph,
     base_run: CascadeRun,
-    /// The numIds `word/numbering.xml` defines (T12f): every other
-    /// numId - including 0 - dangles and suppresses the
-    /// style-chain indent of its paragraphs (R-05 par. 4.6
-    /// errata). Empty when the part is missing: everything
-    /// dangles.
-    defined_num_ids: HashSet<u32>,
+    /// The numbering index (T16b, I-03 amendment): every numId
+    /// `word/numbering.xml` defines, with the levels of its
+    /// abstractNum and the startOverride table. Every other numId -
+    /// including 0 - dangles and suppresses the style-chain indent
+    /// of its paragraphs (R-05 par. 4.6 errata, T12f); a defined
+    /// numId takes the level geometry (T16b). Empty when the part
+    /// is missing: everything dangles.
+    numberings: HashMap<u32, NumberingInstance>,
 }
 
 /// One precomputed style (I-03: chains merged at construction).
@@ -219,15 +222,17 @@ impl Styles {
             );
         }
 
-        // The numbering part, when present: the index of the numIds
-        // it defines feeds the indent suppression (R-05 par. 4.6
-        // errata, T12f). Without the part every numId dangles.
-        let defined_num_ids = match pkg.numbering_part() {
+        // The numbering part, when present: the full index of the
+        // numIds it defines (T16b, I-03 amendment) feeds the indent
+        // laws of R-05 par. 4.6 - the dangling suppression (T12f)
+        // and the level geometry (T16b). Without the part every
+        // numId dangles.
+        let numberings = match pkg.numbering_part() {
             Some(part) => {
                 let xml = read_as_text(pkg, &part.name)?;
-                parse_defined_num_ids(&xml, &part.name)?
+                crate::numbering::parse_numberings(&xml, &part.name)?
             }
-            None => HashSet::new(),
+            None => HashMap::new(),
         };
 
         let mut styles = Styles {
@@ -238,7 +243,7 @@ impl Styles {
             default_character,
             base_paragraph: defaults.paragraph,
             base_run: defaults.run,
-            defined_num_ids,
+            numberings,
         };
         // The transparency note counts at construction: the report
         // is complete when construction ends and the resolution
@@ -260,16 +265,38 @@ impl Styles {
             .map(|entry| &entry.para_merge)
             .unwrap_or(&self.base_paragraph);
         let mut props = base.finish(&paragraph.props);
-        // R-05 par. 4.6 errata (T12f): an effective numPr (direct
-        // or from the style chain - `finish` merged them) whose
-        // numId is 0 or absent from word/numbering.xml switches off
-        // the whole `w:ind` of the style chain; the direct indent
-        // survives. A numPr without `w:numId` never gets here (no
+        // R-05 par. 4.6 errata. An effective numPr (direct or from
+        // the style chain - `finish` merged them) whose numId is 0
+        // or absent from word/numbering.xml switches off the whole
+        // `w:ind` of the style chain; the direct indent survives
+        // (T12f). A numPr without `w:numId` never gets here (no
         // numbering at all, R-01 par. 5).
-        if let Some(numbering) = &props.numbering
-            && (numbering.num_id == 0 || !self.defined_num_ids.contains(&numbering.num_id))
-        {
-            props.indent = paragraph.props.indent;
+        if let Some(numbering) = &props.numbering {
+            match self.numberings.get(&numbering.num_id) {
+                // 0 and every undefined numId dangle alike (T12f,
+                // probe round 3 case Z).
+                None => {
+                    props.indent = paragraph.props.indent;
+                }
+                // T16b: a defined numId takes the LEVEL geometry.
+                // The level `left` replaces the chain left on every
+                // line (golden law L1: the content sits at `left`,
+                // first and wrapped lines alike); the level
+                // `hanging` is the marker zone and never a text
+                // offset. The direct w:ind slots win; the chain
+                // `right` survives the replacement.
+                Some(instance) => {
+                    let level_left = crate::numbering::level_left_tw(instance, numbering.level);
+                    let cascade = props.indent;
+                    let direct = paragraph.props.indent;
+                    props.indent = Some(Indent {
+                        left: direct.and_then(|ind| ind.left).or(Some(level_left)),
+                        right: cascade.and_then(|ind| ind.right),
+                        first_line: direct.and_then(|ind| ind.first_line),
+                        hanging: direct.and_then(|ind| ind.hanging),
+                    });
+                }
+            }
         }
         props
     }
@@ -307,6 +334,14 @@ impl Styles {
     /// aggregated per document (I-03).
     pub fn report(&self) -> &StyleReport {
         &self.report
+    }
+
+    /// The numbering instance a numId resolves to (T16b, I-03
+    /// amendment): the levels of its abstractNum and the
+    /// startOverride table. `None` means the numId dangles (or is
+    /// 0) - the T12f suppression applies and no marker renders.
+    pub fn numbering_instance(&self, num_id: u32) -> Option<&NumberingInstance> {
+        self.numberings.get(&num_id)
     }
 
     /// The style entry a paragraph resolves through: its pStyle
@@ -392,12 +427,12 @@ impl Styles {
                             .map(|entry| &entry.para_merge)
                             .unwrap_or(&self.base_paragraph);
                         let dangling = match direct_num_id {
-                            Some(num_id) => num_id == 0 || !self.defined_num_ids.contains(&num_id),
+                            Some(num_id) => num_id == 0 || !self.numberings.contains_key(&num_id),
                             // No direct numPr: the effective one is
                             // the chain's, if any.
                             None => base.numbering.is_some_and(|numbering| {
                                 numbering.num_id == 0
-                                    || !self.defined_num_ids.contains(&numbering.num_id)
+                                    || !self.numberings.contains_key(&numbering.num_id)
                             }),
                         };
                         if dangling && !direct_indent && base.indent.is_some() {
@@ -627,29 +662,6 @@ fn resolved_slot<'a>(theme: &'a Theme, slot: &'a SlotRef) -> Option<&'a str> {
     match slot {
         SlotRef::Explicit(name) => Some(name),
         SlotRef::Theme(kind) => theme.resolve(*kind),
-    }
-}
-
-/// The numIds `word/numbering.xml` defines: the `w:num` instances
-/// (T12f). Every other numId - including 0 - dangles: the
-/// style-chain indent of its paragraphs is suppressed (R-05
-/// par. 4.6 errata). The level geometry stays unread (the defined
-/// branch is out of scope, T12f Q3).
-fn parse_defined_num_ids(xml: &str, part: &str) -> Result<HashSet<u32>, StylesError> {
-    let mut scanner = Scanner::new(xml, part);
-    let mut ids = HashSet::new();
-    loop {
-        match scanner.next()? {
-            Event::Start(element) | Event::Empty(element) => {
-                if element.name().as_ref() == "w:num"
-                    && let Some(id) = attribute_u32(&scanner, &element, "w:numId")?
-                {
-                    ids.insert(id);
-                }
-            }
-            Event::Eof => return Ok(ids),
-            _ => {}
-        }
     }
 }
 
