@@ -22,16 +22,6 @@ that moved on the whole slice."""
 
 
 #: Reason: see tools/fixgen_t12_l3.py for the evidence.
-R_TITLE_ZONE = (
-    "SSIM loss concentrated in the title/subtitle zone (page 1 bands 0.51-0.69): Title/Subtitle tracking not modeled (T10 gap, w:spacing/w:kern) + pBdr bottom rule not drawn (T12 gap) + themed colors off by one (#17365C vs #17365D, micro-task T12b); line breaks identical (T10 L3) and body bands at the accettabile baseline"
-)
-
-#: Reason: see tools/fixgen_t12_l3.py for the evidence.
-R_TITLE_THREE_LINES = (
-    "title takes 3 lines in the reference vs 2 in MantoConvertPdf (T10 title-tracking gap: w:spacing/w:kern of the Title style) + pBdr bottom rule not drawn (T12 gap) + themed colors off by one (#17365C vs #17365D and #365E90 vs #365F91, micro-task T12b)"
-)
-
-#: Reason: see tools/fixgen_t12_l3.py for the evidence.
 R_INDENT_GEOMETRY = (
     "first-line/hanging indent geometry on 3 paragraphs (T10 gap, first-line class) + pBdr bottom rule not drawn (T12 gap) + title color off by one (#17365C vs #17365D, micro-task T12b)"
 )
@@ -39,7 +29,7 @@ R_INDENT_GEOMETRY = (
 #: (tier, id, class) of every document of the gate.
 EXPECTED: list[tuple[str, str, str]] = [
     ("features", "f-01", "accettabile"),
-    ("features", "f-02", "accettabile"),
+    ("features", "f-02", "identico"),
     ("features", "f-04", "accettabile"),
     ("features", "f-05", "diverso"),
     ("features", "f-06", "accettabile"),
@@ -47,32 +37,26 @@ EXPECTED: list[tuple[str, str, str]] = [
     ("synthetic", "com-01", "accettabile"),
     ("synthetic", "com-02", "accettabile"),
     ("synthetic", "leg-01", "accettabile"),
-    ("synthetic", "leg-02", "diverso"),
-    ("synthetic", "mkt-01", "accettabile"),
+    ("synthetic", "leg-02", "accettabile"),
+    ("synthetic", "mkt-01", "identico"),
     ("synthetic", "mkt-02", "accettabile"),
-    ("synthetic", "sci-01", "diverso"),
-    ("synthetic", "sci-02", "diverso"),
+    ("synthetic", "sci-01", "accettabile"),
+    ("synthetic", "sci-02", "accettabile"),
     ("synthetic", "tec-01", "accettabile"),
     ("synthetic", "tec-02", "accettabile"),
     ("laundered", "com-01", "accettabile"),
     ("laundered", "com-02", "accettabile"),
     ("laundered", "leg-01", "accettabile"),
-    ("laundered", "leg-02", "diverso"),
-    ("laundered", "mkt-01", "accettabile"),
+    ("laundered", "leg-02", "accettabile"),
+    ("laundered", "mkt-01", "identico"),
     ("laundered", "mkt-02", "accettabile"),
-    ("laundered", "sci-01", "diverso"),
-    ("laundered", "sci-02", "diverso"),
+    ("laundered", "sci-01", "accettabile"),
+    ("laundered", "sci-02", "accettabile"),
     ("laundered", "tec-01", "accettabile"),
-    ("laundered", "tec-02", "accettabile"),
+    ("laundered", "tec-02", "identico"),
 ]
 
 #: "tier/id" -> reason, for every document expected to be diverso.
 REASONS: dict[str, str] = {
     "features/f-05": R_INDENT_GEOMETRY,
-    "synthetic/leg-02": R_TITLE_ZONE,
-    "synthetic/sci-01": R_TITLE_THREE_LINES,
-    "synthetic/sci-02": R_TITLE_THREE_LINES,
-    "laundered/leg-02": R_TITLE_ZONE,
-    "laundered/sci-01": R_TITLE_THREE_LINES,
-    "laundered/sci-02": R_TITLE_THREE_LINES,
 }

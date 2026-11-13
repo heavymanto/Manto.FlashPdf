@@ -611,14 +611,22 @@ fn parse_rpr(
                         drop_one(&mut declaration.dropped, Property::ComplexScriptVariant);
                         scanner.skip_content(empty)?;
                     }
-                    "w:kern" => {
-                        drop_one(&mut declaration.dropped, Property::Kerning);
+                    // T12e (I-03 amendment, 13 Nov 2026): the run
+                    // `w:spacing` is character tracking, not line
+                    // spacing - parsed into the cascade like the
+                    // other run properties.
+                    "w:spacing" => {
+                        if let Some(value) = attribute_i32(scanner, &element, "w:val")? {
+                            run.tracking = Some(value);
+                        }
                         scanner.skip_content(empty)?;
                     }
-                    // The run `w:spacing` is character spacing, not
-                    // line spacing: dropped under its own name.
-                    "w:spacing" => {
-                        drop_one(&mut declaration.dropped, Property::CharacterSpacing);
+                    // T12e: pair kerning, raw value (the consumption
+                    // is boolean on val > 0, K1).
+                    "w:kern" => {
+                        if let Some(value) = attribute_i32(scanner, &element, "w:val")? {
+                            run.kern = Some(value);
+                        }
                         scanner.skip_content(empty)?;
                     }
                     "w:lang" => {

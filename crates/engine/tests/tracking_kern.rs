@@ -56,9 +56,10 @@ fn titled_paragraph(text: &str) -> String {
     )
 }
 
-/// The Title style of the cascade fixture: the corpus shape (kern 28
-/// + tracking 5, here in twentieths that make the arithmetic clean:
-/// kern 28 = on, spacing 10 = 0.5 pt) on the kerned twin face.
+/// The Title style of the cascade fixture: the corpus shape (kern
+/// 28 + tracking 5), here in twentieths that make the arithmetic
+/// clean - kern 28 = on, spacing 10 = 0.5 pt - on the kerned twin
+/// face.
 fn title_styles() -> String {
     format!(
         concat!(

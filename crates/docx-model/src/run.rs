@@ -46,6 +46,17 @@ pub struct RunProps {
     /// then a modeled feature, no longer in the I-02 unsupported
     /// vocabulary.
     pub vert_align: Option<VertAlign>,
+    /// Character tracking (T12e, I-02 amendment ratified 13 Nov
+    /// 2026): raw `w:rPr/w:spacing` value in twentieths of a point
+    /// (tracking per glyph = val/20 pt, independent of the body
+    /// size). Consumed additively with the kern by shaping.
+    pub tracking: Option<i32>,
+    /// Pair kerning (T12e, I-02 amendment ratified 13 Nov 2026):
+    /// raw `w:kern` value. The consumption is boolean on val > 0
+    /// (K1, observed on the golden master: the ECMA half-point
+    /// threshold is ignored), the raw value survives the parse so
+    /// an explicit zero can override a style declaration.
+    pub kern: Option<i32>,
 }
 
 /// One piece of run content (I-02). Non-exhaustive: the parser

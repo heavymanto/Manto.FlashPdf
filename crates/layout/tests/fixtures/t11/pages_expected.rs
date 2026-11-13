@@ -197,7 +197,7 @@ pub const EXPECTED: &[ExpectedDoc] = &[
     ExpectedDoc {
         tier: "stress",
         id: "sci-long",
-        pages: 117,
+        pages: 118,
         reason: Some(R_TABLES_AND_LEADING_BREAK),
     },
     ExpectedDoc {

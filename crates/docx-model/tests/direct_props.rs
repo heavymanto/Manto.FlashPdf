@@ -417,14 +417,18 @@ fn run_vert_align() {
 #[test]
 fn unrepresentable_rpr_children_are_counted() {
     // R-01 D6/D9: complex-script variants and other declared
-    // but unrepresentable run properties are counted.
+    // but unrepresentable run properties are counted. Since T12e
+    // (I-02 amendment, 13 Nov 2026) `w:kern` is parsed into
+    // `RunProps.kern` instead: the raw value survives (here 28)
+    // and nothing lands in the skipped epilogue.
     let document = parse_body(
         r#"<w:p><w:r><w:rPr><w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/><w:kern w:val="28"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
     );
     let props = &run(&document, 0, 0).props;
     assert_eq!(props.bold, Some(true));
     assert_eq!(props.font_size, Some(HalfPoints::new(24)));
+    assert_eq!(props.kern, Some(28));
     assert_eq!(skipped_count(&document, "w:bCs"), Some(1));
     assert_eq!(skipped_count(&document, "w:szCs"), Some(1));
-    assert_eq!(skipped_count(&document, "w:kern"), Some(1));
+    assert_eq!(skipped_count(&document, "w:kern"), None);
 }

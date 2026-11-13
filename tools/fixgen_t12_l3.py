@@ -52,6 +52,22 @@ only class that moved on the whole slice (0 identico / 19 accettabile
 remaining f-06 gaps (pBdr bottom rule not drawn, T12c) stay visible in
 its residual SSIM.
 
+Second re-freeze (13 Nov 2026, T12e, batch raster quality): the
+character tracking and pair kerning are modeled end to end
+(w:rPr/w:spacing + w:kern through docx-model, docx-styles, shaping,
+engine). The title-zone and title-three-lines classes closed: leg-02
+x2 moved diverso -> accettabile (+0.030 min SSIM, the title/subtitle
+zone recovered), sci-01/sci-02 x4 moved diverso -> accettabile
+(+0.28/+0.36: the title now wraps like the reference, 3 lines). Four
+documents crossed the identico threshold from accettabile (f-02,
+mkt-01 x2, tec-02, +0.011..+0.020: single-line titles, glyph
+positions only - their line breaks never diverged, which is why the
+lines-L3 class never listed them). Before/after per-document table in
+TMP/t12e (before = RED-commit build, natural advances): zero
+documents worse. New state: 4 identico / 21 accettabile / 1 diverso,
+quality gate 25/26 = 96%. The R_TITLE_ZONE and R_TITLE_THREE_LINES
+reasons left the taxonomy with their classes.
+
 Usage (from the repo root or anywhere):
     python -X utf8 tools/fixgen_t12_l3.py
 """
@@ -69,19 +85,11 @@ FIXTURE = REPO_ROOT / "tools" / "bench" / "t12_expected.py"
 
 TIER_ORDER = {"features": 0, "synthetic": 1, "laundered": 2, "stress": 3}
 
-R_TITLE_ZONE = (
-    "SSIM loss concentrated in the title/subtitle zone (page 1 bands "
-    "0.51-0.69): Title/Subtitle tracking not modeled (T10 gap, "
-    "w:spacing/w:kern) + pBdr bottom rule not drawn (T12 gap) + themed "
-    "colors off by one (#17365C vs #17365D, micro-task T12b); line breaks "
-    "identical (T10 L3) and body bands at the accettabile baseline"
-)
-R_TITLE_THREE_LINES = (
-    "title takes 3 lines in the reference vs 2 in MantoConvertPdf (T10 title-tracking "
-    "gap: w:spacing/w:kern of the Title style) + pBdr bottom rule not "
-    "drawn (T12 gap) + themed colors off by one (#17365C vs #17365D and "
-    "#365E90 vs #365F91, micro-task T12b)"
-)
+#: R_TITLE_ZONE and R_TITLE_THREE_LINES were removed at the T12e
+#: re-freeze (13 Nov 2026): the tracking/kern law is modeled end to
+#: end, their six documents (leg-02 x2, sci-01 x2, sci-02 x2) moved
+#: from diverso to accettabile. The evidence text survives in the
+#: docstring history above.
 R_INDENT_GEOMETRY = (
     "first-line/hanging indent geometry on 3 paragraphs (T10 gap, "
     "first-line class) + pBdr bottom rule not drawn (T12 gap) + title "
@@ -90,13 +98,11 @@ R_INDENT_GEOMETRY = (
 #: The f-06 boundary-drift reason was removed at the T12a re-freeze
 #: (12 Nov 2026): the exact line-box fix moved the document to
 #: accettabile (min_ssim 0.951875 >= 0.93).
+#: The title-zone and title-three-lines reasons (leg-02 x2, sci-01
+#: x2, sci-02 x2) left the taxonomy at the T12e re-freeze (13 Nov
+#: 2026): the tracking/kern law is modeled, the six documents moved
+#: to accettabile.
 REASONS = {
-    "synthetic/leg-02": R_TITLE_ZONE,
-    "laundered/leg-02": R_TITLE_ZONE,
-    "synthetic/sci-01": R_TITLE_THREE_LINES,
-    "laundered/sci-01": R_TITLE_THREE_LINES,
-    "synthetic/sci-02": R_TITLE_THREE_LINES,
-    "laundered/sci-02": R_TITLE_THREE_LINES,
     "features/f-05": R_INDENT_GEOMETRY,
 }
 EXPECTED_DIVERGENT = set(REASONS)
@@ -141,8 +147,6 @@ labels = sorted(
 )
 
 REASON_NAMES = {
-    R_TITLE_ZONE: "R_TITLE_ZONE",
-    R_TITLE_THREE_LINES: "R_TITLE_THREE_LINES",
     R_INDENT_GEOMETRY: "R_INDENT_GEOMETRY",
 }
 

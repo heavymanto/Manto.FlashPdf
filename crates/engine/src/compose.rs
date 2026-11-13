@@ -439,10 +439,15 @@ impl Walk<'_> {
                 vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
             });
             let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
+            // T12e (K1/T1): the kern consumption is boolean on
+            // val > 0 (the golden ignores the ECMA half-point
+            // threshold); the tracking law is val/20 pt per glyph.
             shape_runs.push(ShapeRun {
                 text: chunk.text.clone(),
                 face,
                 size_pt: run_size_pt,
+                kern: props.kern.is_some_and(|value| value > 0),
+                tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
             });
             line_runs.push(LineRun {
                 font: font_index,
@@ -557,6 +562,13 @@ impl Walk<'_> {
             text: "x".to_string(),
             face,
             size_pt,
+            // The pilcrow probe keeps the T10/T11 calibration: one
+            // untracked, un-kerned reference glyph measures the line
+            // metrics of an empty paragraph. The corpus carries no
+            // empty paragraphs (T11 census), so this is a declared
+            // simplification, not a regression.
+            kern: false,
+            tracking_pt: 0.0,
         }])?;
         shaped
             .break_lines(self.width_pt)

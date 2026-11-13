@@ -230,6 +230,27 @@ fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // T12e (I-02 amendment, 13 Nov 2026): character
+                    // tracking in twentieths of a point, raw value
+                    // (T1: the per-glyph law is val/20 pt, applied
+                    // in shaping).
+                    "w:spacing" => {
+                        if let Some(value) = scanner.attribute_twips(&element, "w:val")? {
+                            run.props.tracking = Some(value.get());
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    // T12e (I-02 amendment, 13 Nov 2026): pair
+                    // kerning. The raw value survives so an explicit
+                    // zero can override a style declaration; the
+                    // consumption is boolean on val > 0 (K1, the
+                    // golden master ignores the ECMA threshold).
+                    "w:kern" => {
+                        if let Some(value) = scanner.attribute_twips(&element, "w:val")? {
+                            run.props.kern = Some(value.get());
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
                         scanner.skip_content(empty)?;

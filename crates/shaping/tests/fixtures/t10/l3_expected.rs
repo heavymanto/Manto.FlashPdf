@@ -26,8 +26,6 @@ const R_HANGING: &str = "hanging indent: the first-line geometry is outside the 
 const R_FIRST_LINE: &str =
     "first-line indent: the first-line geometry is outside the breaking thread";
 const R_VERT_ALIGN: &str = "super/subscript runs (w:vertAlign) shaped at full size";
-const R_TITLE_TRACKING: &str =
-    "character tracking and kerning of the title style (w:spacing/w:kern) unmodeled";
 const R_COLUMNS: &str = "two-column section with duplicate w:cols: the reference honors the first (2 columns), the model the last (single)";
 
 /// The expected classes of one document.
@@ -58,7 +56,7 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         tier: "features",
         id: "f-03",
         not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING), (1, R_VERT_ALIGN)],
+        divergent: &[(1, R_VERT_ALIGN)],
     },
     ExpectedDoc {
         tier: "features",
@@ -85,21 +83,9 @@ pub const EXPECTED: &[ExpectedDoc] = &[
     },
     ExpectedDoc {
         tier: "features",
-        id: "f-11",
-        not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING)],
-    },
-    ExpectedDoc {
-        tier: "features",
         id: "f-12",
         not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING), (4, R_BR_PAGE), (9, R_BR_PAGE)],
-    },
-    ExpectedDoc {
-        tier: "features",
-        id: "f-14",
-        not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING)],
+        divergent: &[(4, R_BR_PAGE), (9, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
@@ -426,18 +412,6 @@ pub const EXPECTED: &[ExpectedDoc] = &[
     },
     ExpectedDoc {
         tier: "synthetic",
-        id: "sci-01",
-        not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING)],
-    },
-    ExpectedDoc {
-        tier: "synthetic",
-        id: "sci-02",
-        not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING)],
-    },
-    ExpectedDoc {
-        tier: "synthetic",
         id: "sci-04",
         not_comparable: &[],
         divergent: &[(17, R_BR_PAGE)],
@@ -452,7 +426,7 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         tier: "synthetic",
         id: "sci-06",
         not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING), (17, R_BR_PAGE)],
+        divergent: &[(17, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
@@ -470,7 +444,7 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         tier: "synthetic",
         id: "sci-09",
         not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING), (17, R_BR_PAGE)],
+        divergent: &[(17, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
@@ -542,18 +516,6 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         divergent: &[(13, R_BR_LINE)],
     },
     ExpectedDoc {
-        tier: "laundered",
-        id: "sci-01",
-        not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING)],
-    },
-    ExpectedDoc {
-        tier: "laundered",
-        id: "sci-02",
-        not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING)],
-    },
-    ExpectedDoc {
         tier: "stress",
         id: "com-long",
         not_comparable: &[],
@@ -569,7 +531,7 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         tier: "stress",
         id: "sci-long",
         not_comparable: &[],
-        divergent: &[(0, R_TITLE_TRACKING), (17, R_BR_PAGE)],
+        divergent: &[(17, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "stress",

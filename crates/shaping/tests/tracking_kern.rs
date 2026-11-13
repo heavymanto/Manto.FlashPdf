@@ -29,11 +29,16 @@ const SIZE_PT: f64 = 10.0;
 
 /// The tracking fixture face: letters at 500 units, space at 250,
 /// upem 1000 - every letter advances 5 pt, the space 2.5 pt.
+/// 'D' is mapped too (fixture fix of the GREEN stage: the original
+/// face left it unmapped, so the second word of the break test
+/// advanced 0 + tracking and the expected multi-line emergency cuts
+/// never happened).
 fn plain_face() -> FaceSpec {
     FaceSpec::new()
         .with_glyph('A', 500)
         .with_glyph('B', 500)
         .with_glyph('C', 500)
+        .with_glyph('D', 500)
         .with_glyph(' ', 250)
 }
 

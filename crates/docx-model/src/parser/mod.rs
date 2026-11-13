@@ -89,19 +89,16 @@ const PPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
 
 /// `w:rPr` children known to WordprocessingML but not carried by
 /// the I-02 run vocabulary: skipped and counted, never silent
-/// (R-01 D6/D9). `w:spacing` is counted under the qualified name
-/// `w:rPr/w:spacing`: the paragraph `w:spacing` (line spacing) is
-/// parsed, the run one (character spacing) is dropped - same
-/// element name, different meaning. Anything else inside `w:rPr`
+/// (R-01 D6/D9). The run `w:spacing` (character tracking) and
+/// `w:kern` left this list in T12e (I-02 amendment, 13 Nov 2026):
+/// both are parsed into `RunProps`. Anything else inside `w:rPr`
 /// is unknown and becomes `Feature::Other`.
 const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     // Complex-script variants (R-01 D6).
     "w:bCs",
     "w:iCs",
     "w:szCs",
-    // Kerning, character spacing, language (R-01 D9).
-    "w:kern",
-    "w:spacing",
+    // Language (R-01 D9).
     "w:lang",
     // Common formatting the vocabulary does not carry (yet).
     "w:strike",

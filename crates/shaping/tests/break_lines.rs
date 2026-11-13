@@ -209,6 +209,8 @@ fn full_text_returns_the_runs_in_order() {
             text: "\u{a0}cd".to_string(),
             face,
             size_pt: SIZE,
+            kern: false,
+            tracking_pt: 0.0,
         },
     ];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");

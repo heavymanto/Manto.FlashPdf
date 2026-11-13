@@ -309,8 +309,10 @@ fn segment_lines(
                 props.italic.unwrap_or(false),
             ),
             size_pt,
-            kern: false,
-            tracking_pt: 0.0,
+            // T12e GREEN: mirrors the production walk (engine::
+            // compose) - the resolved kern/tracking reach the shaper.
+            kern: props.kern.is_some_and(|value| value > 0),
+            tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
         });
     }
     if runs.is_empty() {

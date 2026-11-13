@@ -27,7 +27,7 @@ fn base_styles(extra: &str) -> String {
             r#"<w:styles xmlns:w="{}">"#,
             r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
             r#"<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"/>"#,
-            r#"<w:sz w:val="22"/><w:szCs w:val="22"/>"#,
+            r#"<w:sz w:val="22"/>"#,
             r#"</w:rPr></w:rPrDefault></w:docDefaults>"#,
             r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#,
             r#"{}"#,

@@ -125,8 +125,12 @@ pub fn shape_runs_with(
             text,
             face: face_for(family, bold, italic),
             size_pt,
-            kern: false,
-            tracking_pt: 0.0,
+            // T12e GREEN: the gate slice mirrors the production walk
+            // (`engine::compose`) - the resolved kern/tracking reach
+            // the shaper here too, or the gate would measure a stale
+            // slice while the raster gate measures the new one.
+            kern: props.kern.is_some_and(|value| value > 0),
+            tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
         });
     }
     runs

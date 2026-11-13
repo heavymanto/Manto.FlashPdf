@@ -18,7 +18,8 @@ use docx_model::parse;
 use ooxml_pkg::Package;
 
 fn parse_run_props(inner: &str) -> docx_model::RunProps {
-    let package = Package::from_bytes(&docx_bytes(&wrap_body(inner))).expect("package opens");
+    let body = format!(r#"<w:p>{inner}</w:p>"#);
+    let package = Package::from_bytes(&docx_bytes(&wrap_body(&body))).expect("package opens");
     let document = parse(&package).expect("parse succeeds");
     let block = &document.sections[0].body[0];
     let docx_model::Block::Paragraph(paragraph) = block else {

@@ -26,17 +26,19 @@ both directions. Re-generating is a deliberate act (Sacra 5) that
 must be justified in the TDD report: it means a paragraph class
 started or stopped diverging, and the reason must be known first.
 
-Reason classification (frozen 2026-11-10, first full run):
+Reason classification (frozen 2026-11-10, first full run; the
+title-tracking class left the taxonomy on 2026-11-13, T12e):
 - numbering 121: numPr with dangling numId 101/102/103 (numbering.xml
   defines 1-9, never referenced); the reference renders those
   paragraphs unindented, the model resolves the ListParagraph indent;
 - br-page 40 / br-line 11: hard breaks mirrored as spaces by the
   R-13 extract;
 - hanging 24 / first-line 3: first-line geometry outside the thread;
-- title-tracking 11: w:spacing + w:kern of the title style, unmodeled;
 - columns 12: two-column sections with a DUPLICATE w:cols pair (the
   reference honors the first, the model the last);
-- vert-align 3: super/subscript runs shaped at full size.
+- vert-align 3: super/subscript runs shaped at full size;
+- title-tracking 0 since T12e (2026-11-13): the w:spacing/w:kern of
+  the title styles are modeled, the 11 frozen paragraphs match.
 
 Usage (from the repo root or anywhere; paths are resolved from the
 repo layout):  python tools/fixgen_t10_l3.py
@@ -83,8 +85,10 @@ REASONS = {
     "first-line": "first-line indent: the first-line geometry is outside the "
     "breaking thread",
     "vert-align": "super/subscript runs (w:vertAlign) shaped at full size",
-    "title-tracking": "character tracking and kerning of the title style "
-    "(w:spacing/w:kern) unmodeled",
+    # "title-tracking" left the taxonomy on 13 Nov 2026 (T12e): the
+    # character tracking and kerning are modeled end to end now, the
+    # 11 frozen paragraphs match the golden. A Title paragraph that
+    # diverges again is UNEXPLAINED - the guard fails loudly.
     "columns": "two-column section with duplicate w:cols: the reference honors "
     "the first (2 columns), the model the last (single)",
 }
@@ -106,7 +110,7 @@ EXPECTED_TOTALS = {
     "hanging": 24,
     "first-line": 3,
     "vert-align": 3,
-    "title-tracking": 11,
+    # "title-tracking": 11 - closed by T12e (13 Nov 2026), removed.
     "columns": 12,
 }
 EXPECTED_NOT_COMPARABLE = 16
@@ -190,24 +194,9 @@ def in_two_column(label, para):
     return cols not in ("1", None)
 
 
-def style_chain_tracking(label, para):
-    data = load(label)
-    p = data["paragraphs"][para]
-    ppr = p.find(qn("w:pPr"))
-    sid = None
-    if ppr is not None:
-        ps = ppr.find(qn("w:pStyle"))
-        sid = ps.get(qn("w:val")) if ps is not None else None
-    seen = set()
-    while sid and sid not in seen:
-        seen.add(sid)
-        info = data["style_info"].get(sid)
-        if info is None:
-            return False
-        if info["tracking"]:
-            return True
-        sid = info["based"]
-    return False
+# style_chain_tracking() was removed on 13 Nov 2026 (T12e): the
+# title-style tracking/kern paragraphs match the golden now, the
+# class left the taxonomy (see EXPECTED_TOTALS).
 
 
 # ----------------------------------------------------------------- classify
@@ -223,9 +212,11 @@ for label in sorted(divergent):
                 reason = flag
                 break
         if reason is None:
-            if style_chain_tracking(label, para):
-                reason = "title-tracking"
-            elif in_two_column(label, para):
+            # "title-tracking" closed by T12e (13 Nov 2026): the
+            # tracking/kern law is modeled, those paragraphs match
+            # the golden now. A Title paragraph that diverges again
+            # falls through to UNEXPLAINED and the tool exits 1.
+            if in_two_column(label, para):
                 reason = "columns"
             else:
                 unexplained.append((label, para, flags))
@@ -265,7 +256,6 @@ const_names = {
     "hanging": "HANGING",
     "first-line": "FIRST_LINE",
     "vert-align": "VERT_ALIGN",
-    "title-tracking": "TITLE_TRACKING",
     "columns": "COLUMNS",
 }
 

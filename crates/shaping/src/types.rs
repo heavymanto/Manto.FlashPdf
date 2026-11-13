@@ -23,6 +23,17 @@ pub struct ShapeRun {
     pub face: FontFace,
     /// Body size in pt.
     pub size_pt: f64,
+    /// Pair kerning requested by the run (T12e, I-05 amendment
+    /// ratified 13 Nov 2026): `true` activates the `kern` feature
+    /// for this run. The caller resolves the boolean (K1: the
+    /// `w:kern` value > 0, threshold ignored - observed on the
+    /// golden master).
+    pub kern: bool,
+    /// Character tracking per glyph in pt (T12e, I-05 amendment):
+    /// `w:spacing`/20, independent of the body size. Added to every
+    /// glyph advance, spaces included (T1/T2), so the R-03 breaks
+    /// see the tracked widths (T4).
+    pub tracking_pt: f64,
 }
 
 /// A shaped paragraph (I-05): glyph advances in pt, per-run metrics,

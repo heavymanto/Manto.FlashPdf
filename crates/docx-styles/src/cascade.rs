@@ -116,6 +116,12 @@ pub(crate) struct CascadeRun {
     pub color: Option<Color>,
     pub highlight: Option<Color>,
     pub vert_align: Option<VertAlign>,
+    /// Character tracking, raw twentieths of a point (T12e, I-03
+    /// amendment 13 Nov 2026).
+    pub tracking: Option<i32>,
+    /// Pair kerning, raw value (T12e; boolean consumption on
+    /// val > 0, so an explicit zero must survive the cascade).
+    pub kern: Option<i32>,
 }
 
 impl CascadeRun {
@@ -129,6 +135,8 @@ impl CascadeRun {
         self.color = higher.color.or(self.color);
         self.highlight = higher.highlight.or(self.highlight);
         self.vert_align = higher.vert_align.or(self.vert_align);
+        self.tracking = higher.tracking.or(self.tracking);
+        self.kern = higher.kern.or(self.kern);
     }
 
     /// Fold the cascade onto the direct properties of one run and
@@ -160,6 +168,8 @@ impl CascadeRun {
             color: direct.color.or(self.color),
             highlight: direct.highlight.or(self.highlight),
             vert_align: direct.vert_align.or(self.vert_align),
+            tracking: direct.tracking.or(self.tracking),
+            kern: direct.kern.or(self.kern),
         }
     }
 }

@@ -101,11 +101,6 @@ pub struct DroppedProperty {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Property {
-    /// `w:kern`.
-    Kerning,
-    /// `w:spacing` inside `w:rPr` (character spacing, not line
-    /// spacing).
-    CharacterSpacing,
     /// `w:pBdr` sides other than the modeled `w:bottom` (I-02
     /// amendment, 11 Nov 2026: the bottom feeds the boundary step;
     /// the bar under titles is parsed, the other sides drop).
@@ -120,6 +115,9 @@ pub enum Property {
     ComplexScriptVariant,
     /// Anything else, counted by element name.
     Other(String),
+    // `Kerning` and `CharacterSpacing` left the enum on 13 Nov
+    // 2026 (T12e, I-03 amendment): both are modeled in the cascade
+    // now, no longer dropped.
 }
 
 impl StyleReport {

@@ -25,14 +25,17 @@ deliberate act (Sacra 5) that must be justified in the TDD report.
 Adjudication (R-14) comes first: the reason of every divergent document
 is reviewed by the human reviewer before the freeze is committed.
 
-Reason classification (frozen 2026-11-11, first full run):
+Reason classification (frozen 2026-11-11, first full run; sci-long
+count updated 2026-11-13, T12e):
 - stress/tec-long (-1): tables are not modeled (T11 slice lacuna); the
   reference spends their height, MantoConvertPdf paginates the text alone;
-- stress/sci-long (-2): tables not modeled (as above) AND a page break at
-  the start of an otherwise empty paragraph: the reference leaves a
-  text-less page before the keepNext heading, MantoConvertPdf keeps the paragraph
-  mark on the previous page. The two causes are not separated (declared
-  gap of the T11 report).
+- stress/sci-long (-1 since T12e, 2026-11-13: was -2 at the first
+  freeze; the title tracking/kern fix recovered one page): tables not
+  modeled (as above) AND a page break at the start of an otherwise
+  empty paragraph: the reference leaves a text-less page before the
+  keepNext heading, MantoConvertPdf keeps the paragraph mark on the
+  previous page. The two causes are not separated (declared gap of
+  the T11 report).
 
 Usage (from the repo root or anywhere): python -X utf8 tools/fixgen_t11_l3.py
 """
@@ -67,9 +70,13 @@ REASONS = {
 }
 EXPECTED_DIVERGENT = set(REASONS)
 
+# T12e note (13 Nov 2026): the T14c rename sweep updated the gate's
+# report label (mrp_pages -> mantoconvert_pages) and the dict access
+# here, but missed the regex literal below - the tool has been broken
+# since T14c and latent until this re-freeze (first run since T11).
 RECORD = re.compile(
-    r"^D (?P<label>\S+/\S+) .*mrp_pages=(?P<mrp>\d+) ref_pages=(?P<ref>\d+) "
-    r"\([+-]\d+\) (?P<status>match|divergent)$"
+    r"^D (?P<label>\S+/\S+) .*mantoconvert_pages=(?P<mantoconvert>\d+) "
+    r"ref_pages=(?P<ref>\d+) \([+-]\d+\) (?P<status>match|divergent)$"
 )
 
 # ---------------------------------------------------------------- read report

@@ -69,6 +69,9 @@ impl FaceSpec {
 
     /// Adds one legacy kern pair (T12e): the `left` glyph advance
     /// shrinks by `units` font units when `right` follows.
+    // Read by the tracking/kern suite only; shared support,
+    // per-binary analysis (same as `with_hhea` below).
+    #[allow(dead_code)]
     pub fn with_kern_pair(mut self, left: char, right: char, units: i16) -> Self {
         self.kern_pairs.push((left, right, units));
         self

@@ -24,40 +24,45 @@ struct PlanEntry {
     plan: Arc<ShapePlan>,
 }
 
-/// Plan identity: the face (bytes pointer + index) and the segment
-/// properties the plan was compiled for.
+/// Plan identity: the face (bytes pointer + index), the segment
+/// properties the plan was compiled for and the kerning policy -
+/// the feature set lives in the plan, so on/off needs two plans
+/// (T12e, I-05 amendment).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct PlanKey {
     bytes: usize,
     index: u32,
     direction: Direction,
     script: Script,
+    kern: bool,
 }
 
-/// The shaping feature policy of the golden (T10 L2 evidence): pair
-/// kerning is OFF. In OOXML kerning is opt-in via `w:kern` and the
-/// corpus body paragraphs do not carry it, so the references are laid
-/// out un-kerned - while rustybuzz, like HarfBuzz, enables the `kern`
-/// feature by default. With kerning on, the URL words of
-/// synthetic/mkt-06 measure ~0.7 pt narrower than the reference and
-/// the R-03 par. 4.3 threshold (ratified k) rejects the golden's
-/// hyphen division; with it off every kerned word matches the
-/// reference within ~0.1 pt.
+/// The shaping feature policy of the golden (T10 L2 evidence,
+/// T12e amendment 13 Nov 2026): pair kerning is OFF unless the run
+/// asks for it. In OOXML kerning is opt-in via `w:kern` and the
+/// corpus body paragraphs do not carry it, so the references are
+/// laid out un-kerned - while rustybuzz, like HarfBuzz, enables
+/// the `kern` feature by default. With kerning on, the URL words
+/// of synthetic/mkt-06 measure ~0.7 pt narrower than the reference
+/// and the R-03 par. 4.3 threshold (ratified k) rejects the
+/// golden's hyphen division; with it off every kerned word matches
+/// the reference within ~0.1 pt. A run that declares `w:kern`
+/// with a value > 0 (K1, boolean - the golden master ignores the
+/// ECMA half-point threshold) turns the feature on: the Title
+/// styles of this corpus do (kern 28 at 26 pt).
 ///
-/// Lacuna, flagged to the reviewer: `w:kern` is not modeled by the
-/// resolved run (I-03), so a document that asks for kerning (e.g. a
-/// Title style, 26 pt in this corpus) is still laid out un-kerned.
-/// Modeling it means a resolved-run flag and an I-05 amendment - a
-/// deliberate decision, not a silent one.
-///
-/// `ccmp` is off too (reviewer decision, 11 Nov 2026): Cambria's
+/// `ccmp` is off (reviewer decision, 11 Nov 2026): Cambria's
 /// `ccmp` splits precomposed letters ("è") into base plus combining
 /// mark, sharing one cluster; the reference embeds the precomposed
 /// glyph and the text channel would read "eè". With `ccmp` off the
 /// cmap glyph is used as is.
-fn plan_features() -> Vec<rustybuzz::Feature> {
+fn plan_features(kern: bool) -> Vec<rustybuzz::Feature> {
     vec![
-        rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(b"kern"), 0, ..),
+        rustybuzz::Feature::new(
+            rustybuzz::ttf_parser::Tag::from_bytes(b"kern"),
+            u32::from(kern),
+            ..,
+        ),
         rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(b"ccmp"), 0, ..),
     ]
 }
@@ -138,6 +143,7 @@ impl Shaper {
                 run.face.face_index,
                 direction,
                 script,
+                run.kern,
             );
 
             let shaped = rustybuzz::shape_with_plan(&face, &plan, buffer);
@@ -164,21 +170,61 @@ impl Shaper {
             // share a cluster (empty range), ligatures span up to the
             // next distinct cluster - no character lost or doubled.
             let count = glyph_infos.len();
-            for (index, (info, position)) in glyph_infos.iter().zip(positions).enumerate() {
+
+            // T12e representation note (ratified 13 Nov 2026):
+            // rustybuzz splits a legacy `kern` pair value across the
+            // two glyphs - half on the left advance, half on the
+            // right advance plus a compensating x offset. The offset
+            // is folded back here so the whole value lands on the
+            // left glyph's advance (classic model): ink positions
+            // and total widths are unchanged and the downstream
+            // stays advance-only. Only non-first glyphs fold - a
+            // pair never crosses a run boundary (K4) and the first
+            // glyph of a run starts at the run origin. Mark placement
+            // offsets are out of scope (ccmp off, no mark features).
+            let mut advances: Vec<f64> = positions
+                .iter()
+                .map(|position| position.x_advance as f64 / upem * size)
+                .collect();
+            let mut x_offsets: Vec<f64> = positions
+                .iter()
+                .map(|position| position.x_offset as f64 / upem * size)
+                .collect();
+            for glyph in 1..count {
+                let offset = x_offsets[glyph];
+                if offset != 0.0 {
+                    advances[glyph - 1] += offset;
+                    advances[glyph] -= offset;
+                    x_offsets[glyph] = 0.0;
+                }
+            }
+
+            // T1/T2 (T12e): the tracking adds to every glyph of the
+            // run, spaces included; additively with the kern (K5).
+            // The R-03 breaks see the tracked widths (T4); the
+            // trailing-glyph exclusion of the alignment width is a
+            // declared lacuna (L1, left-aligned corpus).
+            if run.tracking_pt != 0.0 {
+                for advance in &mut advances {
+                    *advance += run.tracking_pt;
+                }
+            }
+
+            for (index, info) in glyph_infos.iter().enumerate() {
                 let byte_start = run_start + info.cluster as usize;
                 let byte_end = if index + 1 < count {
                     run_start + glyph_infos[index + 1].cluster as usize
                 } else {
                     run_end
                 };
-                let advance_pt = position.x_advance as f64 / upem * size;
+                let advance_pt = advances[index];
                 let running = prefix.last().copied().unwrap_or(0.0) + advance_pt;
                 prefix.push(running);
                 glyphs.push(Glyph {
                     run: run_info_index,
                     id: info.glyph_id,
-                    x_offset_pt: position.x_offset as f64 / upem * size,
-                    y_offset_pt: position.y_offset as f64 / upem * size,
+                    x_offset_pt: x_offsets[index],
+                    y_offset_pt: positions[index].y_offset as f64 / upem * size,
                     byte_start,
                     byte_end,
                 });
@@ -194,11 +240,11 @@ impl Shaper {
     }
 
     /// The compiled plan for a face and segment properties, cached
-    /// per face: the key is the face bytes address (pinned by the
-    /// entry for as long as it lives) plus index, direction and
-    /// script. Built outside the lock on first sight - plan
-    /// compilation is the expensive part, the lock only guards the
-    /// map.
+    /// per face and kerning policy: the key is the face bytes
+    /// address (pinned by the entry for as long as it lives) plus
+    /// index, direction, script and the kern flag (T12e). Built
+    /// outside the lock on first sight - plan compilation is the
+    /// expensive part, the lock only guards the map.
     fn plan_for(
         &self,
         face: &rustybuzz::Face<'_>,
@@ -206,12 +252,14 @@ impl Shaper {
         face_index: u32,
         direction: Direction,
         script: Script,
+        kern: bool,
     ) -> Arc<ShapePlan> {
         let key = PlanKey {
             bytes: Arc::as_ptr(bytes) as *const u8 as usize,
             index: face_index,
             direction,
             script,
+            kern,
         };
         let cached = {
             let cache = self.plans.lock().expect("shaper plan cache poisoned");
@@ -225,7 +273,7 @@ impl Shaper {
                     direction,
                     Some(script),
                     None,
-                    &plan_features(),
+                    &plan_features(kern),
                 ));
                 self.plans
                     .lock()
