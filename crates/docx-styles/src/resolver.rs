@@ -32,7 +32,7 @@ use crate::error::StylesError;
 use crate::part::{self, Declaration, RawStyle, StylesPart};
 use crate::report::{StyleNote, StyleReport, StyleType, ThemeSlot};
 use crate::theme::Theme;
-use crate::xml::{Scanner, attribute};
+use crate::xml::{Scanner, attribute, attribute_u32};
 
 /// Styles and theme of one package, ready for resolution (I-03):
 /// built once per document, immutable, `Send + Sync`.
@@ -47,6 +47,12 @@ pub struct Styles {
     /// docDefaults (empty when the styles part is missing).
     base_paragraph: CascadeParagraph,
     base_run: CascadeRun,
+    /// The numIds `word/numbering.xml` defines (T12f): every other
+    /// numId - including 0 - dangles and suppresses the
+    /// style-chain indent of its paragraphs (R-05 par. 4.6
+    /// errata). Empty when the part is missing: everything
+    /// dangles.
+    defined_num_ids: HashSet<u32>,
 }
 
 /// One precomputed style (I-03: chains merged at construction).
@@ -213,7 +219,18 @@ impl Styles {
             );
         }
 
-        Ok(Styles {
+        // The numbering part, when present: the index of the numIds
+        // it defines feeds the indent suppression (R-05 par. 4.6
+        // errata, T12f). Without the part every numId dangles.
+        let defined_num_ids = match pkg.numbering_part() {
+            Some(part) => {
+                let xml = read_as_text(pkg, &part.name)?;
+                parse_defined_num_ids(&xml, &part.name)?
+            }
+            None => HashSet::new(),
+        };
+
+        let mut styles = Styles {
             report,
             theme,
             entries,
@@ -221,7 +238,18 @@ impl Styles {
             default_character,
             base_paragraph: defaults.paragraph,
             base_run: defaults.run,
-        })
+            defined_num_ids,
+        };
+        // The transparency note counts at construction: the report
+        // is complete when construction ends and the resolution
+        // adds nothing (I-03 Q1).
+        let suppressed = styles.count_suppressed_indents(pkg)?;
+        if suppressed > 0 {
+            styles
+                .report
+                .note(StyleNote::NumberingIndentSuppressed { count: suppressed });
+        }
+        Ok(styles)
     }
 
     /// The effective properties of one paragraph (R-01 par. 4.1):
@@ -231,7 +259,19 @@ impl Styles {
             .paragraph_entry(paragraph.style_id.as_deref())
             .map(|entry| &entry.para_merge)
             .unwrap_or(&self.base_paragraph);
-        base.finish(&paragraph.props)
+        let mut props = base.finish(&paragraph.props);
+        // R-05 par. 4.6 errata (T12f): an effective numPr (direct
+        // or from the style chain - `finish` merged them) whose
+        // numId is 0 or absent from word/numbering.xml switches off
+        // the whole `w:ind` of the style chain; the direct indent
+        // survives. A numPr without `w:numId` never gets here (no
+        // numbering at all, R-01 par. 5).
+        if let Some(numbering) = &props.numbering
+            && (numbering.num_id == 0 || !self.defined_num_ids.contains(&numbering.num_id))
+        {
+            props.indent = paragraph.props.indent;
+        }
+        props
     }
 
     /// The effective properties of one run in the context of its
@@ -284,6 +324,92 @@ impl Styles {
 
     fn default_entry(&self, id: Option<&str>) -> Option<&StyleEntry> {
         id.and_then(|id| self.entries.get(id))
+    }
+
+    /// Count the document paragraphs whose resolved indent the
+    /// dangling-numPr suppression drops (R-05 par. 4.6 errata):
+    /// the input of the transparency note. Mirrors
+    /// [`Styles::resolve_paragraph`] exactly - same base, same
+    /// effective numbering - so the count is what the resolution
+    /// would drop. A flat walk with per-paragraph collectors:
+    /// paragraphs nest only inside textbox content (a `w:p` within
+    /// a run's drawing), tracked by depth so the inner paragraphs
+    /// count as their own.
+    fn count_suppressed_indents(&self, pkg: &Package) -> Result<usize, StylesError> {
+        let Some(document) = pkg.document_part() else {
+            return Ok(0);
+        };
+        let xml = read_as_text(pkg, &document.name)?;
+        let mut scanner = Scanner::new(&xml, &document.name);
+        let mut count = 0usize;
+        let mut depth = 0usize;
+        let mut style_id: Option<String> = None;
+        let mut direct_num_id: Option<u32> = None;
+        let mut direct_indent = false;
+        loop {
+            match scanner.next()? {
+                Event::Start(element) => match element.name().as_ref() {
+                    "w:p" => {
+                        depth += 1;
+                        if depth == 1 {
+                            style_id = None;
+                            direct_num_id = None;
+                            direct_indent = false;
+                        }
+                    }
+                    "w:pStyle" if depth > 0 => {
+                        style_id = attribute(&scanner, &element, "w:val")?;
+                    }
+                    "w:numId" if depth > 0 => {
+                        direct_num_id = attribute_u32(&scanner, &element, "w:val")?;
+                    }
+                    "w:ind" if depth > 0 => {
+                        direct_indent = true;
+                    }
+                    _ => {}
+                },
+                Event::Empty(element) => {
+                    match element.name().as_ref() {
+                        // An empty paragraph carries nothing worth
+                        // counting.
+                        "w:p" => {}
+                        "w:pStyle" if depth > 0 => {
+                            style_id = attribute(&scanner, &element, "w:val")?;
+                        }
+                        "w:numId" if depth > 0 => {
+                            direct_num_id = attribute_u32(&scanner, &element, "w:val")?;
+                        }
+                        "w:ind" if depth > 0 => {
+                            direct_indent = true;
+                        }
+                        _ => {}
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "w:p" => {
+                    if depth == 1 {
+                        let base = self
+                            .paragraph_entry(style_id.as_deref())
+                            .map(|entry| &entry.para_merge)
+                            .unwrap_or(&self.base_paragraph);
+                        let dangling = match direct_num_id {
+                            Some(num_id) => num_id == 0 || !self.defined_num_ids.contains(&num_id),
+                            // No direct numPr: the effective one is
+                            // the chain's, if any.
+                            None => base.numbering.is_some_and(|numbering| {
+                                numbering.num_id == 0
+                                    || !self.defined_num_ids.contains(&numbering.num_id)
+                            }),
+                        };
+                        if dangling && !direct_indent && base.indent.is_some() {
+                            count += 1;
+                        }
+                    }
+                    depth = depth.saturating_sub(1);
+                }
+                Event::Eof => return Ok(count),
+                _ => {}
+            }
+        }
     }
 
     fn overlay_default_character(&self, cascade: &mut CascadeRun) {
@@ -501,6 +627,29 @@ fn resolved_slot<'a>(theme: &'a Theme, slot: &'a SlotRef) -> Option<&'a str> {
     match slot {
         SlotRef::Explicit(name) => Some(name),
         SlotRef::Theme(kind) => theme.resolve(*kind),
+    }
+}
+
+/// The numIds `word/numbering.xml` defines: the `w:num` instances
+/// (T12f). Every other numId - including 0 - dangles: the
+/// style-chain indent of its paragraphs is suppressed (R-05
+/// par. 4.6 errata). The level geometry stays unread (the defined
+/// branch is out of scope, T12f Q3).
+fn parse_defined_num_ids(xml: &str, part: &str) -> Result<HashSet<u32>, StylesError> {
+    let mut scanner = Scanner::new(xml, part);
+    let mut ids = HashSet::new();
+    loop {
+        match scanner.next()? {
+            Event::Start(element) | Event::Empty(element) => {
+                if element.name().as_ref() == "w:num"
+                    && let Some(id) = attribute_u32(&scanner, &element, "w:numId")?
+                {
+                    ids.insert(id);
+                }
+            }
+            Event::Eof => return Ok(ids),
+            _ => {}
+        }
     }
 }
 

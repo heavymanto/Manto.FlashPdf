@@ -65,6 +65,12 @@ pub enum StyleNote {
     /// on direct properties only (I-03; extension ratified
     /// 9 Nov 2026).
     StylesPartMissing,
+    /// The numbering-indent suppression of R-05 par. 4.6 (errata,
+    /// 13 Nov 2026, T12f): `count` document paragraphs whose
+    /// style-chain indent an effective numPr with numId 0 or
+    /// undefined dropped (the direct indent survives). Counted at
+    /// construction: `resolve_paragraph` never notes (I-03 Q1).
+    NumberingIndentSuppressed { count: usize },
 }
 
 /// The type of a style, from `w:type` (I-03).

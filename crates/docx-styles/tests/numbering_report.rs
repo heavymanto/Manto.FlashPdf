@@ -110,9 +110,11 @@ fn no_suppression_note_without_dangling_numpr() {
         r#"<w:r><w:t>y</w:t></w:r></w:p>"#,
     ));
     let _ = styles.resolve_paragraph(paragraph(&document, 0));
-    assert!(!styles
-        .report()
-        .notes
-        .iter()
-        .any(|note| matches!(note, StyleNote::NumberingIndentSuppressed { .. })));
+    assert!(
+        !styles
+            .report()
+            .notes
+            .iter()
+            .any(|note| matches!(note, StyleNote::NumberingIndentSuppressed { .. }))
+    );
 }
