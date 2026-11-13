@@ -33,7 +33,9 @@ use docx_model::parse;
 use docx_model::{
     Block, Border, BorderStyle, Document, LineSpacing, Paragraph, Table, TableBorders,
 };
-use docx_styles::{CellMargins, Property, StyleNote, StyleReport, StyleType, Styles, TableResolution};
+use docx_styles::{
+    CellMargins, Property, StyleNote, StyleReport, StyleType, Styles, TableResolution,
+};
 use mantoconvert_units::Twips;
 
 /// The corpus styles: docDefaults (after=200, line=276), an empty
@@ -216,12 +218,9 @@ fn unknown_table_style_notes_and_uses_the_default() {
     );
     let resolution = styles.resolve_table(table_of(&document));
     assert_eq!(resolution.cell_margins, Some(normal_margins()));
-    assert!(styles
-        .report()
-        .notes
-        .contains(&StyleNote::UnknownStyleRef {
-            style_id: "Missing".to_owned()
-        }));
+    assert!(styles.report().notes.contains(&StyleNote::UnknownStyleRef {
+        style_id: "Missing".to_owned()
+    }));
 }
 
 /// A `w:tblStyle` toward a non-table style notes the wrong type
@@ -279,7 +278,8 @@ fn cell_paragraph_direct_properties_win() {
 /// because CellPara declares none).
 #[test]
 fn cell_paragraph_style_overlays_the_table_base() {
-    let cell = r#"<w:p><w:pPr><w:pStyle w:val="CellPara"/></w:pPr><w:r><w:t>Cell</w:t></w:r></w:p>"#;
+    let cell =
+        r#"<w:p><w:pPr><w:pStyle w:val="CellPara"/></w:pPr><w:r><w:t>Cell</w:t></w:r></w:p>"#;
     let (document, styles) = open(
         &table_document(r#"<w:tblStyle w:val="Grigliatabella"/>"#, cell),
         "",
@@ -333,10 +333,7 @@ fn border_side_with_nonzero_space_is_counted() {
     let resolution = styles.resolve_table(table_of(&document));
     assert_eq!(resolution.borders.top, Some(grid_side()));
     assert_eq!(
-        dropped(
-            styles.report(),
-            &Property::Other("w:tblBorders".to_owned())
-        ),
+        dropped(styles.report(), &Property::Other("w:tblBorders".to_owned())),
         1
     );
 }
@@ -382,12 +379,14 @@ fn duplicate_table_default_notes_first_wins() {
     let (document, styles) = open(&table_document("", PLAIN_CELL), duplicate);
     let resolution = styles.resolve_table(table_of(&document));
     assert_eq!(resolution.cell_margins, Some(normal_margins()));
-    assert!(styles
-        .report()
-        .notes
-        .contains(&StyleNote::DuplicateDefault {
-            style_type: StyleType::Table
-        }));
+    assert!(
+        styles
+            .report()
+            .notes
+            .contains(&StyleNote::DuplicateDefault {
+                style_type: StyleType::Table
+            })
+    );
 }
 
 /// The resolution of a package without table styles carries no
@@ -407,10 +406,11 @@ fn package_without_table_styles_resolves_empty() {
     let styles = Styles::from_package(&package).expect("styles open");
     let resolution = styles.resolve_table(table_of(&document));
     assert_eq!(resolution, TableResolution::default());
-    // A cell paragraph still resolves: the docDefaults base, the
-    // same answer a body paragraph would get.
+    // A cell paragraph still resolves: no styles part means no
+    // docDefaults either (I-03: direct properties only), so the
+    // honest answer is the empty one - never an error.
     let table = table_of(&document);
     let props = styles.resolve_cell_paragraph(table, cell_paragraph(table));
-    assert_eq!(props.spacing_after, Some(Twips::new(200)));
-    assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.15)));
+    assert_eq!(props.spacing_after, None);
+    assert_eq!(props.line_spacing, None);
 }

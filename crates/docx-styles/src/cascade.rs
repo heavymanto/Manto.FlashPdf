@@ -13,7 +13,7 @@
 
 use docx_model::{
     Alignment, BorderBottom, Color, Indent, LineSpacing, NumberingRef, ParagraphProps, RunProps,
-    ThemeFontKind, UnderlineStyle, VertAlign,
+    TableBorders, ThemeFontKind, UnderlineStyle, VertAlign,
 };
 use mantoconvert_units::{HalfPoints, Twips};
 
@@ -170,6 +170,51 @@ impl CascadeRun {
             vert_align: direct.vert_align.or(self.vert_align),
             tracking: direct.tracking.or(self.tracking),
             kern: direct.kern.or(self.kern),
+        }
+    }
+}
+
+/// Table properties as the cascade merges them (T17b, I-03
+/// amendment): the `w:tblPr` of a table style. Every slot stays
+/// optional - an explicit `nil` border is a value, distinct from
+/// absence (R-01 par. 4.5) - and the border sides reuse the I-02
+/// [`TableBorders`], optional by construction.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CascadeTable {
+    pub borders: TableBorders,
+    pub margin_top: Option<Twips>,
+    pub margin_bottom: Option<Twips>,
+    pub margin_left: Option<Twips>,
+    pub margin_right: Option<Twips>,
+    pub indent: Option<Twips>,
+}
+
+impl CascadeTable {
+    /// Overlay one level of the chain, root to leaf: a declared
+    /// slot replaces the one below, an absent one leaves it.
+    pub(crate) fn overlay(&mut self, higher: &CascadeTable) {
+        for (mine, theirs) in [
+            (&mut self.borders.top, &higher.borders.top),
+            (&mut self.borders.bottom, &higher.borders.bottom),
+            (&mut self.borders.left, &higher.borders.left),
+            (&mut self.borders.right, &higher.borders.right),
+            (&mut self.borders.inside_h, &higher.borders.inside_h),
+            (&mut self.borders.inside_v, &higher.borders.inside_v),
+        ] {
+            if theirs.is_some() {
+                *mine = theirs.clone();
+            }
+        }
+        for (mine, theirs) in [
+            (&mut self.margin_top, &higher.margin_top),
+            (&mut self.margin_bottom, &higher.margin_bottom),
+            (&mut self.margin_left, &higher.margin_left),
+            (&mut self.margin_right, &higher.margin_right),
+            (&mut self.indent, &higher.indent),
+        ] {
+            if theirs.is_some() {
+                *mine = *theirs;
+            }
         }
     }
 }

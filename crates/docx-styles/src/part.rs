@@ -10,13 +10,13 @@
 
 use quick_xml::events::{BytesStart, Event};
 
-use crate::cascade::{CascadeParagraph, CascadeRun, FontSlots, SlotRef};
+use crate::cascade::{CascadeParagraph, CascadeRun, CascadeTable, FontSlots, SlotRef};
 use crate::error::StylesError;
 use crate::report::{Property, StyleType};
 use crate::xml::{Scanner, attribute, attribute_i32, attribute_u32, on_off};
 use docx_model::{
-    Alignment, BorderBottom, BorderStyle, Color, LineSpacing, ThemeFontKind, UnderlineStyle,
-    VertAlign,
+    Alignment, Border, BorderBottom, BorderStyle, Color, LineSpacing, ThemeFontKind,
+    UnderlineStyle, VertAlign,
 };
 use mantoconvert_units::{HalfPoints, Twips};
 
@@ -26,6 +26,9 @@ use mantoconvert_units::{HalfPoints, Twips};
 pub(crate) struct Declaration {
     pub paragraph: CascadeParagraph,
     pub run: CascadeRun,
+    /// The `w:tblPr` of a table style (T17b): empty for the other
+    /// style types and the docDefaults.
+    pub table: CascadeTable,
     /// The raw `w:rFonts` slots of the `w:rPr`, for the theme and
     /// divergence notes (D5).
     pub fonts: Option<FontSlots>,
@@ -226,10 +229,14 @@ fn parse_style(
                         "w:rPr" => {
                             parse_rpr(scanner, &mut style.declaration, empty)?;
                         }
+                        "w:tblPr" => {
+                            parse_tblpr(scanner, &mut style.declaration, empty)?;
+                        }
                         // Name, aliases, next, uiPriority, qFormat,
-                        // rsid, table machinery (`w:tblPr` and
-                        // friends): metadata or other style types'
-                        // machinery, not cascade declarations.
+                        // rsid and the conditional formats
+                        // (`w:tblStylePr`, inert for the measured
+                        // vocabulary): metadata or other style
+                        // types' machinery, not cascade declarations.
                         _ => scanner.skip_content(empty)?,
                     }
                 }
@@ -470,6 +477,200 @@ fn parse_border_bottom(
         space_pt,
         color,
     }))
+}
+
+/// One `w:tblPr` inside a table style (T17b, I-03 amendment): the
+/// borders, cell margins and table indent are chain declarations;
+/// everything else (band sizes, layout, positioning) is counted,
+/// never silent.
+fn parse_tblpr(
+    scanner: &mut Scanner<'_>,
+    declaration: &mut Declaration,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
+                "w:tblBorders" => {
+                    parse_tblborders(
+                        scanner,
+                        &mut declaration.table,
+                        &mut declaration.dropped,
+                        element_empty,
+                    )?;
+                }
+                "w:tblCellMar" => {
+                    parse_cellmar(
+                        scanner,
+                        &mut declaration.table,
+                        &mut declaration.dropped,
+                        element_empty,
+                    )?;
+                }
+                "w:tblInd" => {
+                    declaration.table.indent =
+                        parse_dxa(scanner, &element, &mut declaration.dropped, "w:tblInd")?;
+                    scanner.skip_content(element_empty)?;
+                }
+                _ => {
+                    drop_one(
+                        &mut declaration.dropped,
+                        Property::Other("w:tblPr".to_owned()),
+                    );
+                    scanner.skip_content(element_empty)?;
+                }
+            },
+            Event::End(element) if element.name().as_ref() == "w:tblPr" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// One `w:tblBorders` (T17b): the six sides, each optional.
+fn parse_tblborders(
+    scanner: &mut Scanner<'_>,
+    table: &mut CascadeTable,
+    dropped: &mut Vec<(Property, usize)>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                let side = parse_table_border(scanner, &element, dropped)?;
+                match element.name().as_ref() {
+                    "w:top" => table.borders.top = side,
+                    "w:left" => table.borders.left = side,
+                    "w:bottom" => table.borders.bottom = side,
+                    "w:right" => table.borders.right = side,
+                    "w:insideH" => table.borders.inside_h = side,
+                    "w:insideV" => table.borders.inside_v = side,
+                    _ => {
+                        drop_one(dropped, Property::Other("w:tblBorders".to_owned()));
+                    }
+                }
+                scanner.skip_content(element_empty)?;
+            }
+            Event::End(element) if element.name().as_ref() == "w:tblBorders" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// One side of a `w:tblBorders` (T17b): the style value, size and
+/// color carry (the measured vocabulary is `single` sz=4
+/// color=auto, law L5); a nonzero `w:space` (gap 6) and a bare
+/// `w:themeColor` (D7 mirrored) are counted. A side without
+/// `w:val` declares nothing. The ECMA default of a missing `w:sz`
+/// is 4 eighths (0.5pt).
+fn parse_table_border(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    dropped: &mut Vec<(Property, usize)>,
+) -> Result<Option<Border>, StylesError> {
+    let Some(value) = attribute(scanner, element, "w:val")? else {
+        return Ok(None);
+    };
+    let style = match value.as_str() {
+        "nil" | "none" => BorderStyle::Nil,
+        "single" => BorderStyle::Single,
+        "double" => BorderStyle::Double,
+        "dashed" => BorderStyle::Dashed,
+        "dotted" => BorderStyle::Dotted,
+        other => BorderStyle::Other(other.to_owned()),
+    };
+    let size_eighths = attribute_u32(scanner, element, "w:sz")?.unwrap_or(4);
+    // D7 mirrored: an explicit non-`auto` `w:color` wins; a bare
+    // themeColor is counted, the color stays undeclared.
+    let color = match attribute(scanner, element, "w:color")? {
+        Some(value) if value != "auto" => match rgb(&value) {
+            Some(color) => Some(color),
+            None => {
+                drop_one(dropped, Property::Other("w:tblBorders".to_owned()));
+                None
+            }
+        },
+        _ => {
+            if attribute(scanner, element, "w:themeColor")?.is_some() {
+                drop_one(dropped, Property::Other("w:tblBorders".to_owned()));
+            }
+            None
+        }
+    };
+    // Gap 6: the measured vocabulary carries `w:space` = 0 only;
+    // a real offset is counted and the side stays (the size and
+    // color are real).
+    if attribute_u32(scanner, element, "w:space")?.unwrap_or(0) != 0 {
+        drop_one(dropped, Property::Other("w:tblBorders".to_owned()));
+    }
+    Ok(Some(Border {
+        style,
+        size_eighths,
+        color,
+    }))
+}
+
+/// One `w:tblCellMar` (T17b): the four sides, each optional.
+fn parse_cellmar(
+    scanner: &mut Scanner<'_>,
+    table: &mut CascadeTable,
+    dropped: &mut Vec<(Property, usize)>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                let margin = parse_dxa(scanner, &element, dropped, "w:tblCellMar")?;
+                match element.name().as_ref() {
+                    "w:top" => table.margin_top = margin,
+                    "w:left" => table.margin_left = margin,
+                    "w:bottom" => table.margin_bottom = margin,
+                    "w:right" => table.margin_right = margin,
+                    _ => {
+                        drop_one(dropped, Property::Other("w:tblCellMar".to_owned()));
+                    }
+                }
+                scanner.skip_content(element_empty)?;
+            }
+            Event::End(element) if element.name().as_ref() == "w:tblCellMar" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// One `w:tblInd` or cell-margin side: a dxa (or untyped, the
+/// ECMA default) width carries; a percentage is counted. A side
+/// without `w:w` declares nothing.
+fn parse_dxa(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    dropped: &mut Vec<(Property, usize)>,
+    name: &str,
+) -> Result<Option<Twips>, StylesError> {
+    match attribute(scanner, element, "w:type")?.as_deref() {
+        Some("pct") => {
+            drop_one(dropped, Property::Other(name.to_owned()));
+            Ok(None)
+        }
+        _ => Ok(attribute_i32(scanner, element, "w:w")?.map(Twips::new)),
+    }
 }
 
 /// `w:numPr` inside a style (R-01 par. 5): the numbering reference

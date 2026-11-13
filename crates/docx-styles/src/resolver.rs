@@ -23,11 +23,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use docx_model::{Indent, Paragraph, ParagraphProps, Run, RunProps};
+use docx_model::{Indent, Paragraph, ParagraphProps, Run, RunProps, Table, TableBorders};
+use mantoconvert_units::Twips;
 use ooxml_pkg::Package;
 use quick_xml::events::Event;
 
-use crate::cascade::{CascadeParagraph, CascadeRun, SlotRef};
+use crate::cascade::{CascadeParagraph, CascadeRun, CascadeTable, SlotRef};
 use crate::error::StylesError;
 use crate::numbering::NumberingInstance;
 use crate::part::{self, Declaration, RawStyle, StylesPart};
@@ -45,6 +46,9 @@ pub struct Styles {
     entries: HashMap<String, StyleEntry>,
     default_paragraph: Option<String>,
     default_character: Option<String>,
+    /// The default table style (T17b): what a table without a
+    /// `w:tblStyle` - or with an unknown one - resolves through.
+    default_table: Option<String>,
     /// docDefaults (empty when the styles part is missing).
     base_paragraph: CascadeParagraph,
     base_run: CascadeRun,
@@ -72,6 +76,34 @@ struct StyleEntry {
     /// paragraph style (D4). No docDefaults in here - it already
     /// sits at the bottom of the base.
     char_overlay: CascadeRun,
+    /// The chain declarations only, root to leaf (T17b): the
+    /// underlay a cell paragraph resolves on top of - docDefaults
+    /// sits below it, the paragraph style chain above.
+    para_chain: CascadeParagraph,
+    /// The `w:tblPr` merge of the chain (T17b): borders, cell
+    /// margins and indent of the table style.
+    table: CascadeTable,
+}
+
+/// The resolved formatting of one table's style chain (T17b, I-03
+/// amendment): what [`Styles::resolve_table`] returns. The borders
+/// reuse the I-02 vocabulary; the cell margins carry only when the
+/// chain declares all four sides, the indent when it declares one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TableResolution {
+    pub borders: TableBorders,
+    pub cell_margins: Option<CellMargins>,
+    pub indent: Option<Twips>,
+}
+
+/// The resolved cell margins of a table (T17b): the four sides, in
+/// twips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellMargins {
+    pub top: Twips,
+    pub bottom: Twips,
+    pub left: Twips,
+    pub right: Twips,
 }
 
 /// How the document part references a style.
@@ -79,6 +111,7 @@ struct StyleEntry {
 enum RefKind {
     Paragraph,
     Run,
+    Table,
 }
 
 impl Styles {
@@ -123,6 +156,7 @@ impl Styles {
             styles,
             default_paragraph,
             default_character,
+            default_table,
             by_id,
         } = index_styles(parsed, &mut report);
 
@@ -145,7 +179,7 @@ impl Styles {
                 }
             }
         }
-        for id in [&default_paragraph, &default_character]
+        for id in [&default_paragraph, &default_character, &default_table]
             .into_iter()
             .flatten()
         {
@@ -186,9 +220,11 @@ impl Styles {
             // the cascade once, at the bottom.
             let mut para_chain = CascadeParagraph::default();
             let mut run_chain = CascadeRun::default();
+            let mut table_chain = CascadeTable::default();
             for &index in path.iter().rev() {
                 para_chain.overlay(&styles[index].declaration.paragraph);
                 run_chain.overlay(&styles[index].declaration.run);
+                table_chain.overlay(&styles[index].declaration.table);
             }
             let mut para_merge = defaults.paragraph.clone();
             para_merge.overlay(&para_chain);
@@ -218,6 +254,8 @@ impl Styles {
                     para_merge,
                     run_base,
                     char_overlay,
+                    para_chain,
+                    table: table_chain,
                 },
             );
         }
@@ -241,6 +279,7 @@ impl Styles {
             entries,
             default_paragraph,
             default_character,
+            default_table,
             base_paragraph: defaults.paragraph,
             base_run: defaults.run,
             numberings,
@@ -330,6 +369,70 @@ impl Styles {
         cascade.finish(&run.props, &self.theme)
     }
 
+    /// The effective table formatting of one table (T17b, I-03
+    /// amendment, law L7): the `w:tblPr` merge of its style chain
+    /// (borders from the leaf, cell margins and indent surviving
+    /// from the parents). The style is the table's `w:tblStyle`
+    /// when known, else the default of the type (D2 mirrored); a
+    /// package without table styles resolves empty. The cell
+    /// margins carry only when the chain declares all four sides:
+    /// partial margin declarations are outside the measured
+    /// vocabulary (zero cases in the corpus and the campaign) and
+    /// resolve as absent - declared gap.
+    pub fn resolve_table(&self, table: &Table) -> TableResolution {
+        let Some(entry) = self.table_entry(table.style_id.as_deref()) else {
+            return TableResolution::default();
+        };
+        let chain = &entry.table;
+        let cell_margins = match (
+            chain.margin_top,
+            chain.margin_bottom,
+            chain.margin_left,
+            chain.margin_right,
+        ) {
+            (Some(top), Some(bottom), Some(left), Some(right)) => Some(CellMargins {
+                top,
+                bottom,
+                left,
+                right,
+            }),
+            _ => None,
+        };
+        TableResolution {
+            borders: chain.borders.clone(),
+            cell_margins,
+            indent: chain.indent,
+        }
+    }
+
+    /// The effective properties of one paragraph inside a table
+    /// cell (T17b, law L7): docDefaults + the table style chain's
+    /// `w:pPr` + the paragraph style chain (or the default of the
+    /// type) + the direct properties. The measured corpus carries
+    /// no `w:pStyle` inside cells: the paragraph-style layer is
+    /// the Word hierarchy order, pinned by the tests and untested
+    /// on the corpus (documented gap). Numbering inside cells is
+    /// outside the measured vocabulary (gap 5 of the T17 passo 0
+    /// verbale) and stays behind `Feature::Table`: no numbering
+    /// law applies here.
+    pub fn resolve_cell_paragraph(&self, table: &Table, paragraph: &Paragraph) -> ParagraphProps {
+        let mut base = self.base_paragraph.clone();
+        if let Some(entry) = self.table_entry(table.style_id.as_deref()) {
+            base.overlay(&entry.para_chain);
+        }
+        let paragraph_style = match paragraph.style_id.as_deref() {
+            Some(id) => self
+                .entries
+                .get(id)
+                .or_else(|| self.default_entry(self.default_paragraph.as_deref())),
+            None => self.default_entry(self.default_paragraph.as_deref()),
+        };
+        if let Some(entry) = paragraph_style {
+            base.overlay(&entry.para_chain);
+        }
+        base.finish(&paragraph.props)
+    }
+
     /// The anomalies and dropped properties of the resolution,
     /// aggregated per document (I-03).
     pub fn report(&self) -> &StyleReport {
@@ -359,6 +462,23 @@ impl Styles {
 
     fn default_entry(&self, id: Option<&str>) -> Option<&StyleEntry> {
         id.and_then(|id| self.entries.get(id))
+    }
+
+    /// The style entry a table resolves through: its `w:tblStyle`
+    /// when it points at a table style, else the default of the
+    /// type (D2 mirrored on the table kind). A reference toward a
+    /// non-table style has no table declarations to use "as if it
+    /// were one" (unlike the pStyle law, R-01 par. 5): it resolves
+    /// as if absent, the note is already in the report.
+    fn table_entry(&self, style_id: Option<&str>) -> Option<&StyleEntry> {
+        let fallback = self.default_entry(self.default_table.as_deref());
+        match style_id {
+            Some(id) => match self.entries.get(id) {
+                Some(entry) if entry.style_type == StyleType::Table => Some(entry),
+                _ => fallback,
+            },
+            None => fallback,
+        }
     }
 
     /// Count the document paragraphs whose resolved indent the
@@ -471,13 +591,14 @@ struct IndexedStyles {
     styles: Vec<RawStyle>,
     default_paragraph: Option<String>,
     default_character: Option<String>,
+    default_table: Option<String>,
     by_id: HashMap<String, usize>,
 }
 
 /// Index the styles by id, first-wins in document order, and find
-/// the defaults of the two types the cascade uses (D3: the first
-/// default wins, duplicates note). Table and numbering defaults
-/// are not tracked: those style types never join the resolution.
+/// the defaults of the types the cascade uses (D3: the first
+/// default wins, duplicates note). The numbering default is not
+/// tracked: that style type never joins the resolution.
 fn index_styles(parsed: Option<StylesPart>, report: &mut StyleReport) -> IndexedStyles {
     let Some(parsed) = parsed else {
         return IndexedStyles {
@@ -485,6 +606,7 @@ fn index_styles(parsed: Option<StylesPart>, report: &mut StyleReport) -> Indexed
             styles: Vec::new(),
             default_paragraph: None,
             default_character: None,
+            default_table: None,
             by_id: HashMap::new(),
         };
     };
@@ -492,6 +614,7 @@ fn index_styles(parsed: Option<StylesPart>, report: &mut StyleReport) -> Indexed
     let mut by_id: HashMap<String, usize> = HashMap::with_capacity(styles.len());
     let mut default_paragraph = None;
     let mut default_character = None;
+    let mut default_table = None;
     for (index, style) in styles.iter().enumerate() {
         if by_id.contains_key(&style.id) {
             report.note(StyleNote::DuplicateStyleId {
@@ -522,7 +645,16 @@ fn index_styles(parsed: Option<StylesPart>, report: &mut StyleReport) -> Indexed
                     default_character = Some(style.id.clone());
                 }
             }
-            StyleType::Table | StyleType::Numbering => {}
+            StyleType::Table => {
+                if default_table.is_some() {
+                    report.note(StyleNote::DuplicateDefault {
+                        style_type: StyleType::Table,
+                    });
+                } else {
+                    default_table = Some(style.id.clone());
+                }
+            }
+            StyleType::Numbering => {}
         }
     }
     IndexedStyles {
@@ -530,6 +662,7 @@ fn index_styles(parsed: Option<StylesPart>, report: &mut StyleReport) -> Indexed
         styles,
         default_paragraph,
         default_character,
+        default_table,
         by_id,
     }
 }
@@ -537,11 +670,13 @@ fn index_styles(parsed: Option<StylesPart>, report: &mut StyleReport) -> Indexed
 /// Note a reference used where the style type does not fit: an
 /// rStyle toward a table or numbering style is ignored (D4), a
 /// pStyle toward a non-paragraph style is used as if it were one
-/// (R-01 par. 5).
+/// (R-01 par. 5), a tblStyle toward a non-table style falls back
+/// to the default of the type (T17b, D2 mirrored).
 fn note_wrong_type(report: &mut StyleReport, kind: RefKind, style: &RawStyle) {
     let wrong = match kind {
         RefKind::Paragraph => style.style_type != StyleType::Paragraph,
         RefKind::Run => matches!(style.style_type, StyleType::Table | StyleType::Numbering),
+        RefKind::Table => style.style_type != StyleType::Table,
     };
     if wrong {
         report.note(StyleNote::WrongStyleType {
@@ -665,9 +800,9 @@ fn resolved_slot<'a>(theme: &'a Theme, slot: &'a SlotRef) -> Option<&'a str> {
     }
 }
 
-/// Scan the document part for `w:pStyle`/`w:rStyle` references, in
-/// document order (the closure roots and the unknown/wrong-type
-/// notes come from here).
+/// Scan the document part for `w:pStyle`/`w:rStyle`/`w:tblStyle`
+/// references, in document order (the closure roots and the
+/// unknown/wrong-type notes come from here).
 fn scan_references(pkg: &Package) -> Result<Vec<(RefKind, String)>, StylesError> {
     let Some(document) = pkg.document_part() else {
         return Ok(Vec::new());
@@ -681,6 +816,7 @@ fn scan_references(pkg: &Package) -> Result<Vec<(RefKind, String)>, StylesError>
                 let kind = match element.name().as_ref() {
                     "w:pStyle" => Some(RefKind::Paragraph),
                     "w:rStyle" => Some(RefKind::Run),
+                    "w:tblStyle" => Some(RefKind::Table),
                     _ => None,
                 };
                 if let Some(kind) = kind

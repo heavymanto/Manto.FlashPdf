@@ -35,4 +35,4 @@ mod xml;
 pub use error::StylesError;
 pub use numbering::{NumberingFormat, NumberingInstance, NumberingLevel};
 pub use report::{DroppedProperty, Property, StyleNote, StyleReport, StyleType, ThemeSlot};
-pub use resolver::Styles;
+pub use resolver::{CellMargins, Styles, TableResolution};
