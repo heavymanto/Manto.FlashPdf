@@ -26,16 +26,23 @@ Adjudication (R-14) comes first: the reason of every divergent document
 is reviewed by the human reviewer before the freeze is committed.
 
 Reason classification (frozen 2026-11-11, first full run; sci-long
-count updated 2026-11-13, T12e):
+count updated 2026-11-13, T12e; both reasons retired 2026-11-13, T17d):
 - stress/tec-long (-1): tables are not modeled (T11 slice lacuna); the
-  reference spends their height, MantoConvertPdf paginates the text alone;
+  reference spends their height, MantoConvertPdf paginates the text
+  alone. RETIRED at T17d: the table block in the paginator closed the
+  divergence (105 = 105);
 - stress/sci-long (-1 since T12e, 2026-11-13: was -2 at the first
   freeze; the title tracking/kern fix recovered one page): tables not
   modeled (as above) AND a page break at the start of an otherwise
   empty paragraph: the reference leaves a text-less page before the
   keepNext heading, MantoConvertPdf keeps the paragraph mark on the
-  previous page. The two causes are not separated (declared gap of
-  the T11 report).
+  previous page. RETIRED at T17d: with the table block the count
+  reaches the reference exactly (119 = 119; the two former causes net
+  to zero at the page-count granularity of this gate - the per-page
+  alignment is not verified here, a declared gap since T11).
+
+Since T17d the expected divergent set is empty: any document that
+starts diverging fails the tool (falsifiability, Sacra 5).
 
 Usage (from the repo root or anywhere): python -X utf8 tools/fixgen_t11_l3.py
 """
@@ -55,20 +62,9 @@ FIXTURE = (
 
 TIER_ORDER = {"features": 0, "synthetic": 1, "laundered": 2, "stress": 3}
 
-R_TABLES = (
-    "tables not modeled (T11 slice lacuna): the reference spends their "
-    "height, MantoConvertPdf paginates the text alone"
-)
-R_TABLES_AND_LEADING_BREAK = (
-    "tables not modeled (T11 slice lacuna) and a page break at the start of "
-    "an empty paragraph: the reference leaves a text-less page before the "
-    "keepNext heading, MantoConvertPdf keeps the paragraph mark on the previous page"
-)
-REASONS = {
-    "stress/tec-long": R_TABLES,
-    "stress/sci-long": R_TABLES_AND_LEADING_BREAK,
-}
-EXPECTED_DIVERGENT = set(REASONS)
+# T17d (13 Nov 2026): the table block in the paginator closed the
+# last two divergences - no reason remains in the vocabulary.
+EXPECTED_DIVERGENT: set[str] = set()
 
 # T12e note (13 Nov 2026): the T14c rename sweep updated the gate's
 # report label (mrp_pages -> mantoconvert_pages) and the dict access
@@ -124,18 +120,9 @@ out.append(
 //! `crates/layout/tests/corpus_pages.rs` (report
 //! `testbench/reports/pages-l3.txt`, 11 Nov 2026), by
 //! `tools/fixgen_t11_l3.py`; regenerating is a deliberate act
-//! justified in the TDD report."""
-)
-out.append("")
-out.append(
-    'const R_TABLES: &str = "'
-    + R_TABLES
-    + '";'
-)
-out.append(
-    'const R_TABLES_AND_LEADING_BREAK: &str = "'
-    + R_TABLES_AND_LEADING_BREAK
-    + '";'
+//! justified in the TDD report. Re-frozen 13 Nov 2026 (T17d): the
+//! table block in the paginator closed the last two divergences
+//! (sci-long, tec-long) - 29/29 match, no reason remains."""
 )
 out.append("")
 out.append("/// The expected page count of one document.")
@@ -154,16 +141,11 @@ out.append("pub const EXPECTED: &[ExpectedDoc] = &[")
 for label in labels:
     tier, doc = label.split("/")
     mrp, _, _ = docs[label]
-    reason = REASONS.get(label)
-    reason_repr = "None" if reason is None else {
-        R_TABLES: "Some(R_TABLES)",
-        R_TABLES_AND_LEADING_BREAK: "Some(R_TABLES_AND_LEADING_BREAK)",
-    }[reason]
     out.append("    ExpectedDoc {")
     out.append(f'        tier: "{tier}",')
     out.append(f'        id: "{doc}",')
     out.append(f"        pages: {mrp},")
-    out.append(f"        reason: {reason_repr},")
+    out.append("        reason: None,")
     out.append("    },")
 out.append("];")
 out.append("")

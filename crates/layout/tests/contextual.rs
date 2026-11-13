@@ -64,6 +64,8 @@ fn run(paragraphs: Vec<ParagraphFlow>) -> Vec<Page> {
     let doc = Document {
         sections: vec![frame()],
         paragraphs,
+        tables: Vec::new(),
+        blocks: Vec::new(),
     };
     paginate(&doc).expect("a valid document must paginate")
 }

@@ -89,8 +89,10 @@ fn para(text: &str) -> String {
 /// One cell: `w:tcW` and its paragraph content.
 fn cell(width: u32, paragraphs: &str) -> String {
     format!(
-        concat!(r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>"#,
-                r#"</w:tcPr>{}</w:tc>"#,),
+        concat!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>"#,
+            r#"</w:tcPr>{}</w:tc>"#,
+        ),
         width, paragraphs
     )
 }
@@ -177,10 +179,11 @@ fn table_pushes_the_following_paragraph_down() {
     // The perimeter is honest: paginating is not rendering, the
     // Feature::Table reason stays until T17e.
     match &composed.decision {
-        FallbackDecision::Fallback(reasons) => assert!(reasons
-            .iter()
-            .any(|reason| matches!(reason.feature, Feature::Table)
-                && reason.location == "body[1]")),
+        FallbackDecision::Fallback(reasons) => assert!(reasons.iter().any(|reason| matches!(
+            reason.feature,
+            Feature::Table
+        )
+            && reason.location == "body[1]")),
         FallbackDecision::Convert => panic!("the table still needs the T17e render"),
     }
 }

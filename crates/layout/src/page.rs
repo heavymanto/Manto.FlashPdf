@@ -23,6 +23,70 @@ pub struct Page {
     /// 12 Nov 2026): one per bordered paragraph that ends here,
     /// in reading order. Pure output: never concurs to the fit.
     pub rules: Vec<PageRule>,
+    /// The placed table rows of the page (I-06 amendment, T17d),
+    /// grouped per table in reading order. The strokes themselves
+    /// are T17e render output: this carries only the geometry
+    /// that founds them.
+    pub tables: Vec<PageTable>,
+}
+
+/// The rows of one table placed on a page (I-06 amendment, T17d):
+/// the table index, the absolute left edge of its border and the
+/// row fragments, top to bottom. A table split across pages opens
+/// one entry per page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageTable {
+    /// Index into `Document::tables`.
+    pub table: usize,
+    /// Left edge of the table border in page coordinates:
+    /// `text_left + left_offset_tw`.
+    pub left_tw: i32,
+    /// The row fragments placed on this page, top to bottom.
+    pub rows: Vec<PageTableRow>,
+}
+
+/// One table row (or row fragment) placed on a page (I-06
+/// amendment, T17d): its boundary, its height and its placed cell
+/// lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageTableRow {
+    /// Index into `TableFlow::rows`.
+    pub row: usize,
+    /// The top boundary b_k: the outer edge of the top stroke -
+    /// the previous row's content bottom, the incoming anchor, or
+    /// the page top.
+    pub top_tw: i32,
+    /// The fragment height: content bottom minus the boundary
+    /// (`bt` plus the placed content).
+    pub height_tw: i32,
+    /// The placed cell lines, in placement order (cells left to
+    /// right, lines top to bottom).
+    pub lines: Vec<PageCellLine>,
+    /// The row continues on a following page (L4: line-granular
+    /// split).
+    pub split: bool,
+    /// The fragment follows the same table on a previous page
+    /// (a re-opened row or a whole-moved row).
+    pub continuation: bool,
+}
+
+/// One cell line placed on a page (I-06 amendment, T17d): the
+/// reference into the cell's paragraphs, its baseline and its
+/// rendering box in page coordinates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageCellLine {
+    /// Index of the cell in `TableRowFlow::cells`.
+    pub cell: usize,
+    /// Index of the paragraph in `TableCellFlow::paragraphs`.
+    pub paragraph: usize,
+    /// Index of the line in `CellParagraphFlow::lines`.
+    pub line: usize,
+    /// Baseline in twips, absolute in the page.
+    pub baseline_tw: i32,
+    /// The rendering box: `x0` from the table left plus the
+    /// table-relative line box, `y` from the effective metrics
+    /// around the baseline.
+    pub box_tw: Box,
 }
 
 /// One pBdr bottom rule on a page (I-06 amendment, 12 Nov 2026):

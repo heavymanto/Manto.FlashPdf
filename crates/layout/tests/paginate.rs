@@ -82,6 +82,8 @@ fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         sections: vec![frame()],
         paragraphs,
+        tables: Vec::new(),
+        blocks: Vec::new(),
     }
 }
 
@@ -564,6 +566,8 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
                 ..para(lines(body(), 1))
             },
         ],
+        tables: Vec::new(),
+        blocks: Vec::new(),
     };
     let pages = run(&doc);
     assert_eq!(pages.len(), 2);
@@ -584,6 +588,8 @@ fn section_index_out_of_range_is_rejected() {
             section: 3,
             ..para(lines(body(), 1))
         }],
+        tables: Vec::new(),
+        blocks: Vec::new(),
     };
     assert!(matches!(
         paginate(&doc),
@@ -609,6 +615,8 @@ fn non_positive_text_area_is_rejected() {
                 ..frame()
             }],
             paragraphs: vec![para(lines(body(), 1))],
+            tables: Vec::new(),
+            blocks: Vec::new(),
         };
         assert!(
             matches!(paginate(&doc), Err(LayoutError::InvalidDocument(_))),
@@ -658,6 +666,8 @@ fn line_taller_than_the_page_is_placed_anyway() {
             ..frame()
         }],
         paragraphs: vec![para(vec![line(tall), line(tall)])],
+        tables: Vec::new(),
+        blocks: Vec::new(),
     };
     let pages = run(&doc);
     assert_eq!(pages.len(), 2);

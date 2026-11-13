@@ -11,7 +11,9 @@
 //! its ToUnicode maps (I-07) and the metadata.
 //!
 //! Declared simplifications, all inherited from the frozen gates:
-//! tables are skipped (not part of the T12 text-only scope);
+//! tables compose (T17c) and paginate (T17d) but render nothing
+//! yet - the strokes and the cell text are T17e, and the
+//! `Feature::Table` fallback reason stays honest until then;
 //! `w:keepLines` is not in the I-02 vocabulary yet (micro-task
 //! T11b); `w:pageBreakBefore` is parsed but not consumed;
 //! first-line and hanging indents shape no line box (the T10
@@ -30,7 +32,10 @@ use docx_model::{
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
-use layout::{Document as LayoutDocument, LineFlow, Page, ParagraphFlow, SectionFrame};
+use layout::{
+    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, Page, ParagraphFlow,
+    SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
+};
 use mantoconvert_units::Twips;
 use pdf_out::{
     Metadata, PostUnderline, RenderDocument, RenderFont, RenderLine, RenderPage, RenderRule,
@@ -327,9 +332,9 @@ pub struct ComposedCellParagraph {
 /// data: every section as a frame (R-12 D1), every top-level
 /// paragraph with its resolved properties (R-04) and its broken
 /// lines (I-05) - the same walk the T10/T11 gates froze, now
-/// retaining the glyphs. Tables are skipped: they are not
-/// pagination anchors in the text-only scope (declared lacuna).
-/// Engine-internal since T13 (I-08 Q5): the entry points are
+/// retaining the glyphs. Tables compose (T17c) and interleave into
+/// the flow blocks the paginator reads (T17d); their render is
+/// T17e. Engine-internal since T13 (I-08 Q5): the entry points are
 /// `Engine::convert`/`Engine::compose`.
 pub(crate) fn compose_document(
     document: &Document,
@@ -367,6 +372,11 @@ pub(crate) fn compose_document(
     let mut paragraphs: Vec<ParagraphFlow> = Vec::new();
     let mut lines: Vec<Vec<ComposedLine>> = Vec::new();
     let mut tables: Vec<ComposedTable> = Vec::new();
+    // The document flow (I-06 amendment, T17d): one block per
+    // paragraph and per composed table, in walk order. A table
+    // without a grid composes to `None` and emits no block - the
+    // parser's fallback reason already covers it.
+    let mut blocks: Vec<FlowBlock> = Vec::new();
     // Interning of the style identity (T16a): one key per distinct
     // pStyle, `None` for the default style. Built in walk order -
     // the assignment is deterministic for a deterministic input.
@@ -402,6 +412,7 @@ pub(crate) fn compose_document(
                         shaper,
                         &mut cell_fonts,
                     )? {
+                        blocks.push(FlowBlock::Table(tables.len()));
                         tables.push(composed);
                     }
                 }
@@ -534,6 +545,7 @@ pub(crate) fn compose_document(
                     Some(*style_keys.entry(Some(id.clone())).or_insert(next))
                 }
             };
+            blocks.push(FlowBlock::Paragraph(paragraphs.len()));
             paragraphs.push(ParagraphFlow {
                 section: section_index,
                 spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
@@ -551,10 +563,13 @@ pub(crate) fn compose_document(
         }
     }
 
+    let layout_tables: Vec<TableFlow> = tables.iter().map(table_flow).collect();
     Ok(WalkOutput {
         layout: LayoutDocument {
             sections,
             paragraphs,
+            tables: layout_tables,
+            blocks,
         },
         lines,
         section_sizes,
@@ -649,6 +664,53 @@ fn compose_table(
         resolution,
         rows,
     }))
+}
+
+/// Reshapes one composed table into the paginator's flow input
+/// (I-06 amendment, T17d): the T17c composition as pure geometry.
+/// The border thickness is the one the vertical laws read (the
+/// ratified vocabulary: `single sz=4` -> 10 tw; `nil` and absence
+/// contribute nothing), the left offset places the border edge at
+/// `tblInd` minus the 108 tw cell margin (law L1: the cell text
+/// aligns back to the column), and the cell paragraphs travel with
+/// their flow lines only - the placement lines stay with
+/// `ComposedTable` for the T17e render.
+fn table_flow(composed: &ComposedTable) -> TableFlow {
+    let border_tw = match &composed.resolution.borders.top {
+        Some(border) if border.style != docx_model::BorderStyle::Nil => {
+            round_twips(border.size_eighths as f64 / 8.0)
+        }
+        _ => 0,
+    };
+    TableFlow {
+        section: composed.section,
+        border_tw,
+        left_offset_tw: composed.resolution.indent.map(|tw| tw.get()).unwrap_or(0) - 108,
+        grid: composed.grid.iter().map(|tw| tw.get()).collect(),
+        rows: composed
+            .rows
+            .iter()
+            .map(|row| TableRowFlow {
+                cells: row
+                    .cells
+                    .iter()
+                    .map(|cell| TableCellFlow {
+                        paragraphs: cell
+                            .paragraphs
+                            .iter()
+                            .map(|paragraph| CellParagraphFlow {
+                                line_rule: paragraph.line_rule,
+                                spacing_before_tw: paragraph.spacing_before_tw,
+                                spacing_after_tw: paragraph.spacing_after_tw,
+                                border_bottom: paragraph.border_bottom.clone(),
+                                lines: paragraph.flow_lines.clone(),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
 }
 
 /// Composes the paragraphs of one cell (T17c) on the cell box (law

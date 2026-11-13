@@ -79,6 +79,8 @@ fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         sections: vec![frame()],
         paragraphs,
+        tables: Vec::new(),
+        blocks: Vec::new(),
     }
 }
 

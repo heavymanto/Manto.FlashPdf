@@ -42,7 +42,7 @@
 use docx_model::{BorderBottom, BorderStyle};
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LayoutError, LineFlow, Page, ParagraphFlow,
-    SectionFrame, TableFlow, TableRowFlow, TableCellFlow, paginate,
+    SectionFrame, TableCellFlow, TableFlow, TableRowFlow, paginate,
 };
 use shaping::{LineMetrics, LineRule};
 
@@ -77,7 +77,7 @@ fn single() -> LineRule {
 fn cell_line(col: usize) -> LineFlow {
     LineFlow {
         metrics: body(),
-        box_left_tw: 108 + col * 3000,
+        box_left_tw: 108 + col as i32 * 3000,
         box_width_tw: 2784,
         page_break_after: false,
     }
@@ -326,10 +326,7 @@ fn row_height_is_the_max_across_cells() {
     // 1910. Row 1 anchors its content at 1910 + 10 and its first line
     // at 1910 + 10 + 200 = 2120. The column-1 box is absolute:
     // 892 + 3108 = 4000.
-    let big = row(vec![
-        cell(cell_lines(0, 1)),
-        cell(cell_lines(1, 3)),
-    ]);
+    let big = row(vec![cell(cell_lines(0, 1)), cell(cell_lines(1, 3))]);
     let pages = run(&doc(
         Vec::new(),
         vec![table(vec![big, text_row(1)])],
@@ -578,11 +575,7 @@ fn validation_rejects_incoherent_tables() {
     // A table citing a missing section.
     let mut bad = table(vec![text_row(1)]);
     bad.section = 1;
-    let error = err(&doc(
-        Vec::new(),
-        vec![bad],
-        vec![FlowBlock::Table(0)],
-    ));
+    let error = err(&doc(Vec::new(), vec![bad], vec![FlowBlock::Table(0)]));
     assert!(matches!(error, LayoutError::InvalidDocument(_)));
 
     // A cell paragraph without lines.

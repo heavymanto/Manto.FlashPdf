@@ -90,6 +90,8 @@ fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         sections: vec![frame()],
         paragraphs,
+        tables: Vec::new(),
+        blocks: Vec::new(),
     }
 }
 
@@ -258,6 +260,8 @@ fn fit_test_uses_box_descent() {
             widow_control: false,
             ..para_rule(lines(body(), 2), exact_700())
         }],
+        tables: Vec::new(),
+        blocks: Vec::new(),
     };
     let pages = run(&doc);
     assert_eq!(pages.len(), 2);

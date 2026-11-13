@@ -18,7 +18,8 @@
 //! Sacra 5.
 //!
 //! Declared simplifications of the composition, all recorded in the
-//! T11 report: tables are not pagination anchors (skipped);
+//! T11 report: tables compose and paginate since T17d (the mirror
+//! of the engine `compose_table`, hardcoded 108/216 cell boxes);
 //! `w:keepLines` is not in the I-02 vocabulary yet (fed `false`,
 //! micro-task T11b); `w:pageBreakBefore` is parsed but not
 //! consumed; first-line and hanging indents shape no line box (one
@@ -29,10 +30,14 @@
 
 use docx_model::{
     Block, BreakKind, Document, LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section,
+    Table, TableCell, VMerge,
 };
 use docx_styles::Styles;
 use fonts::FontFace;
-use layout::{Document as LayoutDocument, LineFlow, ParagraphFlow, SectionFrame};
+use layout::{
+    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, ParagraphFlow,
+    SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
+};
 use shaping::{LineMetrics, LineRule, ShapeRun, Shaper};
 
 // The T10 bench support: the corpus root, the face loading, the
@@ -62,11 +67,11 @@ pub struct Composed {
 /// section as a frame (R-12 D1: the text area is the page minus the
 /// margins, headers and footers live in the margin), every
 /// top-level paragraph with its resolved properties (R-04) and its
-/// broken lines (I-05). Tables are skipped: they are not
-/// pagination anchors in the T11 slice (declared lacuna). Panics
-/// only on composition defects (missing family or size, shape
-/// failure), never on document content: the bench corpus satisfies
-/// the docDefaults guarantees (T09 L3).
+/// broken lines (I-05), and the tables as flow blocks (T17d, the
+/// mirror of the engine `compose_table`). Panics only on
+/// composition defects (missing family or size, shape failure),
+/// never on document content: the bench corpus satisfies the
+/// docDefaults guarantees (T09 L3).
 pub fn compose_document(
     label: &str,
     document: &Document,
@@ -92,13 +97,29 @@ pub fn compose_document(
 
     let mut paragraphs = Vec::new();
     let mut line_texts: Vec<Vec<String>> = Vec::new();
+    let mut tables: Vec<TableFlow> = Vec::new();
+    // The document flow (I-06 amendment, T17d): one block per
+    // paragraph and per composed table, in walk order.
+    let mut blocks: Vec<FlowBlock> = Vec::new();
     // Style-key interning, mirrored from the production walk (T16a).
     let mut style_keys: std::collections::HashMap<Option<String>, u32> =
         std::collections::HashMap::new();
     for (section_index, section) in document.sections.iter().enumerate() {
         for block in &section.body {
-            let Block::Paragraph(paragraph) = block else {
-                continue; // tables: not pagination anchors (T11 slice)
+            let paragraph = match block {
+                Block::Paragraph(paragraph) => paragraph,
+                Block::Table(docx_table) => {
+                    // T17d bench mirror: the composed tables
+                    // interleave into the pagination.
+                    if let Some(flow) =
+                        compose_table(label, docx_table, section_index, styles, shaper, face_for)
+                    {
+                        blocks.push(FlowBlock::Table(tables.len()));
+                        tables.push(flow);
+                    }
+                    continue;
+                }
+                _ => continue,
             };
             let resolved = styles.resolve_paragraph(paragraph);
             let width_pt = t10::thread_width(section, styles, paragraph);
@@ -177,6 +198,7 @@ pub fn compose_document(
                     Some(*style_keys.entry(Some(id.clone())).or_insert(next))
                 }
             };
+            blocks.push(FlowBlock::Paragraph(paragraphs.len()));
             paragraphs.push(ParagraphFlow {
                 section: section_index,
                 spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
@@ -197,9 +219,158 @@ pub fn compose_document(
         document: LayoutDocument {
             sections,
             paragraphs,
+            tables,
+            blocks,
         },
         line_texts,
     }
+}
+
+/// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away from
+/// zero. Declared duplication of `layout`/`shaping`/the engine - the
+/// crates pin the rule independently (the T11a precedent).
+fn round_twips(points: f64) -> i32 {
+    (points * 20.0).round() as i32
+}
+
+/// Composes one table into the paginator's flow input (T17d bench
+/// mirror of the engine `compose_table`/`table_flow`, without the
+/// render font isolation - the bench composition tracks no fonts):
+/// the border thickness the vertical laws read, the left offset of
+/// the border edge (law L1: `tblInd` minus the 108 tw cell margin)
+/// and the cell paragraphs shaped on the hardcoded 108/216 cell
+/// boxes. `None` when the table carries no grid. Nested tables and
+/// non-paragraph blocks inside cells compose nothing (the T17c
+/// perimeter).
+fn compose_table(
+    label: &str,
+    table: &Table,
+    section: usize,
+    styles: &Styles,
+    shaper: &Shaper,
+    face_for: &mut impl FnMut(&str, bool, bool) -> FontFace,
+) -> Option<TableFlow> {
+    if table.grid.is_empty() {
+        return None;
+    }
+    let resolution = styles.resolve_table(table);
+    let border_tw = match &resolution.borders.top {
+        Some(border) if border.style != docx_model::BorderStyle::Nil => {
+            round_twips(border.size_eighths as f64 / 8.0)
+        }
+        _ => 0,
+    };
+    let mut rows = Vec::with_capacity(table.rows.len());
+    for row in &table.rows {
+        let mut cells = Vec::with_capacity(row.cells.len());
+        let mut column = 0usize;
+        for cell in &row.cells {
+            let start = column.min(table.grid.len());
+            let end = (start + cell.grid_span.max(1) as usize).min(table.grid.len());
+            let start_tw: i32 = table.grid[..start].iter().map(|tw| tw.get()).sum();
+            let width_tw: i32 = table.grid[start..end].iter().map(|tw| tw.get()).sum();
+            // Law L5: a `vMerge` continue cell carries no
+            // paragraphs - the merged region belongs to its restart
+            // row.
+            let paragraphs = if cell.v_merge == VMerge::Continue {
+                Vec::new()
+            } else {
+                compose_cell_paragraphs(
+                    &CellContext {
+                        label,
+                        table,
+                        styles,
+                        shaper,
+                    },
+                    cell,
+                    face_for,
+                    start_tw,
+                    width_tw,
+                )
+            };
+            cells.push(TableCellFlow { paragraphs });
+            column = end;
+        }
+        rows.push(TableRowFlow { cells });
+    }
+    Some(TableFlow {
+        section,
+        border_tw,
+        left_offset_tw: resolution.indent.map(|tw| tw.get()).unwrap_or(0) - 108,
+        grid: table.grid.iter().map(|tw| tw.get()).collect(),
+        rows,
+    })
+}
+
+/// The bench services a cell composition needs (the mirror of the
+/// engine `CellContext`, minus the font isolation - the bench
+/// composition tracks no fonts).
+struct CellContext<'a> {
+    label: &'a str,
+    table: &'a Table,
+    styles: &'a Styles,
+    shaper: &'a Shaper,
+}
+
+/// Composes the paragraphs of one cell on the cell box (T17c law
+/// L1: `left = column start + 108`, `width = column - 216`): each
+/// resolves on the L7 underlay (`resolve_cell_paragraph`) and shapes
+/// through the same segment walk the body text uses.
+fn compose_cell_paragraphs(
+    ctx: &CellContext<'_>,
+    cell: &TableCell,
+    face_for: &mut impl FnMut(&str, bool, bool) -> FontFace,
+    start_tw: i32,
+    width_tw: i32,
+) -> Vec<CellParagraphFlow> {
+    let box_left_tw = start_tw + 108;
+    let box_width_tw = (width_tw - 216).max(0);
+    let width_pt = box_width_tw as f64 / 20.0;
+    let mut out = Vec::new();
+    for block in &cell.content {
+        let Block::Paragraph(paragraph) = block else {
+            // A nested table inside a cell composes nothing (the
+            // T17c perimeter).
+            continue;
+        };
+        let resolved = ctx.styles.resolve_cell_paragraph(ctx.table, paragraph);
+        let mut lines: Vec<LineFlow> = Vec::new();
+        for chunks in segments(paragraph) {
+            let shaped = segment_lines(
+                ctx.label, ctx.styles, ctx.shaper, paragraph, &chunks, face_for, width_pt,
+            );
+            let mut segment: Vec<LineFlow> = shaped
+                .iter()
+                .map(|line| LineFlow {
+                    metrics: line.metrics,
+                    box_left_tw,
+                    box_width_tw,
+                    page_break_after: false,
+                })
+                .collect();
+            if segment.is_empty() {
+                // R-04 D3: an empty cell paragraph takes one pilcrow
+                // step at the paragraph's default metrics.
+                segment.push(LineFlow {
+                    metrics: pilcrow_metrics(
+                        ctx.label, ctx.styles, ctx.shaper, paragraph, face_for, width_pt,
+                    ),
+                    box_left_tw,
+                    box_width_tw,
+                    page_break_after: false,
+                });
+            }
+            lines.extend(segment);
+        }
+        out.push(CellParagraphFlow {
+            line_rule: line_rule(resolved.line_spacing),
+            spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
+            spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
+            border_bottom: resolved.border_bottom.clone(),
+            lines,
+        });
+    }
+    out
 }
 
 /// The breaking thread of a paragraph in twips (R-05): the same

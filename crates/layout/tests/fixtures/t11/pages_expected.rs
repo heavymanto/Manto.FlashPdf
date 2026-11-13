@@ -14,10 +14,9 @@
 //! `crates/layout/tests/corpus_pages.rs` (report
 //! `testbench/reports/pages-l3.txt`, 11 Nov 2026), by
 //! `tools/fixgen_t11_l3.py`; regenerating is a deliberate act
-//! justified in the TDD report.
-
-const R_TABLES: &str = "tables not modeled (T11 slice lacuna): the reference spends their height, MantoConvertPdf paginates the text alone";
-const R_TABLES_AND_LEADING_BREAK: &str = "tables not modeled (T11 slice lacuna) and a page break at the start of an empty paragraph: the reference leaves a text-less page before the keepNext heading, MantoConvertPdf keeps the paragraph mark on the previous page";
+//! justified in the TDD report. Re-frozen 13 Nov 2026 (T17d): the
+//! table block in the paginator closed the last two divergences
+//! (sci-long, tec-long) - 29/29 match, no reason remains.
 
 /// The expected page count of one document.
 pub struct ExpectedDoc {
@@ -197,13 +196,13 @@ pub const EXPECTED: &[ExpectedDoc] = &[
     ExpectedDoc {
         tier: "stress",
         id: "sci-long",
-        pages: 118,
-        reason: Some(R_TABLES_AND_LEADING_BREAK),
+        pages: 119,
+        reason: None,
     },
     ExpectedDoc {
         tier: "stress",
         id: "tec-long",
-        pages: 104,
-        reason: Some(R_TABLES),
+        pages: 105,
+        reason: None,
     },
 ];

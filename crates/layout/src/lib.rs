@@ -17,7 +17,9 @@
 mod document;
 mod error;
 mod page;
+mod table;
 
 pub use document::{Document, LineFlow, ParagraphFlow, SectionFrame, paginate};
 pub use error::LayoutError;
-pub use page::{Box, Page, PageLine, PageRule};
+pub use page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTableRow};
+pub use table::{CellParagraphFlow, FlowBlock, TableCellFlow, TableFlow, TableRowFlow};
