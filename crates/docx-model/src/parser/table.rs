@@ -1,0 +1,386 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The `w:tbl` subtree parser (task T17a, interface I-02
+//! amendment): the measured table vocabulary of the campaign
+//! "50 uguali" (T17 passo 0 census) enters the model - grid,
+//! rows, cells with span/vMerge/shd/tcW and cell paragraphs
+//! reusing the paragraph parser.
+//!
+//! The vocabulary gate keeps `Feature::Table` for everything
+//! outside the measured subset (autofit, missing grid, direct
+//! tblInd/tblCellMar/tblBorders, trPr, cell properties like
+//! vAlign/tcBorders, nesting, a sectPr inside a cell): the
+//! structure is still parsed - the note marks the fallback, it
+//! never drops content.
+
+use quick_xml::events::{BytesStart, Event};
+
+use crate::error::ModelError;
+use crate::table::{Table, TableCell, TableRow, TableWidth, VMerge};
+use crate::unsupported::Feature;
+
+use super::paragraph::parse_paragraph;
+use super::run::rgb;
+use super::{ParseContext, Scanner, feature_other, is_allowlisted};
+
+/// Parse a `w:tbl` whose start tag was just read into the typed
+/// table structure. The caller owns the resulting `Block::Table`.
+pub(crate) fn parse_table(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+) -> Result<Table, ModelError> {
+    let mut table = Table::default();
+    // The fixed-layout flag: the census has `tblLayout=fixed` on
+    // all 98 tables; without it the layout is content-driven (the
+    // ECMA default) and outside the subset.
+    let mut fixed_layout = false;
+
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let element_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "w:tblPr" => {
+                            parse_tblpr(
+                                scanner,
+                                context,
+                                element_empty,
+                                &mut table,
+                                &mut fixed_layout,
+                            )?;
+                        }
+                        "w:tblGrid" => {
+                            parse_tblgrid(scanner, context, element_empty, &mut table)?;
+                        }
+                        "w:tr" => {
+                            let row = parse_tr(scanner, context, element_empty)?;
+                            table.rows.push(row);
+                        }
+                        name if is_allowlisted(name) => {
+                            context.note_skipped(name);
+                            scanner.skip_content(element_empty)?;
+                        }
+                        name => {
+                            context.note_unsupported(feature_other(name));
+                            scanner.skip_content(element_empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "w:tbl" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                // Whitespace and comments between rows.
+                _ => {}
+            }
+        }
+    }
+
+    // The vocabulary gate: without a declared grid there is no
+    // geometry (law L1: the column boundaries are the grid cumsum),
+    // and without an explicit fixed layout the table is autofit.
+    if !fixed_layout {
+        context.note_unsupported(Feature::Table);
+    }
+    if table.grid.is_empty() {
+        context.note_unsupported(Feature::Table);
+    }
+    Ok(table)
+}
+
+/// The `w:tblPr` children: style reference, width, layout flag.
+/// Everything else is outside the measured subset and notes
+/// `Feature::Table` (the direct tblInd/tblCellMar/tblBorders of
+/// real documents live in the style chain, T17b).
+fn parse_tblpr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    table: &mut Table,
+    fixed_layout: &mut bool,
+) -> Result<(), ModelError> {
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let element_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => {
+                    match child.name().as_ref() {
+                        "w:tblStyle" => {
+                            table.style_id = scanner.attribute(&child, "w:val")?;
+                        }
+                        "w:tblW" => {
+                            table.props.width = parse_width(scanner, context, &child)?;
+                        }
+                        "w:tblLayout" => {
+                            if scanner.attribute(&child, "w:type")?.as_deref() == Some("fixed") {
+                                *fixed_layout = true;
+                            }
+                        }
+                        name if is_allowlisted(name) => {
+                            context.note_skipped(name);
+                            scanner.skip_content(element_empty)?;
+                        }
+                        // Any other table property is outside the
+                        // measured vocabulary.
+                        _ => {
+                            context.note_unsupported(Feature::Table);
+                            scanner.skip_content(element_empty)?;
+                        }
+                    }
+                }
+                Event::End(end) if end.name().as_ref() == "w:tblPr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A `w:tblW`/`w:tcW` value: auto (or missing type), dxa or a
+/// percentage (outside the subset: noted, carried as auto).
+fn parse_width(
+    scanner: &Scanner<'_>,
+    context: &mut ParseContext,
+    element: &BytesStart<'_>,
+) -> Result<TableWidth, ModelError> {
+    let kind = scanner.attribute(element, "w:type")?;
+    match kind.as_deref() {
+        Some("dxa") => {
+            let value = scanner.attribute_twips(element, "w:w")?;
+            Ok(TableWidth::Fixed(value.unwrap_or_default()))
+        }
+        Some("pct") => {
+            context.note_unsupported(Feature::Table);
+            Ok(TableWidth::Auto)
+        }
+        _ => Ok(TableWidth::Auto),
+    }
+}
+
+/// The `w:tblGrid`: one declared width per grid column, verbatim
+/// (law L1 - the sum is never assumed to be the text width).
+fn parse_tblgrid(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    table: &mut Table,
+) -> Result<(), ModelError> {
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let element_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => {
+                    match child.name().as_ref() {
+                        "w:gridCol" => {
+                            match scanner.attribute_twips(&child, "w:w")? {
+                                Some(width) => table.grid.push(width),
+                                // A column without a declared width
+                                // has no geometry: honest fallback.
+                                None => {
+                                    context.note_unsupported(Feature::Table);
+                                    table.grid.push(Default::default());
+                                }
+                            }
+                        }
+                        name if is_allowlisted(name) => {
+                            context.note_skipped(name);
+                            scanner.skip_content(element_empty)?;
+                        }
+                        _ => {
+                            context.note_unsupported(Feature::Table);
+                            scanner.skip_content(element_empty)?;
+                        }
+                    }
+                }
+                Event::End(end) if end.name().as_ref() == "w:tblGrid" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One `w:tr`: its cells, in order. The whole `w:trPr` (row height,
+/// header repetition, split control) is outside the measured
+/// subset: noted, skipped.
+fn parse_tr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+) -> Result<TableRow, ModelError> {
+    let mut row = TableRow::default();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let element_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => match child.name().as_ref() {
+                    "w:tc" => {
+                        let cell = parse_tc(scanner, context, element_empty)?;
+                        row.cells.push(cell);
+                    }
+                    "w:trPr" => {
+                        context.note_unsupported(Feature::Table);
+                        scanner.skip_content(element_empty)?;
+                    }
+                    name if is_allowlisted(name) => {
+                        context.note_skipped(name);
+                        scanner.skip_content(element_empty)?;
+                    }
+                    name => {
+                        context.note_unsupported(feature_other(name));
+                        scanner.skip_content(element_empty)?;
+                    }
+                },
+                Event::End(end) if end.name().as_ref() == "w:tr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(row)
+}
+
+/// One `w:tc`: its properties and its content - paragraphs reusing
+/// the paragraph parser, nested tables parsed and reported.
+fn parse_tc(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+) -> Result<TableCell, ModelError> {
+    let mut cell = TableCell {
+        grid_span: 1,
+        v_merge: VMerge::None,
+        shd: None,
+        width: TableWidth::Auto,
+        content: Vec::new(),
+    };
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let element_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => {
+                    match child.name().as_ref() {
+                        "w:tcPr" => {
+                            parse_tcpr(scanner, context, element_empty, &mut cell)?;
+                        }
+                        "w:p" => {
+                            let (paragraph, section_props) =
+                                parse_paragraph(scanner, context, element_empty)?;
+                            // A section break inside a cell is legal
+                            // OOXML and outside the subset: noted,
+                            // the body section it would close is
+                            // not closed.
+                            if section_props.is_some() {
+                                context.note_unsupported(Feature::Table);
+                            }
+                            cell.content
+                                .push(crate::document::Block::Paragraph(paragraph));
+                        }
+                        "w:tbl" => {
+                            // Nesting is declared out of scope (2
+                            // cases in the 50): parsed, reported.
+                            context.note_unsupported(Feature::Table);
+                            let nested = parse_table(scanner, context, element_empty)?;
+                            cell.content.push(crate::document::Block::Table(nested));
+                        }
+                        name if is_allowlisted(name) => {
+                            context.note_skipped(name);
+                            scanner.skip_content(element_empty)?;
+                        }
+                        name => {
+                            context.note_unsupported(feature_other(name));
+                            scanner.skip_content(element_empty)?;
+                        }
+                    }
+                }
+                Event::End(end) if end.name().as_ref() == "w:tc" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(cell)
+}
+
+/// The `w:tcPr` children in the measured vocabulary: width, span,
+/// vertical merge and shading. Everything else notes
+/// `Feature::Table`.
+fn parse_tcpr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    cell: &mut TableCell,
+) -> Result<(), ModelError> {
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let element_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => {
+                    match child.name().as_ref() {
+                        "w:tcW" => {
+                            cell.width = parse_width(scanner, context, &child)?;
+                        }
+                        "w:gridSpan" => {
+                            if let Some(span) = scanner.attribute_u32(&child, "w:val")? {
+                                cell.grid_span = span;
+                            }
+                        }
+                        "w:vMerge" => {
+                            // ECMA-376: a bare `w:vMerge` continues
+                            // the merge of the cell above.
+                            cell.v_merge = match scanner.attribute(&child, "w:val")?.as_deref() {
+                                Some("restart") => VMerge::Restart,
+                                _ => VMerge::Continue,
+                            };
+                        }
+                        "w:shd" => {
+                            // `clear` + a hex fill is the measured
+                            // shading (law L6); the val default is
+                            // clear, `auto` or a missing fill is no
+                            // shading, anything else is outside the
+                            // subset.
+                            let val = scanner
+                                .attribute(&child, "w:val")?
+                                .unwrap_or_else(|| "clear".to_owned());
+                            if val != "clear" {
+                                context.note_unsupported(Feature::Table);
+                            } else if let Some(fill) = scanner.attribute(&child, "w:fill")?
+                                && fill != "auto"
+                            {
+                                cell.shd = rgb(&fill);
+                                if cell.shd.is_none() {
+                                    context.note_unsupported(Feature::Table);
+                                }
+                            }
+                        }
+                        name if is_allowlisted(name) => {
+                            context.note_skipped(name);
+                            scanner.skip_content(element_empty)?;
+                        }
+                        // vAlign, tcBorders, tcMar, textDirection...:
+                        // outside the measured vocabulary.
+                        _ => {
+                            context.note_unsupported(Feature::Table);
+                            scanner.skip_content(element_empty)?;
+                        }
+                    }
+                }
+                Event::End(end) if end.name().as_ref() == "w:tcPr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}

@@ -303,7 +303,18 @@ pub(crate) fn compose_document(
     for (section_index, section) in document.sections.iter().enumerate() {
         for (block_index, block) in section.body.iter().enumerate() {
             let Block::Paragraph(paragraph) = block else {
-                continue; // tables: not part of the T12 text-only scope
+                // T17a: an in-vocabulary table is parsed into the
+                // model, so the parser no longer reports it - but
+                // the walk cannot render it until T17e. The double
+                // threshold (I-02 decision 2) stays honest: the
+                // walk owns the reason, at the block location.
+                if matches!(block, Block::Table(_)) {
+                    fallback_reasons.push(FallbackReason {
+                        feature: Feature::Table,
+                        location: format!("body[{block_index}]"),
+                    });
+                }
+                continue;
             };
             let resolved = styles.resolve_paragraph(paragraph);
             let (box_left_tw, box_width_tw, width_pt) = thread(section, &resolved);

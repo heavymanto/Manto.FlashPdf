@@ -119,10 +119,7 @@ fn table_cell_text_stays_out_of_the_paragraph_flow() {
         .collect();
     assert_eq!(texts, ["prima", "dopo"]);
     assert_eq!(document.sections[0].body.len(), 3);
-    assert!(matches!(
-        &document.sections[0].body[1],
-        Block::Table(_)
-    ));
+    assert!(matches!(&document.sections[0].body[1], Block::Table(_)));
 }
 
 #[test]
@@ -180,10 +177,7 @@ fn shd_with_a_non_clear_val_keeps_the_feature() {
     assert!(features(&document).contains(&&Feature::Table));
     // The structure is still parsed: the note marks the fallback,
     // it never drops content.
-    assert!(matches!(
-        &document.sections[0].body[0],
-        Block::Table(_)
-    ));
+    assert!(matches!(&document.sections[0].body[0], Block::Table(_)));
 }
 
 #[test]

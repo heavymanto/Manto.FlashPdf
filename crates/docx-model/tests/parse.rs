@@ -236,10 +236,7 @@ fn table_without_grid_is_reported_and_out_of_the_flow() {
     assert_eq!(texts(&document), ["prima", "dopo"]);
     assert!(features(&document).contains(&&Feature::Table));
     assert_eq!(document.sections[0].body.len(), 3);
-    assert!(matches!(
-        &document.sections[0].body[1],
-        Block::Table(_)
-    ));
+    assert!(matches!(&document.sections[0].body[1], Block::Table(_)));
 }
 
 #[test]

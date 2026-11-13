@@ -25,6 +25,7 @@ mod body;
 mod paragraph;
 mod run;
 mod section;
+mod table;
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesDecl, BytesStart, Event};
@@ -45,11 +46,18 @@ const MAX_ELEMENT_DEPTH: usize = 256;
 /// markers, spell-check state, bookmarks, render caches); they
 /// carry no text and no layout meaning. `w:rsid*` attributes are
 /// counted the same way, under one name.
+///
+/// `w:tblLook` joined this list in T17a: the conditional-format
+/// hints (banding, first row) are inert for the measured table
+/// vocabulary - the corpus styles carry no banded conditional
+/// formats - so it is skipped and counted, never a fallback
+/// reason.
 const ALLOWLISTED_ELEMENTS: &[&str] = &[
     "w:proofErr",
     "w:bookmarkStart",
     "w:bookmarkEnd",
     "w:lastRenderedPageBreak",
+    "w:tblLook",
 ];
 
 /// `w:pPr` children known to WordprocessingML but not carried by

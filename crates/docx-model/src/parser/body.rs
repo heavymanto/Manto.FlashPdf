@@ -9,10 +9,10 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::document::{Block, Section};
 use crate::error::ModelError;
-use crate::unsupported::Feature;
 
 use super::paragraph::parse_paragraph;
 use super::section::{SectionProps, parse_section};
+use super::table;
 use super::{ParseContext, Scanner, feature_other, is_allowlisted};
 
 /// Parse the `w:body` of the document part into sections.
@@ -73,11 +73,12 @@ fn handle_body_element(
                 sections.push(open.finalize(props));
             }
         }
-        // Structure is parsed in a later phase; the content is
-        // skipped (double threshold, I-02 decision 2).
+        // T17a: the table structure enters the model (I-02
+        // amendment); the vocabulary gate and the rendering
+        // fallback live in the subtree parser.
         "w:tbl" => {
-            context.note_unsupported(Feature::Table);
-            scanner.skip_content(empty)?;
+            let table = table::parse_table(scanner, context, empty)?;
+            open.body.push(Block::Table(table));
         }
         "w:sectPr" => {
             let props = if empty {

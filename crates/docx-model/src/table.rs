@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! Table vocabulary (I-02): double threshold (decision 2) — the
-//! structure is fully parsed here, table *rendering* arrives after
-//! the MVP and is reported via `Feature::Table` in the meantime.
+//! Table vocabulary (I-02): the structure is parsed here (T17a,
+//! campaign "50 uguali"); table *rendering* arrives with T17e and
+//! is reported via `Feature::Table` in the meantime for everything
+//! outside the measured vocabulary.
 
 use crate::document::Block;
 use crate::run::Color;
@@ -17,6 +18,9 @@ pub struct Table {
     pub grid: Vec<Twips>,
     /// Rows, top to bottom.
     pub rows: Vec<TableRow>,
+    /// The table style reference (`w:tblStyle`), verbatim:
+    /// resolution belongs to `docx-styles` (I-03, T17b).
+    pub style_id: Option<String>,
     /// Table-level formatting (R-08).
     pub props: TableProps,
 }
@@ -35,6 +39,12 @@ pub struct TableCell {
     pub grid_span: u32,
     /// Vertical merge state.
     pub v_merge: VMerge,
+    /// Cell background (`w:shd` clear + hex fill, law L6); `None`
+    /// = no shading.
+    pub shd: Option<Color>,
+    /// Declared cell width (`w:tcW`): dxa or auto. The measured
+    /// geometry honors the grid cumsum, not this value (law L1).
+    pub width: TableWidth,
     /// Cell content: paragraphs and nested tables.
     pub content: Vec<Block>,
 }
