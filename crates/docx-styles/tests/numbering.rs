@@ -8,10 +8,10 @@
 //! `w:numId` is 0 or is not defined in `word/numbering.xml`
 //! switches off the whole `w:ind` of the style chain (left,
 //! firstLine, hanging); the direct indent survives. A `w:numPr`
-//! without `w:numId` stays "no numbering" (R-01 par. 5) and a
-//! defined `w:numId` keeps the style indent (the level geometry is
-//! out of scope). Black-box law of the golden master, probes
-//! `TMP\t12f\passo0\` (13 cases, 13 Nov 2026).
+//! without `w:numId` stays "no numbering" (R-01 par. 5). A defined
+//! `w:numId` takes the level geometry instead (T16b, see
+//! tests/numbering_geometry.rs). Black-box law of the golden
+//! master, probes `TMP\t12f\passo0\` (13 cases, 13 Nov 2026).
 
 mod common;
 
@@ -173,17 +173,21 @@ fn numpr_without_numid_keeps_the_style_chain_indent() {
 }
 
 #[test]
-fn defined_numid_keeps_the_style_chain_indent() {
-    // A numId defined in numbering.xml keeps the style indent (out
-    // of scope, T12f Q3): the level geometry (left=1440
-    // hanging=360) must not replace it and no marker is rendered.
+fn defined_numid_takes_the_level_left() {
+    // T16b (13 Nov 2026, ratifica differita): a numId defined in
+    // numbering.xml takes the LEVEL geometry, not the style chain
+    // indent - the level left=1440 replaces the chain left=720 and
+    // the level hanging=360 never becomes a text offset (golden law
+    // L1, TMP\t16\passo0\word-level-report.txt). This test pinned
+    // the T12f placeholder ("keeps the style indent, out of scope")
+    // and was updated with the law it deferred.
     let (document, styles) = resolve_with(concat!(
         r#"<w:p><w:pPr><w:pStyle w:val="ListParagraph"/>"#,
         r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>"#,
         r#"<w:r><w:t>x</w:t></w:r></w:p>"#,
     ));
     let props = styles.resolve_paragraph(paragraph(&document, 0));
-    assert_eq!(props.indent, left(720));
+    assert_eq!(props.indent, left(1440));
 }
 
 #[test]
