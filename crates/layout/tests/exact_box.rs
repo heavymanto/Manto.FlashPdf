@@ -74,6 +74,8 @@ fn para_rule(lines: Vec<LineFlow>, rule: LineRule) -> ParagraphFlow {
         line_rule: rule,
         keep_with_next: false,
         keep_lines: false,
+        contextual_spacing: false,
+        style_key: None,
         widow_control: true,
         border_bottom: None,
         lines,

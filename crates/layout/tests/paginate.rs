@@ -70,6 +70,8 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         line_rule: single(),
         keep_with_next: false,
         keep_lines: false,
+        contextual_spacing: false,
+        style_key: None,
         widow_control: true,
         border_bottom: None,
         lines,

@@ -58,9 +58,14 @@ fn styles() -> String {
 /// The rendered baselines of the first page, composing `body` with
 /// the fixture styles.
 fn baselines(dir: &TempDir, body: String) -> Vec<i32> {
-    let docx = dir.write("input.docx", &docx_bytes(
-        &DocxSpec::a4(&[]).with_extra_body(&body).with_styles(&styles()),
-    ));
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(
+            &DocxSpec::a4(&[])
+                .with_extra_body(&body)
+                .with_styles(&styles()),
+        ),
+    );
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
     })
@@ -79,8 +84,7 @@ fn same_style_contextual_suppresses_the_after() {
     // the pure line step. 896 + 220 = 1116.
     let dir = TempDir::new("ctx-same");
     write_probe_font(&dir);
-    let body = styled_paragraph("Ctx", "Alpha beta")
-        + &styled_paragraph("Ctx", "Gamma delta");
+    let body = styled_paragraph("Ctx", "Alpha beta") + &styled_paragraph("Ctx", "Gamma delta");
     assert_eq!(baselines(&dir, body), vec![896, 1116]);
 }
 
@@ -90,8 +94,7 @@ fn different_style_keeps_the_boundary() {
     // twips survive. 896 + 220 + 40 = 1156.
     let dir = TempDir::new("ctx-diff");
     write_probe_font(&dir);
-    let body = styled_paragraph("Ctx", "Alpha beta")
-        + &styled_paragraph("Other", "Gamma delta");
+    let body = styled_paragraph("Ctx", "Alpha beta") + &styled_paragraph("Other", "Gamma delta");
     assert_eq!(baselines(&dir, body), vec![896, 1156]);
 }
 
@@ -101,7 +104,6 @@ fn same_style_without_the_flag_keeps_the_boundary() {
     // twips survive. 896 + 220 + 40 = 1156.
     let dir = TempDir::new("ctx-off");
     write_probe_font(&dir);
-    let body = styled_paragraph("Other", "Alpha beta")
-        + &styled_paragraph("Other", "Gamma delta");
+    let body = styled_paragraph("Other", "Alpha beta") + &styled_paragraph("Other", "Gamma delta");
     assert_eq!(baselines(&dir, body), vec![896, 1156]);
 }

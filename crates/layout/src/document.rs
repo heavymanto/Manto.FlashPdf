@@ -48,6 +48,16 @@ pub struct ParagraphFlow {
     pub keep_with_next: bool,
     /// `w:keepLines` (R-12 D7).
     pub keep_lines: bool,
+    /// `w:contextualSpacing` resolved (R-04 section 4.1 errata,
+    /// T16a): the flag of THIS paragraph - it suppresses its own
+    /// `spacing_after` before a same-style successor and its own
+    /// `spacing_before` after a same-style predecessor.
+    pub contextual_spacing: bool,
+    /// Interning key of the paragraph style (T16a): paragraphs of
+    /// the same style share the key; `None` is the default style
+    /// and equals only itself. The style identity contextual
+    /// suppression is tested against.
+    pub style_key: Option<u32>,
     /// `w:widowControl` resolved: on unless explicitly turned
     /// off (R-12 D5 default on).
     pub widow_control: bool,
@@ -158,8 +168,24 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
     if prev.0 == next.0 {
         shaping::line_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
     } else {
+        // R-04 section 4.1 errata (T16a): `w:contextualSpacing`
+        // suppresses the spacing terms the flagged paragraph owns,
+        // but only between two paragraphs of the same style
+        // (golden probes C/D/F/G', contextual2-report.txt). The
+        // extra, the border and the max-vs-sum rule are untouched.
+        let same_style = prev_para.style_key == next_para.style_key;
+        let after = if same_style && prev_para.contextual_spacing {
+            0
+        } else {
+            prev_para.spacing_after_tw
+        };
+        let before = if same_style && next_para.contextual_spacing {
+            0
+        } else {
+            next_para.spacing_before_tw
+        };
         shaping::boundary_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
-            + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
+            + after.max(before)
             + border_bottom_tw(prev_para.border_bottom.as_ref())
     }
 }

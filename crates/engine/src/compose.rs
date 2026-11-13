@@ -283,6 +283,10 @@ pub(crate) fn compose_document(
     let mut table = FontTable::new();
     let mut paragraphs: Vec<ParagraphFlow> = Vec::new();
     let mut lines: Vec<Vec<ComposedLine>> = Vec::new();
+    // Interning of the style identity (T16a): one key per distinct
+    // pStyle, `None` for the default style. Built in walk order -
+    // the assignment is deterministic for a deterministic input.
+    let mut style_keys: HashMap<Option<String>, u32> = HashMap::new();
 
     for (section_index, section) in document.sections.iter().enumerate() {
         for block in &section.body {
@@ -356,6 +360,13 @@ pub(crate) fn compose_document(
                 }
             }
 
+            let style_key = match &paragraph.style_id {
+                None => None,
+                Some(id) => {
+                    let next = style_keys.len() as u32;
+                    Some(*style_keys.entry(Some(id.clone())).or_insert(next))
+                }
+            };
             paragraphs.push(ParagraphFlow {
                 section: section_index,
                 spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
@@ -363,6 +374,8 @@ pub(crate) fn compose_document(
                 line_rule: line_rule(resolved.line_spacing),
                 keep_with_next: resolved.keep_with_next,
                 keep_lines: false, // w:keepLines is not in I-02 yet (T11b)
+                contextual_spacing: resolved.contextual_spacing,
+                style_key,
                 widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                 border_bottom: resolved.border_bottom.clone(),
                 lines: flow_lines,

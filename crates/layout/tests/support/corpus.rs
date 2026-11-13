@@ -92,6 +92,9 @@ pub fn compose_document(
 
     let mut paragraphs = Vec::new();
     let mut line_texts: Vec<Vec<String>> = Vec::new();
+    // Style-key interning, mirrored from the production walk (T16a).
+    let mut style_keys: std::collections::HashMap<Option<String>, u32> =
+        std::collections::HashMap::new();
     for (section_index, section) in document.sections.iter().enumerate() {
         for block in &section.body {
             let Block::Paragraph(paragraph) = block else {
@@ -167,6 +170,13 @@ pub fn compose_document(
                 texts.extend(segment_texts);
             }
 
+            let style_key = match &paragraph.style_id {
+                None => None,
+                Some(id) => {
+                    let next = style_keys.len() as u32;
+                    Some(*style_keys.entry(Some(id.clone())).or_insert(next))
+                }
+            };
             paragraphs.push(ParagraphFlow {
                 section: section_index,
                 spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
@@ -174,6 +184,8 @@ pub fn compose_document(
                 line_rule: line_rule(resolved.line_spacing),
                 keep_with_next: resolved.keep_with_next,
                 keep_lines: false, // w:keepLines is not in I-02 yet (T11b)
+                contextual_spacing: resolved.contextual_spacing,
+                style_key,
                 widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                 border_bottom: resolved.border_bottom.clone(),
                 lines,
