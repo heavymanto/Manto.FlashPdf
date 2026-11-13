@@ -18,11 +18,13 @@ pub const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/
 pub const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 pub const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
-/// Relationship types of the two parts this crate reads.
+/// Relationship types of the parts this crate reads.
 pub const STYLES_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 pub const THEME_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
+pub const NUMBERING_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
 
 /// A minimal theme, shaped like the corpus template: major latin
 /// Calibri, minor latin Cambria, East-Asian and complex-script
@@ -50,7 +52,7 @@ pub const EMPTY_THEME: &str = concat!(
 );
 
 /// Content types matching the parts actually present.
-fn content_types(styles: bool, theme: bool) -> String {
+fn content_types(styles: bool, theme: bool, numbering: bool) -> String {
     let mut xml = concat!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
         r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#,
@@ -67,6 +69,11 @@ fn content_types(styles: bool, theme: bool) -> String {
     if theme {
         xml.push_str(
             r#"<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>"#,
+        );
+    }
+    if numbering {
+        xml.push_str(
+            r#"<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>"#,
         );
     }
     xml.push_str("</Types>");
@@ -104,12 +111,32 @@ pub fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
 /// carries the notes). The theme, when present, is related from
 /// the document part as OOXML requires.
 pub fn styled_docx_with(document_xml: &str, styles: Option<&str>, theme: Option<&str>) -> Vec<u8> {
+    parts_docx_with(document_xml, styles, theme, None)
+}
+
+/// Like [`styled_docx_with`] with an optional `word/numbering.xml`
+/// (T12f: the dangling-numId suppression reads the numbering part).
+pub fn numbered_docx_with(
+    document_xml: &str,
+    styles: Option<&str>,
+    theme: Option<&str>,
+    numbering: Option<&str>,
+) -> Vec<u8> {
+    parts_docx_with(document_xml, styles, theme, numbering)
+}
+
+fn parts_docx_with(
+    document_xml: &str,
+    styles: Option<&str>,
+    theme: Option<&str>,
+    numbering: Option<&str>,
+) -> Vec<u8> {
     let mut rels = concat!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
     )
     .to_owned();
-    let types = content_types(styles.is_some(), theme.is_some());
+    let types = content_types(styles.is_some(), theme.is_some(), numbering.is_some());
     let mut entries: Vec<(&str, &[u8])> = vec![
         ("[Content_Types].xml", types.as_bytes()),
         ("_rels/.rels", PACKAGE_RELS.as_bytes()),
@@ -125,6 +152,12 @@ pub fn styled_docx_with(document_xml: &str, styles: Option<&str>, theme: Option<
             r#"<Relationship Id="rId2" Type="{THEME_REL}" Target="theme/theme1.xml"/>"#
         ));
         entries.push(("word/theme/theme1.xml", theme.as_bytes()));
+    }
+    if let Some(numbering) = numbering {
+        rels.push_str(&format!(
+            r#"<Relationship Id="rId3" Type="{NUMBERING_REL}" Target="numbering.xml"/>"#
+        ));
+        entries.push(("word/numbering.xml", numbering.as_bytes()));
     }
     rels.push_str("</Relationships>");
     entries.push(("word/_rels/document.xml.rels", rels.as_bytes()));
