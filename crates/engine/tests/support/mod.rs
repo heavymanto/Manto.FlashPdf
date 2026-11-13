@@ -193,6 +193,24 @@ fn mapped(glyphs: &[(char, u16)]) -> Vec<(u32, u16, u16)> {
         .collect()
 }
 
+/// The glyph id `character` maps to in a fixture face (T16c): the
+/// `mapped` convention exposed to the tests, so a suite can pin the
+/// exact glyphs of a shaped marker ("1." and friends) without
+/// reaching into the builder tables.
+pub fn glyph_id(spec: &FaceSpec, character: char) -> Option<u16> {
+    let mut codepoints: Vec<u32> = spec
+        .glyphs
+        .iter()
+        .map(|(mapped, _)| u32::from(*mapped))
+        .collect();
+    codepoints.sort_unstable();
+    codepoints.dedup();
+    codepoints
+        .iter()
+        .position(|&code| code == u32::from(character))
+        .map(|index| index as u16 + 1)
+}
+
 struct Buf(Vec<u8>);
 
 impl Buf {
@@ -550,6 +568,10 @@ pub struct DocxSpec {
     /// present the part is declared in [Content_Types].xml and
     /// found by `docx-styles` through the canonical-path fallback.
     pub styles_xml: Option<String>,
+    /// Optional `word/numbering.xml` part (T16c: defined numIds with
+    /// markers and counters through the whole engine pipeline).
+    /// Same canonical-path fallback as the styles part.
+    pub numbering_xml: Option<String>,
 }
 
 impl DocxSpec {
@@ -560,6 +582,7 @@ impl DocxSpec {
             paragraphs: paragraphs.iter().map(|text| (*text).to_string()).collect(),
             extra_body: String::new(),
             styles_xml: None,
+            numbering_xml: None,
         }
     }
 
@@ -572,6 +595,12 @@ impl DocxSpec {
     /// Adds a `word/styles.xml` part (T12e).
     pub fn with_styles(mut self, styles: &str) -> Self {
         self.styles_xml = Some(styles.to_string());
+        self
+    }
+
+    /// Adds a `word/numbering.xml` part (T16c).
+    pub fn with_numbering(mut self, numbering: &str) -> Self {
+        self.numbering_xml = Some(numbering.to_string());
         self
     }
 }
@@ -590,20 +619,33 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         spec.page.0, spec.page.1
     );
 
-    let types;
-    let mut entries: Vec<(&str, &[u8])> = vec![
-        ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
-        ("_rels/.rels", PACKAGE_RELS.as_bytes()),
-        ("word/document.xml", document.as_bytes()),
-    ];
-    if let Some(styles) = &spec.styles_xml {
-        types = CONTENT_TYPES.replace(
+    let mut types_xml = CONTENT_TYPES.to_string();
+    if spec.styles_xml.is_some() {
+        types_xml = types_xml.replace(
             "</Types>",
             r#"<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#,
         );
-        entries[0] = ("[Content_Types].xml", types.as_bytes());
-        entries.push(("word/styles.xml", styles.as_bytes()));
     }
+    if spec.numbering_xml.is_some() {
+        types_xml = types_xml.replace(
+            "</Types>",
+            r#"<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>"#,
+        );
+    }
+    let entries: Vec<(&str, &[u8])> = {
+        let mut entries: Vec<(&str, &[u8])> = vec![
+            ("[Content_Types].xml", types_xml.as_bytes()),
+            ("_rels/.rels", PACKAGE_RELS.as_bytes()),
+            ("word/document.xml", document.as_bytes()),
+        ];
+        if let Some(styles) = &spec.styles_xml {
+            entries.push(("word/styles.xml", styles.as_bytes()));
+        }
+        if let Some(numbering) = &spec.numbering_xml {
+            entries.push(("word/numbering.xml", numbering.as_bytes()));
+        }
+        entries
+    };
     zip_bytes(&entries)
 }
 
