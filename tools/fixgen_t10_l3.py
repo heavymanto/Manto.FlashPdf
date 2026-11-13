@@ -27,10 +27,11 @@ must be justified in the TDD report: it means a paragraph class
 started or stopped diverging, and the reason must be known first.
 
 Reason classification (frozen 2026-11-10, first full run; the
-title-tracking class left the taxonomy on 2026-11-13, T12e):
-- numbering 121: numPr with dangling numId 101/102/103 (numbering.xml
-  defines 1-9, never referenced); the reference renders those
-  paragraphs unindented, the model resolves the ListParagraph indent;
+title-tracking class left the taxonomy on 2026-11-13, T12e; the
+numbering class left it on 2026-11-13, T12f):
+- numbering 0 since T12f (2026-11-13): the dangling-numPr indent
+  suppression (R-05 par. 4.6 errata) models the reference, the 121
+  frozen paragraphs match;
 - br-page 40 / br-line 11: hard breaks mirrored as spaces by the
   R-13 extract;
 - hanging 24 / first-line 3: first-line geometry outside the thread;
@@ -74,8 +75,11 @@ def body_paragraphs(root):
 
 
 REASONS = {
-    "numbering": "numbered paragraph with dangling numId: the reference renders "
-    "it unindented, the model resolves the ListParagraph indent",
+    # "numbering" left the taxonomy on 13 Nov 2026 (T12f): the
+    # dangling-numPr indent suppression (R-05 par. 4.6 errata)
+    # models the reference, the 121 frozen paragraphs match. A
+    # numbered paragraph that diverges again falls through to the
+    # other flags or to UNEXPLAINED - the guard fails loudly.
     "br-page": "hard page break (w:br type=page) mirrored as a space by the text "
     "extract",
     "br-line": "hard line break (w:br type=line) mirrored as a space by the text "
@@ -99,12 +103,12 @@ FLAG_PRIORITY = [
     "br-line",
     "hanging",
     "first-line",
-    "numbering",
     "vert-align",
 ]
 
 EXPECTED_TOTALS = {
-    "numbering": 121,
+    # "numbering": 121 - closed by T12f (13 Nov 2026), removed: the
+    # dangling-numPr suppression models the reference indent.
     "br-page": 40,
     "br-line": 11,
     "hanging": 24,
@@ -250,7 +254,6 @@ labels = sorted(
 )
 
 const_names = {
-    "numbering": "NUMBERING",
     "br-page": "BR_PAGE",
     "br-line": "BR_LINE",
     "hanging": "HANGING",
@@ -279,8 +282,9 @@ out.append(
 //! deliberate act justified in the TDD report. Every reason is
 //! backed by the structural flags of the report or by the session
 //! evidence (TMP probes): a documented lacuna of the breaking slice
-//! (numbering, first-line geometry, tracking/kerning, vertAlign,
-//! multi-column sections) or a mirror limit of the text extract
+//! (first-line geometry, vertAlign, multi-column sections; the
+//! numbering and tracking/kerning lacunas closed with T12f/T12e) or
+//! a mirror limit of the text extract
 //! (hard breaks as spaces)."""
 )
 
