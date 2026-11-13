@@ -6,6 +6,11 @@
 > tradotto). Serve per: T11 (larghezza riga in input a R-03, impaginazione I-06) ·
 > T12 (rendering degli allineamenti) · Test: L1 unitari + L3 conteggio pagine ·
 > Stato: **ratificata** — da qui si cambia solo con ADR.
+>
+> **Errata ratificata · 13 nov 2026 (T12f passo 0, sonde probe-numbering)**: il §4.6
+> aggiunge la legge di soppressione del numPr senza lista — un `w:numPr` con
+> `w:numId` = 0 o non definito in `word/numbering.xml` spegne l'intero `w:ind`
+> della **catena di stile** (left, firstLine, hanging); l'indent diretto sopravvive.
 
 ## 1. Scopo
 
@@ -78,6 +83,33 @@ pagina o dopo interruzioni: la prima riga di una ¶ spezzata che continua in pag
 nuova è una riga interna (usa `left`, D3); la prima riga della ¶ usa il rientro di
 prima riga in qualunque pagina cada.
 
+### 4.6 Il numPr senza lista spegne l'indent della catena di stile (**errata 13 nov 2026**)
+
+Quando il paragrafo porta un `w:numPr` **con** `w:numId` (dell'effettivo: diretto o
+dalla catena di stile) il cui valore è **0** o un numId che `word/numbering.xml`
+**non definisce**, l'intero `w:ind` della catena di stile è **soppresso** per quel
+paragrafo: left, firstLine e hanging non si applicano (D1–D3 calcolano sul filo di
+colonna pieno). L'indent **diretto** (`w:ind` nel `w:pPr` del paragrafo) sopravvive
+intatto. Un `w:numPr` senza `w:numId` (solo `w:ilvl`, o niente) resta «nessuna
+numerazione»: la catena di stile si applica normalmente (R-01 par. 5).
+
+> **Errata ratificata · 13 nov 2026 (T12f passo 0, Q1–Q4 tutte come raccomandato)** —
+> Evidenza black-box: tre sonde (`TMP\t12f\passo0\probe-numbering*-report.txt`,
+> 13 casi, base com-03 con gli stessi stili/numbering del corpus, golden
+> LibreOffice 26.2.6.3 vs build corrente, xMin per riga via `pdftotext
+> -bbox-layout`). Casi chiave (Δ dal margine): ListParagraph (left=720 di stile)
+> + numId 102 dangling → golden **+0,00** (noi +36,00 — la classe numbering di
+> T10, 121 ¶); ListParagraph da solo → +36,00 (la catena si applica); indent
+> diretto 720 + dangling → **+36,00** (il diretto sopravvive); **stile custom**
+> ind 720 + dangling → +0,00 (la soppressione è del numPr, stile-agnostica);
+> stile custom **firstLine**=720 + dangling → +0,00 anche in prima riga (cade
+> l'intero `w:ind` di catena); numId **0** → +0,00 (il golden lo tratta come il
+> dangling — deviazione dichiarata dalla lettura ECMA «rimozione numerazione»);
+> numPr **senza** numId → +36,00 (nessuna numerazione, catena normale); numId
+> **definito** con livello `left=1440 hanging=360` → marcatore a +54,00
+> (= left−hanging) e seguenti a +72,00 (= left): la geometria di livello
+> **sostituisce** l'indent di stile — questo ramo resta fuori MVP (§6).
+
 ## 5. Casi limite
 
 - `firstLine` = `hanging` = assenti: prima riga e seguenti allo stesso filo (D1/D3).
@@ -91,9 +123,13 @@ prima riga in qualunque pagina cada.
 ## 6. Non copre (fuori MVP / lacune dichiarate)
 
 - Indent negativi che sconfinano nel margine della pagina (assenti nel corpus).
-- `w:ind` risolto dal numbering (`w:numPr` con `w:ind` in `w:lvl`): il numbering non
-  risolve indent nell'MVP — classe L3 T10 `numbering` (121 ¶, lacuna nota, numId
-  dangling).
+- `w:ind` risolto dal numbering con **numId definito** (`w:ind` in `w:lvl`): la
+  geometria di livello sostituisce l'indent di stile nel golden (sonda F:
+  marcatore a left−hanging, testo a left) e il marcatore viene renderizzato —
+  il numbering rendering resta post-MVP; il corpus ha **zero** ¶ con numId
+  definito (lacuna dichiarata, T12f Q3). Il ramo **dangling** è invece coperto
+  dal §4.6 (errata 13 nov 2026): la classe L3 T10 `numbering` (121 ¶) nasceva
+  dall'indent di stile che il golden non applica.
 - `w:jc` distribute/justify-kashida e allineamenti verticali: post-MVP.
 - Indent dentro tabelle/celle (fuori fetta T11).
 
@@ -111,3 +147,10 @@ prima riga in qualunque pagina cada.
   text-only** — lo sono nei documenti 03–10 (fuori gate T11, classi L3 T10).
 - `w:jc` diretti nella fetta: `both` ×62, `right` ×5, `center` ×3 (probabili leg-01/02
   e features); nessun effetto sul flusso righe rispetto alla sola larghezza ✓ D4.
+- **T12f passo 0 (13 nov 2026)**: censimento `census_numbering.py` — 319 ¶ numerate
+  nel corpus, **tutte** con numId dangling (101 ×45, 102 ×255, 103 ×19), tutte
+  `pStyle=ListParagraph` con catena `ind left=720` e nessun indent diretto, 37
+  documenti; `numbering.xml` definisce 1–9 (senza ind di livello) mai
+  referenziati. Sonde `probe_numbering_indent{,2,3}.py` (13 casi): tabella del
+  §4.6. Nel corpus zero ¶ con numId definito e zero numId=0 (la legge li copre
+  per completezza, sonda round 3).
