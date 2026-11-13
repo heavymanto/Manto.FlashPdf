@@ -129,10 +129,14 @@ fn f01_report_notes_and_dropped() {
     assert_eq!(dropped_count(&styles, &Property::Language), Some(1));
     // The Title pBdr is parsed since T11a (I-02 amendment): only
     // its bottom exists, so nothing drops as ParagraphBorder
-    // anymore.
+    // anymore. Since T12e (13 Nov 2026) the Title w:spacing/w:kern
+    // are modeled in the cascade too: they resolve onto the run
+    // instead of dropping (Title = tracking 5, kern 28).
     assert_eq!(dropped_count(&styles, &Property::ParagraphBorder), None);
-    assert_eq!(dropped_count(&styles, &Property::CharacterSpacing), Some(1));
-    assert_eq!(dropped_count(&styles, &Property::Kerning), Some(1));
+    let title = paragraph(&document, 0);
+    let title_run = styles.resolve_run(title, &title.runs[0]);
+    assert_eq!(title_run.tracking, Some(5));
+    assert_eq!(title_run.kern, Some(28));
     let _ = paragraph(&document, 0);
 }
 
@@ -364,10 +368,35 @@ fn f07_dropped_counts() {
         Some(11)
     );
     assert_eq!(dropped_count(&styles, &Property::Language), Some(1));
-    // Title pBdr parsed since T11a: no ParagraphBorder drop.
+    // Title pBdr parsed since T11a: no ParagraphBorder drop. Since
+    // T12e the run w:spacing/w:kern declarations are modeled: no
+    // CharacterSpacing/Kerning drops either - they resolve onto the
+    // runs (Title: 5/28, Subtitle: 15/none, f-07 template).
     assert_eq!(dropped_count(&styles, &Property::ParagraphBorder), None);
-    assert_eq!(dropped_count(&styles, &Property::CharacterSpacing), Some(2));
-    assert_eq!(dropped_count(&styles, &Property::Kerning), Some(1));
+    let mut title_seen = false;
+    let mut subtitle_seen = false;
+    for block in &document.sections[0].body {
+        let docx_model::Block::Paragraph(paragraph) = block else {
+            continue;
+        };
+        for run in &paragraph.runs {
+            let props = styles.resolve_run(paragraph, run);
+            if props.tracking == Some(5) && props.kern == Some(28) {
+                title_seen = true;
+            }
+            if props.tracking == Some(15) && props.kern.is_none() {
+                subtitle_seen = true;
+            }
+        }
+    }
+    assert!(
+        title_seen,
+        "the f-07 Title run resolves tracking 5, kern 28"
+    );
+    assert!(
+        subtitle_seen,
+        "the f-07 Subtitle run resolves tracking 15, no kern"
+    );
     assert_eq!(dropped_count(&styles, &Property::KeepLines), Some(4));
     assert_eq!(dropped_count(&styles, &Property::OutlineLevel), Some(4));
     let _ = paragraph(&document, 0);

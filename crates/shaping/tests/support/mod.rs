@@ -32,6 +32,12 @@ pub struct FaceSpec {
     /// in ascending codepoint order starting from 1; `.notdef`
     /// (glyph 0) advances 0.
     pub glyphs: Vec<(char, u16)>,
+    /// Legacy `kern` (version 0, format 0) pairs: (left character,
+    /// right character, value in font units). Written as a `kern`
+    /// table when non-empty (T12e: the hermetic kern fixture - a
+    /// format rustybuzz honors, verified on a scratch probe before
+    /// the RED).
+    pub kern_pairs: Vec<(char, char, i16)>,
 }
 
 impl FaceSpec {
@@ -42,6 +48,7 @@ impl FaceSpec {
             units_per_em: 1000,
             hhea: (800, -200, 0),
             glyphs: Vec::new(),
+            kern_pairs: Vec::new(),
         }
     }
 
@@ -57,6 +64,13 @@ impl FaceSpec {
         } else {
             self.glyphs.push((character, units));
         }
+        self
+    }
+
+    /// Adds one legacy kern pair (T12e): the `left` glyph advance
+    /// shrinks by `units` font units when `right` follows.
+    pub fn with_kern_pair(mut self, left: char, right: char, units: i16) -> Self {
+        self.kern_pairs.push((left, right, units));
         self
     }
 
@@ -102,9 +116,58 @@ pub fn ttf(spec: &FaceSpec) -> Vec<u8> {
         (*b"hmtx", hmtx_table(&spec.glyphs)),
         (*b"maxp", maxp_table(&spec.glyphs)),
     ];
+    if !spec.kern_pairs.is_empty() {
+        tables.push((*b"kern", kern_table(&spec.glyphs, &spec.kern_pairs)));
+    }
     // The table directory must be sorted by tag.
     tables.sort_by_key(|table| table.0);
     assemble(&tables)
+}
+
+/// A legacy `kern` table (version 0, format 0) with the spec pairs:
+/// one horizontal subtable, pairs sorted by (left, right) glyph id
+/// as the format requires. rustybuzz reads it through the `kern`
+/// feature; the value applies to the pair (negative = tighten).
+fn kern_table(glyphs: &[(char, u16)], pairs: &[(char, char, i16)]) -> Vec<u8> {
+    let ids: Vec<(u32, u16)> = mapped(glyphs)
+        .into_iter()
+        .map(|(code, glyph, _)| (code, glyph))
+        .collect();
+    let id_of = |character: char| {
+        ids.iter()
+            .find(|(code, _)| *code == u32::from(character))
+            .map(|(_, glyph)| *glyph)
+            .unwrap_or(0)
+    };
+    let mut entries: Vec<(u16, u16, i16)> = pairs
+        .iter()
+        .map(|(left, right, value)| (id_of(*left), id_of(*right), *value))
+        .collect();
+    entries.sort_by_key(|(left, right, _)| (*left, *right));
+
+    let n_pairs = entries.len() as u16;
+    // searchRange = pair size * largest power of two <= nPairs.
+    let searchable = n_pairs.max(1);
+    let search_range = 6 * searchable.next_power_of_two().min(searchable);
+    let mut b = Buf::new();
+    // Header: version 0, one subtable.
+    b.u16(0);
+    b.u16(1);
+    // Subtable: version 0, length, coverage (horizontal, format 0).
+    let length = 14 + 6 * n_pairs;
+    b.u16(0);
+    b.u16(length);
+    b.u16(0x0001);
+    b.u16(n_pairs);
+    b.u16(search_range);
+    b.u16(0); // entrySelector
+    b.u16(0); // rangeShift
+    for (left, right, value) in entries {
+        b.u16(left);
+        b.u16(right);
+        b.i16(value);
+    }
+    b.0
 }
 
 /// Mapped characters sorted by codepoint, as

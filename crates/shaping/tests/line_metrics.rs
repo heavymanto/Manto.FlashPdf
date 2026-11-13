@@ -48,6 +48,8 @@ fn cambria_metrics() -> LineMetrics {
         text: "xx".to_string(),
         face: face(&spec),
         size_pt: CAMBRIA_SIZE,
+        kern: false,
+        tracking_pt: 0.0,
     }])
 }
 
@@ -85,11 +87,15 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
         text: "aa".to_string(),
         face: face(&spec),
         size_pt: 10.0,
+        kern: false,
+        tracking_pt: 0.0,
     };
     let large = ShapeRun {
         text: "bb".to_string(),
         face: face(&spec),
         size_pt: 20.0,
+        kern: false,
+        tracking_pt: 0.0,
     };
     let metrics = metrics_of(vec![small, large]);
     assert!(

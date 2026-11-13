@@ -125,6 +125,8 @@ pub fn shape_runs_with(
             text,
             face: face_for(family, bold, italic),
             size_pt,
+            kern: false,
+            tracking_pt: 0.0,
         });
     }
     runs

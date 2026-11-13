@@ -80,6 +80,9 @@ pub struct FaceSpec {
     /// ascending codepoint order starting from 1; `.notdef` (glyph
     /// 0) advances 0.
     pub glyphs: Vec<(char, u16)>,
+    /// Legacy `kern` (version 0, format 0) pairs, T12e: (left
+    /// character, right character, value in font units).
+    pub kern_pairs: Vec<(char, char, i16)>,
 }
 
 impl FaceSpec {
@@ -98,6 +101,7 @@ impl FaceSpec {
             units_per_em: 1000,
             hhea: (800, -200, 0),
             glyphs: letters,
+            kern_pairs: Vec::new(),
         }
         .with_glyph(' ', 250)
     }
@@ -114,6 +118,15 @@ impl FaceSpec {
         } else {
             self.glyphs.push((character, units));
         }
+        self
+    }
+
+    /// Adds one legacy kern pair (T12e, 13 Nov 2026): the `left`
+    /// glyph advance shrinks by `units` font units when `right`
+    /// follows. Same format the shaping suite writes (a legacy
+    /// `kern` version 0 format 0 table, honored by rustybuzz).
+    pub fn with_kern_pair(mut self, left: char, right: char, units: i16) -> Self {
+        self.kern_pairs.push((left, right, units));
         self
     }
 }
@@ -140,6 +153,9 @@ pub fn ttf(spec: &FaceSpec) -> Vec<u8> {
         (*b"name", name_table(spec)),
         (*b"post", post_table()),
     ];
+    if !spec.kern_pairs.is_empty() {
+        tables.push((*b"kern", kern_table(&spec.glyphs, &spec.kern_pairs)));
+    }
     // The table directory must be sorted by tag.
     tables.sort_by_key(|table| table.0);
     assemble(&tables)
@@ -285,6 +301,52 @@ fn hmtx_table(glyphs: &[(char, u16)]) -> Vec<u8> {
     for (_, _, units) in mapped(glyphs) {
         b.u16(units);
         b.i16(0); // left side bearing
+    }
+    b.0
+}
+
+/// A legacy `kern` table (version 0, format 0) with the spec pairs
+/// (T12e): one horizontal subtable, pairs sorted by (left, right)
+/// glyph id as the format requires. Only written when the spec has
+/// pairs, so the existing fixtures keep their exact bytes.
+fn kern_table(glyphs: &[(char, u16)], pairs: &[(char, char, i16)]) -> Vec<u8> {
+    let ids: Vec<(u32, u16)> = mapped(glyphs)
+        .into_iter()
+        .map(|(code, glyph, _)| (code, glyph))
+        .collect();
+    let id_of = |character: char| {
+        ids.iter()
+            .find(|(code, _)| *code == u32::from(character))
+            .map(|(_, glyph)| *glyph)
+            .unwrap_or(0)
+    };
+    let mut entries: Vec<(u16, u16, i16)> = pairs
+        .iter()
+        .map(|(left, right, value)| (id_of(*left), id_of(*right), *value))
+        .collect();
+    entries.sort_by_key(|(left, right, _)| (*left, *right));
+
+    let n_pairs = entries.len() as u16;
+    // searchRange = pair size * largest power of two <= nPairs.
+    let searchable = n_pairs.max(1);
+    let search_range = 6 * searchable.next_power_of_two().min(searchable);
+    let mut b = Buf::new();
+    // Header: version 0, one subtable.
+    b.u16(0);
+    b.u16(1);
+    // Subtable: version 0, length, coverage (horizontal, format 0).
+    let length = 14 + 6 * n_pairs;
+    b.u16(0);
+    b.u16(length);
+    b.u16(0x0001);
+    b.u16(n_pairs);
+    b.u16(search_range);
+    b.u16(0); // entrySelector
+    b.u16(0); // rangeShift
+    for (left, right, value) in entries {
+        b.u16(left);
+        b.u16(right);
+        b.i16(value);
     }
     b.0
 }
@@ -466,7 +528,7 @@ fn cmap_table(glyphs: &[(char, u16)]) -> Vec<u8> {
 
 // ------------------------------------------------------------ docx builder
 
-const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+pub const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
 
@@ -483,6 +545,11 @@ pub struct DocxSpec {
     /// Raw WordprocessingML injected into the body before the
     /// sectPr.
     pub extra_body: String,
+    /// Optional `word/styles.xml` part (T12e: style-declared
+    /// tracking/kern through the whole engine pipeline). When
+    /// present the part is declared in [Content_Types].xml and
+    /// found by `docx-styles` through the canonical-path fallback.
+    pub styles_xml: Option<String>,
 }
 
 impl DocxSpec {
@@ -492,12 +559,19 @@ impl DocxSpec {
             page: (11906, 16838),
             paragraphs: paragraphs.iter().map(|text| (*text).to_string()).collect(),
             extra_body: String::new(),
+            styles_xml: None,
         }
     }
 
     /// Adds raw body XML (unsupported-feature probes).
     pub fn with_extra_body(mut self, extra: &str) -> Self {
         self.extra_body = extra.to_string();
+        self
+    }
+
+    /// Adds a `word/styles.xml` part (T12e).
+    pub fn with_styles(mut self, styles: &str) -> Self {
+        self.styles_xml = Some(styles.to_string());
         self
     }
 }
@@ -516,11 +590,20 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         spec.page.0, spec.page.1
     );
 
-    let entries: Vec<(&str, &[u8])> = vec![
+    let types;
+    let mut entries: Vec<(&str, &[u8])> = vec![
         ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
         ("_rels/.rels", PACKAGE_RELS.as_bytes()),
         ("word/document.xml", document.as_bytes()),
     ];
+    if let Some(styles) = &spec.styles_xml {
+        types = CONTENT_TYPES.replace(
+            "</Types>",
+            r#"<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#,
+        );
+        entries[0] = ("[Content_Types].xml", types.as_bytes());
+        entries.push(("word/styles.xml", styles.as_bytes()));
+    }
     zip_bytes(&entries)
 }
 

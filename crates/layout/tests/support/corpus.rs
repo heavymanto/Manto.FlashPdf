@@ -309,6 +309,8 @@ fn segment_lines(
                 props.italic.unwrap_or(false),
             ),
             size_pt,
+            kern: false,
+            tracking_pt: 0.0,
         });
     }
     if runs.is_empty() {
@@ -350,6 +352,8 @@ fn pilcrow_metrics(
                 props.italic.unwrap_or(false),
             ),
             size_pt,
+            kern: false,
+            tracking_pt: 0.0,
         }])
         .unwrap_or_else(|err| panic!("{label}: pilcrow shape failed: {err}"));
     shaped

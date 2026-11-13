@@ -43,6 +43,8 @@ fn cambria_shaped(text: &str) -> shaping::ShapedText {
             text: text.to_string(),
             face,
             size_pt: SIZE_PT,
+            kern: false,
+            tracking_pt: 0.0,
         }])
         .expect("shape must succeed on Cambria")
 }

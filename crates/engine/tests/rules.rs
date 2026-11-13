@@ -46,6 +46,7 @@ fn a_direct_pbdr_reaches_the_render_document() {
         page: (11906, 16838),
         paragraphs: vec![],
         extra_body: BORDERED_BODY.to_string(),
+        styles_xml: None,
     };
     let docx = dir.write("bordered.docx", &docx_bytes(&spec));
 

@@ -37,6 +37,8 @@ fn break_uniform(text: &str, width_pt: f64) -> Vec<Line> {
         text: text.to_string(),
         face: uniform_face(text, 100),
         size_pt: SIZE,
+        kern: false,
+        tracking_pt: 0.0,
     }];
     let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
     shaped.break_lines(width_pt)
@@ -200,6 +202,8 @@ fn full_text_returns_the_runs_in_order() {
             text: "ab".to_string(),
             face: face.clone(),
             size_pt: SIZE,
+            kern: false,
+            tracking_pt: 0.0,
         },
         ShapeRun {
             text: "\u{a0}cd".to_string(),
@@ -226,16 +230,22 @@ fn empty_runs_are_transparent_to_the_line_law() {
             text: "aaaa".to_string(),
             face: face.clone(),
             size_pt: 20.0,
+            kern: false,
+            tracking_pt: 0.0,
         },
         ShapeRun {
             text: String::new(),
             face: face.clone(),
             size_pt: SIZE,
+            kern: false,
+            tracking_pt: 0.0,
         },
         ShapeRun {
             text: "bbbb".to_string(),
             face: face.clone(),
             size_pt: SIZE,
+            kern: false,
+            tracking_pt: 0.0,
         },
     ];
     let control = vec![
@@ -243,11 +253,15 @@ fn empty_runs_are_transparent_to_the_line_law() {
             text: "aaaa".to_string(),
             face: face.clone(),
             size_pt: 20.0,
+            kern: false,
+            tracking_pt: 0.0,
         },
         ShapeRun {
             text: "bbbb".to_string(),
             face,
             size_pt: SIZE,
+            kern: false,
+            tracking_pt: 0.0,
         },
     ];
     let broken_with = Shaper::new()

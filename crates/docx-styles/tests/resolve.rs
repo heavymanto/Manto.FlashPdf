@@ -796,10 +796,15 @@ fn dropped_properties_are_counted_on_the_closure() {
         dropped_count(report, &Property::ComplexScriptVariant),
         Some(2)
     );
-    assert_eq!(dropped_count(report, &Property::Kerning), Some(1));
-    assert_eq!(dropped_count(report, &Property::CharacterSpacing), Some(1));
+    // T12e (13 Nov 2026): w:kern and the run w:spacing left the
+    // dropped epilogue - they are modeled in the cascade now, so the
+    // Kerned style resolves them onto the run instead of counting
+    // them.
+    let paragraph = paragraph(&document, 0);
+    let props = styles.resolve_run(paragraph, &paragraph.runs[0]);
+    assert_eq!(props.kern, Some(28));
+    assert_eq!(props.tracking, Some(5));
     assert_eq!(dropped_count(report, &Property::Language), Some(1));
-    let _ = paragraph(&document, 0);
 }
 
 #[test]
