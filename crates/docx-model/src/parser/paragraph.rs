@@ -16,7 +16,7 @@ use crate::run::{FieldRef, Hyperlink, Run, RunContent};
 use crate::table::BorderStyle;
 use crate::unsupported::Feature;
 
-use super::run::{parse_run, rgb};
+use super::run::{FieldState, parse_run, rgb};
 use super::section::SectionProps;
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off};
 
@@ -30,10 +30,10 @@ pub(crate) fn parse_paragraph(
 ) -> Result<(Paragraph, Option<SectionProps>), ModelError> {
     let mut paragraph = Paragraph::default();
     let mut section_props = None;
-    // Complex-field state, shared by every run of the paragraph:
-    // `fldChar begin`..`fldChar end` suppresses the text in
-    // between (R-13 par. 5).
-    let mut field_depth = 0usize;
+    // Complex-field state, shared by every run of the paragraph
+    // (R-13 par. 5; the part-mode placeholder law since T20b): see
+    // [`FieldState`].
+    let mut fields = FieldState::new();
 
     if !empty {
         loop {
@@ -52,16 +52,11 @@ pub(crate) fn parse_paragraph(
                         "w:r" => {
                             paragraph
                                 .runs
-                                .push(parse_run(scanner, context, &mut field_depth)?);
+                                .push(parse_run(scanner, context, &mut fields)?);
                         }
                         "w:hyperlink" => {
-                            let hyperlink = parse_hyperlink(
-                                scanner,
-                                context,
-                                &element,
-                                false,
-                                &mut field_depth,
-                            )?;
+                            let hyperlink =
+                                parse_hyperlink(scanner, context, &element, false, &mut fields)?;
                             attach(&mut paragraph, RunContent::Hyperlink(hyperlink));
                         }
                         "w:fldSimple" => {
@@ -85,13 +80,8 @@ pub(crate) fn parse_paragraph(
                         "w:pPr" => {}
                         "w:r" => paragraph.runs.push(Run::default()),
                         "w:hyperlink" => {
-                            let hyperlink = parse_hyperlink(
-                                scanner,
-                                context,
-                                &element,
-                                true,
-                                &mut field_depth,
-                            )?;
+                            let hyperlink =
+                                parse_hyperlink(scanner, context, &element, true, &mut fields)?;
                             attach(&mut paragraph, RunContent::Hyperlink(hyperlink));
                         }
                         "w:fldSimple" => {
@@ -519,7 +509,7 @@ fn parse_hyperlink(
     context: &mut ParseContext,
     element: &BytesStart<'_>,
     empty: bool,
-    field_depth: &mut usize,
+    fields: &mut FieldState,
 ) -> Result<Hyperlink, ModelError> {
     let id = scanner.attribute(element, "r:id")?;
     let anchor = scanner.attribute(element, "w:anchor")?;
@@ -551,9 +541,7 @@ fn parse_hyperlink(
                 Event::Start(element) => {
                     context.count_rsid_attributes(&element);
                     if element.name().as_ref() == "w:r" {
-                        hyperlink
-                            .runs
-                            .push(parse_run(scanner, context, field_depth)?);
+                        hyperlink.runs.push(parse_run(scanner, context, fields)?);
                     } else if is_allowlisted(element.name().as_ref()) {
                         context.note_skipped(element.name().as_ref());
                         scanner.skip_subtree()?;

@@ -215,6 +215,20 @@ pub fn assemble_document(
     // T17e: the isolation law of T17c ends here - the cell fonts
     // merge into the render table and the cell runs remap onto it.
     let (fonts, remap) = merge_fonts(fonts, table_fonts);
+    // T20b: the page's position within its section - the per-page
+    // slots index their lines by it, and the first page of a
+    // section is where `title_page` suppresses them.
+    let mut page_in_section: Vec<usize> = Vec::with_capacity(pages.len());
+    let mut section_counter = 0usize;
+    let mut current_section: Option<usize> = None;
+    for page in pages {
+        if current_section != Some(page.section) {
+            current_section = Some(page.section);
+            section_counter = 0;
+        }
+        page_in_section.push(section_counter);
+        section_counter += 1;
+    }
     let pages = pages
         .iter()
         .enumerate()
@@ -230,24 +244,33 @@ pub fn assemble_document(
             // placed table row - the hf never opens a page alone.
             // A section without an entry (the walk always builds
             // one; a direct caller may pass none) carries no hf.
+            // T20b: a per-page slot places the line of this page -
+            // a value that wrapped leaves the page without its
+            // line (the honest multi-line reason).
             if let Some(section_hf) = hf.get(page.section) {
-                let first_of_section = index == 0 || pages[index - 1].section != page.section;
+                let first_of_section = page_in_section[index] == 0;
                 if !(first_of_section && section_hf.title_page) {
-                    for hf_line in [section_hf.header.as_ref(), section_hf.footer.as_ref()]
-                        .into_iter()
-                        .flatten()
-                    {
-                        lines.push(RenderLine {
-                            baseline_tw: mantoconvert_units::Twips::new(hf_line.baseline_tw),
-                            runs: place_line(
-                                &hf_line.line,
-                                hf_line.box_left_tw,
-                                hf_line.box_width_tw,
-                            ),
-                            // The image reason skips the whole part, so
-                            // an hf line never carries an image span.
-                            images: Vec::new(),
-                        });
+                    for slot in [&section_hf.header, &section_hf.footer] {
+                        let hf_line = match slot {
+                            HfSlot::Static(line) => line.as_ref(),
+                            HfSlot::PerPage(per_page) => per_page
+                                .lines
+                                .get(page_in_section[index])
+                                .and_then(|line| line.as_ref()),
+                        };
+                        if let Some(hf_line) = hf_line {
+                            lines.push(RenderLine {
+                                baseline_tw: mantoconvert_units::Twips::new(hf_line.baseline_tw),
+                                runs: place_line(
+                                    &hf_line.line,
+                                    hf_line.box_left_tw,
+                                    hf_line.box_width_tw,
+                                ),
+                                // The image reason skips the whole part, so
+                                // an hf line never carries an image span.
+                                images: Vec::new(),
+                            });
+                        }
                     }
                 }
             }
@@ -601,8 +624,11 @@ pub(crate) struct WalkOutput {
     pub(crate) lines: Vec<Vec<ComposedLine>>,
     /// Page size per section index, in twips.
     pub(crate) section_sizes: Vec<(i32, i32)>,
-    /// The finished render fonts (with their ToUnicode maps).
-    pub(crate) fonts: Vec<RenderFont>,
+    /// The render font table, still open (T20b): the per-page
+    /// header/footer values compose after the pagination and can
+    /// carry glyphs the walk never met - the finish moves to the
+    /// assembly time.
+    pub(crate) fonts: FontTable,
     /// The fallback reasons the walk itself found (T16c): the
     /// numbering levels that do not count in decimal. The engine
     /// merges them with the parser's list (I-08 decision 7).
@@ -610,11 +636,11 @@ pub(crate) struct WalkOutput {
     /// The composed tables (T17c): cell composition only, consumed
     /// by the render (T17e) - the layout interleaving is T17d.
     pub(crate) tables: Vec<ComposedTable>,
-    /// The finished fonts of the cell composition (T17c isolation
-    /// law): they stay out of `fonts` until the assembly merges
-    /// the two tables (T17e), so a document without tables cannot
-    /// move its rendered bytes.
-    pub(crate) table_fonts: Vec<RenderFont>,
+    /// The fonts of the cell composition (T17c isolation law):
+    /// they stay out of `fonts` until the assembly merges the two
+    /// tables (T17e), so a document without tables cannot move its
+    /// rendered bytes. Still open since T20b, like `fonts`.
+    pub(crate) table_fonts: FontTable,
     /// The interned image XObjects (T19): one entry per distinct
     /// media part the walk placed, in first-use order - the font
     /// interning law mirrored onto the images.
@@ -623,25 +649,6 @@ pub(crate) struct WalkOutput {
     /// composed line, its anchor and its clamp, consumed by the
     /// assembly when it places the pages.
     pub(crate) hf: Vec<SectionHf>,
-}
-
-/// The static header/footer of one section (T20a, I-08 amendment -
-/// ratifica differita alla chiusura campagna): the default header
-/// and footer lines that place on every page of the section, plus
-/// the `w:titlePg` flag that suppresses them on the section's
-/// first page (law L2). A section without an effective reference
-/// (its own or inherited, law L1) carries `None` on that side.
-#[derive(Debug, Clone)]
-pub struct SectionHf {
-    /// `w:titlePg`: suppresses both lines on the section's first
-    /// page.
-    pub title_page: bool,
-    /// The default header line, when the section effectively has
-    /// one.
-    pub header: Option<HfLine>,
-    /// The default footer line, when the section effectively has
-    /// one.
-    pub footer: Option<HfLine>,
 }
 
 /// One placed static header/footer line (T20a): the composed line
@@ -1041,8 +1048,11 @@ pub(crate) fn compose_document(
         }
     }
 
-    // T20a: the static header/footer of every section (laws L1-L5).
-    // The effective default references resolve by inheritance - a
+    // T20a: the static header/footer of every section (laws L1-L5);
+    // T20b: a part with PAGE/NUMPAGES placeholders becomes a
+    // per-page slot (law L6), composed with the representative
+    // value here and with the real values after the pagination. The
+    // effective default references resolve by inheritance - a
     // section without its own reference carries the nearest earlier
     // section's; the first section has nothing to inherit and stays
     // blank. The lines compose after the body walk, so a document
@@ -1067,7 +1077,7 @@ pub(crate) fn compose_document(
         let footer_name = refs.default_footer.as_deref().or(inherited_footer);
         inherited_header = header_name;
         inherited_footer = footer_name;
-        let header = compose_hf_line(
+        let header = hf_slot(
             HfKind::Header,
             header_name,
             section,
@@ -1078,7 +1088,7 @@ pub(crate) fn compose_document(
             &mut table,
             &mut fallback_reasons,
         )?;
-        let footer = compose_hf_line(
+        let footer = hf_slot(
             HfKind::Footer,
             footer_name,
             section,
@@ -1092,8 +1102,8 @@ pub(crate) fn compose_document(
         // Law L5: the extents clamp the section's text area; the
         // clamps lift on the first page under `title_page` (law L2,
         // the layout owns that half of the law).
-        sections[section_index].header_extent_bottom_tw = header.as_ref().map(|line| line.clamp_tw);
-        sections[section_index].footer_extent_top_tw = footer.as_ref().map(|line| line.clamp_tw);
+        sections[section_index].header_extent_bottom_tw = slot_clamp(&header);
+        sections[section_index].footer_extent_top_tw = slot_clamp(&footer);
         sections[section_index].title_page = section.title_page;
         hf.push(SectionHf {
             title_page: section.title_page,
@@ -1112,10 +1122,10 @@ pub(crate) fn compose_document(
         },
         lines,
         section_sizes,
-        fonts: table.finish(),
+        fonts: table,
         fallback_reasons,
         tables,
-        table_fonts: cell_fonts.finish(),
+        table_fonts: cell_fonts,
         images: images.finish(),
         hf,
     })
@@ -1131,10 +1141,103 @@ fn emu_to_twips(emu: i64) -> i32 {
 
 /// Which anchor a header/footer line belongs to (T20a): the header
 /// hangs from the top of the page, the footer sits on the bottom.
-#[derive(Clone, Copy)]
-enum HfKind {
+#[derive(Debug, Clone, Copy)]
+pub enum HfKind {
     Header,
     Footer,
+}
+
+/// The evaluated field values of one rendered page (T20b, law L6):
+/// PAGE is the document-wide page number and NUMPAGES the total
+/// page count - both evaluated per page at compose time, never read
+/// from the cached XML result.
+#[derive(Debug, Clone, Copy)]
+pub struct FieldValues {
+    /// PAGE: the page number, 1-based, counted across the whole
+    /// document (never per-section).
+    pub page: u32,
+    /// NUMPAGES: the total number of pages of the document.
+    pub total_pages: u32,
+}
+
+impl FieldValues {
+    /// The value of one placeholder instruction (law L6): the first
+    /// whitespace token, case-insensitive. Anything else resolves
+    /// to nothing - the parser only emits placeholders for
+    /// PAGE/NUMPAGES inside parts, and a `w:fldSimple` (or a
+    /// non-evaluable instruction) keeps its part unrendered through
+    /// the honest `Feature::Field` reason.
+    fn resolve(&self, instruction: &str) -> Option<String> {
+        let token = instruction.split_whitespace().next()?;
+        match token.to_ascii_lowercase().as_str() {
+            "page" => Some(self.page.to_string()),
+            "numpages" => Some(self.total_pages.to_string()),
+            _ => None,
+        }
+    }
+}
+
+/// The static header/footer of one section (T20a, I-08 amendment -
+/// ratifica differita alla chiusura campagna): the default header
+/// and footer slots that place on every page of the section, plus
+/// the `w:titlePg` flag that suppresses them on the section's
+/// first page (law L2). A section without an effective reference
+/// (its own or inherited, law L1) carries a blank slot.
+#[derive(Debug, Clone)]
+pub struct SectionHf {
+    /// `w:titlePg`: suppresses both lines on the section's first
+    /// page.
+    pub title_page: bool,
+    /// The default header slot, when the section effectively has
+    /// one.
+    pub header: HfSlot,
+    /// The default footer slot, when the section effectively has
+    /// one.
+    pub footer: HfSlot,
+}
+
+/// One header/footer slot of a section (T20b): the static line of
+/// T20a - one line for every page of the section - or, when the
+/// part carries PAGE/NUMPAGES placeholders, one line per page,
+/// each composed with that page's field values (law L6).
+#[derive(Debug, Clone)]
+pub enum HfSlot {
+    /// The part carries no evaluable field: one line for every
+    /// page of the section, or none.
+    Static(Option<HfLine>),
+    /// The part carries fields: one entry per page of the section,
+    /// in page order.
+    PerPage(PerPageHf),
+}
+
+/// The per-page half of an [`HfSlot`] (T20b): the part to compose -
+/// its canonical name, with the section inheritance already
+/// applied, and the anchor it belongs to - plus one line per page
+/// of the section, filled after the pagination by
+/// [`resolve_hf_pages`].
+#[derive(Debug, Clone)]
+pub struct PerPageHf {
+    /// The part name, canonical.
+    pub part: String,
+    /// Which anchor the line belongs to.
+    pub kind: HfKind,
+    /// The text-area clamp of law L5, computed once with the
+    /// representative value: the line metrics are value-independent
+    /// (per-run font metrics), so every page shares it.
+    pub clamp_tw: Option<i32>,
+    /// One line per page of the section, in page order - a page
+    /// whose evaluated value wraps carries `None` (the honest
+    /// multi-line law).
+    pub lines: Vec<Option<HfLine>>,
+}
+
+/// The text-area clamp of a slot (law L5): the static line's own,
+/// or the representative clamp of a per-page part.
+fn slot_clamp(slot: &HfSlot) -> Option<i32> {
+    match slot {
+        HfSlot::Static(line) => line.as_ref().map(|line| line.clamp_tw),
+        HfSlot::PerPage(per_page) => per_page.clamp_tw,
+    }
 }
 
 /// Whether a header/footer part carries an image anywhere (T20a):
@@ -1154,15 +1257,183 @@ fn part_carries_image(part: &HeaderFooterPart) -> bool {
         .any(|paragraph| paragraph.runs.iter().any(run_has_image))
 }
 
+/// Pushes a walk reason once per (feature, location) (T20b): the
+/// per-page pass composes the same part many times, and a reason
+/// that holds for the part must stay one line.
+fn push_reason_once(reasons: &mut Vec<FallbackReason>, feature: Feature, location: &str) {
+    if !reasons
+        .iter()
+        .any(|reason| reason.feature == feature && reason.location == location)
+    {
+        reasons.push(FallbackReason {
+            feature,
+            location: location.to_string(),
+        });
+    }
+}
+
+/// Whether a header/footer part carries a field placeholder
+/// anywhere (T20b): such a part composes per page with that page's
+/// field values. Declared duplication of the walk half of
+/// [`part_carries_image`] - the same shape, a different content
+/// kind.
+fn part_carries_fields(part: &HeaderFooterPart) -> bool {
+    fn run_has_field(run: &Run) -> bool {
+        run.content.iter().any(|content| {
+            matches!(content, RunContent::Field(_))
+                || matches!(content, RunContent::Hyperlink(link) if link.runs.iter().any(run_has_field))
+        })
+    }
+    part.paragraphs
+        .iter()
+        .any(|paragraph| paragraph.runs.iter().any(run_has_field))
+}
+
+/// Composes one header/footer slot of a section (T20a laws L1-L5,
+/// T20b law L6): a part without evaluable fields composes once -
+/// the static line of T20a, on every page of the section. A part
+/// with PAGE/NUMPAGES placeholders composes here with the
+/// representative value "1" (the narrowest value any page can
+/// carry: if it does not fit, nothing fits) and becomes a per-page
+/// slot that [`resolve_hf_pages`] fills after the pagination. A
+/// part whose field reason is still standing (a `w:fldSimple`, a
+/// non-evaluable instruction, a stray instruction) keeps the T20a
+/// behavior: the honest reason, nothing rendered.
+#[allow(clippy::too_many_arguments)] // the composition consumes the
+// walk services one by one, like `compose_hf_line` below.
+fn hf_slot(
+    kind: HfKind,
+    part_name: Option<&str>,
+    section: &Section,
+    document: &Document,
+    styles: &Styles,
+    store: &FontStore,
+    shaper: &Shaper,
+    table: &mut FontTable,
+    fallback_reasons: &mut Vec<FallbackReason>,
+) -> Result<HfSlot, EngineError> {
+    let Some(name) = part_name else {
+        return Ok(HfSlot::Static(None));
+    };
+    let Some(part) = document.header_footer_parts.get(name) else {
+        return Ok(HfSlot::Static(None));
+    };
+    if !part_carries_fields(part)
+        || document
+            .unsupported_features()
+            .iter()
+            .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
+    {
+        return Ok(HfSlot::Static(compose_hf_line(
+            kind,
+            Some(name),
+            section,
+            document,
+            styles,
+            store,
+            shaper,
+            table,
+            fallback_reasons,
+            None,
+        )?));
+    }
+    // T20b: the representative composition fixes the clamp (law L5
+    // - the line metrics are value-independent, per-run font
+    // metrics) and the part's honest reasons; the per-page lines
+    // compose after the pagination with the real values. A part
+    // whose representative line does not exist (the single-line law
+    // already fails, an honest reason) stays blank on every page.
+    let representative = FieldValues {
+        page: 1,
+        total_pages: 1,
+    };
+    let line = compose_hf_line(
+        kind,
+        Some(name),
+        section,
+        document,
+        styles,
+        store,
+        shaper,
+        table,
+        fallback_reasons,
+        Some(&representative),
+    )?;
+    Ok(HfSlot::PerPage(PerPageHf {
+        part: name.to_owned(),
+        kind,
+        clamp_tw: line.as_ref().map(|line| line.clamp_tw),
+        lines: Vec::new(),
+    }))
+}
+
+/// Fills the per-page header/footer slots (T20b, law L6): every
+/// `PerPage` slot composes its part once per page of its section
+/// with that page's field values - PAGE the document-wide page
+/// number, NUMPAGES the total page count. The single-line law is
+/// re-checked per page: a value that wraps leaves that page
+/// without its line (the honest multi-line reason, once per part).
+/// The font table is still open - the per-page values can carry
+/// glyphs the representative composition never met.
+pub(crate) fn resolve_hf_pages(
+    document: &Document,
+    styles: &Styles,
+    store: &FontStore,
+    shaper: &Shaper,
+    pages: &[Page],
+    walked: &mut WalkOutput,
+) -> Result<(), EngineError> {
+    let total_pages = u32::try_from(pages.len()).unwrap_or(u32::MAX);
+    // The global page number of every page, grouped by section.
+    let mut section_pages: Vec<Vec<u32>> = vec![Vec::new(); walked.hf.len()];
+    for (index, page) in pages.iter().enumerate() {
+        let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        if let Some(list) = section_pages.get_mut(page.section) {
+            list.push(number);
+        }
+    }
+    let mut hf = std::mem::take(&mut walked.hf);
+    for (section_index, section_hf) in hf.iter_mut().enumerate() {
+        let Some(section) = document.sections.get(section_index) else {
+            continue;
+        };
+        for slot in [&mut section_hf.header, &mut section_hf.footer] {
+            let HfSlot::PerPage(per_page) = slot else {
+                continue;
+            };
+            for &page in &section_pages[section_index] {
+                let values = FieldValues { page, total_pages };
+                let line = compose_hf_line(
+                    per_page.kind,
+                    Some(&per_page.part),
+                    section,
+                    document,
+                    styles,
+                    store,
+                    shaper,
+                    &mut walked.fonts,
+                    &mut walked.fallback_reasons,
+                    Some(&values),
+                )?;
+                per_page.lines.push(line);
+            }
+        }
+    }
+    walked.hf = hf;
+    Ok(())
+}
+
 /// Composes the default header (or footer) line of one section
-/// (T20a, laws L1-L5): the effective part name comes from the
-/// caller (inheritance already applied). The single-line law: a
-/// part with no paragraphs is blank (nothing rendered, nothing
-/// reported); exactly one paragraph that breaks into exactly one
-/// line renders at the section anchor; anything else - more
-/// paragraphs, a paragraph that wraps - is the honest multi-line
-/// reason and renders nothing. A field-carrying part renders
-/// nothing (T20b perimeter): the parser's `Feature::Field` at the
+/// (T20a, laws L1-L5; the field values since T20b, law L6): the
+/// effective part name comes from the caller (inheritance already
+/// applied). The single-line law: a part with no paragraphs is
+/// blank (nothing rendered, nothing reported); exactly one
+/// paragraph that breaks into exactly one line renders at the
+/// section anchor; anything else - more paragraphs, a paragraph
+/// that wraps - is the honest multi-line reason (once per part,
+/// even when the per-page pass composes it many times) and renders
+/// nothing. A field-carrying part whose field reason is still
+/// standing renders nothing: the parser's `Feature::Field` at the
 /// part location already carries the reason. A referenced part
 /// missing from the package is the parser's documented gap - the
 /// section simply carries no line.
@@ -1179,6 +1450,7 @@ fn compose_hf_line(
     shaper: &Shaper,
     table: &mut FontTable,
     fallback_reasons: &mut Vec<FallbackReason>,
+    values: Option<&FieldValues>,
 ) -> Result<Option<HfLine>, EngineError> {
     let Some(name) = part_name else {
         return Ok(None);
@@ -1207,10 +1479,11 @@ fn compose_hf_line(
     }
     // The single-line law: the campaign shape is one paragraph.
     if part.paragraphs.len() > 1 {
-        fallback_reasons.push(FallbackReason {
-            feature: Feature::Other("multi-line header/footer".to_string()),
-            location: name.to_string(),
-        });
+        push_reason_once(
+            fallback_reasons,
+            Feature::Other("multi-line header/footer".to_string()),
+            name,
+        );
         return Ok(None);
     }
     let Some(paragraph) = part.paragraphs.first() else {
@@ -1237,7 +1510,7 @@ fn compose_hf_line(
     };
     let mut flow_lines: Vec<LineFlow> = Vec::new();
     let mut placed_lines: Vec<ComposedLine> = Vec::new();
-    for segment in segments(paragraph) {
+    for segment in segments_with(paragraph, values) {
         let chunks = mirror_tabs(&segment.chunks);
         let (shape_runs, line_runs) = walk.runs(&chunks, table)?;
         let shaped = if shape_runs.is_empty() {
@@ -1268,10 +1541,11 @@ fn compose_hf_line(
         }
     }
     if placed_lines.len() != 1 {
-        fallback_reasons.push(FallbackReason {
-            feature: Feature::Other("multi-line header/footer".to_string()),
-            location: name.to_string(),
-        });
+        push_reason_once(
+            fallback_reasons,
+            Feature::Other("multi-line header/footer".to_string()),
+            name,
+        );
         return Ok(None);
     }
     let metrics = flow_lines[0].metrics;
@@ -2143,7 +2417,7 @@ fn expand_level_text(
 /// families over thousands of paragraphs and loading re-parses the
 /// face - faces deduplicated by (effective family, subfamily), the
 /// ToUnicode maps and the /W width maps accumulated per face.
-struct FontTable {
+pub(crate) struct FontTable {
     by_request: HashMap<(String, bool, bool), usize>,
     by_face: HashMap<(String, String), usize>,
     faces: Vec<FontFace>,
@@ -2232,8 +2506,10 @@ impl FontTable {
     }
 
     /// Finishes the render fonts with their Unicode maps and their
-    /// per-glyph widths.
-    fn finish(self) -> Vec<RenderFont> {
+    /// per-glyph widths. Pub(crate) since T20b: the engine calls it
+    /// at assembly time, after the per-page header/footer values
+    /// have joined the table.
+    pub(crate) fn finish(self) -> Vec<RenderFont> {
         self.fonts
             .into_iter()
             .zip(self.builders)
@@ -2377,15 +2653,21 @@ impl<'a> Segment<'a> {
     }
 }
 
-/// The paragraph split into breaking units (R-12 D8, T18b): a hard
-/// page break closes the page after the unit it ends and opens a new
-/// unit on the next page; a hard line break (`w:br` without a type,
-/// textWrapping) just closes the line and opens the next unit at the
-/// thread box; a column break mirrors as one space; a tab becomes a
-/// tab chunk (T18c - the tab path or the space mirror consumes it).
-/// The first unit is always present, possibly empty.
+/// The paragraph split into breaking units (R-12 D8, T18b; the
+/// field values since T20b): see [`segments_with`]. The first unit
+/// is always present, possibly empty.
 fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
-    fn walk<'a>(run: &'a Run, out: &mut Vec<Segment<'a>>) {
+    segments_with(paragraph, None)
+}
+
+/// The paragraph split into breaking units, with the field values
+/// of the page being composed (T20b, law L6): a PAGE/NUMPAGES
+/// placeholder becomes the resolved text chunk, borrowed from the
+/// run that carries it (the run of the closing `fldChar end`); any
+/// other field, and every field when `values` is `None` (the body
+/// walk), renders nothing - as ever.
+fn segments_with<'a>(paragraph: &'a Paragraph, values: Option<&FieldValues>) -> Vec<Segment<'a>> {
+    fn walk<'a>(run: &'a Run, out: &mut Vec<Segment<'a>>, values: Option<&FieldValues>) {
         for content in &run.content {
             match content {
                 RunContent::Text(value) => {
@@ -2434,7 +2716,24 @@ fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
                 }
                 RunContent::Hyperlink(hyperlink) => {
                     for nested in &hyperlink.runs {
-                        walk(nested, out);
+                        walk(nested, out, values);
+                    }
+                }
+                // T20b (law L6): with the page's field values, the
+                // placeholder becomes the resolved text chunk of
+                // the run that carries it; without values (the body
+                // walk) the field renders nothing, as ever.
+                RunContent::Field(field) => {
+                    if let Some(text) = values.and_then(|values| values.resolve(&field.instruction))
+                    {
+                        out.last_mut()
+                            .expect("the first segment opens the list")
+                            .chunks
+                            .push(Chunk {
+                                run,
+                                text,
+                                tab: false,
+                            });
                     }
                 }
                 // T19: the image always composes its own line. An
@@ -2463,7 +2762,7 @@ fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
     }
     let mut out = vec![Segment::new(false)];
     for run in &paragraph.runs {
-        walk(run, &mut out);
+        walk(run, &mut out, values);
     }
     out
 }

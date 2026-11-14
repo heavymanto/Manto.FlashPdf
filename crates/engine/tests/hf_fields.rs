@@ -74,7 +74,7 @@ fn ftr(inner: &str) -> String {
 
 /// One centered footer paragraph with a complex field (the campaign
 /// shape): a static prefix run at `prefix_rpr`, then the field runs
-/// - begin, instruction, separate, a cached result, end - with no
+/// (begin, instruction, separate, a cached result, end) with no
 /// rPr, so the value run resolves through the style chain.
 fn field_footer(prefix_rpr: &str, prefix: &str, instruction: &str, cached: &str) -> String {
     ftr(&format!(
@@ -138,7 +138,7 @@ fn compose(dir: &TempDir, spec: &DocxSpec) -> engine::Composed {
 }
 
 /// The line at `baseline`, with a useful panic otherwise.
-fn line_at<'a>(page: &'a RenderPage, baseline: i32) -> &'a pdf_out::RenderLine {
+fn line_at(page: &RenderPage, baseline: i32) -> &pdf_out::RenderLine {
     page.lines
         .iter()
         .find(|line| line.baseline_tw.get() == baseline)

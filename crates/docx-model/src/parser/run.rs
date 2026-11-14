@@ -10,7 +10,8 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::error::ModelError;
 use crate::run::{
-    BreakKind, Color, FootnoteId, Run, RunContent, ThemeFontKind, UnderlineStyle, VertAlign,
+    BreakKind, Color, FieldRef, FootnoteId, Run, RunContent, ThemeFontKind, UnderlineStyle,
+    VertAlign,
 };
 use crate::unsupported::Feature;
 use mantoconvert_units::HalfPoints;
@@ -20,17 +21,49 @@ use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepre
 use crate::image::{Dimensions, ImageRef, WrapKind};
 use mantoconvert_units::Emu;
 
+/// The complex-field state shared by every run of one paragraph
+/// (R-13 par. 5; T20b): the open-field depth - `fldChar begin`
+/// opens a field, `fldChar end` closes it, and while it is open no
+/// text flows (LibreOffice renders the field *result*) - plus the
+/// instruction accumulated from the `w:instrText` runs of the
+/// innermost open field. The accumulation only matters inside a
+/// header/footer part (law L6): there a field that closes at depth
+/// zero is classified by its instruction, and PAGE/NUMPAGES become
+/// a placeholder the engine evaluates per page. In the body the
+/// state stays depth-only - body fields report `Feature::Field`
+/// and render nothing (the T20b perimeter).
+pub(crate) struct FieldState {
+    pub(crate) depth: usize,
+    instruction: String,
+}
+
+impl FieldState {
+    pub(crate) fn new() -> Self {
+        Self {
+            depth: 0,
+            instruction: String::new(),
+        }
+    }
+}
+
+/// Whether a completed field instruction is evaluable in a part
+/// (T20b, law L6): the first whitespace token, case-insensitive,
+/// is PAGE or NUMPAGES. An empty instruction is not evaluable (an
+/// unclosed or instruction-less field keeps the honest reason).
+fn is_evaluable(instruction: &str) -> bool {
+    instruction.split_whitespace().next().is_some_and(|token| {
+        token.eq_ignore_ascii_case("page") || token.eq_ignore_ascii_case("numpages")
+    })
+}
+
 /// Parse one `w:r` whose `Start` was just read.
 ///
-/// `field_depth` is the complex-field state of the enclosing
-/// paragraph: `fldChar begin` opens a field, `fldChar end` closes
-/// it, and while it is open no text flows (R-13 par. 5:
-/// LibreOffice renders the field *result*, which the parser does
-/// not evaluate).
+/// `fields` is the complex-field state of the enclosing paragraph
+/// (see [`FieldState`]).
 pub(crate) fn parse_run(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
-    field_depth: &mut usize,
+    fields: &mut FieldState,
 ) -> Result<Run, ModelError> {
     let mut run = Run::default();
     loop {
@@ -47,19 +80,19 @@ pub(crate) fn parse_run(
                     "w:t" => {
                         if !empty {
                             let text = collect_text(scanner, "w:t")?;
-                            if *field_depth == 0 {
+                            if fields.depth == 0 {
                                 run.content.push(RunContent::Text(text));
                             }
                         }
                     }
                     "w:tab" => {
-                        if *field_depth == 0 {
+                        if fields.depth == 0 {
                             run.content.push(RunContent::Tab);
                         }
                         scanner.skip_content(empty)?;
                     }
                     "w:br" => {
-                        if *field_depth == 0 {
+                        if fields.depth == 0 {
                             run.content
                                 .push(RunContent::Break(break_kind(scanner, &element)?));
                         }
@@ -68,7 +101,7 @@ pub(crate) fn parse_run(
                     // R-13 par. 5: `w:cr` behaves like a line
                     // break.
                     "w:cr" => {
-                        if *field_depth == 0 {
+                        if fields.depth == 0 {
                             run.content.push(RunContent::Break(BreakKind::Line));
                         }
                         scanner.skip_content(empty)?;
@@ -82,13 +115,41 @@ pub(crate) fn parse_run(
                     "w:fldChar" => {
                         match scanner.attribute(&element, "w:fldCharType")?.as_deref() {
                             Some("begin") => {
-                                if *field_depth == 0 {
-                                    context.note_unsupported(Feature::Field);
+                                if fields.depth == 0 {
+                                    // The body keeps the honest
+                                    // reason at the opening tag (the
+                                    // instruction is never read
+                                    // there); a part defers the
+                                    // classification to `end`, when
+                                    // the instruction is complete.
+                                    if !context.is_part() {
+                                        context.note_unsupported(Feature::Field);
+                                    }
+                                    fields.instruction.clear();
                                 }
-                                *field_depth += 1;
+                                fields.depth += 1;
                             }
                             Some("end") => {
-                                *field_depth = field_depth.saturating_sub(1);
+                                fields.depth = fields.depth.saturating_sub(1);
+                                // T20b (law L6): inside a part, a
+                                // field that closes at depth zero is
+                                // classified by its instruction -
+                                // PAGE/NUMPAGES become a placeholder
+                                // the engine evaluates per page,
+                                // anything else keeps the honest
+                                // reason. The placeholder lands in
+                                // this run - the one that carries
+                                // the closing `fldChar end`.
+                                if context.is_part() && fields.depth == 0 {
+                                    let instruction = fields.instruction.trim().to_owned();
+                                    if is_evaluable(&instruction) {
+                                        run.content
+                                            .push(RunContent::Field(FieldRef { instruction }));
+                                    } else {
+                                        context.note_unsupported(Feature::Field);
+                                    }
+                                    fields.instruction.clear();
+                                }
                             }
                             // "separate" and friends: markers only.
                             _ => {}
@@ -97,13 +158,18 @@ pub(crate) fn parse_run(
                     }
                     "w:instrText" => {
                         // Field instruction: consumed and discarded
-                        // (R-13 par. 5). A stray instruction outside
-                        // any field still reports the feature.
-                        if *field_depth == 0 {
+                        // in the body (R-13 par. 5), accumulated in
+                        // a part for the `end` classification (T20b).
+                        // A stray instruction outside any field
+                        // still reports the feature.
+                        if fields.depth == 0 {
                             context.note_unsupported(Feature::Field);
                         }
                         if !empty {
-                            collect_text(scanner, "w:instrText")?;
+                            let text = collect_text(scanner, "w:instrText")?;
+                            if context.is_part() && fields.depth > 0 {
+                                fields.instruction.push_str(&text);
+                            }
                         }
                     }
                     // T19 (I-02 amendment, campaign «50 uguali»

@@ -72,11 +72,12 @@ fn instr(text: &str) -> String {
 
 /// The body that references one default footer part.
 fn body_with_footer() -> String {
-    format!(concat!(
+    concat!(
         r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p>"#,
         r#"<w:sectPr><w:footerReference w:type="default" r:id="rId7"/>"#,
         r#"<w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#,
-    ),)
+    )
+    .to_string()
 }
 
 fn parse_footer(inner: &str) -> Document {
@@ -263,7 +264,7 @@ fn body_complex_field_is_unchanged() {
     // document body are outside the T20b perimeter - the cached
     // text stays suppressed and `Feature::Field` stays at "body",
     // with no placeholder in the body paragraph.
-    let body = format!(concat!(
+    let body = concat!(
         r#"<w:p><w:r><w:t>testo</w:t></w:r>"#,
         r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
         r#"<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>"#,
@@ -271,7 +272,8 @@ fn body_complex_field_is_unchanged() {
         r#"<w:r><w:t>9</w:t></w:r>"#,
         r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
         r#"</w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#,
-    ),);
+    )
+    .to_string();
     let package = Package::from_bytes(&docx_with_parts(&wrap_body(&body), &rels(&[]), &[]))
         .expect("package opens");
     let document = parse(&package).expect("parse succeeds");

@@ -222,6 +222,14 @@ impl ParseContext {
         }
     }
 
+    /// Whether this context parses a header/footer part (T20b):
+    /// the part mode changes the complex-field law - a PAGE/NUMPAGES
+    /// field becomes an evaluable placeholder instead of an honest
+    /// reason (law L6 of the T20 passo-0 verbale).
+    pub(crate) fn is_part(&self) -> bool {
+        self.location != "body"
+    }
+
     /// Merge the reports of a finished part context into this one
     /// (T20a): a plain append - the same feature found in the body
     /// and in a part, or in two parts, stays on one line each,

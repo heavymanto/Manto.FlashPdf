@@ -105,18 +105,32 @@ impl Engine {
         let package = Package::open(docx)?;
         let model = docx_model::parse(&package)?;
         let styles = Styles::from_package(&package)?;
-        let walked =
+        let mut walked =
             compose::compose_document(&model, &styles, &self.store, &self.shaper, &package)?;
-        let decision = fallback_decision(&model, walked.fallback_reasons);
         let pages = paginate(&walked.layout)?;
+        // T20b (law L6): the per-page header/footer values compose
+        // between the pagination and the assembly - PAGE needs the
+        // page numbers, NUMPAGES the total - and their reasons join
+        // the decision, so the decision is built after this pass.
+        // The font table stays open until then: the values can
+        // carry glyphs the representative composition never met.
+        compose::resolve_hf_pages(
+            &model,
+            &styles,
+            &self.store,
+            &self.shaper,
+            &pages,
+            &mut walked,
+        )?;
+        let decision = fallback_decision(&model, std::mem::take(&mut walked.fallback_reasons));
         let document = assemble_document(
             &walked.section_sizes,
             &walked.lines,
             &pages,
             &walked.tables,
             &walked.hf,
-            walked.fonts,
-            walked.table_fonts,
+            walked.fonts.finish(),
+            walked.table_fonts.finish(),
             walked.images,
             metadata(&model.properties, &producer()),
         );
