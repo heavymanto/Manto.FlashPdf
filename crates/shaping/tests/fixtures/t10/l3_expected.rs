@@ -16,12 +16,12 @@
 //! deliberate act justified in the TDD report. Every reason is
 //! backed by the structural flags of the report or by the session
 //! evidence (TMP probes): a documented lacuna of the breaking slice
-//! (vertAlign, multi-column sections; the numbering, tracking/kerning
-//! and first-line lacunas closed with T12f/T12e/T18a) or
+//! (vertAlign, multi-column sections; the numbering, tracking/kerning,
+//! first-line and hard-line-break lacunas closed with
+//! T12f/T12e/T18a/T18b) or
 //! a mirror limit of the text extract
-//! (hard breaks as spaces).
+//! (hard page breaks as spaces).
 const R_BR_PAGE: &str = "hard page break (w:br type=page) mirrored as a space by the text extract";
-const R_BR_LINE: &str = "hard line break (w:br type=line) mirrored as a space by the text extract";
 const R_VERT_ALIGN: &str = "super/subscript runs (w:vertAlign) shaped at full size";
 const R_COLUMNS: &str = "two-column section with duplicate w:cols: the reference honors the first (2 columns), the model the last (single)";
 
@@ -63,57 +63,45 @@ pub const EXPECTED: &[ExpectedDoc] = &[
     },
     ExpectedDoc {
         tier: "synthetic",
-        id: "com-02",
-        not_comparable: &[],
-        divergent: &[(13, R_BR_LINE)],
-    },
-    ExpectedDoc {
-        tier: "synthetic",
-        id: "com-03",
-        not_comparable: &[],
-        divergent: &[(22, R_BR_LINE)],
-    },
-    ExpectedDoc {
-        tier: "synthetic",
         id: "com-04",
         not_comparable: &[],
-        divergent: &[(23, R_BR_PAGE), (26, R_BR_LINE)],
+        divergent: &[(23, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "com-05",
         not_comparable: &[],
-        divergent: &[(25, R_BR_PAGE), (29, R_BR_LINE)],
+        divergent: &[(25, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "com-06",
         not_comparable: &[],
-        divergent: &[(26, R_BR_PAGE), (34, R_BR_LINE)],
+        divergent: &[(26, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "com-07",
         not_comparable: &[],
-        divergent: &[(27, R_BR_PAGE), (35, R_BR_LINE)],
+        divergent: &[(27, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "com-08",
         not_comparable: &[],
-        divergent: &[(28, R_BR_PAGE), (36, R_BR_LINE)],
+        divergent: &[(28, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "com-09",
         not_comparable: &[3],
-        divergent: &[(29, R_BR_PAGE), (37, R_BR_LINE)],
+        divergent: &[(29, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "com-10",
         not_comparable: &[3],
-        divergent: &[(30, R_BR_PAGE), (38, R_BR_LINE)],
+        divergent: &[(30, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
@@ -303,16 +291,10 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         ],
     },
     ExpectedDoc {
-        tier: "laundered",
-        id: "com-02",
-        not_comparable: &[],
-        divergent: &[(13, R_BR_LINE)],
-    },
-    ExpectedDoc {
         tier: "stress",
         id: "com-long",
         not_comparable: &[],
-        divergent: &[(26, R_BR_PAGE), (34, R_BR_LINE)],
+        divergent: &[(26, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "stress",

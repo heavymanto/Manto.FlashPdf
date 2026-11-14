@@ -29,12 +29,16 @@ started or stopped diverging, and the reason must be known first.
 Reason classification (frozen 2026-11-10, first full run; the
 title-tracking class left the taxonomy on 2026-11-13, T12e; the
 numbering class left it on 2026-11-13, T12f; the hanging/first-line
-classes left it on 2026-11-14, T18a):
+classes left it on 2026-11-14, T18a; the br-line class left it on
+2026-11-14, T18b):
 - numbering 0 since T12f (2026-11-13): the dangling-numPr indent
   suppression (R-05 par. 4.6 errata) models the reference, the 121
   frozen paragraphs match;
-- br-page 40 / br-line 11: hard breaks mirrored as spaces by the
-  R-13 extract;
+- br-page 40: hard page breaks mirrored as spaces by the R-13
+  extract (the page split is the paginator's, not the breaker's);
+- br-line 0 since T18b (2026-11-14): a `w:br` textWrapping closes
+  the line and the next unit breaks at the thread, the 11 frozen
+  paragraphs match;
 - hanging 0 / first-line 0 since T18a (2026-11-14): the first-line
   geometry lives in the breaking thread (first line owns its box),
   the 27 frozen paragraphs match;
@@ -85,8 +89,11 @@ REASONS = {
     # other flags or to UNEXPLAINED - the guard fails loudly.
     "br-page": "hard page break (w:br type=page) mirrored as a space by the text "
     "extract",
-    "br-line": "hard line break (w:br type=line) mirrored as a space by the text "
-    "extract",
+    # "br-line" left the taxonomy on 14 Nov 2026 (T18b): a `w:br`
+    # textWrapping closes the line and the next unit breaks at the
+    # thread, the 11 frozen paragraphs match the golden. A hard line
+    # break that diverges again falls through to the other flags or
+    # to UNEXPLAINED - the guard fails loudly.
     # "hanging" and "first-line" left the taxonomy on 14 Nov 2026
     # (T18a): the first-line geometry lives in the breaking thread
     # now (first line owns its box), the 24+3 frozen paragraphs
@@ -105,7 +112,6 @@ REASONS = {
 # Flag priority (defensive: no multi-flag paragraph exists in the corpus).
 FLAG_PRIORITY = [
     "br-page",
-    "br-line",
     "vert-align",
 ]
 
@@ -113,7 +119,8 @@ EXPECTED_TOTALS = {
     # "numbering": 121 - closed by T12f (13 Nov 2026), removed: the
     # dangling-numPr suppression models the reference indent.
     "br-page": 40,
-    "br-line": 11,
+    # "br-line": 11 - closed by T18b (14 Nov 2026), removed: the
+    # textWrapping break closes the line.
     # "hanging": 24 / "first-line": 3 - closed by T18a (14 Nov
     # 2026), removed: the first-line geometry lives in the thread.
     "vert-align": 3,
@@ -258,7 +265,6 @@ labels = sorted(
 
 const_names = {
     "br-page": "BR_PAGE",
-    "br-line": "BR_LINE",
     "vert-align": "VERT_ALIGN",
     "columns": "COLUMNS",
 }
@@ -283,10 +289,11 @@ out.append(
 //! deliberate act justified in the TDD report. Every reason is
 //! backed by the structural flags of the report or by the session
 //! evidence (TMP probes): a documented lacuna of the breaking slice
-//! (vertAlign, multi-column sections; the numbering, tracking/kerning
-//! and first-line lacunas closed with T12f/T12e/T18a) or
+//! (vertAlign, multi-column sections; the numbering, tracking/kerning,
+//! first-line and hard-line-break lacunas closed with
+//! T12f/T12e/T18a/T18b) or
 //! a mirror limit of the text extract
-//! (hard breaks as spaces)."""
+//! (hard page breaks as spaces)."""
 )
 
 for key, name in const_names.items():
