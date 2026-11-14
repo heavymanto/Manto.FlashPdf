@@ -1,0 +1,300 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the field evaluation in header/footer parts (task
+//! T20b, campaign «50 uguali» - law L6 of the passo-0 verbale): a
+//! complex field whose instruction is PAGE or NUMPAGES (first
+//! whitespace token, case-insensitive) becomes a placeholder the
+//! engine can evaluate per page - `RunContent::Field` emitted into
+//! the run that carries the closing `fldChar end`, the cached
+//! result runs dropped. Every other instruction (DATE, SEQ, ...)
+//! keeps the honest `Feature::Field` at the part location, and the
+//! body complex fields are unchanged (control).
+//!
+//! Law detail pinned at RED: the placeholder instruction is the
+//! concatenation of the `w:instrText` runs of the field, trimmed at
+//! both edges (the engine classifies on the first whitespace token,
+//! so the raw edge whitespace carries no meaning).
+
+mod common;
+
+use common::{W_NS, docx_with_parts, wrap_body};
+use docx_model::{Document, Feature, FieldRef, RunContent, parse};
+use ooxml_pkg::Package;
+
+/// One document-part rels XML with the given relationships.
+fn rels(entries: &[(&str, &str, &str)]) -> String {
+    let body: String = entries
+        .iter()
+        .map(|(id, kind, target)| {
+            format!(
+                r#"<Relationship Id="{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>"#
+            )
+        })
+        .collect();
+    format!(
+        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{body}</Relationships>"#
+    )
+}
+
+/// A `w:ftr` part wrapping the given inner XML.
+fn ftr(inner: &str) -> String {
+    format!(r#"<?xml version="1.0"?><w:ftr xmlns:w="{W_NS}">{inner}</w:ftr>"#)
+}
+
+/// A centered footer paragraph with one complex field: the given
+/// static prefix run, then `fldChar begin`, the instruction runs
+/// (already wrapped in `w:instrText` by the caller), `fldChar
+/// separate`, a cached result run and `fldChar end`. The end run
+/// carries a distinctive 8 pt size so a test can pin where the
+/// placeholder lands.
+fn field_paragraph(prefix: &str, instr_runs: &str, cached: &str, end_rpr: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
+            r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+            r#"{}"#,
+            r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+            r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r>"#,
+            r#"<w:r>{}<w:fldChar w:fldCharType="end"/></w:r>"#,
+            r#"</w:p>"#,
+        ),
+        prefix, instr_runs, cached, end_rpr
+    )
+}
+
+/// One instruction run with the raw text of `w:instrText`.
+fn instr(text: &str) -> String {
+    format!(r#"<w:r><w:instrText xml:space="preserve">{text}</w:instrText></w:r>"#)
+}
+
+/// The body that references one default footer part.
+fn body_with_footer() -> String {
+    format!(concat!(
+        r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p>"#,
+        r#"<w:sectPr><w:footerReference w:type="default" r:id="rId7"/>"#,
+        r#"<w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#,
+    ),)
+}
+
+fn parse_footer(inner: &str) -> Document {
+    let package = Package::from_bytes(&docx_with_parts(
+        &wrap_body(&body_with_footer()),
+        &rels(&[("rId7", "footer", "footer1.xml")]),
+        &[("word/footer1.xml", &ftr(inner))],
+    ))
+    .expect("package opens");
+    parse(&package).expect("parse succeeds")
+}
+
+/// The single paragraph of the parsed footer part.
+fn footer_paragraph(document: &Document) -> &docx_model::Paragraph {
+    &document
+        .header_footer_parts
+        .get("word/footer1.xml")
+        .expect("the footer part is parsed")
+        .paragraphs[0]
+}
+
+/// The field placeholders of the footer paragraph, in run order.
+fn placeholders(paragraph: &docx_model::Paragraph) -> Vec<&FieldRef> {
+    paragraph
+        .runs
+        .iter()
+        .flat_map(|run| {
+            run.content.iter().filter_map(|content| match content {
+                RunContent::Field(field) => Some(field),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
+/// The visible text of the footer paragraph, flattened from its
+/// runs.
+fn para_text(paragraph: &docx_model::Paragraph) -> String {
+    paragraph
+        .runs
+        .iter()
+        .flat_map(|run| {
+            run.content.iter().filter_map(|content| match content {
+                RunContent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
+fn features(document: &Document) -> Vec<&Feature> {
+    document
+        .unsupported_features()
+        .iter()
+        .map(|found| &found.feature)
+        .collect()
+}
+
+// --- PAGE/NUMPAGES become placeholders --------------------------------------
+
+#[test]
+fn page_field_in_footer_becomes_a_placeholder() {
+    // L6: a complex PAGE field inside a footer part produces one
+    // `RunContent::Field` placeholder (the engine evaluates it per
+    // page) and reports nothing - PAGE is inside the T20b
+    // perimeter.
+    let document = parse_footer(&field_paragraph("Pagina ", &instr(" PAGE "), "9", ""));
+    let placeholders = placeholders(footer_paragraph(&document));
+    assert_eq!(
+        placeholders.len(),
+        1,
+        "the PAGE field must become exactly one placeholder"
+    );
+    assert_eq!(placeholders[0].instruction, "PAGE");
+    assert!(
+        features(&document).is_empty(),
+        "an evaluable field reports nothing, got {:?}",
+        features(&document)
+    );
+}
+
+#[test]
+fn numpages_instruction_accumulates_across_instrtext_runs() {
+    // The instruction can span several `w:instrText` runs and carry
+    // switches: the placeholder keeps the concatenation, trimmed -
+    // "NUMPAGES \\* MERGEFORMAT", never the cached "8".
+    let document = parse_footer(&field_paragraph(
+        "di ",
+        &format!("{}{}", instr(" NUMPAGES"), instr(" \\* MERGEFORMAT ")),
+        "8",
+        "",
+    ));
+    let placeholders = placeholders(footer_paragraph(&document));
+    assert_eq!(placeholders.len(), 1);
+    assert_eq!(placeholders[0].instruction, "NUMPAGES \\* MERGEFORMAT");
+    assert!(
+        features(&document).is_empty(),
+        "an evaluable field reports nothing, got {:?}",
+        features(&document)
+    );
+}
+
+#[test]
+fn page_instruction_is_case_insensitive() {
+    // The classification reads the first whitespace token
+    // case-insensitively: " Page " is PAGE.
+    let document = parse_footer(&field_paragraph("Pag. ", &instr(" Page "), "9", ""));
+    let placeholders = placeholders(footer_paragraph(&document));
+    assert_eq!(placeholders.len(), 1);
+    assert!(
+        features(&document).is_empty(),
+        "a case variant of PAGE reports nothing, got {:?}",
+        features(&document)
+    );
+}
+
+#[test]
+fn cached_result_runs_do_not_render_and_the_placeholder_sits_in_the_end_run() {
+    // The cached value between `separate` and `end` never renders
+    // (the engine evaluates fresh values), and the placeholder is
+    // emitted into the run that carries the closing `fldChar end` -
+    // pinned here by that run's distinctive 8 pt size.
+    let document = parse_footer(&field_paragraph(
+        "Pagina ",
+        &instr(" PAGE "),
+        "7",
+        r#"<w:rPr><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr>"#,
+    ));
+    let paragraph = footer_paragraph(&document);
+    assert_eq!(
+        para_text(paragraph),
+        "Pagina ",
+        "the cached result must not survive as text"
+    );
+    let end_runs: Vec<&docx_model::Run> = paragraph
+        .runs
+        .iter()
+        .filter(|run| run.props.font_size.map(|size| size.get()) == Some(16))
+        .collect();
+    assert_eq!(
+        end_runs.len(),
+        1,
+        "the fixture writes exactly one 8 pt run (the end run)"
+    );
+    assert!(
+        end_runs[0]
+            .content
+            .iter()
+            .any(|content| matches!(content, RunContent::Field(_))),
+        "the placeholder must sit in the run that closes the field"
+    );
+}
+
+// --- every other instruction stays honest ------------------------------------
+
+#[test]
+fn date_field_in_footer_stays_an_honest_reason() {
+    // Control (green today, must stay green): only PAGE and NUMPAGES
+    // are evaluable - a DATE field keeps the honest `Feature::Field`
+    // at the part location and produces no placeholder.
+    let document = parse_footer(&field_paragraph("del ", &instr(" DATE "), "10/11/2026", ""));
+    let paragraph = footer_paragraph(&document);
+    assert!(
+        placeholders(paragraph).is_empty(),
+        "a DATE field must not become a placeholder"
+    );
+    assert_eq!(
+        document
+            .unsupported_features()
+            .iter()
+            .filter(|found| found.feature == Feature::Field)
+            .map(|found| found.location.as_str())
+            .collect::<Vec<_>>(),
+        vec!["word/footer1.xml"],
+        "the DATE field must report Feature::Field at the part location"
+    );
+}
+
+// --- the body is unchanged ----------------------------------------------------
+
+#[test]
+fn body_complex_field_is_unchanged() {
+    // Control (green today, must stay green): fields in the
+    // document body are outside the T20b perimeter - the cached
+    // text stays suppressed and `Feature::Field` stays at "body",
+    // with no placeholder in the body paragraph.
+    let body = format!(concat!(
+        r#"<w:p><w:r><w:t>testo</w:t></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+        r#"<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+        r#"<w:r><w:t>9</w:t></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r#"</w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#,
+    ),);
+    let package = Package::from_bytes(&docx_with_parts(&wrap_body(&body), &rels(&[]), &[]))
+        .expect("package opens");
+    let document = parse(&package).expect("parse succeeds");
+    let docx_model::Block::Paragraph(paragraph) = &document.sections[0].body[0] else {
+        panic!("the first block is a paragraph");
+    };
+    assert!(
+        placeholders(paragraph).is_empty(),
+        "a body field must not become a placeholder"
+    );
+    assert_eq!(
+        para_text(paragraph),
+        "testo",
+        "the cached body result stays suppressed"
+    );
+    assert_eq!(
+        document
+            .unsupported_features()
+            .iter()
+            .filter(|found| found.feature == Feature::Field)
+            .map(|found| found.location.as_str())
+            .collect::<Vec<_>>(),
+        vec!["body"],
+        "the body field keeps its honest reason"
+    );
+}
