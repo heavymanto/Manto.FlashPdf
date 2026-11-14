@@ -480,7 +480,15 @@ fn stream_payload(body: &[u8]) -> Option<Vec<u8>> {
     let at = find(body, b"stream")?;
     let start = at + b"stream".len() + line_skip(&body[at + b"stream".len()..]);
     let end = find(&body[start..], b"endstream")? + start;
-    Some(body[start..end].to_vec())
+    // The writer separates the data from `endstream` with a line
+    // break; it is a separator, not payload.
+    let payload = &body[start..end];
+    let payload = payload
+        .strip_suffix(b"\r\n")
+        .or_else(|| payload.strip_suffix(b"\n"))
+        .or_else(|| payload.strip_suffix(b"\r"))
+        .unwrap_or(payload);
+    Some(payload.to_vec())
 }
 
 /// Up to `max` ASCII numbers starting at `bytes`.

@@ -145,6 +145,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
                 stretchable: false,
             },
         ],
+        images: Vec::new(),
         width_pt: 70.0,
     };
     let last = ComposedLine {
@@ -159,6 +160,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
             run: 0,
             stretchable: false,
         }],
+        images: Vec::new(),
         width_pt: 30.0,
     };
     let pilcrow = ComposedLine {
@@ -168,6 +170,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         anchors: Vec::new(),
         runs: Vec::new(),
         glyphs: Vec::new(),
+        images: Vec::new(),
         width_pt: 0.0,
     };
     let paragraphs = vec![vec![first, last], vec![pilcrow]];
@@ -225,6 +228,7 @@ fn the_assembly_places_lines_by_page_and_section() {
         &[],
         Vec::new(),
         Vec::new(),
+        Vec::new(),
         Metadata {
             title: Some("Assembly probe".to_string()),
             ..Metadata::default()
@@ -273,6 +277,7 @@ fn every_page_takes_the_size_of_its_section() {
         &paragraphs,
         &[empty],
         &[],
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Metadata::default(),

@@ -21,6 +21,7 @@
 
 pub mod align;
 pub mod compose;
+mod image;
 
 use std::path::Path;
 
@@ -104,7 +105,8 @@ impl Engine {
         let package = Package::open(docx)?;
         let model = docx_model::parse(&package)?;
         let styles = Styles::from_package(&package)?;
-        let walked = compose::compose_document(&model, &styles, &self.store, &self.shaper)?;
+        let walked =
+            compose::compose_document(&model, &styles, &self.store, &self.shaper, &package)?;
         let decision = fallback_decision(&model, walked.fallback_reasons);
         let pages = paginate(&walked.layout)?;
         let document = assemble_document(
@@ -114,6 +116,7 @@ impl Engine {
             &walked.tables,
             walked.fonts,
             walked.table_fonts,
+            walked.images,
             metadata(&model.properties, &producer()),
         );
         Ok(Composed {

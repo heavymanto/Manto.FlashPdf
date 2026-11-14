@@ -31,7 +31,7 @@ pub use merge::merge;
 pub use render::render;
 pub use types::{
     Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, PostUnderline, RenderDocument,
-    RenderFill, RenderFont, RenderLine, RenderPage, RenderRule, RenderTable, RenderTableStroke,
-    RenderTableVertical, UnderlineGeometry,
+    RenderFill, RenderFont, RenderImage, RenderImageXObject, RenderLine, RenderPage, RenderRule,
+    RenderTable, RenderTableStroke, RenderTableVertical, UnderlineGeometry,
 };
 pub use underline::underline_geometry;

@@ -22,6 +22,10 @@ pub struct RenderDocument {
     pub pages: Vec<RenderPage>,
     /// The font programs, index-addressed by `PlacedRun::font`.
     pub fonts: Vec<RenderFont>,
+    /// The image XObjects, index-addressed by `RenderImage::image`
+    /// (I-07 amendment, T19): interned by the composition, one
+    /// object per distinct image.
+    pub images: Vec<RenderImageXObject>,
     /// The Info dict fields (I-07 Q4: no XMP in T12).
     pub metadata: Metadata,
 }
@@ -128,11 +132,48 @@ pub struct RenderTableVertical {
 }
 
 /// One placed line (I-07): the baseline distance from the page top
-/// in twips and the runs, left to right.
+/// in twips, the runs left to right and the placed images (I-07
+/// amendment, T19).
 #[derive(Debug, Clone)]
 pub struct RenderLine {
     pub baseline_tw: Twips,
     pub runs: Vec<PlacedRun>,
+    /// The images of the line (I-07 amendment, T19): an image is an
+    /// unbreakable inline box that composes its own line, so the
+    /// production walk never mixes runs and images - but the
+    /// contract allows both.
+    pub images: Vec<RenderImage>,
+}
+
+/// One placed image (I-07 amendment, T19): the XObject index and
+/// the drawn box in twips. The image bottom sits on the line
+/// baseline; `w:jc` applies normally through the x origin.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderImage {
+    /// Index into `RenderDocument::images`.
+    pub image: usize,
+    /// Left edge of the drawn box, in twips.
+    pub x_tw: Twips,
+    /// Drawn width in twips (`wp:extent` cx, EMU / 635).
+    pub width_tw: Twips,
+    /// Drawn height in twips (`wp:extent` cy, EMU / 635).
+    pub height_tw: Twips,
+}
+
+/// One interned PNG ready for embedding (I-07 amendment, T19): the
+/// pixel dimensions and the concatenated IDAT payload. The
+/// passthrough law: the PNG's own deflate stream is copied verbatim
+/// as a `/FlateDecode` stream with the PNG predictors declared in
+/// `/DecodeParms` - zero re-encoding, pixel-identical output (the
+/// reference re-encodes instead: declared difference).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderImageXObject {
+    /// Pixel width from IHDR.
+    pub width_px: u32,
+    /// Pixel height from IHDR.
+    pub height_px: u32,
+    /// The IDAT chunks concatenated, verbatim.
+    pub idat: Vec<u8>,
 }
 
 /// One placed run (I-07): face, body size, origin, color, underline

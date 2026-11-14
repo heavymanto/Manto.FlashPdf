@@ -182,15 +182,11 @@ fn the_image_xobject_is_a_verbatim_idat_passthrough() {
     assert_eq!(emitted.numbers_after(b"/Predictor", 1), vec![15.0]);
     assert_eq!(emitted.numbers_after(b"/Colors", 1), vec![3.0]);
     assert_eq!(emitted.numbers_after(b"/Columns", 1), vec![2.0]);
-    let bits = emitted.numbers_after(b"/BitsPerComponent", 2);
+    let bits = emitted.numbers_after(b"/BitsPerComponent", 1);
     assert_eq!(
-        bits.len(),
-        2,
+        bits,
+        vec![8.0, 8.0],
         "the image dict and the DecodeParms both carry the bit depth"
-    );
-    assert!(
-        bits.iter().all(|&value| value == 8.0),
-        "8 bits per component in both places, got {bits:?}"
     );
     assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 1);
     assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 1);

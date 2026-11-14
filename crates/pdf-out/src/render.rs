@@ -8,12 +8,14 @@
 
 use std::collections::BTreeSet;
 
-use pdf_writer::types::{CidFontType, SystemInfo, UnicodeCmap};
-use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Settings, Str, TextStr};
+use pdf_writer::types::{CidFontType, Predictor, SystemInfo, UnicodeCmap};
+use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, Str, TextStr};
 use subsetter::GlyphRemapper;
 
 use crate::numbers::{color4, round4};
-use crate::types::{Color, PdfOutError, RenderDocument, RenderFont, RenderPage};
+use crate::types::{
+    Color, PdfOutError, RenderDocument, RenderFont, RenderImageXObject, RenderPage,
+};
 use crate::underline::underline_geometry;
 
 /// The deterministic subset tag every embedded face carries
@@ -47,6 +49,7 @@ pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
             cmap: refs.next(),
         })
         .collect();
+    let image_ids: Vec<Ref> = (0..document.images.len()).map(|_| refs.next()).collect();
     let page_ids: Vec<(Ref, Ref)> = (0..document.pages.len())
         .map(|_| (refs.next(), refs.next()))
         .collect();
@@ -60,10 +63,14 @@ pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
     for (index, font) in document.fonts.iter().enumerate() {
         write_font(&mut pdf, &font_ids[index], font, &subsets[index]);
     }
+    for (index, image) in document.images.iter().enumerate() {
+        write_image_xobject(&mut pdf, image_ids[index], image);
+    }
 
     let context = PageContext {
         document,
         font_ids: &font_ids,
+        image_ids: &image_ids,
         subsets: &subsets,
     };
     for ((page_id, content_id), page) in page_ids.iter().zip(&document.pages) {
@@ -132,6 +139,15 @@ fn used_glyphs(document: &RenderDocument) -> Result<Vec<BTreeSet<u16>>, PdfOutEr
     let mut used: Vec<BTreeSet<u16>> = vec![BTreeSet::new(); document.fonts.len()];
     for (page_index, page) in document.pages.iter().enumerate() {
         for line in &page.lines {
+            for image in &line.images {
+                if image.image >= document.images.len() {
+                    return Err(PdfOutError::InvalidDocument(format!(
+                        "page {page_index}: line references image {} but the document has {}",
+                        image.image,
+                        document.images.len()
+                    )));
+                }
+            }
             for run in &line.runs {
                 let Some(font) = document.fonts.get(run.font) else {
                     return Err(PdfOutError::InvalidDocument(format!(
@@ -320,7 +336,29 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
 struct PageContext<'a> {
     document: &'a RenderDocument,
     font_ids: &'a [FontIds],
+    image_ids: &'a [Ref],
     subsets: &'a [FontSubset],
+}
+
+/// Writes one image XObject (I-07 amendment, T19): the IDAT payload
+/// verbatim as a `/FlateDecode` stream with the PNG predictors
+/// declared in `/DecodeParms` - the passthrough law, no re-encoding
+/// (the reference re-encodes: pixel-identical output, declared
+/// difference).
+fn write_image_xobject(pdf: &mut Pdf, id: Ref, image: &RenderImageXObject) {
+    let mut xobject = pdf.image_xobject(id, &image.idat);
+    xobject
+        .width(image.width_px as i32)
+        .height(image.height_px as i32)
+        .color_space_name(Name(b"DeviceRGB"))
+        .bits_per_component(8)
+        .filter(Filter::FlateDecode);
+    let mut parms = xobject.decode_parms();
+    parms
+        .predictor(Predictor::PngOptimum)
+        .colors(3)
+        .columns(image.width_px as i32)
+        .bits_per_component(8);
 }
 
 /// Writes one page object and its content stream.
@@ -348,6 +386,14 @@ fn write_page(
             fonts.pair(Name(name.as_bytes()), ids.type0);
         }
         fonts.finish();
+        if !context.image_ids.is_empty() {
+            let mut xobjects = resources.x_objects();
+            for (index, id) in context.image_ids.iter().enumerate() {
+                let name = format!("Im{index}");
+                xobjects.pair(Name(name.as_bytes()), *id);
+            }
+            xobjects.finish();
+        }
         resources.finish();
     }
     page_writer.finish();
@@ -449,6 +495,29 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         }
     }
     content.end_text();
+
+    // The image XObjects (I-07 amendment, T19): one saved state per
+    // image, `q w 0 0 h x y cm /ImN Do Q` - the unit square scaled
+    // to the drawn box, its bottom on the line baseline, painted
+    // outside the text objects like the strokes (XObjects are not
+    // allowed between BT and ET either).
+    for line in &page.lines {
+        for image in &line.images {
+            let baseline = round4(line.baseline_tw.to_points());
+            let name = format!("Im{}", image.image);
+            content.save_state();
+            content.transform([
+                round4(image.width_tw.to_points()) as f32,
+                0.0,
+                0.0,
+                round4(image.height_tw.to_points()) as f32,
+                round4(image.x_tw.to_points()) as f32,
+                round4(height - baseline) as f32,
+            ]);
+            content.x_object(Name(name.as_bytes()));
+            content.restore_state();
+        }
+    }
 
     // The pBdr bottom rules (I-07 amendment): one horizontal
     // stroke per rule, after the underline strokes. The centerline

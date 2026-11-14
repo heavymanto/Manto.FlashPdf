@@ -32,6 +32,7 @@ fn empty_pages_document(metadata: Metadata) -> RenderDocument {
             rules: Vec::new(),
             tables: Vec::new(),
         }],
+        images: Vec::new(),
         fonts: Vec::new(),
         metadata,
     }

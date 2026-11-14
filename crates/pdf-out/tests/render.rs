@@ -38,6 +38,7 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 baseline_tw: Twips::new(2000),
+                images: Vec::new(),
                 runs: vec![PlacedRun {
                     font: 0,
                     size_pt: 11.0,
@@ -60,6 +61,7 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
             rules: Vec::new(),
             tables: Vec::new(),
         }],
+        images: Vec::new(),
         fonts: vec![probe_font(&spec, "ProbeFace")],
         metadata: probe_metadata(),
     }
@@ -97,6 +99,7 @@ fn approx(a: f64, b: f64) -> bool {
 fn an_empty_document_renders_a_zero_page_pdf() {
     let doc = RenderDocument {
         pages: Vec::new(),
+        images: Vec::new(),
         fonts: Vec::new(),
         metadata: probe_metadata(),
     };

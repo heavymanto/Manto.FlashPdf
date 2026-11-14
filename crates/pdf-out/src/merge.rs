@@ -14,7 +14,7 @@
 //! parsed here (a declared non-goal of I-09: merging foreign PDFs
 //! is a separate feature, if ever, with its own ADR).
 
-use crate::types::{Metadata, PdfOutError, RenderDocument, RenderFont};
+use crate::types::{Metadata, PdfOutError, RenderDocument, RenderFont, RenderImageXObject};
 
 /// Fuses `documents` into one render document (I-07 amendment).
 /// Faces deduplicate by `(bytes, face_index)` - the same program in
@@ -34,6 +34,7 @@ pub fn merge(documents: &[RenderDocument]) -> Result<RenderDocument, PdfOutError
 
     let mut pages = Vec::new();
     let mut fonts: Vec<RenderFont> = Vec::new();
+    let mut images: Vec<RenderImageXObject> = Vec::new();
     for document in documents {
         // Old font index -> merged index, per document.
         let mut remap = Vec::with_capacity(document.fonts.len());
@@ -64,11 +65,33 @@ pub fn merge(documents: &[RenderDocument]) -> Result<RenderDocument, PdfOutError
             };
             remap.push(merged);
         }
+        // Old image index -> merged index: an identical XObject
+        // (same dimensions and payload) dedups, mirroring the font
+        // law.
+        let mut image_remap = Vec::with_capacity(document.images.len());
+        for image in &document.images {
+            let merged = match images.iter().position(|existing| {
+                existing.width_px == image.width_px
+                    && existing.height_px == image.height_px
+                    && existing.idat == image.idat
+            }) {
+                Some(index) => index,
+                None => {
+                    let index = images.len();
+                    images.push(image.clone());
+                    index
+                }
+            };
+            image_remap.push(merged);
+        }
         for page in &document.pages {
             let mut page = page.clone();
             for line in &mut page.lines {
                 for run in &mut line.runs {
                     run.font = remap[run.font];
+                }
+                for image in &mut line.images {
+                    image.image = image_remap[image.image];
                 }
             }
             pages.push(page);
@@ -78,6 +101,7 @@ pub fn merge(documents: &[RenderDocument]) -> Result<RenderDocument, PdfOutError
     Ok(RenderDocument {
         pages,
         fonts,
+        images,
         metadata: Metadata {
             title: None,
             author: None,

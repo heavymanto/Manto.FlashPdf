@@ -55,6 +55,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 baseline_tw: Twips::new(2000),
+                images: Vec::new(),
                 runs: vec![PlacedRun {
                     font,
                     size_pt: 11.0,
@@ -71,6 +72,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
             rules: Vec::new(),
             tables: Vec::new(),
         }],
+        images: Vec::new(),
         fonts: vec![probe_font(spec, "ProbeFace")],
         metadata: Metadata {
             title: Some("Source".to_string()),

@@ -51,6 +51,7 @@ fn palette_document(underline: bool) -> RenderDocument {
         .enumerate()
         .map(|(index, &(r, g, b))| RenderLine {
             baseline_tw: Twips::new(2000 + 240 * index as i32),
+            images: Vec::new(),
             runs: vec![PlacedRun {
                 font: 0,
                 size_pt: 11.0,
@@ -77,6 +78,7 @@ fn palette_document(underline: bool) -> RenderDocument {
             rules: Vec::new(),
             tables: Vec::new(),
         }],
+        images: Vec::new(),
         fonts: vec![RenderFont {
             name: "ProbeFace".to_string(),
             bytes: face_bytes(&spec),

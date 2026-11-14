@@ -34,6 +34,7 @@ fn document(rules: Vec<RenderRule>) -> RenderDocument {
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 baseline_tw: Twips::new(896),
+                images: Vec::new(),
                 runs: vec![PlacedRun {
                     font: 0,
                     size_pt: 11.0,
@@ -50,6 +51,7 @@ fn document(rules: Vec<RenderRule>) -> RenderDocument {
             rules,
             tables: Vec::new(),
         }],
+        images: Vec::new(),
         fonts: vec![RenderFont {
             name: "ProbeFace".to_string(),
             bytes: face_bytes(&spec),

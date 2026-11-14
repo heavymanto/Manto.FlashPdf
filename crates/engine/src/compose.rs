@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color as DocxColor, DocProperties,
-    Document, Feature, LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section,
+    Document, Feature, ImageRef, LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section,
     TabAlignment, TabStop, Table, TableCell, VMerge, VertAlign,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
@@ -36,15 +36,18 @@ use layout::{
     ParagraphFlow, SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
 };
 use mantoconvert_units::Twips;
+use ooxml_pkg::Package;
 use pdf_out::{
-    Metadata, PostUnderline, RenderDocument, RenderFill, RenderFont, RenderLine, RenderPage,
-    RenderRule, RenderTable, RenderTableStroke, RenderTableVertical,
+    Metadata, PostUnderline, RenderDocument, RenderFill, RenderFont, RenderImageXObject,
+    RenderLine, RenderPage, RenderRule, RenderTable, RenderTableStroke, RenderTableVertical,
 };
 use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper};
 
 use crate::EngineError;
 use crate::FallbackReason;
-use crate::align::{ComposedLine, LineAnchor, LineGlyph, LineRun, MarkerRun, place_line};
+use crate::align::{
+    ComposedLine, LineAnchor, LineGlyph, LineImage, LineRun, MarkerRun, place_images, place_line,
+};
 
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
@@ -193,6 +196,11 @@ pub fn vert_align_run(
 /// baseline after the body lines, and the cell fonts merged into
 /// the render table (a document without tables merges nothing, so
 /// its bytes cannot move).
+#[allow(clippy::too_many_arguments)] // the assembly consumes the
+// walk output one stream at a time: fonts, cell fonts, images and
+// metadata are independent tables, bundling them into one struct
+// would hide that the first three merge while the last survives
+// verbatim (T19: `images` joins the list).
 pub fn assemble_document(
     section_sizes: &[(i32, i32)],
     paragraphs: &[Vec<ComposedLine>],
@@ -200,6 +208,7 @@ pub fn assemble_document(
     tables: &[ComposedTable],
     fonts: Vec<RenderFont>,
     table_fonts: Vec<RenderFont>,
+    images: Vec<RenderImageXObject>,
     metadata: Metadata,
 ) -> RenderDocument {
     // T17e: the isolation law of T17c ends here - the cell fonts
@@ -217,6 +226,7 @@ pub fn assemble_document(
                     RenderLine {
                         baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
                         runs: place_line(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
+                        images: place_images(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                     }
                 })
                 .collect();
@@ -239,6 +249,9 @@ pub fn assemble_document(
                         lines.push(RenderLine {
                             baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
                             runs,
+                            // T19: cell composition places no image
+                            // (the table-level reason already says so).
+                            images: Vec::new(),
                         });
                     }
                 }
@@ -272,6 +285,7 @@ pub fn assemble_document(
     RenderDocument {
         pages,
         fonts,
+        images,
         metadata,
     }
 }
@@ -572,6 +586,10 @@ pub(crate) struct WalkOutput {
     /// the two tables (T17e), so a document without tables cannot
     /// move its rendered bytes.
     pub(crate) table_fonts: Vec<RenderFont>,
+    /// The interned image XObjects (T19): one entry per distinct
+    /// media part the walk placed, in first-use order - the font
+    /// interning law mirrored onto the images.
+    pub(crate) images: Vec<RenderImageXObject>,
 }
 
 /// One composed table (T17c, I-08 amendment - ratifica differita
@@ -650,6 +668,7 @@ pub(crate) fn compose_document(
     styles: &Styles,
     store: &FontStore,
     shaper: &Shaper,
+    package: &Package,
 ) -> Result<WalkOutput, EngineError> {
     let sections: Vec<SectionFrame> = document
         .sections
@@ -697,6 +716,9 @@ pub(crate) fn compose_document(
     // shallower paragraph resets the deeper levels.
     let mut numbering_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
     let mut fallback_reasons: Vec<FallbackReason> = Vec::new();
+    // T19: the interned image XObjects - one per distinct media
+    // part the walk places, first use wins.
+    let mut images = ImageTable::new();
 
     for (section_index, section) in document.sections.iter().enumerate() {
         for (block_index, block) in section.body.iter().enumerate() {
@@ -718,6 +740,15 @@ pub(crate) fn compose_document(
                 {
                     blocks.push(FlowBlock::Table(tables.len()));
                     tables.push(composed);
+                }
+                // T19: an image inside a cell does not place (the
+                // declared perimeter) - the honest reason, once per
+                // table that carries one, nested tables included.
+                if table_carries_image(block) {
+                    fallback_reasons.push(FallbackReason {
+                        feature: Feature::Other("image in table cell".to_string()),
+                        location: format!("body[{block_index}]"),
+                    });
                 }
                 continue;
             };
@@ -824,6 +855,49 @@ pub(crate) fn compose_document(
                 .copied()
                 .collect();
             for (number, segment) in segment_list.iter().enumerate() {
+                // T19: an image segment composes its own line - the
+                // unbreakable inline box, bottom on the baseline,
+                // always alone (mixed text+image is a declared
+                // lacuna). The first line of the first segment
+                // honors the first-line box, like the text.
+                if let Some(image_ref) = &segment.image {
+                    let width_tw = emu_to_twips(image_ref.dimensions.width.get());
+                    let height_tw = emu_to_twips(image_ref.dimensions.height.get());
+                    let first = if number == 0 { first_box } else { None };
+                    match images.intern(
+                        package,
+                        &image_ref.part,
+                        &format!("body[{block_index}]"),
+                        &mut fallback_reasons,
+                    )? {
+                        Some(index) => {
+                            let (flow, placed) =
+                                walk.image_line(index, width_tw, height_tw, first, &mut table)?;
+                            flow_lines.push(flow);
+                            placed_lines.push(placed);
+                        }
+                        // A rejected channel (alpha, palette, 16
+                        // bit...) keeps the pre-T19 shape: the
+                        // figure paragraph collapses to its pilcrow
+                        // line and the reason stays honest.
+                        None => {
+                            let (flow, placed) = walk.pilcrow(&mut table)?;
+                            flow_lines.push(flow);
+                            placed_lines.push(placed);
+                        }
+                    }
+                    continue;
+                }
+                // The unit an image opened stays empty and closes no
+                // page: the image line is the content there, no
+                // pilcrow follows it (T19).
+                if segment.chunks.is_empty()
+                    && !segment.closes_page
+                    && number > 0
+                    && segment_list[number - 1].image.is_some()
+                {
+                    continue;
+                }
                 // T18c: a segment carrying tabs in a paragraph that
                 // owns right stops takes the tab path; every other
                 // segment mirrors its tabs as spaces.
@@ -905,7 +979,116 @@ pub(crate) fn compose_document(
         fallback_reasons,
         tables,
         table_fonts: cell_fonts.finish(),
+        images: images.finish(),
     })
+}
+
+/// The drawn size of an image (T19 law 5.2): the `wp:extent` EMU
+/// quantized to the twip - `round(EMU / 635)`, half away from zero
+/// (R-06 spirit; the golden master showed the twip quantization,
+/// e.g. 630936 EMU -> 994 tw).
+fn emu_to_twips(emu: i64) -> i32 {
+    ((emu as f64) / 635.0).round() as i32
+}
+
+/// Whether a block's tables carry an inline image (T19): the cell
+/// composition places no image, so the walk says so honestly -
+/// nested tables included, their paragraphs' runs walked too.
+fn table_carries_image(block: &Block) -> bool {
+    let Block::Table(table) = block else {
+        return false;
+    };
+    fn table_has_image(table: &Table) -> bool {
+        table.rows.iter().any(|row| {
+            row.cells.iter().any(|cell| {
+                cell.content.iter().any(|block| match block {
+                    Block::Paragraph(paragraph) => paragraph_has_image(paragraph),
+                    Block::Table(nested) => table_has_image(nested),
+                    // The enum is non-exhaustive (I-02 style): a
+                    // future block carries no image by construction.
+                    _ => false,
+                })
+            })
+        })
+    }
+    fn paragraph_has_image(paragraph: &Paragraph) -> bool {
+        fn run_has_image(run: &Run) -> bool {
+            run.content.iter().any(|content| {
+                matches!(content, RunContent::Image(_))
+                    || matches!(content, RunContent::Hyperlink(link) if link.runs.iter().any(run_has_image))
+            })
+        }
+        paragraph.runs.iter().any(run_has_image)
+    }
+    table_has_image(table)
+}
+
+/// The interned image table under construction (T19): selections
+/// memoized by part name, first use wins - the font law mirrored
+/// onto the media parts. A part that rejects (a PNG channel
+/// outside the passthrough vocabulary, a missing part) reports its
+/// reason once and stays rejected: the second encounter is already
+/// covered.
+struct ImageTable {
+    by_part: HashMap<String, Option<usize>>,
+    images: Vec<RenderImageXObject>,
+}
+
+impl ImageTable {
+    fn new() -> Self {
+        Self {
+            by_part: HashMap::new(),
+            images: Vec::new(),
+        }
+    }
+
+    /// Interns one media part: reads it from the package, parses
+    /// the PNG channel and pushes the XObject on first sight.
+    /// `None` when the part rejects - the reason lands in the
+    /// fallback list, once per part.
+    fn intern(
+        &mut self,
+        package: &Package,
+        part: &str,
+        location: &str,
+        fallback_reasons: &mut Vec<FallbackReason>,
+    ) -> Result<Option<usize>, EngineError> {
+        if let Some(found) = self.by_part.get(part) {
+            return Ok(*found);
+        }
+        let found = match package.read_part(part) {
+            // A relationship without a part: nothing to draw, the
+            // honest reason (the parser only resolves rels that
+            // exist, but the target part may still be absent).
+            Err(_) => Err("png: the part is missing".to_string()),
+            Ok(bytes) => crate::image::parse_png(&bytes),
+        };
+        let found = match found {
+            Ok(png) => {
+                let index = self.images.len();
+                self.images.push(RenderImageXObject {
+                    width_px: png.width_px,
+                    height_px: png.height_px,
+                    idat: png.idat,
+                });
+                Some(index)
+            }
+            Err(reason) => {
+                fallback_reasons.push(FallbackReason {
+                    feature: Feature::Other(reason),
+                    location: location.to_string(),
+                });
+                None
+            }
+        };
+        self.by_part.insert(part.to_string(), found);
+        Ok(found)
+    }
+
+    /// The finished XObjects, in first-use order.
+    fn finish(self) -> Vec<RenderImageXObject> {
+        self.images
+    }
 }
 
 /// The walk services a cell composition needs (T17c): what
@@ -1081,6 +1264,12 @@ fn compose_cell_paragraphs(
         let mut flow_lines: Vec<LineFlow> = Vec::new();
         let mut placed_lines: Vec<ComposedLine> = Vec::new();
         for segment in segments(paragraph) {
+            // T19: cell composition places no image - the
+            // table-level reason already says so, the segment
+            // contributes no line of its own.
+            if segment.image.is_some() {
+                continue;
+            }
             // T18c: tabs inside cells keep the space mirror (a
             // declared lacuna of the passo-0 census).
             let chunks = mirror_tabs(&segment.chunks);
@@ -1379,7 +1568,58 @@ impl Walk<'_> {
                 anchors: Vec::new(),
                 runs: line_runs.to_vec(),
                 glyphs,
+                images: Vec::new(),
                 width_pt: broken_line.width_pt,
+            },
+        ))
+    }
+
+    /// The flow/placement pair of one image line (T19, the image
+    /// line metrics law): the image is an unbreakable inline box
+    /// whose bottom sits on the baseline - the line ascent grows
+    /// to `max(pilcrow ascent, image height)`, the descent keeps
+    /// the pilcrow's (the image adds no descent) and the single
+    /// step is zero, so the boundary arithmetic of R-04 reads a
+    /// pure font step below an image line (the image -> image and
+    /// image -> caption boundaries of the passo-0 measures).
+    fn image_line(
+        &self,
+        image: usize,
+        width_tw: i32,
+        height_tw: i32,
+        first_box: Option<&FirstLineBox>,
+        table: &mut FontTable,
+    ) -> Result<(LineFlow, ComposedLine), EngineError> {
+        let pilcrow = self.pilcrow_metrics(table)?;
+        let metrics = LineMetrics {
+            ascent_pt: pilcrow.ascent_pt.max(f64::from(height_tw) / 20.0),
+            descent_pt: pilcrow.descent_pt,
+            single_tw: 0,
+        };
+        let (box_left_tw, box_width_tw) = match first_box {
+            Some(first) => (first.left_tw, first.width_tw),
+            None => (self.box_left_tw, self.box_width_tw),
+        };
+        Ok((
+            LineFlow {
+                metrics,
+                box_left_tw,
+                box_width_tw,
+                page_break_after: false,
+            },
+            ComposedLine {
+                alignment: self.alignment,
+                last_line: true,
+                marker: None,
+                anchors: Vec::new(),
+                runs: Vec::new(),
+                images: vec![LineImage {
+                    image,
+                    width_tw,
+                    height_tw,
+                }],
+                glyphs: Vec::new(),
+                width_pt: f64::from(width_tw) / 20.0,
             },
         ))
     }
@@ -1402,6 +1642,7 @@ impl Walk<'_> {
                 anchors: Vec::new(),
                 runs: Vec::new(),
                 glyphs: Vec::new(),
+                images: Vec::new(),
                 width_pt: 0.0,
             },
         ))
@@ -1813,6 +2054,9 @@ struct Segment<'a> {
     /// dropped (the phantom-line law of R-12 D8), while a trailing
     /// unit a line break opened renders its empty closing line.
     after_page_break: bool,
+    /// T19: the unit carries one inline image, always alone on its
+    /// own line. A unit with an image carries no chunks.
+    image: Option<ImageRef>,
 }
 
 impl<'a> Segment<'a> {
@@ -1821,6 +2065,7 @@ impl<'a> Segment<'a> {
             chunks: Vec::new(),
             closes_page: false,
             after_page_break,
+            image: None,
         }
     }
 }
@@ -1884,6 +2129,26 @@ fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
                     for nested in &hyperlink.runs {
                         walk(nested, out);
                     }
+                }
+                // T19: the image always composes its own line. An
+                // empty unit in progress becomes the image unit;
+                // a unit with content closes first. The unit the
+                // image opens stays empty - the walk skips it when
+                // it never receives content (no pilcrow after the
+                // image line).
+                RunContent::Image(image) => {
+                    let current = out.last_mut().expect("the first segment opens the list");
+                    if current.chunks.is_empty() && current.image.is_none() {
+                        current.image = Some(image.clone());
+                    } else {
+                        out.push(Segment {
+                            chunks: Vec::new(),
+                            closes_page: false,
+                            after_page_break: false,
+                            image: Some(image.clone()),
+                        });
+                    }
+                    out.push(Segment::new(false));
                 }
                 _ => {}
             }

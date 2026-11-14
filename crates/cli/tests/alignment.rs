@@ -66,6 +66,7 @@ fn simple_line(
         anchors: Vec::new(),
         runs: vec![run(0)],
         glyphs,
+        images: Vec::new(),
         width_pt,
     }
 }

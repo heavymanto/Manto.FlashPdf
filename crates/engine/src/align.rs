@@ -10,7 +10,7 @@
 
 use docx_model::Alignment;
 use mantoconvert_units::Twips;
-use pdf_out::{PlacedGlyph, PlacedRun};
+use pdf_out::{PlacedGlyph, PlacedRun, RenderImage};
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
 /// from zero. Declared duplication of `shaping`/`layout`: the
@@ -87,6 +87,20 @@ pub struct LineAnchor {
     pub x_offset_tw: i32,
 }
 
+/// One image span of the line being placed (T19): the interned
+/// XObject index plus the drawn box, in twips. The image always
+/// sits alone on its line (mixed text+image is a declared lacuna),
+/// so the span list never competes with the glyphs.
+#[derive(Debug, Clone)]
+pub struct LineImage {
+    /// Index into `RenderDocument::images`.
+    pub image: usize,
+    /// Drawn width in twips (the `wp:extent` law: `round(EMU/635)`).
+    pub width_tw: i32,
+    /// Drawn height in twips.
+    pub height_tw: i32,
+}
+
 /// One composed line ready for placement: the run and glyph data of
 /// a broken line plus what the `w:jc` law needs. Built by the
 /// composition walk; placed by [`place_line`].
@@ -111,6 +125,8 @@ pub struct ComposedLine {
     /// The glyphs of the line, in order (the breaking space is not
     /// part of the range, I-05).
     pub glyphs: Vec<LineGlyph>,
+    /// The image spans of the line (T19): empty on every text line.
+    pub images: Vec<LineImage>,
     /// Effective line width in pt: internal spaces included,
     /// breaking space excluded (I-05 `Line::width_pt`).
     pub width_pt: f64,
@@ -233,4 +249,30 @@ pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
         });
     }
     placed
+}
+
+/// Places the image spans of one line in its box (T19, the `w:jc`
+/// law of the glyphs applied to the image box): left lines start at
+/// the box left, centered lines split the slack (rounded to the
+/// twip, like the glyph origin), right lines take it all. The image
+/// bottom sits on the line's baseline - the renderer owns that half
+/// of the law. Empty on every text line.
+pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<RenderImage> {
+    line.images
+        .iter()
+        .map(|image| {
+            let slack_tw = box_width_tw - image.width_tw;
+            let shift_tw = match line.alignment {
+                Alignment::Center => round_twips(f64::from(slack_tw) / 40.0),
+                Alignment::Right => slack_tw,
+                _ => 0,
+            };
+            RenderImage {
+                image: image.image,
+                x_tw: Twips::new(box_left_tw + shift_tw),
+                width_tw: Twips::new(image.width_tw),
+                height_tw: Twips::new(image.height_tw),
+            }
+        })
+        .collect()
 }

@@ -24,6 +24,7 @@ fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 baseline_tw: Twips::new(2000),
+                images: Vec::new(),
                 runs: vec![PlacedRun {
                     font: 0,
                     size_pt: 11.0,
@@ -47,6 +48,7 @@ fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
             rules: Vec::new(),
             tables: Vec::new(),
         }],
+        images: Vec::new(),
         fonts: vec![font],
         metadata: Metadata {
             title: None,

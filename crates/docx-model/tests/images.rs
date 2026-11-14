@@ -228,6 +228,62 @@ fn a_dangling_embed_keeps_the_drawing_reason() {
     );
 }
 
+/// The corpus shape (python-docx generator, census evidence
+/// `TMP\t19\fallback-census.txt`): `wp:cNvGraphicFramePr` - a
+/// Start/End pair carrying a nested `a:graphicFrameLocks` - sits
+/// between `wp:extent` and `a:graphic`, with no `wp:effectExtent`.
+/// Regression pin of the depth bug found on the corpus during
+/// GREEN: a child pair that opens and closes returns to the entry
+/// depth, so the walk termination must stay strict (`<`) - a `<=`
+/// test stopped `collect_inline` at that closing tag, before the
+/// blip, leaving the whole corpus with `Other("w:drawing")`.
+fn corpus_drawing(embed: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:r><w:drawing>"#,
+            r#"<wp:inline xmlns:wp="{WP_NS}" distT="0" distB="0" distL="0" distR="0">"#,
+            r#"<wp:extent cx="1905000" cy="952500"/>"#,
+            r#"<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="{A_NS}" noChangeAspect="1"/></wp:cNvGraphicFramePr>"#,
+            r#"<wp:docPr id="1" name="Immagine 1"/>"#,
+            r#"<a:graphic xmlns:a="{A_NS}"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<pic:pic xmlns:pic="{PIC_NS}">"#,
+            r#"<pic:nvPicPr><pic:cNvPr id="1" name="immagine.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+            r#"<pic:blipFill><a:blip r:embed="{embed}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+            r#"</pic:pic></a:graphicData></a:graphic>"#,
+            r#"</wp:inline></w:drawing></w:r>"#,
+        ),
+        WP_NS = WP_NS,
+        A_NS = A_NS,
+        PIC_NS = PIC_NS,
+        embed = embed,
+    )
+}
+
+#[test]
+fn a_nested_child_pair_before_the_blip_does_not_stop_the_walk() {
+    let document = parse_with_image(&figure_paragraph(&corpus_drawing("rId8")), IMAGE_RELS);
+    let paragraph = first_paragraph(&document);
+    assert_eq!(
+        paragraph.runs[0].content,
+        vec![RunContent::Image(ImageRef {
+            part: "word/media/image1.png".to_string(),
+            dimensions: Dimensions {
+                width: Emu::new(1905000),
+                height: Emu::new(952500),
+            },
+            wrap: WrapKind::Inline,
+        })],
+        "the corpus shape parses to the image reference"
+    );
+    assert!(
+        features(&document).is_empty(),
+        "no fallback reason for the corpus shape: {:?}",
+        features(&document)
+    );
+}
+
 #[test]
 fn unmodeled_drawing_subtree_elements_are_counted() {
     let document = parse_with_image(

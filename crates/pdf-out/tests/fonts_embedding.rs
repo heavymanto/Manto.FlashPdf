@@ -32,6 +32,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
                 baseline_tw: Twips::new(2000),
+                images: Vec::new(),
                 runs: vec![PlacedRun {
                     font: 0,
                     size_pt: 11.0,
@@ -49,6 +50,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
             rules: Vec::new(),
             tables: Vec::new(),
         }],
+        images: Vec::new(),
         fonts: vec![RenderFont {
             name: name.to_string(),
             bytes: face_bytes(spec),

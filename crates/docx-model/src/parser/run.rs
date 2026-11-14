@@ -17,6 +17,9 @@ use mantoconvert_units::HalfPoints;
 
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepresented, on_off};
 
+use crate::image::{Dimensions, ImageRef, WrapKind};
+use mantoconvert_units::Emu;
+
 /// Parse one `w:r` whose `Start` was just read.
 ///
 /// `field_depth` is the complex-field state of the enclosing
@@ -103,6 +106,12 @@ pub(crate) fn parse_run(
                             collect_text(scanner, "w:instrText")?;
                         }
                     }
+                    // T19 (I-02 amendment, campaign «50 uguali»
+                    // cause C4): the drawing law 5.1 - an inline
+                    // drawing becomes an image reference.
+                    "w:drawing" => {
+                        parse_drawing(scanner, context, empty, &mut run)?;
+                    }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
                         scanner.skip_content(empty)?;
@@ -120,6 +129,195 @@ pub(crate) fn parse_run(
         }
     }
     Ok(run)
+}
+
+/// What one `wp:inline` carries (T19 law 5.1): the declared extent
+/// and the blip relationship id, both optional until the law
+/// decides.
+struct InlineDrawing {
+    extent: Option<Dimensions>,
+    embed: Option<String>,
+}
+
+/// Parse one `w:drawing` (T19 law 5.1, I-02 amendment): an inline
+/// drawing becomes `RunContent::Image` - the part resolved through
+/// the document relationships (`a:blip r:embed`, the hyperlink
+/// mechanics), the dimensions from `wp:extent` verbatim. An
+/// anchored drawing reports `Feature::AnchoredImage` and
+/// contributes nothing. A drawing that produces no image (dangling
+/// embed, missing extent, neither inline nor anchor) keeps the
+/// honest generic reason.
+fn parse_drawing(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    run: &mut Run,
+) -> Result<(), ModelError> {
+    if empty {
+        context.note_unsupported(feature_other("w:drawing"));
+        return Ok(());
+    }
+    let depth = scanner.depth;
+    let mut inline = InlineDrawing {
+        extent: None,
+        embed: None,
+    };
+    let mut seen_inline = false;
+    let mut anchored = false;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                match element.name().as_ref() {
+                    "wp:inline" => {
+                        if seen_inline {
+                            // A second inline: degenerate, counted.
+                            context.note_skipped("wp:inline");
+                            walk_counting(scanner, context, empty)?;
+                        } else {
+                            seen_inline = true;
+                            collect_inline(scanner, context, empty, &mut inline)?;
+                        }
+                    }
+                    "wp:anchor" => {
+                        anchored = true;
+                        walk_counting(scanner, context, empty)?;
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            // The closing tag of `w:drawing` itself: a child pair
+            // that opens and closes returns to the entry depth, so
+            // the test is strict (the `skip_subtree` law).
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    if anchored {
+        context.note_unsupported(Feature::AnchoredImage);
+        return Ok(());
+    }
+    let (extent, embed) = match (seen_inline, inline.extent, inline.embed) {
+        // Something is missing: the drawing produces nothing and
+        // the generic reason stays.
+        (false, _, _) | (true, None, _) | (true, _, None) => {
+            context.note_unsupported(feature_other("w:drawing"));
+            return Ok(());
+        }
+        (true, Some(extent), Some(embed)) => (extent, embed),
+    };
+    let Some(relationship) = context.relationship(&embed) else {
+        // Dangling r:embed: no part to reference.
+        context.note_unsupported(feature_other("w:drawing"));
+        return Ok(());
+    };
+    run.content.push(RunContent::Image(ImageRef {
+        part: relationship.target.clone(),
+        dimensions: extent,
+        wrap: WrapKind::Inline,
+    }));
+    Ok(())
+}
+
+/// Walk one `wp:inline` whose `Start` was just read: `wp:extent`
+/// and `a:blip` are consumed wherever they sit, every other
+/// element of the subtree is counted, never silent. The walk is
+/// flat (no subtree skipping) because the blip is nested inside
+/// `a:graphic`.
+fn collect_inline(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    inline: &mut InlineDrawing,
+) -> Result<(), ModelError> {
+    if empty {
+        return Ok(());
+    }
+    let depth = scanner.depth;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                match element.name().as_ref() {
+                    "wp:extent" => {
+                        if inline.extent.is_none() {
+                            inline.extent = extent_of(scanner, &element)?;
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "a:blip" => {
+                        if inline.embed.is_none() {
+                            inline.embed = scanner.attribute(&element, "r:embed")?;
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    // Counted and walked into: the descendants count
+                    // too, and a nested blip must stay reachable.
+                    name => {
+                        context.note_skipped(name);
+                        let _ = empty;
+                    }
+                }
+            }
+            // The closing tag of `wp:inline` itself: a child pair
+            // that opens and closes (the corpus `wp:cNvGraphicFramePr`)
+            // returns to the entry depth, so the test is strict -
+            // `<=` would stop the walk before the blip.
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Walk a subtree whose `Start` was just read, counting every
+/// element (the anchored drawing and the degenerate second inline:
+/// nothing is consumed there).
+fn walk_counting(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+) -> Result<(), ModelError> {
+    if empty {
+        return Ok(());
+    }
+    let depth = scanner.depth;
+    loop {
+        let event = scanner.next()?;
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.note_skipped(element.name().as_ref());
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The `wp:extent` cx/cy pair, EMU verbatim (both must parse).
+fn extent_of(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+) -> Result<Option<Dimensions>, ModelError> {
+    let emu = |key: &str| -> Result<Option<Emu>, ModelError> {
+        Ok(scanner
+            .attribute(element, key)?
+            .and_then(|value| value.parse::<i64>().ok())
+            .map(Emu::new))
+    };
+    Ok(match (emu("cx")?, emu("cy")?) {
+        (Some(width), Some(height)) => Some(Dimensions { width, height }),
+        _ => None,
+    })
 }
 
 /// Parse the `w:rPr` of a run (R-01 par. 4.5): direct character
