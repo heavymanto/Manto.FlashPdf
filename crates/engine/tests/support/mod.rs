@@ -719,6 +719,13 @@ pub struct DocxSpec {
     /// matching relationship; a part written here by hand needs its
     /// own relationship entry to be referenced.
     pub hf_parts: Vec<(String, String)>,
+    /// Optional `word/footnotes.xml` part (T21b): the note entries
+    /// of the fixture, wired with its relationship from the document
+    /// part (the notes parts hang off the document, T21a).
+    pub footnotes_xml: Option<String>,
+    /// Optional `word/endnotes.xml` part (T21b): the endnote twin of
+    /// [`footnotes_xml`](Self::footnotes_xml).
+    pub endnotes_xml: Option<String>,
     /// Header relationship targets, relative to `word/`: the n-th
     /// entry becomes `rIdH<n>` of the document part (T20a).
     pub header_refs: Vec<String>,
@@ -744,6 +751,8 @@ impl DocxSpec {
             media: Vec::new(),
             sectpr: None,
             hf_parts: Vec::new(),
+            footnotes_xml: None,
+            endnotes_xml: None,
             header_refs: Vec::new(),
             footer_refs: Vec::new(),
             part_rels: Vec::new(),
@@ -785,6 +794,20 @@ impl DocxSpec {
         self
     }
 
+    /// Adds a `word/footnotes.xml` part (T21b): the part joins the
+    /// package with its relationship from the document part, so the
+    /// parser discovers it (`RelKind::Footnotes`, T21a).
+    pub fn with_footnotes(mut self, xml: &str) -> Self {
+        self.footnotes_xml = Some(xml.to_string());
+        self
+    }
+
+    /// Adds a `word/endnotes.xml` part (T21b).
+    pub fn with_endnotes(mut self, xml: &str) -> Self {
+        self.endnotes_xml = Some(xml.to_string());
+        self
+    }
+
     /// Adds a `word/styles.xml` part (T12e).
     pub fn with_styles(mut self, styles: &str) -> Self {
         self.styles_xml = Some(styles.to_string());
@@ -819,14 +842,24 @@ const HEADER_REL_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
 const FOOTER_REL_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+const FOOTNOTES_REL_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
+const ENDNOTES_REL_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes";
 
-/// The relationships of the document part when it carries any media
-/// or header/footer reference: one image relationship per media part
-/// (`rIdMedia<n>`), one per header target (`rIdH<n>`) and one per
-/// footer target (`rIdF<n>`), all in declaration order (the targets
-/// are relative to `word/`, like Word writes them).
+/// The relationships of the document part when it carries any media,
+/// header/footer or notes reference: one image relationship per media
+/// part (`rIdMedia<n>`), one per header target (`rIdH<n>`), one per
+/// footer target (`rIdF<n>`), one for the footnotes part and one for
+/// the endnotes part, all in declaration order (the targets are
+/// relative to `word/`, like Word writes them).
 fn document_rels(spec: &DocxSpec) -> Option<String> {
-    if spec.media.is_empty() && spec.header_refs.is_empty() && spec.footer_refs.is_empty() {
+    if spec.media.is_empty()
+        && spec.header_refs.is_empty()
+        && spec.footer_refs.is_empty()
+        && spec.footnotes_xml.is_none()
+        && spec.endnotes_xml.is_none()
+    {
         return None;
     }
     let mut rels = String::new();
@@ -847,6 +880,16 @@ fn document_rels(spec: &DocxSpec) -> Option<String> {
         rels.push_str(&format!(
             r#"<Relationship Id="rIdF{}" Type="{FOOTER_REL_TYPE}" Target="{target}"/>"#,
             index + 1
+        ));
+    }
+    if spec.footnotes_xml.is_some() {
+        rels.push_str(&format!(
+            r#"<Relationship Id="rIdFn" Type="{FOOTNOTES_REL_TYPE}" Target="footnotes.xml"/>"#
+        ));
+    }
+    if spec.endnotes_xml.is_some() {
+        rels.push_str(&format!(
+            r#"<Relationship Id="rIdEn" Type="{ENDNOTES_REL_TYPE}" Target="endnotes.xml"/>"#
         ));
     }
     Some(format!(
@@ -965,6 +1008,18 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
             r#"<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>"#,
         );
     }
+    if spec.footnotes_xml.is_some() {
+        types_xml = types_xml.replace(
+            "</Types>",
+            r#"<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>"#,
+        );
+    }
+    if spec.endnotes_xml.is_some() {
+        types_xml = types_xml.replace(
+            "</Types>",
+            r#"<Override PartName="/word/endnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/></Types>"#,
+        );
+    }
     // One content-type default per distinct media extension.
     for (part, _) in &spec.media {
         let extension = part.rsplit('.').next().unwrap_or("bin");
@@ -1001,6 +1056,12 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         }
         for (part, xml) in &spec.hf_parts {
             entries.push((part.as_str(), xml.as_bytes()));
+        }
+        if let Some(footnotes) = &spec.footnotes_xml {
+            entries.push(("word/footnotes.xml", footnotes.as_bytes()));
+        }
+        if let Some(endnotes) = &spec.endnotes_xml {
+            entries.push(("word/endnotes.xml", endnotes.as_bytes()));
         }
         for (file, rels_xml) in &part_rels_files {
             entries.push((file.as_str(), rels_xml.as_bytes()));

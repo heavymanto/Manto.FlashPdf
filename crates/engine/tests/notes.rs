@@ -1,0 +1,497 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the note areas end-to-end (task T21b stage 2, campaign
+//! «50 uguali», cause C6 - the engine half): a footnote/endnote
+//! reference that resolves to an entry of the notes part renders -
+//! the sequence number at the reference (the reference run's own
+//! props, the vertAlign law of T12d included) and the note content in
+//! its area (laws L1-L7 of `TMP\t21\passo0\verbale-passo0.md`,
+//! ratifica differita): the footnote stack bottom-anchored on the
+//! page of its reference, the endnote area in flow after the body,
+//! both opened by the black separator band, the auto-mark number at
+//! full body size at the head of the note (fn decimal, en
+//! lowercaseRoman, numbered by reference order - not by entry id).
+//! A reference whose entry is missing (or paragraph-less) keeps the
+//! honest `Feature::Footnote`/`Feature::Endnote` reason at its body
+//! location; a reference nested inside a note keeps one at the note's
+//! own location. Visible behavior only: the composed render document
+//! and the fallback decision. Fast lane.
+//!
+//! Probe face at 11 pt on the A4 fixture (margins 720): A = 176 twips,
+//! D = 44, line step 220, first baseline 896, text bottom 16118, text
+//! left 720. A superscript at 11 pt renders at 6.4 pt raised 74 twips
+//! (the T12d grid). The separator band starts at 718, runs 2880 twips
+//! long, 10 thick, topping 104 twips above the first note line.
+
+mod support;
+
+use std::collections::HashMap;
+
+use engine::{Engine, EngineOptions, FallbackDecision};
+use pdf_out::{RenderLine, RenderPage, RenderRule};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, glyph_id, ttf};
+
+/// The note face: the probe plus the digits, so the sequence numbers
+/// ("1", "2" ...) shape on the fixture itself.
+fn notes_face() -> FaceSpec {
+    let mut face = FaceSpec::probe();
+    for digit in "123".chars() {
+        face = face.with_glyph(digit, 500);
+    }
+    face
+}
+
+/// The fixture styles: docDefaults give the default run the probe face
+/// at 11 pt and zero the paragraph spacing (the shared shape of the
+/// engine suites - the pure line step).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// A probe run's `rPr` at 11 pt.
+const RPR: &str = r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#;
+
+/// A superscript run's `rPr` at 11 pt (the campaign reference shape).
+const SUP_RPR: &str = r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:vertAlign w:val="superscript"/></w:rPr>"#;
+
+/// One text run.
+fn run(rpr: &str, text: &str) -> String {
+    format!(r#"<w:r>{rpr}<w:t xml:space="preserve">{text}</w:t></w:r>"#)
+}
+
+/// One paragraph of runs.
+fn paragraph(runs: &str) -> String {
+    format!("<w:p>{runs}</w:p>")
+}
+
+/// One superscript reference run (the campaign shape: the reference is
+/// a run of its own, in the author's superscript).
+fn reference(kind: &str, id: u32) -> String {
+    format!(r#"<w:r>{SUP_RPR}<w:{kind}Reference w:id="{id}"/></w:r>"#)
+}
+
+/// One plain body paragraph of text.
+fn body_paragraph(text: &str) -> String {
+    paragraph(&run(RPR, text))
+}
+
+/// The separator boilerplate Word writes before the real notes (the
+/// id -1 and id 0 entries): parsed, never rendered, never a reason.
+const SEPARATOR_ENTRIES: &str = concat!(
+    r#"<w:footnote w:type="separator" w:id="-1"><w:p><w:pPr>"#,
+    r#"<w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#,
+    r#"<w:r><w:separator/></w:r></w:p></w:footnote>"#,
+    r#"<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr>"#,
+    r#"<w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#,
+    r#"<w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"#,
+);
+
+/// The `word/footnotes.xml` part: the boilerplate plus the given
+/// entries (already `w:footnote` elements).
+fn footnotes_part(entries: &str) -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:footnotes xmlns:w="{}">{}{}</w:footnotes>"#,
+        ),
+        support::W_NS,
+        SEPARATOR_ENTRIES,
+        entries
+    )
+}
+
+/// The `word/endnotes.xml` part (the endnote twin: the same boilerplate
+/// with `w:endnote` roots).
+fn endnotes_part(entries: &str) -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:endnotes xmlns:w="{}">{}{}</w:endnotes>"#,
+        ),
+        support::W_NS,
+        SEPARATOR_ENTRIES.replace("w:footnote", "w:endnote"),
+        entries.replace("w:footnote", "w:endnote")
+    )
+}
+
+/// One footnote entry: `paragraphs` is the note's body XML.
+fn footnote_entry(id: i32, paragraphs: &str) -> String {
+    format!(r#"<w:footnote w:id="{id}">{paragraphs}</w:footnote>"#)
+}
+
+/// Composes `body` with the optional notes parts.
+fn compose(
+    dir: &TempDir,
+    body: &str,
+    footnotes: Option<&str>,
+    endnotes: Option<&str>,
+) -> engine::Composed {
+    dir.write("Probe.ttf", &ttf(&notes_face()));
+    let mut spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles());
+    if let Some(xml) = footnotes {
+        spec = spec.with_footnotes(xml);
+    }
+    if let Some(xml) = endnotes {
+        spec = spec.with_endnotes(xml);
+    }
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The decision reasons as "Debug-of-feature@location" strings.
+fn reasons(composed: &engine::Composed) -> Vec<String> {
+    match &composed.decision {
+        FallbackDecision::Convert => Vec::new(),
+        FallbackDecision::Fallback(list) => list
+            .iter()
+            .map(|reason| format!("{:?}@{}", reason.feature, reason.location))
+            .collect(),
+    }
+}
+
+/// The visible text of one placed line: the glyphs of its runs mapped
+/// back through the fixture face.
+fn line_text(face: &FaceSpec, line: &RenderLine) -> String {
+    let mut ids: HashMap<u16, char> = HashMap::new();
+    for (character, _) in &face.glyphs {
+        if let Some(id) = glyph_id(face, *character) {
+            ids.insert(id, *character);
+        }
+    }
+    line.runs
+        .iter()
+        .flat_map(|placed| placed.glyphs.iter())
+        .map(|glyph| ids.get(&glyph.id).copied().unwrap_or('?'))
+        .collect()
+}
+
+/// The line of `page` at exactly `baseline` twips.
+fn line_at(page: &RenderPage, baseline: i32) -> &RenderLine {
+    page.lines
+        .iter()
+        .find(|line| line.baseline_tw.get() == baseline)
+        .unwrap_or_else(|| panic!("no line at baseline {baseline}"))
+}
+
+/// The separator band of `page` (the only 10-twip-thick rule of the
+/// fixture).
+fn separator(page: &RenderPage) -> &RenderRule {
+    page.rules
+        .iter()
+        .find(|rule| rule.thickness_tw.get() == 10)
+        .expect("the page carries the separator band")
+}
+
+#[test]
+fn footnote_renders_the_area_end_to_end() {
+    // One body reference, one note: the number renders at the
+    // reference with the author's superscript props, the note stacks
+    // bottom-anchored with the synthesized full-size auto-mark before
+    // the author content, and the separator band opens the area. The
+    // boilerplate separator entries stay silent: a plain Convert.
+    let dir = TempDir::new("fn-e2e");
+    let body = format!(
+        "{}{}",
+        body_paragraph("Testo"),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Nota"),
+            reference("footnote", 1),
+        )),
+    );
+    let note = footnote_entry(
+        1,
+        &paragraph(&format!("{}{}", run(SUP_RPR, "1"), run(RPR, " Uno"))),
+    );
+    let composed = compose(&dir, &body, Some(&footnotes_part(&note)), None);
+
+    assert_eq!(
+        reasons(&composed),
+        Vec::<String>::new(),
+        "a resolved reference renders, no reason stands"
+    );
+    let pages = &composed.document.pages;
+    assert_eq!(pages.len(), 1, "one page");
+
+    // The reference number: the body line at 1116 carries the text run
+    // then the superscript number (6.4 pt, raised 74 twips).
+    let body_line = line_at(&pages[0], 1116);
+    assert_eq!(line_text(&notes_face(), body_line), "Nota1");
+    assert_eq!(body_line.runs.len(), 2);
+    assert_eq!(body_line.runs[0].size_pt, 11.0);
+    assert_eq!(body_line.runs[1].size_pt, 6.4);
+    assert_eq!(body_line.runs[1].baseline_offset_tw.get(), 74);
+
+    // The note line: bottom-anchored (last content bottom on the text
+    // bottom 16118), the auto-mark first at the column left, full
+    // size, then the author's superscript number, then the text.
+    let note_line = line_at(&pages[0], 16074);
+    assert_eq!(line_text(&notes_face(), note_line), "11 Uno");
+    assert_eq!(note_line.runs.len(), 3);
+    assert_eq!(note_line.runs[0].size_pt, 11.0, "the auto-mark is full size");
+    assert_eq!(note_line.runs[0].baseline_offset_tw.get(), 0);
+    assert_eq!(note_line.runs[0].x_tw.get(), 720, "the auto-mark sits at text left");
+    assert_eq!(note_line.runs[1].size_pt, 6.4, "the author mark stays superscript");
+    assert_eq!(note_line.runs[1].baseline_offset_tw.get(), 74);
+    assert_eq!(note_line.runs[2].size_pt, 11.0);
+
+    // The separator band: 2 tw left of the column, 2880 long, 10
+    // thick, topping 104 tw above the first note line top.
+    let rule = separator(&pages[0]);
+    assert_eq!(rule.x0_tw.get(), 718);
+    assert_eq!(rule.x1_tw.get(), 3598);
+    assert_eq!(rule.top_tw.get(), 15794);
+    assert_eq!(rule.thickness_tw.get(), 10);
+    assert_eq!(rule.color, None, "the Word default black");
+}
+
+#[test]
+fn footnote_numbers_follow_the_reference_order_not_the_id() {
+    // The first reference names id 2, the second id 1: the sequence
+    // numbers follow the reference order (1 then 2), at the references
+    // and in the auto-marks of the notes they bring.
+    let dir = TempDir::new("fn-order");
+    let body = format!(
+        "{}{}{}",
+        body_paragraph("Testo"),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Prima"),
+            reference("footnote", 2),
+        )),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Seconda"),
+            reference("footnote", 1),
+        )),
+    );
+    let entries = format!(
+        "{}{}",
+        footnote_entry(1, &paragraph(&run(RPR, " Uno"))),
+        footnote_entry(2, &paragraph(&run(RPR, " Due"))),
+    );
+    let composed = compose(&dir, &body, Some(&footnotes_part(&entries)), None);
+
+    assert_eq!(reasons(&composed), Vec::<String>::new());
+    let pages = &composed.document.pages;
+    assert_eq!(pages.len(), 1);
+
+    // The reference numbers: sequence order at the carrying lines.
+    assert_eq!(line_text(&notes_face(), line_at(&pages[0], 1116)), "Prima1");
+    assert_eq!(
+        line_text(&notes_face(), line_at(&pages[0], 1336)),
+        "Seconda2"
+    );
+
+    // The stack: the note of the FIRST reference (id 2) leads with
+    // auto-mark "1", the second (id 1) with "2"; one paragraph each at
+    // the pure line step (after 0).
+    assert_eq!(line_text(&notes_face(), line_at(&pages[0], 15854)), "1 Due");
+    assert_eq!(line_text(&notes_face(), line_at(&pages[0], 16074)), "2 Uno");
+}
+
+#[test]
+fn endnote_renders_in_flow_with_roman_auto_marks() {
+    // Two endnote references: the area follows the last body block in
+    // flow (the L7 anchor: one full line height below the body content
+    // bottom), the auto-marks count in lowercaseRoman, and the
+    // separator opens the area on the page where it starts.
+    let dir = TempDir::new("en-e2e");
+    let body = format!(
+        "{}{}{}",
+        body_paragraph("Testo"),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Nota"),
+            reference("endnote", 1),
+        )),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Post"),
+            reference("endnote", 2),
+        )),
+    );
+    let entries = format!(
+        "{}{}",
+        footnote_entry(1, &paragraph(&run(RPR, " Primo"))),
+        footnote_entry(2, &paragraph(&run(RPR, " Secondo"))),
+    );
+    let composed = compose(&dir, &body, None, Some(&endnotes_part(&entries)));
+
+    assert_eq!(reasons(&composed), Vec::<String>::new());
+    let pages = &composed.document.pages;
+    assert_eq!(pages.len(), 1, "the endnote area fits the body page");
+
+    // The reference numbers render at the carrying lines (roman).
+    assert_eq!(line_text(&notes_face(), line_at(&pages[0], 1116)), "Notai");
+    assert_eq!(line_text(&notes_face(), line_at(&pages[0], 1336)), "Postii");
+
+    // The area: the first line anchors one full line height below the
+    // body content bottom (1116 + 44 + 176 + 44 + 176 = 1556), the
+    // second steps with the pure line rhythm.
+    assert_eq!(
+        line_text(&notes_face(), line_at(&pages[0], 1556)),
+        "i Primo",
+        "the first endnote line with its roman auto-mark"
+    );
+    assert_eq!(line_text(&notes_face(), line_at(&pages[0], 1776)), "ii Secondo");
+
+    // The separator tops 104 tw above the first endnote line top.
+    let rule = separator(&pages[0]);
+    assert_eq!(rule.x0_tw.get(), 718);
+    assert_eq!(rule.x1_tw.get(), 3598);
+    assert_eq!(rule.top_tw.get(), 1276);
+    assert_eq!(rule.thickness_tw.get(), 10);
+}
+
+#[test]
+fn footnote_places_on_the_page_of_its_reference() {
+    // A page break between two references: each note renders on the
+    // page of its own reference, each page with its separator (law L1).
+    let dir = TempDir::new("fn-pages");
+    let body = format!(
+        "{}{}{}{}",
+        body_paragraph("Testo"),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Nota"),
+            reference("footnote", 1),
+        )),
+        // A paragraph of only a hard page break: its pilcrow closes
+        // the first page.
+        paragraph(&format!(r#"<w:r>{RPR}<w:br w:type="page"/></w:r>"#)),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Riferimento"),
+            reference("footnote", 2),
+        )),
+    );
+    let entries = format!(
+        "{}{}",
+        footnote_entry(1, &paragraph(&run(RPR, " Uno"))),
+        footnote_entry(2, &paragraph(&run(RPR, " Due"))),
+    );
+    let composed = compose(&dir, &body, Some(&footnotes_part(&entries)), None);
+
+    assert_eq!(reasons(&composed), Vec::<String>::new());
+    let pages = &composed.document.pages;
+    assert_eq!(pages.len(), 2, "the hard break opens a second page");
+
+    // Page 1 carries the first note and one separator.
+    let first = pages[0]
+        .lines
+        .iter()
+        .map(|line| line_text(&notes_face(), line))
+        .find(|text| text == "1 Uno")
+        .expect("the first note renders on the page of its reference");
+    assert_eq!(first, "1 Uno");
+    separator(&pages[0]);
+
+    // Page 2 carries the second note and its own separator.
+    assert!(pages[1]
+        .lines
+        .iter()
+        .any(|line| line_text(&notes_face(), line) == "2 Due"));
+    separator(&pages[1]);
+}
+
+#[test]
+fn dangling_reference_keeps_the_reason_and_the_other_note_renders() {
+    // The second reference names an entry the part does not carry: it
+    // keeps the honest reason at its body location, renders nothing,
+    // and the resolved first reference still brings its note.
+    let dir = TempDir::new("fn-dangling");
+    let body = format!(
+        "{}{}{}",
+        body_paragraph("Testo"),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Nota"),
+            reference("footnote", 1),
+        )),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Rotto"),
+            reference("footnote", 3),
+        )),
+    );
+    // Entry 3 exists but carries no paragraph: nothing can render.
+    let entries = format!(
+        "{}{}",
+        footnote_entry(1, &paragraph(&run(RPR, " Uno"))),
+        r#"<w:footnote w:id="3"/>"#,
+    );
+    let composed = compose(&dir, &body, Some(&footnotes_part(&entries)), None);
+
+    assert_eq!(
+        reasons(&composed),
+        vec!["Footnote@body[2]".to_string()],
+        "only the unresolvable reference keeps a reason"
+    );
+    let pages = &composed.document.pages;
+    assert!(pages[0]
+        .lines
+        .iter()
+        .any(|line| line_text(&notes_face(), line) == "1 Uno"));
+    separator(&pages[0]);
+}
+
+#[test]
+fn nested_reference_inside_a_note_keeps_the_reason_and_renders_the_note() {
+    // A reference nested inside a note entry renders nothing (one
+    // silent chunk) and reports one honest reason at the note's own
+    // location - the rest of the note still composes.
+    let dir = TempDir::new("fn-nested");
+    let body = format!(
+        "{}{}",
+        body_paragraph("Testo"),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Nota"),
+            reference("footnote", 1),
+        )),
+    );
+    let note = footnote_entry(
+        1,
+        &paragraph(&format!(
+            "{}{}{}",
+            run(RPR, "Al"),
+            reference("footnote", 9),
+            run(RPR, "fa"),
+        )),
+    );
+    let composed = compose(&dir, &body, Some(&footnotes_part(&note)), None);
+
+    assert_eq!(
+        reasons(&composed),
+        vec!["Footnote@footnotes[1]".to_string()],
+        "the nested reference owns one reason at the note location"
+    );
+    let pages = &composed.document.pages;
+    assert!(pages[0]
+        .lines
+        .iter()
+        .any(|line| line_text(&notes_face(), line) == "1Alfa"));
+}
