@@ -1,0 +1,631 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with
+// this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 suite of the note areas (task T21b, I-06 amendment, laws
+//! L1-L7 of the T21 passo-0 verbale, `TMP\t21\passo0`): hermetic
+//! fixtures - hand-computed baselines on the paginate.rs frame, no
+//! faces, no corpus, no I/O. Fast lane.
+//!
+//! The frame of every test: text area from y=1000 to y=5000 twips,
+//! column from x=1000. Body and note lines share the metrics A=200,
+//! D=100, single=300 twips: the first baseline of a plain paragraph
+//! is 1000 + 200 = 1200, every further single line steps
+//! round(D + A) = 300, and a boundary without spacing steps 300 too.
+//!
+//! Laws under test:
+//! - L1: a footnote renders on the page where its reference lands;
+//! - L2: the footnote stack is bottom-anchored - the last line's
+//!   content bottom sits on the effective area bottom (5000);
+//! - L3/L4: the separator is a black band starting 2 tw left of the
+//!   column, 2880 tw (144 pt) long, 10 tw (0.5 pt) thick, its top
+//!   104 tw above the first note line top;
+//! - L5: the body rhythm (R-04) holds inside the note area;
+//! - L7: the endnote area follows the last body line in flow - the
+//!   first endnote line top sits one full line height (A + D = 300)
+//!   below the body content bottom;
+//! - lacuna 1 of the verbale (never exercised by the corpus): the
+//!   note area pulls the body fit floor up to its separator top.
+
+use layout::{
+    CellParagraphFlow, Document, FlowBlock, LayoutError, LineFlow, LineNoteRef, NoteFlow, Notes,
+    Page, PageRule, ParagraphFlow, SectionFrame, TableCellFlow, TableFlow, TableRowFlow, paginate,
+};
+use shaping::{LineMetrics, LineRule};
+
+/// The standard frame: text top 1000, bottom 5000, column from
+/// x=1000, 6000 twips wide.
+fn frame() -> SectionFrame {
+    SectionFrame {
+        text_top_tw: 1000,
+        text_bottom_tw: 5000,
+        text_left_tw: 1000,
+        column_width_tw: 6000,
+        header_extent_bottom_tw: None,
+        footer_extent_top_tw: None,
+        title_page: false,
+    }
+}
+
+/// The body and note line metrics: A=200, D=100, single=300 twips.
+fn body() -> LineMetrics {
+    LineMetrics {
+        ascent_pt: 10.0,
+        descent_pt: 5.0,
+        single_tw: 300,
+    }
+}
+
+/// Single spacing (240 = 1.0 line).
+fn single() -> LineRule {
+    LineRule::Auto { line: 240 }
+}
+
+/// A line of the standard column (box at the column origin).
+fn line() -> LineFlow {
+    LineFlow {
+        metrics: body(),
+        box_left_tw: 0,
+        box_width_tw: 6000,
+        page_break_after: false,
+    }
+}
+
+fn lines(count: usize) -> Vec<LineFlow> {
+    (0..count).map(|_| line()).collect()
+}
+
+/// A plain paragraph of section 0: no spacing, single rule, widow
+/// control on (the paginate.rs fixture).
+fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
+    ParagraphFlow {
+        section: 0,
+        spacing_before_tw: 0,
+        spacing_after_tw: 0,
+        line_rule: single(),
+        keep_with_next: false,
+        keep_lines: false,
+        contextual_spacing: false,
+        style_key: None,
+        widow_control: true,
+        border_bottom: None,
+        lines,
+    }
+}
+
+/// The same paragraph with the widow control off - the note tests
+/// need clean geometric splits, no retreats.
+fn para_widow_off(lines: Vec<LineFlow>) -> ParagraphFlow {
+    ParagraphFlow {
+        widow_control: false,
+        ..para(lines)
+    }
+}
+
+/// A note paragraph of section 0: the same plain shape with a
+/// configurable `after` (the between-notes spacing of law L5).
+fn note_para(lines: Vec<LineFlow>, after_tw: i32) -> ParagraphFlow {
+    ParagraphFlow {
+        spacing_after_tw: after_tw,
+        ..para(lines)
+    }
+}
+
+/// One note flow owning the given paragraphs (indices into the
+/// document's paragraph vector).
+fn flow(paragraphs: &[usize]) -> NoteFlow {
+    NoteFlow {
+        paragraphs: paragraphs.to_vec(),
+    }
+}
+
+/// A line-level footnote reference: the body line that carries it
+/// and the footnote flow it brings.
+fn reference(paragraph: usize, line: usize, footnote: usize) -> LineNoteRef {
+    LineNoteRef {
+        paragraph,
+        line,
+        footnote,
+    }
+}
+
+/// A one-section document whose note paragraphs live at the tail
+/// of the paragraph vector (never in `blocks`: the empty-blocks
+/// fallback must read the body only).
+fn note_document(
+    body: Vec<ParagraphFlow>,
+    tail: Vec<ParagraphFlow>,
+    footnotes: Vec<NoteFlow>,
+    endnotes: Vec<NoteFlow>,
+    refs: Vec<LineNoteRef>,
+) -> Document {
+    let start = body.len();
+    let mut paragraphs = body;
+    paragraphs.extend(tail);
+    Document {
+        sections: vec![frame()],
+        notes: Notes {
+            start,
+            footnotes,
+            endnotes,
+            refs,
+        },
+        paragraphs,
+        tables: Vec::new(),
+        blocks: Vec::new(),
+    }
+}
+
+fn run(doc: &Document) -> Vec<Page> {
+    paginate(doc).expect("a valid document must paginate")
+}
+
+fn err(doc: &Document) -> LayoutError {
+    paginate(doc).expect_err("the document must not paginate")
+}
+
+fn baselines(page: &Page) -> Vec<i32> {
+    page.lines.iter().map(|placed| placed.baseline_tw).collect()
+}
+
+/// The (paragraph, line, baseline) triples of a page's footnote
+/// lines, top to bottom.
+fn footnote_triples(page: &Page) -> Vec<(usize, usize, i32)> {
+    page.footnotes
+        .iter()
+        .map(|placed| (placed.paragraph, placed.line, placed.baseline_tw))
+        .collect()
+}
+
+/// The (paragraph, line, baseline) triples of a page's endnote
+/// lines, top to bottom.
+fn endnote_triples(page: &Page) -> Vec<(usize, usize, i32)> {
+    page.endnotes
+        .iter()
+        .map(|placed| (placed.paragraph, placed.line, placed.baseline_tw))
+        .collect()
+}
+
+/// The expected separator: a black band from text_left - 2 = 998,
+/// 2880 tw long (x1 = 3878), 10 tw thick, `top` tw from the page
+/// top (laws L3/L4).
+fn separator(top: i32) -> PageRule {
+    PageRule {
+        x0_tw: 998,
+        x1_tw: 3878,
+        top_tw: top,
+        thickness_tw: 10,
+        color: None,
+    }
+}
+
+// --- L2/L3/L4: the bottom anchor and the separator -------------------------
+
+#[test]
+fn footnote_area_is_bottom_anchored_with_separator() {
+    // One body line (baseline 1200) carrying one reference to a
+    // single-line footnote. The stack laid from a virtual top of 0
+    // reads baseline 200, content bottom 300; the anchor shift is
+    // 5000 - 300 = 4700, so the note baseline is 4900 and its top
+    // 4700 (L2: 4900 + D 100 = 5000, the area bottom). The
+    // separator tops 104 tw above the first line top: 4700 - 104
+    // = 4596 (L4), from x 998 to 3878 (L3).
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        vec![reference(0, 0, 0)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    // The empty-blocks fallback reads the body only: the note
+    // paragraph never places as body content.
+    assert_eq!(baselines(&pages[0]), vec![1200]);
+    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+    let note = &pages[0].footnotes[0];
+    assert_eq!(note.box_tw.x0_tw, 1000);
+    assert_eq!(note.box_tw.y0_tw, 4700);
+    assert_eq!(note.box_tw.height_tw, 300);
+    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    assert!(pages[0].endnotes.is_empty());
+    assert_eq!(pages[0].endnote_separator, None);
+}
+
+#[test]
+fn footnote_stack_follows_the_body_rhythm() {
+    // Two references (one per body paragraph), two footnotes: the
+    // first note has two lines, the second one. L5 inside the
+    // area: the stack from a virtual top of 0 reads 200, then 500
+    // (intra-paragraph step 300), then 1000 (boundary 300 + the
+    // first note's `after` 200); content bottom 1100, anchor shift
+    // 5000 - 1100 = 3900 -> baselines 4100, 4400, 4900. The
+    // separator tops 3900 - 104 = 3796.
+    let doc = note_document(
+        vec![para(lines(1)), para(lines(1))],
+        vec![note_para(lines(2), 200), note_para(lines(1), 0)],
+        vec![flow(&[1]), flow(&[2])],
+        Vec::new(),
+        vec![reference(0, 0, 0), reference(1, 0, 1)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(baselines(&pages[0]), vec![1200, 1500]);
+    assert_eq!(
+        footnote_triples(&pages[0]),
+        vec![(1, 0, 4100), (1, 1, 4400), (2, 0, 4900)]
+    );
+    assert_eq!(pages[0].footnote_separator, Some(separator(3796)));
+}
+
+// --- L1: the page of the reference -----------------------------------------
+
+#[test]
+fn footnote_lands_on_the_reference_page() {
+    // A 14-line body paragraph (widow control off): 13 lines fit
+    // page 1 (baselines 1200..4800), line 13 moves to page 2. The
+    // reference sits on line 13, so the note renders on page 2
+    // (L1) and page 1 carries no note area at all.
+    let doc = note_document(
+        vec![para_widow_off(lines(14))],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        vec![reference(0, 13, 0)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[0]).len(), 13);
+    assert_eq!(baselines(&pages[0])[12], 4800);
+    assert!(pages[0].footnotes.is_empty());
+    assert_eq!(pages[0].footnote_separator, None);
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+    assert_eq!(footnote_triples(&pages[1]), vec![(1, 0, 4900)]);
+    assert_eq!(pages[1].footnote_separator, Some(separator(4596)));
+}
+
+// --- lacuna 1: the dynamic floor -------------------------------------------
+
+#[test]
+fn note_area_pulls_the_body_fit_floor_up() {
+    // A 12-line body paragraph whose FIRST line carries the
+    // reference: the single-line note reserves the area from the
+    // separator top 4596 down, so a body line fits only while
+    // baseline + 100 <= 4596 - baselines 1200..4200, 11 lines.
+    // Line 11 (baseline 4500, bottom 4600) would fit the raw area
+    // (5000) but not the floor: it moves to page 2, which carries
+    // no reference and therefore no note area.
+    let doc = note_document(
+        vec![para_widow_off(lines(12))],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        vec![reference(0, 0, 0)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[0]).len(), 11);
+    assert_eq!(baselines(&pages[0])[10], 4200);
+    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+    assert!(pages[1].footnotes.is_empty());
+    assert_eq!(pages[1].footnote_separator, None);
+}
+
+#[test]
+fn body_fit_is_unchanged_without_references() {
+    // The control of the floor test: the same 12-line paragraph
+    // with a note flow that no reference brings - no note area,
+    // no floor, all 12 lines on one page (baselines 1200..4500).
+    let doc = note_document(
+        vec![para_widow_off(lines(12))],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        Vec::new(),
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(baselines(&pages[0]).len(), 12);
+    assert_eq!(baselines(&pages[0])[11], 4500);
+    assert!(pages[0].footnotes.is_empty());
+    assert_eq!(pages[0].footnote_separator, None);
+}
+
+#[test]
+fn table_placement_respects_the_note_floor() {
+    // The floor also binds the table rows (lacuna 1): a body line
+    // with a reference (floor 4596) followed by a table of
+    // single-line rows. The table opens at the body content bottom
+    // 1300 (b0), its first cell line at 1300 + 10 + 200 = 1510,
+    // every row 310 tall. Row k's line bottom is 1610 + 310k: rows
+    // 0..9 fit (row 9 bottom 4400 <= 4596), row 10 (bottom 4720)
+    // does not and re-opens on page 2 at the page top.
+    let doc = Document {
+        sections: vec![frame()],
+        notes: Notes {
+            start: 1,
+            footnotes: vec![flow(&[1])],
+            endnotes: Vec::new(),
+            refs: vec![reference(0, 0, 0)],
+        },
+        paragraphs: vec![para(lines(1)), note_para(lines(1), 0)],
+        tables: vec![table(11)],
+        blocks: vec![FlowBlock::Paragraph(0), FlowBlock::Table(0)],
+    };
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(baselines(&pages[0]), vec![1200]);
+    assert_eq!(pages[0].tables.len(), 1);
+    assert_eq!(pages[0].tables[0].rows.len(), 10);
+    assert_eq!(pages[0].tables[0].rows[0].top_tw, 1300);
+    assert_eq!(pages[0].tables[0].rows[0].height_tw, 310);
+    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    // Page 2: the re-opened row at the page top, no note area
+    // (the reference line stayed on page 1).
+    assert!(pages[1].lines.is_empty());
+    assert_eq!(pages[1].tables.len(), 1);
+    let row = &pages[1].tables[0].rows[0];
+    assert_eq!(row.row, 10);
+    assert_eq!(row.top_tw, 1000);
+    assert!(row.continuation);
+    assert_eq!(row.lines[0].baseline_tw, 1210);
+    assert!(pages[1].footnotes.is_empty());
+    assert_eq!(pages[1].footnote_separator, None);
+}
+
+/// The table fixture of the tables.rs suite: border 10 tw, left
+/// offset -108, `count` single-line rows in one column.
+fn table(count: usize) -> TableFlow {
+    TableFlow {
+        section: 0,
+        border_tw: 10,
+        left_offset_tw: -108,
+        grid: vec![3000, 3000],
+        rows: (0..count)
+            .map(|_| TableRowFlow {
+                cells: vec![TableCellFlow {
+                    paragraphs: vec![CellParagraphFlow {
+                        line_rule: single(),
+                        spacing_before_tw: 0,
+                        spacing_after_tw: 0,
+                        border_bottom: None,
+                        lines: cell_lines(1),
+                    }],
+                }],
+            })
+            .collect(),
+    }
+}
+
+/// One cell line of column 0 (the tables.rs fixture: 108 tw inside
+/// the column start, 216 narrower than the column).
+fn cell_lines(count: usize) -> Vec<LineFlow> {
+    (0..count)
+        .map(|_| LineFlow {
+            metrics: body(),
+            box_left_tw: 108,
+            box_width_tw: 2784,
+            page_break_after: false,
+        })
+        .collect()
+}
+
+// --- L7: the endnote area ---------------------------------------------------
+
+#[test]
+fn endnote_area_flows_after_the_body() {
+    // One body line (baseline 1200, content bottom 1300) and a
+    // two-line endnote flow. L7: the first endnote line top sits
+    // one full line height below the body content bottom -
+    // 1300 + 300 = 1600, baseline 1800 - and the second line steps
+    // 300 to 2100. The separator tops 1600 - 104 = 1496.
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(2), 0)],
+        Vec::new(),
+        vec![flow(&[1])],
+        Vec::new(),
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(baselines(&pages[0]), vec![1200]);
+    assert_eq!(endnote_triples(&pages[0]), vec![(1, 0, 1800), (1, 1, 2100)]);
+    let note = &pages[0].endnotes[0];
+    assert_eq!(note.box_tw.x0_tw, 1000);
+    assert_eq!(note.box_tw.y0_tw, 1600);
+    assert_eq!(pages[0].endnote_separator, Some(separator(1496)));
+    assert!(pages[0].footnotes.is_empty());
+    assert_eq!(pages[0].footnote_separator, None);
+}
+
+#[test]
+fn endnote_area_overflows_to_the_next_page() {
+    // A 12-line endnote flow: the first 11 lines fit page 1
+    // (baselines 1800..4800, bottom 4900), line 11 (baseline 5100)
+    // does not and restarts on page 2 at the page-top anchor 1200.
+    // Only the page where the area opens carries the separator.
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(12), 0)],
+        Vec::new(),
+        vec![flow(&[1])],
+        Vec::new(),
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(endnote_triples(&pages[0]).len(), 11);
+    assert_eq!(endnote_triples(&pages[0])[10], (1, 10, 4800));
+    assert_eq!(pages[0].endnote_separator, Some(separator(1496)));
+    assert!(pages[1].lines.is_empty());
+    assert_eq!(endnote_triples(&pages[1]), vec![(1, 11, 1200)]);
+    assert_eq!(pages[1].endnote_separator, None);
+}
+
+#[test]
+fn footnote_and_endnote_areas_coexist() {
+    // One body line carrying a footnote reference, one endnote
+    // flow: both areas land on the same page, each with its own
+    // separator - the footnote stack bottom-anchored (4900), the
+    // endnote area in flow (1800).
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(1), 0), note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        vec![flow(&[2])],
+        vec![reference(0, 0, 0)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    assert_eq!(endnote_triples(&pages[0]), vec![(2, 0, 1800)]);
+    assert_eq!(pages[0].endnote_separator, Some(separator(1496)));
+}
+
+// --- the reference set ------------------------------------------------------
+
+#[test]
+fn two_references_to_one_footnote_render_once() {
+    // Two references to the same footnote on the same line: the
+    // note renders once (the flow set deduplicates).
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        vec![reference(0, 0, 0), reference(0, 0, 0)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+}
+
+#[test]
+fn two_notes_on_one_line_both_render() {
+    // Two references to two footnotes on the same line: both
+    // render, in reference order. The stack from a virtual top of
+    // 0 reads 200 and 500 (boundary 300, no spacing), content
+    // bottom 600, shift 4400 -> baselines 4600 and 4900.
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(1), 0), note_para(lines(1), 0)],
+        vec![flow(&[1]), flow(&[2])],
+        Vec::new(),
+        vec![reference(0, 0, 0), reference(0, 0, 1)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(
+        footnote_triples(&pages[0]),
+        vec![(1, 0, 4600), (2, 0, 4900)]
+    );
+}
+
+// --- the validation exemptions and errors -----------------------------------
+
+#[test]
+fn note_paragraphs_are_exempt_from_block_references() {
+    // With explicit blocks the body paragraph is referenced and
+    // the note paragraph is not - the tail is exempt from the
+    // "referenced by no block" check (I-06 amendment).
+    let doc = Document {
+        sections: vec![frame()],
+        notes: Notes {
+            start: 1,
+            footnotes: vec![flow(&[1])],
+            endnotes: Vec::new(),
+            refs: vec![reference(0, 0, 0)],
+        },
+        paragraphs: vec![para(lines(1)), note_para(lines(1), 0)],
+        tables: Vec::new(),
+        blocks: vec![FlowBlock::Paragraph(0)],
+    };
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+}
+
+#[test]
+fn a_block_referencing_a_note_paragraph_is_rejected() {
+    let doc = Document {
+        sections: vec![frame()],
+        notes: Notes {
+            start: 1,
+            footnotes: vec![flow(&[1])],
+            endnotes: Vec::new(),
+            refs: Vec::new(),
+        },
+        paragraphs: vec![para(lines(1)), note_para(lines(1), 0)],
+        tables: Vec::new(),
+        blocks: vec![FlowBlock::Paragraph(0), FlowBlock::Paragraph(1)],
+    };
+    assert!(matches!(err(&doc), LayoutError::InvalidDocument(_)));
+}
+
+#[test]
+fn reference_to_a_missing_footnote_is_rejected() {
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        vec![reference(0, 0, 3)],
+    );
+    assert!(matches!(err(&doc), LayoutError::InvalidDocument(_)));
+}
+
+#[test]
+fn note_flow_outside_the_tail_is_rejected() {
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[0])],
+        Vec::new(),
+        Vec::new(),
+    );
+    assert!(matches!(err(&doc), LayoutError::InvalidDocument(_)));
+}
+
+#[test]
+fn reference_into_the_tail_is_rejected() {
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        vec![reference(1, 0, 0)],
+    );
+    assert!(matches!(err(&doc), LayoutError::InvalidDocument(_)));
+}
+
+#[test]
+fn duplicate_note_paragraph_is_rejected() {
+    let doc = note_document(
+        vec![para(lines(1))],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1]), flow(&[1])],
+        Vec::new(),
+        Vec::new(),
+    );
+    assert!(matches!(err(&doc), LayoutError::InvalidDocument(_)));
+}
+
+#[test]
+fn note_start_beyond_the_paragraphs_is_rejected() {
+    let doc = Document {
+        sections: vec![frame()],
+        notes: Notes {
+            start: 5,
+            footnotes: Vec::new(),
+            endnotes: Vec::new(),
+            refs: Vec::new(),
+        },
+        paragraphs: vec![para(lines(1)), note_para(lines(1), 0)],
+        tables: Vec::new(),
+        blocks: Vec::new(),
+    };
+    assert!(matches!(err(&doc), LayoutError::InvalidDocument(_)));
+}
