@@ -129,7 +129,9 @@ pub struct NumberingRef {
 /// One tab stop of a paragraph (I-02 decision 9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TabStop {
-    /// Position of the stop, from the left text edge.
+    /// Position of the stop, from the LEFT PAGE MARGIN of the
+    /// paragraph's own section (T18c errata, ratifica differita:
+    /// a paragraph indent does not shift it).
     pub position: Twips,
     /// How text aligns at the stop.
     pub alignment: TabAlignment,

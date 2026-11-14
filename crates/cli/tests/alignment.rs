@@ -63,6 +63,7 @@ fn simple_line(
         alignment,
         last_line,
         marker: None,
+        anchors: Vec::new(),
         runs: vec![run(0)],
         glyphs,
         width_pt,

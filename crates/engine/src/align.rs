@@ -71,6 +71,22 @@ pub struct MarkerRun {
     pub x_offset_tw: i32,
 }
 
+/// One tab anchor (T18c): the x offset, in twips relative to the
+/// line box, where the glyph span starting at `glyph_index` sits -
+/// the leader run at the pen, the right-aligned post at the stop.
+/// [`MarkerRun`] precedent: an anchored span is never stretched by
+/// the justify law and never shifted by `w:jc` - the tab law owns
+/// its x.
+#[derive(Debug, Clone, Copy)]
+pub struct LineAnchor {
+    /// Index into `ComposedLine::glyphs` where the anchored span
+    /// starts (always a run boundary: leader and post are runs of
+    /// their own).
+    pub glyph_index: usize,
+    /// X offset from the line box left, in twips.
+    pub x_offset_tw: i32,
+}
+
 /// One composed line ready for placement: the run and glyph data of
 /// a broken line plus what the `w:jc` law needs. Built by the
 /// composition walk; placed by [`place_line`].
@@ -86,6 +102,10 @@ pub struct ComposedLine {
     /// `None` on every other line and on every paragraph whose
     /// level does not count in decimal.
     pub marker: Option<MarkerRun>,
+    /// The tab anchors of the line (T18c): the leader and post
+    /// spans the tab law pins to the pen and the stop. Empty on
+    /// every line without an honored tab.
+    pub anchors: Vec<LineAnchor>,
     /// The runs present in the line, indexed by `LineGlyph::run`.
     pub runs: Vec<LineRun>,
     /// The glyphs of the line, in order (the breaking space is not
@@ -101,9 +121,11 @@ pub struct ComposedLine {
 /// lines take it all, justified lines stretch every space glyph
 /// equally - unless the line closes the paragraph (exemption) or
 /// carries no space (nothing to stretch: the line stays natural,
-/// like the reference). Glyphs group into `PlacedRun`s by
-/// contiguous run span; the advances stay f64 pt (R-06: rounding
-/// happens at PDF emission), only the origins round to twips.
+/// like the reference). The T18c tab anchors override the origin of
+/// their spans (the leader at the pen, the post at the stop). Glyphs
+/// group into `PlacedRun`s by contiguous run span; the advances stay
+/// f64 pt (R-06: rounding happens at PDF emission), only the
+/// origins round to twips.
 pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<PlacedRun> {
     let mut placed = Vec::new();
     // The numbering marker (T16c): a fixed prefix of the first line
@@ -165,11 +187,29 @@ pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
     while index < line.glyphs.len() {
         // One contiguous span of one run.
         let run_index = line.glyphs[index].run;
-        let span_x_tw = line_x_tw + round_twips(cursor_pt);
+        // T18c: a span starting at an anchor jumps the cursor to
+        // the box-relative offset - the leader at the pen, the post
+        // at the stop. The anchored span sits at the offset without
+        // the `w:jc` shift and never stretches (the MarkerRun
+        // precedent); the cursor resumes after it so a later span
+        // flows on from the anchored ink.
+        let anchor = line
+            .anchors
+            .iter()
+            .find(|anchor| anchor.glyph_index == index);
+        if let Some(anchor) = anchor {
+            cursor_pt = f64::from(anchor.x_offset_tw) / 20.0;
+        }
+        let anchored = anchor.is_some();
+        let span_x_tw = if let Some(anchor) = anchor {
+            box_left_tw + anchor.x_offset_tw
+        } else {
+            line_x_tw + round_twips(cursor_pt)
+        };
         let mut glyphs = Vec::new();
         while index < line.glyphs.len() && line.glyphs[index].run == run_index {
             let glyph = &line.glyphs[index];
-            let advance_pt = if glyph.stretchable {
+            let advance_pt = if glyph.stretchable && !anchored {
                 glyph.advance_pt + extra_pt
             } else {
                 glyph.advance_pt

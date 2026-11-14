@@ -67,8 +67,7 @@ const RPR_DOT: &str = concat!(
 
 /// One right/dot stop at 3000 tw (the corpus shape: com/leg 6912,
 /// mkt 8352, tec 8640 are the same law at other positions).
-const TABS_3000: &str =
-    r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="3000"/></w:tabs>"#;
+const TABS_3000: &str = r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="3000"/></w:tabs>"#;
 
 /// `n` six-letter words separated by single spaces (33k + 2.75(k-1)
 /// pt: 5 words = 176.0, 6 = 211.75 - only five fit the 178 pt
@@ -125,11 +124,7 @@ fn dot_face() -> FaceSpec {
 /// Composes `body` (raw paragraph XML) on the narrow fixture page.
 /// `extra_fonts` are written next to the probe face (the leader-face
 /// law needs a second family).
-fn compose(
-    dir: &TempDir,
-    body: &str,
-    extra_fonts: &[(&str, FaceSpec)],
-) -> engine::Composed {
+fn compose(dir: &TempDir, body: &str, extra_fonts: &[(&str, FaceSpec)]) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&probe_face()));
     for (name, spec) in extra_fonts {
         dir.write(name, &ttf(spec));
@@ -205,13 +200,13 @@ fn stop_origin_is_the_margin_not_the_indent() {
     // the post still right-aligns at 3720. post_start becomes
     // 121.65 - 22 = 99.65 pt from the box -> 28 dots.
     let dir = TempDir::new("tab-indent");
-    let runs = plain_line(
-        &dir,
-        &format!(r#"{TABS_3000}<w:ind w:left="567"/>"#),
-        RPR,
-    );
+    let runs = plain_line(&dir, &format!(r#"{TABS_3000}<w:ind w:left="567"/>"#), RPR);
     assert_eq!(runs.len(), 3);
-    assert_eq!(runs[0].x_tw.get(), 1287, "the pre text starts at the indent");
+    assert_eq!(
+        runs[0].x_tw.get(),
+        1287,
+        "the pre text starts at the indent"
+    );
     assert_eq!(runs[1].x_tw.get(), 1727, "the leader starts at the pen");
     assert_eq!(runs[1].glyphs.len(), 28, "floor((99.65 - 22) / 2.75) dots");
     assert_eq!(
@@ -370,11 +365,11 @@ fn each_tab_right_aligns_at_the_next_stop() {
     let runs = &lines[0].runs;
     assert_eq!(runs.len(), 5, "pre, leader, post, leader, post");
     let expected = [
-        (720, 1),    // 'a'
-        (830, 30),   // leader 1 from the pen
-        (2500, 2),   // 'bb' right-aligned at 2720
-        (2720, 10),  // leader 2 from the first stop
-        (3280, 4),   // 'cccc' right-aligned at 3720
+        (720, 1),   // 'a'
+        (830, 30),  // leader 1 from the pen
+        (2500, 2),  // 'bb' right-aligned at 2720
+        (2720, 10), // leader 2 from the first stop
+        (3280, 4),  // 'cccc' right-aligned at 3720
     ];
     for (run, (x, glyphs)) in runs.iter().zip(expected) {
         assert_eq!(run.x_tw.get(), x);
@@ -404,7 +399,11 @@ fn wrapped_pre_places_the_tab_on_the_last_line() {
     assert_eq!(lines[0].runs[0].glyphs.len(), 34, "5 words + 4 spaces");
     let runs = &lines[1].runs;
     assert_eq!(runs.len(), 3);
-    assert_eq!(runs[0].x_tw.get(), 720, "the wrapped line resumes the thread");
+    assert_eq!(
+        runs[0].x_tw.get(),
+        720,
+        "the wrapped line resumes the thread"
+    );
     assert_eq!(runs[0].glyphs.len(), 6, "one word");
     assert_eq!(runs[1].glyphs.len(), 34, "floor((128 - 33) / 2.75) dots");
     assert_eq!(runs[2].x_tw.get(), 3280, "the post anchor is the same stop");

@@ -26,8 +26,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color as DocxColor, DocProperties,
-    Document, Feature, LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section, Table,
-    TableCell, VMerge, VertAlign,
+    Document, Feature, LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section,
+    TabAlignment, TabStop, Table, TableCell, VMerge, VertAlign,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
@@ -44,7 +44,7 @@ use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper};
 
 use crate::EngineError;
 use crate::FallbackReason;
-use crate::align::{ComposedLine, LineGlyph, LineRun, MarkerRun, place_line};
+use crate::align::{ComposedLine, LineAnchor, LineGlyph, LineRun, MarkerRun, place_line};
 
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
@@ -814,45 +814,39 @@ pub(crate) fn compose_document(
 
             let mut flow_lines: Vec<LineFlow> = Vec::new();
             let mut placed_lines: Vec<ComposedLine> = Vec::new();
+            // T18c: the honored stop vocabulary of the paragraph -
+            // its direct right stops (the corpus shape; every other
+            // val keeps the space mirror, a declared lacuna).
+            let right_stops: Vec<TabStop> = resolved
+                .tabs
+                .iter()
+                .filter(|stop| stop.alignment == TabAlignment::Right)
+                .copied()
+                .collect();
             for (number, segment) in segment_list.iter().enumerate() {
-                let (shape_runs, line_runs) = walk.runs(&segment.chunks, &mut table)?;
-                let shaped = if shape_runs.is_empty() {
-                    None
-                } else {
-                    Some(shaper.shape(&shape_runs)?)
-                };
-                let mut pairs: Vec<(LineFlow, ComposedLine)> = Vec::new();
-                match &shaped {
-                    None => pairs.push(walk.pilcrow(&mut table)?),
-                    Some(shaped) => {
-                        // T18a: the first line of the FIRST segment
-                        // breaks against its own width when the
-                        // paragraph owns a first-line box; the lines
-                        // after an embedded page break (R-12 D8) or a
-                        // hard line break (T18b) resume the thread.
-                        let broken = if number == 0
-                            && let Some(first) = first_box
-                        {
-                            shaped.break_lines_with(first.width_pt, walk.width_pt)
-                        } else {
-                            shaped.break_lines(walk.width_pt)
-                        };
-                        if broken.is_empty() {
-                            pairs.push(walk.pilcrow(&mut table)?);
-                        } else {
-                            for (index, line) in broken.iter().enumerate() {
-                                // The first-line box belongs to the
-                                // paragraph's first line only.
-                                let first = if number == 0 && index == 0 {
-                                    first_box
-                                } else {
-                                    None
-                                };
-                                pairs.push(walk.line(shaped, line, &line_runs, first, &mut table)?);
-                            }
-                        }
-                    }
-                }
+                // T18c: a segment carrying tabs in a paragraph that
+                // owns right stops takes the tab path; every other
+                // segment mirrors its tabs as spaces.
+                let mut pairs =
+                    if segment.chunks.iter().any(|chunk| chunk.tab) && !right_stops.is_empty() {
+                        tab_segment(
+                            &walk,
+                            section.page.margins.left.get(),
+                            &right_stops,
+                            &segment.chunks,
+                            number,
+                            first_box,
+                            &mut table,
+                        )?
+                    } else {
+                        compose_segment(
+                            &walk,
+                            &mirror_tabs(&segment.chunks),
+                            number,
+                            first_box,
+                            &mut table,
+                        )?
+                    };
                 if segment.closes_page
                     && let Some((flow, _)) = pairs.last_mut()
                 {
@@ -1087,7 +1081,10 @@ fn compose_cell_paragraphs(
         let mut flow_lines: Vec<LineFlow> = Vec::new();
         let mut placed_lines: Vec<ComposedLine> = Vec::new();
         for segment in segments(paragraph) {
-            let (shape_runs, line_runs) = walk.runs(&segment.chunks, fonts)?;
+            // T18c: tabs inside cells keep the space mirror (a
+            // declared lacuna of the passo-0 census).
+            let chunks = mirror_tabs(&segment.chunks);
+            let (shape_runs, line_runs) = walk.runs(&chunks, fonts)?;
             let shaped = if shape_runs.is_empty() {
                 None
             } else {
@@ -1277,6 +1274,55 @@ impl Walk<'_> {
         Ok((shape_runs, line_runs))
     }
 
+    /// The resolved placement of the tab run (T18c): the face that
+    /// owns the leader - the dot glyph and its pitch (probe-tabs
+    /// p2) - and its `LineRun`. Declared duplication of the
+    /// resolution half of [`Walk::runs`]: extracting a shared
+    /// helper would rewrite the frozen path, so the tab path pins
+    /// its own copy (GREEN minimality; a future refactor may
+    /// unify them).
+    fn tab_run(
+        &self,
+        run: &Run,
+        table: &mut FontTable,
+    ) -> Result<(FontFace, LineRun), EngineError> {
+        let props = self.styles.resolve_run(self.paragraph, run);
+        let family = props.font_family.clone().ok_or_else(|| {
+            EngineError::Incoherent(
+                "a resolved run carries no font family (docDefaults, R-01)".to_string(),
+            )
+        })?;
+        let size_pt = props
+            .font_size
+            .map(|size| size.to_points())
+            .ok_or_else(|| {
+                EngineError::Incoherent(
+                    "a resolved run carries no font size (docDefaults, R-01)".to_string(),
+                )
+            })?;
+        let (face, font_index) = table.select(
+            self.store,
+            &family,
+            props.bold.unwrap_or(false),
+            props.italic.unwrap_or(false),
+        )?;
+        let placement = props.vert_align.map(|kind| {
+            let metrics = table.face_metrics(font_index);
+            vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
+        });
+        let run_size_pt = placement.map_or(size_pt, |placed| placed.size_pt);
+        Ok((
+            face,
+            LineRun {
+                font: font_index,
+                size_pt: run_size_pt,
+                color: fill_color(props.color),
+                underline: props.underline.is_some(),
+                baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
+            },
+        ))
+    }
+
     /// One broken line as a flow/placement pair: the glyphs read
     /// back from the shaper (I-05 amendment) with their clusters
     /// noted into the font's ToUnicode map. `first_box` overrides
@@ -1330,6 +1376,7 @@ impl Walk<'_> {
                 alignment: self.alignment,
                 last_line: matches!(broken_line.break_kind, BreakKind::ParagraphEnd),
                 marker: None,
+                anchors: Vec::new(),
                 runs: line_runs.to_vec(),
                 glyphs,
                 width_pt: broken_line.width_pt,
@@ -1352,6 +1399,7 @@ impl Walk<'_> {
                 alignment: self.alignment,
                 last_line: true,
                 marker: None,
+                anchors: Vec::new(),
                 runs: Vec::new(),
                 glyphs: Vec::new(),
                 width_pt: 0.0,
@@ -1736,20 +1784,26 @@ fn line_rule(spacing: Option<LineSpacing>) -> LineRule {
 }
 
 /// One text chunk of a segment: the run it comes from (for the
-/// style resolution) and its visible text.
+/// style resolution), its visible text and - T18c - whether it is
+/// a tab. A tab chunk carries no text: the tab path consumes it,
+/// every other path mirrors it as one space of the tab run's face
+/// ([`mirror_tabs`]).
+#[derive(Debug, Clone)]
 struct Chunk<'a> {
     run: &'a Run,
     text: String,
+    tab: bool,
 }
 
 /// One breaking unit of a paragraph: the chunks shaped and broken
 /// together (the run each chunk comes from, for the style
 /// resolution, and its visible text). A unit ends at a hard page
 /// break (`closes_page`, R-12 D8) or at a hard line break (T18b:
-/// the line just closes); within a unit a tab or a column break
-/// mirrors as one space (the R-13 channel lacuna of T10). Hyperlink
-/// runs walk like top-level runs (R-13 par. 5). The first unit is
-/// always present, possibly empty.
+/// the line just closes); within a unit a column break mirrors as
+/// one space (the R-13 channel lacuna of T10) and a tab becomes a
+/// tab chunk the T18c path places (or mirrors). Hyperlink runs
+/// walk like top-level runs (R-13 par. 5). The first unit is always
+/// present, possibly empty.
 struct Segment<'a> {
     chunks: Vec<Chunk<'a>>,
     /// The unit's last line closes the page after it (a hard page
@@ -1775,8 +1829,9 @@ impl<'a> Segment<'a> {
 /// page break closes the page after the unit it ends and opens a new
 /// unit on the next page; a hard line break (`w:br` without a type,
 /// textWrapping) just closes the line and opens the next unit at the
-/// thread box; a tab or a column break mirrors as one space. The
-/// first unit is always present, possibly empty.
+/// thread box; a column break mirrors as one space; a tab becomes a
+/// tab chunk (T18c - the tab path or the space mirror consumes it).
+/// The first unit is always present, possibly empty.
 fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
     fn walk<'a>(run: &'a Run, out: &mut Vec<Segment<'a>>) {
         for content in &run.content {
@@ -1788,6 +1843,7 @@ fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
                         .push(Chunk {
                             run,
                             text: value.clone(),
+                            tab: false,
                         });
                 }
                 RunContent::Break(WordBreak::Page) => {
@@ -1801,13 +1857,27 @@ fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
                 // first-line box belongs to the paragraph's first
                 // line only, T18a).
                 RunContent::Break(WordBreak::Line) => out.push(Segment::new(false)),
-                RunContent::Tab | RunContent::Break(WordBreak::Column) => {
+                // T18c: the tab is a chunk of its own - the tab
+                // path places it by the stop law, every other
+                // consumer mirrors it ([`mirror_tabs`]).
+                RunContent::Tab => {
+                    out.last_mut()
+                        .expect("the first segment opens the list")
+                        .chunks
+                        .push(Chunk {
+                            run,
+                            text: String::new(),
+                            tab: true,
+                        });
+                }
+                RunContent::Break(WordBreak::Column) => {
                     out.last_mut()
                         .expect("the first segment opens the list")
                         .chunks
                         .push(Chunk {
                             run,
                             text: " ".to_string(),
+                            tab: false,
                         });
                 }
                 RunContent::Hyperlink(hyperlink) => {
@@ -1824,6 +1894,327 @@ fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
         walk(run, &mut out);
     }
     out
+}
+
+/// The space-mirror normalization (T18c): a tab the law does not
+/// honor - no right stop in the paragraph, the cell path, a tab at
+/// line start - keeps the T10 behavior of one space shaped with the
+/// tab run's face.
+fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
+    chunks
+        .iter()
+        .map(|chunk| {
+            if chunk.tab {
+                Chunk {
+                    run: chunk.run,
+                    text: " ".to_string(),
+                    tab: false,
+                }
+            } else {
+                chunk.clone()
+            }
+        })
+        .collect()
+}
+
+/// The plain segment path (T18c extraction of the former inline
+/// body): shape, break and compose the lines of one segment whose
+/// tabs are already mirrored. The first line of the first segment
+/// breaks against the first-line box when the paragraph owns one.
+fn compose_segment(
+    walk: &Walk<'_>,
+    chunks: &[Chunk<'_>],
+    number: usize,
+    first_box: Option<&FirstLineBox>,
+    table: &mut FontTable,
+) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    let (shape_runs, line_runs) = walk.runs(chunks, table)?;
+    let shaped = if shape_runs.is_empty() {
+        None
+    } else {
+        Some(walk.shaper.shape(&shape_runs)?)
+    };
+    let mut pairs: Vec<(LineFlow, ComposedLine)> = Vec::new();
+    match &shaped {
+        None => pairs.push(walk.pilcrow(table)?),
+        Some(shaped) => {
+            // T18a: the first line of the FIRST segment breaks
+            // against its own width when the paragraph owns a
+            // first-line box; the lines after an embedded page
+            // break (R-12 D8) or a hard line break (T18b) resume
+            // the thread.
+            let broken = if number == 0
+                && let Some(first) = first_box
+            {
+                shaped.break_lines_with(first.width_pt, walk.width_pt)
+            } else {
+                shaped.break_lines(walk.width_pt)
+            };
+            if broken.is_empty() {
+                pairs.push(walk.pilcrow(table)?);
+            } else {
+                for (index, line) in broken.iter().enumerate() {
+                    // The first-line box belongs to the paragraph's
+                    // first line only.
+                    let first = if number == 0 && index == 0 {
+                        first_box
+                    } else {
+                        None
+                    };
+                    pairs.push(walk.line(shaped, line, &line_runs, first, table)?);
+                }
+            }
+        }
+    }
+    Ok(pairs)
+}
+
+/// The field-wise max of two line metric sets (R-02 par. 4.2/4.4):
+/// the tab line carries the pre text plus its leader and post, so
+/// its box grows to the tallest ink.
+fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
+    LineMetrics {
+        ascent_pt: a.ascent_pt.max(b.ascent_pt),
+        descent_pt: a.descent_pt.max(b.descent_pt),
+        single_tw: a.single_tw.max(b.single_tw),
+    }
+}
+
+/// The tab path of T18c (campaign «50 uguali», cause C3 of the T18
+/// diagnosis - the signature lines and the price lists; black-box
+/// law in `TMP\t18\t18c\passo0\verbale-passo0.md`, no LibreOffice
+/// source read): a segment of a paragraph owning right stops places
+/// each tab at the next stop right of the pen -
+///
+/// - the stop x is the LEFT PAGE MARGIN of the paragraph's own
+///   section plus `w:pos` - a paragraph indent does not shift it;
+/// - the post text is unbreakable and right-aligns with its right
+///   edge at the stop;
+/// - a dot leader fills from the pen (the pre-text ink end,
+///   trailing spaces included) forward with real '.' glyphs at the
+///   pitch of the TAB RUN's resolved face:
+///   `n = floor((post_start - pen) / pitch)`;
+/// - a pen past post_start - or past every stop - degenerates to a
+///   ZERO advance: no leader, the post glued right after the pre
+///   ink (it may overflow past the stop);
+/// - a wrapped pre carries the leader and the post on its LAST
+///   line.
+///
+/// The leader and the post become anchored spans of the last pre
+/// line ([`LineAnchor`]). Declared lacunae (zero instances in the
+/// corpus and the campaign, passo-0 census): a tab at line start,
+/// stops of a style, non-right vals (the space mirror keeps them),
+/// leaders other than dots, a post that would itself wrap, an empty
+/// post (aligned as width zero), tabs inside table cells (the cell
+/// path mirrors).
+fn tab_segment(
+    walk: &Walk<'_>,
+    margin_left_tw: i32,
+    right_stops: &[TabStop],
+    chunks: &[Chunk<'_>],
+    number: usize,
+    first_box: Option<&FirstLineBox>,
+    table: &mut FontTable,
+) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    // Split at the tabs: the pre text, then one (tab, post) group
+    // per tab - a post runs up to the next tab.
+    let mut pre: Vec<Chunk<'_>> = Vec::new();
+    let mut groups: Vec<(&Chunk<'_>, Vec<Chunk<'_>>)> = Vec::new();
+    for chunk in chunks {
+        if chunk.tab {
+            groups.push((chunk, Vec::new()));
+        } else if let Some((_, post)) = groups.last_mut() {
+            post.push(chunk.clone());
+        } else {
+            pre.push(chunk.clone());
+        }
+    }
+    let mut pairs = compose_segment(walk, &pre, number, first_box, table)?;
+    // A tab at line start (an empty pre) is a declared lacuna: the
+    // segment keeps the space mirror.
+    if !pairs
+        .last()
+        .is_some_and(|(_, composed)| !composed.glyphs.is_empty())
+    {
+        return compose_segment(walk, &mirror_tabs(chunks), number, first_box, table);
+    }
+    let (flow, composed) = pairs
+        .last_mut()
+        .expect("compose_segment returns at least the pilcrow");
+    // The line box is indent-relative in the flow; the anchors and
+    // the stops live on the absolute page the paginator places the
+    // line at (the section's left margin plus the box).
+    let box_left_tw = margin_left_tw + flow.box_left_tw;
+    // The pen: the ink end of the pre's last line from the box -
+    // its width, trailing spaces included (the last line carries
+    // no breaking space).
+    let mut pen_pt = composed.width_pt;
+    let mut metrics = flow.metrics;
+    for (tab_chunk, post_chunks) in groups {
+        // The tab run's resolved face owns the leader: the dot
+        // glyph and its pitch (probe-tabs p2 - a Cambria bold tab
+        // run draws Cambria bold dots).
+        let (face, tab_line_run) = walk.tab_run(tab_chunk.run, table)?;
+        let dot = walk.shaper.shape(&[ShapeRun {
+            text: ".".to_string(),
+            face,
+            size_pt: tab_line_run.size_pt,
+            // The leader probe keeps the pilcrow calibration: one
+            // untracked, un-kerned glyph.
+            kern: false,
+            tracking_pt: 0.0,
+        }])?;
+        let dot_line = dot
+            .break_lines(f64::INFINITY)
+            .into_iter()
+            .next()
+            .ok_or_else(|| {
+                EngineError::Incoherent("the leader probe glyph produced no line".to_string())
+            })?;
+        let dot_data = dot.glyph(dot_line.glyph_start);
+        let dot_id = u16::try_from(dot_data.id).map_err(|_| {
+            EngineError::Incoherent(format!(
+                "glyph id {} exceeds the u16 face range",
+                dot_data.id
+            ))
+        })?;
+        let pitch_pt = dot_data.advance_pt;
+        table.note(
+            tab_line_run.font,
+            dot_id,
+            dot_data.cluster,
+            pitch_pt,
+            tab_line_run.size_pt,
+        );
+
+        // The post: shaped unbreakable (the marker pattern). The
+        // glyphs push after the leader - the ink order is pre,
+        // leader, post.
+        let (post_shape_runs, post_line_runs) = walk.runs(&post_chunks, table)?;
+        let mut post: Option<(ShapedText, shaping::Line)> = None;
+        if !post_shape_runs.is_empty() {
+            let shaped = walk.shaper.shape(&post_shape_runs)?;
+            let broken = shaped
+                .break_lines(f64::INFINITY)
+                .into_iter()
+                .next()
+                .ok_or_else(|| {
+                    EngineError::Incoherent("the tab post produced no line".to_string())
+                })?;
+            post = Some((shaped, broken));
+        }
+        let post_width_pt = post.as_ref().map_or(0.0, |(_, line)| line.width_pt);
+
+        // The stop: the next right stop right of the pen, at the
+        // paragraph's own section margin plus its position.
+        let pen_tw = box_left_tw + round_twips(pen_pt);
+        let stop = right_stops
+            .iter()
+            .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
+            .min_by_key(|stop| stop.position.get())
+            .copied();
+        // The aligned placement needs a stop right of the pen whose
+        // post start the pen has not passed; everything else
+        // degenerates to the zero-advance glue.
+        let aligned = stop.and_then(|stop| {
+            let stop_x_tw = margin_left_tw + stop.position.get();
+            let post_start_tw = stop_x_tw - round_twips(post_width_pt);
+            (pen_tw <= post_start_tw).then_some((stop_x_tw, post_start_tw, stop))
+        });
+        match aligned {
+            Some((stop_x_tw, post_start_tw, stop)) => {
+                // The leader: real '.' glyphs at the tab run's
+                // pitch, from the pen forward - only the dot leader
+                // (every other variety is a declared lacuna that
+                // aligns without ink).
+                let n = (f64::from(post_start_tw - pen_tw) / 20.0 / pitch_pt).floor() as usize;
+                if stop.leader == Some(docx_model::TabLeader::Dots) && n > 0 {
+                    let leader_run = composed.runs.len();
+                    composed.runs.push(tab_line_run);
+                    composed.anchors.push(LineAnchor {
+                        glyph_index: composed.glyphs.len(),
+                        x_offset_tw: pen_tw - box_left_tw,
+                    });
+                    for _ in 0..n {
+                        composed.glyphs.push(LineGlyph {
+                            id: dot_id,
+                            advance_pt: pitch_pt,
+                            run: leader_run,
+                            stretchable: false,
+                        });
+                    }
+                    metrics = merge_metrics(metrics, dot_line.metrics);
+                }
+                // The post, right-aligned with its right edge at
+                // the stop.
+                if let Some((shaped, line)) = &post {
+                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
+                    composed.anchors.push(LineAnchor {
+                        glyph_index: start,
+                        x_offset_tw: post_start_tw - box_left_tw,
+                    });
+                    metrics = merge_metrics(metrics, line.metrics);
+                }
+                // The pen resumes at the stop - the post's right
+                // edge.
+                pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
+            }
+            None => {
+                // The zero-advance degeneration: no leader, the
+                // post glued right after the pre ink.
+                if let Some((shaped, line)) = &post {
+                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
+                    composed.anchors.push(LineAnchor {
+                        glyph_index: start,
+                        x_offset_tw: pen_tw - box_left_tw,
+                    });
+                    metrics = merge_metrics(metrics, line.metrics);
+                }
+                pen_pt += post_width_pt;
+            }
+        }
+    }
+    flow.metrics = metrics;
+    composed.width_pt = pen_pt;
+    Ok(pairs)
+}
+
+/// Appends one unbreakable tab post onto the line under decoration
+/// (T18c): the run indices remap onto the line's run table, the
+/// clusters keep their stretchable flag (the anchored span never
+/// stretches - the place law guards it) and the glyphs note into
+/// the font maps like every placed glyph. Returns the glyph index
+/// the post starts at - the caller's anchor.
+fn push_post(
+    composed: &mut ComposedLine,
+    table: &mut FontTable,
+    shaped: &ShapedText,
+    line: &shaping::Line,
+    line_runs: &[LineRun],
+) -> Result<usize, EngineError> {
+    let run_offset = composed.runs.len();
+    composed.runs.extend(line_runs.iter().cloned());
+    let start = composed.glyphs.len();
+    for index in line.glyph_start..line.glyph_end {
+        let data = shaped.glyph(index);
+        let id = u16::try_from(data.id).map_err(|_| {
+            EngineError::Incoherent(format!("glyph id {} exceeds the u16 face range", data.id))
+        })?;
+        composed.glyphs.push(LineGlyph {
+            id,
+            advance_pt: data.advance_pt,
+            run: run_offset + data.run,
+            stretchable: is_space_cluster(data.cluster),
+        });
+        table.note(
+            line_runs[data.run].font,
+            id,
+            data.cluster,
+            data.advance_pt,
+            line_runs[data.run].size_pt,
+        );
+    }
+    Ok(start)
 }
 
 /// Whether a cluster is plain spaces (U+0020): the justify stretch

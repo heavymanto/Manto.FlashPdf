@@ -123,6 +123,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         alignment: Alignment::Justify,
         last_line: false,
         marker: None,
+        anchors: Vec::new(),
         runs: vec![black_run()],
         glyphs: vec![
             LineGlyph {
@@ -150,6 +151,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         alignment: Alignment::Justify,
         last_line: true,
         marker: None,
+        anchors: Vec::new(),
         runs: vec![black_run()],
         glyphs: vec![LineGlyph {
             id: 42,
@@ -163,6 +165,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         alignment: Alignment::Left,
         last_line: true,
         marker: None,
+        anchors: Vec::new(),
         runs: Vec::new(),
         glyphs: Vec::new(),
         width_pt: 0.0,
