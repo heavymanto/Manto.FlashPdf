@@ -37,6 +37,15 @@ pub struct Document {
     /// vocabulary, composed by the engine. A referenced part
     /// missing from the package never lands here (documented gap).
     pub header_footer_parts: BTreeMap<String, HeaderFooterPart>,
+    /// The footnote entries of the `word/footnotes.xml` part, in
+    /// part order (T21a, R-09 slice): the separator boilerplate
+    /// included, the paragraphs parsed with the run vocabulary. The
+    /// note areas render in T21b; the engine walk owns the honest
+    /// reason at the carrying paragraph.
+    pub footnotes: Vec<NoteEntry>,
+    /// The endnote entries of the `word/endnotes.xml` part (T21a):
+    /// the endnote twin of [`footnotes`](Self::footnotes).
+    pub endnotes: Vec<NoteEntry>,
 }
 
 impl Document {
@@ -48,6 +57,8 @@ impl Document {
         unsupported: Vec<UnsupportedFeature>,
         skipped: Vec<SkippedElement>,
         header_footer_parts: BTreeMap<String, HeaderFooterPart>,
+        footnotes: Vec<NoteEntry>,
+        endnotes: Vec<NoteEntry>,
     ) -> Self {
         Self {
             sections,
@@ -55,6 +66,8 @@ impl Document {
             unsupported,
             skipped,
             header_footer_parts,
+            footnotes,
+            endnotes,
         }
     }
 
@@ -187,6 +200,38 @@ impl HeadersFooters {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct HeaderFooterPart {
     /// The part's paragraphs, in order.
+    pub paragraphs: Vec<Paragraph>,
+}
+
+/// The kind of one footnote/endnote part entry (I-02, T21a): Word
+/// writes two boilerplate entries before the real notes - the
+/// separator (id -1) and the continuation separator (id 0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteKind {
+    /// A real note, referenced from the body.
+    Normal,
+    /// The separator boilerplate entry (id -1): the short rule Word
+    /// draws between body and note area. Parsed, rendered by the
+    /// note-area law of T21b.
+    Separator,
+    /// The continuation-separator boilerplate entry (id 0): the
+    /// rule of a note area continued from the previous page. Parsed,
+    /// never rendered (declared lacuna 2 of the T21 verbale - no
+    /// note of the corpus splits across pages).
+    ContinuationSeparator,
+}
+
+/// One footnote/endnote entry of a notes part (I-02, T21a): the
+/// entry id (signed - the separator is -1), its kind and its
+/// paragraphs, parsed with the run vocabulary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteEntry {
+    /// The `w:id` of the entry, as written: -1 for the separator,
+    /// 0 for the continuation separator, positive for real notes.
+    pub id: i32,
+    /// The `w:type` of the entry.
+    pub kind: NoteKind,
+    /// The note's paragraphs, in order.
     pub paragraphs: Vec<Paragraph>,
 }
 

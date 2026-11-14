@@ -833,8 +833,43 @@ pub(crate) fn compose_document(
                         location: format!("body[{block_index}]"),
                     });
                 }
+                // T21a: a fn/en reference inside a cell renders
+                // nothing yet - the walk owns the honest reason at
+                // the table's body location, once per kind, nested
+                // tables included.
+                let notes = table_notes(block);
+                if notes.footnote {
+                    fallback_reasons.push(FallbackReason {
+                        feature: Feature::Footnote,
+                        location: format!("body[{block_index}]"),
+                    });
+                }
+                if notes.endnote {
+                    fallback_reasons.push(FallbackReason {
+                        feature: Feature::Endnote,
+                        location: format!("body[{block_index}]"),
+                    });
+                }
                 continue;
             };
+            let notes = paragraph_notes(paragraph);
+            // T21a: the fn/en references are model vocabulary since
+            // the parser amendment - the walk owns the honest reason
+            // at the carrying paragraph, once per kind, until T21b
+            // renders the note areas (the double threshold of
+            // T17a's `Feature::Table`).
+            if notes.footnote {
+                fallback_reasons.push(FallbackReason {
+                    feature: Feature::Footnote,
+                    location: format!("body[{block_index}]"),
+                });
+            }
+            if notes.endnote {
+                fallback_reasons.push(FallbackReason {
+                    feature: Feature::Endnote,
+                    location: format!("body[{block_index}]"),
+                });
+            }
             let resolved = styles.resolve_paragraph(paragraph);
             let thread = thread(section, &resolved);
             // T18a (I-08 amendment, ratifica differita): the
@@ -1289,6 +1324,84 @@ fn part_carries_fields(part: &HeaderFooterPart) -> bool {
         .any(|paragraph| paragraph.runs.iter().any(run_has_field))
 }
 
+/// Which fn/en reference kinds a walk found (T21a): the honest
+/// reason of the note areas that wait for T21b, owned by the engine
+/// walk since the parser amendment took the references out of the
+/// parser's unsupported list.
+#[derive(Debug, Default, Clone, Copy)]
+struct NoteRefs {
+    footnote: bool,
+    endnote: bool,
+}
+
+impl NoteRefs {
+    fn add(&mut self, other: Self) {
+        self.footnote |= other.footnote;
+        self.endnote |= other.endnote;
+    }
+}
+
+/// The fn/en references of one run, hyperlink runs included.
+fn run_notes(run: &Run, notes: &mut NoteRefs) {
+    for content in &run.content {
+        match content {
+            RunContent::FootnoteRef(_) => notes.footnote = true,
+            RunContent::EndnoteRef(_) => notes.endnote = true,
+            RunContent::Hyperlink(link) => {
+                for nested in &link.runs {
+                    run_notes(nested, notes);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The fn/en references of one paragraph (T21a).
+fn paragraph_notes(paragraph: &Paragraph) -> NoteRefs {
+    let mut notes = NoteRefs::default();
+    for run in &paragraph.runs {
+        run_notes(run, &mut notes);
+    }
+    notes
+}
+
+/// The fn/en references of a block's tables (T21a): cells and
+/// nested tables included, the `table_carries_image` shape.
+fn table_notes(block: &Block) -> NoteRefs {
+    let Block::Table(table) = block else {
+        return NoteRefs::default();
+    };
+    fn table_walk(table: &Table, notes: &mut NoteRefs) {
+        for row in &table.rows {
+            for cell in &row.cells {
+                for block in &cell.content {
+                    match block {
+                        Block::Paragraph(paragraph) => notes.add(paragraph_notes(paragraph)),
+                        Block::Table(nested) => table_walk(nested, notes),
+                        // The enum is non-exhaustive (I-02 style): a
+                        // future block carries no reference by
+                        // construction.
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let mut notes = NoteRefs::default();
+    table_walk(table, &mut notes);
+    notes
+}
+
+/// The fn/en references of a header/footer part (T21a).
+fn part_notes(part: &HeaderFooterPart) -> NoteRefs {
+    let mut notes = NoteRefs::default();
+    for paragraph in &part.paragraphs {
+        notes.add(paragraph_notes(paragraph));
+    }
+    notes
+}
+
 /// Composes one header/footer slot of a section (T20a laws L1-L5,
 /// T20b law L6): a part without evaluable fields composes once -
 /// the static line of T20a, on every page of the section. A part
@@ -1476,6 +1589,18 @@ fn compose_hf_line(
             location: name.to_string(),
         });
         return Ok(None);
+    }
+    // T21a: a fn/en reference inside a header/footer part renders
+    // nothing and says so - but the rest of the line still composes
+    // (the reference is one silent chunk, the image law would drop
+    // the whole part). `push_reason_once`: a per-page part composes
+    // many times, the reason stays one line.
+    let notes = part_notes(part);
+    if notes.footnote {
+        push_reason_once(fallback_reasons, Feature::Footnote, name);
+    }
+    if notes.endnote {
+        push_reason_once(fallback_reasons, Feature::Endnote, name);
     }
     // The single-line law: the campaign shape is one paragraph.
     if part.paragraphs.len() > 1 {

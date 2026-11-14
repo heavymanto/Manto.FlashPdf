@@ -84,7 +84,7 @@ fn footnote_reference_reports_the_walk_reason_at_its_body_location() {
     let composed = compose(&dir, &body);
     assert_eq!(
         reasons(&composed),
-        vec![format!("Footnote@body[1]")],
+        vec!["Footnote@body[1]".to_string()],
         "the walk must own the footnote reason at the carrying paragraph"
     );
 }
@@ -103,7 +103,7 @@ fn endnote_reference_reports_the_walk_reason_at_its_body_location() {
     let composed = compose(&dir, &body);
     assert_eq!(
         reasons(&composed),
-        vec![format!("Endnote@body[1]")],
+        vec!["Endnote@body[1]".to_string()],
         "the walk must own the endnote reason at the carrying paragraph"
     );
 }

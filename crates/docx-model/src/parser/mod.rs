@@ -22,6 +22,7 @@
 //!   only for broken XML, broken encoding or hostile nesting.
 
 mod body;
+mod notes;
 mod paragraph;
 mod part;
 mod run;
@@ -33,10 +34,10 @@ use std::collections::BTreeMap;
 use quick_xml::Reader;
 use quick_xml::events::{BytesDecl, BytesStart, Event};
 
-use crate::document::{DocProperties, Document, HeaderFooterPart};
+use crate::document::{DocProperties, Document, HeaderFooterPart, NoteEntry};
 use crate::error::ModelError;
 use crate::unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};
-use ooxml_pkg::{Package, PkgError, Relationship};
+use ooxml_pkg::{Package, PkgError, RelKind, Relationship, TargetMode};
 
 /// Maximum element nesting accepted in the document part (I-02
 /// parser invariant). Real Word documents stay far below; anything
@@ -55,12 +56,20 @@ const MAX_ELEMENT_DEPTH: usize = 256;
 /// vocabulary - the corpus styles carry no banded conditional
 /// formats - so it is skipped and counted, never a fallback
 /// reason.
+///
+/// `w:separator`/`w:continuationSeparator` joined in T21a (verbale
+/// lacuna 2): the marker runs of the notes-part boilerplate entries
+/// carry no text and no layout meaning of their own - the separator
+/// rectangle the golden master draws is synthesized by the engine
+/// (T21b law L3), not by these runs.
 const ALLOWLISTED_ELEMENTS: &[&str] = &[
     "w:proofErr",
     "w:bookmarkStart",
     "w:bookmarkEnd",
     "w:lastRenderedPageBreak",
     "w:tblLook",
+    "w:separator",
+    "w:continuationSeparator",
 ];
 
 /// `w:pPr` children known to WordprocessingML but not carried by
@@ -148,9 +157,9 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     let bytes = package.read_part(&part)?;
     let xml = std::str::from_utf8(&bytes)
         .map_err(|err| ModelError::Encoding(format!("part '{part}' is not valid UTF-8: {err}")))?;
-    let rels = package.relationships(&part)?.to_vec();
+    let document_rels = package.relationships(&part)?;
 
-    let mut context = ParseContext::for_body(rels);
+    let mut context = ParseContext::for_body(document_rels.to_vec());
     let mut scanner = Scanner::new(xml, part.clone());
     let sections = body::parse_body(&mut scanner, &mut context)?;
 
@@ -178,12 +187,49 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
         }
     }
 
+    // T21a: the footnote/endnote parts referenced by the document
+    // part, discovered through its relationships (the header/footer
+    // law, minus the section indirection: the notes parts hang off
+    // the document itself). Parsed with the run vocabulary, each
+    // part once. A referenced part missing from the package is
+    // skipped silently (documented gap, the T20a code shape).
+    let mut footnotes: Vec<NoteEntry> = Vec::new();
+    let mut endnotes: Vec<NoteEntry> = Vec::new();
+    let mut parsed_note_parts: Vec<&str> = Vec::new();
+    for relationship in document_rels {
+        let (is_endnote, name) = match (&relationship.kind, relationship.target.as_str()) {
+            (RelKind::Footnotes, name) => (false, name),
+            (RelKind::Endnotes, name) => (true, name),
+            _ => continue,
+        };
+        if relationship.mode != TargetMode::Internal || parsed_note_parts.contains(&name) {
+            continue;
+        }
+        let Ok(bytes) = package.read_part(name) else {
+            continue;
+        };
+        let xml = std::str::from_utf8(&bytes).map_err(|err| {
+            ModelError::Encoding(format!("part '{name}' is not valid UTF-8: {err}"))
+        })?;
+        let rels = package.relationships(name)?.to_vec();
+        let (mut parsed, part_context) = notes::parse_notes(xml, name, rels)?;
+        if is_endnote {
+            endnotes.append(&mut parsed);
+        } else {
+            footnotes.append(&mut parsed);
+        }
+        context.append_reports(part_context);
+        parsed_note_parts.push(name);
+    }
+
     Ok(Document::from_parts(
         sections,
         DocProperties::default(),
         context.unsupported,
         context.skipped,
         header_footer_parts,
+        footnotes,
+        endnotes,
     ))
 }
 

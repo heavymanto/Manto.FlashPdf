@@ -106,10 +106,18 @@ pub(crate) fn parse_run(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // T21a (I-02 amendment, docGrid/VertAlign
+                    // pattern): the references are model vocabulary;
+                    // the honest reason lives in the engine walk
+                    // until T21b renders the note areas.
                     "w:footnoteReference" => {
                         let id = scanner.attribute_u32(&element, "w:id")?.unwrap_or_default();
                         run.content.push(RunContent::FootnoteRef(FootnoteId(id)));
-                        context.note_unsupported(Feature::Footnote);
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:endnoteReference" => {
+                        let id = scanner.attribute_u32(&element, "w:id")?.unwrap_or_default();
+                        run.content.push(RunContent::EndnoteRef(FootnoteId(id)));
                         scanner.skip_content(empty)?;
                     }
                     "w:fldChar" => {

@@ -21,8 +21,8 @@ pub struct ParagraphText {
     pub style_id: Option<String>,
     /// The paragraph text, R-13 par. 3: `w:t` verbatim with
     /// `xml:space` honored, `w:tab`/`w:br`/`w:cr` as one space,
-    /// hyperlink text in the flow, fields and footnote references
-    /// silent.
+    /// hyperlink text in the flow, fields and footnote/endnote
+    /// references silent.
     pub text: String,
 }
 
@@ -67,7 +67,10 @@ fn run_text(run: &Run, text: &mut String) {
                     run_text(run, text);
                 }
             }
-            RunContent::Field(_) | RunContent::FootnoteRef(_) | RunContent::Image(_) => {}
+            RunContent::Field(_)
+            | RunContent::FootnoteRef(_)
+            | RunContent::EndnoteRef(_)
+            | RunContent::Image(_) => {}
         }
     }
 }

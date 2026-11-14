@@ -78,8 +78,17 @@ pub enum RunContent {
     Hyperlink(Hyperlink),
     /// A dynamic field reference: parsed, rendered post-MVP.
     Field(FieldRef),
-    /// A footnote reference: parsed, rendered post-MVP.
+    /// A footnote reference (T21a, I-02 amendment): parsed model
+    /// vocabulary - the reference names the note entry of the
+    /// `word/footnotes.xml` part by id. The note areas render in
+    /// T21b; until then the engine walk owns the honest
+    /// `Feature::Footnote` reason at the carrying paragraph.
     FootnoteRef(FootnoteId),
+    /// An endnote reference (T21a, I-02 amendment): the endnote
+    /// twin of [`FootnoteRef`](RunContent::FootnoteRef) - the entry
+    /// of the `word/endnotes.xml` part, the engine walk owning the
+    /// honest `Feature::Endnote` reason until T21b.
+    EndnoteRef(FootnoteId),
 }
 
 /// Break kinds inside a run (I-02 minor enum, decision 6).
@@ -159,6 +168,8 @@ pub struct FieldRef {
     pub instruction: String,
 }
 
-/// Footnote identity: the `w:id` of the footnote part entry (I-02).
+/// Footnote/endnote identity: the `w:id` of the notes part entry
+/// the reference names (I-02; the endnote twin shares the type,
+/// T21a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FootnoteId(pub u32);

@@ -47,13 +47,17 @@ fn endnotes_xml(inner: &str) -> String {
 
 /// One `w:footnote` entry: id, optional `w:type`, inner XML.
 fn footnote(id: i32, kind: Option<&str>, inner: &str) -> String {
-    let kind_attr = kind.map(|kind| format!(r#" w:type="{kind}""#)).unwrap_or_default();
+    let kind_attr = kind
+        .map(|kind| format!(r#" w:type="{kind}""#))
+        .unwrap_or_default();
     format!(r#"<w:footnote w:id="{id}"{kind_attr}>{inner}</w:footnote>"#)
 }
 
 /// One `w:endnote` entry: id, optional `w:type`, inner XML.
 fn endnote(id: i32, kind: Option<&str>, inner: &str) -> String {
-    let kind_attr = kind.map(|kind| format!(r#" w:type="{kind}""#)).unwrap_or_default();
+    let kind_attr = kind
+        .map(|kind| format!(r#" w:type="{kind}""#))
+        .unwrap_or_default();
     format!(r#"<w:endnote w:id="{id}"{kind_attr}>{inner}</w:endnote>"#)
 }
 
@@ -181,10 +185,7 @@ fn footnotes_part_entries_are_parsed() {
     assert_eq!(document.footnotes[0].id, -1);
     assert_eq!(document.footnotes[0].kind, NoteKind::Separator);
     assert_eq!(document.footnotes[1].id, 0);
-    assert_eq!(
-        document.footnotes[1].kind,
-        NoteKind::ContinuationSeparator
-    );
+    assert_eq!(document.footnotes[1].kind, NoteKind::ContinuationSeparator);
     assert_eq!(document.footnotes[2].id, 1);
     assert_eq!(document.footnotes[2].kind, NoteKind::Normal);
     assert_eq!(document.footnotes[2].paragraphs.len(), 1);
@@ -267,10 +268,12 @@ fn note_paragraphs_use_the_run_vocabulary() {
     );
     let paragraph = &document.footnotes[0].paragraphs[0];
     assert_eq!(paragraph.runs.len(), 2);
-    assert!(paragraph.runs[0]
-        .props
-        .vert_align
-        .is_some_and(|alignment| alignment == docx_model::VertAlign::Superscript));
+    assert!(
+        paragraph.runs[0]
+            .props
+            .vert_align
+            .is_some_and(|alignment| alignment == docx_model::VertAlign::Superscript)
+    );
     assert_eq!(
         paragraph.runs[1]
             .content

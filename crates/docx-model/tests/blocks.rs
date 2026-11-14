@@ -347,6 +347,8 @@ fn full_document_assembles() {
             count: 4,
         }],
         BTreeMap::new(),
+        Vec::new(),
+        Vec::new(),
     );
     assert_eq!(document.sections[0].body.len(), 2);
     assert!(matches!(

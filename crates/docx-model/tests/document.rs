@@ -51,6 +51,8 @@ fn minimal_document_round_trips() {
         Vec::new(),
         Vec::new(),
         BTreeMap::new(),
+        Vec::new(),
+        Vec::new(),
     );
     assert_eq!(document.sections.len(), 1);
     assert_eq!(document.sections[0].page.width, Twips::new(11_906));
@@ -92,6 +94,8 @@ fn landscape_section_carries_headers_and_columns() {
         Vec::new(),
         Vec::new(),
         BTreeMap::new(),
+        Vec::new(),
+        Vec::new(),
     );
     let section = &document.sections[0];
     assert!(matches!(section.page.orientation, Orientation::Landscape));
@@ -136,6 +140,8 @@ fn document_exposes_unsupported_and_skipped() {
         unsupported,
         skipped,
         BTreeMap::new(),
+        Vec::new(),
+        Vec::new(),
     );
     assert_eq!(document.unsupported_features().len(), 2);
     assert!(matches!(
@@ -165,6 +171,8 @@ fn doc_properties_hold_core_metadata() {
         Vec::new(),
         Vec::new(),
         BTreeMap::new(),
+        Vec::new(),
+        Vec::new(),
     );
     assert_eq!(
         document.properties.title.as_deref(),
