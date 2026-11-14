@@ -29,7 +29,7 @@ use docx_styles::Styles;
 use fonts::{FontStore, FontStoreConfig};
 use layout::paginate;
 use ooxml_pkg::Package;
-use pdf_out::{RenderDocument, RenderFont, render};
+use pdf_out::{RenderDocument, render};
 use shaping::Shaper;
 
 use compose::{assemble_document, metadata, producer};
@@ -111,14 +111,15 @@ impl Engine {
             &walked.section_sizes,
             &walked.lines,
             &pages,
+            &walked.tables,
             walked.fonts,
+            walked.table_fonts,
             metadata(&model.properties, &producer()),
         );
         Ok(Composed {
             document,
             decision,
             tables: walked.tables,
-            table_fonts: walked.table_fonts,
         })
     }
 }
@@ -134,21 +135,19 @@ pub struct Conversion {
 
 /// The compose outcome (I-08 amendment): the render document and
 /// the decision, together. The composed tables (T17c) travel
-/// alongside for the T17e render - until then the document pages
-/// carry body text only.
+/// alongside for the gates - since T17e their content also lives
+/// in the document pages (cell lines, strokes, fills) and their
+/// fonts merged into the document table.
 #[derive(Debug)]
 pub struct Composed {
     /// The composed, paginated document (I-07 input).
     pub document: RenderDocument,
     /// The fallback decision of the same document.
     pub decision: FallbackDecision,
-    /// The composed tables (T17c, I-08 amendment): cell composition
-    /// only - the layout interleaving is T17d, the render T17e.
+    /// The composed tables (T17c, I-08 amendment): the cell
+    /// composition the render consumed (T17e) - the gates read it
+    /// back from the result.
     pub tables: Vec<compose::ComposedTable>,
-    /// The fonts of the cell composition (T17c isolation law):
-    /// kept apart from the document's render fonts until T17e
-    /// merges them.
-    pub table_fonts: Vec<RenderFont>,
 }
 
 /// The fallback decision (I-08 Q4), typed and informative in T13:

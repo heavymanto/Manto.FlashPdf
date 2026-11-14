@@ -26,8 +26,8 @@ pub struct RenderDocument {
     pub metadata: Metadata,
 }
 
-/// One output page (I-07): its size in twips, the placed lines
-/// and the pBdr bottom rules.
+/// One output page (I-07): its size in twips, the placed lines,
+/// the pBdr bottom rules and the tables (T17e amendment).
 #[derive(Debug, Clone)]
 pub struct RenderPage {
     pub width_tw: Twips,
@@ -37,6 +37,10 @@ pub struct RenderPage {
     /// The pBdr bottom rules (I-07 amendment, 12 Nov 2026): one
     /// horizontal stroke each, painted after the text objects.
     pub rules: Vec<RenderRule>,
+    /// The tables of the page (I-07 amendment, T17e): fills and
+    /// strokes with the geometry already resolved by the engine
+    /// (the philosophy of the contract: `render` only paints).
+    pub tables: Vec<RenderTable>,
 }
 
 /// One pBdr bottom rule to draw (I-07 amendment, 12 Nov 2026):
@@ -52,6 +56,72 @@ pub struct RenderRule {
     /// Top edge of the stroke, in twips from the page top.
     pub top_tw: Twips,
     /// Stroke thickness in twips (`w:sz / 8` points).
+    pub thickness_tw: Twips,
+    /// Stroke color; `None` is the Word default (black).
+    pub color: Option<Color>,
+}
+
+/// One table to paint on a page (I-07 amendment, T17e): the cell
+/// fills and the border strokes, with the geometry already
+/// resolved by the engine in integer twips from the page top -
+/// `render` only paints, exactly like the rules above.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderTable {
+    /// The `w:shd` cell fills, in cell order.
+    pub fills: Vec<RenderFill>,
+    /// The horizontal border strokes, top to bottom.
+    pub horizontals: Vec<RenderTableStroke>,
+    /// The vertical border strokes, left to right.
+    pub verticals: Vec<RenderTableVertical>,
+}
+
+/// One cell fill (I-07 amendment, T17e): the exact rectangle in
+/// twips from the page top (`y0` above `y1`); the border bands are
+/// part of the band. The reference shrinks right/bottom by 1 tw:
+/// we emit exact (a declared lacuna).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderFill {
+    /// Left edge, in twips.
+    pub x0_tw: Twips,
+    /// Top edge, in twips from the page top.
+    pub y0_tw: Twips,
+    /// Right edge, in twips.
+    pub x1_tw: Twips,
+    /// Bottom edge, in twips from the page top.
+    pub y1_tw: Twips,
+    /// The `w:shd` fill color (never `None`: the parser vocabulary
+    /// requires a fill).
+    pub color: Color,
+}
+
+/// One horizontal table stroke (I-07 amendment, T17e): the band
+/// `[top, top + thickness]` sits at the row boundary, the
+/// centerline at `top + thickness / 2` from the page top.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderTableStroke {
+    /// Left end of the stroke, in twips.
+    pub x0_tw: Twips,
+    /// Right end of the stroke, in twips.
+    pub x1_tw: Twips,
+    /// Top edge of the stroke band, in twips from the page top.
+    pub top_tw: Twips,
+    /// Stroke thickness in twips (the border `bt`).
+    pub thickness_tw: Twips,
+    /// Stroke color; `None` is the Word default (black).
+    pub color: Option<Color>,
+}
+
+/// One vertical table stroke (I-07 amendment, T17e): the path
+/// spans `[y0, y1]` in twips from the page top, painted at `x`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderTableVertical {
+    /// The x of the path, in twips.
+    pub x_tw: Twips,
+    /// Top end of the path, in twips from the page top.
+    pub y0_tw: Twips,
+    /// Bottom end of the path, in twips from the page top.
+    pub y1_tw: Twips,
+    /// Stroke thickness in twips (the border `bt`).
     pub thickness_tw: Twips,
     /// Stroke color; `None` is the Word default (black).
     pub color: Option<Color>,

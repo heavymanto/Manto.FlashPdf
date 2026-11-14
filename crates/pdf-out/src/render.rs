@@ -370,13 +370,40 @@ struct PageStroke {
 /// Builds the content stream of one page: per-glyph absolute `Tm`
 /// placement (the MantoConvertPdf emission dialect - no kerning math in the
 /// stream, every glyph carries its own matrix) plus the underline
-/// strokes of the law and the pBdr bottom rules (I-07 amendment,
-/// 12 Nov 2026), painted outside the text objects (path
-/// operators are not allowed between BT and ET).
+/// strokes of the law, the pBdr bottom rules (I-07 amendment,
+/// 12 Nov 2026) and the table strokes (I-07 amendment, T17e),
+/// painted outside the text objects (path operators are not
+/// allowed between BT and ET). Paint order (T17e law): the cell
+/// fills first - a fill never covers the text - then the text,
+/// then the strokes: underlines, pBdr rules, table horizontals,
+/// table verticals.
 fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     let height = round4(page.height_tw.to_points());
     let mut content = Content::new();
     let mut strokes: Vec<PageStroke> = Vec::new();
+
+    // The table cell fills (I-07 amendment, T17e): one exact
+    // rectangle per `w:shd` cell, in its own saved state so the
+    // fill color never leaks into the text. Emitted before the
+    // text objects and whatever the border thickness is.
+    for table in &page.tables {
+        for fill in &table.fills {
+            let x = round4(fill.x0_tw.to_points());
+            let y = round4(height - fill.y1_tw.to_points());
+            let width = round4((fill.x1_tw.get() - fill.x0_tw.get()) as f64 / 20.0);
+            let fill_height = round4((fill.y1_tw.get() - fill.y0_tw.get()) as f64 / 20.0);
+            content.save_state();
+            // T12b: the floor-safe color law, like every channel.
+            content.set_fill_rgb(
+                color4(fill.color.r) as f32,
+                color4(fill.color.g) as f32,
+                color4(fill.color.b) as f32,
+            );
+            content.rect(x as f32, y as f32, width as f32, fill_height as f32);
+            content.fill_nonzero();
+            content.restore_state();
+        }
+    }
 
     content.begin_text();
     for line in &page.lines {
@@ -443,6 +470,50 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
             // The Word default of a colorless border is black.
             color: rule.color.unwrap_or_default(),
         });
+    }
+
+    // The table strokes (I-07 amendment, T17e): the horizontals
+    // first, then the verticals, both after the pBdr rules. A
+    // zero-thickness stroke is no stroke at all (a borderless
+    // table draws nothing - the text and the fills survive).
+    for table in &page.tables {
+        for horizontal in &table.horizontals {
+            if horizontal.thickness_tw.get() == 0 {
+                continue;
+            }
+            let top = round4(horizontal.top_tw.to_points());
+            let thickness = round4(horizontal.thickness_tw.to_points());
+            strokes.push(PageStroke {
+                width_pt: thickness,
+                from: (
+                    round4(horizontal.x0_tw.to_points()),
+                    round4(height - top - thickness / 2.0),
+                ),
+                to: (
+                    round4(horizontal.x1_tw.to_points()),
+                    round4(height - top - thickness / 2.0),
+                ),
+                // The Word default of a colorless border is black.
+                color: horizontal.color.unwrap_or_default(),
+            });
+        }
+        for vertical in &table.verticals {
+            if vertical.thickness_tw.get() == 0 {
+                continue;
+            }
+            strokes.push(PageStroke {
+                width_pt: round4(vertical.thickness_tw.to_points()),
+                from: (
+                    round4(vertical.x_tw.to_points()),
+                    round4(height - vertical.y0_tw.to_points()),
+                ),
+                to: (
+                    round4(vertical.x_tw.to_points()),
+                    round4(height - vertical.y1_tw.to_points()),
+                ),
+                color: vertical.color.unwrap_or_default(),
+            });
+        }
     }
 
     for stroke in strokes {

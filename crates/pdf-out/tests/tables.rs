@@ -202,7 +202,7 @@ fn fill_rect_is_exact_and_color_floor_safe() {
 #[test]
 fn strokes_follow_the_law_paths() {
     // Two horizontals (centerline at top + t/2 flipped:
-    // 841.9 - 58.9 = 783.0 and 841.9 - 70.9 = 771.0) then two
+    // 841.9 - 58.9 = 783.0 and 841.9 - 70.4 = 771.5) then two
     // verticals (endpoints H - y: 841.9 - 58.65 = 783.25 down to
     // 841.9 - 70.65 = 771.25), width 10/20 = 0.5 pt each.
     let stream = content(&document(vec![one_row_table()], vec![]));
@@ -211,7 +211,7 @@ fn strokes_follow_the_law_paths() {
     assert_eq!(strokes[0].width, 0.5);
     assert_eq!(strokes[0].points, vec![(30.35, 783.0), (230.85, 783.0)]);
     assert_eq!(strokes[1].width, 0.5);
-    assert_eq!(strokes[1].points, vec![(30.35, 771.0), (230.85, 771.0)]);
+    assert_eq!(strokes[1].points, vec![(30.35, 771.5), (230.85, 771.5)]);
     assert_eq!(strokes[2].width, 0.5);
     assert_eq!(strokes[2].points, vec![(30.6, 783.25), (30.6, 771.25)]);
     assert_eq!(strokes[3].width, 0.5);

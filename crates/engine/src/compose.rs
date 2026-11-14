@@ -11,9 +11,6 @@
 //! its ToUnicode maps (I-07) and the metadata.
 //!
 //! Declared simplifications, all inherited from the frozen gates:
-//! tables compose (T17c) and paginate (T17d) but render nothing
-//! yet - the strokes and the cell text are T17e, and the
-//! `Feature::Table` fallback reason stays honest until then;
 //! `w:keepLines` is not in the I-02 vocabulary yet (micro-task
 //! T11b); `w:pageBreakBefore` is parsed but not consumed;
 //! first-line and hanging indents shape no line box (the T10
@@ -21,7 +18,9 @@
 //! one space (the R-13 channel lacuna); GPOS placement offsets are
 //! parsed by the shaper but not placed (I-07 `PlacedGlyph` carries
 //! no offsets - a declared gap, marks render at their advance
-//! position).
+//! position). The tables render end-to-end since T17e: the strokes
+//! and fills are pure geometry here, the cell text lands in the
+//! page lines and its fonts merge into the render table.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -33,12 +32,13 @@ use docx_model::{
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
 use layout::{
-    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, Page, ParagraphFlow,
-    SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
+    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, Page, PageTable,
+    ParagraphFlow, SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
 };
 use mantoconvert_units::Twips;
 use pdf_out::{
-    Metadata, PostUnderline, RenderDocument, RenderFont, RenderLine, RenderPage, RenderRule,
+    Metadata, PostUnderline, RenderDocument, RenderFill, RenderFont, RenderLine, RenderPage,
+    RenderRule, RenderTable, RenderTableStroke, RenderTableVertical,
 };
 use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper};
 
@@ -187,19 +187,29 @@ pub fn vert_align_run(
 /// (I-06): every page takes the size of its section, every placed
 /// line its composed glyphs through the `w:jc` law. Pages only
 /// materialize with content, so an empty `pages` slice renders a
-/// zero-page document.
+/// zero-page document. Since T17e the tables render too: every
+/// placed fragment becomes strokes, fills and page lines - the
+/// cell text placed through the same `w:jc` law, sorted by
+/// baseline after the body lines, and the cell fonts merged into
+/// the render table (a document without tables merges nothing, so
+/// its bytes cannot move).
 pub fn assemble_document(
     section_sizes: &[(i32, i32)],
     paragraphs: &[Vec<ComposedLine>],
     pages: &[Page],
+    tables: &[ComposedTable],
     fonts: Vec<RenderFont>,
+    table_fonts: Vec<RenderFont>,
     metadata: Metadata,
 ) -> RenderDocument {
+    // T17e: the isolation law of T17c ends here - the cell fonts
+    // merge into the render table and the cell runs remap onto it.
+    let (fonts, remap) = merge_fonts(fonts, table_fonts);
     let pages = pages
         .iter()
         .map(|page| {
             let (width_tw, height_tw) = section_sizes[page.section];
-            let lines = page
+            let mut lines: Vec<RenderLine> = page
                 .lines
                 .iter()
                 .map(|placed| {
@@ -210,6 +220,33 @@ pub fn assemble_document(
                     }
                 })
                 .collect();
+            let mut rendered_tables = Vec::with_capacity(page.tables.len());
+            for fragment in &page.tables {
+                let composed_table = &tables[fragment.table];
+                // The cell text (T17e): every placed cell line
+                // resolves into its composed line and places
+                // through the same law, the run fonts remapped
+                // onto the merged table.
+                for row in &fragment.rows {
+                    for placed in &row.lines {
+                        let cell = &composed_table.rows[row.row].cells[placed.cell];
+                        let composed = &cell.paragraphs[placed.paragraph].lines[placed.line];
+                        let mut runs =
+                            place_line(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw);
+                        for run in &mut runs {
+                            run.font = remap[run.font];
+                        }
+                        lines.push(RenderLine {
+                            baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
+                            runs,
+                        });
+                    }
+                }
+                rendered_tables.push(render_table(fragment, composed_table));
+            }
+            // Stable by baseline: the body lines precede the cell
+            // lines of the same baseline (the body walked first).
+            lines.sort_by_key(|line| line.baseline_tw.get());
             let rules = page
                 .rules
                 .iter()
@@ -228,6 +265,7 @@ pub fn assemble_document(
                 height_tw: mantoconvert_units::Twips::new(height_tw),
                 lines,
                 rules,
+                tables: rendered_tables,
             }
         })
         .collect();
@@ -235,6 +273,276 @@ pub fn assemble_document(
         pages,
         fonts,
         metadata,
+    }
+}
+
+/// Merges the cell composition fonts into the render fonts (T17e,
+/// I-08 amendment): faces deduplicate by `(bytes, face_index)`
+/// with a first-write-wins union of the Unicode and width maps -
+/// the same law `pdf_out::merge` follows - and the returned remap
+/// carries the old cell index of every font onto the merged
+/// table. Empty `table_fonts` merges nothing: the body fonts keep
+/// their indices and the bytes of a text-only document cannot
+/// move.
+fn merge_fonts(
+    fonts: Vec<RenderFont>,
+    table_fonts: Vec<RenderFont>,
+) -> (Vec<RenderFont>, Vec<usize>) {
+    let mut merged = fonts;
+    let mut remap = Vec::with_capacity(table_fonts.len());
+    for font in table_fonts {
+        let index = match merged.iter().position(|existing| {
+            existing.face_index == font.face_index && existing.bytes == font.bytes
+        }) {
+            Some(index) => {
+                // The same face met through the cells: the glyph
+                // coverage is the union of both uses.
+                let existing = &mut merged[index];
+                for (id, text) in &font.to_unicode {
+                    existing
+                        .to_unicode
+                        .entry(*id)
+                        .or_insert_with(|| text.clone());
+                }
+                for (id, width) in &font.widths {
+                    existing.widths.entry(*id).or_insert(*width);
+                }
+                index
+            }
+            None => {
+                let index = merged.len();
+                merged.push(font);
+                index
+            }
+        };
+        remap.push(index);
+    }
+    (merged, remap)
+}
+
+/// Renders one placed table fragment (T17e, I-08 amendment): pure
+/// geometry in integer twips, measured from the page top like
+/// every render type. The laws:
+///
+/// - **horizontals**: every boundary `b` carries the band
+///   `[b, b + bt]` (the centerline at `b + bt/2` at emission). The
+///   fragment top `rows[0].top_tw` is exterior - always emitted,
+///   at a re-opening too - spanning `[L - hb, R + hb]`; each
+///   interior `rows[i].top_tw` suppresses the columns a `vMerge`
+///   Continue cell of that model row covers (`gridSpan` never
+///   suppresses) and spans each contiguous surviving run; the
+///   fragment end `rows.last().top_tw + height_tw` is exterior
+///   again - closing, cut and bottom are one law.
+/// - **verticals**: the outer `j = 0` and `j = n` always span
+///   `[b_first, e_last + bt]`; an interior `j` is present in a
+///   band iff a cell of that model row ends at `j` and one starts
+///   at `j` (continue cells count), from `b_first + bt` (or the
+///   first boundary that has it) to `e_last` (or the boundary
+///   below its last band, plus `bt`).
+/// - **fills**: every cell with `w:shd` fills its own row band
+///   `[X[start], X[end]] x [row.top_tw, row.top_tw + height_tw]` -
+///   border bands included, continue cells included, `bt = 0`
+///   included.
+///
+/// `bt = 0` (a borderless chain) draws no stroke at all - the
+/// text and the fills survive. Stroke colors stay `None`: the Word
+/// default (black) is decided at drawing time, like the rules.
+fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
+    let bt = table_border_tw(composed);
+    let hb = bt / 2;
+    let n = composed.grid.len();
+    // The absolute column edges: X[0] = L (the border's left
+    // edge), X[n] = R.
+    let mut x_edges = Vec::with_capacity(n + 1);
+    let mut running = fragment.left_tw;
+    x_edges.push(running);
+    for column in &composed.grid {
+        running += column.get();
+        x_edges.push(running);
+    }
+    let left = x_edges[0];
+    let right = x_edges[n];
+
+    // The grid coverage of every model row: (start column, span,
+    // continue) per cell - the suppression and presence laws read
+    // it, the fill law walks the cells directly.
+    let coverage: Vec<Vec<(usize, u32, bool)>> = composed
+        .rows
+        .iter()
+        .map(|row| {
+            let mut cells = Vec::with_capacity(row.cells.len());
+            let mut column = 0usize;
+            for cell in &row.cells {
+                let start = column.min(n);
+                cells.push((start, cell.span, cell.v_merge == VMerge::Continue));
+                column = start + cell.span.max(1) as usize;
+            }
+            cells
+        })
+        .collect();
+
+    let mut fills = Vec::new();
+    let mut horizontals = Vec::new();
+    let mut verticals = Vec::new();
+
+    let Some(first) = fragment.rows.first() else {
+        return RenderTable {
+            fills,
+            horizontals,
+            verticals,
+        };
+    };
+    let last = fragment.rows.last().expect("non-empty: the first exists");
+    let b_first = first.top_tw;
+    let e_last = last.top_tw + last.height_tw;
+
+    // The fills: every shd cell over its own row band, whatever
+    // the border thickness is.
+    for row in &fragment.rows {
+        let mut column = 0usize;
+        for cell in &composed.rows[row.row].cells {
+            let start = column.min(n);
+            let end = (start + cell.span.max(1) as usize).min(n);
+            if let Some(color) = cell.shd {
+                fills.push(RenderFill {
+                    x0_tw: Twips::new(x_edges[start]),
+                    y0_tw: Twips::new(row.top_tw),
+                    x1_tw: Twips::new(x_edges[end]),
+                    y1_tw: Twips::new(row.top_tw + row.height_tw),
+                    color: fill_color(Some(color)),
+                });
+            }
+            column = end;
+        }
+    }
+
+    if bt > 0 {
+        // The top exterior (also at a re-opening).
+        horizontals.push(RenderTableStroke {
+            x0_tw: Twips::new(left - hb),
+            x1_tw: Twips::new(right + hb),
+            top_tw: Twips::new(b_first),
+            thickness_tw: Twips::new(bt),
+            color: None,
+        });
+        // The interior boundaries: per-column suppression, one
+        // stroke per contiguous surviving run.
+        for row in fragment.rows.iter().skip(1) {
+            let mut suppressed = vec![false; n];
+            for &(start, span, is_continue) in &coverage[row.row] {
+                if is_continue {
+                    let end = (start + span.max(1) as usize).min(n);
+                    for column in &mut suppressed[start..end] {
+                        *column = true;
+                    }
+                }
+            }
+            let mut column = 0usize;
+            while column < n {
+                if suppressed[column] {
+                    column += 1;
+                    continue;
+                }
+                let first_column = column;
+                while column < n && !suppressed[column] {
+                    column += 1;
+                }
+                let last_column = column - 1;
+                horizontals.push(RenderTableStroke {
+                    x0_tw: Twips::new(if first_column == 0 {
+                        left + hb
+                    } else {
+                        x_edges[first_column] - hb
+                    }),
+                    x1_tw: Twips::new(if last_column == n - 1 {
+                        right - hb
+                    } else {
+                        x_edges[last_column + 1] + hb
+                    }),
+                    top_tw: Twips::new(row.top_tw),
+                    thickness_tw: Twips::new(bt),
+                    color: None,
+                });
+            }
+        }
+        // The fragment end: closing, cut and bottom are one law.
+        horizontals.push(RenderTableStroke {
+            x0_tw: Twips::new(left - hb),
+            x1_tw: Twips::new(right + hb),
+            top_tw: Twips::new(e_last),
+            thickness_tw: Twips::new(bt),
+            color: None,
+        });
+
+        // The outer verticals span the whole fragment.
+        for &x in &[left, right] {
+            verticals.push(RenderTableVertical {
+                x_tw: Twips::new(x),
+                y0_tw: Twips::new(b_first),
+                y1_tw: Twips::new(e_last + bt),
+                thickness_tw: Twips::new(bt),
+                color: None,
+            });
+        }
+        // The interior verticals: present in the bands where a
+        // cell ends at the edge and one starts at it.
+        for (j, &x_edge) in x_edges.iter().enumerate().take(n).skip(1) {
+            let present: Vec<bool> = fragment
+                .rows
+                .iter()
+                .map(|row| {
+                    coverage[row.row]
+                        .iter()
+                        .any(|&(start, span, _)| start + span.max(1) as usize == j)
+                        && coverage[row.row].iter().any(|&(start, _, _)| start == j)
+                })
+                .collect();
+            let Some(first_band) = present.iter().position(|&present| present) else {
+                continue;
+            };
+            let last_band = present
+                .iter()
+                .rposition(|&present| present)
+                .expect("a present band exists");
+            verticals.push(RenderTableVertical {
+                x_tw: Twips::new(x_edge),
+                y0_tw: Twips::new(if present[0] {
+                    b_first + bt
+                } else {
+                    fragment.rows[first_band].top_tw
+                }),
+                y1_tw: Twips::new(if last_band == present.len() - 1 {
+                    e_last
+                } else {
+                    fragment.rows[last_band + 1].top_tw + bt
+                }),
+                thickness_tw: Twips::new(bt),
+                color: None,
+            });
+        }
+        // The render law emits the verticals left to right: the
+        // outer edges and the interior boundaries interleaved by x.
+        verticals.sort_by_key(|vertical| vertical.x_tw.get());
+    }
+
+    RenderTable {
+        fills,
+        horizontals,
+        verticals,
+    }
+}
+
+/// The table border thickness the render laws read (T17e): the
+/// top border of the resolved chain, exactly like `table_flow` -
+/// `single sz=4` is 10 tw, `nil` and absence nothing. Declared
+/// duplication of `table_flow` (the T11a precedent: the consumers
+/// pin the rule independently).
+fn table_border_tw(composed: &ComposedTable) -> i32 {
+    match &composed.resolution.borders.top {
+        Some(border) if border.style != docx_model::BorderStyle::Nil => {
+            round_twips(border.size_eighths as f64 / 8.0)
+        }
+        _ => 0,
     }
 }
 
@@ -257,17 +565,18 @@ pub(crate) struct WalkOutput {
     /// merges them with the parser's list (I-08 decision 7).
     pub(crate) fallback_reasons: Vec<FallbackReason>,
     /// The composed tables (T17c): cell composition only, consumed
-    /// by the render at T17e - the layout interleaving is T17d.
+    /// by the render (T17e) - the layout interleaving is T17d.
     pub(crate) tables: Vec<ComposedTable>,
     /// The finished fonts of the cell composition (T17c isolation
-    /// law): they stay out of `fonts` until T17e merges the tables,
-    /// so the rendered PDF does not move.
+    /// law): they stay out of `fonts` until the assembly merges
+    /// the two tables (T17e), so a document without tables cannot
+    /// move its rendered bytes.
     pub(crate) table_fonts: Vec<RenderFont>,
 }
 
 /// One composed table (T17c, I-08 amendment - ratifica differita
 /// alla revisione di campagna): the cell composition the render
-/// consumes at T17e. The declared grid travels verbatim (law L1),
+/// consumes (T17e). The declared grid travels verbatim (law L1),
 /// the style chain resolved by T17b with it; the section index
 /// places the table in the document flow for the T17d
 /// interleaving.
@@ -332,10 +641,10 @@ pub struct ComposedCellParagraph {
 /// data: every section as a frame (R-12 D1), every top-level
 /// paragraph with its resolved properties (R-04) and its broken
 /// lines (I-05) - the same walk the T10/T11 gates froze, now
-/// retaining the glyphs. Tables compose (T17c) and interleave into
-/// the flow blocks the paginator reads (T17d); their render is
-/// T17e. Engine-internal since T13 (I-08 Q5): the entry points are
-/// `Engine::convert`/`Engine::compose`.
+/// retaining the glyphs. Tables compose (T17c), interleave into
+/// the flow blocks the paginator reads (T17d) and render through
+/// the assembly (T17e). Engine-internal since T13 (I-08 Q5): the
+/// entry points are `Engine::convert`/`Engine::compose`.
 pub(crate) fn compose_document(
     document: &Document,
     styles: &Styles,
@@ -392,29 +701,23 @@ pub(crate) fn compose_document(
     for (section_index, section) in document.sections.iter().enumerate() {
         for (block_index, block) in section.body.iter().enumerate() {
             let Block::Paragraph(paragraph) = block else {
-                // T17a/T17c: an in-vocabulary table is parsed into
-                // the model, so the parser no longer reports it -
-                // but the walk cannot render it until T17e. The
-                // double threshold (I-02 decision 2) stays honest:
-                // the walk owns the reason, at the block location,
-                // while the cell composition (T17c) travels with
-                // the result for the T17e render.
-                if let Block::Table(docx_table) = block {
-                    fallback_reasons.push(FallbackReason {
-                        feature: Feature::Table,
-                        location: format!("body[{block_index}]"),
-                    });
-                    if let Some(composed) = compose_table(
+                // T17e: an in-vocabulary table is parsed (T17a),
+                // composed (T17c), interleaved (T17d) and rendered
+                // - the walk no longer owns a `Feature::Table`
+                // reason. The parser's reasons stay honest for the
+                // out-of-vocabulary shapes (no grid, nesting).
+                if let Block::Table(docx_table) = block
+                    && let Some(composed) = compose_table(
                         docx_table,
                         section_index,
                         styles,
                         store,
                         shaper,
                         &mut cell_fonts,
-                    )? {
-                        blocks.push(FlowBlock::Table(tables.len()));
-                        tables.push(composed);
-                    }
+                    )?
+                {
+                    blocks.push(FlowBlock::Table(tables.len()));
+                    tables.push(composed);
                 }
                 continue;
             };
@@ -674,7 +977,7 @@ fn compose_table(
 /// `tblInd` minus the 108 tw cell margin (law L1: the cell text
 /// aligns back to the column), and the cell paragraphs travel with
 /// their flow lines only - the placement lines stay with
-/// `ComposedTable` for the T17e render.
+/// `ComposedTable` for the render (T17e).
 fn table_flow(composed: &ComposedTable) -> TableFlow {
     let border_tw = match &composed.resolution.borders.top {
         Some(border) if border.style != docx_model::BorderStyle::Nil => {

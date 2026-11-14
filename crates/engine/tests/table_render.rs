@@ -391,29 +391,37 @@ fn a_line_split_cuts_at_the_content_bottom() {
 #[test]
 fn shd_fills_the_row_band_borders_included() {
     // A cell with `w:shd` fills its own row band: the full column
-    // extent [X[0], X[1]] = [612, 4612] over [b0, e0] = [1173,
-    // 1403] - the border bands are part of the band (the reference
-    // shrinks right/bottom by 1 tw: we emit exact, declared
-    // lacuna). A Continue cell with shd fills its own band too (the
-    // simple rule; the shd x vMerge interaction is a declared
-    // lacuna - the census found none combined).
+    // extent [X[0], X[1]] = [612, 3612] over the row fragment bands
+    // [1173, 1403] and [1403, 1633] - the border bands are part of
+    // the band (the reference shrinks right/bottom by 1 tw: we emit
+    // exact, declared lacuna). A Continue cell with shd fills its own
+    // band too (the simple rule; the shd x vMerge interaction is a
+    // declared lacuna - the census found none combined), and the
+    // band exists because the row is not continue-only: a row of
+    // Continue cells alone is 0 tall (layout law L5), so the fixture
+    // keeps a normal sibling column.
     let dir = TempDir::new("render-shd");
     let shd = r#"<w:shd w:val="clear" w:color="auto" w:fill="F2DCDB"/>"#;
     let restart = cell(
-        4000,
+        3000,
         &format!(r#"<w:vMerge w:val="restart"/>{shd}"#),
         &para("alpha"),
     );
+    let normal = cell(1000, "", &para("beta"));
     let cont = cell(
-        4000,
+        3000,
         &format!(r#"<w:vMerge w:val="continue"/>{shd}"#),
         &para("dropped"),
     );
-    let body = table(&[4000], &(row(&restart) + &row(&cont)));
+    let after = cell(1000, "", &para("gamma"));
+    let body = table(
+        &[3000, 1000],
+        &(row(&(restart + &normal)) + &row(&(cont + &after))),
+    );
     let composed = fixture(&dir, (11906, 16838), &body);
     assert_eq!(
         fills(&composed, 0),
-        vec![(612, 1173, 4612, 1403), (612, 1403, 4612, 1633)]
+        vec![(612, 1173, 3612, 1403), (612, 1403, 3612, 1633)]
     );
     // The fill color travels the u8 -> unit law.
     let fill = &composed.document.pages[0].tables[0].fills[0];
