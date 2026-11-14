@@ -28,6 +28,24 @@ pub struct Page {
     /// are T17e render output: this carries only the geometry
     /// that founds them.
     pub tables: Vec<PageTable>,
+    /// The footnote lines of the page (I-06 amendment, T21b,
+    /// laws L1/L2): the notes the page's surviving references
+    /// bring, laid as a bottom-anchored stack - the last line's
+    /// content bottom sits on the effective area bottom. Pure
+    /// output: the stack never re-enters the fit (the floor of
+    /// the lacuna 1 law is computed at placement time, before).
+    pub footnotes: Vec<PageLine>,
+    /// The footnote separator (I-06 amendment, T21b, laws L3/L4):
+    /// the black band above the first footnote line. `None` on a
+    /// page whose lines bring no footnote.
+    pub footnote_separator: Option<PageRule>,
+    /// The endnote lines of the page (I-06 amendment, T21b, law
+    /// L7): the endnote area in flow after the last body block,
+    /// possibly split across pages.
+    pub endnotes: Vec<PageLine>,
+    /// The endnote separator (I-06 amendment, T21b, laws L3/L4):
+    /// carried only by the page where the endnote area opens.
+    pub endnote_separator: Option<PageRule>,
 }
 
 /// The rows of one table placed on a page (I-06 amendment, T17d):

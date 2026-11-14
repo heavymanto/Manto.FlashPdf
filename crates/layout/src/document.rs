@@ -134,8 +134,74 @@ pub struct Document {
     pub tables: Vec<TableFlow>,
     /// The document flow: paragraphs and tables in document
     /// order (I-06 amendment, T17d). Empty reads the paragraphs
-    /// in vector order - the pre-T17d convention.
+    /// in vector order - the pre-T17d convention, body paragraphs
+    /// only (T21b: the note tail never enters the fallback).
     pub blocks: Vec<FlowBlock>,
+    /// The note vocabulary (I-06 amendment, T21b): the footnote
+    /// and endnote flows - whose paragraphs live at the tail of
+    /// `paragraphs`, never in `blocks` - and the line-level
+    /// references that bind a body line to a footnote.
+    pub notes: Notes,
+}
+
+/// The note vocabulary of the layout input (I-06 amendment,
+/// T21b): the footnote and endnote flows and the references. The
+/// note paragraphs live at the tail of `Document::paragraphs` -
+/// from `start` on - and never in `blocks`: the paginator walks
+/// the body blocks, then places the endnote flows after the last
+/// one (law L7) and lays the footnotes bottom-anchored on the
+/// page of their reference (laws L1/L2).
+#[derive(Debug, Clone)]
+pub struct Notes {
+    /// Index of the first note paragraph in
+    /// `Document::paragraphs`: every paragraph from here on is
+    /// note content - exempt from the block-reference check and
+    /// never read by the empty-blocks fallback.
+    pub start: usize,
+    /// The footnote flows, in sequence order (law L6).
+    pub footnotes: Vec<NoteFlow>,
+    /// The endnote flows, in sequence order: one area in flow
+    /// after the last body block (law L7).
+    pub endnotes: Vec<NoteFlow>,
+    /// The line-level references, in walk order. A body line may
+    /// carry more than one; a page renders a flow once, on the
+    /// page of its first surviving reference.
+    pub refs: Vec<LineNoteRef>,
+}
+
+impl Notes {
+    /// The notes of a document without any: no flows, no
+    /// references, the tail starting past the last paragraph.
+    pub fn none(paragraph_count: usize) -> Self {
+        Notes {
+            start: paragraph_count,
+            footnotes: Vec::new(),
+            endnotes: Vec::new(),
+            refs: Vec::new(),
+        }
+    }
+}
+
+/// One note as the paginator sees it (I-06 amendment, T21b): the
+/// indices of its paragraphs in `Document::paragraphs`, in order.
+#[derive(Debug, Clone)]
+pub struct NoteFlow {
+    /// The note's paragraphs, top to bottom.
+    pub paragraphs: Vec<usize>,
+}
+
+/// A line-level footnote reference (I-06 amendment, T21b): the
+/// body line that carries it and the footnote flow it brings
+/// (law L1: the flow renders on this line's page).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineNoteRef {
+    /// Index of the body paragraph in `Document::paragraphs`
+    /// (never a note paragraph: `validate` rejects it).
+    pub paragraph: usize,
+    /// Index of the line in that paragraph.
+    pub line: usize,
+    /// Index into `Notes::footnotes`.
+    pub footnote: usize,
 }
 
 /// The last placed unit the next step builds on (private state
@@ -332,6 +398,149 @@ fn line_pairs(placed: &[Placed]) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The note separator geometry (T21b, laws L3/L4): the band
+/// starts 2 tw left of the column, runs 2880 tw (144 pt) long and
+/// 10 tw (0.5 pt) thick, and its top sits 104 tw above the first
+/// note line top. The gap is the measured L4 constant (103.4 tw
+/// leg / 104.1 tw sci-tec on the only two section families of
+/// the corpus - a declared empirical constant, black-box probe
+/// `probe-separator-ops.txt`).
+const SEPARATOR_LEFT_OFFSET_TW: i32 = 2;
+const SEPARATOR_WIDTH_TW: i32 = 2880;
+const SEPARATOR_THICKNESS_TW: i32 = 10;
+const SEPARATOR_GAP_TW: i32 = 104;
+
+/// The footnote flows a set of placed body lines brings (T21b,
+/// law L1): the references whose line is among `pairs`, in walk
+/// order, each flow once (a page renders a note once however many
+/// references on it point there).
+fn page_footnotes(doc: &Document, pairs: &[(usize, usize)]) -> Vec<usize> {
+    let mut flows = Vec::new();
+    for r in &doc.notes.refs {
+        if pairs.contains(&(r.paragraph, r.line)) && !flows.contains(&r.footnote) {
+            flows.push(r.footnote);
+        }
+    }
+    flows
+}
+
+/// The (paragraph, line) pairs of a set of footnote flows (T21b):
+/// the flows' paragraphs concatenated, in sequence order.
+fn footnote_pairs(doc: &Document, flows: &[usize]) -> Vec<(usize, usize)> {
+    let mut pairs = Vec::new();
+    for &flow in flows {
+        for &pi in &doc.notes.footnotes[flow].paragraphs {
+            for li in 0..doc.paragraphs[pi].lines.len() {
+                pairs.push((pi, li));
+            }
+        }
+    }
+    pairs
+}
+
+/// Lays a note stack from a virtual top of 0 (T21b, law L5): the
+/// first line anchors one effective ascent below the top, the
+/// following lines step with the body rhythm - `line_advance_tw`
+/// within a note paragraph, the R-04 section 4.1 errata boundary
+/// across two (the measured between-notes step: boundary plus
+/// `max(after, before)`). Returns the baselines and the content
+/// bottom of the last line. The caller guarantees a non-empty
+/// `pairs` (the flows own paragraphs, the paragraphs own lines).
+fn note_baselines(doc: &Document, pairs: &[(usize, usize)]) -> (Vec<i32>, i32) {
+    let mut baselines = Vec::with_capacity(pairs.len());
+    for (i, &(pi, li)) in pairs.iter().enumerate() {
+        let para = &doc.paragraphs[pi];
+        let eff = effective_metrics(&para.line_rule, &para.lines[li]);
+        let baseline = if i == 0 {
+            ascent_tw(&eff)
+        } else {
+            baselines[i - 1] + step_between(doc, pairs[i - 1], (pi, li))
+        };
+        baselines.push(baseline);
+    }
+    let (lp, ll) = pairs[pairs.len() - 1];
+    let last_para = &doc.paragraphs[lp];
+    let last_eff = effective_metrics(&last_para.line_rule, &last_para.lines[ll]);
+    let bottom = baselines[baselines.len() - 1] + descent_tw(&last_eff);
+    (baselines, bottom)
+}
+
+/// The note-area floor of a page (T21b, lacuna 1 of the T21
+/// verbale): when the placed lines bring footnotes, the body fit
+/// bottom pulls up to the separator top - the first note line top
+/// minus the L4 gap. The stack is bottom-anchored first (law L2),
+/// so the floor follows from the stack height alone:
+/// `area_bottom - height - gap`, where the height is the content
+/// bottom of the virtual-top stack. Never exercised by the corpus
+/// (every carrier's body ends well above the note area); the
+/// already-placed lines never move retroactively - a collision
+/// the floor cannot resolve is a declared gap.
+fn note_floor(doc: &Document, pairs: &[(usize, usize)], area_bottom: i32) -> Option<i32> {
+    let flows = page_footnotes(doc, pairs);
+    if flows.is_empty() {
+        return None;
+    }
+    let stack = footnote_pairs(doc, &flows);
+    let (_, bottom) = note_baselines(doc, &stack);
+    Some(area_bottom - bottom - SEPARATOR_GAP_TW)
+}
+
+/// The note separator as a page rule (T21b, laws L3/L4): a black
+/// band (`None` color: the Word default at draw time) from
+/// `text_left - 2`, 2880 tw long, 10 tw thick, topping 104 tw
+/// above the first note line top.
+fn note_separator(first_line_top: i32, text_left: i32) -> PageRule {
+    PageRule {
+        x0_tw: text_left - SEPARATOR_LEFT_OFFSET_TW,
+        x1_tw: text_left - SEPARATOR_LEFT_OFFSET_TW + SEPARATOR_WIDTH_TW,
+        top_tw: first_line_top - SEPARATOR_GAP_TW,
+        thickness_tw: SEPARATOR_THICKNESS_TW,
+        color: None,
+    }
+}
+
+/// The footnote area of one page (T21b, laws L1-L4): the stack of
+/// the notes the page's surviving references bring, bottom-
+/// anchored so the last line's content bottom sits on the
+/// effective area bottom (L2), plus the separator above it.
+fn footnote_area(
+    doc: &Document,
+    body_pairs: &[(usize, usize)],
+    area_bottom: i32,
+    text_left: i32,
+) -> (Vec<PageLine>, Option<PageRule>) {
+    let flows = page_footnotes(doc, body_pairs);
+    if flows.is_empty() {
+        return (Vec::new(), None);
+    }
+    let pairs = footnote_pairs(doc, &flows);
+    let (baselines, bottom) = note_baselines(doc, &pairs);
+    let shift = area_bottom - bottom;
+    let mut lines = Vec::with_capacity(pairs.len());
+    for (&(pi, li), &relative) in pairs.iter().zip(&baselines) {
+        let para = &doc.paragraphs[pi];
+        let line = &para.lines[li];
+        let eff = effective_metrics(&para.line_rule, line);
+        let baseline = relative + shift;
+        lines.push(PageLine {
+            paragraph: pi,
+            line: li,
+            baseline_tw: baseline,
+            box_tw: Box {
+                x0_tw: text_left + line.box_left_tw,
+                y0_tw: baseline - ascent_tw(&eff),
+                width_tw: line.box_width_tw,
+                height_tw: ascent_tw(&eff) + descent_tw(&eff),
+            },
+        });
+    }
+    let (fp, fl) = pairs[0];
+    let first_para = &doc.paragraphs[fp];
+    let first_eff = effective_metrics(&first_para.line_rule, &first_para.lines[fl]);
+    let first_top = baselines[0] + shift - ascent_tw(&first_eff);
+    (lines, Some(note_separator(first_top, text_left)))
+}
+
 /// Whether the moved block - the lines already placed at `placed`
 /// plus the pending and remaining lines of paragraph `pi` from
 /// `li` on - fits a fresh page of its section (the whole-move and
@@ -419,10 +628,13 @@ fn push_row(current: &mut Vec<Placed>, table: usize, left_tw: i32, row: PageTabl
 }
 
 /// Close the page under construction (I-06): pages only
-/// materialize with content - a paragraph line or a placed table
-/// row. `first_page_of_section` (T20a): a page that materializes
-/// is never its section's first anymore - the clamp of the pages
-/// that follow applies in full.
+/// materialize with content - a paragraph line, an endnote line
+/// or a placed table row. `first_page_of_section` (T20a): a page
+/// that materializes is never its section's first anymore - the
+/// clamp of the pages that follow applies in full. T21b: the
+/// endnote lines placed in flow route to their own output and the
+/// footnote area (with its separator) lays bottom-anchored on the
+/// page of the surviving references.
 fn close_page(
     pages: &mut Vec<Page>,
     current: &mut Vec<Placed>,
@@ -433,12 +645,22 @@ fn close_page(
     if current.is_empty() {
         return;
     }
+    // The clamp state of the page being closed, read before the
+    // flag clears.
+    let page_first = *first_page_of_section;
     let placed = std::mem::take(current);
     let mut lines = Vec::new();
+    let mut endnotes = Vec::new();
     let mut tables: Vec<PageTable> = Vec::new();
     for item in placed {
         match item {
-            Placed::Line(line) => lines.push(line),
+            Placed::Line(line) => {
+                if line.paragraph >= doc.notes.start {
+                    endnotes.push(line);
+                } else {
+                    lines.push(line);
+                }
+            }
             Placed::Table(mut table) => match tables.last_mut() {
                 Some(entry) if entry.table == table.table => {
                     entry.rows.append(&mut table.rows);
@@ -448,12 +670,43 @@ fn close_page(
         }
     }
     let rules = page_rules(doc, &lines);
+    let frame = &doc.sections[section];
+    let (_, area_bottom) = effective_area(frame, page_first);
+    let body_pairs: Vec<(usize, usize)> = lines
+        .iter()
+        .map(|placed| (placed.paragraph, placed.line))
+        .collect();
+    let (footnotes, footnote_separator) =
+        footnote_area(doc, &body_pairs, area_bottom, frame.text_left_tw);
+    // The endnote separator (laws L3/L4): only the page where the
+    // endnote area opens carries it - the page whose first
+    // endnote line is the first line of the first endnote flow.
+    // Continuation pages carry none (the continuation-separator
+    // voice is a declared gap, lacuna 2 of the verbale).
+    let endnote_separator = if !endnotes.is_empty()
+        && endnotes[0].paragraph == doc.notes.endnotes[0].paragraphs[0]
+        && endnotes[0].line == 0
+    {
+        let para = &doc.paragraphs[endnotes[0].paragraph];
+        let line = &para.lines[endnotes[0].line];
+        let eff = effective_metrics(&para.line_rule, line);
+        Some(note_separator(
+            endnotes[0].baseline_tw - ascent_tw(&eff),
+            frame.text_left_tw,
+        ))
+    } else {
+        None
+    };
     pages.push(Page {
         index: pages.len(),
         section,
         lines,
         rules,
         tables,
+        footnotes,
+        footnote_separator,
+        endnotes,
+        endnote_separator,
     });
     *first_page_of_section = false;
 }
@@ -556,10 +809,17 @@ fn place_row_lines(
 /// Reject incoherent composition (I-06 errors): a section without
 /// a usable text area, a paragraph citing a missing section, a
 /// paragraph without lines, a table citing a missing section, a
-/// cell paragraph without lines, and - with `blocks` non-empty -
-/// a block out of range or a paragraph never referenced or
-/// referenced twice. Zero paragraphs is valid - zero pages, no
-/// error.
+/// cell paragraph without lines, an incoherent note vocabulary
+/// (T21b: a tail start beyond the paragraphs, an empty note flow,
+/// a flow paragraph outside the tail, a note paragraph in two
+/// flows, a reference into the tail, at a missing line or
+/// bringing a missing footnote) and - with `blocks` non-empty - a
+/// block out of range, a block citing note content, a paragraph
+/// never referenced or referenced twice. Zero paragraphs is valid
+/// - zero pages, no error.
+///
+/// The note paragraphs are exempt from
+/// the block-reference check: they belong to their flows.
 fn validate(doc: &Document) -> Result<(), LayoutError> {
     for (i, frame) in doc.sections.iter().enumerate() {
         if frame.text_bottom_tw <= frame.text_top_tw {
@@ -600,6 +860,58 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
             }
         }
     }
+    if doc.notes.start > doc.paragraphs.len() {
+        return Err(LayoutError::InvalidDocument(format!(
+            "the note tail starts at paragraph {}, which does not exist",
+            doc.notes.start
+        )));
+    }
+    let mut note_seen = vec![false; doc.paragraphs.len()];
+    for (kind, flows) in [
+        ("footnote", &doc.notes.footnotes),
+        ("endnote", &doc.notes.endnotes),
+    ] {
+        for (i, flow) in flows.iter().enumerate() {
+            if flow.paragraphs.is_empty() {
+                return Err(LayoutError::InvalidDocument(format!(
+                    "{kind} flow {i} has no paragraphs"
+                )));
+            }
+            for &pi in &flow.paragraphs {
+                if pi < doc.notes.start || pi >= doc.paragraphs.len() {
+                    return Err(LayoutError::InvalidDocument(format!(
+                        "{kind} flow {i} references paragraph {pi}, which is not in the note tail"
+                    )));
+                }
+                if note_seen[pi] {
+                    return Err(LayoutError::InvalidDocument(format!(
+                        "paragraph {pi} belongs to two note flows"
+                    )));
+                }
+                note_seen[pi] = true;
+            }
+        }
+    }
+    for (i, r) in doc.notes.refs.iter().enumerate() {
+        if r.paragraph >= doc.notes.start {
+            return Err(LayoutError::InvalidDocument(format!(
+                "reference {i} points at paragraph {}, which is note content",
+                r.paragraph
+            )));
+        }
+        if r.line >= doc.paragraphs[r.paragraph].lines.len() {
+            return Err(LayoutError::InvalidDocument(format!(
+                "reference {i} points at line {}, which does not exist",
+                r.line
+            )));
+        }
+        if r.footnote >= doc.notes.footnotes.len() {
+            return Err(LayoutError::InvalidDocument(format!(
+                "reference {i} brings footnote {}, which does not exist",
+                r.footnote
+            )));
+        }
+    }
     if !doc.blocks.is_empty() {
         let mut seen = vec![false; doc.paragraphs.len()];
         for block in &doc.blocks {
@@ -608,6 +920,11 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
                     if i >= doc.paragraphs.len() {
                         return Err(LayoutError::InvalidDocument(format!(
                             "a block references paragraph {i}, which does not exist"
+                        )));
+                    }
+                    if i >= doc.notes.start {
+                        return Err(LayoutError::InvalidDocument(format!(
+                            "a block references paragraph {i}, which is note content"
                         )));
                     }
                     if seen[i] {
@@ -626,7 +943,13 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
                 }
             }
         }
-        if let Some(i) = seen.iter().position(|referenced| !referenced) {
+        // The note paragraphs (the tail from `notes.start` on) are
+        // exempt: they belong to their flows, not to the blocks.
+        if let Some(i) = seen
+            .iter()
+            .take(doc.notes.start)
+            .position(|referenced| !referenced)
+        {
             return Err(LayoutError::InvalidDocument(format!(
                 "paragraph {i} is referenced by no block"
             )));
@@ -652,11 +975,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     validate(doc)?;
 
     // The block sequence: the document's own, or the pre-T17d
-    // convention - the paragraphs in vector order.
+    // convention - the body paragraphs in vector order (T21b: the
+    // note tail never enters the fallback).
     let blocks: Vec<FlowBlock> = if doc.blocks.is_empty() {
-        (0..doc.paragraphs.len())
-            .map(FlowBlock::Paragraph)
-            .collect()
+        (0..doc.notes.start).map(FlowBlock::Paragraph).collect()
     } else {
         doc.blocks.clone()
     };
@@ -803,8 +1125,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // The fit test (R-12 D2): `baseline + descent
                     // <= bottom`, on the effective area (T20a,
                     // law L5). An empty page places the line
-                    // anyway - the progress rule.
-                    if baseline + descent_tw(&eff) <= area_bottom || current.is_empty() {
+                    // anyway - the progress rule. T21b (lacuna
+                    // 1): the notes the lines placed so far - and
+                    // the candidate itself - bring pull the fit
+                    // bottom up to the note-area separator.
+                    let mut fit_bottom = area_bottom;
+                    if !doc.notes.refs.is_empty() {
+                        let mut pairs = line_pairs(&current);
+                        pairs.push((pi, li));
+                        if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
+                            fit_bottom = fit_bottom.min(floor);
+                        }
+                    }
+                    if baseline + descent_tw(&eff) <= fit_bottom || current.is_empty() {
                         current.push(Placed::Line(PageLine {
                             paragraph: pi,
                             line: li,
@@ -1061,12 +1394,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     let content_top = b + bt;
 
                     let cursor = resume.unwrap_or((0, 0, 0));
+                    let (_, area_bottom) = effective_area(frame, first_page_of_section);
+                    // T21b (lacuna 1): the notes the page's body
+                    // lines bring pull the row fit bottom up to
+                    // the note-area separator (a table cell line
+                    // never carries a reference itself - refs in
+                    // tables are the engine's honest reason).
+                    let mut fit_bottom = area_bottom;
+                    if !doc.notes.refs.is_empty()
+                        && let Some(floor) = note_floor(doc, &line_pairs(&current), area_bottom)
+                    {
+                        fit_bottom = fit_bottom.min(floor);
+                    }
                     let placement = place_row_lines(
                         table,
                         ri,
                         left_tw,
                         content_top,
-                        effective_area(frame, first_page_of_section).1,
+                        fit_bottom,
                         current.is_empty(),
                         cursor,
                     );
@@ -1175,6 +1520,146 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 }
                 bi += 1;
             }
+        }
+    }
+    // T21b (law L7): the endnote area follows the last body
+    // block in flow. The endnote lines place like body lines -
+    // the fit test, the page-top anchor on a fresh page, the
+    // R-04 rhythm between them, the footnote floor of lacuna 1 -
+    // with two note-specific laws: the FIRST endnote line anchors
+    // one full line height of its own metrics below the body
+    // content bottom (measured on leg-10: body bottom 181.94 pt
+    // -> endnote top 194.85 pt = bottom + (A + D)), and the area
+    // opens with its separator (laws L3/L4, emitted by
+    // `close_page`). A page that carries endnote lines only still
+    // materializes.
+    let en_pairs: Vec<(usize, usize)> = doc
+        .notes
+        .endnotes
+        .iter()
+        .flat_map(|flow| {
+            flow.paragraphs
+                .iter()
+                .flat_map(|&pi| (0..doc.paragraphs[pi].lines.len()).map(move |li| (pi, li)))
+        })
+        .collect();
+    let mut ei = 0usize;
+    while ei < en_pairs.len() {
+        let (pi, li) = en_pairs[ei];
+        let para = &doc.paragraphs[pi];
+        let frame = &doc.sections[para.section];
+
+        // Section change (R-12 D9: nextPage default).
+        if li == 0 && current_section != para.section {
+            close_page(
+                &mut pages,
+                &mut current,
+                current_section,
+                doc,
+                &mut first_page_of_section,
+            );
+            current_section = para.section;
+            first_page_of_section = true;
+            last = None;
+        }
+
+        // Hard break (R-12 D8): the previous line closed the
+        // page; the endnote restarts at the text top.
+        if last_closes_page(last, doc) {
+            close_page(
+                &mut pages,
+                &mut current,
+                current_section,
+                doc,
+                &mut first_page_of_section,
+            );
+            last = None;
+        }
+
+        let line = &para.lines[li];
+        let eff = effective_metrics(&para.line_rule, line);
+        let (area_top, area_bottom) = effective_area(frame, first_page_of_section);
+
+        // Candidate baseline: the L7 anchor after the body, the
+        // note rhythm afterwards, the page-top anchor on a fresh
+        // page.
+        let baseline = match last {
+            None => area_top + ascent_tw(&eff),
+            Some(LastUnit::Para {
+                paragraph,
+                line: prev_line,
+                baseline_tw,
+            }) => {
+                let step = if ei == 0 {
+                    // Law L7: one full line height of the arriving
+                    // line between the body content bottom and the
+                    // endnote top, then the ascent.
+                    let dep_para = &doc.paragraphs[paragraph];
+                    let dep_eff =
+                        effective_metrics(&dep_para.line_rule, &dep_para.lines[prev_line]);
+                    descent_tw(&dep_eff) + ascent_tw(&eff) + descent_tw(&eff) + ascent_tw(&eff)
+                } else {
+                    step_between(doc, (paragraph, prev_line), (pi, li))
+                };
+                baseline_tw + step
+            }
+            Some(LastUnit::Cell {
+                table,
+                row,
+                cell,
+                paragraph,
+                line: prev_line,
+                baseline_tw,
+            }) => {
+                // A table can only precede the FIRST endnote line
+                // (the endnote lines follow endnote lines): the L7
+                // anchor on the departing cell line.
+                let cell_para = &doc.tables[table].rows[row].cells[cell].paragraphs[paragraph];
+                let dep_eff = effective_metrics(&cell_para.line_rule, &cell_para.lines[prev_line]);
+                baseline_tw
+                    + descent_tw(&dep_eff)
+                    + ascent_tw(&eff)
+                    + descent_tw(&eff)
+                    + ascent_tw(&eff)
+            }
+        };
+
+        // The fit test (R-12 D2) with the footnote floor of
+        // lacuna 1; an empty page places the line anyway - the
+        // progress rule.
+        let mut fit_bottom = area_bottom;
+        if !doc.notes.refs.is_empty()
+            && let Some(floor) = note_floor(doc, &line_pairs(&current), area_bottom)
+        {
+            fit_bottom = fit_bottom.min(floor);
+        }
+        if baseline + descent_tw(&eff) <= fit_bottom || current.is_empty() {
+            current.push(Placed::Line(PageLine {
+                paragraph: pi,
+                line: li,
+                baseline_tw: baseline,
+                box_tw: Box {
+                    x0_tw: frame.text_left_tw + line.box_left_tw,
+                    y0_tw: baseline - ascent_tw(&eff),
+                    width_tw: line.box_width_tw,
+                    height_tw: ascent_tw(&eff) + descent_tw(&eff),
+                },
+            }));
+            last = Some(LastUnit::Para {
+                paragraph: pi,
+                line: li,
+                baseline_tw: baseline,
+            });
+            ei += 1;
+        } else {
+            close_page(
+                &mut pages,
+                &mut current,
+                current_section,
+                doc,
+                &mut first_page_of_section,
+            );
+            last = None;
         }
     }
     close_page(

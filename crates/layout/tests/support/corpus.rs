@@ -35,7 +35,7 @@ use docx_model::{
 use docx_styles::Styles;
 use fonts::FontFace;
 use layout::{
-    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, ParagraphFlow,
+    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, Notes, ParagraphFlow,
     SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
 };
 use shaping::{LineMetrics, LineRule, ShapeRun, Shaper};
@@ -248,6 +248,7 @@ pub fn compose_document(
     Composed {
         document: LayoutDocument {
             sections,
+            notes: Notes::none(paragraphs.len()),
             paragraphs,
             tables,
             blocks,

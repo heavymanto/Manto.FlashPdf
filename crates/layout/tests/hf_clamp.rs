@@ -25,7 +25,7 @@
 //! 1800), footer top 4200 (last fitting baseline 3900: the fit test
 //! is `baseline + D <= bottom`).
 
-use layout::{Document, LineFlow, Page, ParagraphFlow, SectionFrame, paginate};
+use layout::{Document, LineFlow, Notes, Page, ParagraphFlow, SectionFrame, paginate};
 use shaping::{LineMetrics, LineRule};
 
 /// The standard frame, no header/footer extents.
@@ -90,6 +90,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 fn document(frame: SectionFrame, paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         sections: vec![frame],
+        notes: Notes::none(paragraphs.len()),
         paragraphs,
         tables: Vec::new(),
         blocks: Vec::new(),

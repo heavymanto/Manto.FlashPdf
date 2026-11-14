@@ -32,7 +32,7 @@ use docx_model::{
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
 use layout::{
-    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, Page, PageTable,
+    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, Notes, Page, PageTable,
     ParagraphFlow, SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
 };
 use mantoconvert_units::Twips;
@@ -1151,6 +1151,10 @@ pub(crate) fn compose_document(
     Ok(WalkOutput {
         layout: LayoutDocument {
             sections,
+            // T21b stage 1: the note composition is the engine
+            // half of the task - a document without notes carries
+            // the empty vocabulary and the layout laws stay inert.
+            notes: Notes::none(paragraphs.len()),
             paragraphs,
             tables: layout_tables,
             blocks,

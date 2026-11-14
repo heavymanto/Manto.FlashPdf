@@ -214,6 +214,10 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         ],
         rules: Vec::new(),
         tables: Vec::new(),
+        footnotes: Vec::new(),
+        footnote_separator: None,
+        endnotes: Vec::new(),
+        endnote_separator: None,
     };
     (paragraphs, page)
 }
@@ -272,6 +276,10 @@ fn every_page_takes_the_size_of_its_section() {
         lines: Vec::new(),
         rules: Vec::new(),
         tables: Vec::new(),
+        footnotes: Vec::new(),
+        footnote_separator: None,
+        endnotes: Vec::new(),
+        endnote_separator: None,
     };
     let document = assemble_document(
         &[(11906, 16838), (10000, 14000)],

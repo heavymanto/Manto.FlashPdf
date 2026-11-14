@@ -17,7 +17,9 @@
 //! `line_advance_tw`/`boundary_advance_tw`.
 
 use docx_model::{BorderBottom, BorderStyle};
-use layout::{Box, Document, LayoutError, LineFlow, Page, ParagraphFlow, SectionFrame, paginate};
+use layout::{
+    Box, Document, LayoutError, LineFlow, Notes, Page, ParagraphFlow, SectionFrame, paginate,
+};
 use shaping::{LineMetrics, LineRule};
 
 /// The standard frame: text top 1000, bottom 5000, column from
@@ -84,6 +86,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         sections: vec![frame()],
+        notes: Notes::none(paragraphs.len()),
         paragraphs,
         tables: Vec::new(),
         blocks: Vec::new(),
@@ -563,15 +566,17 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
         footer_extent_top_tw: None,
         title_page: false,
     };
+    let paragraphs = vec![
+        para(lines(body(), 1)),
+        ParagraphFlow {
+            section: 1,
+            ..para(lines(body(), 1))
+        },
+    ];
     let doc = Document {
         sections: vec![frame(), second],
-        paragraphs: vec![
-            para(lines(body(), 1)),
-            ParagraphFlow {
-                section: 1,
-                ..para(lines(body(), 1))
-            },
-        ],
+        notes: Notes::none(paragraphs.len()),
+        paragraphs,
         tables: Vec::new(),
         blocks: Vec::new(),
     };
@@ -588,12 +593,14 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
 
 #[test]
 fn section_index_out_of_range_is_rejected() {
+    let paragraphs = vec![ParagraphFlow {
+        section: 3,
+        ..para(lines(body(), 1))
+    }];
     let doc = Document {
         sections: vec![frame()],
-        paragraphs: vec![ParagraphFlow {
-            section: 3,
-            ..para(lines(body(), 1))
-        }],
+        notes: Notes::none(paragraphs.len()),
+        paragraphs,
         tables: Vec::new(),
         blocks: Vec::new(),
     };
@@ -615,12 +622,14 @@ fn empty_line_list_is_rejected() {
 #[test]
 fn non_positive_text_area_is_rejected() {
     for bottom in [1000, 900] {
+        let paragraphs = vec![para(lines(body(), 1))];
         let doc = Document {
             sections: vec![SectionFrame {
                 text_bottom_tw: bottom,
                 ..frame()
             }],
-            paragraphs: vec![para(lines(body(), 1))],
+            notes: Notes::none(paragraphs.len()),
+            paragraphs,
             tables: Vec::new(),
             blocks: Vec::new(),
         };
@@ -666,12 +675,14 @@ fn line_taller_than_the_page_is_placed_anyway() {
         descent_pt: 50.0,
         single_tw: 1200,
     };
+    let paragraphs = vec![para(vec![line(tall), line(tall)])];
     let doc = Document {
         sections: vec![SectionFrame {
             text_bottom_tw: 1300,
             ..frame()
         }],
-        paragraphs: vec![para(vec![line(tall), line(tall)])],
+        notes: Notes::none(paragraphs.len()),
+        paragraphs,
         tables: Vec::new(),
         blocks: Vec::new(),
     };

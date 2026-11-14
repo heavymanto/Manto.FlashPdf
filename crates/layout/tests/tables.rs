@@ -41,7 +41,7 @@
 
 use docx_model::{BorderBottom, BorderStyle};
 use layout::{
-    CellParagraphFlow, Document, FlowBlock, LayoutError, LineFlow, Page, ParagraphFlow,
+    CellParagraphFlow, Document, FlowBlock, LayoutError, LineFlow, Notes, Page, ParagraphFlow,
     SectionFrame, TableCellFlow, TableFlow, TableRowFlow, paginate,
 };
 use shaping::{LineMetrics, LineRule};
@@ -169,6 +169,7 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
 fn doc(paragraphs: Vec<ParagraphFlow>, tables: Vec<TableFlow>, blocks: Vec<FlowBlock>) -> Document {
     Document {
         sections: vec![frame()],
+        notes: Notes::none(paragraphs.len()),
         paragraphs,
         tables,
         blocks,

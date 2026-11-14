@@ -244,7 +244,7 @@ fn footnote_stack_follows_the_body_rhythm() {
     let doc = note_document(
         vec![para(lines(1)), para(lines(1))],
         vec![note_para(lines(2), 200), note_para(lines(1), 0)],
-        vec![flow(&[1]), flow(&[2])],
+        vec![flow(&[2]), flow(&[3])],
         Vec::new(),
         vec![reference(0, 0, 0), reference(1, 0, 1)],
     );
@@ -253,7 +253,7 @@ fn footnote_stack_follows_the_body_rhythm() {
     assert_eq!(baselines(&pages[0]), vec![1200, 1500]);
     assert_eq!(
         footnote_triples(&pages[0]),
-        vec![(1, 0, 4100), (1, 1, 4400), (2, 0, 4900)]
+        vec![(2, 0, 4100), (2, 1, 4400), (3, 0, 4900)]
     );
     assert_eq!(pages[0].footnote_separator, Some(separator(3796)));
 }

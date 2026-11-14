@@ -26,7 +26,7 @@
 //! single=300 twips.
 
 use docx_model::{BorderBottom, BorderStyle, Color};
-use layout::{Document, LineFlow, Page, PageRule, ParagraphFlow, SectionFrame, paginate};
+use layout::{Document, LineFlow, Notes, Page, PageRule, ParagraphFlow, SectionFrame, paginate};
 use shaping::{LineMetrics, LineRule};
 
 fn frame() -> SectionFrame {
@@ -81,6 +81,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         sections: vec![frame()],
+        notes: Notes::none(paragraphs.len()),
         paragraphs,
         tables: Vec::new(),
         blocks: Vec::new(),

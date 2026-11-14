@@ -13,7 +13,7 @@
 //! A=200/D=100/single=300 twips, so the single-rule boundary is
 //! round_twips(100 + 200) = 300 and the first baseline is 1200.
 
-use layout::{Document, LineFlow, Page, ParagraphFlow, SectionFrame, paginate};
+use layout::{Document, LineFlow, Notes, Page, ParagraphFlow, SectionFrame, paginate};
 use shaping::{LineMetrics, LineRule};
 
 fn frame() -> SectionFrame {
@@ -66,6 +66,7 @@ fn para(style_key: Option<u32>, contextual: bool) -> ParagraphFlow {
 fn run(paragraphs: Vec<ParagraphFlow>) -> Vec<Page> {
     let doc = Document {
         sections: vec![frame()],
+        notes: Notes::none(paragraphs.len()),
         paragraphs,
         tables: Vec::new(),
         blocks: Vec::new(),

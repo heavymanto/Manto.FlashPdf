@@ -21,7 +21,7 @@
 //! them under exact). Every expected number is derived in the
 //! comments from the amended R-02/R-04.
 
-use layout::{Document, LineFlow, Page, ParagraphFlow, SectionFrame, paginate};
+use layout::{Document, LineFlow, Notes, Page, ParagraphFlow, SectionFrame, paginate};
 use shaping::{LineMetrics, LineRule};
 
 /// The standard frame: text top 1000, bottom 5000, column from
@@ -92,6 +92,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         sections: vec![frame()],
+        notes: Notes::none(paragraphs.len()),
         paragraphs,
         tables: Vec::new(),
         blocks: Vec::new(),
@@ -254,15 +255,17 @@ fn fit_test_uses_box_descent() {
     // the font descent would (2360 <= 2380). Widow control off:
     // the geometric break moves the line - page 2 anchors it at
     // 1000 + 560 = 1560 again.
+    let paragraphs = vec![ParagraphFlow {
+        widow_control: false,
+        ..para_rule(lines(body(), 2), exact_700())
+    }];
     let doc = Document {
         sections: vec![SectionFrame {
             text_bottom_tw: 2380,
             ..frame()
         }],
-        paragraphs: vec![ParagraphFlow {
-            widow_control: false,
-            ..para_rule(lines(body(), 2), exact_700())
-        }],
+        notes: Notes::none(paragraphs.len()),
+        paragraphs,
         tables: Vec::new(),
         blocks: Vec::new(),
     };
