@@ -1,0 +1,447 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the right tab stop with a dot leader (task T18c,
+//! campaign «50 uguali», cause C3 of the T18 passo-0 diagnosis - the
+//! signature lines of the letters and the price lists). The law
+//! (black-box evidence in `TMP\t18\t18c\passo0\`, verbale
+//! `verbale-passo0.md`; no LibreOffice source read):
+//!
+//! - the stop x is the LEFT PAGE MARGIN of the paragraph's own
+//!   section plus `w:pos` - a paragraph indent does NOT shift it
+//!   (probe-indent p1) and a mid-document section break switches to
+//!   the new margin (leg-08 carries two sections; controlled replica
+//!   in probe-indent);
+//! - the post text is right-aligned with its right edge at the stop;
+//! - the leader is a run of real '.' glyphs at the pitch of the TAB
+//!   RUN's resolved font (probe-tabs p2: a Cambria 14 bold tab run
+//!   draws Cambria 14 bold dots), drawn from the pen (the pre-text
+//!   ink end, trailing space included) forward:
+//!   `n = floor((post_start - pen) / pitch)`;
+//! - when the pen passes post_start the tab degenerates to a ZERO
+//!   advance: no leader, the post text flows glued right after the
+//!   pre ink and may overflow past the stop (probe-wrap ladder);
+//! - a wrapped pre places the leader and the post on its LAST line,
+//!   the post still right-aligned at the stop (probe-wrap y=87);
+//! - each tab of a paragraph right-aligns at the next stop to the
+//!   right of the pen (probe-tabs p6: two stops).
+//!
+//! Declared lacunae (zero instances in corpus and campaign, census
+//! `census-tabs.txt` / `census-tab-ind.txt`): default stops without
+//! `w:tabs`, stops of a style, non-right alignments (control test
+//! below keeps the T10 space mirror), leaders other than dots,
+//! hanging-indent implicit stop, `w:jc` other than left on a tab
+//! paragraph, tabs inside table cells, a post text that would itself
+//! wrap, an empty pre (a tab at line start).
+//!
+//! Fixture arithmetic (same as the T18a/T18b suites): page width
+//! 5000 tw, margins 720 -> the column is 3560 tw = 178.0 pt at
+//! x 720. The probe face advances 5.5 pt per letter and 2.75 pt per
+//! space and per '.' at 11 pt, so 'aaaa' and 'bbbb' measure 22.0 pt
+//! (440 tw). A right/dot stop at `w:pos="3000"` sits 150 pt from the
+//! margin: stop x 3720, post_start 128.0 pt, pen 22.0 pt ->
+//! floor(106 / 2.75) = 38 dots. The second fixture face "ProbeDot"
+//! advances '.' 4.4 pt -> floor(106 / 4.4) = 24 dots.
+
+mod support;
+
+use engine::{Engine, EngineOptions};
+
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+/// Page width chosen for small arithmetic (margins stay 720).
+const PAGE_W: i32 = 5000;
+
+/// The shared run properties of the probe face at 11 pt.
+const RPR: &str = concat!(
+    r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+    r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#
+);
+
+/// Run properties pointing at the second fixture face.
+const RPR_DOT: &str = concat!(
+    r#"<w:rPr><w:rFonts w:ascii="ProbeDot" w:hAnsi="ProbeDot"/>"#,
+    r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#
+);
+
+/// One right/dot stop at 3000 tw (the corpus shape: com/leg 6912,
+/// mkt 8352, tec 8640 are the same law at other positions).
+const TABS_3000: &str =
+    r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="3000"/></w:tabs>"#;
+
+/// `n` six-letter words separated by single spaces (33k + 2.75(k-1)
+/// pt: 5 words = 176.0, 6 = 211.75 - only five fit the 178 pt
+/// column).
+fn words(n: usize) -> String {
+    vec!["aaaaaa"; n].join(" ")
+}
+
+fn text_run(rpr: &str, text: &str) -> String {
+    format!(r#"<w:r>{rpr}<w:t xml:space="preserve">{text}</w:t></w:r>"#)
+}
+
+fn tab_run(rpr: &str) -> String {
+    format!(r#"<w:r>{rpr}<w:tab/></w:r>"#)
+}
+
+fn para(ppr: &str, runs: &str) -> String {
+    format!(r#"<w:p><w:pPr>{ppr}</w:pPr>{runs}</w:p>"#)
+}
+
+/// The fixture styles: docDefaults give the default run the probe
+/// face at 11 pt and zero the paragraph spacing.
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// The probe face with the leader glyph mapped (letters 5.5 pt, '.'
+/// and space 2.75 pt at 11 pt).
+fn probe_face() -> FaceSpec {
+    FaceSpec::probe().with_glyph('.', 250)
+}
+
+/// The second fixture face: same metrics, '.' advancing 4.4 pt.
+fn dot_face() -> FaceSpec {
+    let mut spec = FaceSpec::probe().with_glyph('.', 400);
+    spec.family = "ProbeDot".to_string();
+    spec
+}
+
+/// Composes `body` (raw paragraph XML) on the narrow fixture page.
+/// `extra_fonts` are written next to the probe face (the leader-face
+/// law needs a second family).
+fn compose(
+    dir: &TempDir,
+    body: &str,
+    extra_fonts: &[(&str, FaceSpec)],
+) -> engine::Composed {
+    dir.write("Probe.ttf", &ttf(&probe_face()));
+    for (name, spec) in extra_fonts {
+        dir.write(name, &ttf(spec));
+    }
+    let mut spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles());
+    spec.page = (PAGE_W, 16838);
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// Sum of the glyph advances of a placed run, in pt.
+fn advance_sum(run: &pdf_out::PlacedRun) -> f64 {
+    run.glyphs.iter().map(|glyph| glyph.advance_pt).sum()
+}
+
+/// The plain fixture: 'aaaa' TAB 'bbbb' with a right/dot stop at
+/// 3000. Returns the placed runs of its single line.
+fn plain_line(dir: &TempDir, ppr: &str, tab_rpr: &str) -> Vec<pdf_out::PlacedRun> {
+    let body = para(
+        ppr,
+        &format!(
+            "{}{}{}",
+            text_run(RPR, "aaaa"),
+            tab_run(tab_rpr),
+            text_run(RPR, "bbbb")
+        ),
+    );
+    let composed = compose(dir, &body, &[]);
+    assert_eq!(composed.document.pages.len(), 1);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 1, "the plain fixture stays on one line");
+    lines[0].runs.clone()
+}
+
+#[test]
+fn right_dot_tab_places_post_at_the_stop() {
+    // The core law: pre ink 22 pt from the column, 38 leader dots at
+    // 2.75 pt from the pen, post right-aligned with its right edge
+    // at the stop (720 + 3000 = 3720: x 3280 + 440 of ink).
+    let dir = TempDir::new("tab-core");
+    let runs = plain_line(&dir, TABS_3000, RPR);
+    assert_eq!(runs.len(), 3, "pre, leader and post are three runs");
+    assert_eq!(runs[0].x_tw.get(), 720, "the pre text starts at the column");
+    assert_eq!(runs[0].glyphs.len(), 4);
+    assert_eq!(
+        runs[1].x_tw.get(),
+        1160,
+        "the leader starts at the pen (720 + 440)"
+    );
+    assert_eq!(runs[1].glyphs.len(), 38, "floor((128 - 22) / 2.75) dots");
+    assert!(
+        runs[1].glyphs.iter().all(|g| g.advance_pt == 2.75),
+        "every dot advances the pitch of the tab run font"
+    );
+    assert_eq!(runs[2].x_tw.get(), 3280, "the post starts at stop - width");
+    assert_eq!(runs[2].glyphs.len(), 4);
+    assert_eq!(
+        (runs[2].x_tw.get() as f64 + advance_sum(&runs[2]) * 20.0) as i32,
+        3720,
+        "the post right edge sits at the stop"
+    );
+}
+
+#[test]
+fn stop_origin_is_the_margin_not_the_indent() {
+    // A left indent moves the thread box (x 1287) but NOT the stop:
+    // the post still right-aligns at 3720. post_start becomes
+    // 121.65 - 22 = 99.65 pt from the box -> 28 dots.
+    let dir = TempDir::new("tab-indent");
+    let runs = plain_line(
+        &dir,
+        &format!(r#"{TABS_3000}<w:ind w:left="567"/>"#),
+        RPR,
+    );
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[0].x_tw.get(), 1287, "the pre text starts at the indent");
+    assert_eq!(runs[1].x_tw.get(), 1727, "the leader starts at the pen");
+    assert_eq!(runs[1].glyphs.len(), 28, "floor((99.65 - 22) / 2.75) dots");
+    assert_eq!(
+        runs[2].x_tw.get(),
+        3280,
+        "the stop stays at the margin: 720 + 3000 - 440"
+    );
+}
+
+#[test]
+fn each_section_stops_at_its_own_margin() {
+    // The leg-08 shape: a mid-document section break (nextPage) and
+    // a tab paragraph on each side. Section 1 carries pgMar left
+    // 1000 -> its stop is 4000; section 2 (the final sectPr, 720)
+    // -> 3720.
+    let dir = TempDir::new("tab-sections");
+    let sect1 = concat!(
+        r#"<w:sectPr><w:pgSz w:w="5000" w:h="16838"/>"#,
+        r#"<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="1000" "#,
+        r#"w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#
+    );
+    let runs_a = format!(
+        "{}{}{}",
+        text_run(RPR, "aaaa"),
+        tab_run(RPR),
+        text_run(RPR, "bbbb")
+    );
+    let runs_b = runs_a.clone();
+    let body = format!(
+        "{}{}",
+        para(&format!("{TABS_3000}{sect1}"), &runs_a),
+        para(TABS_3000, &runs_b),
+    );
+    let composed = compose(&dir, &body, &[]);
+    assert_eq!(
+        composed.document.pages.len(),
+        2,
+        "the section break opens the next page (nextPage default)"
+    );
+    let first = &composed.document.pages[0].lines[0].runs;
+    assert_eq!(first[0].x_tw.get(), 1000, "section 1 body starts at 1000");
+    assert_eq!(
+        first[2].x_tw.get(),
+        3560,
+        "section 1 stop: 1000 + 3000 - 440"
+    );
+    let second = &composed.document.pages[1].lines[0].runs;
+    assert_eq!(second[0].x_tw.get(), 720, "section 2 body starts at 720");
+    assert_eq!(
+        second[2].x_tw.get(),
+        3280,
+        "section 2 stop: 720 + 3000 - 440"
+    );
+}
+
+#[test]
+fn leader_pitch_follows_the_tab_run_face() {
+    // The tab run carries the second fixture face: the leader dots
+    // advance its '.' (4.4 pt), so the count drops to
+    // floor(106 / 4.4) = 24.
+    let dir = TempDir::new("tab-face");
+    let body = para(
+        TABS_3000,
+        &format!(
+            "{}{}{}",
+            text_run(RPR, "aaaa"),
+            tab_run(RPR_DOT),
+            text_run(RPR, "bbbb")
+        ),
+    );
+    let composed = compose(&dir, &body, &[("ProbeDot.ttf", dot_face())]);
+    let runs = &composed.document.pages[0].lines[0].runs;
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 24, "floor((128 - 22) / 4.4) dots");
+    assert!(
+        runs[1].glyphs.iter().all(|g| g.advance_pt == 4.4),
+        "the dots advance the tab run face pitch"
+    );
+    assert_eq!(runs[2].x_tw.get(), 3280, "the post anchor is unchanged");
+}
+
+#[test]
+fn pen_past_post_start_glues_post_with_zero_advance() {
+    // 30 letters measure 165 pt, past post_start (128 pt): the tab
+    // degenerates - no leader, no jump, the post flows glued right
+    // after the pre ink (probe-wrap ladder: the post follows the
+    // pen, overflowing past the stop).
+    let dir = TempDir::new("tab-degenerate");
+    let body = para(
+        TABS_3000,
+        &format!(
+            "{}{}{}",
+            text_run(RPR, &"a".repeat(30)),
+            tab_run(RPR),
+            text_run(RPR, "bbbb")
+        ),
+    );
+    let composed = compose(&dir, &body, &[]);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 1, "165 pt of pre still fits the column");
+    let runs = &lines[0].runs;
+    assert_eq!(runs.len(), 2, "no leader run in the degenerate case");
+    assert_eq!(runs[0].glyphs.len(), 30);
+    assert_eq!(
+        runs[1].x_tw.get(),
+        4020,
+        "the post is glued at the pen (720 + 3300), zero advance"
+    );
+    assert_eq!(runs[1].glyphs.len(), 4);
+}
+
+#[test]
+fn right_stop_without_leader_aligns_without_dots() {
+    // The same law minus the leader: right-aligned post, no dot run
+    // (zero corpus instances of a bare right stop; the law subsumes
+    // it - only the leader differs).
+    let dir = TempDir::new("tab-noleader");
+    let runs = plain_line(
+        &dir,
+        r#"<w:tabs><w:tab w:val="right" w:pos="3000"/></w:tabs>"#,
+        RPR,
+    );
+    assert_eq!(runs.len(), 2, "no leader run without a leader");
+    assert_eq!(runs[1].x_tw.get(), 3280, "the post still right-aligns");
+    assert_eq!(runs[0].glyphs.len() + runs[1].glyphs.len(), 8);
+}
+
+#[test]
+fn each_tab_right_aligns_at_the_next_stop() {
+    // 'a' TAB 'bb' TAB 'cccc' with stops at 2000 and 3000: the first
+    // post right-aligns at 2720 (x 2500), the pen resumes at the
+    // stop, the second tab takes the next stop to the right (3720,
+    // x 3280). Leaders: floor((89 - 5.5) / 2.75) = 30 and
+    // floor((128 - 100) / 2.75) = 10.
+    let dir = TempDir::new("tab-twostops");
+    let stops = concat!(
+        r#"<w:tabs>"#,
+        r#"<w:tab w:val="right" w:leader="dot" w:pos="2000"/>"#,
+        r#"<w:tab w:val="right" w:leader="dot" w:pos="3000"/>"#,
+        r#"</w:tabs>"#
+    );
+    let body = para(
+        stops,
+        &format!(
+            "{}{}{}{}{}",
+            text_run(RPR, "a"),
+            tab_run(RPR),
+            text_run(RPR, "bb"),
+            tab_run(RPR),
+            text_run(RPR, "cccc")
+        ),
+    );
+    let composed = compose(&dir, &body, &[]);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 1);
+    let runs = &lines[0].runs;
+    assert_eq!(runs.len(), 5, "pre, leader, post, leader, post");
+    let expected = [
+        (720, 1),    // 'a'
+        (830, 30),   // leader 1 from the pen
+        (2500, 2),   // 'bb' right-aligned at 2720
+        (2720, 10),  // leader 2 from the first stop
+        (3280, 4),   // 'cccc' right-aligned at 3720
+    ];
+    for (run, (x, glyphs)) in runs.iter().zip(expected) {
+        assert_eq!(run.x_tw.get(), x);
+        assert_eq!(run.glyphs.len(), glyphs);
+    }
+}
+
+#[test]
+fn wrapped_pre_places_the_tab_on_the_last_line() {
+    // Six words wrap 5 + 1: the leader and the post land on the LAST
+    // pre line (the pen is its ink end, 33 pt), the post still
+    // right-aligned at the stop - floor((128 - 33) / 2.75) = 34 dots.
+    let dir = TempDir::new("tab-wrap");
+    let body = para(
+        TABS_3000,
+        &format!(
+            "{}{}{}",
+            text_run(RPR, &words(6)),
+            tab_run(RPR),
+            text_run(RPR, "bbbb")
+        ),
+    );
+    let composed = compose(&dir, &body, &[]);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 2, "the pre wraps 5 + 1 words");
+    assert_eq!(lines[0].runs.len(), 1);
+    assert_eq!(lines[0].runs[0].glyphs.len(), 34, "5 words + 4 spaces");
+    let runs = &lines[1].runs;
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[0].x_tw.get(), 720, "the wrapped line resumes the thread");
+    assert_eq!(runs[0].glyphs.len(), 6, "one word");
+    assert_eq!(runs[1].glyphs.len(), 34, "floor((128 - 33) / 2.75) dots");
+    assert_eq!(runs[2].x_tw.get(), 3280, "the post anchor is the same stop");
+}
+
+#[test]
+fn center_tab_keeps_the_space_mirror() {
+    // Control (out of the measured vocabulary: every corpus stop is
+    // right): a center stop keeps the T10 space mirror - the tab is
+    // one space of the tab run, everything sequential.
+    let dir = TempDir::new("tab-center");
+    let runs = plain_line(
+        &dir,
+        r#"<w:tabs><w:tab w:val="center" w:pos="3000"/></w:tabs>"#,
+        RPR,
+    );
+    assert_eq!(runs.len(), 3, "pre, mirrored space, post");
+    assert_eq!(runs[1].glyphs.len(), 1);
+    assert_eq!(runs[1].glyphs[0].advance_pt, 2.75);
+    assert_eq!(
+        runs[2].x_tw.get(),
+        1215,
+        "the post flows after pre + space (720 + 495)"
+    );
+}
+
+#[test]
+fn tab_without_stops_keeps_the_space_mirror() {
+    // Control (law 10 lacuna): a tab run without any stop keeps the
+    // T10 space mirror.
+    let dir = TempDir::new("tab-nostops");
+    let runs = plain_line(&dir, "", RPR);
+    assert_eq!(runs.len(), 3, "pre, mirrored space, post");
+    assert_eq!(runs[1].glyphs.len(), 1);
+    assert_eq!(
+        runs[2].x_tw.get(),
+        1215,
+        "the post flows after pre + space (720 + 495)"
+    );
+}
