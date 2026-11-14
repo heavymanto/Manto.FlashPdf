@@ -708,6 +708,28 @@ pub struct DocxSpec {
     /// declares the drawing namespaces, so raw body XML can carry
     /// `w:drawing` fragments bare.
     pub media: Vec<(String, Vec<u8>)>,
+    /// Full trailing `w:sectPr` XML (T20a): `None` keeps the default
+    /// (the page size, margins 720, header/footer anchors at 360). A
+    /// custom sectPr carries its own references (e.g.
+    /// `<w:headerReference w:type="default" r:id="rIdH1"/>`) and its
+    /// own full `w:pgSz`/`w:pgMar`.
+    pub sectpr: Option<String>,
+    /// Header/footer parts of the package (T20a): (canonical part
+    /// name, XML). `with_header`/`with_footer` fill this plus the
+    /// matching relationship; a part written here by hand needs its
+    /// own relationship entry to be referenced.
+    pub hf_parts: Vec<(String, String)>,
+    /// Header relationship targets, relative to `word/`: the n-th
+    /// entry becomes `rIdH<n>` of the document part (T20a).
+    pub header_refs: Vec<String>,
+    /// Footer relationship targets, relative to `word/`: the n-th
+    /// entry becomes `rIdF<n>` of the document part (T20a).
+    pub footer_refs: Vec<String>,
+    /// Extra relationship parts (T20a): (the part the relationships
+    /// belong to, full rels XML), written to
+    /// `word/_rels/<name>.rels` - the per-part rels of a header
+    /// carrying an image, for instance.
+    pub part_rels: Vec<(String, String)>,
 }
 
 impl DocxSpec {
@@ -720,12 +742,46 @@ impl DocxSpec {
             styles_xml: None,
             numbering_xml: None,
             media: Vec::new(),
+            sectpr: None,
+            hf_parts: Vec::new(),
+            header_refs: Vec::new(),
+            footer_refs: Vec::new(),
+            part_rels: Vec::new(),
         }
     }
 
     /// Adds raw body XML (unsupported-feature probes).
     pub fn with_extra_body(mut self, extra: &str) -> Self {
         self.extra_body = extra.to_string();
+        self
+    }
+
+    /// Replaces the trailing sectPr (T20a): the full
+    /// `<w:sectPr>...</w:sectPr>` XML, references included.
+    pub fn with_sectpr(mut self, sectpr: &str) -> Self {
+        self.sectpr = Some(sectpr.to_string());
+        self
+    }
+
+    /// Adds a header part `word/header<n>.xml` with the given XML
+    /// and its relationship `rIdH<n>` (target `header<n>.xml`,
+    /// relative to `word/`), referenced from the sectPr as
+    /// `<w:headerReference w:type="default" r:id="rIdH1"/>`.
+    pub fn with_header(mut self, xml: &str) -> Self {
+        let n = self.header_refs.len() + 1;
+        self.hf_parts
+            .push((format!("word/header{n}.xml"), xml.to_string()));
+        self.header_refs.push(format!("header{n}.xml"));
+        self
+    }
+
+    /// Adds a footer part `word/footer<n>.xml` with the given XML
+    /// and its relationship `rIdF<n>`.
+    pub fn with_footer(mut self, xml: &str) -> Self {
+        let n = self.footer_refs.len() + 1;
+        self.hf_parts
+            .push((format!("word/footer{n}.xml"), xml.to_string()));
+        self.footer_refs.push(format!("footer{n}.xml"));
         self
     }
 
@@ -759,26 +815,40 @@ const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PIC_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 const IMAGE_REL_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const HEADER_REL_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+const FOOTER_REL_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
 
-/// The relationships of the document part when media is present:
-/// one image relationship per part, `rIdMedia<n>` in declaration
-/// order (the target is relative to `word/`, like Word writes it).
+/// The relationships of the document part when it carries any media
+/// or header/footer reference: one image relationship per media part
+/// (`rIdMedia<n>`), one per header target (`rIdH<n>`) and one per
+/// footer target (`rIdF<n>`), all in declaration order (the targets
+/// are relative to `word/`, like Word writes them).
 fn document_rels(spec: &DocxSpec) -> Option<String> {
-    if spec.media.is_empty() {
+    if spec.media.is_empty() && spec.header_refs.is_empty() && spec.footer_refs.is_empty() {
         return None;
     }
-    let rels: String = spec
-        .media
-        .iter()
-        .enumerate()
-        .map(|(index, (part, _))| {
-            let target = part.strip_prefix("word/").unwrap_or(part.as_str());
-            format!(
-                r#"<Relationship Id="rIdMedia{}" Type="{IMAGE_REL_TYPE}" Target="{target}"/>"#,
-                index + 1
-            )
-        })
-        .collect();
+    let mut rels = String::new();
+    for (index, (part, _)) in spec.media.iter().enumerate() {
+        let target = part.strip_prefix("word/").unwrap_or(part.as_str());
+        rels.push_str(&format!(
+            r#"<Relationship Id="rIdMedia{}" Type="{IMAGE_REL_TYPE}" Target="{target}"/>"#,
+            index + 1
+        ));
+    }
+    for (index, target) in spec.header_refs.iter().enumerate() {
+        rels.push_str(&format!(
+            r#"<Relationship Id="rIdH{}" Type="{HEADER_REL_TYPE}" Target="{target}"/>"#,
+            index + 1
+        ));
+    }
+    for (index, target) in spec.footer_refs.iter().enumerate() {
+        rels.push_str(&format!(
+            r#"<Relationship Id="rIdF{}" Type="{FOOTER_REL_TYPE}" Target="{target}"/>"#,
+            index + 1
+        ));
+    }
     Some(format!(
         concat!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
@@ -791,8 +861,17 @@ fn document_rels(spec: &DocxSpec) -> Option<String> {
 
 /// The docx ZIP bytes of `spec`.
 pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
+    // The `r:` namespace is needed as soon as the document carries
+    // references (media embeds or header/footer references); the
+    // drawing namespaces only with media.
+    let needs_r =
+        !spec.media.is_empty() || !spec.header_refs.is_empty() || !spec.footer_refs.is_empty();
     let namespaces = if spec.media.is_empty() {
-        format!(r#"xmlns:w="{W_NS}""#)
+        if needs_r {
+            format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}""#)
+        } else {
+            format!(r#"xmlns:w="{W_NS}""#)
+        }
     } else {
         format!(
             concat!(
@@ -809,9 +888,19 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         ));
     }
     body.push_str(&spec.extra_body);
+    let sectpr = match &spec.sectpr {
+        Some(custom) => custom.clone(),
+        None => format!(
+            concat!(
+                r#"<w:sectPr><w:pgSz w:w="{}" w:h="{}"/>"#,
+                r#"<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720""#,
+                r#" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#,
+            ),
+            spec.page.0, spec.page.1
+        ),
+    };
     let document = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {namespaces}><w:body>{body}<w:sectPr><w:pgSz w:w="{}" w:h="{}"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr></w:body></w:document>"#,
-        spec.page.0, spec.page.1
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {namespaces}><w:body>{body}{sectpr}</w:body></w:document>"#
     );
 
     let mut types_xml = CONTENT_TYPES.to_string();
@@ -837,6 +926,15 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         }
     }
     let rels = document_rels(spec);
+    // The per-part rels of the T20a fixtures: `word/_rels/<name>.rels`.
+    let part_rels_files: Vec<(String, &String)> = spec
+        .part_rels
+        .iter()
+        .map(|(part, rels_xml)| {
+            let stem = part.strip_prefix("word/").unwrap_or(part.as_str());
+            (format!("word/_rels/{stem}.rels"), rels_xml)
+        })
+        .collect();
     let entries: Vec<(&str, &[u8])> = {
         let mut entries: Vec<(&str, &[u8])> = vec![
             ("[Content_Types].xml", types_xml.as_bytes()),
@@ -851,6 +949,12 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         }
         if let Some(rels) = &rels {
             entries.push(("word/_rels/document.xml.rels", rels.as_bytes()));
+        }
+        for (part, xml) in &spec.hf_parts {
+            entries.push((part.as_str(), xml.as_bytes()));
+        }
+        for (file, rels_xml) in &part_rels_files {
+            entries.push((file.as_str(), rels_xml.as_bytes()));
         }
         for (part, bytes) in &spec.media {
             entries.push((part.as_str(), bytes.as_slice()));

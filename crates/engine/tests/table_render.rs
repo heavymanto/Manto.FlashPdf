@@ -160,6 +160,7 @@ fn fixture(dir: &TempDir, page: (i32, i32), body: &str) -> Composed {
             styles_xml: Some(styles()),
             numbering_xml: None,
             media: Vec::new(),
+            ..DocxSpec::a4(&[])
         }),
     );
     let engine = Engine::new(&EngineOptions {

@@ -63,6 +63,26 @@ pub fn docx_with_rels(document_xml: &str) -> Vec<u8> {
     )
 }
 
+/// A docx whose document part carries arbitrary relationships and
+/// arbitrary extra parts (T20a header/footer tests): the rels XML
+/// is written verbatim as `word/_rels/document.xml.rels`, every
+/// `parts` entry (canonical name, XML) lands in the package as-is.
+/// The document root of `wrap_body` already declares `xmlns:r`, so
+/// the body can carry `w:headerReference` elements; the parts carry
+/// their own namespaces.
+pub fn docx_with_parts(document_xml: &str, document_rels: &str, parts: &[(&str, &str)]) -> Vec<u8> {
+    let mut entries: Vec<(&str, &[u8])> = vec![
+        ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
+        ("_rels/.rels", PACKAGE_RELS.as_bytes()),
+        ("word/_rels/document.xml.rels", document_rels.as_bytes()),
+    ];
+    for (name, xml) in parts {
+        entries.push((name, xml.as_bytes()));
+    }
+    entries.push(("word/document.xml", document_xml.as_bytes()));
+    zip_bytes(&entries)
+}
+
 fn docx_parts(document_xml: &[u8], rels: Option<(&[u8], &[u8])>) -> Vec<u8> {
     let mut entries: Vec<(&str, &[u8])> = vec![("[Content_Types].xml", CONTENT_TYPES.as_bytes())];
     match rels {
