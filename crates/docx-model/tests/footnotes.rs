@@ -227,17 +227,26 @@ fn absent_note_parts_are_empty_and_silent() {
 }
 
 #[test]
-fn missing_note_part_is_a_silent_gap() {
-    // The relationship names a part the package does not carry: the
-    // documented gap of the header/footer law (T20a) - nothing is
-    // parsed, nothing is reported, the document is never refused.
+fn empty_selfclosing_notes_part_is_an_empty_part() {
+    // Word writes empty parts as a self-closing root: a part with no
+    // entries, not an error, and nothing reported. (The "referenced
+    // part missing from the package" shape cannot be built here:
+    // `ooxml-pkg` validates internal relationship targets at opening
+    // and refuses the package first - I-01. The parser's defensive
+    // skip stays, mirroring the T20a code shape, unpinned for the
+    // same reason it is unpinned there.)
+    let empty = format!(r#"<?xml version="1.0"?><w:footnotes xmlns:w="{W_NS}"/>"#);
     let document = parse_notes(
         r#"<w:p><w:r><w:t>a</w:t></w:r></w:p>"#,
         &rels(&[("rIdN1", "footnotes", "footnotes.xml")]),
-        &[],
+        &[("word/footnotes.xml", empty.as_str())],
     );
     assert!(document.footnotes.is_empty());
-    assert!(features(&document).is_empty());
+    assert!(
+        features(&document).is_empty(),
+        "an empty part reports nothing, got {:?}",
+        features(&document)
+    );
 }
 
 // --- the note content ---------------------------------------------------------
