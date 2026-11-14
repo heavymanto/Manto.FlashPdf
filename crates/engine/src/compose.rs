@@ -797,31 +797,25 @@ pub(crate) fn compose_document(
             }
 
             let mut segment_list = segments(paragraph);
-            // A paragraph ENDING with a page break closes the page
-            // after its last line: the trailing empty segment would
-            // place a phantom line on the next page, so it is
-            // dropped and its break transfers to the last real
-            // segment (R-12 D8).
-            let mut break_at_end = false;
+            // R-12 D8: a paragraph ending with a page break closes
+            // the page after its last line - the trailing empty unit
+            // the page break opens would place a phantom line on the
+            // next page, so it is dropped (the close already sits on
+            // the unit before it). A trailing unit a hard LINE break
+            // opens is NOT dropped: the reference renders the empty
+            // closing line (T18b).
             if segment_list.len() > 1
                 && segment_list
                     .last()
-                    .is_some_and(|segment| segment.is_empty())
+                    .is_some_and(|segment| segment.chunks.is_empty() && segment.after_page_break)
             {
                 segment_list.pop();
-                break_at_end = true;
             }
-            let segment_count = segment_list.len();
 
             let mut flow_lines: Vec<LineFlow> = Vec::new();
             let mut placed_lines: Vec<ComposedLine> = Vec::new();
-            for (number, chunks) in segment_list.iter().enumerate() {
-                // Every segment but the last closes the page after
-                // its last line; with a trailing break the last one
-                // does too.
-                let closes_page = break_at_end || number + 1 < segment_count;
-
-                let (shape_runs, line_runs) = walk.runs(chunks, &mut table)?;
+            for (number, segment) in segment_list.iter().enumerate() {
+                let (shape_runs, line_runs) = walk.runs(&segment.chunks, &mut table)?;
                 let shaped = if shape_runs.is_empty() {
                     None
                 } else {
@@ -834,8 +828,8 @@ pub(crate) fn compose_document(
                         // T18a: the first line of the FIRST segment
                         // breaks against its own width when the
                         // paragraph owns a first-line box; the lines
-                        // after an embedded page break resume the
-                        // thread.
+                        // after an embedded page break (R-12 D8) or a
+                        // hard line break (T18b) resume the thread.
                         let broken = if number == 0
                             && let Some(first) = first_box
                         {
@@ -859,7 +853,9 @@ pub(crate) fn compose_document(
                         }
                     }
                 }
-                if closes_page && let Some((flow, _)) = pairs.last_mut() {
+                if segment.closes_page
+                    && let Some((flow, _)) = pairs.last_mut()
+                {
                     flow.page_break_after = true;
                 }
                 // The marker belongs to the paragraph's first line,
@@ -1090,8 +1086,8 @@ fn compose_cell_paragraphs(
         let fonts = &mut *ctx.fonts;
         let mut flow_lines: Vec<LineFlow> = Vec::new();
         let mut placed_lines: Vec<ComposedLine> = Vec::new();
-        for chunks in segments(paragraph) {
-            let (shape_runs, line_runs) = walk.runs(&chunks, fonts)?;
+        for segment in segments(paragraph) {
+            let (shape_runs, line_runs) = walk.runs(&segment.chunks, fonts)?;
             let shaped = if shape_runs.is_empty() {
                 None
             } else {
@@ -1746,28 +1742,69 @@ struct Chunk<'a> {
     text: String,
 }
 
-/// The paragraph text split at explicit page breaks (R-12 D8):
-/// within a segment a tab or a hard line/column break mirrors as
-/// one space (the R-13 channel lacuna of T10); the page break
-/// itself is the segment boundary and contributes no text.
-/// Hyperlink runs walk like top-level runs (R-13 par. 5). The
-/// first segment is always present, possibly empty.
-fn segments(paragraph: &Paragraph) -> Vec<Vec<Chunk<'_>>> {
-    fn walk<'a>(run: &'a Run, out: &mut Vec<Vec<Chunk<'a>>>) {
+/// One breaking unit of a paragraph: the chunks shaped and broken
+/// together (the run each chunk comes from, for the style
+/// resolution, and its visible text). A unit ends at a hard page
+/// break (`closes_page`, R-12 D8) or at a hard line break (T18b:
+/// the line just closes); within a unit a tab or a column break
+/// mirrors as one space (the R-13 channel lacuna of T10). Hyperlink
+/// runs walk like top-level runs (R-13 par. 5). The first unit is
+/// always present, possibly empty.
+struct Segment<'a> {
+    chunks: Vec<Chunk<'a>>,
+    /// The unit's last line closes the page after it (a hard page
+    /// break ends the unit).
+    closes_page: bool,
+    /// A hard page break opened this unit: a trailing such unit is
+    /// dropped (the phantom-line law of R-12 D8), while a trailing
+    /// unit a line break opened renders its empty closing line.
+    after_page_break: bool,
+}
+
+impl<'a> Segment<'a> {
+    fn new(after_page_break: bool) -> Self {
+        Segment {
+            chunks: Vec::new(),
+            closes_page: false,
+            after_page_break,
+        }
+    }
+}
+
+/// The paragraph split into breaking units (R-12 D8, T18b): a hard
+/// page break closes the page after the unit it ends and opens a new
+/// unit on the next page; a hard line break (`w:br` without a type,
+/// textWrapping) just closes the line and opens the next unit at the
+/// thread box; a tab or a column break mirrors as one space. The
+/// first unit is always present, possibly empty.
+fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
+    fn walk<'a>(run: &'a Run, out: &mut Vec<Segment<'a>>) {
         for content in &run.content {
             match content {
                 RunContent::Text(value) => {
                     out.last_mut()
                         .expect("the first segment opens the list")
+                        .chunks
                         .push(Chunk {
                             run,
                             text: value.clone(),
                         });
                 }
-                RunContent::Break(WordBreak::Page) => out.push(Vec::new()),
-                RunContent::Tab | RunContent::Break(_) => {
+                RunContent::Break(WordBreak::Page) => {
                     out.last_mut()
                         .expect("the first segment opens the list")
+                        .closes_page = true;
+                    out.push(Segment::new(true));
+                }
+                // T18b: a textWrapping break closes the line - the
+                // next unit breaks and boxes at the thread (the
+                // first-line box belongs to the paragraph's first
+                // line only, T18a).
+                RunContent::Break(WordBreak::Line) => out.push(Segment::new(false)),
+                RunContent::Tab | RunContent::Break(WordBreak::Column) => {
+                    out.last_mut()
+                        .expect("the first segment opens the list")
+                        .chunks
                         .push(Chunk {
                             run,
                             text: " ".to_string(),
@@ -1782,7 +1819,7 @@ fn segments(paragraph: &Paragraph) -> Vec<Vec<Chunk<'_>>> {
             }
         }
     }
-    let mut out = vec![Vec::new()];
+    let mut out = vec![Segment::new(false)];
     for run in &paragraph.runs {
         walk(run, &mut out);
     }

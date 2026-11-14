@@ -21,8 +21,9 @@
 //!   DATE fields are re-evaluated by the reference, mixed sizes
 //!   reorder by baseline);
 //! - divergent with a documented reason
-//!   (`fixtures/t10/l3_expected.rs`: tabs and `w:br` mirrored as
-//!   spaces; the first-line and hanging lacuna closed with T18a).
+//!   (`fixtures/t10/l3_expected.rs`: tabs and page/column breaks
+//!   mirrored as spaces; the first-line and hanging lacuna closed
+//!   with T18a, the hard line break closes the line with T18b).
 //!
 //! The gate asserts the exact equality of the measured and the
 //! frozen paragraph sets, both directions: a paragraph that starts
@@ -57,7 +58,7 @@ mod l3_expected;
 mod corpus;
 
 use corpus::{
-    body_pairs, channel_clean, corpus_root, first_line_thread, shape_runs_with, store_face,
+    body_pairs, channel_clean, corpus_root, first_line_thread, shape_units_with, store_face,
     thread_width,
 };
 use l3_expected::EXPECTED;
@@ -305,25 +306,43 @@ fn corpus_line_breaks_match_the_frozen_golden() {
                 }
                 Ok(golden_lines) => {
                     comparable_total += 1;
-                    let runs = shape_runs_with(&styles, paragraph, &mut face_for);
+                    // T18b: the paragraph breaks unit by unit - a
+                    // `w:br` textWrapping closes the line and the
+                    // next unit breaks against the plain thread (the
+                    // first-line box belongs to the paragraph's first
+                    // line only, T18a mirror).
+                    let units = shape_units_with(&styles, paragraph, &mut face_for);
                     let width = thread_width(section, &styles, paragraph);
-                    // T18a mirror: the first line of the paragraph
-                    // breaks against its own thread when the resolved
-                    // indent carries `hanging`/`firstLine` (the same
-                    // discriminator as the production walk).
                     let first =
                         first_line_thread(section, &styles, paragraph).map(|thread| thread.2);
-                    let shaped = shaper
-                        .shape(&runs)
-                        .unwrap_or_else(|err| panic!("{label} p{index}: shape failed: {err}"));
-                    let broken = match first {
-                        Some(first_width) => shaped.break_lines_with(first_width, width),
-                        None => shaped.break_lines(width),
-                    };
-                    let mantoconvert_lines: Vec<String> = broken
-                        .iter()
-                        .map(|line| channel_clean(&line.text))
-                        .collect();
+                    let mut mantoconvert_lines: Vec<String> = Vec::new();
+                    for (number, runs) in units.iter().enumerate() {
+                        if runs.is_empty() {
+                            // A unit a hard line break opens places
+                            // one empty closing line (the production
+                            // pilcrow, Word-faithful). An empty
+                            // paragraph (the single empty unit) has
+                            // no line at all: the golden channel
+                            // sees no glyph (the census found no
+                            // such unit in the corpus).
+                            if units.len() > 1 {
+                                mantoconvert_lines.push(String::new());
+                            }
+                            continue;
+                        }
+                        let shaped = shaper
+                            .shape(runs)
+                            .unwrap_or_else(|err| panic!("{label} p{index}: shape failed: {err}"));
+                        let broken = if number == 0
+                            && let Some(first_width) = first
+                        {
+                            shaped.break_lines_with(first_width, width)
+                        } else {
+                            shaped.break_lines(width)
+                        };
+                        mantoconvert_lines
+                            .extend(broken.iter().map(|line| channel_clean(&line.text)));
+                    }
                     if mantoconvert_lines != *golden_lines {
                         let flags = paragraph_flags(section, &styles, paragraph);
                         doc_divergent.insert(index, flags.clone());

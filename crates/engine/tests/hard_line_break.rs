@@ -177,11 +177,20 @@ fn br_line_resumes_the_thread_box_not_the_first_line() {
     // eight words would wrap 5 + 3 (the second line carrying 20
     // glyphs, not 27).
     let dir = TempDir::new("br-thread");
-    let body = para_br(r#"<w:ind w:left="567" w:hanging="567"/>"#, BR, &words(4), &words(4));
+    let body = para_br(
+        r#"<w:ind w:left="567" w:hanging="567"/>"#,
+        BR,
+        &words(4),
+        &words(4),
+    );
     let composed = compose(&dir, &body);
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 2);
-    assert_eq!(lines[0].runs[0].x_tw.get(), 720, "the first line keeps the first box");
+    assert_eq!(
+        lines[0].runs[0].x_tw.get(),
+        720,
+        "the first line keeps the first box"
+    );
     assert_eq!(lines[0].runs[0].glyphs.len(), 27, "4 words before the br");
     assert_eq!(
         lines[1].runs[0].x_tw.get(),
@@ -202,7 +211,12 @@ fn text_before_br_wraps_first_when_too_long() {
     // br closes the last line and the 2 words after it form one more
     // line at the thread. Joined, the 12 words would wrap 5 + 4 + 3.
     let dir = TempDir::new("br-wrap");
-    let body = para_br(r#"<w:ind w:left="567" w:hanging="567"/>"#, BR, &words(10), &words(2));
+    let body = para_br(
+        r#"<w:ind w:left="567" w:hanging="567"/>"#,
+        BR,
+        &words(10),
+        &words(2),
+    );
     let composed = compose(&dir, &body);
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 4, "5 + 4 + 1 wrapped, then the post-br line");

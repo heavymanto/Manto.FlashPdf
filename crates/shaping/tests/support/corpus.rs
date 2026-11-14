@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
-use docx_model::{Block, Document, Paragraph, Run, RunContent, Section};
+use docx_model::{Block, BreakKind, Document, Paragraph, Run, RunContent, Section};
 use docx_styles::Styles;
 use fonts::{FontFace, FontStore, FontStyle};
 use shaping::ShapeRun;
@@ -121,6 +121,9 @@ pub fn first_line_thread(
 /// included (their text is visible in the reference, R-13 par. 5;
 /// they are resolved with the same `resolve_run` call, I-03). Tabs
 /// and breaks become one space, mirroring the R-13 extract.
+// The L3 corpus gate breaks unit by unit (T18b): per-binary
+// analysis, shared support.
+#[allow(dead_code)]
 pub fn text_chunks(paragraph: &Paragraph) -> Vec<(&Run, String)> {
     fn walk<'a>(run: &'a Run, out: &mut Vec<(&'a Run, String)>) {
         for content in &run.content {
@@ -143,19 +146,59 @@ pub fn text_chunks(paragraph: &Paragraph) -> Vec<(&Run, String)> {
     out
 }
 
-/// The resolved runs of a paragraph, ready for the shaper: every
-/// chunk keeps its resolved face and size, so mixed-font paragraphs
-/// shape with their real advances. The face resolver is the
-/// caller's: the L2 gate resolves through the store on every chunk,
-/// the L3 gate memoizes the loaded faces (the corpus repeats a
-/// handful of families over thousands of paragraphs).
-pub fn shape_runs_with(
+/// The hard-line-break units of a paragraph (T18b mirror of the
+/// production `segments`): a `w:br` textWrapping closes the line and
+/// opens the next unit; tabs and page/column breaks keep the T10
+/// space mirror (the page split is the paginator's, not the
+/// breaker's - the frozen br-page class measures this slice).
+// The L2 golden gate breaks the whole paragraph (its slice carries
+// no hard line break): per-binary analysis, shared support.
+#[allow(dead_code)]
+pub fn text_units(paragraph: &Paragraph) -> Vec<Vec<(&Run, String)>> {
+    fn walk<'a>(run: &'a Run, out: &mut Vec<Vec<(&'a Run, String)>>) {
+        for content in &run.content {
+            match content {
+                RunContent::Text(value) => out
+                    .last_mut()
+                    .expect("the first unit opens the list")
+                    .push((run, value.clone())),
+                RunContent::Break(BreakKind::Line) => out.push(Vec::new()),
+                RunContent::Tab | RunContent::Break(_) => out
+                    .last_mut()
+                    .expect("the first unit opens the list")
+                    .push((run, " ".to_string())),
+                RunContent::Hyperlink(hyperlink) => {
+                    for nested in &hyperlink.runs {
+                        walk(nested, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = vec![Vec::new()];
+    for run in &paragraph.runs {
+        walk(run, &mut out);
+    }
+    out
+}
+
+/// The resolved ShapeRun list of a chunk list: every chunk keeps its
+/// resolved face and size, so mixed-font paragraphs shape with their
+/// real advances. The face resolver is the caller's: the L2 gate
+/// resolves through the store on every chunk, the L3 gate memoizes
+/// the loaded faces (the corpus repeats a handful of families over
+/// thousands of paragraphs). Shared by `shape_runs_with` (the whole
+/// paragraph, L2 golden gate) and `shape_units_with` (per hard line
+/// break, L3 corpus gate, T18b).
+fn shape_chunk_list(
     styles: &Styles,
     paragraph: &Paragraph,
+    chunks: &[(&Run, String)],
     face_for: &mut impl FnMut(&str, bool, bool) -> FontFace,
 ) -> Vec<ShapeRun> {
     let mut runs = Vec::new();
-    for (run, text) in text_chunks(paragraph) {
+    for (run, text) in chunks {
         if text.is_empty() {
             continue;
         }
@@ -171,7 +214,7 @@ pub fn shape_runs_with(
         let bold = props.bold.unwrap_or(false);
         let italic = props.italic.unwrap_or(false);
         runs.push(ShapeRun {
-            text,
+            text: text.clone(),
             face: face_for(family, bold, italic),
             size_pt,
             // T12e GREEN: the gate slice mirrors the production walk
@@ -183,6 +226,41 @@ pub fn shape_runs_with(
         });
     }
     runs
+}
+
+/// The resolved runs of a whole paragraph, ready for the shaper
+/// (tabs and breaks mirrored as one space, the T10 slice).
+// The L3 corpus gate breaks unit by unit (T18b): per-binary
+// analysis, shared support.
+#[allow(dead_code)]
+pub fn shape_runs_with(
+    styles: &Styles,
+    paragraph: &Paragraph,
+    face_for: &mut impl FnMut(&str, bool, bool) -> FontFace,
+) -> Vec<ShapeRun> {
+    shape_chunk_list(styles, paragraph, &text_chunks(paragraph), face_for)
+}
+
+/// The resolved runs of every hard-line-break unit of a paragraph
+/// (T18b mirror of the production `segments`): unit 0 breaks against
+/// the first-line thread when the paragraph owns one, the units a
+/// `w:br` opens break against the plain thread (the first-line box
+/// belongs to the paragraph's first line only, T18a). An empty unit
+/// shapes to no runs: the caller places the empty closing line.
+// The L2 golden gate breaks the whole paragraph (its slice carries
+// no hard line break): per-binary analysis, shared support.
+#[allow(dead_code)]
+pub fn shape_units_with(
+    styles: &Styles,
+    paragraph: &Paragraph,
+    face_for: &mut impl FnMut(&str, bool, bool) -> FontFace,
+) -> Vec<Vec<ShapeRun>> {
+    let units = text_units(paragraph);
+    let mut out = Vec::with_capacity(units.len());
+    for chunks in units {
+        out.push(shape_chunk_list(styles, paragraph, &chunks, face_for));
+    }
+    out
 }
 
 /// The plain face resolver: select and load through the store, no
