@@ -284,3 +284,63 @@ fn empty_runs_are_transparent_to_the_line_law() {
     }
     assert_eq!(broken_with[0].text, text);
 }
+
+/// One run of `text`, every character 1 pt wide, the FIRST line
+/// broken on `first_width_pt` and the following lines on
+/// `rest_width_pt` (T18a: a paragraph's first line can own its own
+/// thread, R-05 par. 4.3 - the hanging zone widens it, a `firstLine`
+/// narrows it).
+fn break_uniform_with(text: &str, first_width_pt: f64, rest_width_pt: f64) -> Vec<Line> {
+    let runs = vec![ShapeRun {
+        text: text.to_string(),
+        face: uniform_face(text, 100),
+        size_pt: SIZE,
+        kern: false,
+        tracking_pt: 0.0,
+    }];
+    let shaped = Shaper::new().shape(&runs).expect("shaping must succeed");
+    shaped.break_lines_with(first_width_pt, rest_width_pt)
+}
+
+#[test]
+fn first_line_breaks_against_its_own_wider_thread() {
+    // T18a (the hanging side): the first line owns a wider thread.
+    // "aaa bbb ccc ddd" with first 7 / rest 3: line 0 takes
+    // "aaa bbb" (7 pt), the remainder breaks at 3 pt per line.
+    let lines = break_uniform_with("aaa bbb ccc ddd", 7.0, 3.0);
+    assert_eq!(
+        projection(&lines),
+        vec![
+            ("aaa bbb".to_string(), BreakKind::Space),
+            ("ccc".to_string(), BreakKind::Space),
+            ("ddd".to_string(), BreakKind::ParagraphEnd),
+        ]
+    );
+}
+
+#[test]
+fn first_line_breaks_against_its_own_narrower_thread() {
+    // T18a (the firstLine side): a narrower first thread. First 3 /
+    // rest 7: line 0 "aaa", then "bbb ccc" (7 pt) and "ddd".
+    let lines = break_uniform_with("aaa bbb ccc ddd", 3.0, 7.0);
+    assert_eq!(
+        projection(&lines),
+        vec![
+            ("aaa".to_string(), BreakKind::Space),
+            ("bbb ccc".to_string(), BreakKind::Space),
+            ("ddd".to_string(), BreakKind::ParagraphEnd),
+        ]
+    );
+}
+
+#[test]
+fn equal_widths_match_break_lines() {
+    // I-05 amendment, invariance: `break_lines_with(w, w)` is
+    // `break_lines(w)` - the frozen L2 golden and the L3 gates do
+    // not move for paragraphs without first-line geometry.
+    let text = "aaa bbb ccc dd-ee ff";
+    assert_eq!(
+        projection(&break_uniform_with(text, 7.3, 7.3)),
+        projection(&break_uniform(text, 7.3))
+    );
+}
