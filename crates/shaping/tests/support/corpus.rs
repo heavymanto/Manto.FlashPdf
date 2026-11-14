@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
-use docx_model::{Block, BreakKind, Document, Paragraph, Run, RunContent, Section};
+use docx_model::{Block, BreakKind, ColumnLayout, Document, Paragraph, Run, RunContent, Section};
 use docx_styles::Styles;
 use fonts::{FontFace, FontStore, FontStyle};
 use shaping::ShapeRun;
@@ -47,13 +47,37 @@ pub fn body_pairs(document: &Document) -> Vec<(&Section, &Paragraph)> {
     out
 }
 
-/// The breaking thread of a paragraph (pt): text width of the page
-/// minus the resolved left and right indents (R-05 is not frozen
-/// here: it is resolved from the document every run).
+/// The wrap width of a section's body threads (twips): the filo for
+/// a single column, the per-column box `(filo - (N-1)*gap)/N` for a
+/// multi-column section (T22a law L1 - the mirror of
+/// `engine::compose`, integer division, a non-dividing filo floors).
+fn wrap_width_tw(section: &Section) -> i32 {
+    let page = &section.page;
+    let filo = page.width.get() - page.margins.left.get() - page.margins.right.get();
+    match section.columns {
+        ColumnLayout::Single => filo,
+        ColumnLayout::Multiple { count, space_tw } => {
+            (filo - (count as i32 - 1) * space_tw.get()) / count as i32
+        }
+    }
+}
+
+/// The breaking thread of a paragraph (pt): the wrap width of the
+/// section (per-column for a multi-column section, T22a) minus the
+/// resolved left and right indents (R-05 is not frozen here: it is
+/// resolved from the document every run). Single columns keep the
+/// exact pre-T22a point arithmetic - the mirror of `engine::compose`
+/// (`wrap_widths`), so the byte-identity of the single-column corpus
+/// holds on both sides.
 pub fn thread_width(section: &Section, styles: &Styles, paragraph: &Paragraph) -> f64 {
-    let mut width = section.page.width.to_points()
-        - section.page.margins.left.to_points()
-        - section.page.margins.right.to_points();
+    let mut width = match section.columns {
+        ColumnLayout::Single => {
+            section.page.width.to_points()
+                - section.page.margins.left.to_points()
+                - section.page.margins.right.to_points()
+        }
+        ColumnLayout::Multiple { .. } => wrap_width_tw(section) as f64 / 20.0,
+    };
     if let Some(indent) = styles.resolve_paragraph(paragraph).indent {
         if let Some(left) = indent.left {
             width -= left.to_points();
@@ -101,9 +125,7 @@ pub fn first_line_thread(
     if shift_tw == 0 {
         return None;
     }
-    let mut width_tw = section.page.width.get()
-        - section.page.margins.left.get()
-        - section.page.margins.right.get();
+    let mut width_tw = wrap_width_tw(section);
     if let Some(indent) = resolved.indent {
         if let Some(left) = indent.left {
             width_tw -= left.get();

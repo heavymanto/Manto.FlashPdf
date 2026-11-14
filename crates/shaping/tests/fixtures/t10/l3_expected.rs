@@ -16,14 +16,13 @@
 //! deliberate act justified in the TDD report. Every reason is
 //! backed by the structural flags of the report or by the session
 //! evidence (TMP probes): a documented lacuna of the breaking slice
-//! (vertAlign, multi-column sections; the numbering, tracking/kerning,
-//! first-line and hard-line-break lacunas closed with
-//! T12f/T12e/T18a/T18b) or
+//! (vertAlign; the numbering, tracking/kerning, first-line,
+//! hard-line-break and multi-column lacunas closed with
+//! T12f/T12e/T18a/T18b/T22a) or
 //! a mirror limit of the text extract
 //! (hard page breaks as spaces).
 const R_BR_PAGE: &str = "hard page break (w:br type=page) mirrored as a space by the text extract";
 const R_VERT_ALIGN: &str = "super/subscript runs (w:vertAlign) shaped at full size";
-const R_COLUMNS: &str = "two-column section with duplicate w:cols: the reference honors the first (2 columns), the model the last (single)";
 
 /// The expected classes of one document.
 pub struct ExpectedDoc {
@@ -179,27 +178,13 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         tier: "synthetic",
         id: "mkt-09",
         not_comparable: &[],
-        divergent: &[
-            (12, R_BR_PAGE),
-            (37, R_COLUMNS),
-            (38, R_COLUMNS),
-            (39, R_COLUMNS),
-            (40, R_COLUMNS),
-            (41, R_COLUMNS),
-            (42, R_COLUMNS),
-        ],
+        divergent: &[(12, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "mkt-10",
         not_comparable: &[37, 38, 39, 40, 48, 49, 50],
-        divergent: &[
-            (13, R_BR_PAGE),
-            (41, R_COLUMNS),
-            (42, R_COLUMNS),
-            (43, R_COLUMNS),
-            (47, R_COLUMNS),
-        ],
+        divergent: &[(13, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
@@ -283,12 +268,7 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         tier: "synthetic",
         id: "tec-10",
         not_comparable: &[42, 43, 44, 45, 49, 50],
-        divergent: &[
-            (16, R_BR_PAGE),
-            (46, R_COLUMNS),
-            (47, R_COLUMNS),
-            (48, R_VERT_ALIGN),
-        ],
+        divergent: &[(16, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "stress",

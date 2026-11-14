@@ -30,7 +30,7 @@ Reason classification (frozen 2026-11-10, first full run; the
 title-tracking class left the taxonomy on 2026-11-13, T12e; the
 numbering class left it on 2026-11-13, T12f; the hanging/first-line
 classes left it on 2026-11-14, T18a; the br-line class left it on
-2026-11-14, T18b):
+2026-11-14, T18b; the columns class left it on 2026-11-14, T22a):
 - numbering 0 since T12f (2026-11-13): the dangling-numPr indent
   suppression (R-05 par. 4.6 errata) models the reference, the 121
   frozen paragraphs match;
@@ -42,9 +42,11 @@ classes left it on 2026-11-14, T18a; the br-line class left it on
 - hanging 0 / first-line 0 since T18a (2026-11-14): the first-line
   geometry lives in the breaking thread (first line owns its box),
   the 27 frozen paragraphs match;
-- columns 12: two-column sections with a DUPLICATE w:cols pair (the
-  reference honors the first, the model the last);
-- vert-align 3: super/subscript runs shaped at full size;
+- columns 0 since T22a (2026-11-14): the equal-width column grid is
+  modeled end to end (R-15 first-wins included), the 12 frozen
+  paragraphs match; one vert-align paragraph that sat inside a
+  two-column section matches too (3 -> 2);
+- vert-align 2: super/subscript runs shaped at full size;
 - title-tracking 0 since T12e (2026-11-13): the w:spacing/w:kern of
   the title styles are modeled, the 11 frozen paragraphs match.
 
@@ -105,8 +107,11 @@ REASONS = {
     # character tracking and kerning are modeled end to end now, the
     # 11 frozen paragraphs match the golden. A Title paragraph that
     # diverges again is UNEXPLAINED - the guard fails loudly.
-    "columns": "two-column section with duplicate w:cols: the reference honors "
-    "the first (2 columns), the model the last (single)",
+    # "columns" left the taxonomy on 14 Nov 2026 (T22a): the
+    # equal-width column grid is modeled end to end (R-15 first-wins
+    # included), the 12 frozen paragraphs match the golden. A
+    # two-column paragraph that diverges again is UNEXPLAINED - the
+    # guard fails loudly.
 }
 
 # Flag priority (defensive: no multi-flag paragraph exists in the corpus).
@@ -123,9 +128,11 @@ EXPECTED_TOTALS = {
     # textWrapping break closes the line.
     # "hanging": 24 / "first-line": 3 - closed by T18a (14 Nov
     # 2026), removed: the first-line geometry lives in the thread.
-    "vert-align": 3,
+    "vert-align": 2,
     # "title-tracking": 11 - closed by T12e (13 Nov 2026), removed.
-    "columns": 12,
+    # "columns": 12 - closed by T22a (14 Nov 2026), removed: the
+    # equal-width column grid is modeled end to end; one vert-align
+    # paragraph inside a two-column section closed with it (3 -> 2).
 }
 EXPECTED_NOT_COMPARABLE = 16
 
@@ -171,42 +178,18 @@ def load(label):
                 "based": based.get(qn("w:val")) if based is not None else None,
                 "tracking": tracking,
             }
-        # section boundaries: (closing para index, cols num) + trailing cols
         body = root.find(qn("w:body"))
-        boundaries = []
-        trailing = "1"
-        index = -1
-        for child in body:
-            name = etree.QName(child).localname
-            if name == "p":
-                index += 1
-                sect = child.find(qn("w:pPr") + "/" + qn("w:sectPr"))
-                if sect is not None:
-                    cols = sect.findall(qn("w:cols"))
-                    num = cols[0].get(qn("w:num")) if cols else None
-                    boundaries.append((index, num or "1"))
-            elif name == "sectPr":
-                cols = child.findall(qn("w:cols"))
-                trailing = (cols[0].get(qn("w:num")) if cols else None) or "1"
         paragraphs = body_paragraphs(root)
         cache[label] = {
             "paragraphs": paragraphs,
             "style_info": style_info,
-            "boundaries": boundaries,
-            "trailing": trailing,
         }
     return cache[label]
 
 
-def in_two_column(label, para):
-    data = load(label)
-    cols = data["trailing"]
-    for close_at, c in data["boundaries"]:
-        if para <= close_at:
-            cols = c
-            break
-    return cols not in ("1", None)
-
+# in_two_column() was removed on 14 Nov 2026 (T22a): the equal-width
+# column grid is modeled end to end (R-15 first-wins included), the
+# columns class left the taxonomy (see EXPECTED_TOTALS).
 
 # style_chain_tracking() was removed on 13 Nov 2026 (T12e): the
 # title-style tracking/kern paragraphs match the golden now, the
@@ -226,15 +209,13 @@ for label in sorted(divergent):
                 reason = flag
                 break
         if reason is None:
-            # "title-tracking" closed by T12e (13 Nov 2026): the
-            # tracking/kern law is modeled, those paragraphs match
-            # the golden now. A Title paragraph that diverges again
-            # falls through to UNEXPLAINED and the tool exits 1.
-            if in_two_column(label, para):
-                reason = "columns"
-            else:
-                unexplained.append((label, para, flags))
-                continue
+            # "title-tracking" closed by T12e (13 Nov 2026) and
+            # "columns" by T22a (14 Nov 2026): both laws are modeled,
+            # those paragraphs match the golden now. A flagless
+            # paragraph that diverges again falls through to
+            # UNEXPLAINED and the tool exits 1.
+            unexplained.append((label, para, flags))
+            continue
         classified[reason] += 1
         per_doc.append((para, reason))
     rows.append((label, per_doc))
@@ -266,7 +247,6 @@ labels = sorted(
 const_names = {
     "br-page": "BR_PAGE",
     "vert-align": "VERT_ALIGN",
-    "columns": "COLUMNS",
 }
 
 out = []
@@ -289,9 +269,9 @@ out.append(
 //! deliberate act justified in the TDD report. Every reason is
 //! backed by the structural flags of the report or by the session
 //! evidence (TMP probes): a documented lacuna of the breaking slice
-//! (vertAlign, multi-column sections; the numbering, tracking/kerning,
-//! first-line and hard-line-break lacunas closed with
-//! T12f/T12e/T18a/T18b) or
+//! (vertAlign; the numbering, tracking/kerning, first-line,
+//! hard-line-break and multi-column lacunas closed with
+//! T12f/T12e/T18a/T18b/T22a) or
 //! a mirror limit of the text extract
 //! (hard page breaks as spaces)."""
 )
