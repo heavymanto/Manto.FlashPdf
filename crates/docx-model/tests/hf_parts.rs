@@ -16,8 +16,25 @@
 mod common;
 
 use common::{W_NS, docx_with_parts, wrap_body};
-use docx_model::{Document, Feature, parse};
+use docx_model::{Document, Feature, RunContent, parse};
 use ooxml_pkg::Package;
+
+/// The visible text of one part paragraph, flattened from its runs.
+/// Fixture correction at GREEN (documented): the RED suite asserted a
+/// `text` field that the paragraph vocabulary has never carried -
+/// `Paragraph` holds runs, and the part table reuses that vocabulary.
+fn para_text(paragraph: &docx_model::Paragraph) -> String {
+    paragraph
+        .runs
+        .iter()
+        .flat_map(|run| {
+            run.content.iter().filter_map(|content| match content {
+                RunContent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+        })
+        .collect()
+}
 
 /// One document-part rels XML with the given relationships.
 fn rels(entries: &[(&str, &str, &str)]) -> String {
@@ -124,7 +141,7 @@ fn referenced_header_part_is_parsed() {
         .get("word/header1.xml")
         .expect("the referenced header part is parsed");
     assert_eq!(part.paragraphs.len(), 1);
-    assert_eq!(part.paragraphs[0].text, "Intestazione");
+    assert_eq!(para_text(&part.paragraphs[0]), "Intestazione");
 }
 
 #[test]
@@ -147,7 +164,7 @@ fn referenced_footer_part_is_parsed() {
         .get("word/footer1.xml")
         .expect("the referenced footer part is parsed");
     assert_eq!(part.paragraphs.len(), 1);
-    assert_eq!(part.paragraphs[0].text, "Piè di pagina");
+    assert_eq!(para_text(&part.paragraphs[0]), "Piè di pagina");
 }
 
 #[test]
@@ -199,12 +216,12 @@ fn two_sections_parse_their_own_parts() {
         .header_footer_parts
         .get("word/header1.xml")
         .expect("section 1's part is parsed");
-    assert_eq!(first.paragraphs[0].text, "prima sezione");
+    assert_eq!(para_text(&first.paragraphs[0]), "prima sezione");
     let second = document
         .header_footer_parts
         .get("word/header2.xml")
         .expect("section 2's part is parsed");
-    assert_eq!(second.paragraphs[0].text, "seconda sezione");
+    assert_eq!(para_text(&second.paragraphs[0]), "seconda sezione");
 }
 
 #[test]

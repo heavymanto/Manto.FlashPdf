@@ -6,6 +6,8 @@
 //! and their page setup, the block enum, and the core properties
 //! that flow into the PDF metadata.
 
+use std::collections::BTreeMap;
+
 use crate::paragraph::Paragraph;
 use crate::table::Table;
 use crate::unsupported::{SkippedElement, UnsupportedFeature};
@@ -30,6 +32,11 @@ pub struct Document {
     unsupported: Vec<UnsupportedFeature>,
     /// Allowlisted benign elements skipped, with counts.
     skipped: Vec<SkippedElement>,
+    /// The header/footer parts referenced by some section, by
+    /// canonical part name (T20a, R-09 slice): parsed with the run
+    /// vocabulary, composed by the engine. A referenced part
+    /// missing from the package never lands here (documented gap).
+    pub header_footer_parts: BTreeMap<String, HeaderFooterPart>,
 }
 
 impl Document {
@@ -40,12 +47,14 @@ impl Document {
         properties: DocProperties,
         unsupported: Vec<UnsupportedFeature>,
         skipped: Vec<SkippedElement>,
+        header_footer_parts: BTreeMap<String, HeaderFooterPart>,
     ) -> Self {
         Self {
             sections,
             properties,
             unsupported,
             skipped,
+            header_footer_parts,
         }
     }
 
@@ -69,8 +78,12 @@ impl Document {
 pub struct Section {
     /// Page format, orientation and margins.
     pub page: PageSetup,
-    /// Header/footer part references; content is post-MVP (R-09).
+    /// Header/footer part references; the referenced parts are
+    /// parsed with the run vocabulary (T20a, R-09 slice).
     pub headers_footers: HeadersFooters,
+    /// `w:titlePg` (T20a, law L2): suppresses the default
+    /// header/footer on the first page of this section.
+    pub title_page: bool,
     /// Column layout: single is the MVP; more columns go to the
     /// unsupported list (`Feature::MultiColumn`).
     pub columns: ColumnLayout,
@@ -145,6 +158,36 @@ pub struct HeadersFooters {
     pub first_header: Option<String>,
     /// Part name of the first-page footer.
     pub first_footer: Option<String>,
+}
+
+impl HeadersFooters {
+    /// The referenced part names, in a fixed canonical order
+    /// (default first, then even, then first; header before footer):
+    /// the order the parser visits them, deterministic for a
+    /// deterministic document.
+    pub fn part_names(&self) -> Vec<&str> {
+        [
+            self.default_header.as_deref(),
+            self.default_footer.as_deref(),
+            self.even_header.as_deref(),
+            self.even_footer.as_deref(),
+            self.first_header.as_deref(),
+            self.first_footer.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+/// The content of one header/footer part (T20a, R-09 slice): the
+/// part's paragraphs, parsed with the run vocabulary. The part
+/// vocabulary carries whole paragraphs only - a table inside a part
+/// is an honest `Feature::Other` at the part location, not an error.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct HeaderFooterPart {
+    /// The part's paragraphs, in order.
+    pub paragraphs: Vec<Paragraph>,
 }
 
 /// Column layout of a section (I-02 minor enum, decision 6).

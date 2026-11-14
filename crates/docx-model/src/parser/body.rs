@@ -115,6 +115,7 @@ impl OpenSection {
             page: props.page,
             headers_footers: props.headers_footers,
             columns: props.columns,
+            title_page: props.title_page,
             body: std::mem::take(&mut self.body),
         }
     }

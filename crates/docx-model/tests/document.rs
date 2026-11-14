@@ -6,6 +6,8 @@
 //! the document-level vocabulary. Construction round-trips and the
 //! unsupported/skipped reports; the parser itself arrives in T07.
 
+use std::collections::BTreeMap;
+
 use docx_model::{
     ColumnLayout, DocProperties, Document, Feature, HeadersFooters, Margins, ModelError,
     Orientation, PageSetup, Section, SkippedElement, Stage, UnsupportedFeature,
@@ -35,6 +37,7 @@ fn empty_section() -> Section {
     Section {
         page: a4_portrait(),
         headers_footers: HeadersFooters::default(),
+        title_page: false,
         columns: ColumnLayout::Single,
         body: Vec::new(),
     }
@@ -47,6 +50,7 @@ fn minimal_document_round_trips() {
         DocProperties::default(),
         Vec::new(),
         Vec::new(),
+        BTreeMap::new(),
     );
     assert_eq!(document.sections.len(), 1);
     assert_eq!(document.sections[0].page.width, Twips::new(11_906));
@@ -78,6 +82,7 @@ fn landscape_section_carries_headers_and_columns() {
             first_header: None,
             first_footer: None,
         },
+        title_page: false,
         columns: ColumnLayout::Multiple { count: 2 },
         body: Vec::new(),
     };
@@ -86,6 +91,7 @@ fn landscape_section_carries_headers_and_columns() {
         DocProperties::default(),
         Vec::new(),
         Vec::new(),
+        BTreeMap::new(),
     );
     let section = &document.sections[0];
     assert!(matches!(section.page.orientation, Orientation::Landscape));
@@ -129,6 +135,7 @@ fn document_exposes_unsupported_and_skipped() {
         DocProperties::default(),
         unsupported,
         skipped,
+        BTreeMap::new(),
     );
     assert_eq!(document.unsupported_features().len(), 2);
     assert!(matches!(
@@ -152,7 +159,13 @@ fn doc_properties_hold_core_metadata() {
         author: Some("Ada Byron".to_owned()),
         subject: Some("Bench measurements".to_owned()),
     };
-    let document = Document::from_parts(vec![empty_section()], properties, Vec::new(), Vec::new());
+    let document = Document::from_parts(
+        vec![empty_section()],
+        properties,
+        Vec::new(),
+        Vec::new(),
+        BTreeMap::new(),
+    );
     assert_eq!(
         document.properties.title.as_deref(),
         Some("Quarterly report")

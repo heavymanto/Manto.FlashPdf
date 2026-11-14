@@ -12,7 +12,7 @@ use crate::error::ModelError;
 use crate::unsupported::Feature;
 use mantoconvert_units::Twips;
 
-use super::{ParseContext, Scanner, feature_other, is_allowlisted};
+use super::{ParseContext, Scanner, feature_other, is_allowlisted, on_off};
 
 /// The section-level properties carried by one `w:sectPr`.
 /// `Default` is what a document without `sectPr` gets (I-02: the
@@ -23,6 +23,8 @@ pub(crate) struct SectionProps {
     pub(crate) page: PageSetup,
     pub(crate) headers_footers: HeadersFooters,
     pub(crate) columns: ColumnLayout,
+    /// `w:titlePg` (T20a, law L2).
+    pub(crate) title_page: bool,
 }
 
 impl Default for SectionProps {
@@ -36,6 +38,7 @@ impl Default for SectionProps {
             },
             headers_footers: HeadersFooters::default(),
             columns: ColumnLayout::default(),
+            title_page: false,
         }
     }
 }
@@ -120,6 +123,13 @@ fn handle_section_element(
             } else {
                 props.columns = ColumnLayout::Single;
             }
+            scanner.skip_content(empty)?;
+        }
+        "w:titlePg" => {
+            // T20a, law L2: the flag suppresses the default
+            // header/footer on the section's first page - a modeled
+            // flag, never an unsupported element.
+            props.title_page = on_off(scanner, element)?;
             scanner.skip_content(empty)?;
         }
         "w:docGrid" => {

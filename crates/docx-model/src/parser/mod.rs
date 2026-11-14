@@ -23,14 +23,17 @@
 
 mod body;
 mod paragraph;
+mod part;
 mod run;
 mod section;
 mod table;
 
+use std::collections::BTreeMap;
+
 use quick_xml::Reader;
 use quick_xml::events::{BytesDecl, BytesStart, Event};
 
-use crate::document::{DocProperties, Document};
+use crate::document::{DocProperties, Document, HeaderFooterPart};
 use crate::error::ModelError;
 use crate::unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};
 use ooxml_pkg::{Package, PkgError, Relationship};
@@ -147,31 +150,87 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
         .map_err(|err| ModelError::Encoding(format!("part '{part}' is not valid UTF-8: {err}")))?;
     let rels = package.relationships(&part)?.to_vec();
 
-    let mut context = ParseContext {
-        rels,
-        unsupported: Vec::new(),
-        skipped: Vec::new(),
-    };
+    let mut context = ParseContext::for_body(rels);
     let mut scanner = Scanner::new(xml, part.clone());
     let sections = body::parse_body(&mut scanner, &mut context)?;
+
+    // The header/footer parts referenced by some section (T20a,
+    // R-09 slice): parsed with the run vocabulary, only when
+    // referenced, each once. A referenced part missing from the
+    // package is skipped silently (documented gap: the section
+    // renders no header/footer and reports nothing about it).
+    let mut header_footer_parts: BTreeMap<String, HeaderFooterPart> = BTreeMap::new();
+    for section in &sections {
+        for name in section.headers_footers.part_names() {
+            if header_footer_parts.contains_key(name) {
+                continue;
+            }
+            let Ok(bytes) = package.read_part(name) else {
+                continue;
+            };
+            let xml = std::str::from_utf8(&bytes).map_err(|err| {
+                ModelError::Encoding(format!("part '{name}' is not valid UTF-8: {err}"))
+            })?;
+            let rels = package.relationships(name)?.to_vec();
+            let (parsed, part_context) = part::parse_part(xml, name, rels)?;
+            header_footer_parts.insert(name.to_owned(), parsed);
+            context.append_reports(part_context);
+        }
+    }
+
     Ok(Document::from_parts(
         sections,
         DocProperties::default(),
         context.unsupported,
         context.skipped,
+        header_footer_parts,
     ))
 }
 
-/// Shared parse state: the relationships of the document part
-/// (hyperlink and header/footer targets, I-01) and the two
-/// transparency reports of I-02, deduplicated.
+/// Shared parse state: the relationships of the part being parsed
+/// (hyperlink and header/footer targets, I-01), the two
+/// transparency reports of I-02 - deduplicated within one part -
+/// and the location the reports carry ("body" for the document
+/// part, the canonical part name for a header/footer part, T20a:
+/// the reports never deduplicate across parts).
 pub(crate) struct ParseContext {
     rels: Vec<Relationship>,
+    location: String,
     unsupported: Vec<UnsupportedFeature>,
     skipped: Vec<SkippedElement>,
 }
 
 impl ParseContext {
+    /// The context of the main document part.
+    pub(crate) fn for_body(rels: Vec<Relationship>) -> Self {
+        Self {
+            rels,
+            location: "body".to_owned(),
+            unsupported: Vec::new(),
+            skipped: Vec::new(),
+        }
+    }
+
+    /// The context of one header/footer part (T20a): its own
+    /// relationships and its canonical name as the report location.
+    pub(crate) fn for_part(rels: Vec<Relationship>, location: String) -> Self {
+        Self {
+            rels,
+            location,
+            unsupported: Vec::new(),
+            skipped: Vec::new(),
+        }
+    }
+
+    /// Merge the reports of a finished part context into this one
+    /// (T20a): a plain append - the same feature found in the body
+    /// and in a part, or in two parts, stays on one line each,
+    /// located where it was found.
+    pub(crate) fn append_reports(&mut self, other: ParseContext) {
+        self.unsupported.extend(other.unsupported);
+        self.skipped.extend(other.skipped);
+    }
+
     /// Record an unsupported feature once per distinct feature:
     /// one line per feature in the report, not one per encounter.
     pub(crate) fn note_unsupported(&mut self, feature: Feature) {
@@ -183,7 +242,7 @@ impl ParseContext {
             self.unsupported.push(UnsupportedFeature {
                 feature,
                 stage: Stage::Parser,
-                location: "body".to_owned(),
+                location: self.location.clone(),
             });
         }
     }

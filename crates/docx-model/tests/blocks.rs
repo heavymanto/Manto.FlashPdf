@@ -6,6 +6,8 @@
 //! the block-level vocabulary — paragraphs, runs, tables, images —
 //! and the assembly of a full document.
 
+use std::collections::BTreeMap;
+
 use docx_model::{
     Alignment, Block, Border, BorderStyle, BreakKind, Color, ColumnLayout, Dimensions,
     DocProperties, Document, Feature, FieldRef, FootnoteId, HeadersFooters, Hyperlink, ImageRef,
@@ -315,6 +317,7 @@ fn full_document_assembles() {
                 margins: Margins::default(),
             },
             headers_footers: HeadersFooters::default(),
+            title_page: false,
             columns: ColumnLayout::Single,
             body: vec![
                 Block::Paragraph(Paragraph {
@@ -343,6 +346,7 @@ fn full_document_assembles() {
             element: "w:bookmarkStart".to_owned(),
             count: 4,
         }],
+        BTreeMap::new(),
     );
     assert_eq!(document.sections[0].body.len(), 2);
     assert!(matches!(
