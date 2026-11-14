@@ -48,6 +48,7 @@ fn a_direct_pbdr_reaches_the_render_document() {
         extra_body: BORDERED_BODY.to_string(),
         styles_xml: None,
         numbering_xml: None,
+        media: Vec::new(),
     };
     let docx = dir.write("bordered.docx", &docx_bytes(&spec));
 

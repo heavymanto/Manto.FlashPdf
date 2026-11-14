@@ -544,6 +544,134 @@ fn cmap_table(glyphs: &[(char, u16)]) -> Vec<u8> {
     b.0
 }
 
+// ---------------------------------------------------------- PNG builder
+
+/// The PNG color types of the fixture vocabulary: 2 is truecolor RGB
+/// (the T19 embeddable case), 6 adds an alpha channel (the honest
+/// rejection case). The other codes exist for completeness only.
+const PNG_GRAYSCALE: u8 = 0;
+const PNG_TRUECOLOR: u8 = 2;
+const PNG_GRAYSCALE_ALPHA: u8 = 4;
+const PNG_TRUECOLOR_ALPHA: u8 = 6;
+
+/// Bytes per pixel of a PNG color type at 8-bit depth.
+fn png_bytes_per_pixel(color_type: u8) -> usize {
+    match color_type {
+        PNG_TRUECOLOR => 3,
+        PNG_GRAYSCALE_ALPHA | PNG_TRUECOLOR_ALPHA => 4,
+        _ => 1, // grayscale (and the unused palette code)
+    }
+}
+
+/// CRC-32 of a PNG chunk (reflected, poly 0xEDB88320).
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// Adler-32 of the raw image data (the zlib checksum).
+fn adler32(data: &[u8]) -> u32 {
+    let mut a: u32 = 1;
+    let mut b: u32 = 0;
+    for byte in data {
+        a = (a + u32::from(*byte)) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+/// A zlib stream of stored (uncompressed) deflate blocks: no
+/// compressor in play, so the IDAT bytes are fully determined by
+/// the raw data - exactly what the passthrough assertions need.
+fn zlib_stored(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x78, 0x01]; // CMF/FLG: deflate, no dict
+    let chunks: Vec<&[u8]> = if data.is_empty() {
+        vec![&[][..]]
+    } else {
+        data.chunks(65535).collect()
+    };
+    for (index, block) in chunks.iter().enumerate() {
+        let last = index + 1 == chunks.len();
+        out.push(u8::from(last)); // BFINAL + BTYPE 00 (stored)
+        out.extend_from_slice(&(block.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(!(block.len() as u16)).to_le_bytes());
+        out.extend_from_slice(block);
+    }
+    out.extend_from_slice(&adler32(data).to_be_bytes());
+    out
+}
+
+/// One PNG chunk: length, type, data, CRC.
+fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12 + data.len());
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    out.extend_from_slice(&crc32(&out[4..]).to_be_bytes());
+    out
+}
+
+/// A minimal PNG: signature, IHDR (8-bit depth, no interlace, the
+/// given color type), one IDAT (the stored-block zlib stream) and
+/// IEND. `row` is the pixel data of one scanline, repeated for
+/// every row, each prefixed with filter byte 0. The IDAT is a
+/// single chunk, like the corpus media parts.
+pub fn png(width: u32, height: u32, color_type: u8, row: &[u8]) -> Vec<u8> {
+    let bpp = png_bytes_per_pixel(color_type);
+    assert_eq!(
+        row.len(),
+        width as usize * bpp,
+        "the row must carry exactly one pixel line"
+    );
+    let mut raw = Vec::with_capacity(height as usize * (1 + row.len()));
+    for _ in 0..height {
+        raw.push(0); // filter: none
+        raw.extend_from_slice(row);
+    }
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.push(8); // bit depth
+    ihdr.push(color_type);
+    ihdr.push(0); // compression: deflate
+    ihdr.push(0); // filter: adaptive
+    ihdr.push(0); // interlace: none
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    out.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    out
+}
+
+/// A PNG of one flat color: every pixel byte is `byte`.
+pub fn flat_png(width: u32, height: u32, color_type: u8, byte: u8) -> Vec<u8> {
+    let row = vec![byte; width as usize * png_bytes_per_pixel(color_type)];
+    png(width, height, color_type, &row)
+}
+
+/// The IDAT payload of a PNG: the bytes the T19 passthrough law
+/// copies verbatim into the XObject stream. The fixture PNGs carry
+/// one IDAT, so the first is the payload.
+pub fn png_idat(png: &[u8]) -> Vec<u8> {
+    let at = png
+        .windows(4)
+        .position(|window| window == b"IDAT")
+        .expect("the fixture carries an IDAT chunk");
+    let len = u32::from_be_bytes(png[at - 4..at].try_into().unwrap()) as usize;
+    png[at + 4..at + 4 + len].to_vec()
+}
+
 // ------------------------------------------------------------ docx builder
 
 pub const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -572,6 +700,14 @@ pub struct DocxSpec {
     /// markers and counters through the whole engine pipeline).
     /// Same canonical-path fallback as the styles part.
     pub numbering_xml: Option<String>,
+    /// Media parts of the package (T19): (canonical part name, file
+    /// bytes), e.g. `("word/media/image1.png", png_bytes)`. Each
+    /// entry gains an image relationship `rIdMedia<n>` from the
+    /// document part and a content-type default derived from its
+    /// extension; while any media is present the document root also
+    /// declares the drawing namespaces, so raw body XML can carry
+    /// `w:drawing` fragments bare.
+    pub media: Vec<(String, Vec<u8>)>,
 }
 
 impl DocxSpec {
@@ -583,6 +719,7 @@ impl DocxSpec {
             extra_body: String::new(),
             styles_xml: None,
             numbering_xml: None,
+            media: Vec::new(),
         }
     }
 
@@ -603,10 +740,68 @@ impl DocxSpec {
         self.numbering_xml = Some(numbering.to_string());
         self
     }
+
+    /// Adds a media part (T19): `part` is the canonical name inside
+    /// the package (e.g. `word/media/image1.png`), reachable from
+    /// the raw body XML through the `rIdMedia<n>` relationships.
+    pub fn with_media(mut self, part: &str, bytes: Vec<u8>) -> Self {
+        self.media.push((part.to_string(), bytes));
+        self
+    }
+}
+
+/// The drawing namespaces of the document root when media is
+/// present (the relationship namespace plus the `w:drawing`
+/// vocabulary of the T19 fixtures).
+const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const WP_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PIC_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const IMAGE_REL_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+
+/// The relationships of the document part when media is present:
+/// one image relationship per part, `rIdMedia<n>` in declaration
+/// order (the target is relative to `word/`, like Word writes it).
+fn document_rels(spec: &DocxSpec) -> Option<String> {
+    if spec.media.is_empty() {
+        return None;
+    }
+    let rels: String = spec
+        .media
+        .iter()
+        .enumerate()
+        .map(|(index, (part, _))| {
+            let target = part.strip_prefix("word/").unwrap_or(part.as_str());
+            format!(
+                r#"<Relationship Id="rIdMedia{}" Type="{IMAGE_REL_TYPE}" Target="{target}"/>"#,
+                index + 1
+            )
+        })
+        .collect();
+    Some(format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+            r#"{}</Relationships>"#,
+        ),
+        rels
+    ))
 }
 
 /// The docx ZIP bytes of `spec`.
 pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
+    let namespaces = if spec.media.is_empty() {
+        format!(r#"xmlns:w="{W_NS}""#)
+    } else {
+        format!(
+            concat!(
+                r#"xmlns:w="{}" xmlns:r="{}" xmlns:wp="{}""#,
+                r#" xmlns:a="{}" xmlns:pic="{}""#,
+            ),
+            W_NS, R_NS, WP_NS, A_NS, PIC_NS
+        )
+    };
     let mut body = String::new();
     for text in &spec.paragraphs {
         body.push_str(&format!(
@@ -615,7 +810,7 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
     }
     body.push_str(&spec.extra_body);
     let document = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{W_NS}"><w:body>{body}<w:sectPr><w:pgSz w:w="{}" w:h="{}"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr></w:body></w:document>"#,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {namespaces}><w:body>{body}<w:sectPr><w:pgSz w:w="{}" w:h="{}"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr></w:body></w:document>"#,
         spec.page.0, spec.page.1
     );
 
@@ -632,6 +827,16 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
             r#"<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>"#,
         );
     }
+    // One content-type default per distinct media extension.
+    for (part, _) in &spec.media {
+        let extension = part.rsplit('.').next().unwrap_or("bin");
+        let default =
+            format!(r#"<Default Extension="{extension}" ContentType="image/{extension}"/>"#);
+        if !types_xml.contains(&default) {
+            types_xml = types_xml.replace("</Types>", &format!("{default}</Types>"));
+        }
+    }
+    let rels = document_rels(spec);
     let entries: Vec<(&str, &[u8])> = {
         let mut entries: Vec<(&str, &[u8])> = vec![
             ("[Content_Types].xml", types_xml.as_bytes()),
@@ -643,6 +848,12 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         }
         if let Some(numbering) = &spec.numbering_xml {
             entries.push(("word/numbering.xml", numbering.as_bytes()));
+        }
+        if let Some(rels) = &rels {
+            entries.push(("word/_rels/document.xml.rels", rels.as_bytes()));
+        }
+        for (part, bytes) in &spec.media {
+            entries.push((part.as_str(), bytes.as_slice()));
         }
         entries
     };

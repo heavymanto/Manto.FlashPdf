@@ -159,6 +159,7 @@ fn fixture(dir: &TempDir, page: (i32, i32), body: &str) -> Composed {
             extra_body: body.to_string(),
             styles_xml: Some(styles()),
             numbering_xml: None,
+            media: Vec::new(),
         }),
     );
     let engine = Engine::new(&EngineOptions {
