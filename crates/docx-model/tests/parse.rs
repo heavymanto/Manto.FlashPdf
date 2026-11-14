@@ -292,7 +292,10 @@ fn hyperlink_anchor_is_internal() {
 }
 
 #[test]
-fn footnote_reference_is_reported() {
+fn footnote_reference_is_parsed_not_unsupported() {
+    // T21a (I-02 amendment, docGrid/VertAlign pattern): the fn/en
+    // references are model vocabulary now - the honest reason moved
+    // to the engine walk (the T21a engine suite pins it there).
     let document = parse_body(
         r#"<w:p><w:r><w:t>a</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>"#,
     );
@@ -301,7 +304,11 @@ fn footnote_reference_is_reported() {
         first_paragraph_runs(&document)[1].content[0],
         RunContent::FootnoteRef(FootnoteId(2))
     );
-    assert!(features(&document).contains(&&Feature::Footnote));
+    assert!(
+        !features(&document).contains(&&Feature::Footnote),
+        "the reference must not be an unsupported feature, got {:?}",
+        features(&document)
+    );
 }
 
 #[test]
