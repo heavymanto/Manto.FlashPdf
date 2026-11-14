@@ -26,8 +26,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color as DocxColor, DocProperties,
-    Document, Feature, ImageRef, LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section,
-    TabAlignment, TabStop, Table, TableCell, VMerge, VertAlign,
+    Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, Paragraph, ParagraphProps, Run,
+    RunContent, Section, TabAlignment, TabStop, Table, TableCell, VMerge, VertAlign,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
@@ -206,6 +206,7 @@ pub fn assemble_document(
     paragraphs: &[Vec<ComposedLine>],
     pages: &[Page],
     tables: &[ComposedTable],
+    hf: &[SectionHf],
     fonts: Vec<RenderFont>,
     table_fonts: Vec<RenderFont>,
     images: Vec<RenderImageXObject>,
@@ -216,20 +217,48 @@ pub fn assemble_document(
     let (fonts, remap) = merge_fonts(fonts, table_fonts);
     let pages = pages
         .iter()
-        .map(|page| {
+        .enumerate()
+        .map(|(index, page)| {
             let (width_tw, height_tw) = section_sizes[page.section];
-            let mut lines: Vec<RenderLine> = page
-                .lines
-                .iter()
-                .map(|placed| {
-                    let composed = &paragraphs[placed.paragraph][placed.line];
-                    RenderLine {
-                        baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
-                        runs: place_line(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
-                        images: place_images(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
+            let mut lines: Vec<RenderLine> = Vec::new();
+            // T20a: the static header/footer places on every page
+            // of its section - suppressed on the section's first
+            // page when `w:titlePg` is set (law L2). The lines join
+            // before the body lines, so the stable baseline sort
+            // keeps them first at an equal baseline (the hf walked
+            // first). A page always carries body content or a
+            // placed table row - the hf never opens a page alone.
+            // A section without an entry (the walk always builds
+            // one; a direct caller may pass none) carries no hf.
+            if let Some(section_hf) = hf.get(page.section) {
+                let first_of_section = index == 0 || pages[index - 1].section != page.section;
+                if !(first_of_section && section_hf.title_page) {
+                    for hf_line in [section_hf.header.as_ref(), section_hf.footer.as_ref()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        lines.push(RenderLine {
+                            baseline_tw: mantoconvert_units::Twips::new(hf_line.baseline_tw),
+                            runs: place_line(
+                                &hf_line.line,
+                                hf_line.box_left_tw,
+                                hf_line.box_width_tw,
+                            ),
+                            // The image reason skips the whole part, so
+                            // an hf line never carries an image span.
+                            images: Vec::new(),
+                        });
                     }
-                })
-                .collect();
+                }
+            }
+            lines.extend(page.lines.iter().map(|placed| {
+                let composed = &paragraphs[placed.paragraph][placed.line];
+                RenderLine {
+                    baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
+                    runs: place_line(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
+                    images: place_images(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
+                }
+            }));
             let mut rendered_tables = Vec::with_capacity(page.tables.len());
             for fragment in &page.tables {
                 let composed_table = &tables[fragment.table];
@@ -590,6 +619,50 @@ pub(crate) struct WalkOutput {
     /// media part the walk placed, in first-use order - the font
     /// interning law mirrored onto the images.
     pub(crate) images: Vec<RenderImageXObject>,
+    /// The static header/footer of every section (T20a): the
+    /// composed line, its anchor and its clamp, consumed by the
+    /// assembly when it places the pages.
+    pub(crate) hf: Vec<SectionHf>,
+}
+
+/// The static header/footer of one section (T20a, I-08 amendment -
+/// ratifica differita alla chiusura campagna): the default header
+/// and footer lines that place on every page of the section, plus
+/// the `w:titlePg` flag that suppresses them on the section's
+/// first page (law L2). A section without an effective reference
+/// (its own or inherited, law L1) carries `None` on that side.
+#[derive(Debug, Clone)]
+pub struct SectionHf {
+    /// `w:titlePg`: suppresses both lines on the section's first
+    /// page.
+    pub title_page: bool,
+    /// The default header line, when the section effectively has
+    /// one.
+    pub header: Option<HfLine>,
+    /// The default footer line, when the section effectively has
+    /// one.
+    pub footer: Option<HfLine>,
+}
+
+/// One placed static header/footer line (T20a): the composed line
+/// plus everything the assembly places it with - the anchor
+/// baseline, the absolute column box and the text-area clamp the
+/// paginator received for the same section.
+#[derive(Debug, Clone)]
+pub struct HfLine {
+    /// The composed line (the run and glyph data, `w:jc` included).
+    pub line: ComposedLine,
+    /// The anchor baseline in twips: header `w:header + A`, footer
+    /// `page height - w:footer - D` (laws L3/L4).
+    pub baseline_tw: i32,
+    /// Left edge of the line's column box, absolute page twips.
+    pub box_left_tw: i32,
+    /// Width of the line's column box.
+    pub box_width_tw: i32,
+    /// The text-area clamp in twips: header `w:header + A + D`
+    /// (the extent bottom), footer `page height - w:footer -
+    /// (A + D)` (the extent top) - law L5.
+    pub clamp_tw: i32,
 }
 
 /// One composed table (T17c, I-08 amendment - ratifica differita
@@ -670,7 +743,7 @@ pub(crate) fn compose_document(
     shaper: &Shaper,
     package: &Package,
 ) -> Result<WalkOutput, EngineError> {
-    let sections: Vec<SectionFrame> = document
+    let mut sections: Vec<SectionFrame> = document
         .sections
         .iter()
         .map(|section| {
@@ -968,6 +1041,67 @@ pub(crate) fn compose_document(
         }
     }
 
+    // T20a: the static header/footer of every section (laws L1-L5).
+    // The effective default references resolve by inheritance - a
+    // section without its own reference carries the nearest earlier
+    // section's; the first section has nothing to inherit and stays
+    // blank. The lines compose after the body walk, so a document
+    // without header/footer parts touches nothing: no font joins
+    // the table, no reason joins the report, the bytes cannot move.
+    let mut hf: Vec<SectionHf> = Vec::with_capacity(document.sections.len());
+    let mut inherited_header: Option<&str> = None;
+    let mut inherited_footer: Option<&str> = None;
+    for (section_index, section) in document.sections.iter().enumerate() {
+        let refs = &section.headers_footers;
+        if refs.even_header.is_some()
+            || refs.even_footer.is_some()
+            || refs.first_header.is_some()
+            || refs.first_footer.is_some()
+        {
+            fallback_reasons.push(FallbackReason {
+                feature: Feature::Other("first/even header reference".to_string()),
+                location: format!("section {section_index}"),
+            });
+        }
+        let header_name = refs.default_header.as_deref().or(inherited_header);
+        let footer_name = refs.default_footer.as_deref().or(inherited_footer);
+        inherited_header = header_name;
+        inherited_footer = footer_name;
+        let header = compose_hf_line(
+            HfKind::Header,
+            header_name,
+            section,
+            document,
+            styles,
+            store,
+            shaper,
+            &mut table,
+            &mut fallback_reasons,
+        )?;
+        let footer = compose_hf_line(
+            HfKind::Footer,
+            footer_name,
+            section,
+            document,
+            styles,
+            store,
+            shaper,
+            &mut table,
+            &mut fallback_reasons,
+        )?;
+        // Law L5: the extents clamp the section's text area; the
+        // clamps lift on the first page under `title_page` (law L2,
+        // the layout owns that half of the law).
+        sections[section_index].header_extent_bottom_tw = header.as_ref().map(|line| line.clamp_tw);
+        sections[section_index].footer_extent_top_tw = footer.as_ref().map(|line| line.clamp_tw);
+        sections[section_index].title_page = section.title_page;
+        hf.push(SectionHf {
+            title_page: section.title_page,
+            header,
+            footer,
+        });
+    }
+
     let layout_tables: Vec<TableFlow> = tables.iter().map(table_flow).collect();
     Ok(WalkOutput {
         layout: LayoutDocument {
@@ -983,6 +1117,7 @@ pub(crate) fn compose_document(
         tables,
         table_fonts: cell_fonts.finish(),
         images: images.finish(),
+        hf,
     })
 }
 
@@ -992,6 +1127,175 @@ pub(crate) fn compose_document(
 /// e.g. 630936 EMU -> 994 tw).
 fn emu_to_twips(emu: i64) -> i32 {
     ((emu as f64) / 635.0).round() as i32
+}
+
+/// Which anchor a header/footer line belongs to (T20a): the header
+/// hangs from the top of the page, the footer sits on the bottom.
+#[derive(Clone, Copy)]
+enum HfKind {
+    Header,
+    Footer,
+}
+
+/// Whether a header/footer part carries an image anywhere (T20a):
+/// the inline drawings of the campaign headers - the anchored logos
+/// of com-10/mkt-10, the T19 lacuna 1. Declared duplication of the
+/// `paragraph_has_image` half of [`table_carries_image`]: hoisting
+/// that nested helper would touch the frozen table path.
+fn part_carries_image(part: &HeaderFooterPart) -> bool {
+    fn run_has_image(run: &Run) -> bool {
+        run.content.iter().any(|content| {
+            matches!(content, RunContent::Image(_))
+                || matches!(content, RunContent::Hyperlink(link) if link.runs.iter().any(run_has_image))
+        })
+    }
+    part.paragraphs
+        .iter()
+        .any(|paragraph| paragraph.runs.iter().any(run_has_image))
+}
+
+/// Composes the default header (or footer) line of one section
+/// (T20a, laws L1-L5): the effective part name comes from the
+/// caller (inheritance already applied). The single-line law: a
+/// part with no paragraphs is blank (nothing rendered, nothing
+/// reported); exactly one paragraph that breaks into exactly one
+/// line renders at the section anchor; anything else - more
+/// paragraphs, a paragraph that wraps - is the honest multi-line
+/// reason and renders nothing. A field-carrying part renders
+/// nothing (T20b perimeter): the parser's `Feature::Field` at the
+/// part location already carries the reason. A referenced part
+/// missing from the package is the parser's documented gap - the
+/// section simply carries no line.
+#[allow(clippy::too_many_arguments)] // the composition consumes the
+// walk services one by one (document, styles, store, shaper, table,
+// reasons): bundling them would hide that only the table mutates.
+fn compose_hf_line(
+    kind: HfKind,
+    part_name: Option<&str>,
+    section: &Section,
+    document: &Document,
+    styles: &Styles,
+    store: &FontStore,
+    shaper: &Shaper,
+    table: &mut FontTable,
+    fallback_reasons: &mut Vec<FallbackReason>,
+) -> Result<Option<HfLine>, EngineError> {
+    let Some(name) = part_name else {
+        return Ok(None);
+    };
+    let Some(part) = document.header_footer_parts.get(name) else {
+        return Ok(None);
+    };
+    // T20b perimeter: a field in the part keeps it unrendered - the
+    // parser already reported `Feature::Field` at this location, so
+    // com-09/tec-09 keep their measured shape.
+    if document
+        .unsupported_features()
+        .iter()
+        .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
+    {
+        return Ok(None);
+    }
+    // The image reason (T19 lacuna 1): the part renders nothing and
+    // says so.
+    if part_carries_image(part) {
+        fallback_reasons.push(FallbackReason {
+            feature: Feature::Other("image in header/footer".to_string()),
+            location: name.to_string(),
+        });
+        return Ok(None);
+    }
+    // The single-line law: the campaign shape is one paragraph.
+    if part.paragraphs.len() > 1 {
+        fallback_reasons.push(FallbackReason {
+            feature: Feature::Other("multi-line header/footer".to_string()),
+            location: name.to_string(),
+        });
+        return Ok(None);
+    }
+    let Some(paragraph) = part.paragraphs.first() else {
+        // A self-closing part root: a blank header, silent.
+        return Ok(None);
+    };
+
+    // The line composes on the section's column box - the same
+    // walk the cell composition follows (the cell twin of the body
+    // rhythm): the style chain resolves, tabs mirror as spaces, no
+    // numbering markers, no first-line box.
+    let resolved = styles.resolve_paragraph(paragraph);
+    let thread = thread(section, &resolved);
+    let page = &section.page;
+    let walk = Walk {
+        paragraph,
+        styles,
+        shaper,
+        store,
+        alignment: resolved.alignment.unwrap_or_default(),
+        box_left_tw: thread.left_tw,
+        box_width_tw: thread.width_tw,
+        width_pt: thread.width_pt,
+    };
+    let mut flow_lines: Vec<LineFlow> = Vec::new();
+    let mut placed_lines: Vec<ComposedLine> = Vec::new();
+    for segment in segments(paragraph) {
+        let chunks = mirror_tabs(&segment.chunks);
+        let (shape_runs, line_runs) = walk.runs(&chunks, table)?;
+        let shaped = if shape_runs.is_empty() {
+            None
+        } else {
+            Some(shaper.shape(&shape_runs)?)
+        };
+        match &shaped {
+            None => {
+                let (flow, placed) = walk.pilcrow(table)?;
+                flow_lines.push(flow);
+                placed_lines.push(placed);
+            }
+            Some(shaped) => {
+                let broken = shaped.break_lines(walk.width_pt);
+                if broken.is_empty() {
+                    let (flow, placed) = walk.pilcrow(table)?;
+                    flow_lines.push(flow);
+                    placed_lines.push(placed);
+                } else {
+                    for line in &broken {
+                        let (flow, placed) = walk.line(shaped, line, &line_runs, None, table)?;
+                        flow_lines.push(flow);
+                        placed_lines.push(placed);
+                    }
+                }
+            }
+        }
+    }
+    if placed_lines.len() != 1 {
+        fallback_reasons.push(FallbackReason {
+            feature: Feature::Other("multi-line header/footer".to_string()),
+            location: name.to_string(),
+        });
+        return Ok(None);
+    }
+    let metrics = flow_lines[0].metrics;
+    let line = placed_lines.pop().expect("exactly one line checked above");
+    let a = ascent_tw(&metrics);
+    let d = descent_tw(&metrics);
+    // The anchors (laws L3/L4) and the clamps (law L5).
+    let (baseline_tw, clamp_tw) = match kind {
+        HfKind::Header => {
+            let anchor = page.margins.header.get();
+            (anchor + a, anchor + a + d)
+        }
+        HfKind::Footer => {
+            let anchor = page.height.get() - page.margins.footer.get();
+            (anchor - d, anchor - (a + d))
+        }
+    };
+    Ok(Some(HfLine {
+        line,
+        baseline_tw,
+        box_left_tw: page.margins.left.get() + thread.left_tw,
+        box_width_tw: thread.width_tw,
+        clamp_tw,
+    }))
 }
 
 /// Whether a block's tables carry an inline image (T19): the cell

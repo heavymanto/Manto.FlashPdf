@@ -114,6 +114,7 @@ impl Engine {
             &walked.lines,
             &pages,
             &walked.tables,
+            &walked.hf,
             walked.fonts,
             walked.table_fonts,
             walked.images,

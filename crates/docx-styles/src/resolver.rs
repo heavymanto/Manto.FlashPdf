@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 
 use docx_model::{Indent, Paragraph, ParagraphProps, Run, RunProps, Table, TableBorders};
 use mantoconvert_units::Twips;
-use ooxml_pkg::Package;
+use ooxml_pkg::{Package, RelKind, TargetMode};
 use quick_xml::events::Event;
 
 use crate::cascade::{CascadeParagraph, CascadeRun, CascadeTable, SlotRef};
@@ -800,16 +800,48 @@ fn resolved_slot<'a>(theme: &'a Theme, slot: &'a SlotRef) -> Option<&'a str> {
     }
 }
 
-/// Scan the document part for `w:pStyle`/`w:rStyle`/`w:tblStyle`
-/// references, in document order (the closure roots and the
-/// unknown/wrong-type notes come from here).
+/// Scan the style references of the document part and of the
+/// header/footer parts it references (T20a, law L7): a paragraph
+/// inside a part resolves through the same chains, so a style used
+/// only there must join the closure roots. The references come in
+/// document order first, then part order (the unknown/wrong-type
+/// notes come from here too).
 fn scan_references(pkg: &Package) -> Result<Vec<(RefKind, String)>, StylesError> {
     let Some(document) = pkg.document_part() else {
         return Ok(Vec::new());
     };
-    let xml = read_as_text(pkg, &document.name)?;
-    let mut scanner = Scanner::new(&xml, &document.name);
     let mut references = Vec::new();
+    let xml = read_as_text(pkg, &document.name)?;
+    scan_part_references(&document.name, &xml, &mut references)?;
+    // The header/footer parts, each once, in relationship order. A
+    // referenced part missing from the package is the parser's
+    // documented gap (the section renders nothing there): skipped
+    // here as well, never an error.
+    let mut seen = vec![document.name.clone()];
+    for rel in pkg.relationships(&document.name)? {
+        if !matches!(rel.kind, RelKind::Header | RelKind::Footer)
+            || rel.mode != TargetMode::Internal
+            || seen.contains(&rel.target)
+        {
+            continue;
+        }
+        seen.push(rel.target.clone());
+        if let Ok(xml) = read_as_text(pkg, &rel.target) {
+            scan_part_references(&rel.target, &xml, &mut references)?;
+        }
+    }
+    Ok(references)
+}
+
+/// Scan one part's XML for `w:pStyle`/`w:rStyle`/`w:tblStyle`
+/// references, appending them to `references`. `part` names the
+/// source in scanner errors.
+fn scan_part_references(
+    part: &str,
+    xml: &str,
+    references: &mut Vec<(RefKind, String)>,
+) -> Result<(), StylesError> {
+    let mut scanner = Scanner::new(xml, part);
     loop {
         match scanner.next()? {
             Event::Start(element) | Event::Empty(element) => {
@@ -825,7 +857,7 @@ fn scan_references(pkg: &Package) -> Result<Vec<(RefKind, String)>, StylesError>
                     references.push((kind, id));
                 }
             }
-            Event::Eof => return Ok(references),
+            Event::Eof => return Ok(()),
             _ => {}
         }
     }

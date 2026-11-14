@@ -494,7 +494,7 @@ fn image_in_header_is_an_honest_reason() {
         r#"<?xml version="1.0"?><Relationships"#,
         r#" xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
         r#"<Relationship Id="rIdImg1""#,
-        r#" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"#,
+        r#" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image""#,
         r#" Target="media/logo.png"/></Relationships>"#,
     )
     .to_string();

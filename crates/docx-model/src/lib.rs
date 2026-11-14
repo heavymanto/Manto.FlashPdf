@@ -30,8 +30,8 @@ mod table;
 mod unsupported;
 
 pub use document::{
-    Block, ColumnLayout, DocProperties, Document, HeadersFooters, Margins, Orientation, PageSetup,
-    Section,
+    Block, ColumnLayout, DocProperties, Document, HeaderFooterPart, HeadersFooters, Margins,
+    Orientation, PageSetup, Section,
 };
 pub use error::ModelError;
 pub use extract::ParagraphText;

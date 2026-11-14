@@ -888,15 +888,64 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         ));
     }
     body.push_str(&spec.extra_body);
+    // T20a fixture plumbing (completed at GREEN, documented): the
+    // `with_header`/`with_footer` parts wire their default
+    // references into the trailing sectPr - the single-section
+    // fixtures get a referenced part for free. The multi-section
+    // fixtures write their own references in the body XML (the
+    // inheritance shapes), so injection steps aside when the body
+    // already carries a reference of that kind; a custom sectPr
+    // that names one directly (e.g. the `w:type="first"` probe)
+    // keeps its own wiring too.
+    let inject_headers =
+        !spec.header_refs.is_empty() && !spec.extra_body.contains("headerReference");
+    let inject_footers =
+        !spec.footer_refs.is_empty() && !spec.extra_body.contains("footerReference");
+    let header_refs_xml: String = (0..spec.header_refs.len())
+        .map(|index| {
+            format!(
+                r#"<w:headerReference w:type="default" r:id="rIdH{}"/>"#,
+                index + 1
+            )
+        })
+        .collect();
+    let footer_refs_xml: String = (0..spec.footer_refs.len())
+        .map(|index| {
+            format!(
+                r#"<w:footerReference w:type="default" r:id="rIdF{}"/>"#,
+                index + 1
+            )
+        })
+        .collect();
     let sectpr = match &spec.sectpr {
-        Some(custom) => custom.clone(),
+        Some(custom) => {
+            let mut sectpr = custom.clone();
+            if inject_headers && !sectpr.contains("headerReference") {
+                sectpr = sectpr.replacen("<w:sectPr>", &format!("<w:sectPr>{header_refs_xml}"), 1);
+            }
+            if inject_footers && !sectpr.contains("footerReference") {
+                sectpr = sectpr.replacen("<w:sectPr>", &format!("<w:sectPr>{footer_refs_xml}"), 1);
+            }
+            sectpr
+        }
         None => format!(
             concat!(
-                r#"<w:sectPr><w:pgSz w:w="{}" w:h="{}"/>"#,
+                r#"<w:sectPr>{}{}<w:pgSz w:w="{}" w:h="{}"/>"#,
                 r#"<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720""#,
                 r#" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#,
             ),
-            spec.page.0, spec.page.1
+            if inject_headers {
+                header_refs_xml.as_str()
+            } else {
+                ""
+            },
+            if inject_footers {
+                footer_refs_xml.as_str()
+            } else {
+                ""
+            },
+            spec.page.0,
+            spec.page.1
         ),
     };
     let document = format!(
