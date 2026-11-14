@@ -215,11 +215,7 @@ fn footnote_renders_the_area_end_to_end() {
     let body = format!(
         "{}{}",
         body_paragraph("Testo"),
-        paragraph(&format!(
-            "{}{}",
-            run(RPR, "Nota"),
-            reference("footnote", 1),
-        )),
+        paragraph(&format!("{}{}", run(RPR, "Nota"), reference("footnote", 1),)),
     );
     let note = footnote_entry(
         1,
@@ -250,10 +246,20 @@ fn footnote_renders_the_area_end_to_end() {
     let note_line = line_at(&pages[0], 16074);
     assert_eq!(line_text(&notes_face(), note_line), "11 Uno");
     assert_eq!(note_line.runs.len(), 3);
-    assert_eq!(note_line.runs[0].size_pt, 11.0, "the auto-mark is full size");
+    assert_eq!(
+        note_line.runs[0].size_pt, 11.0,
+        "the auto-mark is full size"
+    );
     assert_eq!(note_line.runs[0].baseline_offset_tw.get(), 0);
-    assert_eq!(note_line.runs[0].x_tw.get(), 720, "the auto-mark sits at text left");
-    assert_eq!(note_line.runs[1].size_pt, 6.4, "the author mark stays superscript");
+    assert_eq!(
+        note_line.runs[0].x_tw.get(),
+        720,
+        "the auto-mark sits at text left"
+    );
+    assert_eq!(
+        note_line.runs[1].size_pt, 6.4,
+        "the author mark stays superscript"
+    );
     assert_eq!(note_line.runs[1].baseline_offset_tw.get(), 74);
     assert_eq!(note_line.runs[2].size_pt, 11.0);
 
@@ -322,16 +328,8 @@ fn endnote_renders_in_flow_with_roman_auto_marks() {
     let body = format!(
         "{}{}{}",
         body_paragraph("Testo"),
-        paragraph(&format!(
-            "{}{}",
-            run(RPR, "Nota"),
-            reference("endnote", 1),
-        )),
-        paragraph(&format!(
-            "{}{}",
-            run(RPR, "Post"),
-            reference("endnote", 2),
-        )),
+        paragraph(&format!("{}{}", run(RPR, "Nota"), reference("endnote", 1),)),
+        paragraph(&format!("{}{}", run(RPR, "Post"), reference("endnote", 2),)),
     );
     let entries = format!(
         "{}{}",
@@ -349,20 +347,23 @@ fn endnote_renders_in_flow_with_roman_auto_marks() {
     assert_eq!(line_text(&notes_face(), line_at(&pages[0], 1336)), "Postii");
 
     // The area: the first line anchors one full line height below the
-    // body content bottom (1116 + 44 + 176 + 44 + 176 = 1556), the
-    // second steps with the pure line rhythm.
+    // body content bottom - the LAST body line (1336 + 44 + 176 + 44 +
+    // 176 = 1776), the second steps with the pure line rhythm.
     assert_eq!(
-        line_text(&notes_face(), line_at(&pages[0], 1556)),
+        line_text(&notes_face(), line_at(&pages[0], 1776)),
         "i Primo",
         "the first endnote line with its roman auto-mark"
     );
-    assert_eq!(line_text(&notes_face(), line_at(&pages[0], 1776)), "ii Secondo");
+    assert_eq!(
+        line_text(&notes_face(), line_at(&pages[0], 1996)),
+        "ii Secondo"
+    );
 
     // The separator tops 104 tw above the first endnote line top.
     let rule = separator(&pages[0]);
     assert_eq!(rule.x0_tw.get(), 718);
     assert_eq!(rule.x1_tw.get(), 3598);
-    assert_eq!(rule.top_tw.get(), 1276);
+    assert_eq!(rule.top_tw.get(), 1496);
     assert_eq!(rule.thickness_tw.get(), 10);
 }
 
@@ -374,11 +375,7 @@ fn footnote_places_on_the_page_of_its_reference() {
     let body = format!(
         "{}{}{}{}",
         body_paragraph("Testo"),
-        paragraph(&format!(
-            "{}{}",
-            run(RPR, "Nota"),
-            reference("footnote", 1),
-        )),
+        paragraph(&format!("{}{}", run(RPR, "Nota"), reference("footnote", 1),)),
         // A paragraph of only a hard page break: its pilcrow closes
         // the first page.
         paragraph(&format!(r#"<w:r>{RPR}<w:br w:type="page"/></w:r>"#)),
@@ -410,10 +407,12 @@ fn footnote_places_on_the_page_of_its_reference() {
     separator(&pages[0]);
 
     // Page 2 carries the second note and its own separator.
-    assert!(pages[1]
-        .lines
-        .iter()
-        .any(|line| line_text(&notes_face(), line) == "2 Due"));
+    assert!(
+        pages[1]
+            .lines
+            .iter()
+            .any(|line| line_text(&notes_face(), line) == "2 Due")
+    );
     separator(&pages[1]);
 }
 
@@ -426,11 +425,7 @@ fn dangling_reference_keeps_the_reason_and_the_other_note_renders() {
     let body = format!(
         "{}{}{}",
         body_paragraph("Testo"),
-        paragraph(&format!(
-            "{}{}",
-            run(RPR, "Nota"),
-            reference("footnote", 1),
-        )),
+        paragraph(&format!("{}{}", run(RPR, "Nota"), reference("footnote", 1),)),
         paragraph(&format!(
             "{}{}",
             run(RPR, "Rotto"),
@@ -451,10 +446,12 @@ fn dangling_reference_keeps_the_reason_and_the_other_note_renders() {
         "only the unresolvable reference keeps a reason"
     );
     let pages = &composed.document.pages;
-    assert!(pages[0]
-        .lines
-        .iter()
-        .any(|line| line_text(&notes_face(), line) == "1 Uno"));
+    assert!(
+        pages[0]
+            .lines
+            .iter()
+            .any(|line| line_text(&notes_face(), line) == "1 Uno")
+    );
     separator(&pages[0]);
 }
 
@@ -467,11 +464,7 @@ fn nested_reference_inside_a_note_keeps_the_reason_and_renders_the_note() {
     let body = format!(
         "{}{}",
         body_paragraph("Testo"),
-        paragraph(&format!(
-            "{}{}",
-            run(RPR, "Nota"),
-            reference("footnote", 1),
-        )),
+        paragraph(&format!("{}{}", run(RPR, "Nota"), reference("footnote", 1),)),
     );
     let note = footnote_entry(
         1,
@@ -490,8 +483,10 @@ fn nested_reference_inside_a_note_keeps_the_reason_and_renders_the_note() {
         "the nested reference owns one reason at the note location"
     );
     let pages = &composed.document.pages;
-    assert!(pages[0]
-        .lines
-        .iter()
-        .any(|line| line_text(&notes_face(), line) == "1Alfa"));
+    assert!(
+        pages[0]
+            .lines
+            .iter()
+            .any(|line| line_text(&notes_face(), line) == "1Alfa")
+    );
 }

@@ -26,14 +26,15 @@ use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color as DocxColor, DocProperties,
-    Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, Paragraph, ParagraphProps, Run,
-    RunContent, Section, TabAlignment, TabStop, Table, TableCell, VMerge, VertAlign,
+    Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, NoteKind, Paragraph,
+    ParagraphProps, Run, RunContent, Section, TabAlignment, TabStop, Table, TableCell, VMerge,
+    VertAlign,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
 use layout::{
-    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, Notes, Page, PageTable,
-    ParagraphFlow, SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
+    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, LineNoteRef, NoteFlow,
+    Notes, Page, PageTable, ParagraphFlow, SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
 };
 use mantoconvert_units::Twips;
 use ooxml_pkg::Package;
@@ -274,14 +275,22 @@ pub fn assemble_document(
                     }
                 }
             }
-            lines.extend(page.lines.iter().map(|placed| {
+            // T21b: the note areas place through the same law as
+            // the body lines - the footnote stack bottom-anchored
+            // on this page (law L2), the endnote area in flow (law
+            // L7) - and join before the sort, so the stable
+            // baseline order keeps them at their own baselines.
+            let place_page_line = |placed: &layout::PageLine| -> RenderLine {
                 let composed = &paragraphs[placed.paragraph][placed.line];
                 RenderLine {
                     baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
                     runs: place_line(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                     images: place_images(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                 }
-            }));
+            };
+            lines.extend(page.lines.iter().map(place_page_line));
+            lines.extend(page.footnotes.iter().map(place_page_line));
+            lines.extend(page.endnotes.iter().map(place_page_line));
             let mut rendered_tables = Vec::with_capacity(page.tables.len());
             for fragment in &page.tables {
                 let composed_table = &tables[fragment.table];
@@ -312,19 +321,25 @@ pub fn assemble_document(
             // Stable by baseline: the body lines precede the cell
             // lines of the same baseline (the body walked first).
             lines.sort_by_key(|line| line.baseline_tw.get());
-            let rules = page
-                .rules
-                .iter()
-                .map(|rule| RenderRule {
-                    x0_tw: mantoconvert_units::Twips::new(rule.x0_tw),
-                    x1_tw: mantoconvert_units::Twips::new(rule.x1_tw),
-                    top_tw: mantoconvert_units::Twips::new(rule.top_tw),
-                    thickness_tw: mantoconvert_units::Twips::new(rule.thickness_tw),
-                    // `None` stays `None`: the Word default (black)
-                    // is decided at drawing time (I-07).
-                    color: rule.color.map(|color| fill_color(Some(color))),
-                })
-                .collect();
+            let to_render_rule = |rule: &layout::PageRule| RenderRule {
+                x0_tw: mantoconvert_units::Twips::new(rule.x0_tw),
+                x1_tw: mantoconvert_units::Twips::new(rule.x1_tw),
+                top_tw: mantoconvert_units::Twips::new(rule.top_tw),
+                thickness_tw: mantoconvert_units::Twips::new(rule.thickness_tw),
+                // `None` stays `None`: the Word default (black)
+                // is decided at drawing time (I-07).
+                color: rule.color.map(|color| fill_color(Some(color))),
+            };
+            let mut rules: Vec<RenderRule> = page.rules.iter().map(to_render_rule).collect();
+            // T21b (laws L3/L4): the separator bands of the note
+            // areas ride the same rule channel as the pBdr strokes
+            // - a 10-twip black band is a rule like any other.
+            for rule in [&page.footnote_separator, &page.endnote_separator]
+                .into_iter()
+                .flatten()
+            {
+                rules.push(to_render_rule(rule));
+            }
             RenderPage {
                 width_tw: mantoconvert_units::Twips::new(width_tw),
                 height_tw: mantoconvert_units::Twips::new(height_tw),
@@ -802,6 +817,13 @@ pub(crate) fn compose_document(
     // T19: the interned image XObjects - one per distinct media
     // part the walk places, first use wins.
     let mut images = ImageTable::new();
+    // T21b (law L6): the note numbers assigned by reference order,
+    // before the body walk consumes them - the same walk order, so
+    // the number a reference renders is the one its note heads with.
+    let (note_numbers, footnote_drafts, endnote_drafts) = assign_note_numbers(document);
+    // T21b: the line-level references the layout binds a page's
+    // footnote area to (law L1), in walk order.
+    let mut note_refs: Vec<LineNoteRef> = Vec::new();
 
     for (section_index, section) in document.sections.iter().enumerate() {
         for (block_index, block) in section.body.iter().enumerate() {
@@ -852,19 +874,20 @@ pub(crate) fn compose_document(
                 }
                 continue;
             };
-            let notes = paragraph_notes(paragraph);
-            // T21a: the fn/en references are model vocabulary since
-            // the parser amendment - the walk owns the honest reason
-            // at the carrying paragraph, once per kind, until T21b
-            // renders the note areas (the double threshold of
-            // T17a's `Feature::Table`).
-            if notes.footnote {
+            // T21b: a fn/en reference that resolves renders (the
+            // sequence number at the reference, the note in its
+            // area) - no reason stands for it. A dangling one - an
+            // entry the part does not carry, or one without
+            // paragraphs - keeps the honest reason at the carrying
+            // paragraph, once per kind (the T21a location).
+            let dangling = paragraph_dangling_notes(paragraph, &note_numbers);
+            if dangling.footnote {
                 fallback_reasons.push(FallbackReason {
                     feature: Feature::Footnote,
                     location: format!("body[{block_index}]"),
                 });
             }
-            if notes.endnote {
+            if dangling.endnote {
                 fallback_reasons.push(FallbackReason {
                     feature: Feature::Endnote,
                     location: format!("body[{block_index}]"),
@@ -945,7 +968,7 @@ pub(crate) fn compose_document(
                 }
             }
 
-            let mut segment_list = segments(paragraph);
+            let mut segment_list = segments_with(paragraph, None, Some(&note_numbers));
             // R-12 D8: a paragraph ending with a page break closes
             // the page after its last line - the trailing empty unit
             // the page break opens would place a phantom line on the
@@ -1018,27 +1041,38 @@ pub(crate) fn compose_document(
                 }
                 // T18c: a segment carrying tabs in a paragraph that
                 // owns right stops takes the tab path; every other
-                // segment mirrors its tabs as spaces.
-                let mut pairs =
-                    if segment.chunks.iter().any(|chunk| chunk.tab) && !right_stops.is_empty() {
-                        tab_segment(
-                            &walk,
-                            section.page.margins.left.get(),
-                            &right_stops,
-                            &segment.chunks,
-                            number,
-                            first_box,
-                            &mut table,
-                        )?
-                    } else {
-                        compose_segment(
-                            &walk,
-                            &mirror_tabs(&segment.chunks),
-                            number,
-                            first_box,
-                            &mut table,
-                        )?
-                    };
+                // segment mirrors its tabs as spaces. T21b: a
+                // segment carrying a note reference never takes the
+                // tab path (a declared lacuna, zero instances - the
+                // mirror path composes the number like any text).
+                let takes_tab_path = segment.chunks.iter().any(|chunk| chunk.tab)
+                    && !right_stops.is_empty()
+                    && segment.chunks.iter().all(|chunk| chunk.note.is_none());
+                let base_line = flow_lines.len();
+                // The note chunks of this segment by shape-run index
+                // (T21b): `runs` skips the empty chunks on both
+                // sides, so the indices stay aligned.
+                let mut note_runs: Vec<Option<NoteMark>> = Vec::new();
+                let mut pairs = if takes_tab_path {
+                    tab_segment(
+                        &walk,
+                        section.page.margins.left.get(),
+                        &right_stops,
+                        &segment.chunks,
+                        number,
+                        first_box,
+                        &mut table,
+                    )?
+                } else {
+                    let mirrored = mirror_tabs(&segment.chunks);
+                    for chunk in &mirrored {
+                        if chunk.text.is_empty() {
+                            continue;
+                        }
+                        note_runs.push(chunk.note);
+                    }
+                    compose_segment(&walk, &mirrored, number, first_box, &mut table)?
+                };
                 if segment.closes_page
                     && let Some((flow, _)) = pairs.last_mut()
                 {
@@ -1051,6 +1085,27 @@ pub(crate) fn compose_document(
                     && let Some((_, composed)) = pairs.first_mut()
                 {
                     composed.marker = Some(marker);
+                }
+                // T21b (law L1): the line-level footnote references -
+                // a number is one unbreakable chunk, so every glyph
+                // of the reference lands on one line; a line may
+                // bring more than one note, each once.
+                for (local, (_, placed)) in pairs.iter().enumerate() {
+                    let mut flows: Vec<usize> = Vec::new();
+                    for glyph in &placed.glyphs {
+                        if let Some(Some(NoteMark::Footnote(flow))) = note_runs.get(glyph.run)
+                            && !flows.contains(flow)
+                        {
+                            flows.push(*flow);
+                        }
+                    }
+                    for flow in flows {
+                        note_refs.push(LineNoteRef {
+                            paragraph: paragraphs.len(),
+                            line: base_line + local,
+                            footnote: flow,
+                        });
+                    }
                 }
                 for (flow, placed) in pairs {
                     flow_lines.push(flow);
@@ -1081,6 +1136,47 @@ pub(crate) fn compose_document(
             });
             lines.push(placed_lines);
         }
+    }
+
+    // T21b stage 2 (laws L1-L7): the note flows compose after the
+    // body walk - their paragraphs join the tail of `paragraphs`
+    // (never `blocks`), numbered by the reference order, the
+    // auto-mark prepended to the note's first paragraph (law L6).
+    // A document without references to resolve touches nothing: no
+    // flow, no font, no reason - the layout vocabulary stays empty
+    // and the certified bytes cannot move.
+    let notes_start = paragraphs.len();
+    let mut footnote_flows: Vec<NoteFlow> = Vec::with_capacity(footnote_drafts.len());
+    for draft in &footnote_drafts {
+        footnote_flows.push(compose_note_flow(
+            draft,
+            "footnote",
+            document,
+            styles,
+            store,
+            shaper,
+            &mut table,
+            &mut paragraphs,
+            &mut lines,
+            &mut style_keys,
+            &mut fallback_reasons,
+        )?);
+    }
+    let mut endnote_flows: Vec<NoteFlow> = Vec::with_capacity(endnote_drafts.len());
+    for draft in &endnote_drafts {
+        endnote_flows.push(compose_note_flow(
+            draft,
+            "endnote",
+            document,
+            styles,
+            store,
+            shaper,
+            &mut table,
+            &mut paragraphs,
+            &mut lines,
+            &mut style_keys,
+            &mut fallback_reasons,
+        )?);
     }
 
     // T20a: the static header/footer of every section (laws L1-L5);
@@ -1151,10 +1247,19 @@ pub(crate) fn compose_document(
     Ok(WalkOutput {
         layout: LayoutDocument {
             sections,
-            // T21b stage 1: the note composition is the engine
-            // half of the task - a document without notes carries
-            // the empty vocabulary and the layout laws stay inert.
-            notes: Notes::none(paragraphs.len()),
+            // T21b: the note vocabulary - the flows whose paragraphs
+            // live at the tail of `paragraphs`, and the line-level
+            // references that bind each footnote to the page of its
+            // reference (law L1). The endnote flows place in flow
+            // after the last body block (law L7); the footnote
+            // stacks bottom-anchor on their reference's page (law
+            // L2).
+            notes: Notes {
+                start: notes_start,
+                footnotes: footnote_flows,
+                endnotes: endnote_flows,
+                refs: note_refs,
+            },
             paragraphs,
             tables: layout_tables,
             blocks,
@@ -1406,6 +1511,304 @@ fn part_notes(part: &HeaderFooterPart) -> NoteRefs {
     notes
 }
 
+/// The resolved number of one note reference (T21b, law L6): the
+/// flow the reference brings - indexed into the layout `Notes` lists
+/// - and the sequence text that renders at the reference and heads
+///   the note as its auto-mark.
+#[derive(Debug, Clone)]
+struct NoteNumber {
+    flow: usize,
+    text: String,
+}
+
+/// The note numbers of a document (T21b, law L6): one entry per
+/// reference that resolves to a real note, keyed by the entry id the
+/// reference names. A reference whose entry is missing - or carries
+/// no paragraph - stays out: it renders nothing and the body walk
+/// owns the honest reason.
+#[derive(Debug, Default)]
+struct NoteNumbers {
+    footnote: HashMap<u32, NoteNumber>,
+    endnote: HashMap<u32, NoteNumber>,
+}
+
+/// One note flow waiting to compose (T21b): the entry it renders,
+/// its sequence text and the section of its first reference (the
+/// thread the note paragraphs compose on, and the geometry of the
+/// endnote area).
+struct NoteFlowDraft<'a> {
+    /// The entry id, as written in the part.
+    id: i32,
+    /// The sequence text (fn decimal, en lowercaseRoman).
+    text: String,
+    /// The entry's paragraphs, in order.
+    paragraphs: &'a [Paragraph],
+    /// The section of the paragraph carrying the first reference.
+    section: usize,
+}
+
+/// The sequence text of a note counter (T21b, law L6): footnotes
+/// count in decimal, endnotes in lowercase roman - the measured
+/// defaults of an empty `footnotePr` (verbale lacuna 3).
+fn note_text(is_endnote: bool, counter: u32) -> String {
+    if !is_endnote {
+        return counter.to_string();
+    }
+    const PAIRS: [(u32, &str); 13] = [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ];
+    let mut out = String::new();
+    let mut rest = counter;
+    for (unit, glyph) in PAIRS {
+        while rest >= unit {
+            out.push_str(glyph);
+            rest -= unit;
+        }
+    }
+    out
+}
+
+/// Assigns the note numbers of a document (T21b, law L6): the body
+/// references walk in document order - the same order the body loop
+/// consumes them - and each that resolves to a real, paragraphed
+/// entry counts once, in the sequence of its first reference (a
+/// repeated reference reuses the number; the w:id is linkage, not
+/// the number). Unresolvable references stay out: the honest reason
+/// is the body walk's. References inside tables, parts and notes
+/// never reach this walk - they do not place, so they do not count
+/// (declared lacuna, zero instances in the corpus and the campaign).
+fn assign_note_numbers(
+    document: &Document,
+) -> (NoteNumbers, Vec<NoteFlowDraft<'_>>, Vec<NoteFlowDraft<'_>>) {
+    fn collect(run: &Run, out: &mut Vec<(bool, u32)>) {
+        for content in &run.content {
+            match content {
+                RunContent::FootnoteRef(id) => out.push((false, id.0)),
+                RunContent::EndnoteRef(id) => out.push((true, id.0)),
+                RunContent::Hyperlink(link) => {
+                    for nested in &link.runs {
+                        collect(nested, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut numbers = NoteNumbers::default();
+    let mut footnote_flows: Vec<NoteFlowDraft> = Vec::new();
+    let mut endnote_flows: Vec<NoteFlowDraft> = Vec::new();
+    let mut fn_counter = 0u32;
+    let mut en_counter = 0u32;
+    for (section_index, section) in document.sections.iter().enumerate() {
+        for block in &section.body {
+            let Block::Paragraph(paragraph) = block else {
+                continue;
+            };
+            let mut refs = Vec::new();
+            for run in &paragraph.runs {
+                collect(run, &mut refs);
+            }
+            for (is_endnote, id) in refs {
+                let map = if is_endnote {
+                    &mut numbers.endnote
+                } else {
+                    &mut numbers.footnote
+                };
+                if map.contains_key(&id) {
+                    continue;
+                }
+                let entries = if is_endnote {
+                    &document.endnotes
+                } else {
+                    &document.footnotes
+                };
+                let Some(entry) = entries.iter().find(|entry| {
+                    entry.id == i32::try_from(id).unwrap_or(-1)
+                        && entry.kind == NoteKind::Normal
+                        && !entry.paragraphs.is_empty()
+                }) else {
+                    continue;
+                };
+                let counter = if is_endnote {
+                    en_counter += 1;
+                    en_counter
+                } else {
+                    fn_counter += 1;
+                    fn_counter
+                };
+                let flow = if is_endnote {
+                    endnote_flows.len()
+                } else {
+                    footnote_flows.len()
+                };
+                let text = note_text(is_endnote, counter);
+                map.insert(
+                    id,
+                    NoteNumber {
+                        flow,
+                        text: text.clone(),
+                    },
+                );
+                let draft = NoteFlowDraft {
+                    id: entry.id,
+                    text,
+                    paragraphs: &entry.paragraphs,
+                    section: section_index,
+                };
+                if is_endnote {
+                    endnote_flows.push(draft);
+                } else {
+                    footnote_flows.push(draft);
+                }
+            }
+        }
+    }
+    (numbers, footnote_flows, endnote_flows)
+}
+
+/// The fn/en references of one paragraph that resolve to nothing
+/// (T21b): the honest reason of a dangling id - an entry the part
+/// does not carry, or one without paragraphs - owned by the body
+/// walk at the carrying paragraph's location.
+fn paragraph_dangling_notes(paragraph: &Paragraph, numbers: &NoteNumbers) -> NoteRefs {
+    fn collect(run: &Run, numbers: &NoteNumbers, notes: &mut NoteRefs) {
+        for content in &run.content {
+            match content {
+                RunContent::FootnoteRef(id) if !numbers.footnote.contains_key(&id.0) => {
+                    notes.footnote = true;
+                }
+                RunContent::EndnoteRef(id) if !numbers.endnote.contains_key(&id.0) => {
+                    notes.endnote = true;
+                }
+                RunContent::Hyperlink(link) => {
+                    for nested in &link.runs {
+                        collect(nested, numbers, notes);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut notes = NoteRefs::default();
+    for run in &paragraph.runs {
+        collect(run, numbers, &mut notes);
+    }
+    notes
+}
+
+/// Composes one note flow (T21b, laws L5/L6): the entry's paragraphs
+/// join the tail of the walk output - the same `ParagraphFlow` shape
+/// the body composes, on the section of the note's first reference -
+/// with the auto-mark prepended: a synthetic default run carrying
+/// the sequence number, full size at the head of the note's first
+/// paragraph, the author content right after it (the measured
+/// golden shape). The plain path only: tabs mirror, no first-line
+/// box, no numbering markers (declared lacunae, zero instances - the
+/// campaign notes are default paragraphs). A reference nested inside
+/// the note renders nothing and reports one honest reason at the
+/// note's own location.
+#[allow(clippy::too_many_arguments)] // the composition consumes the
+// walk services one by one, like `compose_hf_line` above.
+fn compose_note_flow(
+    draft: &NoteFlowDraft<'_>,
+    kind_name: &str,
+    document: &Document,
+    styles: &Styles,
+    store: &FontStore,
+    shaper: &Shaper,
+    table: &mut FontTable,
+    paragraphs: &mut Vec<ParagraphFlow>,
+    lines: &mut Vec<Vec<ComposedLine>>,
+    style_keys: &mut HashMap<Option<String>, u32>,
+    fallback_reasons: &mut Vec<FallbackReason>,
+) -> Result<NoteFlow, EngineError> {
+    let location = format!("{kind_name}s[{}]", draft.id);
+    for original in draft.paragraphs {
+        let nested = paragraph_notes(original);
+        if nested.footnote {
+            push_reason_once(fallback_reasons, Feature::Footnote, &location);
+        }
+        if nested.endnote {
+            push_reason_once(fallback_reasons, Feature::Endnote, &location);
+        }
+    }
+    let section = &document.sections[draft.section];
+    let mut flow = NoteFlow {
+        paragraphs: Vec::with_capacity(draft.paragraphs.len()),
+    };
+    for (index, original) in draft.paragraphs.iter().enumerate() {
+        // The auto-mark (law L6): the sequence number as a default
+        // run of the note's first paragraph - the cascade resolves
+        // it to the note's own defaults (full size, no superscript).
+        let mut cloned = original.clone();
+        if index == 0 {
+            cloned.runs.insert(
+                0,
+                Run {
+                    content: vec![RunContent::Text(draft.text.clone())],
+                    ..Run::default()
+                },
+            );
+        }
+        let resolved = styles.resolve_paragraph(&cloned);
+        let thread = thread(section, &resolved);
+        let walk = Walk {
+            paragraph: &cloned,
+            styles,
+            shaper,
+            store,
+            alignment: resolved.alignment.unwrap_or_default(),
+            box_left_tw: thread.left_tw,
+            box_width_tw: thread.width_tw,
+            width_pt: thread.width_pt,
+        };
+        let mut flow_lines: Vec<LineFlow> = Vec::new();
+        let mut placed_lines: Vec<ComposedLine> = Vec::new();
+        for segment in segments_with(&cloned, None, None) {
+            let pairs = compose_segment(&walk, &mirror_tabs(&segment.chunks), 0, None, table)?;
+            for (flow_line, placed) in pairs {
+                flow_lines.push(flow_line);
+                placed_lines.push(placed);
+            }
+        }
+        let style_key = match &cloned.style_id {
+            None => None,
+            Some(id) => {
+                let next = style_keys.len() as u32;
+                Some(*style_keys.entry(Some(id.clone())).or_insert(next))
+            }
+        };
+        flow.paragraphs.push(paragraphs.len());
+        paragraphs.push(ParagraphFlow {
+            section: draft.section,
+            spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
+            spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
+            line_rule: line_rule(resolved.line_spacing),
+            keep_with_next: false, // the note areas place as one flow
+            keep_lines: false,     // w:keepLines is not in I-02 yet (T11b)
+            contextual_spacing: resolved.contextual_spacing,
+            style_key,
+            widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
+            border_bottom: resolved.border_bottom.clone(),
+            lines: flow_lines,
+        });
+        lines.push(placed_lines);
+    }
+    Ok(flow)
+}
+
 /// Composes one header/footer slot of a section (T20a laws L1-L5,
 /// T20b law L6): a part without evaluable fields composes once -
 /// the static line of T20a, on every page of the section. A part
@@ -1639,7 +2042,7 @@ fn compose_hf_line(
     };
     let mut flow_lines: Vec<LineFlow> = Vec::new();
     let mut placed_lines: Vec<ComposedLine> = Vec::new();
-    for segment in segments_with(paragraph, values) {
+    for segment in segments_with(paragraph, values, None) {
         let chunks = mirror_tabs(&segment.chunks);
         let (shape_runs, line_runs) = walk.runs(&chunks, table)?;
         let shaped = if shape_runs.is_empty() {
@@ -2736,16 +3139,31 @@ fn line_rule(spacing: Option<LineSpacing>) -> LineRule {
     }
 }
 
+/// The note mark of one chunk (T21b, law L6): the reference resolved
+/// to a real note - the flow it brings and, in the chunk's text, the
+/// sequence number that renders at the reference and heads the note.
+#[derive(Debug, Clone, Copy)]
+enum NoteMark {
+    /// A footnote reference, carrying its flow index (the layout
+    /// binds the page's area to it, law L1).
+    Footnote(usize),
+    /// An endnote reference: the flow places in flow after the body
+    /// (law L7), so the mark carries no index.
+    Endnote,
+}
+
 /// One text chunk of a segment: the run it comes from (for the
 /// style resolution), its visible text and - T18c - whether it is
 /// a tab. A tab chunk carries no text: the tab path consumes it,
 /// every other path mirrors it as one space of the tab run's face
-/// ([`mirror_tabs`]).
+/// ([`mirror_tabs`]). T21b: a resolved fn/en reference is a chunk
+/// too, carrying its note mark.
 #[derive(Debug, Clone)]
 struct Chunk<'a> {
     run: &'a Run,
     text: String,
     tab: bool,
+    note: Option<NoteMark>,
 }
 
 /// One breaking unit of a paragraph: the chunks shaped and broken
@@ -2786,17 +3204,31 @@ impl<'a> Segment<'a> {
 /// field values since T20b): see [`segments_with`]. The first unit
 /// is always present, possibly empty.
 fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
-    segments_with(paragraph, None)
+    segments_with(paragraph, None, None)
 }
 
 /// The paragraph split into breaking units, with the field values
-/// of the page being composed (T20b, law L6): a PAGE/NUMPAGES
-/// placeholder becomes the resolved text chunk, borrowed from the
-/// run that carries it (the run of the closing `fldChar end`); any
-/// other field, and every field when `values` is `None` (the body
-/// walk), renders nothing - as ever.
-fn segments_with<'a>(paragraph: &'a Paragraph, values: Option<&FieldValues>) -> Vec<Segment<'a>> {
-    fn walk<'a>(run: &'a Run, out: &mut Vec<Segment<'a>>, values: Option<&FieldValues>) {
+/// of the page being composed (T20b, law L6) and the note numbers of
+/// the document (T21b, law L6): a PAGE/NUMPAGES placeholder becomes
+/// the resolved text chunk, borrowed from the run that carries it
+/// (the run of the closing `fldChar end`), and a fn/en reference
+/// that resolves to a real note becomes its sequence number, shaped
+/// with the reference run's own props (the vertAlign law included).
+/// Anything else - any other field, every field when `values` is
+/// `None` (the note walk), a dangling note reference, every
+/// reference when `notes` is `None` (the parts and the note walk) -
+/// renders nothing, as ever.
+fn segments_with<'a>(
+    paragraph: &'a Paragraph,
+    values: Option<&FieldValues>,
+    notes: Option<&NoteNumbers>,
+) -> Vec<Segment<'a>> {
+    fn walk<'a>(
+        run: &'a Run,
+        out: &mut Vec<Segment<'a>>,
+        values: Option<&FieldValues>,
+        notes: Option<&NoteNumbers>,
+    ) {
         for content in &run.content {
             match content {
                 RunContent::Text(value) => {
@@ -2807,6 +3239,7 @@ fn segments_with<'a>(paragraph: &'a Paragraph, values: Option<&FieldValues>) -> 
                             run,
                             text: value.clone(),
                             tab: false,
+                            note: None,
                         });
                 }
                 RunContent::Break(WordBreak::Page) => {
@@ -2831,6 +3264,7 @@ fn segments_with<'a>(paragraph: &'a Paragraph, values: Option<&FieldValues>) -> 
                             run,
                             text: String::new(),
                             tab: true,
+                            note: None,
                         });
                 }
                 RunContent::Break(WordBreak::Column) => {
@@ -2841,11 +3275,12 @@ fn segments_with<'a>(paragraph: &'a Paragraph, values: Option<&FieldValues>) -> 
                             run,
                             text: " ".to_string(),
                             tab: false,
+                            note: None,
                         });
                 }
                 RunContent::Hyperlink(hyperlink) => {
                     for nested in &hyperlink.runs {
-                        walk(nested, out, values);
+                        walk(nested, out, values, notes);
                     }
                 }
                 // T20b (law L6): with the page's field values, the
@@ -2862,6 +3297,40 @@ fn segments_with<'a>(paragraph: &'a Paragraph, values: Option<&FieldValues>) -> 
                                 run,
                                 text,
                                 tab: false,
+                                note: None,
+                            });
+                    }
+                }
+                // T21b (law L6): a reference that resolves to a real
+                // note becomes its sequence number, a chunk of the
+                // reference run - the run's own props shape it (the
+                // campaign superscript). A dangling reference, and
+                // every reference outside the body walk (the parts
+                // and the notes themselves), renders nothing: the
+                // honest reasons own those.
+                RunContent::FootnoteRef(id) => {
+                    if let Some(number) = notes.and_then(|notes| notes.footnote.get(&id.0)) {
+                        out.last_mut()
+                            .expect("the first segment opens the list")
+                            .chunks
+                            .push(Chunk {
+                                run,
+                                text: number.text.clone(),
+                                tab: false,
+                                note: Some(NoteMark::Footnote(number.flow)),
+                            });
+                    }
+                }
+                RunContent::EndnoteRef(id) => {
+                    if let Some(number) = notes.and_then(|notes| notes.endnote.get(&id.0)) {
+                        out.last_mut()
+                            .expect("the first segment opens the list")
+                            .chunks
+                            .push(Chunk {
+                                run,
+                                text: number.text.clone(),
+                                tab: false,
+                                note: Some(NoteMark::Endnote),
                             });
                     }
                 }
@@ -2891,7 +3360,7 @@ fn segments_with<'a>(paragraph: &'a Paragraph, values: Option<&FieldValues>) -> 
     }
     let mut out = vec![Segment::new(false)];
     for run in &paragraph.runs {
-        walk(run, &mut out, values);
+        walk(run, &mut out, values, notes);
     }
     out
 }
@@ -2909,6 +3378,7 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
                     run: chunk.run,
                     text: " ".to_string(),
                     tab: false,
+                    note: None,
                 }
             } else {
                 chunk.clone()
