@@ -29,6 +29,42 @@ pub struct SectionFrame {
     /// Width of the single column; multiple columns are post-MVP
     /// (R-12 section 6).
     pub column_width_tw: i32,
+    /// The content bottom of the default header, when the
+    /// section carries one (T20a, law L5): the text area of a
+    /// page with a header starts at `max(text_top, this)`.
+    /// `None` keeps the raw margin - the header lives in the
+    /// margin and never collides (R-12 D1, the no-collision
+    /// shape of com-03).
+    pub header_extent_bottom_tw: Option<i32>,
+    /// The content top of the default footer, when the section
+    /// carries one (T20a, law L5): the text area of a page with
+    /// a footer ends at `min(text_bottom, this)`. `None` keeps
+    /// the raw margin.
+    pub footer_extent_top_tw: Option<i32>,
+    /// `w:titlePg` (T20a, law L2): suppresses the default
+    /// header/footer - and with them BOTH clamps - on the
+    /// section's first page only.
+    pub title_page: bool,
+}
+
+/// The effective text area of one page of the section (T20a, law
+/// L5): the header extent pushes the top down, the footer extent
+/// pulls the bottom up - `max` and `min`, never a sum. Both
+/// clamps lift on the section's first page when `title_page` is
+/// set (law L2: the default header/footer is suppressed there),
+/// and a degenerate clamp (an extent beyond the opposite margin)
+/// is the progress rule's business, not an error.
+fn effective_area(frame: &SectionFrame, first_page_of_section: bool) -> (i32, i32) {
+    let lift = first_page_of_section && frame.title_page;
+    let top = match (lift, frame.header_extent_bottom_tw) {
+        (false, Some(bottom)) => frame.text_top_tw.max(bottom),
+        _ => frame.text_top_tw,
+    };
+    let bottom = match (lift, frame.footer_extent_top_tw) {
+        (false, Some(top)) => frame.text_bottom_tw.min(top),
+        _ => frame.text_bottom_tw,
+    };
+    (top, bottom)
 }
 
 /// One composed paragraph (I-06): properties resolved by the
@@ -301,24 +337,35 @@ fn line_pairs(placed: &[Placed]) -> Vec<(usize, usize)> {
 /// `li` on - fits a fresh page of its section (the whole-move and
 /// keepNext guard of R-12 D6/D7: a block that fits no page would
 /// stall the paginator, so the move reverts to the geometric
-/// break).
-fn block_fits_fresh_page(doc: &Document, placed: &[(usize, usize)], pi: usize, li: usize) -> bool {
+/// break). `fresh_first` (T20a): the fresh page is the section's
+/// first page - the clamp lifts under `title_page` - only when
+/// the page under construction is the section's first AND the
+/// whole of it moves; otherwise the moved block lands on a later
+/// page, where the clamp applies.
+fn block_fits_fresh_page(
+    doc: &Document,
+    placed: &[(usize, usize)],
+    pi: usize,
+    li: usize,
+    fresh_first: bool,
+) -> bool {
     let para = &doc.paragraphs[pi];
     let frame = &doc.sections[para.section];
+    let (top, bottom) = effective_area(frame, fresh_first);
 
     let mut run: Vec<(usize, usize)> = placed.to_vec();
     run.extend((li..para.lines.len()).map(|j| (pi, j)));
 
     let first = &doc.paragraphs[run[0].0].lines[run[0].1];
     let first_eff = effective_metrics(&doc.paragraphs[run[0].0].line_rule, first);
-    let mut baseline = frame.text_top_tw + ascent_tw(&first_eff);
+    let mut baseline = top + ascent_tw(&first_eff);
     for (&prev, &next) in run.iter().zip(run.iter().skip(1)) {
         baseline += step_between(doc, prev, next);
     }
     let (last_par, last_line) = run[run.len() - 1];
     let last = &doc.paragraphs[last_par].lines[last_line];
     let last_eff = effective_metrics(&doc.paragraphs[last_par].line_rule, last);
-    baseline + descent_tw(&last_eff) <= frame.text_bottom_tw
+    baseline + descent_tw(&last_eff) <= bottom
 }
 
 /// The pBdr bottom rules of one page (I-06 amendment, 12 Nov
@@ -373,8 +420,16 @@ fn push_row(current: &mut Vec<Placed>, table: usize, left_tw: i32, row: PageTabl
 
 /// Close the page under construction (I-06): pages only
 /// materialize with content - a paragraph line or a placed table
-/// row.
-fn close_page(pages: &mut Vec<Page>, current: &mut Vec<Placed>, section: usize, doc: &Document) {
+/// row. `first_page_of_section` (T20a): a page that materializes
+/// is never its section's first anymore - the clamp of the pages
+/// that follow applies in full.
+fn close_page(
+    pages: &mut Vec<Page>,
+    current: &mut Vec<Placed>,
+    section: usize,
+    doc: &Document,
+    first_page_of_section: &mut bool,
+) {
     if current.is_empty() {
         return;
     }
@@ -400,6 +455,7 @@ fn close_page(pages: &mut Vec<Page>, current: &mut Vec<Placed>, section: usize, 
         rules,
         tables,
     });
+    *first_page_of_section = false;
 }
 
 /// The departing cell line of a placed row fragment (I-06
@@ -626,6 +682,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // start - never again, not even when a paragraph restarts
     // from the top of a fresh page.
     let mut at_document_start = true;
+    // T20a, law L5: the page under construction is the first
+    // page of `current_section` - the clamp lifts there under
+    // `title_page` (law L2). True at the start (section 0's
+    // first page), set on every section change, cleared by every
+    // `close_page` that materializes a page.
+    let mut first_page_of_section = true;
 
     let mut bi = 0usize;
     // The line a re-entered paragraph block resumes from (the
@@ -643,8 +705,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                     // Section change (R-12 D9: nextPage default).
                     if li == 0 && current_section != para.section {
-                        close_page(&mut pages, &mut current, current_section, doc);
+                        close_page(
+                            &mut pages,
+                            &mut current,
+                            current_section,
+                            doc,
+                            &mut first_page_of_section,
+                        );
                         current_section = para.section;
+                        first_page_of_section = true;
                         last = None;
                     }
 
@@ -652,7 +721,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // the page; the next one restarts at the text
                     // top, with no step and no `before`.
                     if last_closes_page(last, doc) {
-                        close_page(&mut pages, &mut current, current_section, doc);
+                        close_page(
+                            &mut pages,
+                            &mut current,
+                            current_section,
+                            doc,
+                            &mut first_page_of_section,
+                        );
                         last = None;
                     }
 
@@ -663,13 +738,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // anchor, the fit test and the render box.
                     let eff = effective_metrics(&para.line_rule, line);
 
+                    // The effective text area of the page under
+                    // construction (T20a, law L5).
+                    let (area_top, area_bottom) = effective_area(frame, first_page_of_section);
+
                     // Candidate baseline (R-12 D3 for a page top,
                     // R-02 within the paragraph, R-04 section 4.1
                     // errata at a boundary, the outgoing table law
                     // after a table block).
                     let baseline = match last {
                         None => {
-                            let mut baseline = frame.text_top_tw + ascent_tw(&eff);
+                            let mut baseline = area_top + ascent_tw(&eff);
                             if at_document_start {
                                 baseline += para.spacing_before_tw;
                             }
@@ -722,9 +801,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     };
 
                     // The fit test (R-12 D2): `baseline + descent
-                    // <= bottom`. An empty page places the line
+                    // <= bottom`, on the effective area (T20a,
+                    // law L5). An empty page places the line
                     // anyway - the progress rule.
-                    if baseline + descent_tw(&eff) <= frame.text_bottom_tw || current.is_empty() {
+                    if baseline + descent_tw(&eff) <= area_bottom || current.is_empty() {
                         current.push(Placed::Line(PageLine {
                             paragraph: pi,
                             line: li,
@@ -823,6 +903,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &line_pairs(&current[prev_first..]),
                                 pi,
                                 li,
+                                first_page_of_section && prev_first == 0,
                             ) {
                                 break;
                             }
@@ -835,7 +916,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // (nothing placed moves) - the paginator must
                     // never stall.
                     if keep < k
-                        && !block_fits_fresh_page(doc, &line_pairs(&current[split..]), pi, li)
+                        && !block_fits_fresh_page(
+                            doc,
+                            &line_pairs(&current[split..]),
+                            pi,
+                            li,
+                            first_page_of_section && split == 0,
+                        )
                     {
                         split = current.len();
                     }
@@ -849,7 +936,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         _ => (pi, li),
                     };
                     current.truncate(split);
-                    close_page(&mut pages, &mut current, current_section, doc);
+                    close_page(
+                        &mut pages,
+                        &mut current,
+                        current_section,
+                        doc,
+                        &mut first_page_of_section,
+                    );
                     last = None;
                     moved = Some(moved_start);
                     break;
@@ -868,8 +961,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                 // Section change (R-12 D9: nextPage default).
                 if current_section != table.section {
-                    close_page(&mut pages, &mut current, current_section, doc);
+                    close_page(
+                        &mut pages,
+                        &mut current,
+                        current_section,
+                        doc,
+                        &mut first_page_of_section,
+                    );
                     current_section = table.section;
+                    first_page_of_section = true;
                     last = None;
                 }
 
@@ -877,7 +977,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // the table closed the page; the table restarts at
                 // the text top.
                 if last_closes_page(last, doc) {
-                    close_page(&mut pages, &mut current, current_section, doc);
+                    close_page(
+                        &mut pages,
+                        &mut current,
+                        current_section,
+                        doc,
+                        &mut first_page_of_section,
+                    );
                     last = None;
                 }
 
@@ -909,7 +1015,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         Some(e) => (e, false),
                         None => {
                             let top = match last {
-                                None => frame.text_top_tw,
+                                None => effective_area(frame, first_page_of_section).0,
                                 Some(LastUnit::Para {
                                     paragraph,
                                     line,
@@ -960,7 +1066,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         ri,
                         left_tw,
                         content_top,
-                        frame.text_bottom_tw,
+                        effective_area(frame, first_page_of_section).1,
                         current.is_empty(),
                         cursor,
                     );
@@ -1020,7 +1126,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // (the progress rule would have
                                 // placed the first line otherwise);
                                 // the row re-opens on the next page.
-                                close_page(&mut pages, &mut current, current_section, doc);
+                                close_page(
+                                    &mut pages,
+                                    &mut current,
+                                    current_section,
+                                    doc,
+                                    &mut first_page_of_section,
+                                );
                                 last = None;
                                 e_prev = None;
                                 resume = None;
@@ -1047,7 +1159,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     },
                                 );
                                 table_started = true;
-                                close_page(&mut pages, &mut current, current_section, doc);
+                                close_page(
+                                    &mut pages,
+                                    &mut current,
+                                    current_section,
+                                    doc,
+                                    &mut first_page_of_section,
+                                );
                                 last = None;
                                 e_prev = None;
                                 resume = Some(remaining);
@@ -1059,6 +1177,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             }
         }
     }
-    close_page(&mut pages, &mut current, current_section, doc);
+    close_page(
+        &mut pages,
+        &mut current,
+        current_section,
+        doc,
+        &mut first_page_of_section,
+    );
     Ok(pages)
 }

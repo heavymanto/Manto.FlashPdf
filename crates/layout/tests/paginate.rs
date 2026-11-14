@@ -28,6 +28,9 @@ fn frame() -> SectionFrame {
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
+        header_extent_bottom_tw: None,
+        footer_extent_top_tw: None,
+        title_page: false,
     }
 }
 
@@ -556,6 +559,9 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
         text_bottom_tw: 3000,
         text_left_tw: 2000,
         column_width_tw: 5000,
+        header_extent_bottom_tw: None,
+        footer_extent_top_tw: None,
+        title_page: false,
     };
     let doc = Document {
         sections: vec![frame(), second],

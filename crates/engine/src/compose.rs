@@ -682,6 +682,9 @@ pub(crate) fn compose_document(
                 column_width_tw: page.width.get()
                     - page.margins.left.get()
                     - page.margins.right.get(),
+                header_extent_bottom_tw: None,
+                footer_extent_top_tw: None,
+                title_page: false,
             }
         })
         .collect();
