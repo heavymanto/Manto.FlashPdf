@@ -134,6 +134,7 @@ fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
 fn cell(lines: Vec<LineFlow>) -> TableCellFlow {
     TableCellFlow {
         paragraphs: vec![cell_para(lines)],
+        blocks: Vec::new(),
     }
 }
 
@@ -141,6 +142,7 @@ fn cell(lines: Vec<LineFlow>) -> TableCellFlow {
 fn continue_cell() -> TableCellFlow {
     TableCellFlow {
         paragraphs: Vec::new(),
+        blocks: Vec::new(),
     }
 }
 
@@ -163,6 +165,7 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
         left_offset_tw: -108,
         grid: vec![3000, 3000],
         rows,
+        nested: None,
     }
 }
 
@@ -361,6 +364,7 @@ fn exact_rule_in_a_cell_uses_the_t12a_box() {
     let rows = vec![
         row(vec![TableCellFlow {
             paragraphs: vec![exact_cell],
+            blocks: Vec::new(),
         }]),
         text_row(1),
     ];
@@ -590,6 +594,7 @@ fn validation_rejects_incoherent_tables() {
             lines: Vec::new(),
             ..cell_para(Vec::new())
         }],
+        blocks: Vec::new(),
     }]);
     let error = err(&doc(
         Vec::new(),

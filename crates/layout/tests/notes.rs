@@ -396,9 +396,11 @@ fn table(count: usize) -> TableFlow {
                         border_bottom: None,
                         lines: cell_lines(1),
                     }],
+                    blocks: Vec::new(),
                 }],
             })
             .collect(),
+        nested: None,
     }
 }
 

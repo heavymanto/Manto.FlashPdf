@@ -648,6 +648,7 @@ fn push_row(current: &mut Vec<Placed>, table: usize, left_tw: i32, row: PageTabl
             table,
             left_tw,
             rows: vec![row],
+            clip_right_tw: None,
         })),
     }
 }

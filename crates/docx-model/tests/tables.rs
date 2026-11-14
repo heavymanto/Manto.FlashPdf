@@ -271,19 +271,40 @@ fn table_properties_out_of_vocabulary_keep_the_feature() {
 }
 
 #[test]
-fn nested_table_is_parsed_and_reported() {
-    // Nesting is declared out of scope (2 cases in the 50): the
-    // structure is parsed (the model supports it, I-02 decision 3)
-    // and the note keeps the fallback honest.
+fn nested_table_parses_with_no_feature_note() {
+    // T22b: nesting enters the vocabulary - the structure is
+    // parsed (I-02 decision 3) and the blanket nesting note is
+    // gone; the honest reasons stay with the out-of-vocabulary
+    // shapes (`missing_grid` below).
     let document = parse_body(&format!(
         r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:p><w:r><w:t>esterna</w:t></w:r></w:p><w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:p><w:r><w:t>interna</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "a well-formed nested table is inside the perimeter, got {:?}",
+        features(&document)
+    );
+    let table = first_table(&document);
+    let Block::Table(nested) = &table.rows[0].cells[0].content[1] else {
+        panic!("the nested table lives in the cell content");
+    };
+    assert_eq!(nested.grid.len(), 2, "the nested grid is parsed");
+}
+
+#[test]
+fn nested_table_without_a_grid_keeps_the_feature() {
+    // The honest reason stays for the out-of-vocabulary shapes:
+    // `parse_table`'s own grid check fires for a nested table too
+    // (a pin - this holds before and after T22b).
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:p><w:r><w:t>esterna</w:t></w:r></w:p><w:tbl>{TABLE_PR}<w:tr><w:tc><w:p><w:r><w:t>interna</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>"#
     ));
     assert!(features(&document).contains(&&Feature::Table));
     let table = first_table(&document);
     let Block::Table(nested) = &table.rows[0].cells[0].content[1] else {
         panic!("the nested table lives in the cell content");
     };
-    assert_eq!(nested.grid.len(), 2, "the nested grid is parsed");
+    assert!(nested.grid.is_empty());
 }
 
 #[test]

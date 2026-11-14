@@ -729,6 +729,14 @@ pub struct ComposedTableCell {
     pub shd: Option<DocxColor>,
     /// The cell's composed paragraphs, top to bottom.
     pub paragraphs: Vec<ComposedCellParagraph>,
+    /// The cell's blocks in document order (T22b): paragraphs and
+    /// nested tables, interleaved. The indices align with the
+    /// layout's - `Paragraph(i)` into `paragraphs`, `Table(t)` into
+    /// the same `tables` vector the walk builds (a nested table is
+    /// interned before its host, which reserves its own index only
+    /// after the composition returns). Empty reads the paragraphs
+    /// in vector order - the pre-T22b convention.
+    pub blocks: Vec<layout::CellBlock>,
 }
 
 /// One cell paragraph composed on the cell box (T17c): the resolved
@@ -2310,6 +2318,7 @@ fn compose_table(
                     v_merge: cell.v_merge,
                     shd: cell.shd,
                     paragraphs: Vec::new(),
+                    blocks: Vec::new(),
                 }
             } else {
                 let composed = ComposedTableCell {
@@ -2328,6 +2337,7 @@ fn compose_table(
                         start_tw,
                         width_tw,
                     )?,
+                    blocks: Vec::new(),
                 };
                 height_tw = height_tw.max(cell_height(&composed));
                 composed
@@ -2385,10 +2395,12 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                                 lines: paragraph.flow_lines.clone(),
                             })
                             .collect(),
+                        blocks: cell.blocks.clone(),
                     })
                     .collect(),
             })
             .collect(),
+        nested: None,
     }
 }
 

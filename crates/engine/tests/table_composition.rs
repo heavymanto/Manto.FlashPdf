@@ -45,7 +45,9 @@ use docx_model::{Border, BorderStyle, Color, VMerge};
 use docx_styles::CellMargins;
 use engine::compose::{ComposedTable, ComposedTableCell};
 use engine::{Composed, Engine, EngineOptions, FallbackDecision};
+use layout::CellBlock;
 use mantoconvert_units::Twips;
+use pdf_out::{RenderLine, RenderTableStroke, RenderTableVertical};
 use shaping::LineRule;
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
@@ -454,23 +456,147 @@ fn cell_fonts_merge_into_the_render_fonts() {
 }
 
 #[test]
-fn a_nested_table_inside_a_cell_is_skipped() {
-    // Nesting is out of the declared scope (passo 0): the outer
-    // cell composes its paragraphs, the nested table contributes
-    // nothing - the parser's nesting reason keeps the fallback
-    // honest.
-    let dir = TempDir::new("nested-skip");
-    let nested = table(&[1000], &row(&cell(1000, "", &para("inner"))));
-    let outer = format!("{}{nested}", para("outer"));
+fn a_nested_table_composes_and_interns_before_its_host() {
+    // T22b: the nested table composes (law LN1: the declared grid
+    // verbatim, the left border at the host cell's content-box
+    // left) and interns into the walk's table vector BEFORE its
+    // host - the host reserves its own index only after the
+    // composition returns, so the cell block references the lower
+    // index. The trailing empty paragraph collapses (law LN4: the
+    // discriminator is "follows a table"), and no reason stands
+    // for an in-vocabulary nesting: the composition converts.
+    let dir = TempDir::new("nested-compose");
+    let nested = table(
+        &[1500, 1500],
+        &row(&(cell(1500, "", &para("in")) + &cell(1500, "", &para("xx")))),
+    );
+    let outer = para("outer") + &nested + &empty_para();
     let body = table(&[4000], &row(&cell(4000, "", &outer)));
     let composed = fixture(&dir, &body);
-    assert_eq!(composed.tables.len(), 1, "only the outer table composes");
+    assert_eq!(composed.tables.len(), 2, "the nested table composes");
     assert_eq!(
-        the_cell(&composed, 0, 0).paragraphs.len(),
-        1,
-        "the nested table adds no paragraph"
+        composed.tables[0].grid,
+        vec![Twips::new(1500), Twips::new(1500)],
+        "tables[0] is the nested one"
     );
-    assert!(matches!(composed.decision, FallbackDecision::Fallback(_)));
+    assert_eq!(composed.tables[1].grid, vec![Twips::new(4000)]);
+    let cell = the_cell(&composed, 0, 0);
+    assert_eq!(
+        cell.paragraphs.len(),
+        1,
+        "the trailing empty paragraph collapses (LN4)"
+    );
+    assert_eq!(
+        cell.blocks,
+        vec![CellBlock::Paragraph(0), CellBlock::Table(0)]
+    );
+    // Law LN3: the host row height includes the nested footprint -
+    // the paragraph (220) plus (rows+1)·bt + content
+    // (2·10 + 220 = 240) = 460.
+    assert_eq!(composed.tables[1].rows[0].height_tw, 460);
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+}
+
+#[test]
+fn a_non_empty_trailing_paragraph_after_the_nested_table_is_kept() {
+    // LN4 discriminates on emptiness: a paragraph with text after
+    // the nested table stays and anchors at the footprint end
+    // (220 + 240 + 220 = 680).
+    let dir = TempDir::new("nested-kept");
+    let nested = table(&[1500], &row(&cell(1500, "", &para("in"))));
+    let outer = para("outer") + &nested + &para("tail");
+    let body = table(&[4000], &row(&cell(4000, "", &outer)));
+    let composed = fixture(&dir, &body);
+    let cell = the_cell(&composed, 0, 0);
+    assert_eq!(cell.paragraphs.len(), 2);
+    assert_eq!(
+        cell.blocks,
+        vec![
+            CellBlock::Paragraph(0),
+            CellBlock::Table(0),
+            CellBlock::Paragraph(1)
+        ]
+    );
+    assert_eq!(composed.tables[1].rows[0].height_tw, 680);
+}
+
+#[test]
+fn nested_cell_text_reaches_the_page_lines() {
+    // The nested rows place through the same T17e render path:
+    // the body, the host cell and the nested cell lines share the
+    // page, sorted by baseline. LN1's anchor is visible in the
+    // pen: the nested column-1 text sits exactly one cell margin
+    // (108 tw) right of the host cell's text.
+    let dir = TempDir::new("nested-lines");
+    let nested = table(
+        &[1500, 1500],
+        &row(&(cell(1500, "", &para("in")) + &cell(1500, "", &para("xx")))),
+    );
+    let outer = para("outer") + &nested + &empty_para();
+    let body = table(&[4000], &row(&cell(4000, "", &outer)));
+    let composed = fixture(&dir, &body);
+    let page = &composed.document.pages[0];
+    assert_eq!(composed.document.pages.len(), 1);
+    assert_eq!(page.lines.len(), 4, "body, outer, in, xx - no pilcrow");
+    let x_of = |line: &RenderLine| line.runs[0].x_tw.get();
+    let outer_x = x_of(&page.lines[1]);
+    let in_x = x_of(&page.lines[2]);
+    assert_eq!(in_x - outer_x, 108, "LN1: the nested cell pen");
+}
+
+#[test]
+fn nested_content_beyond_the_host_cell_is_clipped() {
+    // LN2: the declared grid survives even beyond the host cell -
+    // the render clips at the host cell's right border edge. The
+    // col-3 text (starting beyond the clip) is dropped, the
+    // straddling col-2 text stays whole (declared lacuna), and the
+    // nested strokes end at the clip: the deepest horizontal end
+    // on the page is the clip itself.
+    let dir = TempDir::new("nested-clip");
+    let nested = table(
+        &[2000, 2500, 4000],
+        &row(
+            &(cell(2000, "", &para("aa"))
+                + &cell(2500, "", &para("bb"))
+                + &cell(4000, "", &para("cc"))),
+        ),
+    );
+    let outer = para("outer") + &nested + &empty_para();
+    let body = table(&[4000], &row(&cell(4000, "", &outer)));
+    let composed = fixture(&dir, &body);
+    let page = &composed.document.pages[0];
+    assert_eq!(
+        page.lines.len(),
+        4,
+        "body, outer, aa, bb - the cc line starts beyond the clip"
+    );
+    // The clip from the host geometry: the host's top exterior
+    // stroke ends at right + hb (the highest stroke on the page);
+    // the clip is one half-border further right.
+    let strokes: Vec<&RenderTableStroke> = page
+        .tables
+        .iter()
+        .flat_map(|table| &table.horizontals)
+        .collect();
+    let host_top = strokes
+        .iter()
+        .min_by_key(|stroke| stroke.top_tw.get())
+        .expect("the host table strokes exist");
+    let clip = host_top.x1_tw.get() + 5;
+    assert_eq!(
+        strokes.iter().map(|stroke| stroke.x1_tw.get()).max(),
+        Some(clip),
+        "the nested strokes are cut at the clip"
+    );
+    let verticals: Vec<&RenderTableVertical> = page
+        .tables
+        .iter()
+        .flat_map(|table| &table.verticals)
+        .collect();
+    assert!(
+        verticals.iter().all(|vertical| vertical.x_tw.get() < clip),
+        "no vertical stroke beyond the clip"
+    );
 }
 
 #[test]

@@ -61,6 +61,11 @@ pub struct PageTable {
     pub left_tw: i32,
     /// The row fragments placed on this page, top to bottom.
     pub rows: Vec<PageTableRow>,
+    /// The right clip of a nested table fragment (I-06 amendment,
+    /// T22b law LN2): everything the declared grid pushes beyond
+    /// the host cell's right border edge is not rendered. `None`
+    /// on a top-level table (the page is the only bound).
+    pub clip_right_tw: Option<i32>,
 }
 
 /// One table row (or row fragment) placed on a page (I-06

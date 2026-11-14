@@ -330,7 +330,10 @@ fn compose_table(
                     width_tw,
                 )
             };
-            cells.push(TableCellFlow { paragraphs });
+            cells.push(TableCellFlow {
+                paragraphs,
+                blocks: Vec::new(),
+            });
             column = end;
         }
         rows.push(TableRowFlow { cells });
@@ -341,6 +344,7 @@ fn compose_table(
         left_offset_tw: resolution.indent.map(|tw| tw.get()).unwrap_or(0) - 108,
         grid: table.grid.iter().map(|tw| tw.get()).collect(),
         rows,
+        nested: None,
     })
 }
 

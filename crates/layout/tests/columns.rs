@@ -232,8 +232,10 @@ fn table_in_multicolumn_section_resets_to_column_one() {
         rows: vec![TableRowFlow {
             cells: vec![TableCellFlow {
                 paragraphs: vec![cell_para],
+                blocks: Vec::new(),
             }],
         }],
+        nested: None,
     };
     let mut a = para(lines(body(), 14));
     a.widow_control = false;

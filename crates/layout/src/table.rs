@@ -40,12 +40,33 @@ pub struct TableFlow {
     /// The table's left edge relative to the section's text left
     /// (the production law L1: `tblInd` minus the 108 tw cell
     /// margin, so the border sits left of the text while the cell
-    /// text aligns back to the column).
+    /// text aligns back to the column). A nested table reads its
+    /// `NestedGeometry` instead - this field is not consulted.
     pub left_offset_tw: i32,
     /// The declared column grid (`w:gridCol`), verbatim, in twips.
     pub grid: Vec<i32>,
     /// Rows, top to bottom.
     pub rows: Vec<TableRowFlow>,
+    /// The host geometry when this table is nested inside a cell
+    /// (I-06 amendment, T22b): `None` on a top-level table.
+    pub nested: Option<NestedGeometry>,
+}
+
+/// The host geometry of a nested table (I-06 amendment, T22b, laws
+/// LN1/LN2): how the placement of a nested table reads against its
+/// HOST's left border edge. A top-level table places against the
+/// section's text left instead and carries none.
+#[derive(Debug, Clone)]
+pub struct NestedGeometry {
+    /// The nested table's left border edge relative to the host's
+    /// left border edge (LN1: the host cell's content-box left,
+    /// `X_start + 108`, shifted by the nested table's own indent).
+    pub left_rel_tw: i32,
+    /// The render clip, relative to the host's left border edge
+    /// (LN2: the host cell's right border edge, `X_end + bt`):
+    /// everything the declared grid pushes beyond it is not
+    /// rendered.
+    pub clip_rel_tw: i32,
 }
 
 /// One table row (I-06 amendment, T17d): its cells. The row height is
@@ -64,6 +85,23 @@ pub struct TableRowFlow {
 pub struct TableCellFlow {
     /// The cell's paragraphs, top to bottom.
     pub paragraphs: Vec<CellParagraphFlow>,
+    /// The cell's blocks in document order (I-06 amendment, T22b):
+    /// paragraphs and nested tables, interleaved. Empty reads the
+    /// paragraphs in vector order - the pre-T22b convention.
+    pub blocks: Vec<CellBlock>,
+}
+
+/// One block of a cell's content (I-06 amendment, T22b): a
+/// paragraph or a nested table, in document order. A nested table
+/// is interned into `Document::tables` like a top-level one and
+/// never enters `Document::blocks` - the paginator reaches it only
+/// through the host cell's walk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CellBlock {
+    /// Index into `TableCellFlow::paragraphs`.
+    Paragraph(usize),
+    /// Index into `Document::tables`.
+    Table(usize),
 }
 
 /// One cell paragraph (I-06 amendment, T17d): the resolved R-04
