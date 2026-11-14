@@ -51,6 +51,7 @@ fn va_document() -> RenderDocument {
                 runs: vec![run('H', 11.0, 0), run('i', 6.4, 88), run('j', 6.4, -18)],
             }],
             rules: Vec::new(),
+            tables: Vec::new(),
         }],
         fonts: vec![RenderFont {
             name: "Probe".to_string(),

@@ -155,26 +155,22 @@ fn an_unsupported_feature_recommends_the_fallback() {
 }
 
 #[test]
-fn a_parsed_table_keeps_the_honest_fallback_from_the_walk() {
-    // T17a (campaign "50 uguali"): an in-vocabulary table is parsed
-    // into the model, so the parser no longer reports it - but the
-    // walk cannot render it until T17e. The double threshold (I-02
-    // decision 2) stays honest: the walk owns the reason, at the
-    // block location (the parser's note would say "body").
+fn a_parsed_table_with_a_grid_converts_without_the_walk_reason() {
+    // T17e (campaign "50 uguali"): an in-vocabulary table is parsed
+    // (T17a), placed (T17d) and now rendered, so the walk no longer
+    // owns a `Feature::Table` reason - the render discharges it and
+    // the decision is a plain `Convert`. Tables outside the parser
+    // vocabulary keep the parser's reason (see the test above).
     let dir = TempDir::new("table-walk");
     write_probe_font(&dir);
     let docx = write_docx_with_body(&dir, "table.docx", support::GRID_TABLE_BODY);
     let engine = engine(&dir);
 
     let conversion = engine.convert(&docx).expect("the document still converts");
-    let FallbackDecision::Fallback(reasons) = conversion.decision else {
-        panic!("an unrendered table must recommend the fallback");
-    };
-    assert!(
-        reasons
-            .iter()
-            .any(|reason| reason.feature == Feature::Table && reason.location == "body[1]"),
-        "the walk must own the table reason at its block, got {reasons:?}"
+    assert_eq!(
+        conversion.decision,
+        FallbackDecision::Convert,
+        "an in-vocabulary table must convert without any fallback reason"
     );
 }
 

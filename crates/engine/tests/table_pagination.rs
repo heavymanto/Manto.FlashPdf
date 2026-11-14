@@ -6,10 +6,9 @@
 //! campaign "50 uguali", I-06 amendment - ratifica differita alla
 //! revisione di campagna): the composed tables (T17c) interleave into
 //! the pagination, so the page counts and the body baselines move.
-//! The render of the table geometry stays T17e - the render document
-//! keeps carrying body lines only - and the `Feature::Table` fallback
-//! reason stays honest until then (composing and paginating is not
-//! rendering).
+//! The render of the table geometry is T17e (in `table_render.rs`):
+//! an in-vocabulary table now converts - the `Feature::Table`
+//! fallback reason of the walk is discharged.
 //!
 //! Probe face at 11 pt: A = 176 tw, D = 44 tw, auto-240 step 220 tw;
 //! the body docDefaults are after=200 line=276 (extra 33 on the 220
@@ -25,7 +24,6 @@
 
 mod support;
 
-use docx_model::Feature;
 use engine::{Composed, Engine, EngineOptions, FallbackDecision};
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
@@ -147,9 +145,9 @@ fn fixture(dir: &TempDir, page: (i32, i32), body: &str) -> Composed {
     engine.compose(&docx).expect("the fixture composes")
 }
 
-/// The baselines of the body lines of every page, in order - the
-/// T17d-visible behavior of the render document (the table geometry
-/// itself renders at T17e).
+/// The baselines of every line of every page, in order - body and
+/// cell lines together (T17e: the cell text lands in `page.lines`
+/// through the same placement).
 fn body_baselines(composed: &Composed) -> Vec<Vec<i32>> {
     composed
         .document
@@ -171,21 +169,14 @@ fn table_pushes_the_following_paragraph_down() {
     // border) = 1359, and the paragraph after it follows the outgoing
     // law: 1359 + 220 + 10 = 1589. Without the table the paragraph
     // would sit at 896 + 453 = 1349 - the interleaving is what the
-    // assertion pins.
+    // assertion pins. T17e: the cell line itself lands at 1359.
     let dir = TempDir::new("table-push");
     let body = table(&text_row("alpha")) + &after_para();
     let composed = fixture(&dir, (11906, 16838), &body);
-    assert_eq!(body_baselines(&composed), vec![vec![896, 1589]]);
-    // The perimeter is honest: paginating is not rendering, the
-    // Feature::Table reason stays until T17e.
-    match &composed.decision {
-        FallbackDecision::Fallback(reasons) => assert!(reasons.iter().any(|reason| matches!(
-            reason.feature,
-            Feature::Table
-        )
-            && reason.location == "body[1]")),
-        FallbackDecision::Convert => panic!("the table still needs the T17e render"),
-    }
+    assert_eq!(body_baselines(&composed), vec![vec![896, 1359, 1589]]);
+    // The perimeter closed at T17e: an in-vocabulary table renders,
+    // the decision converts.
+    assert_eq!(composed.decision, FallbackDecision::Convert);
 }
 
 #[test]
@@ -198,10 +189,12 @@ fn tall_table_splits_at_row_granularity() {
     let rows: String = (0..5).map(|k| text_row(&format!("r{k}"))).collect();
     let body = table(&rows);
     let composed = fixture(&dir, (11906, 3000), &body);
+    // T17e: the cell lines land with the body line. Rows 0..3 anchor
+    // their lines at 1359 + 230k on page 0; row 4 re-anchors at
+    // 720 + 10 + 176 = 906 on page 1.
     assert_eq!(
         body_baselines(&composed),
-        vec![vec![896], vec![]],
-        "the body paragraph stays alone on page 0 and page 1 carries table content only"
+        vec![vec![896, 1359, 1589, 1819, 2049], vec![906]]
     );
     assert_eq!(composed.document.pages.len(), 2);
 }
@@ -224,9 +217,9 @@ fn adjacent_tables_share_one_border_stroke() {
     // Two one-row tables: the first anchors its line at 1359 (content
     // bottom 1403), the second shares the 10 tw stroke and anchors at
     // 1403 + 10 + 176 = 1589, and the paragraph after follows at
-    // 1589 + 220 + 10 = 1819.
+    // 1589 + 220 + 10 = 1819. T17e: both cell lines land in the page.
     let dir = TempDir::new("table-adjacent");
     let body = table(&text_row("a")) + &table(&text_row("b")) + &after_para();
     let composed = fixture(&dir, (11906, 16838), &body);
-    assert_eq!(body_baselines(&composed), vec![vec![896, 1819]]);
+    assert_eq!(body_baselines(&composed), vec![vec![896, 1359, 1589, 1819]]);
 }

@@ -45,6 +45,7 @@ fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
                 }],
             }],
             rules: Vec::new(),
+            tables: Vec::new(),
         }],
         fonts: vec![font],
         metadata: Metadata {

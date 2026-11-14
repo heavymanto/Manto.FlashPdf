@@ -26,12 +26,12 @@
 //! - **L7**: the cell paragraphs resolve on the table style's pPr
 //!   underlay (`resolve_cell_paragraph`, T17b): the Grigliatabella
 //!   `after=0 line=240` wins over the docDefaults.
-//! - **Isolation**: the cell composition shapes on its own font
-//!   table - the render fonts of the document stay untouched until
-//!   the render consumes the tables (T17e), so the PDF output does
-//!   not move (byte-identity over the 50 campaign pairs) and the
-//!   `Feature::Table` fallback reason stays honest: composing is
-//!   not rendering.
+//! - **Isolation ended at T17e**: the cell composition shaped on its
+//!   own font table so the PDF bytes could not move while the render
+//!   was missing; the render now merges the two tables (dedup by
+//!   bytes + face index) and the cell text lands in the page lines -
+//!   the `Feature::Table` fallback reason of the walk is discharged
+//!   (an in-vocabulary table converts).
 //!
 //! Probe face at 11 pt: A = 176 tw, D = 44 tw, auto-240 step = 220
 //! tw; a letter advances 5.5 pt, a space 2.75 pt. Column 4000 tw
@@ -41,7 +41,7 @@
 
 mod support;
 
-use docx_model::{Border, BorderStyle, Color, Feature, VMerge};
+use docx_model::{Border, BorderStyle, Color, VMerge};
 use docx_styles::CellMargins;
 use engine::compose::{ComposedTable, ComposedTableCell};
 use engine::{Composed, Engine, EngineOptions, FallbackDecision};
@@ -393,45 +393,41 @@ fn two_cell_paragraphs_step_the_boundary() {
 }
 
 #[test]
-fn the_fallback_reason_stays_until_the_render() {
-    // Composing is not rendering: the walk still owns the honest
-    // Feature::Table reason at the block location (T17a perimeter
-    // amendment) - the render that would discharge it is T17e.
-    let dir = TempDir::new("reason-stays");
+fn the_table_reason_is_discharged_by_the_render() {
+    // Composing, paginating and rendering is converting: the walk no
+    // longer owns the honest Feature::Table reason for an
+    // in-vocabulary table (T17e). The parser's reasons stay for the
+    // out-of-vocabulary shapes (no grid, nesting).
+    let dir = TempDir::new("reason-discharged");
     let body = table(&[4000], &row(&cell(4000, "", &para("alpha"))));
     let composed = fixture(&dir, &body);
-    match &composed.decision {
-        FallbackDecision::Fallback(reasons) => assert!(
-            reasons
-                .iter()
-                .any(|reason| matches!(reason.feature, Feature::Table)
-                    && reason.location == "body[1]"),
-            "the table reason stays: {reasons:?}"
-        ),
-        FallbackDecision::Convert => {
-            panic!("the table still needs the LibreOffice fallback (render is T17e)")
-        }
-    }
+    assert_eq!(composed.decision, FallbackDecision::Convert);
 }
 
 #[test]
-fn the_render_document_stays_unchanged() {
-    // The render path consumes the tables at T17e: until then the
-    // paginated document carries the body paragraph only - the
-    // table text never reaches the pages.
+fn cell_text_reaches_the_page_lines() {
+    // The render consumes the tables (T17e): the paginated document
+    // carries the body paragraph and the cell lines together, sorted
+    // by baseline (the wide text wraps to two lines at 1359/1579).
     let dir = TempDir::new("render-unchanged");
     let body = table(&[4000], &row(&cell(4000, "", &para(&wide_text()))));
     let composed = fixture(&dir, &body);
     assert_eq!(composed.document.pages.len(), 1);
-    assert_eq!(composed.document.pages[0].lines.len(), 1);
+    assert_eq!(composed.document.pages[0].lines.len(), 3);
+    let baselines: Vec<i32> = composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect();
+    assert_eq!(baselines, vec![896, 1359, 1579]);
 }
 
 #[test]
-fn cell_fonts_stay_out_of_the_render_fonts() {
-    // The isolation law: the cell composition shapes on its own
-    // font table. A face only used inside cells (ProbeTwo) never
-    // enters the render fonts - the PDF bytes cannot move - while
-    // the table composition carries its own copy for T17e.
+fn cell_fonts_merge_into_the_render_fonts() {
+    // The isolation law ended at T17e: a face only used inside cells
+    // (ProbeTwo) enters the render fonts through the merge (dedup by
+    // bytes + face index, first-write-wins maps), and the cell runs
+    // reference it through the remap.
     let dir = TempDir::new("font-isolation");
     let probe_two = FaceSpec {
         family: "ProbeTwo".to_string(),
@@ -446,10 +442,10 @@ fn cell_fonts_stay_out_of_the_render_fonts() {
     let cell_xml = format!("<w:p>{other_run}</w:p>");
     let body = table(&[4000], &row(&cell(4000, "", &cell_xml)));
     let composed = fixture(&dir, &body);
-    assert_eq!(composed.document.fonts.len(), 1);
+    assert_eq!(composed.document.fonts.len(), 2);
     assert_eq!(composed.document.fonts[0].name, "Probe");
-    assert_eq!(composed.table_fonts.len(), 1);
-    assert_eq!(composed.table_fonts[0].name, "ProbeTwo");
+    assert_eq!(composed.document.fonts[1].name, "ProbeTwo");
+    assert_eq!(composed.document.pages[0].lines[1].runs[0].font, 1);
     assert!(
         !the_cell(&composed, 0, 0).paragraphs[0].lines[0]
             .glyphs

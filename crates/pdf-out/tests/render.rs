@@ -58,6 +58,7 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
                 }],
             }],
             rules: Vec::new(),
+            tables: Vec::new(),
         }],
         fonts: vec![probe_font(&spec, "ProbeFace")],
         metadata: probe_metadata(),

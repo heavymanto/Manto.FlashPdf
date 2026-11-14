@@ -860,6 +860,77 @@ pub fn strokes(stream: &[u8]) -> Vec<Stroke> {
     strokes
 }
 
+// ---------------------------------------------------------- fill reading
+
+/// One filled rectangle: the fill color in force (`rg`) and the `re`
+/// operands (x, y, width, height), in PDF page coordinates.
+#[derive(Debug, Clone)]
+pub struct Fill {
+    pub color: (f64, f64, f64),
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Interprets `rg`/`re`/`f` of a content stream (the table cell
+/// fills of T17e): a fill is recorded at the `f` operator with the
+/// pending rectangle and fill color, like a consumer would.
+pub fn fills(stream: &[u8]) -> Vec<Fill> {
+    let tokens = tokenize(stream);
+    let mut fills = Vec::new();
+    let mut color = (0.0f64, 0.0, 0.0);
+    let mut rect: Option<(f64, f64, f64, f64)> = None;
+
+    let mut i = 0usize;
+    while i < tokens.len() {
+        let mut operands: Vec<Token> = Vec::new();
+        while i < tokens.len() && !matches!(tokens[i], Token::Op(_)) {
+            operands.push(tokens[i].clone());
+            i += 1;
+        }
+        let Some(Token::Op(op)) = tokens.get(i) else {
+            break;
+        };
+        let op = op.clone();
+        i += 1;
+
+        let nums: Vec<f64> = operands
+            .iter()
+            .filter_map(|t| match t {
+                Token::Num(v) => Some(*v),
+                _ => None,
+            })
+            .collect();
+
+        match op.as_slice() {
+            b"rg" => {
+                if nums.len() == 3 {
+                    color = (nums[0], nums[1], nums[2]);
+                }
+            }
+            b"re" => {
+                if nums.len() == 4 {
+                    rect = Some((nums[0], nums[1], nums[2], nums[3]));
+                }
+            }
+            b"f" | b"f*" => {
+                if let Some((x, y, width, height)) = rect.take() {
+                    fills.push(Fill {
+                        color,
+                        x,
+                        y,
+                        width,
+                        height,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    fills
+}
+
 // ------------------------------------------------------ R-06 number law
 
 /// Asserts the R-06 emission law: no decimal number with more than

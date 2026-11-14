@@ -69,6 +69,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
                 }],
             }],
             rules: Vec::new(),
+            tables: Vec::new(),
         }],
         fonts: vec![probe_font(spec, "ProbeFace")],
         metadata: Metadata {

@@ -137,6 +137,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
                 }],
             }],
             rules: Vec::new(),
+            tables: Vec::new(),
         }],
         fonts: vec![RenderFont {
             name: "LawFace".to_string(),

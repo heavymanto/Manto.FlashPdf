@@ -48,6 +48,7 @@ fn document(rules: Vec<RenderRule>) -> RenderDocument {
                 }],
             }],
             rules,
+            tables: Vec::new(),
         }],
         fonts: vec![RenderFont {
             name: "ProbeFace".to_string(),

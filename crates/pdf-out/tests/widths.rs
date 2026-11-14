@@ -56,6 +56,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
                 }],
             }],
             rules: Vec::new(),
+            tables: Vec::new(),
         }],
         fonts: vec![RenderFont {
             name: name.to_string(),

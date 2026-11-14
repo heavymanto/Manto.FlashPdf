@@ -219,6 +219,8 @@ fn the_assembly_places_lines_by_page_and_section() {
         &[(11906, 16838)],
         &paragraphs,
         &[page],
+        &[],
+        Vec::new(),
         Vec::new(),
         Metadata {
             title: Some("Assembly probe".to_string()),
@@ -267,6 +269,8 @@ fn every_page_takes_the_size_of_its_section() {
         &[(11906, 16838), (10000, 14000)],
         &paragraphs,
         &[empty],
+        &[],
+        Vec::new(),
         Vec::new(),
         Metadata::default(),
     );
