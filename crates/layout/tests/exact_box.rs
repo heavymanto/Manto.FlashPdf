@@ -32,6 +32,8 @@ fn frame() -> SectionFrame {
         text_bottom_tw: 5000,
         text_left_tw: 1000,
         column_width_tw: 6000,
+        column_count: 1,
+        column_gap_tw: 0,
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,

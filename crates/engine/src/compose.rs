@@ -25,8 +25,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
-    Alignment, Block, BorderBottom, BreakKind as WordBreak, Color as DocxColor, DocProperties,
-    Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, NoteKind, Paragraph,
+    Alignment, Block, BorderBottom, BreakKind as WordBreak, Color as DocxColor, ColumnLayout,
+    DocProperties, Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, NoteKind, Paragraph,
     ParagraphProps, Run, RunContent, Section, TabAlignment, TabStop, Table, TableCell, VMerge,
     VertAlign,
 };
@@ -770,16 +770,53 @@ pub(crate) fn compose_document(
         .iter()
         .map(|section| {
             let page = &section.page;
+            // T22a (law L1): the equal grid - per-column width
+            // `(filo - (N-1)*gap)/N`, the `w:space` gap, integer
+            // division (the campaign references divide exactly; a
+            // non-dividing filo floors - declared gap).
+            let (column_count, column_gap_tw) = match section.columns {
+                ColumnLayout::Single => (1u32, 0i32),
+                ColumnLayout::Multiple { count, space_tw } => (count, space_tw.get()),
+            };
+            let filo = page.width.get() - page.margins.left.get() - page.margins.right.get();
             SectionFrame {
                 text_top_tw: page.margins.top.get(),
                 text_bottom_tw: page.height.get() - page.margins.bottom.get(),
                 text_left_tw: page.margins.left.get(),
-                column_width_tw: page.width.get()
-                    - page.margins.left.get()
-                    - page.margins.right.get(),
+                column_width_tw: if column_count > 1 {
+                    (filo - (column_count as i32 - 1) * column_gap_tw) / column_count as i32
+                } else {
+                    filo
+                },
+                column_count,
+                column_gap_tw,
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,
+            }
+        })
+        .collect();
+    // T22a: the wrap width of each section's body threads - the
+    // per-column box for a multi-column section, the exact pre-T22a
+    // arithmetic for a single column (byte-identity of the
+    // single-column corpus).
+    let wrap_widths: Vec<(i32, f64)> = document
+        .sections
+        .iter()
+        .enumerate()
+        .map(|(index, section)| {
+            let page = &section.page;
+            match section.columns {
+                ColumnLayout::Single => (
+                    page.width.get() - page.margins.left.get() - page.margins.right.get(),
+                    page.width.to_points()
+                        - page.margins.left.to_points()
+                        - page.margins.right.to_points(),
+                ),
+                ColumnLayout::Multiple { .. } => {
+                    let tw = sections[index].column_width_tw;
+                    (tw, tw as f64 / 20.0)
+                }
             }
         })
         .collect();
@@ -833,18 +870,29 @@ pub(crate) fn compose_document(
                 // - the walk no longer owns a `Feature::Table`
                 // reason. The parser's reasons stay honest for the
                 // out-of-vocabulary shapes (no grid, nesting).
-                if let Block::Table(docx_table) = block
-                    && let Some(composed) = compose_table(
+                if let Block::Table(docx_table) = block {
+                    // T22a (the declared degradation): a table in a
+                    // multi-column section flows at the column-one
+                    // origin - the engine owns the honest reason at
+                    // the table's body location (the parser is
+                    // silent on the equal grid now).
+                    if matches!(section.columns, ColumnLayout::Multiple { .. }) {
+                        fallback_reasons.push(FallbackReason {
+                            feature: Feature::MultiColumn,
+                            location: format!("body[{block_index}]"),
+                        });
+                    }
+                    if let Some(composed) = compose_table(
                         docx_table,
                         section_index,
                         styles,
                         store,
                         shaper,
                         &mut cell_fonts,
-                    )?
-                {
-                    blocks.push(FlowBlock::Table(tables.len()));
-                    tables.push(composed);
+                    )? {
+                        blocks.push(FlowBlock::Table(tables.len()));
+                        tables.push(composed);
+                    }
                 }
                 // T19: an image inside a cell does not place (the
                 // declared perimeter) - the honest reason, once per
@@ -894,7 +942,8 @@ pub(crate) fn compose_document(
                 });
             }
             let resolved = styles.resolve_paragraph(paragraph);
-            let thread = thread(section, &resolved);
+            let (wrap_tw, wrap_pt) = wrap_widths[section_index];
+            let thread = thread(&resolved, wrap_tw, wrap_pt);
             // T18a (I-08 amendment, ratifica differita): the
             // first-line box applies unless the numbering is
             // effective - a numId defined in numbering.xml (bullets
@@ -1763,7 +1812,11 @@ fn compose_note_flow(
             );
         }
         let resolved = styles.resolve_paragraph(&cloned);
-        let thread = thread(section, &resolved);
+        // T22a: the note threads wrap at the full filo - the
+        // declared gap (the note areas do not thread through
+        // columns).
+        let (filo_tw, filo_pt) = filo(section);
+        let thread = thread(&resolved, filo_tw, filo_pt);
         let walk = Walk {
             paragraph: &cloned,
             styles,
@@ -2028,7 +2081,9 @@ fn compose_hf_line(
     // rhythm): the style chain resolves, tabs mirror as spaces, no
     // numbering markers, no first-line box.
     let resolved = styles.resolve_paragraph(paragraph);
-    let thread = thread(section, &resolved);
+    // T22a: the header/footer threads wrap at the full filo.
+    let (filo_tw, filo_pt) = filo(section);
+    let thread = thread(&resolved, filo_tw, filo_pt);
     let page = &section.page;
     let walk = Walk {
         paragraph,
@@ -3080,11 +3135,23 @@ struct Thread {
     first: Option<FirstLineBox>,
 }
 
-fn thread(section: &Section, resolved: &ParagraphProps) -> Thread {
+/// The full text width of a section (the filo): the wrap box of the
+/// note and header/footer threads, which never thread through
+/// columns (T22a declared gap).
+fn filo(section: &Section) -> (i32, f64) {
     let page = &section.page;
-    let mut width_tw = page.width.get() - page.margins.left.get() - page.margins.right.get();
-    let mut width_pt =
-        page.width.to_points() - page.margins.left.to_points() - page.margins.right.to_points();
+    (
+        page.width.get() - page.margins.left.get() - page.margins.right.get(),
+        page.width.to_points() - page.margins.left.to_points() - page.margins.right.to_points(),
+    )
+}
+
+fn thread(resolved: &ParagraphProps, wrap_width_tw: i32, wrap_width_pt: f64) -> Thread {
+    // T22a: the wrap width arrives from the caller - the per-column
+    // box for the body walk, the full filo for the note and
+    // header/footer threads.
+    let mut width_tw = wrap_width_tw;
+    let mut width_pt = wrap_width_pt;
     let mut left_tw = 0;
     let mut first: Option<FirstLineBox> = None;
     if let Some(indent) = resolved.indent {

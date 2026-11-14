@@ -15,7 +15,7 @@ use crate::page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTa
 use crate::table::{FlowBlock, TableCellFlow, TableFlow};
 
 /// The geometry of one section (I-06, R-12 D1): the text area and
-/// the single column, in twips.
+/// its column grid, in twips.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SectionFrame {
     /// Top of the text area (below the top margin and the
@@ -24,11 +24,17 @@ pub struct SectionFrame {
     /// Bottom limit of the text area: a line fits when
     /// `baseline + descent <= text_bottom_tw` (R-12 D2).
     pub text_bottom_tw: i32,
-    /// Left edge of the column.
+    /// Left edge of the first column.
     pub text_left_tw: i32,
-    /// Width of the single column; multiple columns are post-MVP
-    /// (R-12 section 6).
+    /// Width of ONE column (T22a, law L1): the full filo when the
+    /// section has a single column, `(filo - (N-1)*gap)/N` for
+    /// the equal grid.
     pub column_width_tw: i32,
+    /// The number of equal columns (T22a): 1 is the pre-T22a
+    /// shape.
+    pub column_count: u32,
+    /// The gap between adjacent columns (T22a, law L1: `w:space`).
+    pub column_gap_tw: i32,
     /// The content bottom of the default header, when the
     /// section carries one (T20a, law L5): the text area of a
     /// page with a header starts at `max(text_top, this)`.
@@ -45,6 +51,25 @@ pub struct SectionFrame {
     /// header/footer - and with them BOTH clamps - on the
     /// section's first page only.
     pub title_page: bool,
+}
+
+impl SectionFrame {
+    /// The left edge of column `column` (0-based, T22a law L1):
+    /// `text_left + k * (col_width + gap)` - pinned on both the
+    /// portrait and the landscape campaign references.
+    pub fn column_left_tw(&self, column: u32) -> i32 {
+        self.text_left_tw + column as i32 * (self.column_width_tw + self.column_gap_tw)
+    }
+}
+
+/// The column cursor of the page under construction (T22a): which
+/// column receives the next line, and where that column's content
+/// starts in the `current` vector. Every `close_page` resets it - a
+/// new page opens at column 1.
+#[derive(Debug, Clone, Copy, Default)]
+struct ColumnCursor {
+    current: u32,
+    start: usize,
 }
 
 /// The effective text area of one page of the section (T20a, law
@@ -641,6 +666,7 @@ fn close_page(
     section: usize,
     doc: &Document,
     first_page_of_section: &mut bool,
+    column: &mut ColumnCursor,
 ) {
     if current.is_empty() {
         return;
@@ -709,6 +735,8 @@ fn close_page(
         endnote_separator,
     });
     *first_page_of_section = false;
+    // T22a: the next page opens at column 1.
+    *column = ColumnCursor::default();
 }
 
 /// The departing cell line of a placed row fragment (I-06
@@ -1010,6 +1038,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // first page), set on every section change, cleared by every
     // `close_page` that materializes a page.
     let mut first_page_of_section = true;
+    // T22a: the column cursor of the page under construction.
+    let mut column = ColumnCursor::default();
 
     let mut bi = 0usize;
     // The line a re-entered paragraph block resumes from (the
@@ -1033,6 +1063,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             current_section,
                             doc,
                             &mut first_page_of_section,
+                            &mut column,
                         );
                         current_section = para.section;
                         first_page_of_section = true;
@@ -1049,6 +1080,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             current_section,
                             doc,
                             &mut first_page_of_section,
+                            &mut column,
                         );
                         last = None;
                     }
@@ -1137,13 +1169,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             fit_bottom = fit_bottom.min(floor);
                         }
                     }
-                    if baseline + descent_tw(&eff) <= fit_bottom || current.is_empty() {
+                    if baseline + descent_tw(&eff) <= fit_bottom || current.len() == column.start {
                         current.push(Placed::Line(PageLine {
                             paragraph: pi,
                             line: li,
                             baseline_tw: baseline,
                             box_tw: Box {
-                                x0_tw: frame.text_left_tw + line.box_left_tw,
+                                // T22a law L1: the line places in the
+                                // current column.
+                                x0_tw: frame.column_left_tw(column.current) + line.box_left_tw,
                                 y0_tw: baseline - ascent_tw(&eff),
                                 width_tw: line.box_width_tw,
                                 height_tw: ascent_tw(&eff) + descent_tw(&eff),
@@ -1162,14 +1196,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // The line does not fit: decide what moves
                     // (R-12 D5-D7).
                     let n = para.lines.len();
-                    let first_on_page = current
-                        .iter()
-                        .position(|item| matches!(item, Placed::Line(l) if l.paragraph == pi));
                     // Lines of this paragraph already on the current
-                    // page (a paragraph split across pages counts
-                    // only this page's portion - a declared
-                    // simplification, R-12 does not cover re-splits).
-                    let k = match first_on_page {
+                    // column (T22a: the widow/keep decisions are
+                    // per-column; a paragraph split across columns
+                    // counts this column's portion only).
+                    let first_on_column = current[column.start..]
+                        .iter()
+                        .position(|item| matches!(item, Placed::Line(l) if l.paragraph == pi))
+                        .map(|position| position + column.start);
+                    let k = match first_on_column {
                         Some(pos) => match &current[pos] {
                             Placed::Line(first) => li - first.line,
                             Placed::Table(_) => 0,
@@ -1203,7 +1238,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // Index in `current` where the moved block
                     // starts (`current.len()` when nothing placed
                     // moves: the plain geometric break).
-                    let mut split = match first_on_page {
+                    let mut split = match first_on_column {
                         Some(pos) => pos + keep,
                         None => current.len(),
                     };
@@ -1261,20 +1296,32 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     }
 
                     // Move the block: drop the moved lines from the
-                    // current page, close it and restart from the
-                    // first moved line - the main loop re-places
-                    // them from the page top.
+                    // current column. T22a (law L2): when the
+                    // section still has a column to the right, the
+                    // block restarts at the TOP OF THAT COLUMN -
+                    // the retreat machinery is identical, only the
+                    // destination changes (the column top
+                    // re-anchors like a page top, law L4). The
+                    // last column closes the page instead.
                     let moved_start = match current.get(split) {
                         Some(Placed::Line(line)) => (line.paragraph, line.line),
                         _ => (pi, li),
                     };
                     current.truncate(split);
+                    if column.current + 1 < frame.column_count {
+                        column.current += 1;
+                        column.start = current.len();
+                        last = None;
+                        moved = Some(moved_start);
+                        break;
+                    }
                     close_page(
                         &mut pages,
                         &mut current,
                         current_section,
                         doc,
                         &mut first_page_of_section,
+                        &mut column,
                     );
                     last = None;
                     moved = Some(moved_start);
@@ -1300,6 +1347,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         current_section,
                         doc,
                         &mut first_page_of_section,
+                        &mut column,
                     );
                     current_section = table.section;
                     first_page_of_section = true;
@@ -1316,8 +1364,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         current_section,
                         doc,
                         &mut first_page_of_section,
+                        &mut column,
                     );
                     last = None;
+                }
+
+                // T22a (the declared degradation): a table in a
+                // multi-column section flows at the COLUMN-ONE
+                // origin - the column cursor resets, so the table
+                // and everything after it continue in column 1 (the
+                // engine owns the honest reason; tables never thread
+                // through columns in this perimeter).
+                if frame.column_count > 1 {
+                    column.current = 0;
+                    column.start = current.len();
                 }
 
                 let bt = table.border_tw;
@@ -1477,6 +1537,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     current_section,
                                     doc,
                                     &mut first_page_of_section,
+                                    &mut column,
                                 );
                                 last = None;
                                 e_prev = None;
@@ -1510,6 +1571,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     current_section,
                                     doc,
                                     &mut first_page_of_section,
+                                    &mut column,
                                 );
                                 last = None;
                                 e_prev = None;
@@ -1557,6 +1619,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 current_section,
                 doc,
                 &mut first_page_of_section,
+                &mut column,
             );
             current_section = para.section;
             first_page_of_section = true;
@@ -1572,6 +1635,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 current_section,
                 doc,
                 &mut first_page_of_section,
+                &mut column,
             );
             last = None;
         }
@@ -1658,6 +1722,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 current_section,
                 doc,
                 &mut first_page_of_section,
+                &mut column,
             );
             last = None;
         }
@@ -1668,6 +1733,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         current_section,
         doc,
         &mut first_page_of_section,
+        &mut column,
     );
     Ok(pages)
 }

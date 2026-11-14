@@ -82,14 +82,14 @@ fn styles() -> String {
 /// Composes a document whose body carries the given raw XML under a
 /// two-column section.
 fn compose_two_column(dir: &TempDir, body: &str) -> engine::Composed {
-    write_probe_font(&dir);
+    write_probe_font(dir);
     let spec = DocxSpec::a4(&[])
         .with_extra_body(body)
         .with_styles(&styles())
         .with_sectpr(TWO_COL_SECTPR);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
-        fonts: font_config(&dir),
+        fonts: font_config(dir),
     })
     .expect("the hermetic engine builds");
     engine.compose(&docx).expect("the fixture composes")

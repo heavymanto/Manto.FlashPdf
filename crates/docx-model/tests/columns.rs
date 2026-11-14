@@ -97,14 +97,12 @@ fn duplicated_cols_first_wins() {
     // shape of the synthetic corpus twins (mkt-09, mkt-10, tec-10),
     // where the golden master renders the first element's 2 columns
     // and ignores the second's gap entirely.
-    let document = parse_body(
-        concat!(
-            r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr>"#,
-            r#"<w:cols w:num="2" w:space="425"/>"#,
-            r#"<w:cols w:space="720"/>"#,
-            r#"</w:sectPr>"#,
-        ),
-    );
+    let document = parse_body(concat!(
+        r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr>"#,
+        r#"<w:cols w:num="2" w:space="425"/>"#,
+        r#"<w:cols w:space="720"/>"#,
+        r#"</w:sectPr>"#,
+    ));
     match columns_of(&document) {
         ColumnLayout::Multiple { count, space_tw } => {
             assert_eq!(count, 2);
@@ -121,15 +119,13 @@ fn explicit_col_children_keep_the_multicolumn_reason() {
     // widths) is not modeled: the reason stays so the engine can
     // decide the fallback, and the model still carries the declared
     // count and gap for the degraded equal grid.
-    let document = parse_body(
-        concat!(
-            r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr>"#,
-            r#"<w:cols w:num="2" w:space="360">"#,
-            r#"<w:col w:w="4000"/>"#,
-            r#"<w:col w:w="2000"/>"#,
-            r#"</w:cols></w:sectPr>"#,
-        ),
-    );
+    let document = parse_body(concat!(
+        r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr>"#,
+        r#"<w:cols w:num="2" w:space="360">"#,
+        r#"<w:col w:w="4000"/>"#,
+        r#"<w:col w:w="2000"/>"#,
+        r#"</w:cols></w:sectPr>"#,
+    ));
     match columns_of(&document) {
         ColumnLayout::Multiple { count, space_tw } => {
             assert_eq!(count, 2);

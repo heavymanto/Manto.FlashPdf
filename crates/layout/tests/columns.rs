@@ -167,8 +167,12 @@ fn column_top_reanchors_without_before_and_step() {
 #[test]
 fn column_origin_follows_the_width_plus_gap_law() {
     // Law L1 pinned on its own: the 14th line of a plain paragraph
-    // opens column 2 at text_left + col_width + gap = 4200.
-    let pages = run(&document(vec![para(lines(body(), 14))]));
+    // opens column 2 at text_left + col_width + gap = 4200. Widow
+    // control off: the plain geometric break (the retreat has its
+    // own test).
+    let mut para = para(lines(body(), 14));
+    para.widow_control = false;
+    let pages = run(&document(vec![para]));
     assert_eq!(pages.len(), 1);
     assert_eq!(placed(&pages[0])[13], (4200, 1200));
 }
@@ -182,7 +186,10 @@ fn widow_retreat_moves_into_the_next_column() {
     // of column 1 (baseline 4800) and its second beyond the bottom:
     // the orphan rule (R-12 D5) moves the whole of B into column 2,
     // leaving the last slot of column 1 empty.
-    let pages = run(&document(vec![para(lines(body(), 12)), para(lines(body(), 2))]));
+    let pages = run(&document(vec![
+        para(lines(body(), 12)),
+        para(lines(body(), 2)),
+    ]));
     assert_eq!(pages.len(), 1);
     let placed = placed(&pages[0]);
     assert_eq!(placed.len(), 14);
@@ -193,7 +200,9 @@ fn widow_retreat_moves_into_the_next_column() {
     assert_eq!(placed[13], (4200, 1500));
     // The orphaned slot of column 1 stays empty: no line at 4800.
     assert!(
-        !placed.iter().any(|&(x, baseline)| x == 1000 && baseline == 4800),
+        !placed
+            .iter()
+            .any(|&(x, baseline)| x == 1000 && baseline == 4800),
         "the widow retreat must leave the last column-1 slot empty"
     );
 }
@@ -245,7 +254,11 @@ fn table_in_multicolumn_section_resets_to_column_one() {
     // 1510 + round(100+200) + 10 = 1820 - all at x=1000.
     let placed = placed(&pages[0]);
     assert_eq!(placed[13], (4200, 1200), "A's 14th line opens column 2");
-    assert_eq!(placed[14], (1000, 1820), "B must flow in column 1 after the table");
+    assert_eq!(
+        placed[14],
+        (1000, 1820),
+        "B must flow in column 1 after the table"
+    );
 }
 
 // --- the box height and the fit stay per-column ------------------------------

@@ -84,13 +84,24 @@ pub fn compose_document(
         .iter()
         .map(|section| {
             let page = &section.page;
+            // T22a: the column geometry of the production law -
+            // per-column width, count and gap from `w:cols`.
+            let (column_count, column_gap_tw) = match section.columns {
+                docx_model::ColumnLayout::Single => (1u32, 0i32),
+                docx_model::ColumnLayout::Multiple { count, space_tw } => (count, space_tw.get()),
+            };
+            let filo = page.width.get() - page.margins.left.get() - page.margins.right.get();
             SectionFrame {
                 text_top_tw: page.margins.top.get(),
                 text_bottom_tw: page.height.get() - page.margins.bottom.get(),
                 text_left_tw: page.margins.left.get(),
-                column_width_tw: page.width.get()
-                    - page.margins.left.get()
-                    - page.margins.right.get(),
+                column_width_tw: if column_count > 1 {
+                    (filo - (column_count as i32 - 1) * column_gap_tw) / column_count as i32
+                } else {
+                    filo
+                },
+                column_count,
+                column_gap_tw,
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,

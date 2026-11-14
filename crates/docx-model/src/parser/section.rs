@@ -25,6 +25,9 @@ pub(crate) struct SectionProps {
     pub(crate) columns: ColumnLayout,
     /// `w:titlePg` (T20a, law L2).
     pub(crate) title_page: bool,
+    /// R-15: a `w:cols` was already read in this sectPr - the
+    /// first wins, the duplicates are ignored.
+    pub(crate) seen_cols: bool,
 }
 
 impl Default for SectionProps {
@@ -39,6 +42,7 @@ impl Default for SectionProps {
             headers_footers: HeadersFooters::default(),
             columns: ColumnLayout::default(),
             title_page: false,
+            seen_cols: false,
         }
     }
 }
@@ -116,14 +120,49 @@ fn handle_section_element(
             scanner.skip_content(empty)?;
         }
         "w:cols" => {
+            // R-15 (ratified 10 Nov 2026): when one sectPr carries
+            // more than one `w:cols`, the first wins and the rest
+            // are ignored - the shape of the synthetic corpus twins,
+            // where the golden master honors the first element only.
+            if props.seen_cols {
+                scanner.skip_content(empty)?;
+                return Ok(());
+            }
+            props.seen_cols = true;
             let count = scanner.attribute_u32(element, "w:num")?.unwrap_or(1);
+            // T22a: the gap is part of the model (law L1). The
+            // ECMA-376 default is 720 twips (0.5").
+            let space_tw = scanner
+                .attribute_twips(element, "w:space")?
+                .unwrap_or(Twips::new(720));
+            // The explicit unequal grid (`w:col` children with
+            // per-column widths) is not modeled: the honest reason
+            // survives so the engine can decide the fallback. The
+            // equal grid is benign - no reason stands.
+            let mut explicit_cols = false;
+            if !empty {
+                let depth = scanner.depth;
+                loop {
+                    match scanner.next()? {
+                        Event::Start(child) | Event::Empty(child) => {
+                            if child.name().as_ref() == "w:col" {
+                                explicit_cols = true;
+                            }
+                        }
+                        Event::End(_) if scanner.depth < depth => break,
+                        Event::Eof => return Err(scanner.xml_error()),
+                        _ => {}
+                    }
+                }
+            }
             if count > 1 {
-                props.columns = ColumnLayout::Multiple { count };
-                context.note_unsupported(Feature::MultiColumn);
+                props.columns = ColumnLayout::Multiple { count, space_tw };
+                if explicit_cols {
+                    context.note_unsupported(Feature::MultiColumn);
+                }
             } else {
                 props.columns = ColumnLayout::Single;
             }
-            scanner.skip_content(empty)?;
         }
         "w:titlePg" => {
             // T20a, law L2: the flag suppresses the default

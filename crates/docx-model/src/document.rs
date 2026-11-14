@@ -97,8 +97,9 @@ pub struct Section {
     /// `w:titlePg` (T20a, law L2): suppresses the default
     /// header/footer on the first page of this section.
     pub title_page: bool,
-    /// Column layout: single is the MVP; more columns go to the
-    /// unsupported list (`Feature::MultiColumn`).
+    /// Column layout (T22a): the equal-width grid is modeled; the
+    /// explicit unequal grid keeps its `Feature::MultiColumn`
+    /// reason.
     pub columns: ColumnLayout,
     /// The section body: paragraphs and tables, in order.
     pub body: Vec<Block>,
@@ -235,15 +236,22 @@ pub struct NoteEntry {
     pub paragraphs: Vec<Paragraph>,
 }
 
-/// Column layout of a section (I-02 minor enum, decision 6).
+/// Column layout of a section (I-02 minor enum, decision 6; T22a
+/// amendment): the equal-width grid is modeled - `space_tw` is the
+/// `w:space` gap (ECMA-376 default 720 twips).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ColumnLayout {
-    /// One text column: the MVP.
+    /// One text column.
     #[default]
     Single,
-    /// N text columns; goes to the unsupported list
-    /// (`Feature::MultiColumn`).
-    Multiple { count: u32 },
+    /// N equal text columns, `space_tw` apart; the explicit unequal
+    /// grid (`w:col` children) keeps its `Feature::MultiColumn`
+    /// reason and degrades onto this equal grid.
+    Multiple {
+        count: u32,
+        /// The `w:space` gap between adjacent columns, in twips.
+        space_tw: mantoconvert_units::Twips,
+    },
 }
 
 /// Core document properties (I-02, §13.2-6): the subset of

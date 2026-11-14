@@ -85,7 +85,10 @@ fn landscape_section_carries_headers_and_columns() {
             first_footer: None,
         },
         title_page: false,
-        columns: ColumnLayout::Multiple { count: 2 },
+        columns: ColumnLayout::Multiple {
+            count: 2,
+            space_tw: Twips::new(720),
+        },
         body: Vec::new(),
     };
     let document = Document::from_parts(
@@ -106,7 +109,7 @@ fn landscape_section_carries_headers_and_columns() {
     );
     assert!(matches!(
         section.columns,
-        ColumnLayout::Multiple { count: 2 }
+        ColumnLayout::Multiple { count: 2, .. }
     ));
 }
 
