@@ -68,6 +68,18 @@ documents worse. New state: 4 identico / 21 accettabile / 1 diverso,
 quality gate 25/26 = 96%. The R_TITLE_ZONE and R_TITLE_THREE_LINES
 reasons left the taxonomy with their classes.
 
+Third re-freeze (14 Nov 2026, T18a, campaign "50 uguali"): the
+first-line geometry lives in the breaking thread now (first line
+owns its box: left-hanging widened / left+firstLine narrowed,
+break_lines_with(first, rest)). features/f-05 moved from diverso to
+accettabile (min_ssim 0.960906 >= 0.93) - the first-line class of
+lines-L3 closed with the same change (27 paragraphs removed from
+the frozen lines expectations). The R_INDENT_GEOMETRY reason left
+the taxonomy: its class is empty. New state: 4 identico / 22
+accettabile / 0 diverso, quality gate 26/26 = 100% of the text-only
+slice. Evidence: TMP/t18/t18a (diff-lines-freeze.txt,
+raster-gate.txt).
+
 Usage (from the repo root or anywhere):
     python -X utf8 tools/fixgen_t12_l3.py
 """
@@ -90,11 +102,9 @@ TIER_ORDER = {"features": 0, "synthetic": 1, "laundered": 2, "stress": 3}
 #: end, their six documents (leg-02 x2, sci-01 x2, sci-02 x2) moved
 #: from diverso to accettabile. The evidence text survives in the
 #: docstring history above.
-R_INDENT_GEOMETRY = (
-    "first-line/hanging indent geometry on 3 paragraphs (T10 gap, "
-    "first-line class) + pBdr bottom rule not drawn (T12 gap) + title "
-    "color off by one (#17365C vs #17365D, micro-task T12b)"
-)
+#: R_INDENT_GEOMETRY was removed at the T18a re-freeze (14 Nov 2026):
+#: the first-line geometry lives in the breaking thread, f-05 moved
+#: to accettabile and the reason has no document left.
 #: The f-06 boundary-drift reason was removed at the T12a re-freeze
 #: (12 Nov 2026): the exact line-box fix moved the document to
 #: accettabile (min_ssim 0.951875 >= 0.93).
@@ -102,9 +112,7 @@ R_INDENT_GEOMETRY = (
 #: x2, sci-02 x2) left the taxonomy at the T12e re-freeze (13 Nov
 #: 2026): the tracking/kern law is modeled, the six documents moved
 #: to accettabile.
-REASONS = {
-    "features/f-05": R_INDENT_GEOMETRY,
-}
+REASONS: dict[str, str] = {}
 EXPECTED_DIVERGENT = set(REASONS)
 
 RECORD = re.compile(
@@ -146,9 +154,7 @@ labels = sorted(
     key=lambda label: (TIER_ORDER[label.split("/")[0]], label.split("/")[1]),
 )
 
-REASON_NAMES = {
-    R_INDENT_GEOMETRY: "R_INDENT_GEOMETRY",
-}
+REASON_NAMES: dict[str, str] = {}
 
 out = []
 out.append(

@@ -16,15 +16,12 @@
 //! deliberate act justified in the TDD report. Every reason is
 //! backed by the structural flags of the report or by the session
 //! evidence (TMP probes): a documented lacuna of the breaking slice
-//! (first-line geometry, vertAlign, multi-column sections; the
-//! numbering and tracking/kerning lacunas closed with T12f/T12e) or
+//! (vertAlign, multi-column sections; the numbering, tracking/kerning
+//! and first-line lacunas closed with T12f/T12e/T18a) or
 //! a mirror limit of the text extract
 //! (hard breaks as spaces).
 const R_BR_PAGE: &str = "hard page break (w:br type=page) mirrored as a space by the text extract";
 const R_BR_LINE: &str = "hard line break (w:br type=line) mirrored as a space by the text extract";
-const R_HANGING: &str = "hanging indent: the first-line geometry is outside the breaking thread";
-const R_FIRST_LINE: &str =
-    "first-line indent: the first-line geometry is outside the breaking thread";
 const R_VERT_ALIGN: &str = "super/subscript runs (w:vertAlign) shaped at full size";
 const R_COLUMNS: &str = "two-column section with duplicate w:cols: the reference honors the first (2 columns), the model the last (single)";
 
@@ -57,12 +54,6 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         id: "f-03",
         not_comparable: &[],
         divergent: &[(1, R_VERT_ALIGN)],
-    },
-    ExpectedDoc {
-        tier: "features",
-        id: "f-05",
-        not_comparable: &[],
-        divergent: &[(4, R_FIRST_LINE), (5, R_FIRST_LINE), (6, R_FIRST_LINE)],
     },
     ExpectedDoc {
         tier: "features",
@@ -134,71 +125,37 @@ pub const EXPECTED: &[ExpectedDoc] = &[
         tier: "synthetic",
         id: "leg-05",
         not_comparable: &[],
-        divergent: &[
-            (21, R_HANGING),
-            (22, R_HANGING),
-            (23, R_HANGING),
-            (25, R_BR_PAGE),
-        ],
+        divergent: &[(25, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "leg-06",
         not_comparable: &[],
-        divergent: &[(28, R_HANGING), (31, R_BR_PAGE)],
+        divergent: &[(31, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "leg-07",
         not_comparable: &[],
-        divergent: &[
-            (26, R_HANGING),
-            (27, R_HANGING),
-            (28, R_HANGING),
-            (29, R_HANGING),
-            (31, R_BR_PAGE),
-        ],
+        divergent: &[(31, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "leg-08",
         not_comparable: &[],
-        divergent: &[
-            (26, R_HANGING),
-            (27, R_HANGING),
-            (28, R_HANGING),
-            (30, R_HANGING),
-            (31, R_HANGING),
-            (32, R_BR_PAGE),
-        ],
+        divergent: &[(32, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "leg-09",
         not_comparable: &[],
-        divergent: &[
-            (26, R_HANGING),
-            (27, R_HANGING),
-            (28, R_HANGING),
-            (30, R_HANGING),
-            (32, R_BR_PAGE),
-            (53, R_VERT_ALIGN),
-        ],
+        divergent: &[(32, R_BR_PAGE), (53, R_VERT_ALIGN)],
     },
     ExpectedDoc {
         tier: "synthetic",
         id: "leg-10",
         not_comparable: &[],
-        divergent: &[
-            (26, R_HANGING),
-            (27, R_HANGING),
-            (28, R_HANGING),
-            (29, R_HANGING),
-            (30, R_HANGING),
-            (31, R_HANGING),
-            (32, R_HANGING),
-            (33, R_BR_PAGE),
-        ],
+        divergent: &[(33, R_BR_PAGE)],
     },
     ExpectedDoc {
         tier: "synthetic",

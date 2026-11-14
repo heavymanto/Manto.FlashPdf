@@ -21,17 +21,12 @@ line-box fix (errata R-02 par. 4.7 + R-04 par. 4.1), the only class
 that moved on the whole slice."""
 
 
-#: Reason: see tools/fixgen_t12_l3.py for the evidence.
-R_INDENT_GEOMETRY = (
-    "first-line/hanging indent geometry on 3 paragraphs (T10 gap, first-line class) + pBdr bottom rule not drawn (T12 gap) + title color off by one (#17365C vs #17365D, micro-task T12b)"
-)
-
 #: (tier, id, class) of every document of the gate.
 EXPECTED: list[tuple[str, str, str]] = [
     ("features", "f-01", "accettabile"),
     ("features", "f-02", "identico"),
     ("features", "f-04", "accettabile"),
-    ("features", "f-05", "diverso"),
+    ("features", "f-05", "accettabile"),
     ("features", "f-06", "accettabile"),
     ("features", "f-07", "accettabile"),
     ("synthetic", "com-01", "accettabile"),
@@ -58,5 +53,4 @@ EXPECTED: list[tuple[str, str, str]] = [
 
 #: "tier/id" -> reason, for every document expected to be diverso.
 REASONS: dict[str, str] = {
-    "features/f-05": R_INDENT_GEOMETRY,
 }
