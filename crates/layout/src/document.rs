@@ -12,7 +12,7 @@ use shaping::LineMetrics;
 
 use crate::error::LayoutError;
 use crate::page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTableRow};
-use crate::table::{FlowBlock, TableCellFlow, TableFlow};
+use crate::table::{CellBlock, FlowBlock, TableCellFlow, TableFlow};
 
 /// The geometry of one section (I-06, R-12 D1): the text area and
 /// its column grid, in twips.
@@ -260,12 +260,34 @@ enum Placed {
 }
 
 /// The result of placing one row's lines (I-06 amendment, T17d):
-/// the placed fragment, its running content bottom and the
-/// remaining cursor (`None` when the row completed).
+/// the placed fragment, its running content bottom, the nested
+/// fragments the row's cell blocks placed (T22b) and the remaining
+/// cursor (`None` when the row completed).
 struct RowPlacement {
     lines: Vec<PageCellLine>,
+    nested: Vec<NestedRow>,
     content_bottom: i32,
     remaining: Option<(usize, usize, usize)>,
+}
+
+/// One nested-table row fragment placed inside a host cell (T22b):
+/// the table it belongs to, its absolute left edge and clip, and
+/// the row geometry itself. The caller pushes the host row first,
+/// then the nested fragments in placement order.
+struct NestedRow {
+    table: usize,
+    left_tw: i32,
+    clip_right_tw: i32,
+    row: PageTableRow,
+}
+
+/// The anchor of the next cell block within one cell (T22b): the
+/// last placed line's cell-paragraph coordinates and baseline, or
+/// the nested table's footprint end. `None` re-anchors at the
+/// fragment's content top (the fresh-fragment law).
+enum CellAnchor {
+    Line((usize, usize, i32)),
+    TableFootprint(i32),
 }
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
@@ -641,16 +663,30 @@ fn page_rules(doc: &Document, lines: &[PageLine]) -> Vec<PageRule> {
 /// merging into the trailing table entry when it is the same
 /// table (contiguity: the walk places a table's rows before any
 /// later block, so a page carries one entry per table stint).
-fn push_row(current: &mut Vec<Placed>, table: usize, left_tw: i32, row: PageTableRow) {
-    match current.last_mut() {
-        Some(Placed::Table(entry)) if entry.table == table => entry.rows.push(row),
-        _ => current.push(Placed::Table(PageTable {
-            table,
-            left_tw,
-            rows: vec![row],
-            clip_right_tw: None,
-        })),
+/// T22b: the search scans from the END - a nested table's entry
+/// intervenes between two host-row pushes, and the host rows must
+/// still land in one entry.
+fn push_row(
+    current: &mut Vec<Placed>,
+    table: usize,
+    left_tw: i32,
+    clip_right_tw: Option<i32>,
+    row: PageTableRow,
+) {
+    if let Some(Placed::Table(entry)) = current
+        .iter_mut()
+        .rev()
+        .find(|item| matches!(item, Placed::Table(entry) if entry.table == table))
+    {
+        entry.rows.push(row);
+        return;
     }
+    current.push(Placed::Table(PageTable {
+        table,
+        left_tw,
+        rows: vec![row],
+        clip_right_tw,
+    }));
 }
 
 /// Close the page under construction (I-06): pages only
@@ -757,19 +793,85 @@ fn departing_line<'a>(
     })
 }
 
+/// The departing unit of a placed row fragment (T22b, law LN5):
+/// the argmax of `baseline + D_eff` over the host row's lines and
+/// the nested fragments in placement order - the host wins ties,
+/// a nested fragment replaces it only when strictly deeper (the
+/// frozen `max_by_key` behavior within one fragment is kept). The
+/// unit points at the winning LINE: a nested winner is a
+/// `LastUnit::Cell` into the nested table, so the outgoing law
+/// reads it through the ordinary table->paragraph arithmetic.
+fn departing_unit(
+    tables: &[TableFlow],
+    ti: usize,
+    ri: usize,
+    lines: &[PageCellLine],
+    nested: &[NestedRow],
+) -> Option<(i32, LastUnit)> {
+    let mut best: Option<(i32, LastUnit)> = None;
+    if let Some(line) = departing_line(&tables[ti], ri, lines) {
+        let para = &tables[ti].rows[ri].cells[line.cell].paragraphs[line.paragraph];
+        let l = &para.lines[line.line];
+        let eff = effective_metrics(&para.line_rule, l);
+        best = Some((
+            line.baseline_tw + descent_tw(&eff),
+            LastUnit::Cell {
+                table: ti,
+                row: ri,
+                cell: line.cell,
+                paragraph: line.paragraph,
+                line: line.line,
+                baseline_tw: line.baseline_tw,
+            },
+        ));
+    }
+    for fragment in nested {
+        let table = &tables[fragment.table];
+        let Some(line) = departing_line(table, fragment.row.row, &fragment.row.lines) else {
+            continue;
+        };
+        let para = &table.rows[fragment.row.row].cells[line.cell].paragraphs[line.paragraph];
+        let l = &para.lines[line.line];
+        let eff = effective_metrics(&para.line_rule, l);
+        let bottom = line.baseline_tw + descent_tw(&eff);
+        if best.as_ref().is_none_or(|(cb, _)| bottom > *cb) {
+            best = Some((
+                bottom,
+                LastUnit::Cell {
+                    table: fragment.table,
+                    row: fragment.row.row,
+                    cell: line.cell,
+                    paragraph: line.paragraph,
+                    line: line.line,
+                    baseline_tw: line.baseline_tw,
+                },
+            ));
+        }
+    }
+    best
+}
+
 /// Places as many lines of one row as fit below `content_top`
 /// (I-06 amendment, T17d): the cells walk left to right, each
-/// cell's first remaining line anchoring one effective ascent
-/// below the content top, the following lines stepping with the
-/// cell's own R-02/R-04 rhythm. The fit test is
+/// cell's blocks in document order (T22b - the pre-T22b convention
+/// reads the paragraphs in vector order), a paragraph line
+/// anchoring per the cell rhythm, a nested table placing all its
+/// rows atomically (laws LN1-LN5). The fit test is
 /// `baseline + D_eff <= bottom` on the content only (the strokes
 /// are T17e render output); the progress rule places a line on a
 /// page that is completely empty - `page_empty` AND an empty
 /// fragment: mid-fragment the empty page buffer alone is not the
 /// progress condition, or a row taller than a page would never
-/// split.
+/// split. A nested table that does not fit defers whole (atomic
+/// for the row split): the placed fragments before it survive in
+/// the split fragment, the failing table's rows are discarded.
+#[allow(clippy::too_many_arguments)] // T22b: the slice+index pair
+// replaces the borrowed table so the nested recursion can reach
+// the sibling tables; the signature grows by exactly that pair
+// (the engine precedent on `assemble_document`).
 fn place_row_lines(
-    table: &TableFlow,
+    tables: &[TableFlow],
+    ti: usize,
     ri: usize,
     left_tw: i32,
     content_top: i32,
@@ -777,62 +879,211 @@ fn place_row_lines(
     page_empty: bool,
     cursor: (usize, usize, usize),
 ) -> RowPlacement {
+    let table = &tables[ti];
     let row = &table.rows[ri];
     let mut lines = Vec::new();
+    let mut nested: Vec<NestedRow> = Vec::new();
     // The running content bottom starts at the row boundary.
     let mut content_bottom = content_top - table.border_tw;
-    let (mut ci, mut cp, mut cl) = cursor;
+    let (mut ci, mut cb, mut cl) = cursor;
     while ci < row.cells.len() {
         let cell = &row.cells[ci];
-        // The previous line placed in THIS cell (None: the next
-        // line is the cell's first remaining one and anchors at
-        // the content top - the per-cell re-anchor of the split
+        // The cell's effective block list (T22b): the declared
+        // blocks, or the paragraphs in vector order - the
+        // pre-T22b convention, where the block index IS the
+        // paragraph index (the cursor keeps its legacy shape).
+        let block_list: Vec<CellBlock> = if cell.blocks.is_empty() {
+            (0..cell.paragraphs.len())
+                .map(CellBlock::Paragraph)
+                .collect()
+        } else {
+            cell.blocks.to_vec()
+        };
+        // The anchor of the next block in this cell (None: the
+        // next line is the cell's first remaining one and anchors
+        // at the content top - the per-cell re-anchor of the split
         // law).
-        let mut prev: Option<(usize, usize, i32)> = None;
-        while cp < cell.paragraphs.len() {
-            let para = &cell.paragraphs[cp];
-            while cl < para.lines.len() {
-                let line = &para.lines[cl];
-                let eff = effective_metrics(&para.line_rule, line);
-                let baseline = match prev {
-                    None => content_top + ascent_tw(&eff),
-                    Some((pp, pl, pb)) => pb + cell_step(cell, (pp, pl), (cp, cl), &eff),
-                };
-                if baseline + descent_tw(&eff) > bottom && !(page_empty && lines.is_empty()) {
-                    return RowPlacement {
-                        lines,
-                        content_bottom,
-                        remaining: Some((ci, cp, cl)),
-                    };
+        let mut prev: Option<CellAnchor> = None;
+        while cb < block_list.len() {
+            match block_list[cb] {
+                CellBlock::Paragraph(pp) => {
+                    let para = &cell.paragraphs[pp];
+                    while cl < para.lines.len() {
+                        let line = &para.lines[cl];
+                        let eff = effective_metrics(&para.line_rule, line);
+                        let baseline = match prev {
+                            None => content_top + ascent_tw(&eff),
+                            Some(CellAnchor::Line((pp2, pl2, pb))) => {
+                                pb + cell_step(cell, (pp2, pl2), (pp, cl), &eff)
+                            }
+                            // LN3: the paragraph follows a nested
+                            // table - one ascent below the
+                            // footprint end, like a normal cell
+                            // paragraph.
+                            Some(CellAnchor::TableFootprint(fp)) => fp + ascent_tw(&eff),
+                        };
+                        if baseline + descent_tw(&eff) > bottom && !(page_empty && lines.is_empty())
+                        {
+                            return RowPlacement {
+                                lines,
+                                nested,
+                                content_bottom,
+                                remaining: Some((ci, cb, cl)),
+                            };
+                        }
+                        lines.push(PageCellLine {
+                            cell: ci,
+                            paragraph: pp,
+                            line: cl,
+                            baseline_tw: baseline,
+                            box_tw: Box {
+                                x0_tw: left_tw + line.box_left_tw,
+                                y0_tw: baseline - ascent_tw(&eff),
+                                width_tw: line.box_width_tw,
+                                height_tw: ascent_tw(&eff) + descent_tw(&eff),
+                            },
+                        });
+                        content_bottom = content_bottom.max(baseline + descent_tw(&eff));
+                        prev = Some(CellAnchor::Line((pp, cl, baseline)));
+                        cl += 1;
+                    }
+                    cb += 1;
+                    cl = 0;
                 }
-                lines.push(PageCellLine {
-                    cell: ci,
-                    paragraph: cp,
-                    line: cl,
-                    baseline_tw: baseline,
-                    box_tw: Box {
-                        x0_tw: left_tw + line.box_left_tw,
-                        y0_tw: baseline - ascent_tw(&eff),
-                        width_tw: line.box_width_tw,
-                        height_tw: ascent_tw(&eff) + descent_tw(&eff),
-                    },
-                });
-                content_bottom = content_bottom.max(baseline + descent_tw(&eff));
-                prev = Some((cp, cl, baseline));
-                cl += 1;
+                CellBlock::Table(t) => {
+                    // T22b (laws LN1-LN5): the nested table places
+                    // all its rows atomically.
+                    let geometry = tables[t]
+                        .nested
+                        .as_ref()
+                        .expect("validated: a cell table carries its geometry");
+                    let nested_left = left_tw + geometry.left_rel_tw;
+                    let boundary = match prev {
+                        // LN3, the opening law: the cell content
+                        // top (declared, zero measured instances).
+                        None => content_top,
+                        Some(CellAnchor::Line((pp, pl, pb))) => {
+                            let prev_para = &cell.paragraphs[pp];
+                            let prev_line = &prev_para.lines[pl];
+                            let prev_eff = effective_metrics(&prev_para.line_rule, prev_line);
+                            // LN3: the previous line's content
+                            // bottom plus its paragraph's `after`
+                            // (the bottom border rides along, the
+                            // R-04 errata term of the cell
+                            // rhythm).
+                            pb + descent_tw(&prev_eff)
+                                + prev_para.spacing_after_tw.max(0)
+                                + border_bottom_tw(prev_para.border_bottom.as_ref())
+                        }
+                        // Adjacent tables share one stroke.
+                        Some(CellAnchor::TableFootprint(fp)) => fp,
+                    };
+                    let (rows, deepest, footprint_end) =
+                        place_nested_rows(tables, t, nested_left, boundary);
+                    if deepest > bottom && !(page_empty && lines.is_empty()) {
+                        // The atomic deferral: the nested table
+                        // moves whole with the rest of the row;
+                        // its own fragments are discarded, the
+                        // fragments placed before it survive.
+                        return RowPlacement {
+                            lines,
+                            nested,
+                            content_bottom,
+                            remaining: Some((ci, cb, 0)),
+                        };
+                    }
+                    nested.extend(rows);
+                    content_bottom = content_bottom.max(footprint_end);
+                    prev = Some(CellAnchor::TableFootprint(footprint_end));
+                    cb += 1;
+                    cl = 0;
+                }
             }
-            cp += 1;
-            cl = 0;
         }
         ci += 1;
-        cp = 0;
+        cb = 0;
         cl = 0;
     }
     RowPlacement {
         lines,
+        nested,
         content_bottom,
         remaining: None,
     }
+}
+
+/// Places ALL the rows of one nested table (T22b, laws LN1-LN3):
+/// atomic for the row split - every row places with an unlimited
+/// bottom (the fit against the page bottom is the caller's single
+/// post-check), the rows stack on one shared stroke, `continuation`
+/// and `split` stay false. Returns the fragments in placement
+/// order (deeper nested tables interleave), the deepest content
+/// bottom of the subtree (the fit-test input) and the footprint
+/// end - the last content bottom plus the bottom border band.
+fn place_nested_rows(
+    tables: &[TableFlow],
+    ti: usize,
+    left_tw: i32,
+    boundary: i32,
+) -> (Vec<NestedRow>, i32, i32) {
+    let table = &tables[ti];
+    let geometry = table
+        .nested
+        .as_ref()
+        .expect("validated: a cell table carries its geometry");
+    // LN2: the clip is the HOST cell's right border edge - the
+    // host's left border edge is the nested left minus the LN1
+    // relative.
+    let clip_right_tw = left_tw - geometry.left_rel_tw + geometry.clip_rel_tw;
+    let bt = table.border_tw;
+    let mut out: Vec<NestedRow> = Vec::new();
+    let mut deepest = boundary;
+    // The content bottom of the previous row (None: the table
+    // opens at the boundary).
+    let mut e_prev: Option<i32> = None;
+    for (ri, _) in table.rows.iter().enumerate() {
+        let b = match e_prev {
+            Some(e) => e,
+            None => boundary,
+        };
+        let content_top = b + bt;
+        let placement = place_row_lines(
+            tables,
+            ti,
+            ri,
+            left_tw,
+            content_top,
+            i32::MAX,
+            false,
+            (0, 0, 0),
+        );
+        // The unlimited bottom leaves nothing remaining.
+        let RowPlacement {
+            lines,
+            nested: deeper,
+            content_bottom,
+            ..
+        } = placement;
+        let height = content_bottom - b;
+        out.push(NestedRow {
+            table: ti,
+            left_tw,
+            clip_right_tw,
+            row: PageTableRow {
+                row: ri,
+                top_tw: b,
+                height_tw: height,
+                lines,
+                split: false,
+                continuation: false,
+            },
+        });
+        out.extend(deeper);
+        deepest = deepest.max(content_bottom);
+        e_prev = Some(content_bottom);
+    }
+    let footprint_end = e_prev.map_or(boundary, |e| e + bt);
+    (out, deepest, footprint_end)
 }
 
 /// Reject incoherent composition (I-06 errors): a section without
@@ -870,6 +1121,11 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
             )));
         }
     }
+    // T22b: the tables a cell block references (each exactly once)
+    // and the nesting graph the walk recurses through - a cycle
+    // would hang the paginator, so `validate` rejects it up front.
+    let mut cell_seen = vec![false; doc.tables.len()];
+    let mut cell_refs: Vec<Vec<usize>> = vec![Vec::new(); doc.tables.len()];
     for (i, table) in doc.tables.iter().enumerate() {
         if table.section >= doc.sections.len() {
             return Err(LayoutError::InvalidDocument(format!(
@@ -886,6 +1142,90 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
                         )));
                     }
                 }
+                // T22b: the cell's blocks - in range, each
+                // paragraph referenced exactly once (with blocks
+                // present), each table referenced once across the
+                // document, and the referenced table a nested one
+                // (the placement laws read its geometry).
+                if cell.blocks.is_empty() {
+                    continue;
+                }
+                let mut para_seen = vec![false; cell.paragraphs.len()];
+                for block in &cell.blocks {
+                    match *block {
+                        CellBlock::Paragraph(pp) => {
+                            if pp >= cell.paragraphs.len() {
+                                return Err(LayoutError::InvalidDocument(format!(
+                                    "table {i} has a cell block referencing paragraph {pp}, \
+                                     which does not exist"
+                                )));
+                            }
+                            if para_seen[pp] {
+                                return Err(LayoutError::InvalidDocument(format!(
+                                    "table {i} has a cell paragraph {pp} referenced by two blocks"
+                                )));
+                            }
+                            para_seen[pp] = true;
+                        }
+                        CellBlock::Table(t) => {
+                            if t >= doc.tables.len() {
+                                return Err(LayoutError::InvalidDocument(format!(
+                                    "table {i} has a cell block referencing table {t}, \
+                                     which does not exist"
+                                )));
+                            }
+                            if doc.tables[t].nested.is_none() {
+                                return Err(LayoutError::InvalidDocument(format!(
+                                    "table {i} references table {t} from a cell, \
+                                     which carries no nested geometry"
+                                )));
+                            }
+                            if cell_seen[t] {
+                                return Err(LayoutError::InvalidDocument(format!(
+                                    "table {t} is referenced by two cells"
+                                )));
+                            }
+                            cell_seen[t] = true;
+                            cell_refs[i].push(t);
+                        }
+                    }
+                }
+                if let Some(pp) = para_seen.iter().position(|referenced| !referenced) {
+                    return Err(LayoutError::InvalidDocument(format!(
+                        "table {i} has a cell paragraph {pp} referenced by no block"
+                    )));
+                }
+            }
+        }
+    }
+    // The nesting graph must be acyclic: the walk recurses through
+    // the cell blocks, and a cycle (a table nested inside itself,
+    // two tables mutually nested) would hang it.
+    let mut state = vec![0u8; doc.tables.len()];
+    for start in 0..doc.tables.len() {
+        if state[start] != 0 {
+            continue;
+        }
+        state[start] = 1;
+        let mut stack = vec![(start, 0usize)];
+        while let Some((node, index)) = stack.pop() {
+            if index < cell_refs[node].len() {
+                stack.push((node, index + 1));
+                let next = cell_refs[node][index];
+                match state[next] {
+                    0 => {
+                        state[next] = 1;
+                        stack.push((next, 0));
+                    }
+                    1 => {
+                        return Err(LayoutError::InvalidDocument(format!(
+                            "table {next} is nested inside itself (a cycle)"
+                        )));
+                    }
+                    _ => {}
+                }
+            } else {
+                state[node] = 2;
             }
         }
     }
@@ -967,6 +1307,13 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
                     if i >= doc.tables.len() {
                         return Err(LayoutError::InvalidDocument(format!(
                             "a block references table {i}, which does not exist"
+                        )));
+                    }
+                    // T22b: a table belongs to either the body
+                    // flow or one host cell, never both.
+                    if cell_seen[i] {
+                        return Err(LayoutError::InvalidDocument(format!(
+                            "table {i} is referenced by both a block and a cell"
                         )));
                     }
                 }
@@ -1468,7 +1815,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         fit_bottom = fit_bottom.min(floor);
                     }
                     let placement = place_row_lines(
-                        table,
+                        &doc.tables,
+                        ti,
                         ri,
                         left_tw,
                         content_top,
@@ -1479,12 +1827,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                     match placement.remaining {
                         None => {
-                            // The row (fragment) is complete.
-                            let dep = departing_line(table, ri, &placement.lines).map(|line| {
-                                (line.cell, line.paragraph, line.line, line.baseline_tw)
-                            });
+                            // The row (fragment) is complete. LN5:
+                            // the departing unit is the deepest
+                            // line, nested fragments included.
+                            let dep = departing_unit(
+                                &doc.tables,
+                                ti,
+                                ri,
+                                &placement.lines,
+                                &placement.nested,
+                            );
                             let RowPlacement {
                                 lines,
+                                nested,
                                 content_bottom,
                                 ..
                             } = placement;
@@ -1493,12 +1848,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // never materializes a page: it is
                             // recorded only when the page already
                             // carries content (L5: the merged region
-                            // belongs to its restart row).
-                            if !lines.is_empty() || !current.is_empty() {
+                            // belongs to its restart row). T22b: a
+                            // row that placed a nested table
+                            // materializes even without its own
+                            // line.
+                            if !lines.is_empty() || !nested.is_empty() || !current.is_empty() {
                                 push_row(
                                     &mut current,
                                     ti,
                                     left_tw,
+                                    None,
                                     PageTableRow {
                                         row: ri,
                                         top_tw: b,
@@ -1508,16 +1867,22 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         continuation,
                                     },
                                 );
+                                // T22b: the host row first, then the
+                                // nested fragments in placement
+                                // order - the page tables order
+                                // [host, nested].
+                                for fragment in nested {
+                                    push_row(
+                                        &mut current,
+                                        fragment.table,
+                                        fragment.left_tw,
+                                        Some(fragment.clip_right_tw),
+                                        fragment.row,
+                                    );
+                                }
                             }
-                            if let Some((cell, paragraph, line, baseline_tw)) = dep {
-                                last = Some(LastUnit::Cell {
-                                    table: ti,
-                                    row: ri,
-                                    cell,
-                                    paragraph,
-                                    line,
-                                    baseline_tw,
-                                });
+                            if let Some((_, unit)) = dep {
+                                last = Some(unit);
                                 table_started = true;
                                 at_document_start = false;
                             }
@@ -1551,11 +1916,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // placed lines stay as a split
                                 // fragment, the rest re-anchors on
                                 // the next page as a continuation.
+                                // T22b: the nested fragments placed
+                                // before the deferral survive into
+                                // the split fragment (the failing
+                                // table's rows were discarded
+                                // inside `place_row_lines`).
                                 let height = placement.content_bottom - b;
                                 push_row(
                                     &mut current,
                                     ti,
                                     left_tw,
+                                    None,
                                     PageTableRow {
                                         row: ri,
                                         top_tw: b,
@@ -1565,6 +1936,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         continuation,
                                     },
                                 );
+                                for fragment in placement.nested {
+                                    push_row(
+                                        &mut current,
+                                        fragment.table,
+                                        fragment.left_tw,
+                                        Some(fragment.clip_right_tw),
+                                        fragment.row,
+                                    );
+                                }
                                 table_started = true;
                                 close_page(
                                     &mut pages,

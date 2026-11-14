@@ -287,9 +287,11 @@ fn parse_tc(
                                 .push(crate::document::Block::Paragraph(paragraph));
                         }
                         "w:tbl" => {
-                            // Nesting is declared out of scope (2
-                            // cases in the 50): parsed, reported.
-                            context.note_unsupported(Feature::Table);
+                            // T22b: nesting is inside the perimeter -
+                            // parsed, no reason stands for a
+                            // well-formed nested table. The
+                            // grid-less and autofit notes stay with
+                            // `parse_table` (the shape laws).
                             let nested = parse_table(scanner, context, element_empty)?;
                             cell.content.push(crate::document::Block::Table(nested));
                         }

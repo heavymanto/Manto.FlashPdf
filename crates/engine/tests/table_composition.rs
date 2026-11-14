@@ -186,6 +186,13 @@ fn the_cell(composed: &Composed, row: usize, column: usize) -> &ComposedTableCel
     &the_table(composed).rows[row].cells[column]
 }
 
+/// The host cell of a nested-table fixture: the outer table
+/// interned AFTER the nested one (`tables[1]`), row 0, cell 0.
+fn the_host_cell(composed: &Composed) -> &ComposedTableCell {
+    assert_eq!(composed.tables.len(), 2, "nested fixture: two tables");
+    &composed.tables[1].rows[0].cells[0]
+}
+
 #[test]
 fn cell_shapes_at_the_column_minus_216_box() {
     // Law L1: the cell text boxes at column start + 108 from the
@@ -480,7 +487,7 @@ fn a_nested_table_composes_and_interns_before_its_host() {
         "tables[0] is the nested one"
     );
     assert_eq!(composed.tables[1].grid, vec![Twips::new(4000)]);
-    let cell = the_cell(&composed, 0, 0);
+    let cell = the_host_cell(&composed);
     assert_eq!(
         cell.paragraphs.len(),
         1,
@@ -507,7 +514,7 @@ fn a_non_empty_trailing_paragraph_after_the_nested_table_is_kept() {
     let outer = para("outer") + &nested + &para("tail");
     let body = table(&[4000], &row(&cell(4000, "", &outer)));
     let composed = fixture(&dir, &body);
-    let cell = the_cell(&composed, 0, 0);
+    let cell = the_host_cell(&composed);
     assert_eq!(cell.paragraphs.len(), 2);
     assert_eq!(
         cell.blocks,
@@ -555,11 +562,9 @@ fn nested_content_beyond_the_host_cell_is_clipped() {
     let dir = TempDir::new("nested-clip");
     let nested = table(
         &[2000, 2500, 4000],
-        &row(
-            &(cell(2000, "", &para("aa"))
-                + &cell(2500, "", &para("bb"))
-                + &cell(4000, "", &para("cc"))),
-        ),
+        &row(&(cell(2000, "", &para("aa"))
+            + &cell(2500, "", &para("bb"))
+            + &cell(4000, "", &para("cc")))),
     );
     let outer = para("outer") + &nested + &empty_para();
     let body = table(&[4000], &row(&cell(4000, "", &outer)));

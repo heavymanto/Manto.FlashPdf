@@ -223,11 +223,7 @@ fn doc_with(
     }
 }
 
-fn doc(
-    paragraphs: Vec<ParagraphFlow>,
-    tables: Vec<TableFlow>,
-    blocks: Vec<FlowBlock>,
-) -> Document {
+fn doc(paragraphs: Vec<ParagraphFlow>, tables: Vec<TableFlow>, blocks: Vec<FlowBlock>) -> Document {
     doc_with(frame(), paragraphs, tables, blocks)
 }
 
@@ -292,7 +288,11 @@ fn nested_table_places_inside_the_host_cell() {
     assert_eq!(line.box_tw.height_tw, 300);
     let nested = &tables[1];
     assert_eq!(nested.left_tw, 1000, "LN1: the host cell content-box left");
-    assert_eq!(nested.clip_right_tw, Some(3902), "LN2: the host cell right border edge");
+    assert_eq!(
+        nested.clip_right_tw,
+        Some(3902),
+        "LN2: the host cell right border edge"
+    );
     assert_eq!(nested.rows.len(), 1);
     let row = &nested.rows[0];
     assert_eq!(row.top_tw, 1310);
@@ -548,10 +548,7 @@ fn validation_rejects_incoherent_nested_blocks() {
     nested.nested = None;
     let error = err(&doc(
         Vec::new(),
-        vec![
-            host_table(vec![host_row(vec![host_cell(1)])]),
-            nested,
-        ],
+        vec![host_table(vec![host_row(vec![host_cell(1)])]), nested],
         vec![FlowBlock::Table(0)],
     ));
     assert!(matches!(error, LayoutError::InvalidDocument(_)));

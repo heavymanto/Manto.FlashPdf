@@ -33,8 +33,9 @@ use docx_model::{
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
 use layout::{
-    CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, LineNoteRef, NoteFlow,
-    Notes, Page, PageTable, ParagraphFlow, SectionFrame, TableCellFlow, TableFlow, TableRowFlow,
+    CellBlock, CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, LineNoteRef,
+    NestedGeometry, NoteFlow, Notes, Page, PageTable, ParagraphFlow, SectionFrame, TableCellFlow,
+    TableFlow, TableRowFlow,
 };
 use mantoconvert_units::Twips;
 use ooxml_pkg::Package;
@@ -300,6 +301,18 @@ pub fn assemble_document(
                 // onto the merged table.
                 for row in &fragment.rows {
                     for placed in &row.lines {
+                        // T22b (law LN2): a nested fragment's
+                        // content beyond the clip does not render -
+                        // a line starting at or past the host cell's
+                        // right border edge is dropped, a
+                        // straddling line renders whole (declared
+                        // lacuna).
+                        if fragment
+                            .clip_right_tw
+                            .is_some_and(|clip| placed.box_tw.x0_tw >= clip)
+                        {
+                            continue;
+                        }
                         let cell = &composed_table.rows[row.row].cells[placed.cell];
                         let composed = &cell.paragraphs[placed.paragraph].lines[placed.line];
                         let mut runs =
@@ -606,6 +619,23 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         verticals.sort_by_key(|vertical| vertical.x_tw.get());
     }
 
+    // T22b (law LN2): a nested fragment renders clipped at the
+    // host cell's right border edge - strokes and fills cut at the
+    // clip (dropped when they start at or past it), verticals at
+    // or past the clip dropped. A top-level fragment is its own
+    // bound: nothing is cut.
+    let clip = fragment.clip_right_tw;
+    let cut = |x1: i32| -> i32 { clip.map_or(x1, |clip| x1.min(clip)) };
+    fills.retain(|fill| clip.is_none_or(|clip| fill.x0_tw.get() < clip));
+    for fill in &mut fills {
+        fill.x1_tw = Twips::new(cut(fill.x1_tw.get()));
+    }
+    horizontals.retain(|stroke| clip.is_none_or(|clip| stroke.x0_tw.get() < clip));
+    for stroke in &mut horizontals {
+        stroke.x1_tw = Twips::new(cut(stroke.x1_tw.get()));
+    }
+    verticals.retain(|vertical| clip.is_none_or(|clip| vertical.x_tw.get() < clip));
+
     RenderTable {
         fills,
         horizontals,
@@ -703,6 +733,13 @@ pub struct ComposedTable {
     pub resolution: TableResolution,
     /// Rows, top to bottom.
     pub rows: Vec<ComposedTableRow>,
+    /// The host-cell geometry of a nested table (T22b, laws
+    /// LN1/LN2), in the HOST's border-edge coordinates: the
+    /// content-box left (`start + 108`) and the cell's right
+    /// border edge (`start + width + bt`). `None` on a top-level
+    /// table; `table_flow` folds the nested table's own indent
+    /// into the LN1 left edge.
+    pub host_cell_rel: Option<(i32, i32)>,
 }
 
 /// One composed table row (T17c): its height and its cells.
@@ -890,16 +927,17 @@ pub(crate) fn compose_document(
                             location: format!("body[{block_index}]"),
                         });
                     }
-                    if let Some(composed) = compose_table(
+                    if let Some(index) = compose_table(
                         docx_table,
                         section_index,
                         styles,
                         store,
                         shaper,
                         &mut cell_fonts,
+                        None,
+                        &mut tables,
                     )? {
-                        blocks.push(FlowBlock::Table(tables.len()));
-                        tables.push(composed);
+                        blocks.push(FlowBlock::Table(index));
                     }
                 }
                 // T19: an image inside a cell does not place (the
@@ -2269,12 +2307,14 @@ impl ImageTable {
 
 /// The walk services a cell composition needs (T17c): what
 /// `compose_table` already holds, with the cell font table the
-/// isolation law keeps apart from the render fonts.
+/// isolation law keeps apart from the render fonts and the table
+/// vector the T22b nested tables intern into.
 struct CellContext<'a> {
     styles: &'a Styles,
     store: &'a FontStore,
     shaper: &'a Shaper,
     fonts: &'a mut FontTable,
+    tables: &'a mut Vec<ComposedTable>,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -2283,11 +2323,23 @@ struct CellContext<'a> {
 /// left border, law L1; a `gridSpan` cell at the spanned width)
 /// and the row height as the max across the row's non-Continue
 /// cells (law L2). `None` when the table carries no grid: the
-/// parser's honest reason already covers it. Nested tables inside
-/// cells compose nothing (the outer cell's paragraphs still do);
-/// numbering inside cells renders no marker (gap 5 of the passo 0
-/// verbale); the `exact` line rule keeps its font metrics (the
-/// T12a box law is T17d territory, declared gap).
+/// parser's honest reason already covers it. A nested table inside
+/// a cell composes with T22b (laws LN1-LN5, verbale
+/// `TMP\t22\t22b\verbale-passo0.md`) and interns into `tables`
+/// BEFORE its host - the caller reserves its own index only after
+/// the composition returns, so the cell block references the lower
+/// index. `host` carries the cell box the nested table lives in -
+/// `(column start, column width, host border thickness)`, all in
+/// the HOST's border-edge coordinates - and is `None` for a
+/// top-level table; the render clip and the LN1 left edge derive
+/// from it. Numbering inside cells renders no marker (gap 5 of the
+/// passo 0 verbale); the `exact` line rule keeps its font metrics
+/// (the T12a box law is T17d territory, declared gap).
+#[allow(clippy::too_many_arguments)] // T22b: the nesting signature
+// gains the host cell box and the intern table - the host box is
+// what the LN1/LN2 geometry derives from, the vector is what the
+// intern-before-host law writes into (the T19 precedent on
+// `assemble_document`).
 fn compose_table(
     table: &Table,
     section: usize,
@@ -2295,11 +2347,24 @@ fn compose_table(
     store: &FontStore,
     shaper: &Shaper,
     fonts: &mut FontTable,
-) -> Result<Option<ComposedTable>, EngineError> {
+    host: Option<(i32, i32, i32)>,
+    tables: &mut Vec<ComposedTable>,
+) -> Result<Option<usize>, EngineError> {
     if table.grid.is_empty() {
         return Ok(None);
     }
     let resolution = styles.resolve_table(table);
+    // The border thickness the vertical and nested-geometry laws
+    // read (the ratified vocabulary: single sz=4 -> 10 tw on every
+    // side; a differentiated border set is a declared gap).
+    // Declared duplication of `table_flow`/`table_border_tw` (the
+    // T11a precedent).
+    let bt = match &resolution.borders.top {
+        Some(border) if border.style != docx_model::BorderStyle::Nil => {
+            round_twips(border.size_eighths as f64 / 8.0)
+        }
+        _ => 0,
+    };
     let mut rows = Vec::with_capacity(table.rows.len());
     for row in &table.rows {
         let mut cells = Vec::with_capacity(row.cells.len());
@@ -2321,25 +2386,29 @@ fn compose_table(
                     blocks: Vec::new(),
                 }
             } else {
+                let (paragraphs, blocks) = compose_cell_blocks(
+                    table,
+                    cell,
+                    &mut CellContext {
+                        styles,
+                        store,
+                        shaper,
+                        fonts,
+                        tables,
+                    },
+                    section,
+                    start_tw,
+                    width_tw,
+                    bt,
+                )?;
                 let composed = ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
                     shd: cell.shd,
-                    paragraphs: compose_cell_paragraphs(
-                        table,
-                        cell,
-                        &mut CellContext {
-                            styles,
-                            store,
-                            shaper,
-                            fonts,
-                        },
-                        start_tw,
-                        width_tw,
-                    )?,
-                    blocks: Vec::new(),
+                    paragraphs,
+                    blocks,
                 };
-                height_tw = height_tw.max(cell_height(&composed));
+                height_tw = height_tw.max(cell_height(tables, &composed));
                 composed
             };
             cells.push(composed);
@@ -2347,12 +2416,24 @@ fn compose_table(
         }
         rows.push(ComposedTableRow { height_tw, cells });
     }
-    Ok(Some(ComposedTable {
+    // T22b: the host-cell geometry of a nested table, in the
+    // HOST's border-edge coordinates (the host's grid origin):
+    // the content-box left (`start + 108`, law L1) and the right
+    // border edge of the cell (`start + width + bt`, law LN2).
+    // `table_flow` folds the nested table's own indent into the
+    // LN1 left edge.
+    let host_cell_rel =
+        host.map(|(start_tw, width_tw, host_bt)| (start_tw + 108, start_tw + width_tw + host_bt));
+    let composed = ComposedTable {
         section,
         grid: table.grid.clone(),
         resolution,
         rows,
-    }))
+        host_cell_rel,
+    };
+    let index = tables.len();
+    tables.push(composed);
+    Ok(Some(index))
 }
 
 /// Reshapes one composed table into the paginator's flow input
@@ -2371,6 +2452,16 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         }
         _ => 0,
     };
+    // T22b (laws LN1/LN2): the nested geometry travels host-edge
+    // relative - the LN1 left edge is the host cell's content-box
+    // left shifted by the nested table's own indent, the LN2 clip
+    // is the host cell's right border edge as composed.
+    let nested = composed
+        .host_cell_rel
+        .map(|(content_left, right_edge)| NestedGeometry {
+            left_rel_tw: content_left + composed.resolution.indent.map(|tw| tw.get()).unwrap_or(0),
+            clip_rel_tw: right_edge,
+        });
     TableFlow {
         section: composed.section,
         border_tw,
@@ -2400,102 +2491,166 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                     .collect(),
             })
             .collect(),
-        nested: None,
+        nested,
     }
 }
 
-/// Composes the paragraphs of one cell (T17c) on the cell box (law
-/// L1: `left = column start + 108`, `width = column - 216`): each
+/// Composes one cell's content blocks (T22b, laws LN3/LN4): the
+/// paragraphs and the nested tables in document order. A nested
+/// table composes on its declared grid (LN1) and interns BEFORE
+/// its host; the empty paragraph immediately after an interned
+/// table collapses to zero height (LN4, the measured Word
+/// behavior on leg-10 - the discriminator is the interned table
+/// block, so a grid-less nested keeps the following paragraph).
+/// A `gridSpan` cell composes at the spanned width.
+fn compose_cell_blocks(
+    table: &Table,
+    cell: &TableCell,
+    ctx: &mut CellContext<'_>,
+    section: usize,
+    start_tw: i32,
+    width_tw: i32,
+    host_bt: i32,
+) -> Result<(Vec<ComposedCellParagraph>, Vec<layout::CellBlock>), EngineError> {
+    let box_left_tw = start_tw + 108;
+    let box_width_tw = (width_tw - 216).max(0);
+    let width_pt = box_width_tw as f64 / 20.0;
+    let mut paragraphs = Vec::new();
+    let mut blocks = Vec::new();
+    // LN4: whether the previous content block was an interned
+    // nested table - the empty paragraph that follows collapses.
+    let mut after_table = false;
+    for block in &cell.content {
+        if let Block::Paragraph(paragraph) = block {
+            if after_table && paragraph_collapses(paragraph) {
+                // LN4: the paragraph disappears from both the
+                // paragraphs and the blocks - it owns no line.
+                after_table = false;
+                continue;
+            }
+            after_table = false;
+            let composed =
+                compose_cell_paragraph(table, paragraph, ctx, box_left_tw, box_width_tw, width_pt)?;
+            blocks.push(layout::CellBlock::Paragraph(paragraphs.len()));
+            paragraphs.push(composed);
+        } else if let Block::Table(nested) = block {
+            // T22b: the nested table composes on the declared
+            // grid and interns before this table - the host
+            // reserves its own index only after the
+            // composition returns. A grid-less nested composes
+            // nothing (the parser's honest reason stays) and
+            // the paragraph that follows does not collapse.
+            let host = Some((start_tw, width_tw, host_bt));
+            match compose_table(
+                nested,
+                section,
+                ctx.styles,
+                ctx.store,
+                ctx.shaper,
+                &mut *ctx.fonts,
+                host,
+                &mut *ctx.tables,
+            )? {
+                Some(index) => {
+                    blocks.push(layout::CellBlock::Table(index));
+                    after_table = true;
+                }
+                None => after_table = false,
+            }
+        }
+    }
+    Ok((paragraphs, blocks))
+}
+
+/// Whether a paragraph would compose to pilcrow lines only (the
+/// LN4 emptiness discriminator): every chunk empty and no image -
+/// the same condition that routes the walk to the pilcrow path.
+fn paragraph_collapses(paragraph: &Paragraph) -> bool {
+    segments(paragraph).iter().all(|segment| {
+        segment.image.is_none() && segment.chunks.iter().all(|chunk| chunk.text.is_empty())
+    })
+}
+
+/// Composes one cell paragraph (T17c) on the cell box (law
+/// L1: `left = column start + 108`, `width = column - 216`):
 /// resolves on the L7 underlay (docDefaults -> the table style
 /// chain's pPr -> the paragraph style chain -> the direct
 /// properties) and shapes through the same walk the body text
 /// uses, on the caller's dedicated font table. A hard page break
 /// inside a cell splits the segments but closes no page - the
 /// row-granular split is T17d (declared gap).
-fn compose_cell_paragraphs(
+fn compose_cell_paragraph(
     table: &Table,
-    cell: &TableCell,
+    paragraph: &Paragraph,
     ctx: &mut CellContext<'_>,
-    start_tw: i32,
-    width_tw: i32,
-) -> Result<Vec<ComposedCellParagraph>, EngineError> {
-    let box_left_tw = start_tw + 108;
-    let box_width_tw = (width_tw - 216).max(0);
-    let width_pt = box_width_tw as f64 / 20.0;
-    let mut out = Vec::new();
-    for block in &cell.content {
-        let Block::Paragraph(paragraph) = block else {
-            // A nested table inside a cell composes nothing (the
-            // passo 0 perimeter; the parser's reason stays).
+    box_left_tw: i32,
+    box_width_tw: i32,
+    width_pt: f64,
+) -> Result<ComposedCellParagraph, EngineError> {
+    let resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
+    let walk = Walk {
+        paragraph,
+        styles: ctx.styles,
+        shaper: ctx.shaper,
+        store: ctx.store,
+        alignment: resolved.alignment.unwrap_or_default(),
+        box_left_tw,
+        box_width_tw,
+        width_pt,
+    };
+    let fonts = &mut *ctx.fonts;
+    let mut flow_lines: Vec<LineFlow> = Vec::new();
+    let mut placed_lines: Vec<ComposedLine> = Vec::new();
+    for segment in segments(paragraph) {
+        // T19: cell composition places no image - the
+        // table-level reason already says so, the segment
+        // contributes no line of its own.
+        if segment.image.is_some() {
             continue;
+        }
+        // T18c: tabs inside cells keep the space mirror (a
+        // declared lacuna of the passo-0 census).
+        let chunks = mirror_tabs(&segment.chunks);
+        let (shape_runs, line_runs) = walk.runs(&chunks, fonts)?;
+        let shaped = if shape_runs.is_empty() {
+            None
+        } else {
+            Some(ctx.shaper.shape(&shape_runs)?)
         };
-        let resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
-        let walk = Walk {
-            paragraph,
-            styles: ctx.styles,
-            shaper: ctx.shaper,
-            store: ctx.store,
-            alignment: resolved.alignment.unwrap_or_default(),
-            box_left_tw,
-            box_width_tw,
-            width_pt,
-        };
-        let fonts = &mut *ctx.fonts;
-        let mut flow_lines: Vec<LineFlow> = Vec::new();
-        let mut placed_lines: Vec<ComposedLine> = Vec::new();
-        for segment in segments(paragraph) {
-            // T19: cell composition places no image - the
-            // table-level reason already says so, the segment
-            // contributes no line of its own.
-            if segment.image.is_some() {
-                continue;
+        match &shaped {
+            None => {
+                let (flow, placed) = walk.pilcrow(fonts)?;
+                flow_lines.push(flow);
+                placed_lines.push(placed);
             }
-            // T18c: tabs inside cells keep the space mirror (a
-            // declared lacuna of the passo-0 census).
-            let chunks = mirror_tabs(&segment.chunks);
-            let (shape_runs, line_runs) = walk.runs(&chunks, fonts)?;
-            let shaped = if shape_runs.is_empty() {
-                None
-            } else {
-                Some(ctx.shaper.shape(&shape_runs)?)
-            };
-            match &shaped {
-                None => {
+            Some(shaped) => {
+                let broken = shaped.break_lines(width_pt);
+                if broken.is_empty() {
                     let (flow, placed) = walk.pilcrow(fonts)?;
                     flow_lines.push(flow);
                     placed_lines.push(placed);
-                }
-                Some(shaped) => {
-                    let broken = shaped.break_lines(width_pt);
-                    if broken.is_empty() {
-                        let (flow, placed) = walk.pilcrow(fonts)?;
+                } else {
+                    for line in &broken {
+                        // Cells do not apply first-line geometry
+                        // (I-08 amendment T18a point 4: the
+                        // corpus vocabulary carries no `w:ind`
+                        // inside a cell).
+                        let (flow, placed) = walk.line(shaped, line, &line_runs, None, fonts)?;
                         flow_lines.push(flow);
                         placed_lines.push(placed);
-                    } else {
-                        for line in &broken {
-                            // Cells do not apply first-line geometry
-                            // (I-08 amendment T18a point 4: the
-                            // corpus vocabulary carries no `w:ind`
-                            // inside a cell).
-                            let (flow, placed) =
-                                walk.line(shaped, line, &line_runs, None, fonts)?;
-                            flow_lines.push(flow);
-                            placed_lines.push(placed);
-                        }
                     }
                 }
             }
         }
-        out.push(ComposedCellParagraph {
-            line_rule: line_rule(resolved.line_spacing),
-            spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
-            spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
-            border_bottom: resolved.border_bottom.clone(),
-            flow_lines,
-            lines: placed_lines,
-        });
     }
-    Ok(out)
+    Ok(ComposedCellParagraph {
+        line_rule: line_rule(resolved.line_spacing),
+        spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
+        spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
+        border_bottom: resolved.border_bottom.clone(),
+        flow_lines,
+        lines: placed_lines,
+    })
 }
 
 /// The height of one cell's content (law L2): `ascent(first) +
@@ -2504,38 +2659,127 @@ fn compose_cell_paragraphs(
 /// `line_advance_tw`, across paragraphs `boundary_advance_tw +
 /// max(after, before) + the bottom border`. A cell without
 /// paragraphs (a Continue cell) has no height.
-fn cell_height(cell: &ComposedTableCell) -> i32 {
-    let mut lines: Vec<(usize, &LineFlow)> = Vec::new();
-    for (index, paragraph) in cell.paragraphs.iter().enumerate() {
-        for line in &paragraph.flow_lines {
-            lines.push((index, line));
+///
+/// With blocks present (T22b, law LN3) the walk is anchored: a
+/// paragraph block steps like the cell rhythm, a nested table
+/// block contributes `after + (rows+1)·bt + Σ row heights` after
+/// the previous paragraph and anchors the paragraph that follows
+/// one ascent below its footprint end (the first block opens at
+/// the content top - declared, zero measured instances). The raw
+/// flow-line metrics stay (the exact-rule box law is T17d
+/// territory, the frozen pre-existing divergence).
+fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
+    if cell.blocks.is_empty() {
+        let mut lines: Vec<(usize, &LineFlow)> = Vec::new();
+        for (index, paragraph) in cell.paragraphs.iter().enumerate() {
+            for line in &paragraph.flow_lines {
+                lines.push((index, line));
+            }
         }
-    }
-    let Some((_, first)) = lines.first() else {
-        return 0;
-    };
-    let mut total = ascent_tw(&first.metrics);
-    for pair in lines.windows(2) {
-        let (prev_index, prev_line) = pair[0];
-        let (next_index, next_line) = pair[1];
-        if prev_index == next_index {
-            let rule = &cell.paragraphs[prev_index].line_rule;
-            total += shaping::line_advance_tw(&prev_line.metrics, &next_line.metrics, rule);
-        } else {
-            let prev_para = &cell.paragraphs[prev_index];
-            let next_para = &cell.paragraphs[next_index];
-            total += shaping::boundary_advance_tw(
-                &prev_line.metrics,
-                &next_line.metrics,
-                &prev_para.line_rule,
-            ) + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
-                + border_bottom_tw(prev_para.border_bottom.as_ref());
+        let Some((_, first)) = lines.first() else {
+            return 0;
+        };
+        let mut total = ascent_tw(&first.metrics);
+        for pair in lines.windows(2) {
+            let (prev_index, prev_line) = pair[0];
+            let (next_index, next_line) = pair[1];
+            if prev_index == next_index {
+                let rule = &cell.paragraphs[prev_index].line_rule;
+                total += shaping::line_advance_tw(&prev_line.metrics, &next_line.metrics, rule);
+            } else {
+                let prev_para = &cell.paragraphs[prev_index];
+                let next_para = &cell.paragraphs[next_index];
+                total += shaping::boundary_advance_tw(
+                    &prev_line.metrics,
+                    &next_line.metrics,
+                    &prev_para.line_rule,
+                ) + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
+                    + border_bottom_tw(prev_para.border_bottom.as_ref());
+            }
         }
+        if let Some((_, last)) = lines.last() {
+            total += descent_tw(&last.metrics);
+        }
+        return total;
     }
-    if let Some((_, last)) = lines.last() {
-        total += descent_tw(&last.metrics);
+    // The block walk (T22b): `bottom` is the last block's content
+    // bottom, relative to the cell content top; `last_baseline`
+    // and the previous block kind carry the step laws.
+    let mut bottom = 0i32;
+    let mut last_baseline = 0i32;
+    let mut prev: Option<CellBlock> = None;
+    for block in &cell.blocks {
+        match *block {
+            CellBlock::Paragraph(pp) => {
+                let para = &cell.paragraphs[pp];
+                let first = &para.flow_lines[0];
+                let mut baseline = match prev {
+                    None => ascent_tw(&first.metrics),
+                    Some(CellBlock::Paragraph(prev_pp)) => {
+                        let prev_para = &cell.paragraphs[prev_pp];
+                        let prev_line = prev_para
+                            .flow_lines
+                            .last()
+                            .expect("a cell paragraph has lines");
+                        last_baseline
+                            + shaping::boundary_advance_tw(
+                                &prev_line.metrics,
+                                &first.metrics,
+                                &prev_para.line_rule,
+                            )
+                            + prev_para.spacing_after_tw.max(para.spacing_before_tw)
+                            + border_bottom_tw(prev_para.border_bottom.as_ref())
+                    }
+                    // LN3: the paragraph anchors one ascent below
+                    // the nested footprint end - like a normal
+                    // cell paragraph, no spacing term (declared,
+                    // zero measured instances with before > 0).
+                    Some(CellBlock::Table(_)) => bottom + ascent_tw(&first.metrics),
+                };
+                let mut prev_line = &first.metrics;
+                let prev_rule = &para.line_rule;
+                for line in para.flow_lines.iter().skip(1) {
+                    baseline += shaping::line_advance_tw(prev_line, &line.metrics, prev_rule);
+                    prev_line = &line.metrics;
+                }
+                last_baseline = baseline;
+                bottom = baseline
+                    + descent_tw(
+                        &para
+                            .flow_lines
+                            .last()
+                            .expect("a cell paragraph has lines")
+                            .metrics,
+                    );
+            }
+            CellBlock::Table(t) => {
+                let nested = &tables[t];
+                let bt = table_border_tw(nested);
+                let rows_sum: i32 = nested.rows.iter().map(|row| row.height_tw).sum();
+                let b = match prev {
+                    None => 0,
+                    Some(CellBlock::Paragraph(prev_pp)) => {
+                        let prev_para = &cell.paragraphs[prev_pp];
+                        let prev_line = prev_para
+                            .flow_lines
+                            .last()
+                            .expect("a cell paragraph has lines");
+                        last_baseline
+                            + descent_tw(&prev_line.metrics)
+                            + prev_para.spacing_after_tw.max(0)
+                            + border_bottom_tw(prev_para.border_bottom.as_ref())
+                    }
+                    // Adjacent tables share one stroke.
+                    Some(CellBlock::Table(_)) => bottom,
+                };
+                // LN3: the footprint end - (rows+1)·bt + Σ content,
+                // counted from the boundary.
+                bottom = b + bt + rows_sum + bt;
+            }
+        }
+        prev = Some(*block);
     }
-    total
+    bottom
 }
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
