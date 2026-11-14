@@ -1,0 +1,270 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! L1 tests of the hard line break (task T18b, campaign «50 uguali»,
+//! cause C2 of the T18 passo-0 diagnosis - the frozen `br-line` class
+//! of the lines-L3 gate): a `w:br` without `w:type` (textWrapping,
+//! the Shift+Enter of the signature blocks) closes the line there -
+//! the text after it starts a new line at the thread box, like a
+//! wrapped line, NOT at the first-line box (the T18a law: the
+//! first-line box belongs to the paragraph's first line only).
+//!
+//! Sub-laws pinned by consistency and declared as lacunae (the corpus
+//! census `TMP\t18\t18b\census-br.txt` found 11 br-line paragraphs,
+//! all mid-paragraph signature blocks: zero trailing, zero justified,
+//! so the gates cannot observe these):
+//! - a TRAILING br-line places one empty line (the pilcrow step of an
+//!   empty unit), like the reference renders an empty last line;
+//! - the line before a br-line is exempt from the justify stretch,
+//!   consistent with the R-03 exemption of the line before an
+//!   embedded page break;
+//! - `w:br type="column"` keeps the T10 space mirror (out of
+//!   vocabulary, control test below).
+//!
+//! A br-line never closes the page (only `w:br type="page"` does,
+//! R-12 D8).
+//!
+//! Fixture arithmetic (same as the T18a suite): page width 5000 tw,
+//! margins 720 -> the column is 3560 tw = 178.0 pt; the probe face
+//! advances 5.5 pt per letter and 2.75 pt per space at 11 pt, so
+//! `k` six-letter words with `k - 1` spaces measure `33k + 2.75(k -
+//! 1)` pt: 5 words = 176.0, 4 = 140.25, 3 = 104.5, 2 = 68.75. With
+//! `w:ind w:left="567" w:hanging="567"` the first line boxes at the
+//! column (178.0 pt, x 720) and the thread is 149.65 pt (x 1287).
+
+mod support;
+
+use engine::{Engine, EngineOptions};
+
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+/// Page width chosen for small arithmetic (margins stay 720).
+const PAGE_W: i32 = 5000;
+
+/// `n` six-letter words separated by single spaces.
+fn words(n: usize) -> String {
+    vec!["aaaaaa"; n].join(" ")
+}
+
+/// The shared run properties of the probe face at 11 pt.
+const RPR: &str = concat!(
+    r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+    r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#
+);
+
+/// One paragraph with a raw `w:pPr`, a text run, one hard break of
+/// `kind` (the raw `w:br` element) and a second text run.
+fn para_br(ppr: &str, kind: &str, pre: &str, post: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:pPr>{ppr}</w:pPr>"#,
+            r#"<w:r>{rpr}<w:t xml:space="preserve">{pre}</w:t></w:r>"#,
+            r#"<w:r>{rpr}{br}</w:r>"#,
+            r#"<w:r>{rpr}<w:t xml:space="preserve">{post}</w:t></w:r></w:p>"#,
+        ),
+        ppr = ppr,
+        rpr = RPR,
+        br = kind,
+        pre = pre,
+        post = post,
+    )
+}
+
+/// One paragraph with a raw `w:pPr`, a text run and a trailing hard
+/// break of `kind`.
+fn para_trailing_br(ppr: &str, kind: &str, pre: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:pPr>{ppr}</w:pPr>"#,
+            r#"<w:r>{rpr}<w:t xml:space="preserve">{pre}</w:t></w:r>"#,
+            r#"<w:r>{rpr}{br}</w:r></w:p>"#,
+        ),
+        ppr = ppr,
+        rpr = RPR,
+        br = kind,
+        pre = pre,
+    )
+}
+
+/// The fixture styles: docDefaults give the default run the probe
+/// face at 11 pt and zero the paragraph spacing.
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// Composes `body` (raw paragraph XML) on the narrow fixture page.
+fn compose(dir: &TempDir, body: &str) -> engine::Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let mut spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles());
+    spec.page = (PAGE_W, 16838);
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// Sum of the glyph advances of a line, in pt.
+fn advance_sum(line: &pdf_out::RenderLine) -> f64 {
+    line.runs
+        .iter()
+        .flat_map(|run| &run.glyphs)
+        .map(|glyph| glyph.advance_pt)
+        .sum()
+}
+
+/// Total glyphs of a line across its runs (a joined line carries one
+/// run per source run; a law-state line carries one).
+fn glyph_count(line: &pdf_out::RenderLine) -> usize {
+    line.runs.iter().map(|run| run.glyphs.len()).sum()
+}
+
+/// The plain `w:br` (no `w:type`): textWrapping.
+const BR: &str = r#"<w:br/>"#;
+
+#[test]
+fn br_line_breaks_the_line_end_to_end() {
+    // The core law: 2 words + br + 2 words. Joined (the current space
+    // mirror) the four words fit one line (140.25 pt <= 178.0); with
+    // the law the line closes at the br: two lines of 13 glyphs each
+    // (2 words = 12 letters + 1 space, the br itself contributes no
+    // glyph), both at the column, and the page does NOT close.
+    let dir = TempDir::new("br-core");
+    let body = para_br("", BR, &words(2), &words(2));
+    let composed = compose(&dir, &body);
+    assert_eq!(
+        composed.document.pages.len(),
+        1,
+        "a br-line never closes the page"
+    );
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 2, "the line closes at the br");
+    for line in lines {
+        assert_eq!(line.runs[0].x_tw.get(), 720, "both lines sit at the column");
+        assert_eq!(
+            line.runs[0].glyphs.len(),
+            13,
+            "2 words = 12 letters + 1 space, no glyph for the br"
+        );
+    }
+}
+
+#[test]
+fn br_line_resumes_the_thread_box_not_the_first_line() {
+    // The T18a law meets the br: `left=567 hanging=567` gives the
+    // first line the column box (178.0 pt, x 720) and the thread
+    // 149.65 pt (x 1287). Four words before the br fit the first box
+    // (140.25); the unit after the br breaks at the THREAD - four
+    // words (140.25 <= 149.65) on one line at x 1287. Joined, the
+    // eight words would wrap 5 + 3 (the second line carrying 20
+    // glyphs, not 27).
+    let dir = TempDir::new("br-thread");
+    let body = para_br(r#"<w:ind w:left="567" w:hanging="567"/>"#, BR, &words(4), &words(4));
+    let composed = compose(&dir, &body);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].runs[0].x_tw.get(), 720, "the first line keeps the first box");
+    assert_eq!(lines[0].runs[0].glyphs.len(), 27, "4 words before the br");
+    assert_eq!(
+        lines[1].runs[0].x_tw.get(),
+        1287,
+        "the line after the br resumes the thread box"
+    );
+    assert_eq!(
+        lines[1].runs[0].glyphs.len(),
+        27,
+        "4 words after the br, not the 3 a joined wrap would give"
+    );
+}
+
+#[test]
+fn text_before_br_wraps_first_when_too_long() {
+    // The unit before the br wraps on its own: with the hanging
+    // fixture 10 words break 5 (first box) + 4 + 1 (thread), then the
+    // br closes the last line and the 2 words after it form one more
+    // line at the thread. Joined, the 12 words would wrap 5 + 4 + 3.
+    let dir = TempDir::new("br-wrap");
+    let body = para_br(r#"<w:ind w:left="567" w:hanging="567"/>"#, BR, &words(10), &words(2));
+    let composed = compose(&dir, &body);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 4, "5 + 4 + 1 wrapped, then the post-br line");
+    let expected = [(720, 34), (1287, 27), (1287, 6), (1287, 13)];
+    for (line, (x, glyphs)) in lines.iter().zip(expected) {
+        assert_eq!(line.runs[0].x_tw.get(), x);
+        assert_eq!(line.runs[0].glyphs.len(), glyphs);
+    }
+}
+
+#[test]
+fn trailing_br_line_places_an_empty_line() {
+    // A trailing br-line closes the line and the paragraph ends on an
+    // empty unit: one pilcrow step, no visible glyph (Word-faithful;
+    // declared lacuna - the corpus has no trailing br-line). Joined
+    // today the trailing space keeps everything on one line.
+    let dir = TempDir::new("br-trailing");
+    let body = para_trailing_br("", BR, &words(2));
+    let composed = compose(&dir, &body);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 2, "the text line plus the empty closing line");
+    assert_eq!(lines[0].runs[0].glyphs.len(), 13);
+    assert!(
+        lines[1].runs.iter().all(|run| run.glyphs.is_empty()),
+        "the empty line carries no glyph"
+    );
+}
+
+#[test]
+fn justified_line_before_br_is_not_stretched() {
+    // The justify exemption, consistent with the line before an
+    // embedded page break (R-03): 2 words + br + 2 words justified -
+    // each line keeps its natural 68.75 pt, no space is stretched.
+    // Declared lacuna: the corpus has no justified br-line paragraph.
+    let dir = TempDir::new("br-justify");
+    let body = para_br(r#"<w:jc w:val="both"/>"#, BR, &words(2), &words(2));
+    let composed = compose(&dir, &body);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 2);
+    for line in lines {
+        assert!(
+            (advance_sum(line) - 68.75).abs() < 1e-6,
+            "the pre-br line keeps its natural width, got {}",
+            advance_sum(line)
+        );
+    }
+}
+
+#[test]
+fn column_break_stays_mirrored_as_space() {
+    // Control (declared lacuna): `w:br type="column"` is out of the
+    // vocabulary - it keeps the T10 space mirror, so the four words
+    // stay on ONE line (140.25 pt <= 178.0) with the mirrored space:
+    // 27 glyphs = 24 letters + 3 spaces.
+    let dir = TempDir::new("br-column");
+    let body = para_br(r#""#, r#"<w:br w:type="column"/>"#, &words(2), &words(2));
+    let composed = compose(&dir, &body);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 1, "the column break does not close the line");
+    assert_eq!(
+        glyph_count(&lines[0]),
+        27,
+        "4 words joined by the mirrored space = 24 letters + 3 spaces"
+    );
+}
