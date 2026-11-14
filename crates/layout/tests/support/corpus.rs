@@ -22,11 +22,11 @@
 //! of the engine `compose_table`, hardcoded 108/216 cell boxes);
 //! `w:keepLines` is not in the I-02 vocabulary yet (fed `false`,
 //! micro-task T11b); `w:pageBreakBefore` is parsed but not
-//! consumed; first-line and hanging indents shape no line box (one
-//! thread per paragraph, the T10 lacuna); inside a segment a tab or
-//! a hard line break mirrors as one space (the R-13 channel lacuna
-//! of T10); `w:br type=page` splits the paragraph into segments
-//! (R-12 D8).
+//! consumed; the first line of a paragraph owns its thread box
+//! since T18a (the mirror of the engine walk, numbering
+//! discriminator included); inside a segment a tab or a hard line
+//! break mirrors as one space (the R-13 channel lacuna of T10);
+//! `w:br type=page` splits the paragraph into segments (R-12 D8).
 
 use docx_model::{
     Block, BreakKind, Document, LineSpacing, Paragraph, ParagraphProps, Run, RunContent, Section,
@@ -129,6 +129,12 @@ pub fn compose_document(
                 .map(|left| left.get())
                 .unwrap_or(0);
             let box_width_tw = thread_width_tw(section, &resolved);
+            // T18a mirror: the first line's own thread (R-05 par.
+            // 4.3) - the production walk gates it on the numbering
+            // discriminator (an effective numbering owns its first
+            // line, the level `hanging` is the marker zone of the
+            // T16 law L1).
+            let first_thread = t10::first_line_thread(section, styles, paragraph);
 
             let mut segment_list = segments(paragraph);
             // A paragraph ENDING with a page break closes the page
@@ -154,15 +160,40 @@ pub fn compose_document(
                 // its last line; with a trailing break the last one
                 // does too.
                 let closes_page = break_at_end || number + 1 < segment_count;
-                let shaped =
-                    segment_lines(label, styles, shaper, paragraph, chunks, face_for, width_pt);
+                let shaped = segment_lines(
+                    label,
+                    styles,
+                    shaper,
+                    paragraph,
+                    chunks,
+                    face_for,
+                    BreakWidths {
+                        width_pt,
+                        // T18a: only the FIRST segment's first line
+                        // breaks against the first-line thread.
+                        first_width_pt: if number == 0 {
+                            first_thread.map(|thread| thread.2)
+                        } else {
+                            None
+                        },
+                    },
+                );
                 let mut segment: Vec<LineFlow> = shaped
                     .iter()
-                    .map(|line| LineFlow {
-                        metrics: line.metrics,
-                        box_left_tw,
-                        box_width_tw,
-                        page_break_after: false,
+                    .enumerate()
+                    .map(|(line_index, line)| {
+                        // T18a mirror: the first line of the first
+                        // segment owns the first-line box.
+                        let (left, width) = match (number == 0 && line_index == 0, first_thread) {
+                            (true, Some((left, width, _))) => (left, width),
+                            _ => (box_left_tw, box_width_tw),
+                        };
+                        LineFlow {
+                            metrics: line.metrics,
+                            box_left_tw: left,
+                            box_width_tw: width,
+                            page_break_after: false,
+                        }
                     })
                     .collect();
                 let mut segment_texts: Vec<String> = shaped
@@ -336,8 +367,20 @@ fn compose_cell_paragraphs(
         let resolved = ctx.styles.resolve_cell_paragraph(ctx.table, paragraph);
         let mut lines: Vec<LineFlow> = Vec::new();
         for chunks in segments(paragraph) {
+            // Cells do not apply first-line geometry (I-08 amendment
+            // T18a point 4: the corpus vocabulary carries no `w:ind`
+            // inside a cell).
             let shaped = segment_lines(
-                ctx.label, ctx.styles, ctx.shaper, paragraph, &chunks, face_for, width_pt,
+                ctx.label,
+                ctx.styles,
+                ctx.shaper,
+                paragraph,
+                &chunks,
+                face_for,
+                BreakWidths {
+                    width_pt,
+                    first_width_pt: None,
+                },
             );
             let mut segment: Vec<LineFlow> = shaped
                 .iter()
@@ -458,6 +501,14 @@ fn segments(paragraph: &Paragraph) -> Vec<Vec<Chunk<'_>>> {
     out
 }
 
+/// The breaking widths of one segment (T18a): the thread width and,
+/// for the paragraph's FIRST segment, the first line's own width
+/// (R-05 par. 4.3); `None` keeps the plain thread.
+struct BreakWidths {
+    width_pt: f64,
+    first_width_pt: Option<f64>,
+}
+
 /// Shape and break one segment to the paragraph's thread (I-05):
 /// the same resolved-run walk as the T10 gates, so the lines here
 /// are the lines the L3 line gate froze. An empty result means the
@@ -469,7 +520,7 @@ fn segment_lines(
     paragraph: &Paragraph,
     chunks: &[Chunk<'_>],
     face_for: &mut impl FnMut(&str, bool, bool) -> FontFace,
-    width_pt: f64,
+    widths: BreakWidths,
 ) -> Vec<shaping::Line> {
     let mut runs = Vec::new();
     for chunk in chunks {
@@ -504,7 +555,10 @@ fn segment_lines(
     let shaped = shaper
         .shape(&runs)
         .unwrap_or_else(|err| panic!("{label}: shape failed: {err}"));
-    shaped.break_lines(width_pt)
+    match widths.first_width_pt {
+        Some(first_width) => shaped.break_lines_with(first_width, widths.width_pt),
+        None => shaped.break_lines(widths.width_pt),
+    }
 }
 
 /// The vertical metrics of an empty paragraph's single line (R-04

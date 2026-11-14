@@ -49,10 +49,7 @@ pub fn body_pairs(document: &Document) -> Vec<(&Section, &Paragraph)> {
 
 /// The breaking thread of a paragraph (pt): text width of the page
 /// minus the resolved left and right indents (R-05 is not frozen
-/// here: it is resolved from the document every run). First-line
-/// and hanging indents are not part of the thread: they shape the
-/// first line only and are a later concern; the L3 expected
-/// classes carry the paragraphs that use them.
+/// here: it is resolved from the document every run).
 pub fn thread_width(section: &Section, styles: &Styles, paragraph: &Paragraph) -> f64 {
     let mut width = section.page.width.to_points()
         - section.page.margins.left.to_points()
@@ -66,6 +63,58 @@ pub fn thread_width(section: &Section, styles: &Styles, paragraph: &Paragraph) -
         }
     }
     width
+}
+
+/// The first line's own thread (T18a, R-05 par. 4.3): `(left_tw,
+/// width_tw, width_pt)` or `None` when the resolved indent carries
+/// neither `firstLine` nor `hanging`, or when the numbering is
+/// effective - a numId defined in numbering.xml (bullets included)
+/// owns its first line, the level `hanging` is the marker zone of
+/// the T16 law L1 (the same discriminator as the production walk,
+/// I-08 amendment). `firstLine` wins over `hanging` (R-05 D3); the
+/// width derives from the clamped twips so the breaker, the layout
+/// box and the `w:jc` placement read the very same box.
+// The L2 golden gate breaks with the plain thread (its slice
+// carries no first-line geometry): per-binary analysis, shared
+// support.
+#[allow(dead_code)]
+pub fn first_line_thread(
+    section: &Section,
+    styles: &Styles,
+    paragraph: &Paragraph,
+) -> Option<(i32, i32, f64)> {
+    let resolved = styles.resolve_paragraph(paragraph);
+    if resolved
+        .numbering
+        .filter(|numbering| numbering.num_id != 0)
+        .and_then(|numbering| styles.numbering_instance(numbering.num_id))
+        .is_some()
+    {
+        return None;
+    }
+    let indent = resolved.indent?;
+    let shift_tw = match (indent.first_line, indent.hanging) {
+        (Some(first_line), _) => first_line.get(),
+        (None, Some(hanging)) => -hanging.get(),
+        (None, None) => 0,
+    };
+    if shift_tw == 0 {
+        return None;
+    }
+    let mut width_tw = section.page.width.get()
+        - section.page.margins.left.get()
+        - section.page.margins.right.get();
+    if let Some(indent) = resolved.indent {
+        if let Some(left) = indent.left {
+            width_tw -= left.get();
+        }
+        if let Some(right) = indent.right {
+            width_tw -= right.get();
+        }
+    }
+    let box_width_tw = (width_tw - shift_tw).max(0);
+    let left_tw = indent.left.map(|left| left.get()).unwrap_or(0) + shift_tw;
+    Some((left_tw, box_width_tw, box_width_tw as f64 / 20.0))
 }
 
 /// The text chunks of a paragraph in document order, hyperlink runs

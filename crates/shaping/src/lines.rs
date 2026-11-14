@@ -35,12 +35,28 @@ impl ShapedText {
     /// always has at least one glyph; a thread thinner than the first
     /// glyph degenerates into one-glyph lines (emergency cut).
     pub fn break_lines(&self, width_pt: f64) -> Vec<Line> {
+        self.break_lines_with(width_pt, width_pt)
+    }
+
+    /// Breaks the shaped text on a thread whose FIRST line owns its
+    /// own width (I-05 amendment, T18a: R-05 par. 4.3 - a hanging
+    /// indent widens the first line's thread, a `firstLine` narrows
+    /// it). Every following line breaks against `rest_width_pt`.
+    /// `break_lines(w)` is `break_lines_with(w, w)`.
+    pub fn break_lines_with(&self, first_width_pt: f64, rest_width_pt: f64) -> Vec<Line> {
         let opportunities = self.opportunities();
         let total = self.glyphs.len();
         let mut lines = Vec::new();
         let mut start = 0usize;
 
         while start < total {
+            // The thread of the line being built: the first line
+            // owns its own width, the rest share the thread.
+            let width_pt = if lines.is_empty() {
+                first_width_pt
+            } else {
+                rest_width_pt
+            };
             // The whole remainder fits: the paragraph ends here.
             if self.prefix[total] - self.prefix[start] <= width_pt {
                 lines.push(self.line(start, total, BreakKind::ParagraphEnd));

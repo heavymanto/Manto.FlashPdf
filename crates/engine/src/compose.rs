@@ -722,16 +722,33 @@ pub(crate) fn compose_document(
                 continue;
             };
             let resolved = styles.resolve_paragraph(paragraph);
-            let (box_left_tw, box_width_tw, width_pt) = thread(section, &resolved);
+            let thread = thread(section, &resolved);
+            // T18a (I-08 amendment, ratifica differita): the
+            // first-line box applies unless the numbering is
+            // effective - a numId defined in numbering.xml (bullets
+            // included) owns its first line, the level `hanging` is
+            // the marker zone of the T16 law L1 and the text stays
+            // at `left`. A dangling numId keeps the T12f behavior
+            // and applies its surviving indent geometry.
+            let first_box = if resolved
+                .numbering
+                .filter(|numbering| numbering.num_id != 0)
+                .and_then(|numbering| styles.numbering_instance(numbering.num_id))
+                .is_some()
+            {
+                None
+            } else {
+                thread.first.as_ref()
+            };
             let walk = Walk {
                 paragraph,
                 styles,
                 shaper,
                 store,
                 alignment: resolved.alignment.unwrap_or_default(),
-                box_left_tw,
-                box_width_tw,
-                width_pt,
+                box_left_tw: thread.left_tw,
+                box_width_tw: thread.width_tw,
+                width_pt: thread.width_pt,
             };
 
             // T16c: the numbering of this paragraph - the counter
@@ -814,12 +831,30 @@ pub(crate) fn compose_document(
                 match &shaped {
                     None => pairs.push(walk.pilcrow(&mut table)?),
                     Some(shaped) => {
-                        let broken = shaped.break_lines(width_pt);
+                        // T18a: the first line of the FIRST segment
+                        // breaks against its own width when the
+                        // paragraph owns a first-line box; the lines
+                        // after an embedded page break resume the
+                        // thread.
+                        let broken = if number == 0
+                            && let Some(first) = first_box
+                        {
+                            shaped.break_lines_with(first.width_pt, walk.width_pt)
+                        } else {
+                            shaped.break_lines(walk.width_pt)
+                        };
                         if broken.is_empty() {
                             pairs.push(walk.pilcrow(&mut table)?);
                         } else {
-                            for line in &broken {
-                                pairs.push(walk.line(shaped, line, &line_runs, &mut table)?);
+                            for (index, line) in broken.iter().enumerate() {
+                                // The first-line box belongs to the
+                                // paragraph's first line only.
+                                let first = if number == 0 && index == 0 {
+                                    first_box
+                                } else {
+                                    None
+                                };
+                                pairs.push(walk.line(shaped, line, &line_runs, first, &mut table)?);
                             }
                         }
                     }
@@ -1076,7 +1111,12 @@ fn compose_cell_paragraphs(
                         placed_lines.push(placed);
                     } else {
                         for line in &broken {
-                            let (flow, placed) = walk.line(shaped, line, &line_runs, fonts)?;
+                            // Cells do not apply first-line geometry
+                            // (I-08 amendment T18a point 4: the
+                            // corpus vocabulary carries no `w:ind`
+                            // inside a cell).
+                            let (flow, placed) =
+                                walk.line(shaped, line, &line_runs, None, fonts)?;
                             flow_lines.push(flow);
                             placed_lines.push(placed);
                         }
@@ -1243,7 +1283,9 @@ impl Walk<'_> {
 
     /// One broken line as a flow/placement pair: the glyphs read
     /// back from the shaper (I-05 amendment) with their clusters
-    /// noted into the font's ToUnicode map.
+    /// noted into the font's ToUnicode map. `first_box` overrides
+    /// the thread box of the paragraph's first line only (T18a,
+    /// R-05 par. 4.3).
     ///
     /// The justify exemption follows the reference: the line that
     /// closes a segment - the paragraph's last line, or the line
@@ -1253,6 +1295,7 @@ impl Walk<'_> {
         shaped: &ShapedText,
         broken_line: &shaping::Line,
         line_runs: &[LineRun],
+        first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let mut glyphs = Vec::with_capacity(broken_line.glyph_end - broken_line.glyph_start);
@@ -1276,11 +1319,15 @@ impl Walk<'_> {
                 line_runs[data.run].size_pt,
             );
         }
+        let (box_left_tw, box_width_tw) = match first_box {
+            Some(first) => (first.left_tw, first.width_tw),
+            None => (self.box_left_tw, self.box_width_tw),
+        };
         Ok((
             LineFlow {
                 metrics: broken_line.metrics,
-                box_left_tw: self.box_left_tw,
-                box_width_tw: self.box_width_tw,
+                box_left_tw,
+                box_width_tw,
                 page_break_after: false,
             },
             ComposedLine {
@@ -1612,12 +1659,34 @@ impl FontTable {
 /// integer twips (left edge and width) plus the same width in pt -
 /// computed with the exact arithmetic the T10/T11 gates froze the
 /// breaks with, so the lines here are the lines the gates measured.
-fn thread(section: &Section, resolved: &ParagraphProps) -> (i32, i32, f64) {
+/// The first line's own box (R-05 par. 4.3, T18a): `firstLine` wins
+/// over `hanging` (D3) - the former narrows the thread, the latter
+/// widens it into the hanging zone.
+struct FirstLineBox {
+    left_tw: i32,
+    width_tw: i32,
+    width_pt: f64,
+}
+
+/// The R-05 thread boxes of a paragraph: the box every line owns
+/// (the column minus the left/right indents) and, when the resolved
+/// indent carries `hanging` or `firstLine`, the first line's own
+/// box. The caller gates `first` on the numbering discriminator
+/// (an effective numbering owns its first line, I-08 amendment).
+struct Thread {
+    left_tw: i32,
+    width_tw: i32,
+    width_pt: f64,
+    first: Option<FirstLineBox>,
+}
+
+fn thread(section: &Section, resolved: &ParagraphProps) -> Thread {
     let page = &section.page;
     let mut width_tw = page.width.get() - page.margins.left.get() - page.margins.right.get();
     let mut width_pt =
         page.width.to_points() - page.margins.left.to_points() - page.margins.right.to_points();
     let mut left_tw = 0;
+    let mut first: Option<FirstLineBox> = None;
     if let Some(indent) = resolved.indent {
         if let Some(left) = indent.left {
             left_tw = left.get();
@@ -1628,8 +1697,31 @@ fn thread(section: &Section, resolved: &ParagraphProps) -> (i32, i32, f64) {
             width_tw -= right.get();
             width_pt -= right.to_points();
         }
+        // T18a: the first-line shift. `firstLine` wins over `hanging`
+        // (R-05 D3); a positive shift narrows the first line's
+        // thread, a negative one (hanging) widens it into the zone.
+        let shift_tw = match (indent.first_line, indent.hanging) {
+            (Some(first_line), _) => first_line.get(),
+            (None, Some(hanging)) => -hanging.get(),
+            (None, None) => 0,
+        };
+        if shift_tw != 0 {
+            let box_width_tw = (width_tw - shift_tw).max(0);
+            first = Some(FirstLineBox {
+                left_tw: left_tw + shift_tw,
+                width_tw: box_width_tw,
+                // Derived from the clamped twips so the breaker and
+                // the `w:jc` placement read the very same box.
+                width_pt: box_width_tw as f64 / 20.0,
+            });
+        }
     }
-    (left_tw, width_tw, width_pt)
+    Thread {
+        left_tw,
+        width_tw,
+        width_pt,
+        first,
+    }
 }
 
 /// The line-spacing rule of a paragraph (R-02): the resolved I-02
