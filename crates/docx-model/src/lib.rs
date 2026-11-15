@@ -35,7 +35,9 @@ pub use document::{
 };
 pub use error::ModelError;
 pub use extract::ParagraphText;
-pub use image::{Dimensions, ImageRef, WrapKind};
+pub use image::{
+    AnchorAxis, AnchorPosition, Dimensions, ImageRef, PosOrAlign, RelativeFrom, WrapKind,
+};
 pub use paragraph::{
     Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
     TabAlignment, TabLeader, TabStop,

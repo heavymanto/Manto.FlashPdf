@@ -28,7 +28,9 @@ mod common;
 
 use common::{PACKAGE_RELS, zip_bytes};
 use docx_model::parse;
-use docx_model::{Block, Dimensions, Document, Feature, ImageRef, RunContent, WrapKind};
+use docx_model::{
+    Block, Dimensions, Document, Feature, ImageRef, PosOrAlign, RelativeFrom, RunContent, WrapKind,
+};
 use mantoconvert_units::Emu;
 use ooxml_pkg::Package;
 
@@ -76,9 +78,9 @@ fn inline_drawing(embed: &str, cx: i64, cy: i64) -> String {
     )
 }
 
-/// One anchored drawing (the campaign out-of-scope shape: com-10,
-/// mkt-10): position offsets relative to column and paragraph.
-fn anchor_drawing(embed: &str) -> String {
+/// One anchored drawing with wrapNone (com-10 shape): position
+/// offsets relative to column and paragraph.
+fn anchor_drawing_wrap_none(embed: &str) -> String {
     format!(
         concat!(
             r#"<w:r><w:drawing>"#,
@@ -89,6 +91,37 @@ fn anchor_drawing(embed: &str) -> String {
             r#"<wp:extent cx="1905000" cy="952500"/>"#,
             r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
             r#"<wp:docPr id="2" name="Logo 2"/>"#,
+            r#"<wp:wrapNone/>"#,
+            r#"<a:graphic xmlns:a="{A_NS}"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<pic:pic xmlns:pic="{PIC_NS}">"#,
+            r#"<pic:nvPicPr><pic:cNvPr id="2" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+            r#"<pic:blipFill><a:blip r:embed="{embed}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+            r#"</pic:pic></a:graphicData></a:graphic>"#,
+            r#"</wp:anchor></w:drawing></w:r>"#,
+        ),
+        WP_NS = WP_NS,
+        A_NS = A_NS,
+        PIC_NS = PIC_NS,
+        embed = embed,
+    )
+}
+
+/// One anchored drawing with wrapSquare (out of MVP): should still
+/// report Feature::AnchoredImage and contribute no content.
+fn anchor_drawing_wrap_square(embed: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:r><w:drawing>"#,
+            r#"<wp:anchor xmlns:wp="{WP_NS}" behindDoc="0" distT="0" distB="0" distL="0" distR="0" simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+            r#"<wp:simplePos x="0" y="0"/>"#,
+            r#"<wp:positionH relativeFrom="column"><wp:posOffset>2011680</wp:posOffset></wp:positionH>"#,
+            r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>822960</wp:posOffset></wp:positionV>"#,
+            r#"<wp:extent cx="1905000" cy="952500"/>"#,
+            r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+            r#"<wp:docPr id="2" name="Logo 2"/>"#,
+            r#"<wp:wrapSquare wrapText="bothSides"/>"#,
             r#"<a:graphic xmlns:a="{A_NS}"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
             r#"<pic:pic xmlns:pic="{PIC_NS}">"#,
             r#"<pic:nvPicPr><pic:cNvPr id="2" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
@@ -188,16 +221,19 @@ fn an_inline_drawing_becomes_an_image_reference() {
 }
 
 #[test]
-fn an_anchored_drawing_reports_the_anchored_image_feature() {
-    let document = parse_with_image(&figure_paragraph(&anchor_drawing("rId8")), IMAGE_RELS);
+fn an_anchored_drawing_with_wrap_square_stays_unsupported() {
+    let document = parse_with_image(
+        &figure_paragraph(&anchor_drawing_wrap_square("rId8")),
+        IMAGE_RELS,
+    );
     let paragraph = first_paragraph(&document);
     assert!(
         paragraph.runs.iter().all(|run| run.content.is_empty()),
-        "the anchored drawing contributes no run content"
+        "wrapSquare contributes no run content"
     );
     assert!(
         features(&document).contains(&&Feature::AnchoredImage),
-        "the anchored drawing reports Feature::AnchoredImage, got {:?}",
+        "wrapSquare reports Feature::AnchoredImage, got {:?}",
         features(&document)
     );
     assert!(
@@ -308,4 +344,199 @@ fn unmodeled_drawing_subtree_elements_are_counted() {
     // The consumed elements are not in the report.
     assert_eq!(skipped_count(&document, "wp:extent"), 0);
     assert_eq!(skipped_count(&document, "a:blip"), 0);
+}
+
+#[test]
+fn an_anchored_drawing_with_wrap_none_becomes_a_floating_image_reference() {
+    // The com-10 / mkt-10 shape: wp:anchor + wp:wrapNone with
+    // positionH relativeFrom=column posOffset, positionV
+    // relativeFrom=paragraph posOffset. The parser must produce
+    // RunContent::Image with WrapKind::Floating carrying the
+    // AnchorPosition.
+    let document = parse_with_image(
+        &figure_paragraph(&anchor_drawing_wrap_none("rId8")),
+        IMAGE_RELS,
+    );
+    let paragraph = first_paragraph(&document);
+    assert_eq!(paragraph.runs.len(), 1, "one run carries the drawing");
+    let content = &paragraph.runs[0].content;
+    assert_eq!(content.len(), 1, "one image content");
+    let RunContent::Image(img) = &content[0] else {
+        panic!("expected RunContent::Image, got {:?}", content);
+    };
+    assert_eq!(img.part, "word/media/image1.png");
+    assert_eq!(img.dimensions.width.get(), 1905000);
+    assert_eq!(img.dimensions.height.get(), 952500);
+    let WrapKind::Floating(pos) = &img.wrap else {
+        panic!("expected WrapKind::Floating, got {:?}", img.wrap);
+    };
+    // Horizontal: column + 2011680 EMU = 3168 twips
+    assert_eq!(pos.horizontal.relative_from, RelativeFrom::Column);
+    let PosOrAlign::Offset(h_off) = pos.horizontal.pos_or_align else {
+        panic!("expected Offset for horizontal");
+    };
+    assert_eq!(h_off, 2011680 / 635); // EMU -> twips
+    // Vertical: paragraph + 822960 EMU = 1296 twips
+    assert_eq!(pos.vertical.relative_from, RelativeFrom::Paragraph);
+    let PosOrAlign::Offset(v_off) = pos.vertical.pos_or_align else {
+        panic!("expected Offset for vertical");
+    };
+    assert_eq!(v_off, 822960 / 635);
+    // Extent in EMU carried through
+    assert_eq!(pos.extent_cx, 1905000);
+    assert_eq!(pos.extent_cy, 952500);
+    // behindDoc and allowOverlap
+    assert!(!pos.behind_doc);
+    assert!(pos.allow_overlap);
+    // No fallback reason for a resolvable floating image
+    assert!(
+        features(&document).is_empty(),
+        "a resolvable floating image is no fallback reason: {:?}",
+        features(&document)
+    );
+    // The subtree elements are counted
+    assert!(skipped_count(&document, "wp:effectExtent") >= 1);
+    assert!(skipped_count(&document, "wp:docPr") >= 1);
+    assert!(skipped_count(&document, "a:graphic") >= 1);
+    assert_eq!(skipped_count(&document, "wp:extent"), 0);
+    assert_eq!(skipped_count(&document, "a:blip"), 0);
+    assert_eq!(skipped_count(&document, "wp:wrapNone"), 0);
+}
+
+#[test]
+fn an_anchor_with_align_values_parses_correctly() {
+    // positionH relativeFrom=page align=center, positionV
+    // relativeFrom=page align=bottom - the probe q7 and q6 shapes.
+    const ALIGN_DRAWING: &str = r#"
+        <w:r><w:drawing>
+        <wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+                  behindDoc="0" distT="0" distB="0" distL="0" distR="0"
+                  simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">
+        <wp:simplePos x="0" y="0"/>
+        <wp:positionH relativeFrom="page"><wp:align>center</wp:align></wp:positionH>
+        <wp:positionV relativeFrom="page"><wp:align>bottom</wp:align></wp:positionV>
+        <wp:extent cx="1905000" cy="952500"/>
+        <wp:effectExtent l="0" t="0" r="0" b="0"/>
+        <wp:docPr id="2" name="Logo"/>
+        <wp:wrapNone/>
+        <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:nvPicPr><pic:cNvPr id="2" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>
+        <pic:blipFill><a:blip r:embed="rId8"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+        <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+        </pic:pic></a:graphicData></a:graphic>
+        </wp:anchor></w:drawing></w:r>"#;
+    let document = parse_with_image(&figure_paragraph(ALIGN_DRAWING), IMAGE_RELS);
+    let paragraph = first_paragraph(&document);
+    let RunContent::Image(img) = &paragraph.runs[0].content[0] else {
+        panic!("expected image");
+    };
+    let WrapKind::Floating(pos) = &img.wrap else {
+        panic!("expected Floating");
+    };
+    let PosOrAlign::Align(h_align) = &pos.horizontal.pos_or_align else {
+        panic!("expected Align for horizontal");
+    };
+    assert_eq!(h_align, "center");
+    let PosOrAlign::Align(v_align) = &pos.vertical.pos_or_align else {
+        panic!("expected Align for vertical");
+    };
+    assert_eq!(v_align, "bottom");
+    assert_eq!(pos.horizontal.relative_from, RelativeFrom::Page);
+    assert_eq!(pos.vertical.relative_from, RelativeFrom::Page);
+}
+
+#[test]
+fn an_anchor_with_missing_extent_or_dangling_blip_keeps_drawing_reason() {
+    // Missing extent: the anchor produces nothing, honest reason.
+    const NO_EXTENT: &str = r#"
+        <w:r><w:drawing>
+        <wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+                  behindDoc="0" simplePos="0" allowOverlap="1">
+        <wp:simplePos x="0" y="0"/>
+        <wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>
+        <wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>
+        <wp:effectExtent l="0" t="0" r="0" b="0"/>
+        <wp:docPr id="2" name="Logo"/>
+        <wp:wrapNone/>
+        <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:blipFill><a:blip r:embed="rId8"/></pic:blipFill>
+        </pic:pic></a:graphicData></a:graphic>
+        </wp:anchor></w:drawing></w:r>"#;
+    let document = parse_with_image(&figure_paragraph(NO_EXTENT), IMAGE_RELS);
+    let paragraph = first_paragraph(&document);
+    assert!(paragraph.runs.iter().all(|run| run.content.is_empty()));
+    assert!(
+        features(&document).contains(&&Feature::Other("w:drawing".to_string())),
+        "missing extent keeps Feature::Other(\"w:drawing\"): {:?}",
+        features(&document)
+    );
+
+    // Dangling blip: rId99 has no relationship.
+    const DANGLING: &str = r#"
+        <w:r><w:drawing>
+        <wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+                  behindDoc="0" simplePos="0" allowOverlap="1">
+        <wp:simplePos x="0" y="0"/>
+        <wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>
+        <wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>
+        <wp:extent cx="1905000" cy="952500"/>
+        <wp:effectExtent l="0" t="0" r="0" b="0"/>
+        <wp:docPr id="2" name="Logo"/>
+        <wp:wrapNone/>
+        <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:nvPicPr><pic:cNvPr id="2" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>
+        <pic:blipFill><a:blip r:embed="rId99"/></pic:blipFill>
+        <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+        </pic:pic></a:graphicData></a:graphic>
+        </wp:anchor></w:drawing></w:r>"#;
+    let document = parse_with_image(&figure_paragraph(DANGLING), IMAGE_RELS);
+    let paragraph = first_paragraph(&document);
+    assert!(paragraph.runs.iter().all(|run| run.content.is_empty()));
+    assert!(
+        features(&document).contains(&&Feature::Other("w:drawing".to_string())),
+        "dangling blip keeps Feature::Other(\"w:drawing\"): {:?}",
+        features(&document)
+    );
+}
+
+#[test]
+fn an_anchor_with_behind_doc_true_carries_the_flag() {
+    const BEHIND: &str = r#"
+        <w:r><w:drawing>
+        <wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+                  behindDoc="1" distT="0" distB="0" distL="0" distR="0"
+                  simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">
+        <wp:simplePos x="0" y="0"/>
+        <wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>
+        <wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>
+        <wp:extent cx="1905000" cy="952500"/>
+        <wp:effectExtent l="0" t="0" r="0" b="0"/>
+        <wp:docPr id="2" name="Logo"/>
+        <wp:wrapNone/>
+        <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:nvPicPr><pic:cNvPr id="2" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>
+        <pic:blipFill><a:blip r:embed="rId8"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+        <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+        </pic:pic></a:graphicData></a:graphic>
+        </wp:anchor></w:drawing></w:r>"#;
+    let document = parse_with_image(&figure_paragraph(BEHIND), IMAGE_RELS);
+    let paragraph = first_paragraph(&document);
+    let RunContent::Image(img) = &paragraph.runs[0].content[0] else {
+        panic!("expected image");
+    };
+    let WrapKind::Floating(pos) = &img.wrap else {
+        panic!("expected Floating");
+    };
+    assert!(pos.behind_doc);
 }

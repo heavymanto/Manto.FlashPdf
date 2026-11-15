@@ -9,17 +9,15 @@
 use quick_xml::events::{BytesStart, Event};
 
 use crate::error::ModelError;
+use crate::image::{Dimensions, ImageRef};
 use crate::run::{
     BreakKind, Color, FieldRef, FootnoteId, Run, RunContent, ThemeFontKind, UnderlineStyle,
     VertAlign,
 };
-use crate::unsupported::Feature;
-use mantoconvert_units::HalfPoints;
+use crate::{AnchorAxis, AnchorPosition, Feature, RelativeFrom, WrapKind, image::PosOrAlign};
+use mantoconvert_units::{Emu, HalfPoints};
 
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepresented, on_off};
-
-use crate::image::{Dimensions, ImageRef, WrapKind};
-use mantoconvert_units::Emu;
 
 /// The complex-field state shared by every run of one paragraph
 /// (R-13 par. 5; T20b, T22c): one entry per open field - `fldChar
@@ -276,10 +274,12 @@ struct InlineDrawing {
 /// drawing becomes `RunContent::Image` - the part resolved through
 /// the document relationships (`a:blip r:embed`, the hyperlink
 /// mechanics), the dimensions from `wp:extent` verbatim. An
-/// anchored drawing reports `Feature::AnchoredImage` and
-/// contributes nothing. A drawing that produces no image (dangling
-/// embed, missing extent, neither inline nor anchor) keeps the
-/// honest generic reason.
+/// anchored drawing with `wrapNone` becomes `RunContent::Image`
+/// with `WrapKind::Floating` carrying the position data (T22d).
+/// Other wrap types report `Feature::AnchoredImage` and contribute
+/// nothing. A drawing that produces no image (dangling embed,
+/// missing extent, neither inline nor anchor) keeps the honest
+/// generic reason.
 fn parse_drawing(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -296,7 +296,16 @@ fn parse_drawing(
         embed: None,
     };
     let mut seen_inline = false;
-    let mut anchored = false;
+    let mut anchor = AnchorDrawing {
+        extent: None,
+        embed: None,
+        horizontal: AnchorAxis::default(),
+        vertical: AnchorAxis::default(),
+        behind_doc: false,
+        allow_overlap: false,
+        has_wrap_none: false,
+    };
+    let mut seen_anchor = false;
     loop {
         let event = scanner.next()?;
         let empty = matches!(event, Event::Empty(_));
@@ -314,8 +323,21 @@ fn parse_drawing(
                         }
                     }
                     "wp:anchor" => {
-                        anchored = true;
-                        walk_counting(scanner, context, empty)?;
+                        if seen_anchor {
+                            // A second anchor: degenerate, counted.
+                            context.note_skipped("wp:anchor");
+                            walk_counting(scanner, context, empty)?;
+                        } else {
+                            seen_anchor = true;
+                            // Parse anchor attributes using scanner.attribute
+                            if let Some(v) = scanner.attribute(&element, "behindDoc")? {
+                                anchor.behind_doc = v.parse::<i32>().unwrap_or(0) != 0;
+                            }
+                            if let Some(v) = scanner.attribute(&element, "allowOverlap")? {
+                                anchor.allow_overlap = v.parse::<i32>().unwrap_or(0) != 0;
+                            }
+                            collect_anchor(scanner, context, empty, &mut anchor)?;
+                        }
                     }
                     name => {
                         context.note_skipped(name);
@@ -331,9 +353,39 @@ fn parse_drawing(
             _ => {}
         }
     }
-    if anchored {
-        context.note_unsupported(Feature::AnchoredImage);
-        return Ok(());
+    if seen_anchor {
+        if anchor.has_wrap_none {
+            // T22d: wp:anchor + wrapNone -> Floating image
+            let (extent, embed) = match (anchor.extent, anchor.embed) {
+                (Some(extent), Some(embed)) => (extent, embed),
+                _ => {
+                    context.note_unsupported(feature_other("w:drawing"));
+                    return Ok(());
+                }
+            };
+            let Some(relationship) = context.relationship(&embed) else {
+                context.note_unsupported(feature_other("w:drawing"));
+                return Ok(());
+            };
+            let position = AnchorPosition {
+                horizontal: anchor.horizontal,
+                vertical: anchor.vertical,
+                extent_cx: extent.width.get(),
+                extent_cy: extent.height.get(),
+                behind_doc: anchor.behind_doc,
+                allow_overlap: anchor.allow_overlap,
+            };
+            run.content.push(RunContent::Image(ImageRef {
+                part: relationship.target.clone(),
+                dimensions: extent,
+                wrap: WrapKind::Floating(position),
+            }));
+            return Ok(());
+        } else {
+            // Other wrap types (square, tight, etc.): out of MVP
+            context.note_unsupported(Feature::AnchoredImage);
+            return Ok(());
+        }
     }
     let (extent, embed) = match (seen_inline, inline.extent, inline.embed) {
         // Something is missing: the drawing produces nothing and
@@ -408,6 +460,190 @@ fn collect_inline(
         }
     }
     Ok(())
+}
+
+/// What one `wp:anchor` with `wrapNone` carries (T22d law): the
+/// position axes (H/V), the extent, and the flags.
+struct AnchorDrawing {
+    extent: Option<Dimensions>,
+    embed: Option<String>,
+    horizontal: AnchorAxis,
+    vertical: AnchorAxis,
+    behind_doc: bool,
+    allow_overlap: bool,
+    has_wrap_none: bool,
+}
+
+/// Walk one `wp:anchor` whose `Start` was just read: collects the
+/// position axes, extent, blip, wrap type, and flags. Elements not
+/// consumed by the law are counted, never silent.
+fn collect_anchor(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    anchor: &mut AnchorDrawing,
+) -> Result<(), ModelError> {
+    if empty {
+        return Ok(());
+    }
+    let depth = scanner.depth;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                let element_name = element.name();
+                let name = element_name.as_ref();
+                match name {
+                    "wp:positionH" => {
+                        anchor.horizontal = parse_position_axis(scanner, context, empty, element)?;
+                    }
+                    "wp:positionV" => {
+                        anchor.vertical = parse_position_axis(scanner, context, empty, element)?;
+                    }
+                    "wp:extent" => {
+                        if anchor.extent.is_none() {
+                            anchor.extent = extent_of(scanner, element)?;
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "a:blip" => {
+                        if anchor.embed.is_none() {
+                            anchor.embed = scanner.attribute(element, "r:embed")?;
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "wp:wrapNone" => {
+                        anchor.has_wrap_none = true;
+                        scanner.skip_content(empty)?;
+                    }
+                    "wp:wrapSquare" | "wp:wrapTight" | "wp:wrapThrough" | "wp:wrapTopAndBottom" => {
+                        // Other wrap types: out of MVP. Counted and
+                        // walked, but has_wrap_none stays false.
+                        context.note_skipped(name);
+                        // Don't skip subtree - we need to find blip inside a:graphic
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        // Don't skip subtree - continue to find blip inside a:graphic
+                    }
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Parse one position axis (H or V): relativeFrom + posOffset or align.
+fn parse_position_axis(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    element: &BytesStart<'_>,
+) -> Result<AnchorAxis, ModelError> {
+    let relative_from = scanner
+        .attribute(element, "relativeFrom")?
+        .and_then(|v| match v.as_str() {
+            "column" => Some(RelativeFrom::Column),
+            "page" => Some(RelativeFrom::Page),
+            "margin" => Some(RelativeFrom::Margin),
+            "paragraph" => Some(RelativeFrom::Paragraph),
+            _ => None,
+        })
+        .unwrap_or(RelativeFrom::Column);
+    let depth = scanner.depth;
+    let mut pos_or_align = PosOrAlign::Offset(0);
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            match event {
+                Event::Start(ref el) | Event::Empty(ref el) => {
+                    match el.name().as_ref() {
+                        "wp:posOffset" => {
+                            let val = collect_simple_text(scanner, el)?;
+                            // EMU -> twips (1 twip = 635 EMU)
+                            pos_or_align = PosOrAlign::Offset((val / 635) as i32);
+                        }
+                        "wp:align" => {
+                            let val = collect_simple_text_str(scanner, el)?;
+                            pos_or_align = PosOrAlign::Align(val);
+                        }
+                        _ => {
+                            context.note_skipped(el.name().as_ref());
+                            scanner.skip_content(matches!(event, Event::Empty(_)))?;
+                        }
+                    }
+                }
+                Event::End(_) if scanner.depth < depth => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(AnchorAxis {
+        relative_from,
+        pos_or_align,
+    })
+}
+
+/// Collect text content from a simple element (no mixed content),
+/// stopping at its closing tag. Used for wp:posOffset.
+fn collect_simple_text(
+    scanner: &mut Scanner<'_>,
+    element: &BytesStart<'_>,
+) -> Result<i64, ModelError> {
+    let name = element.name();
+    let closing = name.as_ref();
+    let mut text = String::new();
+    loop {
+        let event = scanner.next()?;
+        match event {
+            Event::Text(content) => {
+                text.push_str(&content.xml_content(scanner.xml_version()));
+            }
+            Event::GeneralRef(reference) => {
+                text.push(scanner.resolve_reference(&reference)?);
+            }
+            Event::CData(content) => {
+                text.push_str(&content.into_inner());
+            }
+            Event::End(e) if e.name().as_ref() == closing => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(text.trim().parse::<i64>().unwrap_or(0))
+}
+
+/// Collect text content from a simple element as String. Used for wp:align.
+fn collect_simple_text_str(
+    scanner: &mut Scanner<'_>,
+    element: &BytesStart<'_>,
+) -> Result<String, ModelError> {
+    let name = element.name();
+    let closing = name.as_ref();
+    let mut text = String::new();
+    loop {
+        let event = scanner.next()?;
+        match event {
+            Event::Text(content) => {
+                text.push_str(&content.xml_content(scanner.xml_version()));
+            }
+            Event::GeneralRef(reference) => {
+                text.push(scanner.resolve_reference(&reference)?);
+            }
+            Event::CData(content) => {
+                text.push_str(&content.into_inner());
+            }
+            Event::End(e) if e.name().as_ref() == closing => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(text.trim().to_string())
 }
 
 /// Walk a subtree whose `Start` was just read, counting every

@@ -18,7 +18,8 @@ pub struct ImageRef {
     /// Declared size of the image.
     pub dimensions: Dimensions,
     /// How the image sits in the text. Inline is the MVP;
-    /// [`WrapKind::Anchored`] goes to the unsupported list.
+    /// [`WrapKind::Floating`] carries absolute position data for
+    /// `wp:anchor` with `wrapNone` (T22d).
     pub wrap: WrapKind,
 }
 
@@ -29,13 +30,67 @@ pub struct Dimensions {
     pub height: Emu,
 }
 
-/// How an image sits in the text (I-02).
+/// Horizontal/vertical relative origin for an anchored image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RelativeFrom {
+    #[default]
+    Column,
+    Page,
+    Margin,
+    Paragraph,
+}
+
+/// Position offset or alignment for one axis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PosOrAlign {
+    /// Explicit offset in twips from the relative origin.
+    Offset(i32),
+    /// Alignment keyword (center, right, bottom, inside, outside).
+    Align(String),
+}
+
+impl Default for PosOrAlign {
+    fn default() -> Self {
+        PosOrAlign::Offset(0)
+    }
+}
+
+/// The position of an anchored image on one axis (H or V).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AnchorAxis {
+    /// Relative origin (column, page, margin, paragraph).
+    pub relative_from: RelativeFrom,
+    /// Offset in twips or alignment keyword.
+    pub pos_or_align: PosOrAlign,
+}
+
+/// Complete position of a `wp:anchor` with `wrapNone` (T22d).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AnchorPosition {
+    /// Horizontal position.
+    pub horizontal: AnchorAxis,
+    /// Vertical position.
+    pub vertical: AnchorAxis,
+    /// The declared extent (cx, cy in EMU).
+    pub extent_cx: i64,
+    pub extent_cy: i64,
+    /// Whether the anchor is behind the document text.
+    pub behind_doc: bool,
+    /// Whether overlap is allowed (wrapNone implies true).
+    pub allow_overlap: bool,
+}
+
+/// How an image sits in the text (I-02, extended at T22d).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum WrapKind {
     /// Flows with the text (MVP).
     #[default]
     Inline,
-    /// Anchored to the page: not rendered in the MVP, reported as
-    /// [`Feature::AnchoredImage`](crate::Feature::AnchoredImage).
+    /// Anchored to the page with absolute position (T22d MVP:
+    /// `wp:anchor` + `wp:wrapNone`). The position data is carried
+    /// here so the composition/layout can place it without re-parsing.
+    Floating(AnchorPosition),
+    /// Anchored but not `wrapNone` (wrapSquare, wrapTight, etc.):
+    /// reported as `Feature::AnchoredImage`, not rendered.
     Anchored,
 }
