@@ -20,7 +20,8 @@ mod page;
 mod table;
 
 pub use document::{
-    Document, LineFlow, LineNoteRef, NoteFlow, Notes, ParagraphFlow, SectionFrame, paginate,
+    AnchoredImage, Document, LineFlow, LineNoteRef, NoteFlow, Notes, ParagraphFlow, SectionFrame,
+    paginate,
 };
 pub use error::LayoutError;
 pub use page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTableRow};

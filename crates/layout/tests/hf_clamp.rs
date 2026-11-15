@@ -91,6 +91,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 
 fn document(frame: SectionFrame, paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
+        anchored_images: Vec::new(),
         sections: vec![frame],
         notes: Notes::none(paragraphs.len()),
         paragraphs,

@@ -28,7 +28,7 @@ use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color as DocxColor, ColumnLayout,
     DocProperties, Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, NoteKind, Paragraph,
     ParagraphProps, Run, RunContent, Section, TabAlignment, TabStop, Table, TableCell, VMerge,
-    VertAlign,
+    VertAlign, WrapKind,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
@@ -690,6 +690,10 @@ pub(crate) struct WalkOutput {
     /// media part the walk placed, in first-use order - the font
     /// interning law mirrored onto the images.
     pub(crate) images: Vec<RenderImageXObject>,
+    /// Anchored (floating) images from `wp:anchor` + `wrapNone`
+    /// (T22d): collected during the walk, positioned by layout.
+    #[expect(dead_code)]
+    pub(crate) anchored_images: Vec<layout::AnchoredImage>,
     /// The static header/footer of every section (T20a): the
     /// composed line, its anchor and its clamp, consumed by the
     /// assembly when it places the pages.
@@ -880,6 +884,8 @@ pub(crate) fn compose_document(
     let mut paragraphs: Vec<ParagraphFlow> = Vec::new();
     let mut lines: Vec<Vec<ComposedLine>> = Vec::new();
     let mut tables: Vec<ComposedTable> = Vec::new();
+    // T22d: collect all anchored images from the document
+    let mut all_anchored_images: Vec<layout::AnchoredImage> = Vec::new();
     // The document flow (I-06 amendment, T17d): one block per
     // paragraph and per composed table, in walk order. A table
     // without a grid composes to `None` and emits no block - the
@@ -1079,6 +1085,9 @@ pub(crate) fn compose_document(
                 segment_list.pop();
             }
 
+            // T22d: collect anchored (floating) images from this paragraph
+            let mut anchored_images: Vec<layout::AnchoredImage> = Vec::new();
+
             let mut flow_lines: Vec<LineFlow> = Vec::new();
             let mut placed_lines: Vec<ComposedLine> = Vec::new();
             // T18c: the honored stop vocabulary of the paragraph -
@@ -1096,6 +1105,9 @@ pub(crate) fn compose_document(
                 // always alone (mixed text+image is a declared
                 // lacuna). The first line of the first segment
                 // honors the first-line box, like the text.
+                // T22d: an anchored (floating) image does NOT compose
+                // a line - it is collected separately for absolute
+                // positioning by layout.
                 if let Some(image_ref) = &segment.image {
                     let width_tw = emu_to_twips(image_ref.dimensions.width.get());
                     let height_tw = emu_to_twips(image_ref.dimensions.height.get());
@@ -1107,6 +1119,18 @@ pub(crate) fn compose_document(
                         &mut fallback_reasons,
                     )? {
                         Some(index) => {
+                            // T22d: check if this is a floating (anchored) image
+                            if let WrapKind::Floating(position) = &image_ref.wrap {
+                                // Collect for layout to position absolutely
+                                anchored_images.push(layout::AnchoredImage {
+                                    image_index: index,
+                                    position: position.clone(),
+                                    paragraph_index: block_index,
+                                    section_index,
+                                });
+                                // Anchored images don't consume a line - continue to next segment
+                                continue;
+                            }
                             let (flow, placed) =
                                 walk.image_line(index, width_tw, height_tw, first, &mut table)?;
                             flow_lines.push(flow);
@@ -1230,6 +1254,8 @@ pub(crate) fn compose_document(
                 lines: flow_lines,
             });
             lines.push(placed_lines);
+            // T22d: collect anchored images from this paragraph
+            all_anchored_images.extend(anchored_images);
         }
     }
 
@@ -1358,6 +1384,7 @@ pub(crate) fn compose_document(
             paragraphs,
             tables: layout_tables,
             blocks,
+            anchored_images: all_anchored_images.clone(),
         },
         lines,
         section_sizes,
@@ -1366,6 +1393,7 @@ pub(crate) fn compose_document(
         tables,
         table_fonts: cell_fonts,
         images: images.finish(),
+        anchored_images: all_anchored_images,
         hf,
     })
 }

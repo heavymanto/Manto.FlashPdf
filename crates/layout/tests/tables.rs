@@ -173,6 +173,7 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
 /// blocks.
 fn doc(paragraphs: Vec<ParagraphFlow>, tables: Vec<TableFlow>, blocks: Vec<FlowBlock>) -> Document {
     Document {
+        anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),
         paragraphs,

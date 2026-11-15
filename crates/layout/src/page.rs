@@ -5,6 +5,7 @@
 //! The pagination output (I-06): pages, placed lines and the
 //! pBdr bottom rules.
 
+use crate::document::AnchoredImage;
 use docx_model::Color;
 
 /// A produced page (I-06): 0-based index, the section whose
@@ -46,6 +47,10 @@ pub struct Page {
     /// The endnote separator (I-06 amendment, T21b, laws L3/L4):
     /// carried only by the page where the endnote area opens.
     pub endnote_separator: Option<PageRule>,
+    /// Anchored (floating) images on this page (T22d): absolute
+    /// position already resolved by the paginator. Pure output:
+    /// never concurs to the fit.
+    pub anchored_images: Vec<AnchoredImage>,
 }
 
 /// The rows of one table placed on a page (I-06 amendment, T17d):

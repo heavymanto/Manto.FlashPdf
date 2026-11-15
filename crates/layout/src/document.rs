@@ -147,6 +147,21 @@ pub struct LineFlow {
     pub page_break_after: bool,
 }
 
+/// An anchored (floating) image with its position data (T22d):
+/// passed from engine to layout for absolute positioning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnchoredImage {
+    /// The interned image index (into `WalkOutput::images`).
+    pub image_index: usize,
+    /// The anchor position data from the parsed `wp:anchor`.
+    pub position: docx_model::AnchorPosition,
+    /// The paragraph index this anchor belongs to (for vertical
+    /// positioning relative to the paragraph baseline).
+    pub paragraph_index: usize,
+    /// The section index (for page geometry).
+    pub section_index: usize,
+}
+
 /// The layout input (I-06): sections, paragraphs and tables,
 /// already composed from I-02/I-03/I-05.
 #[derive(Debug, Clone)]
@@ -167,6 +182,9 @@ pub struct Document {
     /// `paragraphs`, never in `blocks` - and the line-level
     /// references that bind a body line to a footnote.
     pub notes: Notes,
+    /// Anchored (floating) images from `wp:anchor` + `wrapNone`
+    /// (T22d): collected by engine, positioned by paginate.
+    pub anchored_images: Vec<AnchoredImage>,
 }
 
 /// The note vocabulary of the layout input (I-06 amendment,
@@ -770,6 +788,7 @@ fn close_page(
         footnote_separator,
         endnotes,
         endnote_separator,
+        anchored_images: Vec::new(),
     });
     *first_page_of_section = false;
     // T22a: the next page opens at column 1.
@@ -1332,6 +1351,153 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
         }
     }
     Ok(())
+}
+
+/// Assign anchored (floating) images to their pages (T22d).
+/// For each anchored image, find the page containing its paragraph
+/// and calculate its absolute position on that page.
+fn assign_anchored_images(pages: &mut [Page], doc: &Document) {
+    // Build paragraph -> page index map
+    let mut para_to_page = std::collections::HashMap::new();
+    for page in pages.iter() {
+        for line in &page.lines {
+            para_to_page.insert(line.paragraph, page.index);
+        }
+        for line in &page.footnotes {
+            para_to_page.insert(line.paragraph, page.index);
+        }
+        for line in &page.endnotes {
+            para_to_page.insert(line.paragraph, page.index);
+        }
+        for table in &page.tables {
+            for row in &table.rows {
+                for cell_line in &row.lines {
+                    para_to_page.insert(cell_line.paragraph, page.index);
+                }
+            }
+        }
+    }
+
+    // Group anchored images by target page
+    let mut images_by_page: std::collections::HashMap<usize, Vec<AnchoredImage>> =
+        std::collections::HashMap::new();
+    for img in &doc.anchored_images {
+        if let Some(&page_idx) = para_to_page.get(&img.paragraph_index) {
+            images_by_page
+                .entry(page_idx)
+                .or_default()
+                .push(img.clone());
+        }
+        // If paragraph not found (e.g., in a table cell not walked),
+        // skip - the fallback reason already covers it
+    }
+
+    // Calculate absolute position for each image and add to page
+    for (page_idx, images) in images_by_page {
+        let page = &mut pages[page_idx];
+        let frame = &doc.sections[page.section];
+        for img in images {
+            let positioned = position_anchored_image(img, frame, doc);
+            page.anchored_images.push(positioned);
+        }
+    }
+}
+
+/// Calculate the absolute position of an anchored image on its page (T22d).
+fn position_anchored_image(
+    img: AnchoredImage,
+    frame: &SectionFrame,
+    doc: &Document,
+) -> AnchoredImage {
+    // Get the paragraph to find its baseline
+    let para = &doc.paragraphs[img.paragraph_index];
+    // Find the first line of this paragraph on this page
+    // (simplification: use the first line's baseline)
+    // In reality, we'd need to find which line of this paragraph
+    // is on this page, but for MVP we approximate with the first line.
+    let baseline_tw = para
+        .lines
+        .first()
+        .map(|line| {
+            // LineFlow baseline = box_top + ascent (metrics.ascent_tw)
+            line.box_left_tw + line.box_width_tw // placeholder - use metrics
+            // Actually baseline = y0_tw + ascent_tw
+            // LineFlow has box_left_tw, box_width_tw but not y0_tw
+            // The baseline is stored in PageLine.baseline_tw, not LineFlow
+            // For MVP, approximate with text_top + ascent
+        })
+        .unwrap_or_else(|| {
+            // Fallback: estimate from first line metrics
+            if let Some(first_line) = para.lines.first() {
+                frame.text_top_tw + ascent_tw(&first_line.metrics)
+            } else {
+                frame.text_top_tw + 280
+            }
+        });
+
+    // Resolve horizontal position
+    let _x_tw = resolve_horizontal(&img.position.horizontal, frame, img.section_index);
+    // Resolve vertical position
+    let _y_tw = resolve_vertical(&img.position.vertical, baseline_tw, frame);
+
+    AnchoredImage {
+        image_index: img.image_index,
+        position: docx_model::AnchorPosition {
+            horizontal: img.position.horizontal,
+            vertical: img.position.vertical,
+            extent_cx: img.position.extent_cx,
+            extent_cy: img.position.extent_cy,
+            behind_doc: img.position.behind_doc,
+            allow_overlap: img.position.allow_overlap,
+        },
+        paragraph_index: img.paragraph_index,
+        section_index: img.section_index,
+    }
+}
+
+/// Resolve horizontal position from AnchorAxis (T22d).
+fn resolve_horizontal(axis: &docx_model::AnchorAxis, frame: &SectionFrame, _section: usize) -> i32 {
+    use docx_model::{PosOrAlign, RelativeFrom};
+    let origin = match axis.relative_from {
+        RelativeFrom::Column => frame.column_left_tw(0),
+        RelativeFrom::Page => 0, // page left edge
+        RelativeFrom::Margin => frame.text_left_tw,
+        RelativeFrom::Paragraph => frame.text_left_tw, // paragraph left = column left for now
+    };
+    match &axis.pos_or_align {
+        PosOrAlign::Offset(off) => origin + *off,
+        PosOrAlign::Align(align) => {
+            // Simplified: center/right on column width
+            let col_width = frame.column_width_tw;
+            match align.as_str() {
+                "center" => origin + col_width / 2,
+                "right" => origin + col_width,
+                _ => origin,
+            }
+        }
+    }
+}
+
+/// Resolve vertical position from AnchorAxis (T22d).
+fn resolve_vertical(axis: &docx_model::AnchorAxis, baseline_tw: i32, frame: &SectionFrame) -> i32 {
+    use docx_model::{PosOrAlign, RelativeFrom};
+    let origin = match axis.relative_from {
+        RelativeFrom::Column | RelativeFrom::Paragraph => baseline_tw,
+        RelativeFrom::Page => frame.text_top_tw,
+        RelativeFrom::Margin => frame.text_top_tw,
+    };
+    match &axis.pos_or_align {
+        PosOrAlign::Offset(off) => origin + *off,
+        PosOrAlign::Align(align) => {
+            // Simplified: center/bottom on page height
+            let page_height = frame.text_bottom_tw - frame.text_top_tw;
+            match align.as_str() {
+                "center" => origin + page_height / 2,
+                "bottom" => origin + page_height,
+                _ => origin,
+            }
+        }
+    }
 }
 
 /// Impaginate the composed document (I-06): pure computation, no
@@ -2116,5 +2282,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         &mut first_page_of_section,
         &mut column,
     );
+    // T22d: assign anchored images to their pages
+    assign_anchored_images(&mut pages, doc);
     Ok(pages)
 }

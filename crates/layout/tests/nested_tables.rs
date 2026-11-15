@@ -215,6 +215,7 @@ fn doc_with(
     blocks: Vec<FlowBlock>,
 ) -> Document {
     Document {
+        anchored_images: Vec::new(),
         sections: vec![frame],
         notes: Notes::none(paragraphs.len()),
         paragraphs,
