@@ -240,27 +240,27 @@ fn table_without_grid_is_reported_and_out_of_the_flow() {
 }
 
 #[test]
-fn simple_field_is_reported_and_contributes_no_text() {
+fn simple_field_flows_its_cached_result() {
+    // T22c (R-13 par. 5.2, law C2): the child runs of a body
+    // `w:fldSimple` are its cached result - they flow as ordinary
+    // text, and the field reports nothing.
     let document = parse_body(
         r#"<w:p><w:r><w:t>Pagina </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple><w:r><w:t> fine</w:t></w:r></w:p>"#,
     );
-    assert_eq!(texts(&document), ["Pagina  fine"]);
-    assert!(features(&document).contains(&&Feature::Field));
-    assert_eq!(
-        first_paragraph_runs(&document)[0].content[1],
-        RunContent::Field(docx_model::FieldRef {
-            instruction: " PAGE ".to_owned()
-        })
-    );
+    assert_eq!(texts(&document), ["Pagina 3 fine"]);
+    assert!(!features(&document).contains(&&Feature::Field));
 }
 
 #[test]
-fn complex_field_instruction_and_result_are_skipped() {
+fn complex_field_cached_result_flows() {
+    // T22c (R-13 par. 5.2, law C1): the runs between `separate` and
+    // `end` are the cached result - they flow as text; the
+    // instruction region never does.
     let document = parse_body(
         r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
     );
-    assert_eq!(texts(&document), [""]);
-    assert!(features(&document).contains(&&Feature::Field));
+    assert_eq!(texts(&document), ["7"]);
+    assert!(!features(&document).contains(&&Feature::Field));
 }
 
 #[test]

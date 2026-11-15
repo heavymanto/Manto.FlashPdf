@@ -9,8 +9,10 @@
 //! engine can evaluate per page - `RunContent::Field` emitted into
 //! the run that carries the closing `fldChar end`, the cached
 //! result runs dropped. Every other instruction (DATE, SEQ, ...)
-//! keeps the honest `Feature::Field` at the part location, and the
-//! body complex fields are unchanged (control).
+//! keeps the honest `Feature::Field` at the part location. The body
+//! follows T22c since the campaign batch: a field with a cached
+//! result flows it as text (law C1), the honest reason standing
+//! only for the fields without one.
 //!
 //! Law detail pinned at RED: the placeholder instruction is the
 //! concatenation of the `w:instrText` runs of the field, trimmed at
@@ -256,14 +258,14 @@ fn date_field_in_footer_stays_an_honest_reason() {
     );
 }
 
-// --- the body is unchanged ----------------------------------------------------
+// --- the body flows the cached result (T22c) ---------------------------------
 
 #[test]
-fn body_complex_field_is_unchanged() {
-    // Control (green today, must stay green): fields in the
-    // document body are outside the T20b perimeter - the cached
-    // text stays suppressed and `Feature::Field` stays at "body",
-    // with no placeholder in the body paragraph.
+fn body_complex_field_flows_the_cached_result() {
+    // T22c (law C1): the body is inside the law now - the cached
+    // text between `separate` and `end` flows as text, no
+    // `Feature::Field` stands, and the body never carries a
+    // placeholder (the engine evaluation is a parts law).
     let body = concat!(
         r#"<w:p><w:r><w:t>testo</w:t></w:r>"#,
         r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
@@ -286,17 +288,14 @@ fn body_complex_field_is_unchanged() {
     );
     assert_eq!(
         para_text(paragraph),
-        "testo",
-        "the cached body result stays suppressed"
+        "testo9",
+        "the cached body result flows"
     );
-    assert_eq!(
+    assert!(
         document
             .unsupported_features()
             .iter()
-            .filter(|found| found.feature == Feature::Field)
-            .map(|found| found.location.as_str())
-            .collect::<Vec<_>>(),
-        vec!["body"],
-        "the body field keeps its honest reason"
+            .all(|found| found.feature != Feature::Field),
+        "a body field with a cached result reports nothing"
     );
 }
