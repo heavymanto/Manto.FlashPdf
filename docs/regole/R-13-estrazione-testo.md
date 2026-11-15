@@ -111,7 +111,7 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
 |---|---|
 | Spazio unificatore U+00A0 e affini | **As-is**: la normalizzazione tocca solo whitespace ASCII; U+00A0 è un carattere significativo |
 | Testo dentro `w:hyperlink` | **Entra** nel flusso (i run renderizzano); mai errore — v. emendamento §5.1 sul conteggio |
-| Campi (`w:fldChar`/`w:instrText`) | `Feature::Field` con istruzione conservata, zero testo — v. emendamento §5.1; i documenti con campi restano fuori dal gate testo (LibreOffice renderizza il risultato, che T07 non valuta) |
+| Campi (`w:fldChar`/`w:instrText`) | `Feature::Field` con istruzione conservata, zero testo — v. emendamenti §5.1 e §5.2; i documenti con campi restano fuori dal gate testo (LibreOffice renderizza il risultato, che T07 non valuta) |
 | Revisioni (`w:ins`/`w:del`/`w:delText`) | `Feature::Other`, fuori dal gate testo (LibreOffice renderizza lo stato accettato) |
 | `w:cr` | Come `w:br`: uno spazio |
 | `w:sym` | `Feature::Other` (nessun testo inventato) |
@@ -137,6 +137,39 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
    `RunContent::Hyperlink` con i run e il target risolto (decisione 10); il testo fluisce.
    Il rendering come link cliccabile è post-MVP e semmai sarà una feature di output, non
    di parsing.
+
+### 5.2 Emendamento: il risultato cached dei campi del corpo fluisce — **ratifica differita alla revisione di campagna**
+
+> 15 nov 2026, trovato nella campagna «50 uguali» (micro-task T22c, causa C7; verbale
+> `TMP\t22\t22c\passo0\verbale-passo0.md`). Il punto 1 di §5.1 («il contributo di testo
+> resta zero in ogni caso, anche per il risultato in cache tra `separate` e `end`») era
+> la legge T07: il golden master, misurato a canale testo sui PDF già su disco, rende il
+> risultato cached dei campi del corpo. Il testo vigente per il **corpo** è il seguente;
+> §5.1 resta citato per tracciabilità.
+
+1. **Campo complesso nel corpo con `w:fldChar separate`** (legge C1): i run fra
+   `separate` ed `end` sono il **risultato cached** e **fluiscono come testo**, con i
+   propri run properties (`w:noProof` incluso, allowlist benigna) e `xml:space`. La
+   regione dell'istruzione (`begin`→`separate`) non rende mai.
+2. **`w:fldSimple` nel corpo** (legge C2): i run figli sono il risultato cached e
+   fluiscono come run ordinari; un `w:fldSimple` senza run figli non ha risultato cached.
+3. **Motivo onesto**: `Feature::Field` a «body» resta **solo** per i campi complessi
+   senza `separate` o con regione cached senza contenuto visibile, e per i
+   `w:fldSimple` senza run figli. Anche un'istruzione `w:instrText` fuori da ogni
+   campo tiene il motivo.
+4. **Annidamento** (zero istanze nel corpus e nella campagna, legge ermetica): un testo
+   fluisce se e solo se **ogni** campo aperto ha visto il proprio `separate` — la regione
+   di istruzione di un campo esterno nasconde il risultato cached di un campo interno.
+5. **Parti invariate** (perimetro T20b): nei header/footer il campo complesso PAGE/
+   NUMPAGES resta `RunContent::Field(FieldRef)` valutato per pagina dal motore, ogni
+   altra istruzione e ogni `w:fldSimple` tengono il motivo onesto alla locazione della
+   parte e non rendono.
+6. **Lacuna semantica dichiarata**: il golden **valuta** i campi dinamici (DATE mostra la
+   data di conversione, con nomi di mese del proprio locale), noi rendiamo il cache — il
+   determinismo binario (I-07) vieta le date. Misurato: campagna `8 November 2026`
+   (cache) vs `12 November 2026` (golden del 12 nov); synthetic `8 novembre 2026`
+   (cache) vs `8 November 2026` (golden dell'8 nov). Il TOC è coperto esattamente: il
+   golden headless non genera voci e rende il cache «Indice del documento».
 
 ## 6. Che cosa questa regola NON copre
 

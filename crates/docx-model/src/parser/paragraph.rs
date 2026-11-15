@@ -60,8 +60,18 @@ pub(crate) fn parse_paragraph(
                             attach(&mut paragraph, RunContent::Hyperlink(hyperlink));
                         }
                         "w:fldSimple" => {
-                            let field = parse_fld_simple(scanner, context, &element, false)?;
-                            attach(&mut paragraph, RunContent::Field(field));
+                            if context.is_part() {
+                                let field = parse_fld_simple(scanner, context, &element, false)?;
+                                attach(&mut paragraph, RunContent::Field(field));
+                            } else {
+                                parse_fld_simple_body(
+                                    scanner,
+                                    context,
+                                    false,
+                                    &mut paragraph,
+                                    &mut fields,
+                                )?;
+                            }
                         }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
@@ -85,8 +95,18 @@ pub(crate) fn parse_paragraph(
                             attach(&mut paragraph, RunContent::Hyperlink(hyperlink));
                         }
                         "w:fldSimple" => {
-                            let field = parse_fld_simple(scanner, context, &element, true)?;
-                            attach(&mut paragraph, RunContent::Field(field));
+                            if context.is_part() {
+                                let field = parse_fld_simple(scanner, context, &element, true)?;
+                                attach(&mut paragraph, RunContent::Field(field));
+                            } else {
+                                parse_fld_simple_body(
+                                    scanner,
+                                    context,
+                                    true,
+                                    &mut paragraph,
+                                    &mut fields,
+                                )?;
+                            }
                         }
                         name if is_allowlisted(name) => context.note_skipped(name),
                         _ => {
@@ -573,9 +593,63 @@ fn parse_hyperlink(
     Ok(hyperlink)
 }
 
-/// Parse one `w:fldSimple` (R-13 par. 5: fields contribute no
-/// text): the instruction is kept verbatim, the cached result
-/// (the child runs) is skipped entirely.
+/// Parse one `w:fldSimple` of a body paragraph (T22c, law C2): the
+/// child runs are the field's cached result and enter the paragraph
+/// as ordinary runs - their properties and `xml:space` preserved,
+/// the enclosing field law deciding whether the text is visible
+/// (`FieldState`). A simple field without child runs carries no
+/// cached result: the honest `Feature::Field` stands. The parts keep
+/// the T20b law ([`parse_fld_simple`]): honest reason, content
+/// skipped.
+fn parse_fld_simple_body(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    paragraph: &mut Paragraph,
+    fields: &mut FieldState,
+) -> Result<(), ModelError> {
+    let runs_before = paragraph.runs.len();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            match event {
+                Event::Start(element) => {
+                    context.count_rsid_attributes(&element);
+                    if element.name().as_ref() == "w:r" {
+                        paragraph.runs.push(parse_run(scanner, context, fields)?);
+                    } else if is_allowlisted(element.name().as_ref()) {
+                        context.note_skipped(element.name().as_ref());
+                        scanner.skip_subtree()?;
+                    } else {
+                        context.note_unsupported(feature_other(element.name().as_ref()));
+                        scanner.skip_subtree()?;
+                    }
+                }
+                Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    if element.name().as_ref() == "w:r" {
+                        paragraph.runs.push(Run::default());
+                    } else if is_allowlisted(element.name().as_ref()) {
+                        context.note_skipped(element.name().as_ref());
+                    } else {
+                        context.note_unsupported(feature_other(element.name().as_ref()));
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "w:fldSimple" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    if paragraph.runs.len() == runs_before {
+        context.note_unsupported(Feature::Field);
+    }
+    Ok(())
+}
+
+/// Parse one `w:fldSimple` of a part (R-13 par. 5): the instruction
+/// is kept verbatim, the cached result (the child runs) is skipped
+/// and the honest `Feature::Field` stands (the T20b perimeter).
 fn parse_fld_simple(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,

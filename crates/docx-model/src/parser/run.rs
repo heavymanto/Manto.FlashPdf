@@ -22,26 +22,56 @@ use crate::image::{Dimensions, ImageRef, WrapKind};
 use mantoconvert_units::Emu;
 
 /// The complex-field state shared by every run of one paragraph
-/// (R-13 par. 5; T20b): the open-field depth - `fldChar begin`
-/// opens a field, `fldChar end` closes it, and while it is open no
-/// text flows (LibreOffice renders the field *result*) - plus the
-/// instruction accumulated from the `w:instrText` runs of the
-/// innermost open field. The accumulation only matters inside a
-/// header/footer part (law L6): there a field that closes at depth
-/// zero is classified by its instruction, and PAGE/NUMPAGES become
-/// a placeholder the engine evaluates per page. In the body the
-/// state stays depth-only - body fields report `Feature::Field`
-/// and render nothing (the T20b perimeter).
+/// (R-13 par. 5; T20b, T22c): one entry per open field - `fldChar
+/// begin` opens it, `fldChar end` closes it - carrying whether the
+/// field has seen its `fldChar separate` and whether its cached
+/// region carried visible content. The body law (T22c, law C1): the
+/// runs between `separate` and `end` are the field's cached result
+/// and flow as text, the instruction region never does; a field
+/// that closes without a cached result keeps the honest
+/// `Feature::Field`. The parts keep the T20b law: while a field is
+/// open no text flows, the instruction accumulates from the
+/// `w:instrText` runs, and a field that closes at depth zero is
+/// classified - PAGE/NUMPAGES become a placeholder the engine
+/// evaluates per page, anything else keeps the honest reason; a
+/// `w:fldSimple` in a part keeps the honest reason as well.
 pub(crate) struct FieldState {
-    pub(crate) depth: usize,
+    /// The open fields, innermost last.
+    open: Vec<OpenField>,
+    /// The instruction of the open field, for the part
+    /// classification of [`is_evaluable`].
     instruction: String,
+}
+
+/// One open field (T22c, law C1): whether its `fldChar separate`
+/// arrived, and whether the runs after it carried any visible
+/// content (the cached result).
+struct OpenField {
+    separated: bool,
+    produced: bool,
 }
 
 impl FieldState {
     pub(crate) fn new() -> Self {
         Self {
-            depth: 0,
+            open: Vec::new(),
             instruction: String::new(),
+        }
+    }
+
+    /// The body law (T22c, law C1): text flows when no field is
+    /// open, or when every open field has seen its `separate` -
+    /// the instruction region of an outer field hides the cached
+    /// result of a nested one.
+    fn text_flows(&self) -> bool {
+        self.open.iter().all(|field| field.separated)
+    }
+
+    /// One visible run content was pushed: it belongs to the cached
+    /// region of every open field.
+    fn mark_produced(&mut self) {
+        for field in &mut self.open {
+            field.produced = true;
         }
     }
 }
@@ -54,6 +84,18 @@ fn is_evaluable(instruction: &str) -> bool {
     instruction.split_whitespace().next().is_some_and(|token| {
         token.eq_ignore_ascii_case("page") || token.eq_ignore_ascii_case("numpages")
     })
+}
+
+/// Whether one visible run content may render (T22c): a part hides
+/// everything inside an open field (T20b - the cached value is
+/// replaced by the evaluated placeholder), the body flows the cached
+/// region of every fully separated field (law C1).
+fn content_flows(fields: &FieldState, context: &ParseContext) -> bool {
+    if context.is_part() {
+        fields.open.is_empty()
+    } else {
+        fields.text_flows()
+    }
 }
 
 /// Parse one `w:r` whose `Start` was just read.
@@ -80,19 +122,22 @@ pub(crate) fn parse_run(
                     "w:t" => {
                         if !empty {
                             let text = collect_text(scanner, "w:t")?;
-                            if fields.depth == 0 {
+                            if content_flows(fields, context) {
+                                fields.mark_produced();
                                 run.content.push(RunContent::Text(text));
                             }
                         }
                     }
                     "w:tab" => {
-                        if fields.depth == 0 {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
                             run.content.push(RunContent::Tab);
                         }
                         scanner.skip_content(empty)?;
                     }
                     "w:br" => {
-                        if fields.depth == 0 {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
                             run.content
                                 .push(RunContent::Break(break_kind(scanner, &element)?));
                         }
@@ -101,7 +146,8 @@ pub(crate) fn parse_run(
                     // R-13 par. 5: `w:cr` behaves like a line
                     // break.
                     "w:cr" => {
-                        if fields.depth == 0 {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
                             run.content.push(RunContent::Break(BreakKind::Line));
                         }
                         scanner.skip_content(empty)?;
@@ -123,59 +169,72 @@ pub(crate) fn parse_run(
                     "w:fldChar" => {
                         match scanner.attribute(&element, "w:fldCharType")?.as_deref() {
                             Some("begin") => {
-                                if fields.depth == 0 {
-                                    // The body keeps the honest
-                                    // reason at the opening tag (the
-                                    // instruction is never read
-                                    // there); a part defers the
-                                    // classification to `end`, when
-                                    // the instruction is complete.
-                                    if !context.is_part() {
-                                        context.note_unsupported(Feature::Field);
-                                    }
+                                if fields.open.is_empty() {
                                     fields.instruction.clear();
                                 }
-                                fields.depth += 1;
+                                fields.open.push(OpenField {
+                                    separated: false,
+                                    produced: false,
+                                });
                             }
                             Some("end") => {
-                                fields.depth = fields.depth.saturating_sub(1);
-                                // T20b (law L6): inside a part, a
-                                // field that closes at depth zero is
-                                // classified by its instruction -
-                                // PAGE/NUMPAGES become a placeholder
-                                // the engine evaluates per page,
-                                // anything else keeps the honest
-                                // reason. The placeholder lands in
-                                // this run - the one that carries
-                                // the closing `fldChar end`.
-                                if context.is_part() && fields.depth == 0 {
-                                    let instruction = fields.instruction.trim().to_owned();
-                                    if is_evaluable(&instruction) {
-                                        run.content
-                                            .push(RunContent::Field(FieldRef { instruction }));
-                                    } else {
+                                // T22c (law C1): in the body the
+                                // field with a cached result has
+                                // already flowed it - the honest
+                                // reason stands only when the
+                                // cached result is missing. A part
+                                // keeps the T20b law: a field that
+                                // closes at depth zero is classified
+                                // by its instruction - PAGE/NUMPAGES
+                                // become a placeholder the engine
+                                // evaluates per page, anything else
+                                // keeps the honest reason - and the
+                                // placeholder lands in this run, the
+                                // one that carries the closing
+                                // `fldChar end`.
+                                if let Some(field) = fields.open.pop() {
+                                    if context.is_part() {
+                                        if fields.open.is_empty() {
+                                            let instruction = fields.instruction.trim().to_owned();
+                                            if is_evaluable(&instruction) {
+                                                run.content.push(RunContent::Field(FieldRef {
+                                                    instruction,
+                                                }));
+                                            } else {
+                                                context.note_unsupported(Feature::Field);
+                                            }
+                                            fields.instruction.clear();
+                                        }
+                                    } else if !field.separated || !field.produced {
                                         context.note_unsupported(Feature::Field);
                                     }
-                                    fields.instruction.clear();
                                 }
                             }
-                            // "separate" and friends: markers only.
+                            // "separate": the cached result starts
+                            // here (T22c, law C1).
+                            Some("separate") => {
+                                if let Some(field) = fields.open.last_mut() {
+                                    field.separated = true;
+                                }
+                            }
+                            // Other markers are markers only.
                             _ => {}
                         }
                         scanner.skip_content(empty)?;
                     }
                     "w:instrText" => {
-                        // Field instruction: consumed and discarded
-                        // in the body (R-13 par. 5), accumulated in
-                        // a part for the `end` classification (T20b).
-                        // A stray instruction outside any field
-                        // still reports the feature.
-                        if fields.depth == 0 {
+                        // Field instruction: never visible in either
+                        // mode. In the body it is consumed and
+                        // discarded (R-13 par. 5); in a part it is
+                        // accumulated for the `end` classification
+                        // (T20b). A stray instruction outside any
+                        // field still reports the feature.
+                        if fields.open.is_empty() {
                             context.note_unsupported(Feature::Field);
                         }
                         if !empty {
                             let text = collect_text(scanner, "w:instrText")?;
-                            if context.is_part() && fields.depth > 0 {
+                            if context.is_part() && !fields.open.is_empty() {
                                 fields.instruction.push_str(&text);
                             }
                         }
