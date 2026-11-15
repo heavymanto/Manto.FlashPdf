@@ -31,7 +31,8 @@ pub struct RenderDocument {
 }
 
 /// One output page (I-07): its size in twips, the placed lines,
-/// the pBdr bottom rules and the tables (T17e amendment).
+/// the pBdr bottom rules, the tables (T17e amendment) and the
+/// anchored (floating) images (T22d).
 #[derive(Debug, Clone)]
 pub struct RenderPage {
     pub width_tw: Twips,
@@ -45,6 +46,9 @@ pub struct RenderPage {
     /// strokes with the geometry already resolved by the engine
     /// (the philosophy of the contract: `render` only paints).
     pub tables: Vec<RenderTable>,
+    /// Anchored (floating) images from `wp:anchor` + `wrapNone`
+    /// (T22d): absolute position already resolved by layout.
+    pub anchored_images: Vec<RenderImage>,
 }
 
 /// One pBdr bottom rule to draw (I-07 amendment, 12 Nov 2026):
@@ -148,16 +152,29 @@ pub struct RenderLine {
 /// One placed image (I-07 amendment, T19): the XObject index and
 /// the drawn box in twips. The image bottom sits on the line
 /// baseline; `w:jc` applies normally through the x origin.
+/// T22d extension: if `floating` is true, the image is a `wp:anchor`
+/// with `wrapNone` and `x_tw`, `y_tw` are absolute page coordinates
+/// (top-down from page top). The `behind_doc` flag controls Z-order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderImage {
     /// Index into `RenderDocument::images`.
     pub image: usize,
-    /// Left edge of the drawn box, in twips.
+    /// Left edge of the drawn box, in twips (from page left).
+    /// For floating images: absolute page coordinate.
     pub x_tw: Twips,
     /// Drawn width in twips (`wp:extent` cx, EMU / 635).
     pub width_tw: Twips,
     /// Drawn height in twips (`wp:extent` cy, EMU / 635).
     pub height_tw: Twips,
+    /// Top edge of the drawn box, in twips (from page top, top-down).
+    /// Only used when `floating = true`.
+    pub y_tw: Twips,
+    /// Whether this is a floating (anchored) image from `wp:anchor`
+    /// with `wrapNone` (T22d). Inline images have `floating = false`.
+    pub floating: bool,
+    /// Whether the anchor is behind the document text (Z-order).
+    /// Only meaningful when `floating = true`.
+    pub behind_doc: bool,
 }
 
 /// One interned PNG ready for embedding (I-07 amendment, T19): the

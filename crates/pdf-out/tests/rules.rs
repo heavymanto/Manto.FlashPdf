@@ -30,6 +30,7 @@ fn document(rules: Vec<RenderRule>) -> RenderDocument {
     let spec = face();
     RenderDocument {
         pages: vec![RenderPage {
+            anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {

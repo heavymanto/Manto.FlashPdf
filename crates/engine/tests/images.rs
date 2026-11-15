@@ -191,8 +191,11 @@ fn an_inline_image_composes_its_own_centered_line() {
         vec![RenderImage {
             image: 0,
             x_tw: Twips::new(4453),
+            y_tw: Twips::new(0),
             width_tw: Twips::new(3000),
             height_tw: Twips::new(1500),
+            floating: false,
+            behind_doc: false,
         }],
         "the centered figure: 720 + (10466 - 3000) / 2, extent from EMU"
     );

@@ -496,6 +496,25 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     }
     content.end_text();
 
+    // The floating (anchored) images with behind_doc=true:
+    // drawn BEFORE the text (Z-order: behind document).
+    for image in &page.anchored_images {
+        if image.floating && image.behind_doc {
+            let name = format!("Im{}", image.image);
+            content.save_state();
+            content.transform([
+                round4(image.width_tw.to_points()) as f32,
+                0.0,
+                0.0,
+                round4(image.height_tw.to_points()) as f32,
+                round4(image.x_tw.to_points()) as f32,
+                round4(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
+            ]);
+            content.x_object(Name(name.as_bytes()));
+            content.restore_state();
+        }
+    }
+
     // The image XObjects (I-07 amendment, T19): one saved state per
     // image, `q w 0 0 h x y cm /ImN Do Q` - the unit square scaled
     // to the drawn box, its bottom on the line baseline, painted
@@ -519,7 +538,26 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         }
     }
 
-    // The pBdr bottom rules (I-07 amendment): one horizontal
+    // The floating (anchored) images with behind_doc=false:
+    // drawn AFTER the text but BEFORE strokes (Z-order: above document).
+    for image in &page.anchored_images {
+        if image.floating && !image.behind_doc {
+            let name = format!("Im{}", image.image);
+            content.save_state();
+            content.transform([
+                round4(image.width_tw.to_points()) as f32,
+                0.0,
+                0.0,
+                round4(image.height_tw.to_points()) as f32,
+                round4(image.x_tw.to_points()) as f32,
+                round4(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
+            ]);
+            content.x_object(Name(name.as_bytes()));
+            content.restore_state();
+        }
+    }
+
+    // The pBdr bottom rules (I-07 amendment):
     // stroke per rule, after the underline strokes. The centerline
     // sits at top edge + thickness/2 in page coordinates (from the
     // top), flipped at emission.

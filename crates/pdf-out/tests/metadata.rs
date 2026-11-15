@@ -26,6 +26,7 @@ use pdf_out::{Metadata, RenderDocument, RenderPage, render};
 fn empty_pages_document(metadata: Metadata) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
+            anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: Vec::new(),

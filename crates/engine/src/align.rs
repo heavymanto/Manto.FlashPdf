@@ -270,8 +270,11 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
             RenderImage {
                 image: image.image,
                 x_tw: Twips::new(box_left_tw + shift_tw),
+                y_tw: Twips::new(0), // inline images don't use y_tw (baseline positioning)
                 width_tw: Twips::new(image.width_tw),
                 height_tw: Twips::new(image.height_tw),
+                floating: false,
+                behind_doc: false,
             }
         })
         .collect()

@@ -359,6 +359,19 @@ pub fn assemble_document(
                 lines,
                 rules,
                 tables: rendered_tables,
+                anchored_images: page
+                    .anchored_images
+                    .iter()
+                    .map(|img| pdf_out::RenderImage {
+                        image: img.image_index,
+                        x_tw: mantoconvert_units::Twips::new(img.x_tw),
+                        y_tw: mantoconvert_units::Twips::new(img.y_tw),
+                        width_tw: mantoconvert_units::Twips::new(img.width_tw),
+                        height_tw: mantoconvert_units::Twips::new(img.height_tw),
+                        floating: true,
+                        behind_doc: img.position.behind_doc,
+                    })
+                    .collect(),
             }
         })
         .collect();
@@ -1107,7 +1120,10 @@ pub(crate) fn compose_document(
                 // honors the first-line box, like the text.
                 // T22d: an anchored (floating) image does NOT compose
                 // a line - it is collected separately for absolute
-                // positioning by layout.
+                // positioning by layout. BUT if the paragraph has
+                // ONLY this anchored image (no other segments), we
+                // still need a pilcrow line so the paragraph exists
+                // in the layout.
                 if let Some(image_ref) = &segment.image {
                     let width_tw = emu_to_twips(image_ref.dimensions.width.get());
                     let height_tw = emu_to_twips(image_ref.dimensions.height.get());
@@ -1122,13 +1138,28 @@ pub(crate) fn compose_document(
                             // T22d: check if this is a floating (anchored) image
                             if let WrapKind::Floating(position) = &image_ref.wrap {
                                 // Collect for layout to position absolutely
+                                // x_tw/y_tw/width_tw/height_tw will be resolved during layout
+                                // The paragraph index in layout's paragraphs vector is paragraphs.len()
+                                // (the index it will have after being pushed).
                                 anchored_images.push(layout::AnchoredImage {
                                     image_index: index,
                                     position: position.clone(),
-                                    paragraph_index: block_index,
+                                    paragraph_index: paragraphs.len(),
                                     section_index,
+                                    x_tw: 0,
+                                    y_tw: 0,
+                                    width_tw: 0,
+                                    height_tw: 0,
                                 });
-                                // Anchored images don't consume a line - continue to next segment
+                                // Anchored images don't consume a line.
+                                // If this is the ONLY segment in the paragraph,
+                                // generate a pilcrow so the paragraph exists.
+                                let only_segment = segment_list.len() == 1;
+                                if only_segment {
+                                    let (flow, placed) = walk.pilcrow(&mut table)?;
+                                    flow_lines.push(flow);
+                                    placed_lines.push(placed);
+                                }
                                 continue;
                             }
                             let (flow, placed) =
@@ -1150,8 +1181,12 @@ pub(crate) fn compose_document(
                 }
                 // The unit an image opened stays empty and closes no
                 // page: the image line is the content there, no
-                // pilcrow follows it (T19).
+                // pilcrow follows it (T19). Also skip empty segments
+                // that have no image and don't close a page, ONLY if
+                // they follow a segment with an image (trailing empty
+                // segments after inline/anchored images).
                 if segment.chunks.is_empty()
+                    && segment.image.is_none()
                     && !segment.closes_page
                     && number > 0
                     && segment_list[number - 1].image.is_some()
@@ -1240,19 +1275,41 @@ pub(crate) fn compose_document(
                 }
             };
             blocks.push(FlowBlock::Paragraph(paragraphs.len()));
-            paragraphs.push(ParagraphFlow {
-                section: section_index,
-                spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
-                spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
-                line_rule: line_rule(resolved.line_spacing),
-                keep_with_next: resolved.keep_with_next,
-                keep_lines: false, // w:keepLines is not in I-02 yet (T11b)
-                contextual_spacing: resolved.contextual_spacing,
-                style_key,
-                widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
-                border_bottom: resolved.border_bottom.clone(),
-                lines: flow_lines,
-            });
+            let para_flow = if flow_lines.is_empty() {
+                // Safety net: every paragraph must have at least one line
+                // (pilcrow) even if all segments were skipped.
+                let (flow, placed) = walk.pilcrow(&mut table)?;
+                flow_lines.push(flow);
+                placed_lines.push(placed);
+                ParagraphFlow {
+                    section: section_index,
+                    spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
+                    spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
+                    line_rule: line_rule(resolved.line_spacing),
+                    keep_with_next: resolved.keep_with_next,
+                    keep_lines: false, // w:keepLines is not in I-02 yet (T11b)
+                    contextual_spacing: resolved.contextual_spacing,
+                    style_key,
+                    widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
+                    border_bottom: resolved.border_bottom.clone(),
+                    lines: flow_lines,
+                }
+            } else {
+                ParagraphFlow {
+                    section: section_index,
+                    spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
+                    spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
+                    line_rule: line_rule(resolved.line_spacing),
+                    keep_with_next: resolved.keep_with_next,
+                    keep_lines: false, // w:keepLines is not in I-02 yet (T11b)
+                    contextual_spacing: resolved.contextual_spacing,
+                    style_key,
+                    widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
+                    border_bottom: resolved.border_bottom.clone(),
+                    lines: flow_lines,
+                }
+            };
+            paragraphs.push(para_flow);
             lines.push(placed_lines);
             // T22d: collect anchored images from this paragraph
             all_anchored_images.extend(anchored_images);

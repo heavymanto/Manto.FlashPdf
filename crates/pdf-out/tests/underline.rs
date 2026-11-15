@@ -109,6 +109,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
         .with_glyph('i', 451);
     RenderDocument {
         pages: vec![RenderPage {
+            anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {

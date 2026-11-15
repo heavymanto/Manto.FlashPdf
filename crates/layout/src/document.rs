@@ -149,6 +149,8 @@ pub struct LineFlow {
 
 /// An anchored (floating) image with its position data (T22d):
 /// passed from engine to layout for absolute positioning.
+/// After layout, `x_tw`/`y_tw`/`width_tw`/`height_tw` contain the resolved
+/// absolute coordinates and size (top-down from page top).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnchoredImage {
     /// The interned image index (into `WalkOutput::images`).
@@ -160,6 +162,16 @@ pub struct AnchoredImage {
     pub paragraph_index: usize,
     /// The section index (for page geometry).
     pub section_index: usize,
+    /// Resolved absolute X coordinate (from page left, in twips).
+    /// Set by `position_anchored_image` during pagination.
+    pub x_tw: i32,
+    /// Resolved absolute Y coordinate (top-down from page top, in twips).
+    /// Set by `position_anchored_image` during pagination.
+    pub y_tw: i32,
+    /// Resolved width in twips (from `wp:extent` cx, EMU / 635).
+    pub width_tw: i32,
+    /// Resolved height in twips (from `wp:extent` cy, EMU / 635).
+    pub height_tw: i32,
 }
 
 /// The layout input (I-06): sections, paragraphs and tables,
@@ -1397,10 +1409,54 @@ fn assign_anchored_images(pages: &mut [Page], doc: &Document) {
         let page = &mut pages[page_idx];
         let frame = &doc.sections[page.section];
         for img in images {
-            let positioned = position_anchored_image(img, frame, doc);
+            let positioned = position_anchored_image(img, frame, doc, page);
             page.anchored_images.push(positioned);
         }
     }
+}
+
+/// Find the baseline of a paragraph's first line on a specific page (T22d).
+fn find_paragraph_baseline_on_page(
+    page: &Page,
+    doc: &Document,
+    paragraph_index: usize,
+    frame: &SectionFrame,
+) -> i32 {
+    // Search body lines
+    for line in &page.lines {
+        if line.paragraph == paragraph_index {
+            return line.baseline_tw;
+        }
+    }
+    // Search footnote lines
+    for line in &page.footnotes {
+        if line.paragraph == paragraph_index {
+            return line.baseline_tw;
+        }
+    }
+    // Search endnote lines
+    for line in &page.endnotes {
+        if line.paragraph == paragraph_index {
+            return line.baseline_tw;
+        }
+    }
+    // Search table cell lines
+    for table in &page.tables {
+        for row in &table.rows {
+            for cell_line in &row.lines {
+                if cell_line.paragraph == paragraph_index {
+                    return cell_line.baseline_tw;
+                }
+            }
+        }
+    }
+    // Fallback: estimate from paragraph's first line metrics
+    let para = &doc.paragraphs[paragraph_index];
+    if let Some(first_line) = para.lines.first() {
+        return frame.text_top_tw + ascent_tw(&first_line.metrics);
+    }
+    // Final fallback
+    frame.text_top_tw + 280
 }
 
 /// Calculate the absolute position of an anchored image on its page (T22d).
@@ -1408,37 +1464,19 @@ fn position_anchored_image(
     img: AnchoredImage,
     frame: &SectionFrame,
     doc: &Document,
+    page: &Page,
 ) -> AnchoredImage {
-    // Get the paragraph to find its baseline
-    let para = &doc.paragraphs[img.paragraph_index];
-    // Find the first line of this paragraph on this page
-    // (simplification: use the first line's baseline)
-    // In reality, we'd need to find which line of this paragraph
-    // is on this page, but for MVP we approximate with the first line.
-    let baseline_tw = para
-        .lines
-        .first()
-        .map(|line| {
-            // LineFlow baseline = box_top + ascent (metrics.ascent_tw)
-            line.box_left_tw + line.box_width_tw // placeholder - use metrics
-            // Actually baseline = y0_tw + ascent_tw
-            // LineFlow has box_left_tw, box_width_tw but not y0_tw
-            // The baseline is stored in PageLine.baseline_tw, not LineFlow
-            // For MVP, approximate with text_top + ascent
-        })
-        .unwrap_or_else(|| {
-            // Fallback: estimate from first line metrics
-            if let Some(first_line) = para.lines.first() {
-                frame.text_top_tw + ascent_tw(&first_line.metrics)
-            } else {
-                frame.text_top_tw + 280
-            }
-        });
+    // Find the baseline of the paragraph's first line ON THIS PAGE.
+    // The paragraph may be split across pages; we need the line that's on this page.
+    let baseline_tw = find_paragraph_baseline_on_page(page, doc, img.paragraph_index, frame);
 
     // Resolve horizontal position
-    let _x_tw = resolve_horizontal(&img.position.horizontal, frame, img.section_index);
+    let x_tw = resolve_horizontal(&img.position.horizontal, frame, img.section_index);
     // Resolve vertical position
-    let _y_tw = resolve_vertical(&img.position.vertical, baseline_tw, frame);
+    let y_tw = resolve_vertical(&img.position.vertical, baseline_tw, frame);
+    // Convert extent from EMU to twips (1 twip = 635 EMU)
+    let width_tw = (img.position.extent_cx / 635) as i32;
+    let height_tw = (img.position.extent_cy / 635) as i32;
 
     AnchoredImage {
         image_index: img.image_index,
@@ -1452,6 +1490,10 @@ fn position_anchored_image(
         },
         paragraph_index: img.paragraph_index,
         section_index: img.section_index,
+        x_tw,
+        y_tw,
+        width_tw,
+        height_tw,
     }
 }
 

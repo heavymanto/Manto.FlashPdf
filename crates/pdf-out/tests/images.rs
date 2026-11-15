@@ -45,6 +45,9 @@ fn image_line(image: usize, x: i32, width: i32, height: i32) -> RenderLine {
         baseline_tw: Twips::new(896),
         runs: Vec::new(),
         images: vec![RenderImage {
+            floating: false,
+            behind_doc: false,
+            y_tw: Twips::new(0),
             image,
             x_tw: Twips::new(x),
             width_tw: Twips::new(width),
@@ -77,6 +80,7 @@ fn text_line(baseline: i32) -> RenderLine {
 /// One A4 page with the given lines.
 fn page(lines: Vec<RenderLine>) -> RenderPage {
     RenderPage {
+        anchored_images: Vec::new(),
         width_tw: Twips::new(11906),
         height_tw: Twips::new(16838),
         lines,
