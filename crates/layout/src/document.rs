@@ -2358,21 +2358,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         let para = &doc.paragraphs[pi];
         let frame = &doc.sections[para.section];
 
-        // Section change (R-12 D9: nextPage default).
-        if li == 0 && current_section != para.section {
-            close_page(
-                &mut pages,
-                &mut current,
-                current_section,
-                doc,
-                &mut first_page_of_section,
-                &mut column,
-            );
-            current_section = para.section;
-            first_page_of_section = true;
-            last = None;
-        }
-
         // Hard break (R-12 D8): the previous line closed the
         // page; the endnote restarts at the text top.
         if last_closes_page(last, doc) {
@@ -2438,25 +2423,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         // The fit test (R-12 D2) with the footnote floor of
         // lacuna 1; an empty page places the line anyway - the
         // progress rule.
-        // T21b fix: incremental floor from refs on this page.
-        let mut fit_bottom = area_bottom;
-        if !doc.notes.refs.is_empty() {
-            let mut pairs: Vec<(usize, usize)> = Vec::new();
-            for placed in &current {
-                if let Placed::Line(line) = placed {
-                    for r in &doc.notes.refs {
-                        if r.paragraph == line.paragraph && r.line == line.line {
-                            pairs.push((r.paragraph, r.line));
-                        }
-                    }
-                }
-            }
-            if !pairs.is_empty() {
-                if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
-                    fit_bottom = fit_bottom.min(floor);
-                }
-            }
-        }
+        // Endnotes (law L7): follow body in flow as a separate area.
+        // They do NOT respect the footnote floor (law L2) - that applies
+        // only to footnotes bottom-anchored on their reference's page.
+        // Endnotes simply fit within the page's text area bottom.
+        let fit_bottom = area_bottom;
         if baseline + descent_tw(&eff) <= fit_bottom || current.is_empty() {
             current.push(Placed::Line(PageLine {
                 paragraph: pi,
