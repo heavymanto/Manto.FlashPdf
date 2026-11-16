@@ -318,6 +318,49 @@ fn note_area_pulls_the_body_fit_floor_up() {
 }
 
 #[test]
+fn body_floor_lifts_one_note_ascent_above_the_separator() {
+    // T21c law (leg-10 p6 diagnosis, `TMP\t22\fix3`): the separator
+    // is itself a line of the note font - its line box lifts the
+    // body fit floor one note ascent above the rule. The old law
+    // let the body touch the separator top (4596); the new floor is
+    // 4596 - A 200 = 4396.
+    //
+    // Discriminator: the host paragraph carries before = 100, so
+    // its line bottoms run 1400 + 300k - bottom 4400 fits the old
+    // floor (4400 <= 4596) but crosses the new one (4400 > 4396).
+    // With widow control off the 12-line paragraph splits
+    // geometrically: 10 lines on page 1, 2 on page 2 (the old law
+    // kept 11).
+    let mut host = para_widow_off(lines(12));
+    host.spacing_before_tw = 100;
+    let doc = note_document(
+        vec![host],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        vec![reference(0, 0, 0)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    // Page 1: baselines 1300 (before applies at document start)
+    // through 4000 - the line at 4300 (bottom 4400) crosses the
+    // separator line box and moves.
+    assert_eq!(
+        baselines(&pages[0]),
+        vec![1300, 1600, 1900, 2200, 2500, 2800, 3100, 3400, 3700, 4000]
+    );
+    // The note area itself is unchanged: bottom-anchored, separator
+    // at 4596 (the law lifts the floor, never the separator).
+    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    // Page 2: the two moved lines, fresh-page anchor (the before is
+    // suppressed at page start), no note area.
+    assert_eq!(baselines(&pages[1]), vec![1200, 1500]);
+    assert!(pages[1].footnotes.is_empty());
+    assert_eq!(pages[1].footnote_separator, None);
+}
+
+#[test]
 fn body_fit_is_unchanged_without_references() {
     // The control of the floor test: the same 12-line paragraph
     // with a note flow that no reference brings - no note area,
