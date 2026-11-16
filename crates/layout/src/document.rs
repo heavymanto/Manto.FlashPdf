@@ -2324,6 +2324,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             }
         }
     }
+
+    // Law L7: the FIRST endnote line anchors one full line height below
+    // the body content bottom - preserve the last body line for this.
+    let last_body_line = last;
+    // Restore last for the L7 anchor calculation in the endnote loop.
+    last = last_body_line;
+
     // T21b (law L7): the endnote area follows the last body
     // block in flow. The endnote lines place like body lines -
     // the fit test, the page-top anchor on a fresh page, the
