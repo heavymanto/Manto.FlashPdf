@@ -1828,12 +1828,39 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // 1): the notes the lines placed so far - and
                     // the candidate itself - bring pull the fit
                     // bottom up to the note-area separator.
+                    // T21b fix: include refs from the current paragraph
+                    // at or before the current line (fixes leg-10 late
+                    // [S9] jump without breaking early-line floor).
                     let mut fit_bottom = area_bottom;
                     if !doc.notes.refs.is_empty() {
-                        let mut pairs = line_pairs(&current);
-                        pairs.push((pi, li));
-                        if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
-                            fit_bottom = fit_bottom.min(floor);
+                        let mut pairs: Vec<(usize, usize)> = Vec::new();
+                        // Add refs from already-placed lines on this page.
+                        for placed in &current {
+                            if let Placed::Line(line) = placed {
+                                for r in &doc.notes.refs {
+                                    if r.paragraph == line.paragraph && r.line == line.line {
+                                        pairs.push((r.paragraph, r.line));
+                                    }
+                                }
+                            }
+                        }
+                        // Add refs from the current paragraph: if this is the
+                        // first line (li == 0), include ALL refs for this
+                        // paragraph (host paragraph law); otherwise only up to
+                        // the current line (incremental within paragraph).
+                        for r in &doc.notes.refs {
+                            if r.paragraph == pi {
+                                if li == 0 || r.line <= li {
+                                    if !pairs.contains(&(r.paragraph, r.line)) {
+                                        pairs.push((r.paragraph, r.line));
+                                    }
+                                }
+                            }
+                        }
+                        if !pairs.is_empty() {
+                            if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
+                                fit_bottom = fit_bottom.min(floor);
+                            }
                         }
                     }
                     if baseline + descent_tw(&eff) <= fit_bottom || current.len() == column.start {
@@ -2127,11 +2154,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // the note-area separator (a table cell line
                     // never carries a reference itself - refs in
                     // tables are the engine's honest reason).
+                    // T21b fix: incremental floor from refs on this page.
                     let mut fit_bottom = area_bottom;
-                    if !doc.notes.refs.is_empty()
-                        && let Some(floor) = note_floor(doc, &line_pairs(&current), area_bottom)
-                    {
-                        fit_bottom = fit_bottom.min(floor);
+                    if !doc.notes.refs.is_empty() {
+                        let mut pairs: Vec<(usize, usize)> = Vec::new();
+                        for placed in &current {
+                            if let Placed::Line(line) = placed {
+                                for r in &doc.notes.refs {
+                                    if r.paragraph == line.paragraph && r.line == line.line {
+                                        pairs.push((r.paragraph, r.line));
+                                    }
+                                }
+                            }
+                        }
+                        if !pairs.is_empty() {
+                            if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
+                                fit_bottom = fit_bottom.min(floor);
+                            }
+                        }
                     }
                     let placement = place_row_lines(
                         &doc.tables,
@@ -2391,11 +2431,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         // The fit test (R-12 D2) with the footnote floor of
         // lacuna 1; an empty page places the line anyway - the
         // progress rule.
+        // T21b fix: incremental floor from refs on this page.
         let mut fit_bottom = area_bottom;
-        if !doc.notes.refs.is_empty()
-            && let Some(floor) = note_floor(doc, &line_pairs(&current), area_bottom)
-        {
-            fit_bottom = fit_bottom.min(floor);
+        if !doc.notes.refs.is_empty() {
+            let mut pairs: Vec<(usize, usize)> = Vec::new();
+            for placed in &current {
+                if let Placed::Line(line) = placed {
+                    for r in &doc.notes.refs {
+                        if r.paragraph == line.paragraph && r.line == line.line {
+                            pairs.push((r.paragraph, r.line));
+                        }
+                    }
+                }
+            }
+            if !pairs.is_empty() {
+                if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
+                    fit_bottom = fit_bottom.min(floor);
+                }
+            }
         }
         if baseline + descent_tw(&eff) <= fit_bottom || current.is_empty() {
             current.push(Placed::Line(PageLine {

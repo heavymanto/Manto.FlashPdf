@@ -240,6 +240,8 @@ fn the_assembly_places_lines_by_page_and_section() {
             title: Some("Assembly probe".to_string()),
             ..Metadata::default()
         },
+        &[],
+        &[],
     );
 
     assert_eq!(document.pages.len(), 1);
@@ -295,6 +297,8 @@ fn every_page_takes_the_size_of_its_section() {
         Vec::new(),
         Vec::new(),
         Metadata::default(),
+        &[],
+        &[],
     );
     assert_eq!(document.pages[0].width_tw, Twips::new(10000));
     assert_eq!(document.pages[0].height_tw, Twips::new(14000));
