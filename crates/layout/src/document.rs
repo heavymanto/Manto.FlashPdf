@@ -579,14 +579,14 @@ fn note_baselines(doc: &Document, pairs: &[(usize, usize)]) -> (Vec<i32>, i32) {
 
 /// The note-area floor of a page (T21b, lacuna 1 of the T21
 /// verbale): when the placed lines bring footnotes, the body fit
-/// bottom pulls up to the separator top - the first note line top
-/// minus the L4 gap. The stack is bottom-anchored first (law L2),
-/// so the floor follows from the stack height alone:
-/// `area_bottom - height - gap`, where the height is the content
-/// bottom of the virtual-top stack. Never exercised by the corpus
-/// (every carrier's body ends well above the note area); the
-/// already-placed lines never move retroactively - a collision
-/// the floor cannot resolve is a declared gap.
+/// bottom pulls up above the separator. The stack is bottom-
+/// anchored first (law L2), so the geometry follows from the stack
+/// height alone: the separator rule tops `area_bottom - height -
+/// gap`, and the rule is itself a line of the note font - its line
+/// box lifts the floor one note ascent above the rule (T21c law,
+/// leg-10 p6: LO stops the body a note ascent above the rule and
+/// pushes the block MCP let slide under it). A collision the floor
+/// cannot resolve stays a declared gap.
 fn note_floor(doc: &Document, pairs: &[(usize, usize)], area_bottom: i32) -> Option<i32> {
     let flows = page_footnotes(doc, pairs);
     if flows.is_empty() {
@@ -594,7 +594,10 @@ fn note_floor(doc: &Document, pairs: &[(usize, usize)], area_bottom: i32) -> Opt
     }
     let stack = footnote_pairs(doc, &flows);
     let (_, bottom) = note_baselines(doc, &stack);
-    Some(area_bottom - bottom - SEPARATOR_GAP_TW)
+    let (fp, fl) = stack[0];
+    let first = &doc.paragraphs[fp];
+    let first_eff = effective_metrics(&first.line_rule, &first.lines[fl]);
+    Some(area_bottom - bottom - SEPARATOR_GAP_TW - ascent_tw(&first_eff))
 }
 
 /// The note separator as a page rule (T21b, laws L3/L4): a black
@@ -1533,7 +1536,7 @@ fn assign_textboxes(pages: &mut [Page], doc: &Document) {
     }
 
     // Calculate absolute position for each textbox and add to page
-    for (page_idx, mut textboxes) in textboxes_by_page {
+    for (page_idx, textboxes) in textboxes_by_page {
         let page = &mut pages[page_idx];
         let frame = &doc.sections[page.section];
         for mut tb in textboxes {
@@ -1548,9 +1551,10 @@ fn assign_textboxes(pages: &mut [Page], doc: &Document) {
                 pos_or_align: docx_model::PosOrAlign::Offset(tb.position.left_tw),
             };
             tb.x_tw = resolve_horizontal(&h_axis, frame, tb.section_index);
-            
+
             // Resolve vertical position - find baseline of paragraph on this page
-            let baseline_tw = find_paragraph_baseline_on_page(&pages[page_idx], doc, tb.paragraph_index, frame);
+            let baseline_tw =
+                find_paragraph_baseline_on_page(&pages[page_idx], doc, tb.paragraph_index, frame);
             let v_axis = docx_model::AnchorAxis {
                 relative_from: match tb.position.v_relative {
                     docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
@@ -1561,7 +1565,7 @@ fn assign_textboxes(pages: &mut [Page], doc: &Document) {
                 pos_or_align: docx_model::PosOrAlign::Offset(tb.position.top_tw),
             };
             tb.y_tw = resolve_vertical(&v_axis, baseline_tw, frame);
-            
+
             // Width and height are already in twips in TextboxPosition
             tb.width_tw = tb.position.width_tw;
             tb.height_tw = tb.position.height_tw;
@@ -1849,18 +1853,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // paragraph (host paragraph law); otherwise only up to
                         // the current line (incremental within paragraph).
                         for r in &doc.notes.refs {
-                            if r.paragraph == pi {
-                                if li == 0 || r.line <= li {
-                                    if !pairs.contains(&(r.paragraph, r.line)) {
-                                        pairs.push((r.paragraph, r.line));
-                                    }
-                                }
+                            if r.paragraph == pi
+                                && (li == 0 || r.line <= li)
+                                && !pairs.contains(&(r.paragraph, r.line))
+                            {
+                                pairs.push((r.paragraph, r.line));
                             }
                         }
-                        if !pairs.is_empty() {
-                            if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
-                                fit_bottom = fit_bottom.min(floor);
-                            }
+                        if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
+                            fit_bottom = fit_bottom.min(floor);
                         }
                     }
                     if baseline + descent_tw(&eff) <= fit_bottom || current.len() == column.start {
@@ -2155,6 +2156,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // never carries a reference itself - refs in
                     // tables are the engine's honest reason).
                     // T21b fix: incremental floor from refs on this page.
+                    // `note_floor` answers None for an empty pair list.
                     let mut fit_bottom = area_bottom;
                     if !doc.notes.refs.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
@@ -2167,10 +2169,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 }
                             }
                         }
-                        if !pairs.is_empty() {
-                            if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
-                                fit_bottom = fit_bottom.min(floor);
-                            }
+                        if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
+                            fit_bottom = fit_bottom.min(floor);
                         }
                     }
                     let placement = place_row_lines(
@@ -2326,10 +2326,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     }
 
     // Law L7: the FIRST endnote line anchors one full line height below
-    // the body content bottom - preserve the last body line for this.
-    let last_body_line = last;
-    // Restore last for the L7 anchor calculation in the endnote loop.
-    last = last_body_line;
+    // the body content bottom - `last` still carries the last body unit
+    // for the anchor calculation in the endnote loop below.
 
     // T21b (law L7): the endnote area follows the last body
     // block in flow. The endnote lines place like body lines -

@@ -383,12 +383,14 @@ fn body_fit_is_unchanged_without_references() {
 #[test]
 fn table_placement_respects_the_note_floor() {
     // The floor also binds the table rows (lacuna 1): a body line
-    // with a reference (floor 4596) followed by a table of
-    // single-line rows. The table opens at the body content bottom
-    // 1300 (b0), its first cell line at 1300 + 10 + 200 = 1510,
-    // every row 310 tall. Row k's line bottom is 1610 + 310k: rows
-    // 0..9 fit (row 9 bottom 4400 <= 4596), row 10 (bottom 4720)
-    // does not and re-opens on page 2 at the page top.
+    // with a reference followed by a table of single-line rows.
+    // T21c: the floor is one note ascent below the separator top -
+    // 4596 - 200 = 4396. The table opens at the body content
+    // bottom 1300 (b0), its first cell line at 1300 + 10 + 200 =
+    // 1510, every row 310 tall. Row k's line bottom is 1610 + 310k:
+    // rows 0..8 fit (row 8 bottom 4090 <= 4396), row 9 (bottom
+    // 4400) crosses the separator line box and re-opens on page 2
+    // at the page top.
     let doc = Document {
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -407,7 +409,7 @@ fn table_placement_respects_the_note_floor() {
     assert_eq!(pages.len(), 2);
     assert_eq!(baselines(&pages[0]), vec![1200]);
     assert_eq!(pages[0].tables.len(), 1);
-    assert_eq!(pages[0].tables[0].rows.len(), 10);
+    assert_eq!(pages[0].tables[0].rows.len(), 9);
     assert_eq!(pages[0].tables[0].rows[0].top_tw, 1300);
     assert_eq!(pages[0].tables[0].rows[0].height_tw, 310);
     assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
@@ -417,7 +419,7 @@ fn table_placement_respects_the_note_floor() {
     assert!(pages[1].lines.is_empty());
     assert_eq!(pages[1].tables.len(), 1);
     let row = &pages[1].tables[0].rows[0];
-    assert_eq!(row.row, 10);
+    assert_eq!(row.row, 9);
     assert_eq!(row.top_tw, 1000);
     assert!(row.continuation);
     assert_eq!(row.lines[0].baseline_tw, 1210);
