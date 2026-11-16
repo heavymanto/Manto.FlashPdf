@@ -5,14 +5,14 @@
 //! The pagination output (I-06): pages, placed lines and the
 //! pBdr bottom rules.
 
-use crate::document::AnchoredImage;
+use crate::document::{AnchoredImage, Textbox};
 use docx_model::Color;
 
 /// A produced page (I-06): 0-based index, the section whose
 /// geometry it follows and the placed lines, in reading order.
 /// Pages only materialize with content - a document that ends on
 /// a page break has no trailing empty page.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Page {
     /// Dense 0-based index: the n-th produced page has index n.
     pub index: usize,
@@ -47,17 +47,20 @@ pub struct Page {
     /// The endnote separator (I-06 amendment, T21b, laws L3/L4):
     /// carried only by the page where the endnote area opens.
     pub endnote_separator: Option<PageRule>,
-    /// Anchored (floating) images on this page (T22d): absolute
-    /// position already resolved by the paginator. Pure output:
-    /// never concurs to the fit.
+    /// Anchored (floating) images from `wp:anchor` + `wrapNone`
+    /// (T22d): absolute position already resolved by the paginator.
+    /// Pure output: never concurs to the fit.
     pub anchored_images: Vec<AnchoredImage>,
+    /// VML textboxes on this page (T22e): absolute position,
+    /// background fill, optional border stroke, and text content.
+    pub textboxes: Vec<Textbox>,
 }
 
 /// The rows of one table placed on a page (I-06 amendment, T17d):
 /// the table index, the absolute left edge of its border and the
 /// row fragments, top to bottom. A table split across pages opens
 /// one entry per page.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PageTable {
     /// Index into `Document::tables`.
     pub table: usize,
@@ -76,7 +79,7 @@ pub struct PageTable {
 /// One table row (or row fragment) placed on a page (I-06
 /// amendment, T17d): its boundary, its height and its placed cell
 /// lines.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PageTableRow {
     /// Index into `TableFlow::rows`.
     pub row: usize,
@@ -101,7 +104,7 @@ pub struct PageTableRow {
 /// One cell line placed on a page (I-06 amendment, T17d): the
 /// reference into the cell's paragraphs, its baseline and its
 /// rendering box in page coordinates.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PageCellLine {
     /// Index of the cell in `TableRowFlow::cells`.
     pub cell: usize,
@@ -125,7 +128,7 @@ pub struct PageCellLine {
 /// descent plus `w:space` (the ratified law reads "baseline minus
 /// D_eff minus space" in PDF y-up coordinates); the thickness is
 /// `w:sz / 8` points extending downward.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PageRule {
     /// Left edge of the rule, in twips (the paragraph box).
     pub x0_tw: i32,
@@ -141,7 +144,7 @@ pub struct PageRule {
 
 /// A line placed on a page (I-06): the reference to the composed
 /// line, its baseline and its rendering box.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PageLine {
     /// Index of the paragraph in `Document::paragraphs`.
     pub paragraph: usize,
@@ -157,7 +160,7 @@ pub struct PageLine {
 
 /// A line box in twips (I-06): x from the R-05 thread of the
 /// line, y from the R-02 metrics around the baseline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Box {
     /// Left edge of the line box in page coordinates.
     pub x0_tw: i32,

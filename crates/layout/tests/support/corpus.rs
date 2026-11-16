@@ -263,6 +263,8 @@ pub fn compose_document(
             paragraphs,
             tables,
             blocks,
+            anchored_images: Vec::new(),
+            textboxes: Vec::new(),
         },
         line_texts,
     }

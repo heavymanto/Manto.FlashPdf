@@ -80,6 +80,7 @@ fn text_line(baseline: i32) -> RenderLine {
 /// One A4 page with the given lines.
 fn page(lines: Vec<RenderLine>) -> RenderPage {
     RenderPage {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         width_tw: Twips::new(11906),
         height_tw: Twips::new(16838),

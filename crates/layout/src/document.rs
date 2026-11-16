@@ -16,7 +16,7 @@ use crate::table::{CellBlock, FlowBlock, TableCellFlow, TableFlow};
 
 /// The geometry of one section (I-06, R-12 D1): the text area and
 /// its column grid, in twips.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SectionFrame {
     /// Top of the text area (below the top margin and the
     /// header).
@@ -151,7 +151,7 @@ pub struct LineFlow {
 /// passed from engine to layout for absolute positioning.
 /// After layout, `x_tw`/`y_tw`/`width_tw`/`height_tw` contain the resolved
 /// absolute coordinates and size (top-down from page top).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AnchoredImage {
     /// The interned image index (into `WalkOutput::images`).
     pub image_index: usize,
@@ -172,6 +172,38 @@ pub struct AnchoredImage {
     pub width_tw: i32,
     /// Resolved height in twips (from `wp:extent` cy, EMU / 635).
     pub height_tw: i32,
+}
+
+/// A VML textbox with resolved position and content (T22e).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Textbox {
+    /// The interned image index (into `WalkOutput::images`) for the
+    /// background image if any (usually None for pure text boxes).
+    pub image_index: Option<usize>,
+    /// The original position data from the parsed `w:pict`.
+    pub position: docx_model::TextboxPosition,
+    /// The paragraph index this textbox belongs to (for vertical
+    /// positioning relative to the paragraph baseline).
+    pub paragraph_index: usize,
+    /// The section index (for page geometry).
+    pub section_index: usize,
+    /// Resolved absolute X coordinate (from page left, in twips).
+    pub x_tw: i32,
+    /// Resolved absolute Y coordinate (top-down from page top, in twips).
+    pub y_tw: i32,
+    /// Width in twips.
+    pub width_tw: i32,
+    /// Height in twips.
+    pub height_tw: i32,
+    /// Background fill color.
+    pub fill: Option<docx_model::Color>,
+    /// Border stroke color.
+    pub stroke: Option<docx_model::Color>,
+    /// Border stroke width in twips.
+    pub stroke_width_tw: i32,
+    /// The text lines inside the textbox, positioned relative to
+    /// the textbox top-left (x_tw, y_tw = 0,0 at textbox origin).
+    pub lines: Vec<LineFlow>,
 }
 
 /// The layout input (I-06): sections, paragraphs and tables,
@@ -197,6 +229,9 @@ pub struct Document {
     /// Anchored (floating) images from `wp:anchor` + `wrapNone`
     /// (T22d): collected by engine, positioned by paginate.
     pub anchored_images: Vec<AnchoredImage>,
+    /// VML textboxes from `w:pict` (T22e): collected by engine,
+    /// positioned by paginate.
+    pub textboxes: Vec<Textbox>,
 }
 
 /// The note vocabulary of the layout input (I-06 amendment,
@@ -248,7 +283,7 @@ pub struct NoteFlow {
 /// A line-level footnote reference (I-06 amendment, T21b): the
 /// body line that carries it and the footnote flow it brings
 /// (law L1: the flow renders on this line's page).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LineNoteRef {
     /// Index of the body paragraph in `Document::paragraphs`
     /// (never a note paragraph: `validate` rejects it).
@@ -801,6 +836,7 @@ fn close_page(
         endnotes,
         endnote_separator,
         anchored_images: Vec::new(),
+        textboxes: Vec::new(),
     });
     *first_page_of_section = false;
     // T22a: the next page opens at column 1.
@@ -1457,6 +1493,81 @@ fn find_paragraph_baseline_on_page(
     }
     // Final fallback
     frame.text_top_tw + 280
+}
+
+/// Assign VML textboxes to their pages (T22e).
+/// For each textbox, find the page containing its paragraph
+/// and calculate its absolute position on that page.
+fn assign_textboxes(pages: &mut [Page], doc: &Document) {
+    // Build paragraph -> page index map (reuse the same logic as anchored images)
+    let mut para_to_page = std::collections::HashMap::new();
+    for page in pages.iter() {
+        for line in &page.lines {
+            para_to_page.insert(line.paragraph, page.index);
+        }
+        for line in &page.footnotes {
+            para_to_page.insert(line.paragraph, page.index);
+        }
+        for line in &page.endnotes {
+            para_to_page.insert(line.paragraph, page.index);
+        }
+        for table in &page.tables {
+            for row in &table.rows {
+                for cell_line in &row.lines {
+                    para_to_page.insert(cell_line.paragraph, page.index);
+                }
+            }
+        }
+    }
+
+    // Group textboxes by target page
+    let mut textboxes_by_page: std::collections::HashMap<usize, Vec<Textbox>> =
+        std::collections::HashMap::new();
+    for tb in &doc.textboxes {
+        if let Some(&page_idx) = para_to_page.get(&tb.paragraph_index) {
+            textboxes_by_page
+                .entry(page_idx)
+                .or_default()
+                .push(tb.clone());
+        }
+    }
+
+    // Calculate absolute position for each textbox and add to page
+    for (page_idx, mut textboxes) in textboxes_by_page {
+        let page = &mut pages[page_idx];
+        let frame = &doc.sections[page.section];
+        for mut tb in textboxes {
+            // Convert TextboxPosition to AnchorAxis for horizontal resolution
+            let h_axis = docx_model::AnchorAxis {
+                relative_from: match tb.position.h_relative {
+                    docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
+                    docx_model::TextboxRelative::Margin => docx_model::RelativeFrom::Margin,
+                    docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
+                    docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
+                },
+                pos_or_align: docx_model::PosOrAlign::Offset(tb.position.left_tw),
+            };
+            tb.x_tw = resolve_horizontal(&h_axis, frame, tb.section_index);
+            
+            // Resolve vertical position - find baseline of paragraph on this page
+            let baseline_tw = find_paragraph_baseline_on_page(&pages[page_idx], doc, tb.paragraph_index, frame);
+            let v_axis = docx_model::AnchorAxis {
+                relative_from: match tb.position.v_relative {
+                    docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
+                    docx_model::TextboxRelative::Margin => docx_model::RelativeFrom::Margin,
+                    docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
+                    docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
+                },
+                pos_or_align: docx_model::PosOrAlign::Offset(tb.position.top_tw),
+            };
+            tb.y_tw = resolve_vertical(&v_axis, baseline_tw, frame);
+            
+            // Width and height are already in twips in TextboxPosition
+            tb.width_tw = tb.position.width_tw;
+            tb.height_tw = tb.position.height_tw;
+            pages[page_idx].textboxes.push(tb);
+        }
+    }
 }
 
 /// Calculate the absolute position of an anchored image on its page (T22d).
@@ -2326,5 +2437,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     );
     // T22d: assign anchored images to their pages
     assign_anchored_images(&mut pages, doc);
+    // T22e: assign VML textboxes to their pages
+    assign_textboxes(&mut pages, doc);
     Ok(pages)
 }

@@ -145,6 +145,7 @@ fn note_document(
     let mut paragraphs = body;
     paragraphs.extend(tail);
     Document {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -346,6 +347,7 @@ fn table_placement_respects_the_note_floor() {
     // 0..9 fit (row 9 bottom 4400 <= 4596), row 10 (bottom 4720)
     // does not and re-opens on page 2 at the page top.
     let doc = Document {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -538,6 +540,7 @@ fn note_paragraphs_are_exempt_from_block_references() {
     // the note paragraph is not - the tail is exempt from the
     // "referenced by no block" check (I-06 amendment).
     let doc = Document {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -558,6 +561,7 @@ fn note_paragraphs_are_exempt_from_block_references() {
 #[test]
 fn a_block_referencing_a_note_paragraph_is_rejected() {
     let doc = Document {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
@@ -624,6 +628,7 @@ fn duplicate_note_paragraph_is_rejected() {
 #[test]
 fn note_start_beyond_the_paragraphs_is_rejected() {
     let doc = Document {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {

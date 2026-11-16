@@ -7,6 +7,7 @@
 //! references).
 
 use crate::image::ImageRef;
+use crate::Paragraph;
 use mantoconvert_units::HalfPoints;
 
 /// A run: one sequence of text with uniform formatting (I-02).
@@ -89,6 +90,10 @@ pub enum RunContent {
     /// of the `word/endnotes.xml` part, the engine walk owning the
     /// honest `Feature::Endnote` reason until T21b.
     EndnoteRef(FootnoteId),
+    /// A VML textbox (`w:pict` with `v:shape` + `v:textbox` + `w:txbxContent`).
+    /// The textbox contains its own paragraphs with independent
+    /// formatting, positioned absolutely via the VML shape attributes.
+    Textbox(Textbox),
 }
 
 /// Break kinds inside a run (I-02 minor enum, decision 6).
@@ -173,3 +178,48 @@ pub struct FieldRef {
 /// T21a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FootnoteId(pub u32);
+
+/// Position and size of a VML textbox (T22e).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TextboxPosition {
+    /// Left offset in twips from the anchor (paragraph left edge).
+    pub left_tw: i32,
+    /// Top offset in twips from the anchor (paragraph baseline).
+    pub top_tw: i32,
+    /// Width in twips.
+    pub width_tw: i32,
+    /// Height in twips.
+    pub height_tw: i32,
+    /// Horizontal relative origin (text, margin, page).
+    pub h_relative: TextboxRelative,
+    /// Vertical relative origin (text, margin, page, line).
+    pub v_relative: TextboxRelative,
+    /// Z-index (higher = above).
+    pub z_index: i32,
+}
+
+/// Relative origin for textbox positioning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextboxRelative {
+    #[default]
+    Text,
+    Margin,
+    Page,
+    Line,
+}
+
+/// A VML textbox content: paragraphs with independent formatting
+/// (T22e). The textbox is a mini-document with its own flow.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Textbox {
+    /// The paragraphs inside the textbox (from `w:txbxContent`).
+    pub paragraphs: Vec<Paragraph>,
+    /// Position and size of the textbox box.
+    pub position: TextboxPosition,
+    /// Background fill color (from `fillcolor`).
+    pub fill: Option<Color>,
+    /// Border stroke color (from `strokecolor` when `stroked=t`).
+    pub stroke: Option<Color>,
+    /// Border stroke width in twips.
+    pub stroke_width_tw: i32,
+}

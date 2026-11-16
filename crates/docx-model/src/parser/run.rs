@@ -11,10 +11,11 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef};
 use crate::run::{
-    BreakKind, Color, FieldRef, FootnoteId, Run, RunContent, ThemeFontKind, UnderlineStyle,
-    VertAlign,
+    BreakKind, Color, FieldRef, FootnoteId, Run, RunContent, ThemeFontKind,
+    UnderlineStyle, VertAlign,
+    Textbox, TextboxPosition, TextboxRelative,
 };
-use crate::{AnchorAxis, AnchorPosition, Feature, RelativeFrom, WrapKind, image::PosOrAlign};
+use crate::{AnchorAxis, AnchorPosition, Feature, Paragraph, RelativeFrom, WrapKind, image::PosOrAlign};
 use mantoconvert_units::{Emu, HalfPoints};
 
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepresented, on_off};
@@ -242,6 +243,10 @@ pub(crate) fn parse_run(
                     // drawing becomes an image reference.
                     "w:drawing" => {
                         parse_drawing(scanner, context, empty, &mut run)?;
+                    }
+                    // T22e: VML textbox (w:pict with v:shape + v:textbox)
+                    "w:pict" => {
+                        parse_pict(scanner, context, empty, &mut run)?;
                     }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
@@ -913,6 +918,224 @@ fn break_kind(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<BreakKi
     })
 }
 
+
+/// Parse a `w:pict` (VML textbox) - T22e.
+/// Extracts the VML shape (position, size, fill, stroke) and the
+/// textbox content (`w:txbxContent` paragraphs).
+fn parse_pict(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    run: &mut Run,
+) -> Result<(), ModelError> {
+    if empty {
+        context.note_unsupported(feature_other("w:pict"));
+        return Ok(());
+    }
+    let depth = scanner.depth;
+    let mut position = TextboxPosition::default();
+    let mut fill: Option<Color> = None;
+    let mut stroke: Option<Color> = None;
+    let mut stroke_width_tw: i32 = 0;
+    let mut textbox_paragraphs: Vec<Paragraph> = Vec::new();
+
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    "v:shape" => {
+                        if let Some(style) = scanner.attribute(element, "style")? {
+                            parse_vml_style(&style, &mut position);
+                        }
+                        if let Some(fillcolor) = scanner.attribute(element, "fillcolor")? {
+                            if let Some(c) = parse_vml_color(&fillcolor) {
+                                fill = Some(c);
+                            }
+                        }
+                        if let Some(stroked) = scanner.attribute(element, "stroked")? {
+                            if stroked == "t" || stroked == "true" {
+                                if let Some(strokecolor) = scanner.attribute(element, "strokecolor")? {
+                                    if let Some(c) = parse_vml_color(&strokecolor) {
+                                        stroke = Some(c);
+                                    }
+                                }
+                                if let Some(strokeweight) = scanner.attribute(element, "strokeweight")? {
+                                    stroke_width_tw = parse_vml_measure(&strokeweight);
+                                }
+                            }
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "v:textbox" => {
+                        if let Some(inset) = scanner.attribute(element, "inset")? {
+                            // inset="left,top,right,bottom" in pt - ignored for MVP
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    "w:txbxContent" => {
+                        textbox_paragraphs = parse_textbox_content(scanner, context, empty)?;
+                        scanner.skip_content(empty)?;
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+
+    if !textbox_paragraphs.is_empty() {
+        let textbox = Textbox {
+            paragraphs: textbox_paragraphs,
+            position,
+            fill,
+            stroke,
+            stroke_width_tw,
+        };
+        run.content.push(RunContent::Textbox(textbox));
+    } else {
+        context.note_unsupported(feature_other("w:pict"));
+    }
+    Ok(())
+}
+
+/// Parse VML style string (e.g., "position:absolute;margin-left:0;margin-top:0;width:200pt;height:66pt;...")
+fn parse_vml_style(style: &str, position: &mut TextboxPosition) {
+    for part in style.split(';') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if let Some((key, value)) = part.split_once(':') {
+            let key = key.trim();
+            let value = value.trim();
+            match key {
+                "position" => { /* always absolute for MVP */ }
+                "margin-left" => position.left_tw = parse_vml_measure(value),
+                "margin-top" => position.top_tw = parse_vml_measure(value),
+                "width" => position.width_tw = parse_vml_measure(value),
+                "height" => position.height_tw = parse_vml_measure(value),
+                "mso-position-horizontal-relative" => {
+                    position.h_relative = match value.trim() {
+                        "text" => TextboxRelative::Text,
+                        "margin" => TextboxRelative::Margin,
+                        "page" => TextboxRelative::Page,
+                        _ => TextboxRelative::Text,
+                    };
+                }
+                "mso-position-vertical-relative" => {
+                    position.v_relative = match value.trim() {
+                        "text" => TextboxRelative::Text,
+                        "margin" => TextboxRelative::Margin,
+                        "page" => TextboxRelative::Page,
+                        "line" => TextboxRelative::Line,
+                        _ => TextboxRelative::Text,
+                    };
+                }
+                "z-index" => {
+                    position.z_index = value.parse().unwrap_or(0);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Parse VML color string (e.g., "#F2F2F2" or "red")
+fn parse_vml_color(s: &str) -> Option<Color> {
+    let s = s.trim();
+    if s.starts_with('#') && s.len() == 7 {
+        let r = u8::from_str_radix(&s[1..3], 16).ok()?;
+        let g = u8::from_str_radix(&s[3..5], 16).ok()?;
+        let b = u8::from_str_radix(&s[5..7], 16).ok()?;
+        Some(Color { r, g, b })
+    } else {
+        None
+    }
+}
+
+/// Parse VML measure string (e.g., "200pt", "1pt", "21600")
+fn parse_vml_measure(s: &str) -> i32 {
+    let s = s.trim();
+    if s.ends_with("pt") {
+        let val = s[..s.len()-2].trim().parse::<f64>().unwrap_or(0.0);
+        (val * 20.0).round() as i32
+    } else if s.ends_with("px") {
+        let val = s[..s.len()-2].trim().parse::<f64>().unwrap_or(0.0);
+        (val * 20.0 / 1.333).round() as i32
+    } else {
+        let val = s.parse::<i64>().unwrap_or(0);
+        (val / 635) as i32
+    }
+}
+
+/// Parse the textbox content (w:txbxContent -> paragraphs)
+fn parse_textbox_content(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+) -> Result<Vec<Paragraph>, ModelError> {
+    if empty {
+        return Ok(Vec::new());
+    }
+    let depth = scanner.depth;
+    let mut paragraphs = Vec::new();
+    let mut current_para: Option<Paragraph> = None;
+
+    loop {
+        let event = scanner.next()?;
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    "w:p" => {
+                        if let Some(para) = current_para.take() {
+                            paragraphs.push(para);
+                        }
+                        current_para = Some(Paragraph::default());
+                    }
+                    "w:r" => {
+                        if let Some(ref mut para) = current_para {
+                            let mut run = Run::default();
+                            let depth = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                match event {
+                                    Event::Start(ref el) | Event::Empty(ref el) => {
+                                        if el.name().as_ref() == "w:t" {
+                                            let text = collect_text(scanner, "w:t")?;
+                                            run.content.push(RunContent::Text(text));
+                                        }
+                                    }
+                                    Event::End(_) if scanner.depth < depth => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                            para.runs.push(run);
+                        }
+                    }
+                    name => {
+                        let event = scanner.next()?;
+                        scanner.skip_content(matches!(event, Event::Empty(_)))?;
+                    }
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    if let Some(para) = current_para {
+        paragraphs.push(para);
+    }
+    Ok(paragraphs)
+}
 /// The character data of a text element (`w:t` or `w:instrText`),
 /// entities unescaped and EOLs normalized per the XML version.
 /// R-13 par. 3: no trimming, ever - `xml:space` is honored by not

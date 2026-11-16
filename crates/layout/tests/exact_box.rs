@@ -93,6 +93,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes::none(paragraphs.len()),
@@ -263,6 +264,7 @@ fn fit_test_uses_box_descent() {
         ..para_rule(lines(body(), 2), exact_700())
     }];
     let doc = Document {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![SectionFrame {
             text_bottom_tw: 2380,

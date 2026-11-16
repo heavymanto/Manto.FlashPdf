@@ -133,6 +133,8 @@ impl Engine {
             walked.table_fonts.finish(),
             walked.images,
             metadata(&model.properties, &producer()),
+            &walked.layout.textboxes,
+            &walked.textbox_lines,
         );
         Ok(Composed {
             document,

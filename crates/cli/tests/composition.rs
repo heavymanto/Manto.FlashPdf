@@ -175,6 +175,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     };
     let paragraphs = vec![vec![first, last], vec![pilcrow]];
     let page = Page {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         index: 0,
         section: 0,
@@ -272,6 +273,7 @@ fn the_assembly_places_lines_by_page_and_section() {
 fn every_page_takes_the_size_of_its_section() {
     let (paragraphs, _page) = two_paragraph_page();
     let empty = Page {
+        textboxes: Vec::new(),
         anchored_images: Vec::new(),
         index: 1,
         section: 1,

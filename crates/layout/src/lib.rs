@@ -21,7 +21,7 @@ mod table;
 
 pub use document::{
     AnchoredImage, Document, LineFlow, LineNoteRef, NoteFlow, Notes, ParagraphFlow, SectionFrame,
-    paginate,
+    Textbox, paginate,
 };
 pub use error::LayoutError;
 pub use page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTableRow};

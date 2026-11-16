@@ -70,7 +70,8 @@ fn run_text(run: &Run, text: &mut String) {
             RunContent::Field(_)
             | RunContent::FootnoteRef(_)
             | RunContent::EndnoteRef(_)
-            | RunContent::Image(_) => {}
+            | RunContent::Image(_)
+            | RunContent::Textbox(_) => {}
         }
     }
 }

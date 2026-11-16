@@ -20,6 +20,7 @@ use support::{FaceSpec, face_bytes, to_unicode, widths};
 fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
+            textboxes: Vec::new(),
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),

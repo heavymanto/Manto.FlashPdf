@@ -45,6 +45,7 @@ pub use paragraph::{
 pub use parser::parse;
 pub use run::{
     BreakKind, Color, FieldRef, FootnoteId, Hyperlink, Run, RunContent, RunProps, ThemeFontKind,
+    Textbox, TextboxPosition, TextboxRelative,
     UnderlineStyle, VertAlign,
 };
 pub use table::{

@@ -17,7 +17,7 @@ use crate::document::LineFlow;
 /// One block of the document flow (I-06 amendment, T17d): a
 /// paragraph or a table, in document order. An empty `blocks` list
 /// reads the paragraphs in vector order - the pre-T17d convention.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FlowBlock {
     /// Index into `Document::paragraphs`.
     Paragraph(usize),
@@ -96,7 +96,7 @@ pub struct TableCellFlow {
 /// is interned into `Document::tables` like a top-level one and
 /// never enters `Document::blocks` - the paginator reaches it only
 /// through the host cell's walk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CellBlock {
     /// Index into `TableCellFlow::paragraphs`.
     Paragraph(usize),

@@ -51,6 +51,7 @@ fn probe_font(spec: &FaceSpec, name: &str) -> RenderFont {
 fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
+            textboxes: Vec::new(),
             anchored_images: Vec::new(),
             width_tw: Twips::new(width_tw),
             height_tw: Twips::new(16838),

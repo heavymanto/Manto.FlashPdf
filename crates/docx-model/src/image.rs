@@ -6,6 +6,7 @@
 //! in the package, the model carries the reference and the declared
 //! dimensions only. `pdf-out` reads the part when it is used.
 
+use crate::Textbox;
 use mantoconvert_units::Emu;
 
 /// Reference to an image part of the package (I-02).
@@ -90,6 +91,9 @@ pub enum WrapKind {
     /// `wp:anchor` + `wp:wrapNone`). The position data is carried
     /// here so the composition/layout can place it without re-parsing.
     Floating(AnchorPosition),
+    /// A VML textbox (`w:pict` with `v:shape` + `v:textbox` + `w:txbxContent`).
+    /// The textbox contains its own paragraphs, positioned absolutely.
+    Textbox(Textbox),
     /// Anchored but not `wrapNone` (wrapSquare, wrapTight, etc.):
     /// reported as `Feature::AnchoredImage`, not rendered.
     Anchored,

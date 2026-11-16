@@ -31,8 +31,8 @@ pub struct RenderDocument {
 }
 
 /// One output page (I-07): its size in twips, the placed lines,
-/// the pBdr bottom rules, the tables (T17e amendment) and the
-/// anchored (floating) images (T22d).
+/// the pBdr bottom rules, the tables (T17e amendment), the
+/// anchored (floating) images (T22d), and the VML textboxes (T22e).
 #[derive(Debug, Clone)]
 pub struct RenderPage {
     pub width_tw: Twips,
@@ -49,6 +49,34 @@ pub struct RenderPage {
     /// Anchored (floating) images from `wp:anchor` + `wrapNone`
     /// (T22d): absolute position already resolved by layout.
     pub anchored_images: Vec<RenderImage>,
+    /// VML textboxes from `w:pict` (T22e): absolute position,
+    /// background fill, border stroke, and text content.
+    pub textboxes: Vec<RenderTextbox>,
+}
+
+/// A VML textbox ready for rendering (T22e): absolute position,
+/// background fill, optional border stroke, and text content as
+/// placed lines.
+#[derive(Debug, Clone)]
+pub struct RenderTextbox {
+    /// Left edge of the textbox box, in twips from page left.
+    pub x_tw: Twips,
+    /// Top edge of the textbox box, in twips from page top (top-down).
+    pub y_tw: Twips,
+    /// Width of the textbox box in twips.
+    pub width_tw: Twips,
+    /// Height of the textbox box in twips.
+    pub height_tw: Twips,
+    /// Background fill color; `None` means transparent.
+    pub fill: Option<Color>,
+    /// Border stroke color; `None` means no border.
+    pub stroke: Option<Color>,
+    /// Border stroke width in twips.
+    pub stroke_width_tw: Twips,
+    /// The text lines inside the textbox, already positioned
+    /// relative to the textbox box (x_tw, y_tw are relative to
+    /// the textbox top-left).
+    pub lines: Vec<RenderLine>,
 }
 
 /// One pBdr bottom rule to draw (I-07 amendment, 12 Nov 2026):
