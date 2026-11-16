@@ -568,7 +568,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
 
         content.save_state();
         // Translate to textbox origin
-        content.transform([1.0, 0.0, 0.0, 1.0, x as f32, (y - round4(tb.height_tw.to_points())) as f32]);
+        content.transform([1.0, 0.0, 0.0, 1.0, x as f32, (y - h) as f32]);
 
         // Background fill
         if let Some(fill) = tb.fill {
@@ -577,7 +577,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 color4(fill.g) as f32,
                 color4(fill.b) as f32,
             );
-            content.rect(0.0, 0.0, round4(tb.width_tw.to_points()) as f32, round4(tb.height_tw.to_points()) as f32);
+            content.rect(0.0, 0.0, w as f32, h as f32);
             content.fill_nonzero();
         }
 
@@ -586,12 +586,12 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
             let thickness = round4(tb.stroke_width_tw.to_points());
             if thickness > 0.0 {
                 content.set_stroke_rgb(
-                    color4(tb.stroke.unwrap().r) as f32,
-                    color4(tb.stroke.unwrap().g) as f32,
-                    color4(tb.stroke.unwrap().b) as f32,
+                    color4(stroke.r) as f32,
+                    color4(stroke.g) as f32,
+                    color4(stroke.b) as f32,
                 );
                 content.set_line_width(thickness as f32);
-                content.rect(0.0, 0.0, round4(tb.width_tw.to_points()) as f32, round4(tb.height_tw.to_points()) as f32);
+                content.rect(0.0, 0.0, w as f32, h as f32);
                 content.stroke();
             }
         }

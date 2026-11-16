@@ -11,11 +11,12 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef};
 use crate::run::{
-    BreakKind, Color, FieldRef, FootnoteId, Run, RunContent, ThemeFontKind,
-    UnderlineStyle, VertAlign,
-    Textbox, TextboxPosition, TextboxRelative,
+    BreakKind, Color, FieldRef, FootnoteId, Run, RunContent, Textbox, TextboxPosition,
+    TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign,
 };
-use crate::{AnchorAxis, AnchorPosition, Feature, Paragraph, RelativeFrom, WrapKind, image::PosOrAlign};
+use crate::{
+    AnchorAxis, AnchorPosition, Feature, Paragraph, RelativeFrom, WrapKind, image::PosOrAlign,
+};
 use mantoconvert_units::{Emu, HalfPoints};
 
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepresented, on_off};
@@ -918,7 +919,6 @@ fn break_kind(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<BreakKi
     })
 }
 
-
 /// Parse a `w:pict` (VML textbox) - T22e.
 /// Extracts the VML shape (position, size, fill, stroke) and the
 /// textbox content (`w:txbxContent` paragraphs).
@@ -949,29 +949,33 @@ fn parse_pict(
                         if let Some(style) = scanner.attribute(element, "style")? {
                             parse_vml_style(&style, &mut position);
                         }
-                        if let Some(fillcolor) = scanner.attribute(element, "fillcolor")? {
-                            if let Some(c) = parse_vml_color(&fillcolor) {
-                                fill = Some(c);
-                            }
+                        if let Some(c) = scanner
+                            .attribute(element, "fillcolor")?
+                            .and_then(|ref f| parse_vml_color(f))
+                        {
+                            fill = Some(c);
                         }
-                        if let Some(stroked) = scanner.attribute(element, "stroked")? {
-                            if stroked == "t" || stroked == "true" {
-                                if let Some(strokecolor) = scanner.attribute(element, "strokecolor")? {
-                                    if let Some(c) = parse_vml_color(&strokecolor) {
-                                        stroke = Some(c);
-                                    }
-                                }
-                                if let Some(strokeweight) = scanner.attribute(element, "strokeweight")? {
-                                    stroke_width_tw = parse_vml_measure(&strokeweight);
-                                }
+                        if scanner
+                            .attribute(element, "stroked")?
+                            .is_some_and(|s| s == "t" || s == "true")
+                        {
+                            if let Some(c) = scanner
+                                .attribute(element, "strokecolor")?
+                                .and_then(|ref s| parse_vml_color(s))
+                            {
+                                stroke = Some(c);
+                            }
+                            if let Some(strokeweight) =
+                                scanner.attribute(element, "strokeweight")?
+                            {
+                                stroke_width_tw = parse_vml_measure(&strokeweight);
                             }
                         }
                         scanner.skip_content(empty)?;
                     }
                     "v:textbox" => {
-                        if let Some(inset) = scanner.attribute(element, "inset")? {
-                            // inset="left,top,right,bottom" in pt - ignored for MVP
-                        }
+                        // inset="left,top,right,bottom" in pt - ignored for MVP
+                        let _ = scanner.attribute(element, "inset")?;
                         scanner.skip_content(empty)?;
                     }
                     "w:txbxContent" => {
@@ -1063,11 +1067,11 @@ fn parse_vml_color(s: &str) -> Option<Color> {
 /// Parse VML measure string (e.g., "200pt", "1pt", "21600")
 fn parse_vml_measure(s: &str) -> i32 {
     let s = s.trim();
-    if s.ends_with("pt") {
-        let val = s[..s.len()-2].trim().parse::<f64>().unwrap_or(0.0);
+    if let Some(v) = s.strip_suffix("pt") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
         (val * 20.0).round() as i32
-    } else if s.ends_with("px") {
-        let val = s[..s.len()-2].trim().parse::<f64>().unwrap_or(0.0);
+    } else if let Some(v) = s.strip_suffix("px") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
         (val * 20.0 / 1.333).round() as i32
     } else {
         let val = s.parse::<i64>().unwrap_or(0);
@@ -1078,7 +1082,7 @@ fn parse_vml_measure(s: &str) -> i32 {
 /// Parse the textbox content (w:txbxContent -> paragraphs)
 fn parse_textbox_content(
     scanner: &mut Scanner<'_>,
-    context: &mut ParseContext,
+    _context: &mut ParseContext,
     empty: bool,
 ) -> Result<Vec<Paragraph>, ModelError> {
     if empty {
@@ -1120,7 +1124,7 @@ fn parse_textbox_content(
                             para.runs.push(run);
                         }
                     }
-                    name => {
+                    _name => {
                         let event = scanner.next()?;
                         scanner.skip_content(matches!(event, Event::Empty(_)))?;
                     }

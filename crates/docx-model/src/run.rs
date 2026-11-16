@@ -6,8 +6,8 @@
 //! kinds (text, breaks, tabs, images, hyperlinks, fields, footnote
 //! references).
 
-use crate::image::ImageRef;
 use crate::Paragraph;
+use crate::image::ImageRef;
 use mantoconvert_units::HalfPoints;
 
 /// A run: one sequence of text with uniform formatting (I-02).
