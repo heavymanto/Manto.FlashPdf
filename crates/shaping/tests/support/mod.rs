@@ -38,6 +38,14 @@ pub struct FaceSpec {
     /// format rustybuzz honors, verified on a scratch probe before
     /// the RED).
     pub kern_pairs: Vec<(char, char, i16)>,
+    /// GPOS MarkToBase attachments (T22g): (base character, mark
+    /// character, x offset, y offset) in font units - the offset the
+    /// mark receives when it follows the base, the representation
+    /// the golden master emits for combining marks. Written as a
+    /// `GPOS` MarkBasePos format 1 subtable plus a `GDEF` classing
+    /// the marks, when non-empty (verified on a scratch probe before
+    /// the RED, `TMP\t22\fix3\gpos-probe.txt`).
+    pub mark_pairs: Vec<(char, char, i16, i16)>,
 }
 
 impl FaceSpec {
@@ -49,6 +57,7 @@ impl FaceSpec {
             hhea: (800, -200, 0),
             glyphs: Vec::new(),
             kern_pairs: Vec::new(),
+            mark_pairs: Vec::new(),
         }
     }
 
@@ -74,6 +83,17 @@ impl FaceSpec {
     #[allow(dead_code)]
     pub fn with_kern_pair(mut self, left: char, right: char, units: i16) -> Self {
         self.kern_pairs.push((left, right, units));
+        self
+    }
+
+    /// Adds one GPOS mark attachment (T22g): when `mark` follows
+    /// `base` the mark glyph carries `(x, y)` font units of offset
+    /// and no advance of its own (map the mark with 0 units).
+    // Read by the mark suite only; shared support, per-binary
+    // analysis (same as `with_kern_pair` above).
+    #[allow(dead_code)]
+    pub fn with_mark_pair(mut self, base: char, mark: char, x_units: i16, y_units: i16) -> Self {
+        self.mark_pairs.push((base, mark, x_units, y_units));
         self
     }
 
@@ -122,6 +142,10 @@ pub fn ttf(spec: &FaceSpec) -> Vec<u8> {
     if !spec.kern_pairs.is_empty() {
         tables.push((*b"kern", kern_table(&spec.glyphs, &spec.kern_pairs)));
     }
+    if !spec.mark_pairs.is_empty() {
+        tables.push((*b"GDEF", gdef_table(&spec.glyphs, &spec.mark_pairs)));
+        tables.push((*b"GPOS", gpos_table(&spec.glyphs, &spec.mark_pairs)));
+    }
     // The table directory must be sorted by tag.
     tables.sort_by_key(|table| table.0);
     assemble(&tables)
@@ -169,6 +193,212 @@ fn kern_table(glyphs: &[(char, u16)], pairs: &[(char, char, i16)]) -> Vec<u8> {
         b.u16(left);
         b.u16(right);
         b.i16(value);
+    }
+    b.0
+}
+
+/// A `GPOS` MarkToBase attachment table (lookup type 4, format 1)
+/// for the spec pairs: one lookup, one class, script `DFLT` and
+/// `latn` (the buffer guesses Latin for the fixture texts), feature
+/// `mark` (on by default in rustybuzz). The pair's `(dx, dy)` is
+/// the LO-style mark offset: relative to the pen AFTER the base's
+/// natural advance - the TJ adjustment the golden master emits.
+/// rustybuzz (HarfBuzz attachment semantics, verified on the probe
+/// `gpos-probe.txt`) yields the mark offset from the pen after the
+/// preceding advances, which is the same reference point once the
+/// base anchor sits at `dx + advance(base)`; the mark anchors at
+/// (0, 0). A base glyph repeated across pairs keeps its first
+/// anchor (one class per base: the fixtures never attach two
+/// differently-offset marks to one base).
+fn gpos_table(glyphs: &[(char, u16)], pairs: &[(char, char, i16, i16)]) -> Vec<u8> {
+    let ids: Vec<(u32, u16, u16)> = mapped(glyphs);
+    let id_of = |character: char| {
+        ids.iter()
+            .find(|(code, _, _)| *code == u32::from(character))
+            .map(|(_, glyph, _)| *glyph)
+            .unwrap_or(0)
+    };
+    let units_of = |glyph: u16| {
+        ids.iter()
+            .find(|(_, id, _)| *id == glyph)
+            .map(|(_, _, units)| *units)
+            .unwrap_or(0)
+    };
+    let mut mark_ids: Vec<u16> = Vec::new();
+    let mut base_ids: Vec<u16> = Vec::new();
+    for (base, mark, _, _) in pairs {
+        let (b, m) = (id_of(*base), id_of(*mark));
+        if !base_ids.contains(&b) {
+            base_ids.push(b);
+        }
+        if !mark_ids.contains(&m) {
+            mark_ids.push(m);
+        }
+    }
+    mark_ids.sort_unstable();
+    base_ids.sort_unstable();
+    // The base anchor carries the pair offset lifted over the base's
+    // own advance, so the shaped mark offset is the pair's dx.
+    let anchor_of = |base: u16| {
+        (pairs.iter().find(|(b, _, _, _)| id_of(*b) == base))
+            .map(|(_, _, dx, dy)| (i32::from(*dx) + i32::from(units_of(base)), *dy))
+            .unwrap_or((0, 0))
+    };
+
+    let nm = mark_ids.len();
+    let nb = base_ids.len();
+
+    // Fixed layout (offsets from the table start). The LangSys is
+    // 8 bytes with one feature index (lookup order, required
+    // feature, index count, one index).
+    //
+    //   0      GPOS header (10)
+    //   10     ScriptList: count + 2 records (14)
+    //   24     Script DFLT (4) + LangSys (8)
+    //   36     Script latn (4) + LangSys (8)
+    //   48     FeatureList: count + 1 record (8)
+    //   56     Feature (6)
+    //   62     LookupList: count + 1 offset (4)
+    //   66     Lookup: type/flag/count/subtable offset (8)
+    //   74     MarkBasePos format 1 header (12)
+    //   then   MarkCoverage (4 + 2*nm)
+    //   then   BaseCoverage (4 + 2*nb)
+    //   then   MarkArray: count + nm records of (class, offset),
+    //          nm anchors of (format, x=0, y=0)
+    //   then   BaseArray: count + nb anchor offsets, nb anchors of
+    //          (format, dx, dy)
+    //
+    // Record offsets are relative to their list (the OpenType
+    // convention), verified against ttf-parser resolution; the
+    // MarkBasePos-internal offsets are relative to the subtable.
+    let coverage_len = |count: usize| 4 + 2 * count;
+    let mark_cov_rel = 12; // header size of the subtable itself
+    let base_cov_rel = mark_cov_rel + coverage_len(nm);
+    let mark_array_rel = base_cov_rel + coverage_len(nb);
+    let base_array_rel = mark_array_rel + 2 + 4 * nm + 6 * nm;
+
+    let mut b = Buf::new();
+    b.u16(1); // major version
+    b.u16(0); // minor version
+    b.u16(10); // script list offset
+    b.u16(48); // feature list offset
+    b.u16(62); // lookup list offset
+
+    b.u16(2); // script count
+    b.bytes(b"DFLT");
+    b.u16(14); // -> Script DFLT (24)
+    b.bytes(b"latn");
+    b.u16(26); // -> Script latn (36)
+
+    b.u16(4); // DFLT: default LangSys offset
+    b.u16(0); // langSys count
+    b.u16(0); // lookup order
+    b.u16(0xFFFF); // required feature: none
+    b.u16(1); // feature index count
+    b.u16(0); // -> feature 0 ('mark')
+
+    b.u16(4); // latn: default LangSys offset
+    b.u16(0); // langSys count
+    b.u16(0); // lookup order
+    b.u16(0xFFFF); // required feature: none
+    b.u16(1); // feature index count
+    b.u16(0); // -> feature 0 ('mark')
+
+    b.u16(1); // feature count
+    b.bytes(b"mark");
+    b.u16(8); // -> Feature (56)
+    b.u16(0); // feature params: none
+    b.u16(1); // lookup index count
+    b.u16(0); // -> lookup 0
+
+    b.u16(1); // lookup count
+    b.u16(4); // -> Lookup (66)
+    b.u16(4); // lookup type: MarkToBase
+    b.u16(0); // lookup flag
+    b.u16(1); // subtable count
+    b.u16(8); // -> subtable (74)
+
+    b.u16(1); // position format
+    b.u16(mark_cov_rel as u16); // mark coverage offset
+    b.u16(base_cov_rel as u16); // base coverage offset
+    b.u16(1); // class count
+    b.u16(mark_array_rel as u16); // mark array offset
+    b.u16(base_array_rel as u16); // base array offset
+
+    b.u16(1); // coverage format: list
+    b.u16(nm as u16);
+    for id in &mark_ids {
+        b.u16(*id);
+    }
+    b.u16(1); // coverage format: list
+    b.u16(nb as u16);
+    for id in &base_ids {
+        b.u16(*id);
+    }
+
+    // MarkArray: every mark anchors at (0, 0).
+    b.u16(nm as u16);
+    for i in 0..nm {
+        b.u16(0); // class 0
+        b.u16((2 + 4 * nm + 6 * i) as u16); // anchor offset
+    }
+    for _ in 0..nm {
+        b.u16(1); // anchor format: without contour points
+        b.i16(0);
+        b.i16(0);
+    }
+
+    // BaseArray: base j anchors at the pair's (dx, dy).
+    b.u16(nb as u16);
+    for j in 0..nb {
+        b.u16((2 + 2 * nb + 6 * j) as u16); // anchor offset
+    }
+    for j in 0..nb {
+        let (dx, dy) = anchor_of(base_ids[j]);
+        b.u16(1); // anchor format: without contour points
+        b.i16(dx as i16);
+        b.i16(dy);
+    }
+    b.0
+}
+
+/// A `GDEF` table (version 1.0) classing the spec mark glyphs as
+/// combining marks (class 3) via a format 1 GlyphClassDef over the
+/// contiguous id span that covers them; the non-mark glyphs inside
+/// the span are bases (class 1).
+fn gdef_table(glyphs: &[(char, u16)], pairs: &[(char, char, i16, i16)]) -> Vec<u8> {
+    let ids: Vec<(u32, u16)> = mapped(glyphs)
+        .into_iter()
+        .map(|(code, glyph, _)| (code, glyph))
+        .collect();
+    let id_of = |character: char| {
+        ids.iter()
+            .find(|(code, _)| *code == u32::from(character))
+            .map(|(_, glyph)| *glyph)
+            .unwrap_or(0)
+    };
+    let mut mark_ids: Vec<u16> = pairs
+        .iter()
+        .map(|(_, mark, _, _)| id_of(*mark))
+        .filter(|id| *id != 0)
+        .collect();
+    mark_ids.sort_unstable();
+    mark_ids.dedup();
+    let start = mark_ids[0];
+    let count = mark_ids.last().unwrap() - start + 1;
+
+    let mut b = Buf::new();
+    b.u16(1); // major version
+    b.u16(0); // minor version
+    b.u16(12); // glyph class def offset
+    b.u16(0); // attach list: none
+    b.u16(0); // ligature caret list: none
+    b.u16(0); // mark attach class def: none
+    b.u16(1); // class def format: ranges of values
+    b.u16(start); // first glyph id
+    b.u16(count as u16); // glyph count
+    for id in start..start + count {
+        b.u16(if mark_ids.contains(&id) { 3 } else { 1 });
     }
     b.0
 }
