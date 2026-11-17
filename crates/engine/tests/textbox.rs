@@ -123,3 +123,169 @@ fn a_textbox_document_converts_to_pdf_bytes() {
         "a modeled VML textbox converts, it does not fall back"
     );
 }
+
+// ------------------------------------------------- second cycle (T22f)
+//
+// The mkt-10 geometry diagnosis (`TMP/t22/fix3/geo-probe.txt`): the
+// box anchor is exact, two laws are missing - the text wraps at the
+// content width (box minus the VML insets: LO wraps at 188.03 pt =
+// 200 - 5.85 - 5.85) and the lines step by the resolved spacing (LO
+// steps 14.80 pt = the 12.90 pt single times the 276/240 docDefaults
+// auto multiple, R-02 / I-05 `line_advance_tw`).
+
+/// One probe-face word: 17 H at 5.5 pt each (500/1000 em at 11 pt)
+/// = 93.5 pt.
+const WORD17: &str = "HHHHHHHHHHHHHHHHH";
+
+/// One probe-face word: 19 H = 104.5 pt.
+const WORD19: &str = "HHHHHHHHHHHHHHHHHHH";
+
+/// The carrier shape with a parameterized `v:textbox` opening tag
+/// (the inset attribute varies across the laws under test) and
+/// content XML.
+fn pict(textbox_open: &str, content: &str) -> String {
+    let head = r##"<w:p><w:r><w:pict><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>"##;
+    let shape = r##"<v:shape id="mrpTextBox1" type="#_x0000_t202" style="position:absolute;margin-left:0;margin-top:0;width:200pt;height:66pt;z-index:10;mso-position-horizontal-relative:text" fillcolor="#f2f2f2" stroked="f">"##;
+    let tail = r##"</v:textbox></v:shape></w:pict></w:r></w:p>"##;
+    format!("{head}{shape}{textbox_open}{content}{tail}")
+}
+
+/// The content of the wrap fixtures: two words around one space,
+/// centered like the carrier.
+fn two_words(word: &str) -> String {
+    format!(
+        r#"<w:txbxContent><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">{word} {word}</w:t></w:r></w:p></w:txbxContent>"#
+    )
+}
+
+/// The docDefaults the content run folds to, plus the mkt-10
+/// paragraph default: the auto multiple 276/240 (the real carrier
+/// folds its line spacing from the docDefaults pPrDefault too).
+fn styles_with_step() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/>"#,
+            r#"</w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults></w:styles>"#
+        ),
+        W = support::W_NS
+    )
+}
+
+/// Two 17-H words = 189.75 pt: past the 188.3 pt content width (the
+/// box minus the carrier insets) but inside the 200 pt box - the
+/// wrap must follow the insets. The control below pins the other
+/// side of the boundary.
+#[test]
+fn b_textbox_wraps_at_the_content_width_box_minus_insets() {
+    let dir = TempDir::new("textbox-wrap");
+    write_probe_font(&dir);
+    let pict = pict(
+        r#"<v:textbox inset="5.85pt,3.9pt,5.85pt,3.9pt">"#,
+        &two_words(WORD17),
+    );
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&pict)
+        .with_styles(&styles());
+    let docx = dir.write("pict.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+
+    let lines = &composed.document.pages[0].textboxes[0].lines;
+    assert_eq!(lines.len(), 2, "189.75 pt exceed the 188.3 pt content width");
+}
+
+/// The control of the wrap law: the same words with zero insets fit
+/// on the one line of the full 200 pt box.
+#[test]
+fn c_textbox_with_zero_insets_keeps_the_full_box_width() {
+    let dir = TempDir::new("textbox-nowrap");
+    write_probe_font(&dir);
+    let pict = pict(
+        r#"<v:textbox inset="0pt,0pt,0pt,0pt">"#,
+        &two_words(WORD17),
+    );
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&pict)
+        .with_styles(&styles());
+    let docx = dir.write("pict.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+
+    let lines = &composed.document.pages[0].textboxes[0].lines;
+    assert_eq!(lines.len(), 1, "189.75 pt fit in the 200 pt box");
+}
+
+/// Two 19-H words = 211.75 pt wrap at any inset, so the step between
+/// the two baselines is measurable on both engines: with the
+/// docDefaults auto multiple 276/240 the step is the R-02 law -
+/// natural (220 tw: probe face 800/-200/0 at 11 pt) plus
+/// trunc((276-240)/240 x 220) = 253 tw, not the bare single.
+#[test]
+fn d_textbox_lines_step_by_the_resolved_spacing() {
+    let dir = TempDir::new("textbox-step");
+    write_probe_font(&dir);
+    let pict = pict(
+        r#"<v:textbox inset="5.85pt,3.9pt,5.85pt,3.9pt">"#,
+        &two_words(WORD19),
+    );
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&pict)
+        .with_styles(&styles_with_step());
+    let docx = dir.write("pict.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+
+    let lines = &composed.document.pages[0].textboxes[0].lines;
+    assert_eq!(lines.len(), 2, "the fixture wraps to two lines");
+    let first = lines[0].baseline_tw.get();
+    let second = lines[1].baseline_tw.get();
+    assert_eq!(
+        second - first,
+        253,
+        "the step is the auto-multiple advance, not the bare single 220"
+    );
+}
+
+/// A left-aligned line starts at the left inset (117 tw for the
+/// carrier), not at the box edge - the horizontal half of the
+/// second-cycle law, placed by `place_line` at assemble time.
+#[test]
+fn e_left_textbox_line_starts_at_the_left_inset() {
+    let dir = TempDir::new("textbox-inset-x");
+    write_probe_font(&dir);
+    let pict = pict(
+        r#"<v:textbox inset="5.85pt,3.9pt,5.85pt,3.9pt">"#,
+        "<w:txbxContent><w:p><w:r><w:t>Offerta speciale</w:t></w:r></w:p></w:txbxContent>",
+    );
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&pict)
+        .with_styles(&styles());
+    let docx = dir.write("pict.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+
+    let lines = &composed.document.pages[0].textboxes[0].lines;
+    assert_eq!(lines.len(), 1, "the short line does not wrap");
+    assert_eq!(
+        lines[0].runs[0].x_tw.get(),
+        117,
+        "the line origin is the left inset, not the box edge"
+    );
+}

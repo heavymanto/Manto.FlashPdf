@@ -93,3 +93,46 @@ fn a_vml_textbox_parses_with_content_and_props() {
         "the textbox pict must not land in the unsupported list"
     );
 }
+
+/// The text insets of the carrier (T22f second cycle, the mkt-10
+/// geometry diagnosis `TMP/t22/fix3/geo-probe.txt`): the content
+/// width LibreOffice wraps at is 188.03 pt = 200 - 5.85 - 5.85 - the
+/// `v:textbox/@inset` "left,top,right,bottom" must reach the model
+/// as twips (5.85 pt = 117 tw, 3.9 pt = 78 tw).
+#[test]
+fn b_vml_textbox_inset_parses_into_position() {
+    let document = parse_body(PICT);
+
+    let Block::Paragraph(paragraph) = &document.sections[0].body[0] else {
+        panic!("block 0 is a paragraph");
+    };
+    let Some(RunContent::Textbox(textbox)) = paragraph.runs[0].content.first() else {
+        panic!("the pict run carries a Textbox");
+    };
+
+    assert_eq!(textbox.position.inset_left_tw, 117, "left inset 5.85pt");
+    assert_eq!(textbox.position.inset_top_tw, 78, "top inset 3.9pt");
+    assert_eq!(textbox.position.inset_right_tw, 117, "right inset 5.85pt");
+    assert_eq!(textbox.position.inset_bottom_tw, 78, "bottom inset 3.9pt");
+}
+
+/// A `v:textbox` without the inset attribute takes the Word
+/// defaults: 0.1in left/right (144 tw), 0.05in top/bottom (72 tw).
+#[test]
+fn c_vml_textbox_without_inset_takes_the_word_defaults() {
+    let without = PICT.replace(" inset=\"5.85pt,3.9pt,5.85pt,3.9pt\"", "");
+    assert!(without.contains("<v:textbox>"), "the attribute is gone");
+    let document = parse_body(&without);
+
+    let Block::Paragraph(paragraph) = &document.sections[0].body[0] else {
+        panic!("block 0 is a paragraph");
+    };
+    let Some(RunContent::Textbox(textbox)) = paragraph.runs[0].content.first() else {
+        panic!("the pict run carries a Textbox");
+    };
+
+    assert_eq!(textbox.position.inset_left_tw, 144, "Word default left");
+    assert_eq!(textbox.position.inset_top_tw, 72, "Word default top");
+    assert_eq!(textbox.position.inset_right_tw, 144, "Word default right");
+    assert_eq!(textbox.position.inset_bottom_tw, 72, "Word default bottom");
+}
