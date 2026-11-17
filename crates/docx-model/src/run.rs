@@ -196,6 +196,15 @@ pub struct TextboxPosition {
     pub v_relative: TextboxRelative,
     /// Z-index (higher = above).
     pub z_index: i32,
+    /// Text insets (T22f second cycle): the padding between the box
+    /// edge and the text, twips - the VML `v:textbox/@inset`
+    /// ("left,top,right,bottom"). The Word defaults (0.1in left and
+    /// right = 144 tw, 0.05in top and bottom = 72 tw) apply when the
+    /// attribute is absent.
+    pub inset_left_tw: i32,
+    pub inset_top_tw: i32,
+    pub inset_right_tw: i32,
+    pub inset_bottom_tw: i32,
 }
 
 /// Relative origin for textbox positioning.

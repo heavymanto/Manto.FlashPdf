@@ -171,7 +171,11 @@ fn the_textbox_text_is_emitted_in_box_space() {
     // The run body and the fill color reach the operators.
     assert!((box_shows[0].size - 11.0).abs() < 0.01);
     for (index, show) in box_shows.iter().enumerate() {
-        let scaled = [show.fill.0 * 255.0, show.fill.1 * 255.0, show.fill.2 * 255.0];
+        let scaled = [
+            show.fill.0 * 255.0,
+            show.fill.1 * 255.0,
+            show.fill.2 * 255.0,
+        ];
         let expected = [127.0, 63.0, 0.0];
         for (channel, (&got, &want)) in scaled.iter().zip(expected.iter()).enumerate() {
             assert!(

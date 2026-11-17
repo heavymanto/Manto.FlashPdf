@@ -14,7 +14,7 @@ use subsetter::GlyphRemapper;
 
 use crate::numbers::{color4, round4};
 use crate::types::{
-    Color, PdfOutError, RenderDocument, RenderFont, RenderImageXObject, RenderPage,
+    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImageXObject, RenderPage,
 };
 use crate::underline::underline_geometry;
 
@@ -149,32 +149,56 @@ fn used_glyphs(document: &RenderDocument) -> Result<Vec<BTreeSet<u16>>, PdfOutEr
                 }
             }
             for run in &line.runs {
-                let Some(font) = document.fonts.get(run.font) else {
-                    return Err(PdfOutError::InvalidDocument(format!(
-                        "page {page_index}: run references font {} but the document has {}",
-                        run.font,
-                        document.fonts.len()
-                    )));
-                };
-                for glyph in &run.glyphs {
-                    if !font.to_unicode.contains_key(&glyph.id) {
-                        return Err(PdfOutError::InvalidDocument(format!(
-                            "font {} ({}): glyph {} is used but has no ToUnicode entry",
-                            run.font, font.name, glyph.id
-                        )));
-                    }
-                    if !font.widths.contains_key(&glyph.id) {
-                        return Err(PdfOutError::InvalidDocument(format!(
-                            "font {} ({}): glyph {} is used but has no /W width entry",
-                            run.font, font.name, glyph.id
-                        )));
-                    }
-                    used[run.font].insert(glyph.id);
+                note_used_run(run, document, page_index, "body", &mut used)?;
+            }
+        }
+        // T22f: the textbox lines subset like the body ones - a
+        // glyph shown inside a box must be in the subset too.
+        for textbox in &page.textboxes {
+            for line in &textbox.lines {
+                for run in &line.runs {
+                    note_used_run(run, document, page_index, "textbox", &mut used)?;
                 }
             }
         }
     }
     Ok(used)
+}
+
+/// The run-level law of pass 1: the referenced face exists and
+/// every used glyph carries ToUnicode and /W; the glyph is marked
+/// used for the subsetting. The `where_label` names the path in
+/// the diagnostics ("body" / "textbox").
+fn note_used_run(
+    run: &PlacedRun,
+    document: &RenderDocument,
+    page_index: usize,
+    where_label: &str,
+    used: &mut [BTreeSet<u16>],
+) -> Result<(), PdfOutError> {
+    let Some(font) = document.fonts.get(run.font) else {
+        return Err(PdfOutError::InvalidDocument(format!(
+            "page {page_index} ({where_label}): run references font {} but the document has {}",
+            run.font,
+            document.fonts.len()
+        )));
+    };
+    for glyph in &run.glyphs {
+        if !font.to_unicode.contains_key(&glyph.id) {
+            return Err(PdfOutError::InvalidDocument(format!(
+                "font {} ({}): glyph {} is used but has no ToUnicode entry",
+                run.font, font.name, glyph.id
+            )));
+        }
+        if !font.widths.contains_key(&glyph.id) {
+            return Err(PdfOutError::InvalidDocument(format!(
+                "font {} ({}): glyph {} is used but has no /W width entry",
+                run.font, font.name, glyph.id
+            )));
+        }
+        used[run.font].insert(glyph.id);
+    }
+    Ok(())
 }
 
 /// Subsets every face to its used glyphs (ADR-0007: subsetter
@@ -596,32 +620,37 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
             }
         }
 
-        // Text lines inside textbox
-        let mut text_content = Content::new();
+        // The text lines inside the box (T22f): the same
+        // per-glyph `Tm` law as the page text, in box space - the
+        // box transform above makes the box's bottom-left the
+        // origin (y-up), so a baseline `b` tw below the box top
+        // sits at `h - b` pt. The run-offset channel carries the
+        // line baseline here (stamped by `place_textbox_line`),
+        // consumed once by the `RenderLine.baseline_tw` mapping.
+        content.begin_text();
         for line in &tb.lines {
-            let baseline = round4(line.baseline_tw.to_points());
-            text_content.begin_text();
+            let line_baseline = round4(h - line.baseline_tw.to_points());
             for run in &line.runs {
                 let font_name = format!("F{}", run.font);
-                text_content.set_font(Name(font_name.as_bytes()), round4(run.size_pt) as f32);
-                text_content.set_fill_rgb(
+                content.set_font(Name(font_name.as_bytes()), round4(run.size_pt) as f32);
+                content.set_fill_rgb(
                     color4(run.color.r) as f32,
                     color4(run.color.g) as f32,
                     color4(run.color.b) as f32,
                 );
                 let mut x = round4(run.x_tw.to_points());
                 for glyph in &run.glyphs {
-                    text_content.set_text_matrix([1.0, 0.0, 0.0, 1.0, x as f32, baseline as f32]);
-                    let cid: u16 = 0; // placeholder
-                    text_content.show(Str(&cid.to_be_bytes()));
+                    content.set_text_matrix([1.0, 0.0, 0.0, 1.0, x as f32, line_baseline as f32]);
+                    let cid = context.subsets[run.font]
+                        .remapper
+                        .get(glyph.id)
+                        .expect("pass 1 validated every used glyph");
+                    content.show(Str(&cid.to_be_bytes()));
                     x = round4(x + glyph.advance_pt);
                 }
             }
-            text_content.end_text();
         }
-        // Draw the text content inside the textbox
-        // Note: text rendering in textbox is complex; for MVP we skip text rendering
-        // content.x_object(&text_content);
+        content.end_text();
 
         content.restore_state();
     }

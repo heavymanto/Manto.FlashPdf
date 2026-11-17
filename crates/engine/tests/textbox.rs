@@ -199,7 +199,11 @@ fn b_textbox_wraps_at_the_content_width_box_minus_insets() {
     let composed = engine.compose(&docx).expect("the fixture composes");
 
     let lines = &composed.document.pages[0].textboxes[0].lines;
-    assert_eq!(lines.len(), 2, "189.75 pt exceed the 188.3 pt content width");
+    assert_eq!(
+        lines.len(),
+        2,
+        "189.75 pt exceed the 188.3 pt content width"
+    );
 }
 
 /// The control of the wrap law: the same words with zero insets fit
@@ -208,10 +212,7 @@ fn b_textbox_wraps_at_the_content_width_box_minus_insets() {
 fn c_textbox_with_zero_insets_keeps_the_full_box_width() {
     let dir = TempDir::new("textbox-nowrap");
     write_probe_font(&dir);
-    let pict = pict(
-        r#"<v:textbox inset="0pt,0pt,0pt,0pt">"#,
-        &two_words(WORD17),
-    );
+    let pict = pict(r#"<v:textbox inset="0pt,0pt,0pt,0pt">"#, &two_words(WORD17));
     let spec = DocxSpec::a4(&[])
         .with_extra_body(&pict)
         .with_styles(&styles());

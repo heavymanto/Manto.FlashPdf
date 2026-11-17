@@ -25,11 +25,10 @@
 use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
-    Alignment, AnchorAxis, AnchorPosition, Block, BorderBottom, BreakKind as WordBreak, Color,
-    ColumnLayout, DocProperties, Document, Feature, HeaderFooterPart, ImageRef, LineSpacing,
-    NoteKind, Paragraph, ParagraphProps, PosOrAlign, RelativeFrom, Run, RunContent, Section,
-    TabAlignment, TabStop, Table, TableCell, ThemeFontKind, UnderlineStyle, VMerge, VertAlign,
-    WrapKind,
+    Alignment, Block, BorderBottom, BreakKind as WordBreak, Color, ColumnLayout, DocProperties,
+    Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, NoteKind, Paragraph,
+    ParagraphProps, Run, RunContent, Section, TabAlignment, TabStop, Table, TableCell, VMerge,
+    VertAlign, WrapKind,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
@@ -38,14 +37,13 @@ use layout::{
     NestedGeometry, NoteFlow, Notes, Page, PageTable, ParagraphFlow, SectionFrame, TableCellFlow,
     TableFlow, TableRowFlow,
 };
-use mantoconvert_units::HalfPoints;
 use mantoconvert_units::Twips;
 use ooxml_pkg::Package;
 use pdf_out::{
     Metadata, PostUnderline, RenderDocument, RenderFill, RenderFont, RenderImageXObject,
     RenderLine, RenderPage, RenderRule, RenderTable, RenderTableStroke, RenderTableVertical,
 };
-use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper};
+use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper, line_advance_tw};
 
 use crate::EngineError;
 use crate::FallbackReason;
@@ -396,10 +394,20 @@ pub fn assemble_document(
                             .unwrap_or(&Vec::new())
                             .iter()
                             .map(|cl| {
-                                // Use the existing place_line function to convert ComposedLine to PlacedRun
-                                // For textboxes, the box is the textbox itself (left=0, width=textbox width)
-                                let textbox_width_tw = tb.width_tw;
-                                let placed_runs = crate::align::place_line(cl, 0, textbox_width_tw);
+                                // The box is the textbox: the line
+                                // origins and the wrap live inside
+                                // the VML insets (T22f second
+                                // cycle) - `place_line` works in
+                                // box space.
+                                let content_width_tw = (tb.width_tw
+                                    - tb.position.inset_left_tw
+                                    - tb.position.inset_right_tw)
+                                    .max(1);
+                                let placed_runs = crate::align::place_line(
+                                    cl,
+                                    tb.position.inset_left_tw,
+                                    content_width_tw,
+                                );
                                 pdf_out::RenderLine {
                                     baseline_tw: mantoconvert_units::Twips::new(
                                         cl.runs.first().map(|r| r.baseline_offset_tw).unwrap_or(0),
@@ -1190,6 +1198,43 @@ pub(crate) fn compose_document(
                 // still need a pilcrow line so the paragraph exists
                 // in the layout.
                 if let Some(image_ref) = &segment.image {
+                    // T22f: a VML textbox carries no image part, so
+                    // the dispatch happens BEFORE the interning -
+                    // `intern("")` always failed and the whole T22e
+                    // path stayed unreachable.
+                    if let WrapKind::Textbox(textbox) = &image_ref.wrap {
+                        // Compose the textbox paragraphs against the
+                        // box width (the cascade resolves the runs:
+                        // the mkt-10 carrier has no direct rFonts).
+                        let textbox_composed_lines =
+                            compose_textbox(textbox, styles, shaper, store, &mut table)?;
+                        all_textbox_lines.push(textbox_composed_lines);
+                        all_textboxes.push(layout::Textbox {
+                            image_index: None,
+                            position: textbox.position.clone(),
+                            paragraph_index: paragraphs.len(),
+                            section_index,
+                            x_tw: 0,
+                            y_tw: 0,
+                            width_tw: 0,
+                            height_tw: 0,
+                            fill: textbox.fill,
+                            stroke: textbox.stroke,
+                            stroke_width_tw: textbox.stroke_width_tw,
+                            lines: Vec::new(), // Lines stored in WalkOutput.textbox_lines
+                        });
+                        // A textbox does not consume a line in the
+                        // body flow; when it is the paragraph's only
+                        // segment the pilcrow keeps the paragraph in
+                        // the layout (the reserved space).
+                        let only_segment = segment_list.len() == 1;
+                        if only_segment {
+                            let (flow, placed) = walk.pilcrow(&mut table)?;
+                            flow_lines.push(flow);
+                            placed_lines.push(placed);
+                        }
+                        continue;
+                    }
                     let width_tw = emu_to_twips(image_ref.dimensions.width.get());
                     let height_tw = emu_to_twips(image_ref.dimensions.height.get());
                     let first = if number == 0 { first_box } else { None };
@@ -1219,63 +1264,6 @@ pub(crate) fn compose_document(
                                 // Anchored images don't consume a line.
                                 // If this is the ONLY segment in the paragraph,
                                 // generate a pilcrow so the paragraph exists.
-                                let only_segment = segment_list.len() == 1;
-                                if only_segment {
-                                    let (flow, placed) = walk.pilcrow(&mut table)?;
-                                    flow_lines.push(flow);
-                                    placed_lines.push(placed);
-                                }
-                                continue;
-                            }
-                            // T22e: check if this is a VML textbox
-                            if let WrapKind::Textbox(textbox) = &image_ref.wrap {
-                                // Collect textbox for layout to position absolutely
-                                anchored_images.push(layout::AnchoredImage {
-                                    image_index: index,
-                                    position: AnchorPosition {
-                                        horizontal: AnchorAxis {
-                                            relative_from: RelativeFrom::Paragraph,
-                                            pos_or_align: PosOrAlign::Offset(
-                                                textbox.position.left_tw,
-                                            ),
-                                        },
-                                        vertical: AnchorAxis {
-                                            relative_from: RelativeFrom::Paragraph,
-                                            pos_or_align: PosOrAlign::Offset(
-                                                textbox.position.top_tw,
-                                            ),
-                                        },
-                                        extent_cx: (textbox.position.width_tw as i64) * 635,
-                                        extent_cy: (textbox.position.height_tw as i64) * 635,
-                                        behind_doc: false,
-                                        allow_overlap: true,
-                                    },
-                                    paragraph_index: paragraphs.len(),
-                                    section_index,
-                                    x_tw: 0,
-                                    y_tw: 0,
-                                    width_tw: 0,
-                                    height_tw: 0,
-                                });
-                                // Also collect for layout's textbox handling (T22e): compose the textbox paragraphs
-                                let textbox_composed_lines =
-                                    compose_textbox(textbox, shaper, store, &mut table)?;
-                                all_textbox_lines.push(textbox_composed_lines);
-                                all_textboxes.push(layout::Textbox {
-                                    image_index: None,
-                                    position: textbox.position.clone(),
-                                    paragraph_index: paragraphs.len(),
-                                    section_index,
-                                    x_tw: 0,
-                                    y_tw: 0,
-                                    width_tw: 0,
-                                    height_tw: 0,
-                                    fill: textbox.fill,
-                                    stroke: textbox.stroke,
-                                    stroke_width_tw: textbox.stroke_width_tw,
-                                    lines: Vec::new(), // Lines stored in WalkOutput.textbox_lines
-                                });
-                                // Textbox doesn't consume a line in the body flow.
                                 let only_segment = segment_list.len() == 1;
                                 if only_segment {
                                     let (flow, placed) = walk.pilcrow(&mut table)?;
@@ -4250,6 +4238,7 @@ fn is_space_cluster(cluster: &str) -> bool {
 /// for rendering (baselines relative to textbox top, top-down, in twips).
 fn compose_textbox(
     textbox: &docx_model::Textbox,
+    styles: &Styles,
     shaper: &Shaper,
     store: &FontStore,
     table: &mut FontTable,
@@ -4257,13 +4246,16 @@ fn compose_textbox(
     use crate::align::LineRun;
     use shaping::ShapeRun;
 
-    // Textbox width in twips
-    let wrap_width_tw = textbox.position.width_tw.max(1);
+    // The content box (T22f second cycle, mkt-10 geometry
+    // diagnosis): the text wraps at the box width minus the VML
+    // insets (LO wraps at 200 - 5.85 - 5.85 = 188.3 pt) and the
+    // first baseline sits at the top inset.
+    let wrap_width_tw = (textbox.position.width_tw
+        - textbox.position.inset_left_tw
+        - textbox.position.inset_right_tw)
+        .max(1);
     let wrap_width_pt = wrap_width_tw as f64 / 20.0;
-
-    // Top inset (VML textbox inset attribute, default ~3.9pt = 78 twips)
-    // The parser stores inset but we don't parse it yet; use a small default.
-    let top_inset_tw: i32 = 78; // ~3.9pt
+    let top_inset_tw = textbox.position.inset_top_tw;
 
     let mut composed_lines = Vec::new();
     let mut current_baseline_tw = top_inset_tw;
@@ -4306,12 +4298,16 @@ fn compose_textbox(
             if chunks.is_empty() {
                 // Hard break or page break - advance baseline
                 // Use default line metrics for the step
-                let props = resolve_textbox_run_props(para, &Run::default());
+                let props = styles.resolve_run(para, &Run::default());
                 let family = props.font_family.clone().ok_or_else(|| {
-                    EngineError::Incoherent("textbox run carries no font family".to_string())
+                    EngineError::Incoherent(
+                        "a resolved run carries no font family (docDefaults, R-01)".to_string(),
+                    )
                 })?;
                 let size_pt = props.font_size.map(|s| s.to_points()).ok_or_else(|| {
-                    EngineError::Incoherent("textbox run carries no font size".to_string())
+                    EngineError::Incoherent(
+                        "a resolved run carries no font size (docDefaults, R-01)".to_string(),
+                    )
                 })?;
                 let (face, _) = table.select(
                     store,
@@ -4343,12 +4339,16 @@ fn compose_textbox(
             let mut shape_runs = Vec::new();
             let mut line_runs = Vec::new();
             for chunk in &chunks {
-                let props = resolve_textbox_run_props(para, chunk.run);
+                let props = styles.resolve_run(para, chunk.run);
                 let family = props.font_family.clone().ok_or_else(|| {
-                    EngineError::Incoherent("textbox run carries no font family".to_string())
+                    EngineError::Incoherent(
+                        "a resolved run carries no font family (docDefaults, R-01)".to_string(),
+                    )
                 })?;
                 let size_pt = props.font_size.map(|s| s.to_points()).ok_or_else(|| {
-                    EngineError::Incoherent("textbox run carries no font size".to_string())
+                    EngineError::Incoherent(
+                        "a resolved run carries no font size (docDefaults, R-01)".to_string(),
+                    )
                 })?;
                 let (face, font_index) = table.select(
                     store,
@@ -4385,8 +4385,17 @@ fn compose_textbox(
             let shaped = shaper.shape(&shape_runs)?;
             let broken = shaped.break_lines(wrap_width_pt);
 
-            // Place each broken line
+            // The step law of the box (T22f second cycle, R-02/I-05):
+            // the resolved spacing of the content paragraph - the
+            // auto multiple folds from the docDefaults pPrDefault
+            // like the body paragraphs (the mkt-10 carrier steps
+            // 276/240 x single = 14.80 pt, not the bare single).
+            let rule = line_rule(styles.resolve_paragraph(para).line_spacing);
+            let mut prev_metrics: Option<&LineMetrics> = None;
             for broken_line in broken.iter() {
+                if let Some(prev) = prev_metrics {
+                    current_baseline_tw += line_advance_tw(prev, &broken_line.metrics, &rule);
+                }
                 let composed = place_textbox_line(
                     &thread,
                     alignment,
@@ -4397,8 +4406,7 @@ fn compose_textbox(
                     paragraph_index,
                     table,
                 )?;
-                // Advance baseline by line advance (use line's single_tw as approximation)
-                current_baseline_tw += broken_line.metrics.single_tw;
+                prev_metrics = Some(&broken_line.metrics);
                 composed_lines.push(composed);
             }
         }
@@ -4408,12 +4416,16 @@ fn compose_textbox(
         // Inter-paragraph spacing (simplified: one line advance)
         if paragraph_index < textbox.paragraphs.len() {
             // Use default line advance for spacing
-            let props = resolve_textbox_run_props(para, &Run::default());
+            let props = styles.resolve_run(para, &Run::default());
             let family = props.font_family.clone().ok_or_else(|| {
-                EngineError::Incoherent("textbox run carries no font family".to_string())
+                EngineError::Incoherent(
+                    "a resolved run carries no font family (docDefaults, R-01)".to_string(),
+                )
             })?;
             let size_pt = props.font_size.map(|s| s.to_points()).ok_or_else(|| {
-                EngineError::Incoherent("textbox run carries no font size".to_string())
+                EngineError::Incoherent(
+                    "a resolved run carries no font size (docDefaults, R-01)".to_string(),
+                )
             })?;
             let (face, _) = table.select(
                 store,
@@ -4443,51 +4455,12 @@ fn compose_textbox(
     Ok(composed_lines)
 }
 
-/// Resolved run properties for textbox paragraphs (direct formatting only, no style cascade).
-/// `font_theme` and `highlight` are resolved but not rendered yet - the
-/// textbox render path (T22e WIP) consumes the other fields only.
-#[derive(Debug, Clone, Default)]
-struct TextboxRunProps {
-    pub bold: Option<bool>,
-    pub italic: Option<bool>,
-    pub underline: Option<UnderlineStyle>,
-    pub font_family: Option<String>,
-    #[allow(dead_code)]
-    pub font_theme: Option<ThemeFontKind>,
-    pub font_size: Option<HalfPoints>,
-    pub color: Option<Color>,
-    #[allow(dead_code)]
-    pub highlight: Option<Color>,
-    pub vert_align: Option<VertAlign>,
-    pub tracking: Option<i32>,
-    pub kern: Option<i32>,
-}
-
-/// Resolve run properties for textbox paragraphs (direct formatting only, no style cascade).
-/// Uses run properties directly with sensible defaults for missing values.
-fn resolve_textbox_run_props(_para: &Paragraph, run: &Run) -> TextboxRunProps {
-    // For textboxes, no style cascade - use run properties directly
-    // with sensible defaults for missing values
-    let run_props = &run.props;
-    TextboxRunProps {
-        bold: run_props.bold,
-        italic: run_props.italic,
-        underline: run_props.underline,
-        font_family: run_props.font_family.clone(),
-        font_theme: run_props.font_theme,
-        font_size: run_props.font_size,
-        color: run_props.color,
-        highlight: run_props.highlight,
-        vert_align: run_props.vert_align,
-        tracking: run_props.tracking,
-        kern: run_props.kern,
-    }
-}
-
-/// Place a single broken line inside a textbox (similar to Walk::line but with textbox coordinates)
-/// The `thread` and `baseline_tw` inputs are part of the place contract - the
-/// textbox render path anchors composed lines relative to the textbox top and
-/// adjusts them at emit time (T22e WIP).
+/// Place a single broken line inside a textbox (T22f): the glyphs
+/// are collected like the body lines and the `w:jc` law is left to
+/// `place_line` at assemble time (the box is the justify box). The
+/// line's baseline inside the box (top-down, twips) travels on the
+/// T12d run-offset channel - the assemble reads it back as the
+/// `RenderLine` baseline; the emission consumes it once.
 #[allow(clippy::too_many_arguments)]
 fn place_textbox_line(
     _thread: &Thread,
@@ -4495,11 +4468,11 @@ fn place_textbox_line(
     shaped: &shaping::ShapedText,
     broken_line: &shaping::Line,
     line_runs: &[LineRun],
-    _baseline_tw: i32,
+    baseline_tw: i32,
     _paragraph_index: usize,
     table: &mut FontTable,
 ) -> Result<ComposedLine, EngineError> {
-    use crate::align::{ComposedLine, LineAnchor, LineGlyph};
+    use crate::align::{ComposedLine, LineGlyph};
 
     let mut glyphs = Vec::with_capacity(broken_line.glyph_end - broken_line.glyph_start);
 
@@ -4523,29 +4496,29 @@ fn place_textbox_line(
         );
     }
 
-    // Apply alignment (w:jc) - simplified for textbox: compute anchors for glyph positions
-    let mut anchors: Vec<LineAnchor> = Vec::new();
-    let mut pen_pt = 0.0;
-    for glyph in &glyphs {
-        let run = &line_runs[glyph.run];
-        anchors.push(LineAnchor {
-            glyph_index: glyphs.len(), // Will be corrected below
-            x_offset_tw: (pen_pt * 20.0_f64).round() as i32,
-        });
-        pen_pt += glyph.advance_pt * run.size_pt / 1000.0;
-    }
-    // Fix anchor glyph indices
-    for (i, anchor) in anchors.iter_mut().enumerate() {
-        anchor.glyph_index = i;
-    }
-    let composed_width_pt = pen_pt;
+    // The composed width: the plain sum of the advances (pt at the
+    // run sizes) - the same law `Line::width_pt` follows on the
+    // body path.
+    let composed_width_pt = glyphs.iter().map(|glyph| glyph.advance_pt).sum();
+
+    let runs = line_runs
+        .iter()
+        .map(|run| LineRun {
+            baseline_offset_tw: baseline_tw,
+            ..run.clone()
+        })
+        .collect();
 
     let composed = ComposedLine {
         alignment,
-        last_line: true, // Each textbox line is treated as last for justification
+        // No justify stretch inside a textbox (the carrier lines
+        // are centered or left; a justified box is a declared
+        // simplification).
+        last_line: true,
         marker: None,
-        anchors,
-        runs: line_runs.to_vec(),
+        // No tab anchors: the box thread has no stops.
+        anchors: Vec::new(),
+        runs,
         glyphs,
         images: Vec::new(),
         width_pt: composed_width_pt,

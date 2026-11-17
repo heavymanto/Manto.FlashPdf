@@ -19,6 +19,7 @@ use crate::{
 };
 use mantoconvert_units::{Emu, HalfPoints};
 
+use super::paragraph::parse_paragraph;
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepresented, on_off};
 
 /// The complex-field state shared by every run of one paragraph
@@ -933,7 +934,15 @@ fn parse_pict(
         return Ok(());
     }
     let depth = scanner.depth;
-    let mut position = TextboxPosition::default();
+    // The Word defaults for the text insets (0.1in left and right,
+    // 0.05in top and bottom): the `v:textbox/@inset` overrides.
+    let mut position = TextboxPosition {
+        inset_left_tw: 144,
+        inset_top_tw: 72,
+        inset_right_tw: 144,
+        inset_bottom_tw: 72,
+        ..Default::default()
+    };
     let mut fill: Option<Color> = None;
     let mut stroke: Option<Color> = None;
     let mut stroke_width_tw: i32 = 0;
@@ -971,16 +980,49 @@ fn parse_pict(
                                 stroke_width_tw = parse_vml_measure(&strokeweight);
                             }
                         }
-                        scanner.skip_content(empty)?;
+                        // The subtree stays live (T22f): the
+                        // textbox content is inside.
                     }
                     "v:textbox" => {
-                        // inset="left,top,right,bottom" in pt - ignored for MVP
-                        let _ = scanner.attribute(element, "inset")?;
-                        scanner.skip_content(empty)?;
+                        // The text insets (T22f second cycle): the
+                        // wrap width and the line origins live
+                        // inside them.
+                        if let Some(raw) = scanner.attribute(element, "inset")? {
+                            parse_vml_inset(&raw, &mut position);
+                        }
+                        // The subtree stays live (T22f): the
+                        // `w:txbxContent` is inside.
                     }
                     "w:txbxContent" => {
-                        textbox_paragraphs = parse_textbox_content(scanner, context, empty)?;
-                        scanner.skip_content(empty)?;
+                        // The content paragraphs parse exactly like
+                        // the body ones (T22f): the bespoke parser
+                        // dropped every direct prop (pPr/rPr).
+                        let content_depth = scanner.depth;
+                        loop {
+                            let event = scanner.next()?;
+                            match event {
+                                Event::Start(ref element) | Event::Empty(ref element)
+                                    if element.name().as_ref() == "w:p" =>
+                                {
+                                    let (paragraph, _) = parse_paragraph(
+                                        scanner,
+                                        context,
+                                        matches!(event, Event::Empty(_)),
+                                    )?;
+                                    textbox_paragraphs.push(paragraph);
+                                }
+                                Event::End(_) if scanner.depth < content_depth => break,
+                                Event::Start(ref element) => {
+                                    context.note_skipped(element.name().as_ref());
+                                    scanner.skip_content(false)?;
+                                }
+                                Event::Empty(ref element) => {
+                                    context.note_skipped(element.name().as_ref());
+                                }
+                                Event::Eof => return Err(scanner.xml_error()),
+                                _ => {}
+                            }
+                        }
                     }
                     name => {
                         context.note_skipped(name);
@@ -1079,67 +1121,51 @@ fn parse_vml_measure(s: &str) -> i32 {
     }
 }
 
-/// Parse the textbox content (w:txbxContent -> paragraphs)
-fn parse_textbox_content(
-    scanner: &mut Scanner<'_>,
-    _context: &mut ParseContext,
-    empty: bool,
-) -> Result<Vec<Paragraph>, ModelError> {
-    if empty {
-        return Ok(Vec::new());
+/// Parse the `v:textbox/@inset` value (T22f second cycle): one, two
+/// or four comma-separated VML measures. Four map to left, top,
+/// right, bottom (the form Word writes); two read vertical then
+/// horizontal (the CSS shorthand); one fills all four sides. The
+/// "none" value zeroes the insets; any other shape (three values,
+/// empty tokens) keeps the Word defaults set by the caller.
+fn parse_vml_inset(raw: &str, position: &mut TextboxPosition) {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("none") {
+        position.inset_left_tw = 0;
+        position.inset_top_tw = 0;
+        position.inset_right_tw = 0;
+        position.inset_bottom_tw = 0;
+        return;
     }
-    let depth = scanner.depth;
-    let mut paragraphs = Vec::new();
-    let mut current_para: Option<Paragraph> = None;
-
-    loop {
-        let event = scanner.next()?;
-        match event {
-            Event::Start(ref element) | Event::Empty(ref element) => {
-                match element.name().as_ref() {
-                    "w:p" => {
-                        if let Some(para) = current_para.take() {
-                            paragraphs.push(para);
-                        }
-                        current_para = Some(Paragraph::default());
-                    }
-                    "w:r" => {
-                        if let Some(ref mut para) = current_para {
-                            let mut run = Run::default();
-                            let depth = scanner.depth;
-                            loop {
-                                let event = scanner.next()?;
-                                match event {
-                                    Event::Start(ref el) | Event::Empty(ref el) => {
-                                        if el.name().as_ref() == "w:t" {
-                                            let text = collect_text(scanner, "w:t")?;
-                                            run.content.push(RunContent::Text(text));
-                                        }
-                                    }
-                                    Event::End(_) if scanner.depth < depth => break,
-                                    Event::Eof => return Err(scanner.xml_error()),
-                                    _ => {}
-                                }
-                            }
-                            para.runs.push(run);
-                        }
-                    }
-                    _name => {
-                        let event = scanner.next()?;
-                        scanner.skip_content(matches!(event, Event::Empty(_)))?;
-                    }
-                }
-            }
-            Event::End(_) if scanner.depth < depth => break,
-            Event::Eof => return Err(scanner.xml_error()),
-            _ => {}
+    let values: Vec<i32> = trimmed
+        .split(',')
+        .filter_map(|token| {
+            let token = token.trim();
+            (!token.is_empty()).then(|| parse_vml_measure(token))
+        })
+        .collect();
+    match values.as_slice() {
+        [all] => {
+            position.inset_left_tw = *all;
+            position.inset_top_tw = *all;
+            position.inset_right_tw = *all;
+            position.inset_bottom_tw = *all;
         }
+        [vertical, horizontal] => {
+            position.inset_top_tw = *vertical;
+            position.inset_bottom_tw = *vertical;
+            position.inset_left_tw = *horizontal;
+            position.inset_right_tw = *horizontal;
+        }
+        [left, top, right, bottom] => {
+            position.inset_left_tw = *left;
+            position.inset_top_tw = *top;
+            position.inset_right_tw = *right;
+            position.inset_bottom_tw = *bottom;
+        }
+        _ => {}
     }
-    if let Some(para) = current_para {
-        paragraphs.push(para);
-    }
-    Ok(paragraphs)
 }
+
 /// The character data of a text element (`w:t` or `w:instrText`),
 /// entities unescaped and EOLs normalized per the XML version.
 /// R-13 par. 3: no trimming, ever - `xml:space` is honored by not
