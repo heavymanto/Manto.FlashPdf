@@ -46,6 +46,10 @@ fn probe_font(spec: &FaceSpec) -> RenderFont {
             position_units: spec.post.0,
             thickness_units: spec.post.1,
         },
+        win: pdf_out::WinBox {
+            ascent_units: spec.win.0,
+            descent_units: spec.win.1,
+        },
         to_unicode: to_unicode(spec),
         widths: widths(spec),
     }
@@ -81,6 +85,7 @@ fn mark_document() -> RenderDocument {
                         x_tw: Twips::new(1442),
                         color: Color::default(),
                         underline: false,
+                        highlight: None,
                         baseline_offset_tw: Twips::new(0),
                         glyphs: vec![
                             PlacedGlyph {
@@ -103,6 +108,7 @@ fn mark_document() -> RenderDocument {
                         x_tw: Twips::new(1549),
                         color: Color::default(),
                         underline: false,
+                        highlight: None,
                         baseline_offset_tw: Twips::new(0),
                         glyphs: vec![PlacedGlyph {
                             id: glyph_id(&spec, 'x'),

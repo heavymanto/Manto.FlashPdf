@@ -30,6 +30,7 @@ fn black_run() -> LineRun {
             b: 0.0,
         },
         underline: false,
+        highlight: None,
         baseline_offset_tw: 0,
         units_per_em: 1000,
         tracking_tw: 0,

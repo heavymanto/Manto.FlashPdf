@@ -34,6 +34,10 @@ pub struct LineRun {
     /// single flag: the Word underline variety is a declared
     /// simplification).
     pub underline: bool,
+    /// The highlight fill of the run (I-07 amendment, T23, ratifica
+    /// differita): the resolved `w:highlight` palette color in the
+    /// unit range; `None` leaves the run unhighlighted.
+    pub highlight: Option<pdf_out::Color>,
     /// Baseline offset in twips (I-07 amendment, T12d): positive
     /// raises the run (superscript), negative lowers it (subscript).
     /// Zero for every plain run.
@@ -455,6 +459,7 @@ fn push_span(
         x_tw: Twips::new(origin),
         color: run.color,
         underline: run.underline,
+        highlight: run.highlight,
         baseline_offset_tw: Twips::new(run.baseline_offset_tw),
         glyphs: std::mem::take(span_glyphs),
         spans: local_spans(line, first, end),
@@ -504,6 +509,7 @@ fn place_line_law(
             x_tw: Twips::new(box_left_tw + 2 + marker.x_offset_tw),
             color: marker.run.color,
             underline: marker.run.underline,
+            highlight: marker.run.highlight,
             baseline_offset_tw: Twips::new(marker.run.baseline_offset_tw),
             glyphs,
             spans,
@@ -683,6 +689,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             x_tw: Twips::new(box_left_tw + marker.x_offset_tw),
             color: marker.run.color,
             underline: marker.run.underline,
+            highlight: marker.run.highlight,
             baseline_offset_tw: Twips::new(marker.run.baseline_offset_tw),
             glyphs,
             spans,
@@ -767,6 +774,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             x_tw: Twips::new(span_x_tw),
             color: run.color,
             underline: run.underline,
+            highlight: run.highlight,
             baseline_offset_tw: Twips::new(run.baseline_offset_tw),
             glyphs,
             spans: local_spans(line, first, index),

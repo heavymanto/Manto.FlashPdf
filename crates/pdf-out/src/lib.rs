@@ -33,6 +33,6 @@ pub use types::{
     ActualTextSpan, Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, PostUnderline,
     RenderDocument, RenderFill, RenderFont, RenderImage, RenderImageXObject, RenderLine,
     RenderPage, RenderRule, RenderTable, RenderTableStroke, RenderTableVertical, RenderTextbox,
-    UnderlineGeometry,
+    UnderlineGeometry, WinBox,
 };
 pub use underline::underline_geometry;

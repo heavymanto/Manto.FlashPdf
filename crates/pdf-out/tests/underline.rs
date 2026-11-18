@@ -75,6 +75,10 @@ fn law_font(upem: u16, position: i16, thickness: i16) -> RenderFont {
             position_units: position,
             thickness_units: thickness,
         },
+        win: pdf_out::WinBox {
+            ascent_units: spec.win.0,
+            descent_units: spec.win.1,
+        },
         to_unicode: to_unicode(&spec),
         widths: widths(&spec),
     }
@@ -126,6 +130,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
                         b: 0.0,
                     },
                     underline,
+                    highlight: None,
                     baseline_offset_tw: Twips::new(0),
                     glyphs: vec![
                         PlacedGlyph {
@@ -155,6 +160,10 @@ fn underlined_document(underline: bool) -> RenderDocument {
             underline: pdf_out::PostUnderline {
                 position_units: -125,
                 thickness_units: 116,
+            },
+            win: pdf_out::WinBox {
+                ascent_units: spec.win.0,
+                descent_units: spec.win.1,
             },
             to_unicode: to_unicode(&spec),
             widths: widths(&spec),

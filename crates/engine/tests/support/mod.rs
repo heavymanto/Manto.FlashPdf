@@ -462,7 +462,11 @@ fn os2_table() -> Vec<u8> {
     for _ in 0..4 {
         b.u32(1); // unicode ranges: basic latin
     }
-    b.bytes(b"MantoConvertPdf0"); // vendor id
+    // T23 fixture fix: the vendor id is 4 bytes (achVendID), not 16
+    // - the long string shifted every later field by 12 bytes and
+    // the win metrics landed on fsSelection/usFirstCharIndex (the
+    // T14c vendor-id class). "MRP0" like the fonts-suite fixture.
+    b.bytes(b"MRP0"); // vendor id
     b.u16(1 << 6); // selection: regular
     b.u16(0x20); // first char index
     b.u16(0x7E); // last char index

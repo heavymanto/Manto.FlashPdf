@@ -62,6 +62,7 @@ fn palette_document(underline: bool) -> RenderDocument {
                     b: f64::from(b) / 255.0,
                 },
                 underline,
+                highlight: None,
                 baseline_offset_tw: Twips::new(0),
                 glyphs: vec![PlacedGlyph {
                     id: glyph_id(&spec, 'H'),
@@ -92,6 +93,10 @@ fn palette_document(underline: bool) -> RenderDocument {
             underline: pdf_out::PostUnderline {
                 position_units: spec.post.0,
                 thickness_units: spec.post.1,
+            },
+            win: pdf_out::WinBox {
+                ascent_units: spec.win.0,
+                descent_units: spec.win.1,
             },
             to_unicode: to_unicode(&spec),
             widths: widths(&spec),

@@ -41,6 +41,10 @@ fn probe_font(spec: &FaceSpec, name: &str) -> RenderFont {
             position_units: spec.post.0,
             thickness_units: spec.post.1,
         },
+        win: pdf_out::WinBox {
+            ascent_units: spec.win.0,
+            descent_units: spec.win.1,
+        },
         to_unicode: to_unicode(spec),
         widths: widths(spec),
     }
@@ -64,6 +68,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
                     x_tw: Twips::new(1440),
                     color: Color::default(),
                     underline: false,
+                    highlight: None,
                     baseline_offset_tw: Twips::new(0),
                     glyphs: vec![PlacedGlyph {
                         id: support::glyph_id(spec, spec.glyphs[0].0),
@@ -136,6 +141,7 @@ fn merge_unifies_the_font_table_and_remaps_the_runs() {
         x_tw: Twips::new(2400),
         color: Color::default(),
         underline: false,
+        highlight: None,
         baseline_offset_tw: Twips::new(0),
         glyphs: vec![PlacedGlyph {
             id: support::glyph_id(&face_b(), 'B'),

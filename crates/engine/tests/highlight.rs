@@ -70,8 +70,7 @@ fn plain_run_carries_no_highlight() {
     let composed = compose(&dir, "");
     assert_eq!(composed.document.pages[0].lines[0].runs.len(), 1, "one run");
     assert_eq!(
-        composed.document.pages[0].lines[0].runs[0].highlight,
-        None,
+        composed.document.pages[0].lines[0].runs[0].highlight, None,
         "no highlight, no color"
     );
 }

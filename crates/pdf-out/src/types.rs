@@ -235,6 +235,15 @@ pub struct PlacedRun {
     pub color: Color,
     /// Whether the run draws the underline law stroke.
     pub underline: bool,
+    /// The highlight fill of the run (I-07 amendment, T23, ratifica
+    /// differita): the resolved `w:highlight` palette color. The law
+    /// (probe `TMP\t23\passo0\probe-highlight-2.txt`): one filled
+    /// rectangle behind the glyphs, spanning the run extent (pen
+    /// start to pen end) and the OS/2 win box of the run's face at
+    /// the run's effective size on its effective baseline; `None`
+    /// leaves the run unhighlighted (the vocabulary is opt-in per
+    /// run, like the underline flag).
+    pub highlight: Option<Color>,
     /// Baseline offset in twips (I-07 amendment, ratified 12 Nov
     /// 2026): positive raises the run above the line baseline
     /// (superscript), negative lowers it (subscript); zero stays on
@@ -298,6 +307,11 @@ pub struct RenderFont {
     pub units_per_em: u16,
     /// Underline metrics of the post header (I-04 amendment).
     pub underline: PostUnderline,
+    /// The OS/2 win box of the face (I-07 amendment, T23): the
+    /// vertical extent of the highlight rectangle, in font units.
+    /// Composition data like the underline pair - the render law
+    /// reads it from here, never from the embedded bytes.
+    pub win: WinBox,
     /// Glyph id -> Unicode string (one or more chars).
     pub to_unicode: BTreeMap<u16, String>,
     /// Glyph id -> advance width in the 1000-unit glyph space (I-07
@@ -320,6 +334,18 @@ pub struct PostUnderline {
     pub position_units: i16,
     /// `underlineThickness`.
     pub thickness_units: i16,
+}
+
+/// The OS/2 win box of a face, in font units (I-07 amendment, T23):
+/// `usWinAscent`/`usWinDescent`, both positive. The vertical extent
+/// of the highlight rectangle - the same metrics the poppler word
+/// bbox channel reads (errata R-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WinBox {
+    /// `usWinAscent`.
+    pub ascent_units: i16,
+    /// `usWinDescent`.
+    pub descent_units: i16,
 }
 
 /// Fill/stroke color, RGB in 0..=1.

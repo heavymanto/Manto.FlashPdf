@@ -47,6 +47,7 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
                     x_tw: Twips::new(1440),
                     color,
                     underline,
+                    highlight: None,
                     baseline_offset_tw: Twips::new(0),
                     glyphs: vec![
                         PlacedGlyph {
@@ -82,6 +83,10 @@ fn probe_font(spec: &FaceSpec, name: &str) -> RenderFont {
         underline: pdf_out::PostUnderline {
             position_units: spec.post.0,
             thickness_units: spec.post.1,
+        },
+        win: pdf_out::WinBox {
+            ascent_units: spec.win.0,
+            descent_units: spec.win.1,
         },
         to_unicode: to_unicode(spec),
         widths: widths(spec),

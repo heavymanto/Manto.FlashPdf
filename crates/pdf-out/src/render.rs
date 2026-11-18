@@ -534,6 +534,54 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         }
     }
 
+    // The highlight fills (I-07 amendment, T23): one rectangle per
+    // highlighted run, painted before the text objects so the fill
+    // never covers the glyphs (probe-zorder.txt: the reference
+    // paints `rg/re/f*` before its BT) and after the cell fills (a
+    // highlight wins over the cell shading, declared lacuna). The
+    // law (probe-highlight-2.txt): horizontal extent = the run
+    // extent, pen start to pen end with the same round4 accumulation
+    // the glyphs use; vertical extent = the OS/2 win box of the
+    // run's face at the run's effective size, on the run's effective
+    // baseline (the vertAlign channel of T12d). The reference floors
+    // the box to whole twips (12.85 pt for Cambria 11): we emit the
+    // exact box, a declared <= 1 twip residual like the pBdr filetto
+    // of T12c.
+    for line in &page.lines {
+        let baseline = round4(line.baseline_tw.to_points());
+        for run in &line.runs {
+            let Some(color) = run.highlight else { continue };
+            if run.glyphs.is_empty() {
+                continue;
+            }
+            let font = &context.document.fonts[run.font];
+            let scale = run.size_pt / f64::from(font.units_per_em);
+            let ascent_pt = round4(f64::from(font.win.ascent_units) * scale);
+            let descent_pt = round4(f64::from(font.win.descent_units) * scale);
+            let y_raw = round4(height - baseline + run.baseline_offset_tw.to_points());
+            let mut x = round4(run.x_tw.to_points());
+            let run_start = x;
+            for glyph in &run.glyphs {
+                x = round4(x + glyph.advance_pt);
+            }
+            content.save_state();
+            // T12b: the floor-safe color law, like every channel.
+            content.set_fill_rgb(
+                color4(color.r) as f32,
+                color4(color.g) as f32,
+                color4(color.b) as f32,
+            );
+            content.rect(
+                run_start as f32,
+                ylaw.y(y_raw - descent_pt) as f32,
+                round4(x - run_start) as f32,
+                round4(ascent_pt + descent_pt) as f32,
+            );
+            content.fill_nonzero();
+            content.restore_state();
+        }
+    }
+
     content.begin_text();
     for line in &page.lines {
         let baseline = round4(line.baseline_tw.to_points());

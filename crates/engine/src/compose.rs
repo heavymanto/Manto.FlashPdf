@@ -95,6 +95,17 @@ pub fn fill_color(color: Option<Color>) -> pdf_out::Color {
     }
 }
 
+/// The highlight fill of a run (T23): the resolved palette color of
+/// `w:highlight` mapped to the unit range; `None` leaves the run
+/// unhighlighted.
+fn highlight_color(color: Option<Color>) -> Option<pdf_out::Color> {
+    color.map(|color| pdf_out::Color {
+        r: f64::from(color.r) / 255.0,
+        g: f64::from(color.g) / 255.0,
+        b: f64::from(color.b) / 255.0,
+    })
+}
+
 /// The Info dict fields (I-07 Q4) from the core properties; the
 /// producer is fixed by the product (no dates, binary determinism).
 pub fn metadata(properties: &DocProperties, producer: &str) -> Metadata {
@@ -3133,6 +3144,7 @@ impl Walk<'_> {
                 size_pt: run_size_pt,
                 color: fill_color(props.color),
                 underline: props.underline.is_some(),
+                highlight: highlight_color(props.highlight),
                 baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
                 units_per_em: table.face_metrics(font_index).units_per_em,
                 tracking_tw: props.tracking.unwrap_or(0),
@@ -3185,6 +3197,7 @@ impl Walk<'_> {
                 size_pt: run_size_pt,
                 color: fill_color(props.color),
                 underline: props.underline.is_some(),
+                highlight: highlight_color(props.highlight),
                 baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
                 units_per_em: table.face_metrics(font_index).units_per_em,
                 tracking_tw: props.tracking.unwrap_or(0),
@@ -3421,6 +3434,10 @@ impl Walk<'_> {
             size_pt,
             color: fill_color(props.color),
             underline: false,
+            // Declared simplification (T23): the numbering marker
+            // never highlights - no corpus or campaign carrier, the
+            // honest lacuna of the marker walk.
+            highlight: None,
             baseline_offset_tw: 0,
             units_per_em: marker_upem,
             tracking_tw: 0,
@@ -3565,6 +3582,12 @@ impl FontTable {
                     underline: PostUnderline {
                         position_units: selected.metrics.post.underline_position,
                         thickness_units: selected.metrics.post.underline_thickness,
+                    },
+                    // T23: the win box of the highlight law, from the
+                    // OS/2 pair the store already parsed (I-04).
+                    win: pdf_out::WinBox {
+                        ascent_units: selected.metrics.os2_win.ascent,
+                        descent_units: selected.metrics.os2_win.descent,
                     },
                     to_unicode: BTreeMap::new(),
                     widths: BTreeMap::new(),
@@ -4519,6 +4542,7 @@ fn compose_textbox(
                     size_pt: run_size_pt,
                     color: fill_color(props.color),
                     underline: props.underline.is_some(),
+                    highlight: highlight_color(props.highlight),
                     baseline_offset_tw: placement.map_or(0, |p| p.baseline_offset_tw),
                     units_per_em: table.face_metrics(font_index).units_per_em,
                     tracking_tw: props.tracking.unwrap_or(0),

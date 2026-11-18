@@ -36,6 +36,7 @@ fn va_document() -> RenderDocument {
         x_tw: Twips::new(1440),
         color: Color::default(),
         underline: false,
+        highlight: None,
         baseline_offset_tw: Twips::new(offset),
         glyphs: vec![PlacedGlyph {
             id: glyph_id(&spec, character),
@@ -68,6 +69,10 @@ fn va_document() -> RenderDocument {
             underline: pdf_out::PostUnderline {
                 position_units: -100,
                 thickness_units: 50,
+            },
+            win: pdf_out::WinBox {
+                ascent_units: spec.win.0,
+                descent_units: spec.win.1,
             },
             to_unicode: to_unicode(&spec),
             widths: widths(&spec),

@@ -63,6 +63,10 @@ fn probe_font(spec: &FaceSpec) -> RenderFont {
             position_units: spec.post.0,
             thickness_units: spec.post.1,
         },
+        win: pdf_out::WinBox {
+            ascent_units: spec.win.0,
+            descent_units: spec.win.1,
+        },
         to_unicode: to_unicode(spec),
         widths: widths(spec),
     }
@@ -85,6 +89,7 @@ fn simple_run(spec: &FaceSpec, x_tw: i32, underline: bool) -> PlacedRun {
         x_tw: Twips::new(x_tw),
         color: Color::default(),
         underline,
+        highlight: None,
         baseline_offset_tw: Twips::new(0),
         glyphs: vec![PlacedGlyph {
             id: glyph_id(spec, 'H'),
