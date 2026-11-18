@@ -285,19 +285,53 @@ fn text_only_slice_matches_the_golden_references() {
     }
 }
 
-/// T07b, R-13 par. 4.1 ratified hardening: the fallback split must
-/// not trim. A spurious MantoConvertPdf-side space before ".!?" is a real
-/// divergence and must surface in the sentence multiset (review
-/// finding 1: with trim it was absorbed, leaving the divergence
-/// detectable only for ",;:").
+/// Errata R-13 par. 4.1 (ratified 18 Nov 2026, campaign closure
+/// T16-T22i): the space-before-punctuation strip is **symmetric** -
+/// both sides of the comparison get it. Since T22g the
+/// accented-cluster composition emits a fresh Tm after the EMC and
+/// the ~1.2 pt channel artifact appears in our own PDFs too, so a
+/// golden-only strip would flag identical documents (the Python
+/// gate `tools/bench/gate_t12_l3.py` already strips both sides).
 #[test]
-fn spurious_space_before_sentence_punctuation_diverges_the_multiset() {
-    let ours = normalize_flow("frase uno . Altra frase.");
-    let golden = strip_spaces_before_punctuation(&normalize_flow("frase uno. Altra frase."));
+fn space_before_punctuation_is_absorbed_symmetrically() {
+    let ours = channel_flow("frase uno . Altra frase.");
+    let golden = channel_flow("frase uno. Altra frase.");
+    assert_eq!(ours, golden);
+    assert_eq!(
+        sentence_histogram(&ours),
+        sentence_histogram(&golden),
+        "the symmetric strip must absorb the channel artifact on both sides"
+    );
+}
+
+/// T07b hardening, surviving half (R-13 par. 4.1): the fallback
+/// split still does not trim. A MISSING space after sentence
+/// punctuation changes the leading space of the next fragment and
+/// diverges the multiset (the strip only touches spaces BEFORE
+/// punctuation, never after).
+#[test]
+fn missing_space_after_sentence_punctuation_diverges_the_multiset() {
+    let ours = channel_flow("frase uno.Altra frase.");
+    let golden = channel_flow("frase uno. Altra frase.");
     assert_ne!(
         sentence_histogram(&ours),
         sentence_histogram(&golden),
-        "the sentence split absorbs a spurious space before punctuation"
+        "the sentence split absorbs a missing space after punctuation"
+    );
+}
+
+/// Falsifiability control of the symmetric strip (errata R-13
+/// par. 4.1): a real word difference still diverges - the strip
+/// tolerates only the space-before-punctuation channel artifact,
+/// never content.
+#[test]
+fn real_word_difference_diverges_under_the_symmetric_strip() {
+    let ours = channel_flow("frase uno . Parola diversa.");
+    let golden = channel_flow("frase uno. Altra frase.");
+    assert_ne!(ours, golden);
+    assert_ne!(
+        sentence_histogram(&ours),
+        sentence_histogram(&golden)
     );
 }
 
