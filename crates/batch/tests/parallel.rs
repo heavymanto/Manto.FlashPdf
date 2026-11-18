@@ -228,13 +228,7 @@ fn rows_stay_in_plan_order() {
         .iter()
         .map(|row| row.input.file_name().unwrap().to_string_lossy().to_string())
         .collect();
-    assert_eq!(
-        inputs,
-        names
-            .iter()
-            .map(|n| n.replace(".docx", ".docx"))
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(inputs, names);
     for row in &report.rows {
         assert!(
             matches!(row.status, FileStatus::Converted { .. }),

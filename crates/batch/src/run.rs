@@ -3,16 +3,32 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 //! The execution side of the batch (I-09, realigned to the contract
-//! by the micro-task T13a): walks the plan with an injected engine,
-//! writes the outputs (or the one merged PDF), reports every file
-//! and tells the progress trait everything, in order. Every row
-//! carries the fallback decision `engine.compose` produced - the
-//! information future tasks prioritize (I-09 `FileReport.decision`).
-//! Sequential in T13 (Q12). One failing file never aborts the run:
-//! it becomes a `Failed` row and the batch goes on.
+//! by the micro-task T13a, parallel since T14b): walks the plan with
+//! an injected engine, writes the outputs (or the one merged PDF),
+//! reports every file and tells the progress trait everything, in
+//! order. Every row carries the fallback decision `engine.compose`
+//! produced - the information future tasks prioritize (I-09
+//! `FileReport.decision`). One failing file never aborts the run: it
+//! becomes a `Failed` row and the batch goes on.
+//!
+//! The T14b parallelism (ADR-0011): the entries that need the engine
+//! run as rayon tasks over the shared `Engine`; one coordinator - the
+//! caller's own thread - drains the worker messages and emits the
+//! progress events **in plan order** (`Started` when the next
+//! expected entry is picked up, the outcome when it completes). The
+//! event sequence is byte-for-byte the sequential one, `Progress`
+//! keeps its single-threaded shape (no Send + Sync bounds, the GUI
+//! I-13 untouched), and the output never depends on the worker
+//! count. The price, ratified at the passo 0 (Q4): after a write
+//! failure the entries behind it may already be converted and
+//! written - the return value stays the sequential one (the first
+//! write error in plan order, the rows discarded).
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::mpsc;
 use std::time::Instant;
 
 use engine::{Engine, EngineError, FallbackDecision};
@@ -136,6 +152,41 @@ pub struct MergedSummary {
     pub pages: usize,
 }
 
+/// What one worker sends the coordinator: the entry started, or the
+/// entry finished with its outcome. Per worker the messages are
+/// ordered (the same channel, sent in sequence).
+enum Msg {
+    Started(usize),
+    Done(usize, Box<Outcome>),
+}
+
+/// The finished work of one entry, travelling from the worker to
+/// the coordinator.
+enum Outcome {
+    /// The entry composed (and wrote, or staged for the merge).
+    Converted {
+        pages: usize,
+        ms: u128,
+        decision: FallbackDecision,
+        staged: Staged,
+    },
+    /// The composition failed: the row keeps the pre-formatted
+    /// message, the event keeps the typed error (I-09 errata,
+    /// clarification 2).
+    Failed { message: String, error: EngineError },
+    /// The output write (or its render) failed: the run fails with
+    /// this error, in plan order (D4).
+    WriteFailed(BatchError),
+}
+
+/// Where a converted entry left its PDF.
+enum Staged {
+    /// Written by the worker (separate-files mode).
+    Written,
+    /// Staged for the merge, in plan order.
+    Document(RenderDocument),
+}
+
 /// Runs the plan with the injected engine (I-09): converts every
 /// non-skipped entry, writes the separate PDFs or stages the
 /// documents and writes the one merged PDF, and reports. A dry-run
@@ -153,67 +204,218 @@ pub fn run(
         OutputMode::Merge { file } => Some(file),
         OutputMode::SeparateFiles { .. } => None,
     };
+
+    // The entries that need the engine: a real conversion (not a
+    // skip, not a collision error, not a dry-run plan).
+    let work: Vec<usize> = plan
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| {
+            !plan.dry_run
+                && !matches!(
+                    entry.action,
+                    crate::FileAction::SkipExisting | crate::FileAction::ErrorExisting
+                )
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let work_set: HashSet<usize> = work.iter().copied().collect();
+
+    // The worker channel: one Mutex-wrapped sender shared by the
+    // rayon tasks, one receiver drained by the coordinator below.
+    let (tx, rx) = mpsc::channel::<Msg>();
+    let tx = Mutex::new(tx);
+
     let mut rows = Vec::with_capacity(total);
     let mut documents: Vec<RenderDocument> = Vec::new();
+    let mut started_seen: HashSet<usize> = HashSet::new();
+    let mut outcomes: HashMap<usize, Outcome> = HashMap::new();
+    let mut first_write_error: Option<BatchError> = None;
+    let mut next = 0usize;
+    let mut started_emitted = false;
+    let mut received = 0usize;
 
-    for (index, entry) in plan.entries.iter().enumerate() {
-        let (status, decision) = match entry.action {
-            crate::FileAction::SkipExisting => {
-                progress.event(BatchEvent::Skipped { index });
-                (FileStatus::Skipped, FallbackDecision::Convert)
-            }
-            _ if plan.dry_run => (FileStatus::Planned, FallbackDecision::Convert),
-            crate::FileAction::ErrorExisting => {
-                // I-09 amendment / I-12 Q7: the collision is a row
-                // failure, not a run abort. The engine is never
-                // called; the message names the output and the way
-                // out. No progress event exists for this - the
-                // report row and the exit code carry it.
-                let message = format!(
-                    "{}: the output already exists (choose overwrite or skip)",
-                    entry.output.display()
-                );
-                (FileStatus::Failed(message), FallbackDecision::Convert)
-            }
-            _ => {
-                progress.event(BatchEvent::Started {
-                    index,
-                    total,
-                    input: entry.input.clone(),
-                });
-                let started = Instant::now();
-                match engine.compose(&entry.input) {
-                    Ok(composed) => {
-                        let decision = composed.decision;
-                        let pages = composed.document.pages.len();
-                        let ms = started.elapsed().as_millis();
-                        if merge_target.is_none() {
-                            let bytes = render(&composed.document).map_err(|err| {
-                                BatchError::Write(format!("{}: {err}", entry.output.display()))
-                            })?;
-                            write_pdf(&entry.output, &bytes)?;
-                        } else {
-                            documents.push(composed.document);
+    // The driver thread hosts the rayon scope (its closure carries
+    // only Sync things: the engine, the plan, the shared sender).
+    // The coordinator - the loop below, on THIS thread - keeps the
+    // receiver and the progress trait, so `Progress` needs no Send
+    // or Sync bound: every event still flows from the caller's own
+    // thread, exactly like the sequential run.
+    std::thread::scope(|thread_scope| {
+        thread_scope.spawn(|| {
+            rayon::scope(|pool_scope| {
+                for index in &work {
+                    let entry = &plan.entries[*index];
+                    let tx = &tx;
+                    let merge_mode = merge_target.is_some();
+                    pool_scope.spawn(move |_| {
+                        tx.lock()
+                            .expect("the batch channel lock")
+                            .send(Msg::Started(*index))
+                            .expect("the coordinator outlives every worker");
+                        let started = Instant::now();
+                        let outcome = match engine.compose(&entry.input) {
+                            Ok(composed) => {
+                                let decision = composed.decision;
+                                let pages = composed.document.pages.len();
+                                let ms = started.elapsed().as_millis();
+                                if merge_mode {
+                                    Outcome::Converted {
+                                        pages,
+                                        ms,
+                                        decision,
+                                        staged: Staged::Document(composed.document),
+                                    }
+                                } else {
+                                    match render(&composed.document) {
+                                        Ok(bytes) => match write_pdf(&entry.output, &bytes) {
+                                            Ok(()) => Outcome::Converted {
+                                                pages,
+                                                ms,
+                                                decision,
+                                                staged: Staged::Written,
+                                            },
+                                            Err(err) => Outcome::WriteFailed(err),
+                                        },
+                                        Err(err) => Outcome::WriteFailed(BatchError::Write(
+                                            format!("{}: {err}", entry.output.display()),
+                                        )),
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                // The row keeps the message, the event keeps
+                                // the typed error: EngineError is not Clone,
+                                // so the string forms before the move.
+                                let message = err.to_string();
+                                Outcome::Failed {
+                                    message,
+                                    error: err,
+                                }
+                            }
+                        };
+                        tx.lock()
+                            .expect("the batch channel lock")
+                            .send(Msg::Done(*index, Box::new(outcome)))
+                            .expect("the coordinator outlives every worker");
+                    });
+                }
+            });
+        });
+
+        // The coordinator: this very thread. It drains the worker
+        // messages and walks the plan in order - the inline entries
+        // (skip, collision, dry-run) directly, the worked entries as
+        // their messages arrive. Events only ever flow from here.
+        loop {
+            // Advance as far as the plan and the arrived messages
+            // allow. A write failure stops the emission: the run
+            // fails with it after the drain (D4).
+            while first_write_error.is_none() && next < total {
+                let entry = &plan.entries[next];
+                if !work_set.contains(&next) {
+                    let (status, decision) = match entry.action {
+                        crate::FileAction::SkipExisting => {
+                            progress.event(BatchEvent::Skipped { index: next });
+                            (FileStatus::Skipped, FallbackDecision::Convert)
                         }
-                        progress.event(BatchEvent::Converted { index, pages, ms });
-                        (FileStatus::Converted { pages, ms }, decision)
+                        crate::FileAction::ErrorExisting => {
+                            // I-09 amendment / I-12 Q7: the collision
+                            // is a row failure, not a run abort. The
+                            // engine is never called; the message
+                            // names the output and the way out. No
+                            // progress event exists for this - the
+                            // report row and the exit code carry it.
+                            let message = format!(
+                                "{}: the output already exists (choose overwrite or skip)",
+                                entry.output.display()
+                            );
+                            (FileStatus::Failed(message), FallbackDecision::Convert)
+                        }
+                        _ => (FileStatus::Planned, FallbackDecision::Convert),
+                    };
+                    rows.push(FileReport {
+                        input: entry.input.clone(),
+                        status,
+                        decision,
+                    });
+                    next += 1;
+                    started_emitted = false;
+                    continue;
+                }
+                if !started_emitted && started_seen.contains(&next) {
+                    progress.event(BatchEvent::Started {
+                        index: next,
+                        total,
+                        input: entry.input.clone(),
+                    });
+                    started_emitted = true;
+                }
+                if let Some(outcome) = outcomes.remove(&next) {
+                    match outcome {
+                        Outcome::Converted {
+                            pages,
+                            ms,
+                            decision,
+                            staged,
+                        } => {
+                            if let Staged::Document(document) = staged {
+                                documents.push(document);
+                            }
+                            progress.event(BatchEvent::Converted {
+                                index: next,
+                                pages,
+                                ms,
+                            });
+                            rows.push(FileReport {
+                                input: entry.input.clone(),
+                                status: FileStatus::Converted { pages, ms },
+                                decision,
+                            });
+                        }
+                        Outcome::Failed { message, error } => {
+                            progress.event(BatchEvent::Failed { index: next, error });
+                            rows.push(FileReport {
+                                input: entry.input.clone(),
+                                status: FileStatus::Failed(message),
+                                decision: FallbackDecision::Convert,
+                            });
+                        }
+                        Outcome::WriteFailed(err) => {
+                            first_write_error = Some(err);
+                        }
                     }
-                    Err(err) => {
-                        // The row keeps the message, the event keeps
-                        // the typed error: EngineError is not Clone,
-                        // so the string forms before the move.
-                        let message = err.to_string();
-                        progress.event(BatchEvent::Failed { index, error: err });
-                        (FileStatus::Failed(message), FallbackDecision::Convert)
-                    }
+                    next += 1;
+                    started_emitted = false;
+                } else {
+                    break;
                 }
             }
-        };
-        rows.push(FileReport {
-            input: entry.input.clone(),
-            status,
-            decision,
-        });
+
+            // Everything received and everything emitted: done.
+            if received == work.len() {
+                break;
+            }
+            let msg = rx
+                .recv()
+                .expect("the workers report one outcome each, in their own order");
+            match msg {
+                Msg::Started(index) => {
+                    started_seen.insert(index);
+                }
+                Msg::Done(index, outcome) => {
+                    outcomes.insert(index, *outcome);
+                    received += 1;
+                }
+            }
+        }
+    });
+
+    // A write failure fails the run with the first error in plan
+    // order (D4: the same return value the sequential run gave).
+    if let Some(err) = first_write_error {
+        return Err(err);
     }
 
     let merged = match (merge_target, plan.dry_run) {
