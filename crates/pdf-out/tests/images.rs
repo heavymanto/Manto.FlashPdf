@@ -206,12 +206,13 @@ fn the_image_xobject_is_a_verbatim_idat_passthrough() {
     );
 
     // The placement: q w 0 0 h x y cm /Im0 Do Q, painted after the
-    // text objects.
+    // text objects. T22h: the y operand carries the trunc3 residue
+    // (trunc3(797.1 - 0.0102...) = 797.089).
     let streams = emitted.content_streams();
     assert_eq!(streams.len(), 1, "one page, one content stream");
     assert_eq!(
         cm_matrices(&streams[0]),
-        vec![[150.0, 0.0, 0.0, 75.0, 222.65, 797.1]],
+        vec![[150.0, 0.0, 0.0, 75.0, 222.65, 797.089]],
         "the campaign geometry from the bottom, on the baseline"
     );
     assert_eq!(count_do(&streams[0], b"/Im0"), 1);

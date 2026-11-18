@@ -188,17 +188,17 @@ fn fills_paint_before_the_text() {
 
 #[test]
 fn fill_rect_is_exact_and_color_floor_safe() {
-    // The fill rect: x = 612/20 = 30.6, bottom-left y =
-    // 841.9 - 1403/20 = 771.75, width 4000/20 = 200, height
-    // 230/20 = 11.5. The reference shrinks right/bottom by 1 tw:
-    // we emit exact (declared lacuna). The color runs the
-    // floor-exact law of T12b.
+    // The fill rect: x = 612/20 = 30.6, bottom-left y with the T22h
+    // residue trunc3(841.889763 - 1403/20) = 771.739, width
+    // 4000/20 = 200, height 230/20 = 11.5. The reference shrinks
+    // right/bottom by 1 tw: we emit exact (declared lacuna). The
+    // color runs the floor-exact law of T12b.
     let stream = content(&document(vec![one_row_table()], vec![]));
     let fills = fills(&stream);
     assert_eq!(fills.len(), 1, "one shd fill");
     let fill = &fills[0];
     assert_eq!(fill.x, 30.6);
-    assert_eq!(fill.y, 771.75);
+    assert_eq!(fill.y, 771.739);
     assert_eq!(fill.width, 200.0);
     assert_eq!(fill.height, 11.5);
     assert_component("r", fill.color.0, 0xF2);
@@ -208,21 +208,23 @@ fn fill_rect_is_exact_and_color_floor_safe() {
 
 #[test]
 fn strokes_follow_the_law_paths() {
-    // Two horizontals (centerline at top + t/2 flipped:
-    // 841.9 - 58.9 = 783.0 and 841.9 - 70.4 = 771.5) then two
-    // verticals (endpoints H - y: 841.9 - 58.65 = 783.25 down to
-    // 841.9 - 70.65 = 771.25), width 10/20 = 0.5 pt each.
+    // Two horizontals (centerline at top + t/2 flipped, with the
+    // T22h residue: trunc3(841.889763 - 58.9) = 782.989 and
+    // trunc3(841.889763 - 70.4) = 771.489) then two verticals
+    // (endpoints trunc3(841.889763 - 58.65) = 783.239 down to
+    // trunc3(841.889763 - 70.65) = 771.239), width 10/20 = 0.5 pt
+    // each.
     let stream = content(&document(vec![one_row_table()], vec![]));
     let strokes = strokes(&stream);
     assert_eq!(strokes.len(), 4, "2 horizontals + 2 verticals");
     assert_eq!(strokes[0].width, 0.5);
-    assert_eq!(strokes[0].points, vec![(30.35, 783.0), (230.85, 783.0)]);
+    assert_eq!(strokes[0].points, vec![(30.35, 782.989), (230.85, 782.989)]);
     assert_eq!(strokes[1].width, 0.5);
-    assert_eq!(strokes[1].points, vec![(30.35, 771.5), (230.85, 771.5)]);
+    assert_eq!(strokes[1].points, vec![(30.35, 771.489), (230.85, 771.489)]);
     assert_eq!(strokes[2].width, 0.5);
-    assert_eq!(strokes[2].points, vec![(30.6, 783.25), (30.6, 771.25)]);
+    assert_eq!(strokes[2].points, vec![(30.6, 783.239), (30.6, 771.239)]);
     assert_eq!(strokes[3].width, 0.5);
-    assert_eq!(strokes[3].points, vec![(230.6, 783.25), (230.6, 771.25)]);
+    assert_eq!(strokes[3].points, vec![(230.6, 783.239), (230.6, 771.239)]);
 }
 
 #[test]
@@ -278,8 +280,8 @@ fn table_strokes_follow_the_pbdr_rules() {
     let stream = content(&document(vec![one_row_table()], vec![rule]));
     let strokes = strokes(&stream);
     assert_eq!(strokes.len(), 5, "1 rule + 2 horizontals + 2 verticals");
-    // The rule: width 1 pt at 841.9 - 51.5 = 790.4.
+    // The rule: width 1 pt at trunc3(841.889763 - 51.5) = 790.389.
     assert_eq!(strokes[0].width, 1.0);
-    assert_eq!(strokes[0].points, vec![(36.0, 790.4), (559.3, 790.4)]);
-    assert_eq!(strokes[1].points, vec![(30.35, 783.0), (230.85, 783.0)]);
+    assert_eq!(strokes[0].points, vec![(36.0, 790.389), (559.3, 790.389)]);
+    assert_eq!(strokes[1].points, vec![(30.35, 782.989), (230.85, 782.989)]);
 }

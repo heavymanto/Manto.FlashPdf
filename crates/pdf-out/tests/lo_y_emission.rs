@@ -37,11 +37,11 @@ mod support;
 
 use mantoconvert_units::Twips;
 use pdf_out::{
-    Color, Metadata, PlacedGlyph, PlacedRun, RenderDocument, RenderFill, RenderLine, RenderPage,
-    RenderRule, RenderTable, RenderFont, render,
+    Color, Metadata, PlacedGlyph, PlacedRun, RenderDocument, RenderFill, RenderFont, RenderLine,
+    RenderPage, RenderRule, RenderTable, render,
 };
 
-use support::{FaceSpec, face_bytes, glyph_id, fills, strokes, text_shows, to_unicode, widths};
+use support::{FaceSpec, face_bytes, fills, glyph_id, strokes, text_shows, to_unicode, widths};
 
 /// The fixture face: 'H' advances 511 units.
 fn probe_face() -> FaceSpec {

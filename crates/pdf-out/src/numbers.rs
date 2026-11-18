@@ -55,3 +55,20 @@ pub(crate) fn round_tenth(v: f64) -> f64 {
 pub(crate) fn ceil_tenth(v: f64) -> f64 {
     (v * 10.0).ceil() / 10.0
 }
+
+/// T22h at emission: LibreOffice's mm100 round-trip of a page
+/// dimension - `pt -> round(1/100 mm) -> pt` (the reference emits
+/// its MediaBox through this chain: 11906 tw -> 595.3 pt -> 21001
+/// mm100 -> 595.303937...). The round-trip leaves a systematic
+/// residue the y law below consumes.
+pub(crate) fn mm100_roundtrip(pt: f64) -> f64 {
+    (pt * 635.0 / 18.0).round() * 18.0 / 635.0
+}
+
+/// T22h at emission: three decimals by truncation. LibreOffice
+/// emits every page-space y operand this way (text matrices, path
+/// endpoints, rect origins, image transforms), never rounded: the
+/// truncation direction is part of the law.
+pub(crate) fn trunc3(v: f64) -> f64 {
+    (v * 1000.0).floor() / 1000.0
+}

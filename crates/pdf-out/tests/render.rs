@@ -139,9 +139,11 @@ fn render_is_binary_deterministic() {
 
 #[test]
 fn glyphs_are_placed_at_the_twips_geometry() {
-    // A4: 11906 x 16838 twips = 595.3 x 841.9 pt. Baseline 100 pt
-    // from the top -> PDF y (bottom-up) 741.9. The second glyph
-    // starts after the first advance: 72 + 3.63 = 75.63.
+    // A4: 11906 x 16838 twips. T22h: the MediaBox goes through the
+    // mm100 round-trip (595.3039 / 841.8898) and every y carries
+    // the trunc3 residue - baseline 100 pt from the top ->
+    // trunc3(841.889763 - 100) = 741.889. The second glyph starts
+    // after the first advance: 72 + 3.63 = 75.63.
     let doc = one_run_document(
         false,
         Color {
@@ -160,8 +162,8 @@ fn glyphs_are_placed_at_the_twips_geometry() {
     assert_eq!(media_box.len(), 4, "the MediaBox must have four values");
     assert!(approx(media_box[0], 0.0));
     assert!(approx(media_box[1], 0.0));
-    assert!(approx(media_box[2], 595.3));
-    assert!(approx(media_box[3], 841.9));
+    assert!(approx(media_box[2], 595.3039), "mm100 round-trip width");
+    assert!(approx(media_box[3], 841.8898), "mm100 round-trip height");
 
     let content = emitted
         .content_streams()
@@ -172,11 +174,14 @@ fn glyphs_are_placed_at_the_twips_geometry() {
     assert_eq!(shows.len(), 2, "two glyphs shown, got {shows:?}");
     assert_eq!(shows[0].hex, "0001", "the first glyph id, big endian");
     assert!(approx(shows[0].x, 72.0), "x = 1440 twips = 72 pt");
-    assert!(approx(shows[0].y, 741.9), "baseline mirrored: 841.9 - 100");
+    assert!(
+        approx(shows[0].y, 741.889),
+        "baseline mirrored with the residue: trunc3(841.889763 - 100)"
+    );
     assert!(approx(shows[0].size, 11.0));
     assert_eq!(shows[1].hex, "0002");
     assert!(approx(shows[1].x, 75.63), "72 + the first advance 3.63");
-    assert!(approx(shows[1].y, 741.9));
+    assert!(approx(shows[1].y, 741.889));
 }
 
 #[test]

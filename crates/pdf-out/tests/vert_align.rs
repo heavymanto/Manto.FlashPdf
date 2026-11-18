@@ -83,10 +83,10 @@ fn va_document() -> RenderDocument {
 
 #[test]
 fn an_offset_run_emits_at_the_shifted_baseline() {
-    // A4 height 841.9 pt, line baseline 100 pt from the top: the
-    // body emits at y = 741.9; the superscript rises by 4.4 pt to
-    // 746.3; the subscript drops by 0.9 pt to 741.0. The sizes ride
-    // along on the `Tf` of each run.
+    // A4 height through the mm100 round-trip (T22h): the body
+    // emits at trunc3(841.889763 - 100) = 741.889; the superscript
+    // rises by 4.4 pt to 746.289; the subscript drops by 0.9 pt to
+    // 740.989. The sizes ride along on the `Tf` of each run.
     let bytes = render(&va_document()).expect("render must succeed");
     let content = support::Emitted::new(bytes)
         .content_streams()
@@ -96,7 +96,7 @@ fn an_offset_run_emits_at_the_shifted_baseline() {
     let shows = text_shows(&content);
     assert_eq!(shows.len(), 3, "one show per glyph");
 
-    let expected = [(11.0, 741.9), (6.4, 746.3), (6.4, 741.0)];
+    let expected = [(11.0, 741.889), (6.4, 746.289), (6.4, 740.989)];
     for (show, (want_size, want_y)) in shows.iter().zip(expected) {
         assert!(
             (show.size - want_size).abs() < 1e-6,

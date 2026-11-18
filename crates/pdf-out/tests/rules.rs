@@ -133,15 +133,15 @@ fn assert_component(channel: &str, emitted: f64, byte: u8) {
 fn one_rule_draws_one_horizontal_stroke() {
     // The ratified geometry: line width = thickness (1 pt), the
     // centerline at top edge + thickness/2 in document coordinates
-    // (from the page top), flipped at emission:
-    // 841.9 - (51.0 + 0.5) = 790.4.
+    // (from the page top), flipped at emission with the T22h
+    // residue: trunc3(841.889763 - 51.5) = 790.389.
     let strokes = page_strokes(&document(vec![title_rule(accent())]));
     assert_eq!(strokes.len(), 1, "exactly one stroke per rule");
     let stroke = &strokes[0];
     assert_eq!(stroke.width, 1.0);
     assert_eq!(
         stroke.points,
-        vec![(36.0, 790.4), (559.3, 790.4)],
+        vec![(36.0, 790.389), (559.3, 790.389)],
         "the stroke spans the rule extents at the centerline"
     );
     assert_component("r", stroke.color.0, 0x4F);

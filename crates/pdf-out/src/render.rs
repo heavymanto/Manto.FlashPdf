@@ -12,7 +12,7 @@ use pdf_writer::types::{CidFontType, Predictor, SystemInfo, UnicodeCmap};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, Str, TextStr};
 use subsetter::GlyphRemapper;
 
-use crate::numbers::{color4, round4};
+use crate::numbers::{color4, mm100_roundtrip, round4, trunc3};
 use crate::types::{
     Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImageXObject, RenderPage,
 };
@@ -405,6 +405,36 @@ fn write_image_xobject(pdf: &mut Pdf, id: Ref, image: &RenderImageXObject) {
         .bits_per_component(8);
 }
 
+/// The T22h y law of one page (ratifica differita): LibreOffice
+/// emits the page height through the mm100 round-trip and every
+/// page-space y operand as `trunc3(y + r)` where `r` is the
+/// round-trip residue (`H_full - H_pt`: +0.0039 landscape, -0.0102
+/// portrait on A4). The x operands stay twip-exact - the reference
+/// emits them the same way and no horizontal residue exists. The
+/// consequence measured on the campaign: a baseline that is a
+/// multiple of 72 twips lands exactly on a 100-dpi pixel boundary,
+/// and the trunc3 residue keeps the ink on the same side of the
+/// boundary as the reference (com-10 p5 +0.029 SSIM in the
+/// simulation, `TMP\t22\residui-diag\campaign-ypatch.txt`).
+struct YLaw {
+    residue: f64,
+}
+
+impl YLaw {
+    fn new(height_tw: i32) -> Self {
+        let pt = height_tw as f64 / 20.0;
+        Self {
+            residue: mm100_roundtrip(pt) - pt,
+        }
+    }
+
+    /// One page-space y operand: the rounded flip plus the residue,
+    /// truncated to three decimals.
+    fn y(&self, v: f64) -> f64 {
+        trunc3(round4(v) + self.residue)
+    }
+}
+
 /// Writes one page object and its content stream.
 fn write_page(
     pdf: &mut Pdf,
@@ -414,8 +444,15 @@ fn write_page(
     page: &RenderPage,
     context: &PageContext<'_>,
 ) {
-    let width = round4(page.width_tw.to_points());
-    let height = round4(page.height_tw.to_points());
+    // T22h: the MediaBox dimensions go through LibreOffice's mm100
+    // round-trip (11906 tw -> 595.303937..., 16838 tw ->
+    // 841.889763...), not the plain twip-exact points. The value
+    // keeps R-06's four decimals - an f32 of the full round-trip
+    // would serialize with five (the colors law test catches
+    // exactly that), and the 4e-5 pt difference from the reference
+    // is 0.006% of the residue margin the y law relies on.
+    let width = round4(mm100_roundtrip(page.width_tw.to_points()));
+    let height = round4(mm100_roundtrip(page.height_tw.to_points()));
 
     let mut page_writer = pdf.page(page_id);
     page_writer
@@ -469,6 +506,8 @@ struct PageStroke {
 /// table verticals.
 fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     let height = round4(page.height_tw.to_points());
+    // T22h: every page-space y operand below goes through the law.
+    let ylaw = YLaw::new(page.height_tw.get());
     let mut content = Content::new();
     let mut strokes: Vec<PageStroke> = Vec::new();
 
@@ -479,7 +518,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     for table in &page.tables {
         for fill in &table.fills {
             let x = round4(fill.x0_tw.to_points());
-            let y = round4(height - fill.y1_tw.to_points());
+            let y = ylaw.y(height - fill.y1_tw.to_points());
             let width = round4((fill.x1_tw.get() - fill.x0_tw.get()) as f64 / 20.0);
             let fill_height = round4((fill.y1_tw.get() - fill.y0_tw.get()) as f64 / 20.0);
             content.save_state();
@@ -503,8 +542,12 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
             content.set_font(Name(font_name.as_bytes()), round4(run.size_pt) as f32);
             // T12d: the vertAlign offset shifts this run's baseline
             // (positive = up in the y-up emission space); the line
-            // baseline itself stays untouched.
-            let y = round4(height - baseline + run.baseline_offset_tw.to_points());
+            // baseline itself stays untouched. T22h: the emitted y
+            // carries the trunc3 residue; the raw value stays for
+            // the underline arithmetic below (the law applies once,
+            // to the final page-space operand).
+            let y_raw = round4(height - baseline + run.baseline_offset_tw.to_points());
+            let y = ylaw.y(y_raw);
             // T12b: color components use the floor-safe law, not the
             // positional round4.
             content.set_fill_rgb(
@@ -564,8 +607,8 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 let geometry = underline_geometry(&context.document.fonts[run.font], run.size_pt);
                 strokes.push(PageStroke {
                     width_pt: geometry.thickness_pt,
-                    from: (run_start, round4(y + geometry.offset_pt)),
-                    to: (x, round4(y + geometry.offset_pt)),
+                    from: (run_start, ylaw.y(y_raw + geometry.offset_pt)),
+                    to: (x, ylaw.y(y_raw + geometry.offset_pt)),
                     color: run.color,
                 });
             }
@@ -585,7 +628,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 0.0,
                 round4(image.height_tw.to_points()) as f32,
                 round4(image.x_tw.to_points()) as f32,
-                round4(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
+                ylaw.y(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
             ]);
             content.x_object(Name(name.as_bytes()));
             content.restore_state();
@@ -608,7 +651,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 0.0,
                 round4(image.height_tw.to_points()) as f32,
                 round4(image.x_tw.to_points()) as f32,
-                round4(height - baseline) as f32,
+                ylaw.y(height - baseline) as f32,
             ]);
             content.x_object(Name(name.as_bytes()));
             content.restore_state();
@@ -627,7 +670,7 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 0.0,
                 round4(image.height_tw.to_points()) as f32,
                 round4(image.x_tw.to_points()) as f32,
-                round4(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
+                ylaw.y(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
             ]);
             content.x_object(Name(name.as_bytes()));
             content.restore_state();
@@ -644,8 +687,11 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
         let h = round4(tb.height_tw.to_points());
 
         content.save_state();
-        // Translate to textbox origin
-        content.transform([1.0, 0.0, 0.0, 1.0, x as f32, (y - h) as f32]);
+        // Translate to textbox origin. T22h: only the f operand of
+        // the transform is page-space y - the box-local operands
+        // (the fill/stroke rects at 0,0 and the text baselines)
+        // stay twip-exact.
+        content.transform([1.0, 0.0, 0.0, 1.0, x as f32, ylaw.y(y - h) as f32]);
 
         // Background fill
         if let Some(fill) = tb.fill {
@@ -719,11 +765,11 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
             width_pt: thickness,
             from: (
                 round4(rule.x0_tw.to_points()),
-                round4(height - top - thickness / 2.0),
+                ylaw.y(height - top - thickness / 2.0),
             ),
             to: (
                 round4(rule.x1_tw.to_points()),
-                round4(height - top - thickness / 2.0),
+                ylaw.y(height - top - thickness / 2.0),
             ),
             // The Word default of a colorless border is black.
             color: rule.color.unwrap_or_default(),
@@ -745,11 +791,11 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 width_pt: thickness,
                 from: (
                     round4(horizontal.x0_tw.to_points()),
-                    round4(height - top - thickness / 2.0),
+                    ylaw.y(height - top - thickness / 2.0),
                 ),
                 to: (
                     round4(horizontal.x1_tw.to_points()),
-                    round4(height - top - thickness / 2.0),
+                    ylaw.y(height - top - thickness / 2.0),
                 ),
                 // The Word default of a colorless border is black.
                 color: horizontal.color.unwrap_or_default(),
@@ -763,11 +809,11 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 width_pt: round4(vertical.thickness_tw.to_points()),
                 from: (
                     round4(vertical.x_tw.to_points()),
-                    round4(height - vertical.y0_tw.to_points()),
+                    ylaw.y(height - vertical.y0_tw.to_points()),
                 ),
                 to: (
                     round4(vertical.x_tw.to_points()),
-                    round4(height - vertical.y1_tw.to_points()),
+                    ylaw.y(height - vertical.y1_tw.to_points()),
                 ),
                 color: vertical.color.unwrap_or_default(),
             });

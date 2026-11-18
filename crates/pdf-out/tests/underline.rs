@@ -172,7 +172,7 @@ fn underlined_document(underline: bool) -> RenderDocument {
 fn an_underlined_run_draws_one_stroke_at_the_law_geometry() {
     // Law at 11 pt on (116, -125, 2048): thickness 0.7, offset -1.0.
     // The stroke spans the run extent (6.05 pt from x = 72) at
-    // y = 741.9 - 1.0 = 740.9.
+    // trunc3(841.889763 - 100 - 1.0) = 740.889 (T22h residue).
     let bytes = render(&underlined_document(true)).expect("render must succeed");
     let content = support::Emitted::new(bytes)
         .content_streams()
@@ -187,8 +187,8 @@ fn an_underlined_run_draws_one_stroke_at_the_law_geometry() {
     assert!((stroke.points[0].0 - 72.0).abs() < 1e-6, "run start");
     assert!((stroke.points[1].0 - 78.05).abs() < 1e-6, "run extent");
     assert!(
-        (stroke.points[0].1 - 740.9).abs() < 1e-6 && (stroke.points[1].1 - 740.9).abs() < 1e-6,
-        "one tenth below the baseline: {stroke:?}"
+        (stroke.points[0].1 - 740.889).abs() < 1e-6 && (stroke.points[1].1 - 740.889).abs() < 1e-6,
+        "one tenth below the baseline, trunc3 residue: {stroke:?}"
     );
 }
 

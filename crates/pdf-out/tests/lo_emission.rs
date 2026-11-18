@@ -159,8 +159,9 @@ fn marks_emit_at_the_pen_plus_their_offset() {
     );
     for show in &shows {
         assert!(
-            approx(show.y, 741.9),
-            "every glyph sits on the line baseline, got {}",
+            approx(show.y, 741.889),
+            "every glyph sits on the line baseline (T22h trunc3 \
+             residue: trunc3(841.889763 - 100)), got {}",
             show.y
         );
     }
