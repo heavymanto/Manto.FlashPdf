@@ -49,6 +49,7 @@ pub(crate) struct CascadeParagraph {
     pub contextual_spacing: Option<bool>,
     pub page_break_before: Option<bool>,
     pub keep_with_next: Option<bool>,
+    pub keep_lines: Option<bool>,
     pub widow_control: Option<bool>,
     pub numbering: Option<NumberingRef>,
     /// Bottom paragraph border (I-02 amendment, 11 Nov 2026): a
@@ -69,6 +70,7 @@ impl CascadeParagraph {
         self.contextual_spacing = higher.contextual_spacing.or(self.contextual_spacing);
         self.page_break_before = higher.page_break_before.or(self.page_break_before);
         self.keep_with_next = higher.keep_with_next.or(self.keep_with_next);
+        self.keep_lines = higher.keep_lines.or(self.keep_lines);
         self.widow_control = higher.widow_control.or(self.widow_control);
         self.numbering = higher.numbering.or(self.numbering);
         self.border_bottom = higher.border_bottom.clone().or(self.border_bottom.take());
@@ -83,7 +85,7 @@ impl CascadeParagraph {
             spacing_before: direct.spacing_before.or(self.spacing_before),
             spacing_after: direct.spacing_after.or(self.spacing_after),
             indent: direct.indent.or(self.indent),
-            // The three plain flags conflate "absent" with "off" in
+            // The four plain flags conflate "absent" with "off" in
             // the vocabulary (I-02): the direct parser cannot tell
             // them apart, so the merge is an OR - a declaration on
             // at any level stays on. Declared limitation, recorded
@@ -92,6 +94,7 @@ impl CascadeParagraph {
                 || direct.contextual_spacing,
             page_break_before: self.page_break_before.unwrap_or(false) || direct.page_break_before,
             keep_with_next: self.keep_with_next.unwrap_or(false) || direct.keep_with_next,
+            keep_lines: self.keep_lines.unwrap_or(false) || direct.keep_lines,
             widow_control: direct.widow_control.or(self.widow_control),
             numbering: direct.numbering.or(self.numbering),
             // Only the direct stops survive (I-03 extension).

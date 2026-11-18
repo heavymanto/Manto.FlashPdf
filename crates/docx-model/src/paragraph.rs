@@ -42,6 +42,11 @@ pub struct ParagraphProps {
     pub page_break_before: bool,
     /// Keep the last line with the next paragraph.
     pub keep_with_next: bool,
+    /// Keep all lines of the paragraph on one page (`w:keepLines`,
+    /// R-12 D7; I-02 amendment T11b). Plain flag like
+    /// `keep_with_next`: an explicit off cannot suppress a chain
+    /// declaration (OR merge, declared T08 limitation).
+    pub keep_lines: bool,
     /// Widow/orphan control (`w:widowControl`). `None` = inherit.
     pub widow_control: Option<bool>,
     /// List membership (`w:numPr`, decision 9): parsed now,

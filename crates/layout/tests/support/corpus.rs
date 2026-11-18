@@ -20,8 +20,8 @@
 //! Declared simplifications of the composition, all recorded in the
 //! T11 report: tables compose and paginate since T17d (the mirror
 //! of the engine `compose_table`, hardcoded 108/216 cell boxes);
-//! `w:keepLines` is not in the I-02 vocabulary yet (fed `false`,
-//! micro-task T11b); `w:pageBreakBefore` is parsed but not
+//! `w:keepLines` feeds from the resolved properties since T11b;
+//! `w:pageBreakBefore` is parsed but not
 //! consumed; the first line of a paragraph owns its thread box
 //! since T18a (the mirror of the engine walk, numbering
 //! discriminator included); inside a segment a tab or a hard line
@@ -246,7 +246,7 @@ pub fn compose_document(
                 spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
                 line_rule: line_rule(resolved.line_spacing),
                 keep_with_next: resolved.keep_with_next,
-                keep_lines: false, // w:keepLines is not in I-02 yet (T11b)
+                keep_lines: resolved.keep_lines,
                 contextual_spacing: resolved.contextual_spacing,
                 style_key,
                 widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on

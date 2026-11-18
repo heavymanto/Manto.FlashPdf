@@ -239,6 +239,10 @@ fn parse_ppr(
                         props.props.keep_with_next = on_off(scanner, &element)?;
                         scanner.skip_content(empty)?;
                     }
+                    "w:keepLines" => {
+                        props.props.keep_lines = on_off(scanner, &element)?;
+                        scanner.skip_content(empty)?;
+                    }
                     "w:widowControl" => {
                         props.props.widow_control = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;

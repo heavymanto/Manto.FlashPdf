@@ -113,8 +113,9 @@ pub enum Property {
     ParagraphBorder,
     /// `w:outlineLvl`.
     OutlineLevel,
-    /// `w:keepLines`.
-    KeepLines,
+    // `KeepLines` left the enum on 18 Nov 2026 (T11b, I-02
+    // amendment): it is modeled in the cascade now, no longer
+    // dropped.
     /// `w:lang`.
     Language,
     /// `w:szCs`/`w:bCs`/`w:iCs` (D6).

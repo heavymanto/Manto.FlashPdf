@@ -36,6 +36,7 @@ fn paragraph_carries_style_props_and_tabs() {
             contextual_spacing: false,
             page_break_before: true,
             keep_with_next: true,
+            keep_lines: true,
             widow_control: Some(false),
             numbering: Some(NumberingRef {
                 num_id: 3,
@@ -65,6 +66,7 @@ fn paragraph_carries_style_props_and_tabs() {
     );
     assert!(props.page_break_before);
     assert!(props.keep_with_next);
+    assert!(props.keep_lines);
     assert!(!props.contextual_spacing);
     assert_eq!(props.widow_control, Some(false));
     assert_eq!(props.numbering.as_ref().unwrap().num_id, 3);

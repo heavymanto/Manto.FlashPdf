@@ -73,7 +73,11 @@ fn page_line_counts(dir: &TempDir, paragraph: String) -> Vec<usize> {
     let body = broken_paragraph(None, 60) + &paragraph;
     let docx = dir.write(
         "input.docx",
-        &docx_bytes(&DocxSpec::a4(&[]).with_extra_body(&body).with_styles(&styles())),
+        &docx_bytes(
+            &DocxSpec::a4(&[])
+                .with_extra_body(&body)
+                .with_styles(&styles()),
+        ),
     );
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),

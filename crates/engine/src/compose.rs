@@ -1444,7 +1444,7 @@ pub(crate) fn compose_document(
                     spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
                     line_rule: line_rule(resolved.line_spacing),
                     keep_with_next: resolved.keep_with_next,
-                    keep_lines: false, // w:keepLines is not in I-02 yet (T11b)
+                    keep_lines: resolved.keep_lines,
                     contextual_spacing: resolved.contextual_spacing,
                     style_key,
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
@@ -1458,7 +1458,7 @@ pub(crate) fn compose_document(
                     spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
                     line_rule: line_rule(resolved.line_spacing),
                     keep_with_next: resolved.keep_with_next,
-                    keep_lines: false, // w:keepLines is not in I-02 yet (T11b)
+                    keep_lines: resolved.keep_lines,
                     contextual_spacing: resolved.contextual_spacing,
                     style_key,
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
@@ -2142,7 +2142,10 @@ fn compose_note_flow(
             spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),
             line_rule: line_rule(resolved.line_spacing),
             keep_with_next: false, // the note areas place as one flow
-            keep_lines: false,     // w:keepLines is not in I-02 yet (T11b)
+            keep_lines: false,     // same gap: keepLines inside note
+            // areas is not fed (T21b places the
+            // stack as one flow; zero exposure
+            // in the census, declared gap)
             contextual_spacing: resolved.contextual_spacing,
             style_key,
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on

@@ -348,7 +348,7 @@ fn parse_ppr(
                         scanner.skip_content(empty)?;
                     }
                     "w:keepLines" => {
-                        drop_one(dropped, Property::KeepLines);
+                        paragraph.keep_lines = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
                     "w:tabs" => {

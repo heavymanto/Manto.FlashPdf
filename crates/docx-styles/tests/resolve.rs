@@ -826,7 +826,6 @@ fn underline_and_vertalign_map_through_the_cascade() {
     assert_eq!(run.vert_align, Some(VertAlign::Superscript));
 }
 
-
 #[test]
 fn style_keep_lines_flows_into_resolution() {
     // I-02 amendment (T11b): a style-declared w:keepLines travels
