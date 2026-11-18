@@ -4218,14 +4218,15 @@ fn tab_segment(
         });
         match aligned {
             Some((stop_x_tw, post_start_tw, stop)) => {
-                // The leader: real '.' glyphs at the tab run's
-                // pitch, from the pen forward - only the dot leader
+                // The leader: real '.' glyphs in the tab run's
+                // face, from the pen forward - only the dot leader
                 // (every other variety is a declared lacuna that
-                // aligns without ink). The count is the T25 stop
-                // law: k*g <= W - 2 in integer twips, g the floored
-                // pitch - a float floor against the exact pitch
-                // (e.g. 55.44 tw) systematically drops the dot LO
-                // draws (the sweep's under-filled leaders).
+                // aligns without ink). Two T25 laws share the same
+                // span: the COUNT `n = (W - 2) div g` with g the
+                // natural pitch floored to whole twips (a float
+                // floor against the exact pitch, e.g. 55.44 tw,
+                // systematically drops the dot LibreOffice draws),
+                // and the FILL pitch below.
                 let w_tw = post_start_tw - pen_tw;
                 let g_tw = (pitch_pt * 20.0) as i32;
                 let n = if g_tw > 0 {
@@ -4234,6 +4235,20 @@ fn tab_segment(
                     0
                 };
                 if stop.leader == Some(docx_model::TabLeader::Dots) && n > 0 {
+                    // The fill law (sondas 10y/10z/10z2): the dots
+                    // do not advance the natural pitch - the span is
+                    // filled evenly, quantized to whole per-mille of
+                    // the run size. Compresses below the natural
+                    // advance (250 pm against Calibri's 252.44) and
+                    // stretches above it (the 18 pt rows reach
+                    // 253). The +-1 pm residual scatter on ~8% of
+                    // the sweep rows is a declared lacuna (safe
+                    // sign, never short); n in [48, 147] validated,
+                    // smaller counts have zero instances in corpus
+                    // and campaign.
+                    let size_pt = tab_line_run.size_pt;
+                    let pitch_pm = ((w_tw as f64 - 2.0) * 50.0 / (size_pt * n as f64)).round();
+                    let fill_pt = pitch_pm * size_pt / 1000.0;
                     let leader_run = composed.runs.len();
                     composed.runs.push(tab_line_run);
                     composed.anchors.push(LineAnchor {
@@ -4243,7 +4258,7 @@ fn tab_segment(
                     for _ in 0..n {
                         composed.glyphs.push(LineGlyph {
                             id: dot_id,
-                            advance_pt: pitch_pt,
+                            advance_pt: fill_pt,
                             run: leader_run,
                             stretchable: false,
                             advance_units: dot_data.advance_units,
