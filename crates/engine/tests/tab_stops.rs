@@ -14,11 +14,17 @@
 //!   the new margin (leg-08 carries two sections; controlled replica
 //!   in probe-indent);
 //! - the post text is right-aligned with its right edge at the stop;
-//! - the leader is a run of real '.' glyphs at the pitch of the TAB
-//!   RUN's resolved font (probe-tabs p2: a Cambria 14 bold tab run
-//!   draws Cambria 14 bold dots), drawn from the pen (the pre-text
-//!   ink end, trailing space included) forward:
-//!   `n = floor((post_start - pen) / pitch)`;
+//! - the leader is a run of real '.' glyphs in the TAB RUN's
+//!   resolved font (probe-tabs p2: a Cambria 14 bold tab run draws
+//!   Cambria 14 bold dots), drawn from the pen (the pre-text ink
+//!   end, trailing space included) forward. Two T25 laws govern it
+//!   (probe-leader-grid / probe-leader-signs): the COUNT
+//!   `n = (W - 2) div g` with g the natural pitch floored to whole
+//!   twips, and the FILL pitch - every dot advances
+//!   `round((W - 2) * 50 / (size * n))` per-mille of the run size,
+//!   LibreOffice's even fill of the span quantized to whole
+//!   per-mille (it compresses below the natural advance and
+//!   stretches above it);
 //! - when the pen passes post_start the tab degenerates to a ZERO
 //!   advance: no leader, the post text flows glued right after the
 //!   pre ink and may overflow past the stop (probe-wrap ladder);
@@ -220,8 +226,11 @@ fn right_dot_tab_places_post_at_the_stop() {
     );
     assert_eq!(runs[1].glyphs.len(), 38, "floor((128 - 22) / 2.75) dots");
     assert!(
-        runs[1].glyphs.iter().all(|g| g.advance_pt == 2.75),
-        "every dot advances the pitch of the tab run font"
+        runs[1]
+            .glyphs
+            .iter()
+            .all(|g| (g.advance_pt - 253.0 * 11.0 / 1000.0).abs() < 1e-9),
+        "the dots fill the span: round(2118 * 50 / (11 * 38)) = 253 per-mille"
     );
     assert_eq!(runs[2].x_tw.get(), 3280, "the post starts at stop - width");
     assert_eq!(runs[2].glyphs.len(), 4);
@@ -320,8 +329,11 @@ fn leader_pitch_follows_the_tab_run_face() {
     assert_eq!(runs.len(), 3);
     assert_eq!(runs[1].glyphs.len(), 24, "floor((128 - 22) / 4.4) dots");
     assert!(
-        runs[1].glyphs.iter().all(|g| g.advance_pt == 4.4),
-        "the dots advance the tab run face pitch"
+        runs[1]
+            .glyphs
+            .iter()
+            .all(|g| (g.advance_pt - 401.0 * 11.0 / 1000.0).abs() < 1e-9),
+        "the dots fill the span: round(2118 * 50 / (11 * 24)) = 401 per-mille"
     );
     assert_eq!(runs[2].x_tw.get(), 3280, "the post anchor is unchanged");
 }
@@ -521,7 +533,11 @@ fn leader_accepts_the_dot_at_delta_two() {
     let runs = boundary_line(&dir, 1157, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
     assert_eq!(runs.len(), 3, "pre, leader and post are three runs");
     assert_eq!(runs[1].x_tw.get(), 1160, "the leader starts at the pen");
-    assert_eq!(runs[1].glyphs.len(), 5, "delta = 2: (277 - 2) div 55 = 5 dots");
+    assert_eq!(
+        runs[1].glyphs.len(),
+        5,
+        "delta = 2: (277 - 2) div 55 = 5 dots"
+    );
     assert_eq!(
         runs[2].x_tw.get(),
         1437,
@@ -536,7 +552,11 @@ fn leader_accepts_delta_two_at_a_larger_count() {
     let dir = TempDir::new("tab-delta2b");
     let runs = boundary_line(&dir, 1212, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
     assert_eq!(runs.len(), 3);
-    assert_eq!(runs[1].glyphs.len(), 6, "delta = 2: (332 - 2) div 55 = 6 dots");
+    assert_eq!(
+        runs[1].glyphs.len(),
+        6,
+        "delta = 2: (332 - 2) div 55 = 6 dots"
+    );
 }
 
 #[test]
@@ -546,7 +566,11 @@ fn leader_rejects_the_dot_at_delta_one() {
     let dir = TempDir::new("tab-delta1");
     let runs = boundary_line(&dir, 1156, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
     assert_eq!(runs.len(), 3);
-    assert_eq!(runs[1].glyphs.len(), 4, "delta = 1: (276 - 2) div 55 = 4 dots");
+    assert_eq!(
+        runs[1].glyphs.len(),
+        4,
+        "delta = 1: (276 - 2) div 55 = 4 dots"
+    );
 }
 
 #[test]
@@ -557,7 +581,11 @@ fn leader_rejects_the_dot_at_delta_zero() {
     let dir = TempDir::new("tab-delta0");
     let runs = boundary_line(&dir, 1155, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
     assert_eq!(runs.len(), 3);
-    assert_eq!(runs[1].glyphs.len(), 4, "delta = 0: (275 - 2) div 55 = 4 dots");
+    assert_eq!(
+        runs[1].glyphs.len(),
+        4,
+        "delta = 0: (275 - 2) div 55 = 4 dots"
+    );
 }
 
 #[test]
@@ -578,7 +606,11 @@ fn leader_count_floors_the_pitch() {
     let dir = TempDir::new("tab-floorg");
     let runs = boundary_line(&dir, 1134, RPR_FRAC2, &[("ProbeFrac2.ttf", frac2_face())]);
     assert_eq!(runs.len(), 3);
-    assert_eq!(runs[1].glyphs.len(), 4, "delta = 2 at g = 63: (254 - 2) div 63 = 4 dots");
+    assert_eq!(
+        runs[1].glyphs.len(),
+        4,
+        "delta = 2 at g = 63: (254 - 2) div 63 = 4 dots"
+    );
 }
 
 #[test]
@@ -589,4 +621,84 @@ fn leader_below_the_margin_draws_nothing() {
     let runs = boundary_line(&dir, 882, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
     assert_eq!(runs.len(), 2, "no leader run below the two-twip margin");
     assert_eq!(runs[1].x_tw.get(), 1162, "the post anchors at stop - width");
+}
+
+// ---------------------------------------------------------------------------
+// T25 fill law: the PITCH of the placed dots (sondas 10y/10z/10z2,
+// `probe-leader-grid.txt` / `probe-leader-signs.txt`). LibreOffice
+// does not draw the leader at the glyph's natural advance: it fills
+// the pen-to-post span with the count the stop law chose, quantized
+// to whole per-mille of the run size -
+// `pitch_pm = round((W - 2) * 50 / (size * n))`, every dot advancing
+// `pitch_pm * size / 1000` pt. The same two-twip margin of the count
+// law: one span, two laws. It compresses below the natural advance
+// (250 pm against Calibri's 252.44) and stretches above it (the 18
+// pt sweep rows reach 253); the residual +-1 pm scatter on ~8% of
+// the sweep rows (LibreOffice's internal rounding) is a declared
+// lacuna - the sign is safe (never short of LO's pitch) and the
+// leader end stays inside the margin. Validated for n in [48, 147];
+// smaller counts have zero instances in corpus and campaign.
+// ---------------------------------------------------------------------------
+
+/// Asserts every dot of the leader run advances `pm` per-mille of
+/// the 11 pt run size.
+fn assert_fill_pitch(runs: &[pdf_out::PlacedRun], pm: f64) {
+    let expected = pm * 11.0 / 1000.0;
+    assert!(
+        runs[1]
+            .glyphs
+            .iter()
+            .all(|g| (g.advance_pt - expected).abs() < 1e-9),
+        "every dot advances the {pm} per-mille fill pitch"
+    );
+}
+
+#[test]
+fn leader_fills_at_the_compressed_pitch() {
+    // W = 277 tw, n = 5: fill = round(275 * 50 / (11 * 5)) =
+    // round(250.0) = 250 pm -> 2.75 pt, BELOW the natural 2.772 pt
+    // (LibreOffice's K = 2 rows measure exactly 2.750 pt).
+    let dir = TempDir::new("tab-fill-250");
+    let runs = boundary_line(&dir, 1157, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 5);
+    assert_fill_pitch(&runs, 250.0);
+}
+
+#[test]
+fn leader_fills_at_the_rounded_up_pitch() {
+    // W = 278, n = 5: fill = round(276 * 50 / 55) = round(250.91) =
+    // 251 pm -> 2.761 pt, between the compressed and the natural
+    // pitch (LibreOffice's K = 1 rows).
+    let dir = TempDir::new("tab-fill-251");
+    let runs = boundary_line(&dir, 1158, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 5);
+    assert_fill_pitch(&runs, 251.0);
+}
+
+#[test]
+fn leader_fill_can_equal_the_natural_pitch() {
+    // W = 279, n = 5: fill = round(277 * 50 / 55) = round(251.82) =
+    // 252 pm -> 2.772 pt, coincidentally the natural advance - the
+    // pin that kept the raw-pitch placement invisible on whole
+    // per-mille faces (Cambria's 205).
+    let dir = TempDir::new("tab-fill-252");
+    let runs = boundary_line(&dir, 1159, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 5);
+    assert_fill_pitch(&runs, 252.0);
+}
+
+#[test]
+fn leader_stretches_past_the_natural_pitch() {
+    // W = 281, n = 5: fill = round(279 * 50 / 55) = round(253.64) =
+    // 254 pm -> 2.794 pt, ABOVE the natural 252.44 pm - the fill
+    // stretches when the count law leaves a deep remainder (the
+    // sweep's 18 pt rows stretch to 253).
+    let dir = TempDir::new("tab-fill-254");
+    let runs = boundary_line(&dir, 1161, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 5);
+    assert_fill_pitch(&runs, 254.0);
 }
