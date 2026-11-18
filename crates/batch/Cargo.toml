@@ -20,6 +20,10 @@ workspace = true
 bench = []
 
 [dependencies]
+# ADR-0011 (T14b): the batch parallelism. Confined to this crate -
+# the engine is shared by reference across the workers, the pool is
+# sized through `configure_workers`, no other crate sees rayon.
+rayon = "1.12"
 # The engine is injected (I-09 principle 1: batch coordinates, it
 # never converts on its own and never builds the engine), and the
 # merge of the converted documents is the pure I-07 amendment.

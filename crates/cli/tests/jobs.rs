@@ -124,11 +124,15 @@ fn run_with_tolerates_repeated_pool_configuration() {
     let out = dir.path().join("out");
     let engine = hermetic_engine(&dir);
 
+    // `--overwrite`: the second run finds the first run's PDFs, and
+    // the default collision rule (error per row, Q7) would fail it -
+    // the same fixture correction the T14 determinism test needed.
     for jobs in ["2", "4"] {
         let args: Vec<OsString> = vec![
             "mantoconvert".into(),
             "--jobs".into(),
             jobs.into(),
+            "--overwrite".into(),
             "--out-dir".into(),
             out.as_os_str().to_owned(),
             dir.path().as_os_str().to_owned(),
@@ -142,8 +146,7 @@ fn run_with_tolerates_repeated_pool_configuration() {
     }
     let one = out.join("one.pdf");
     assert!(
-        std::fs::read(&one)
-            .is_ok_and(|bytes| bytes.starts_with(b"%PDF-")),
+        std::fs::read(&one).is_ok_and(|bytes| bytes.starts_with(b"%PDF-")),
         "{} is a PDF",
         Path::new(&one).display()
     );

@@ -78,6 +78,10 @@ pub struct BatchArgs {
     pub existing: Existing,
     /// Plan only: convert nothing, write nothing.
     pub dry_run: bool,
+    /// The worker count of the batch pool (T14b, ADR-0011): `None`
+    /// is the default pool (every logical core), `Some(1)` the
+    /// one-worker flavor. The output never depends on it.
+    pub jobs: Option<usize>,
 }
 
 /// The polymorphic input positional (I-12), classified lexically -
@@ -201,6 +205,7 @@ where
     let dry_run = matches.get_flag("dry-run");
     let overwrite = matches.get_flag("overwrite");
     let skip = matches.get_flag("skip");
+    let jobs = matches.get_one::<usize>("jobs").copied();
 
     // The single-document form: two positionals and nothing else -
     // not even --report (I-12: the certified T12/T13 shape).
@@ -212,7 +217,8 @@ where
             || recursive
             || dry_run
             || overwrite
-            || skip;
+            || skip
+            || jobs.is_some();
         if flagged {
             return Err(UsageError::semantic(
                 "the single-document form (mantoconvert <in.docx> <out.pdf>) takes no flags",
@@ -267,6 +273,7 @@ where
             report,
             existing,
             dry_run,
+            jobs,
         }),
     })
 }
@@ -330,6 +337,12 @@ fn run_single(engine: &Engine, input: &Path, output: &Path) -> ExitCode {
 
 /// The batch form: compose the `batch` options, plan, run, report.
 fn run_batch(engine: &Engine, args: &BatchArgs) -> ExitCode {
+    // T14b (ADR-0011): size the worker pool before the run, when
+    // asked. Best effort and process-wide (first call wins); the
+    // default - no flag - is every logical core.
+    if let Some(jobs) = args.jobs {
+        batch::configure_workers(jobs);
+    }
     // The anchor of the batch: every relative flag path and every
     // report path resolves against it (see the module docs).
     let anchor = match &args.input {
@@ -511,6 +524,13 @@ fn clap_command() -> clap::Command {
                 .action(clap::ArgAction::SetTrue)
                 .conflicts_with("overwrite")
                 .help("Leave existing outputs alone"),
+        )
+        .arg(
+            Arg::new("jobs")
+                .long("jobs")
+                .value_name("N")
+                .value_parser(clap::builder::RangedU64ValueParser::<usize>::new().range(1..))
+                .help("Worker count of the batch pool (default: every logical core)"),
         )
 }
 

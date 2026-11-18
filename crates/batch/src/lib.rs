@@ -29,6 +29,23 @@ pub use plan::{
 };
 pub use run::{BatchEvent, BatchReport, FileReport, FileStatus, MergedSummary, Progress, run};
 
+/// Sizes the worker pool the batch runs on (T14b, ADR-0011): the
+/// parallel `run` draws its workers from the global rayon pool, and
+/// this is the one knob that configures it. Best effort and
+/// process-wide: the first call wins, later calls keep the already
+/// built pool (an embedding host - tests, a long-lived GUI process -
+/// may call it repeatedly; the answer stays "the pool is ready").
+/// The output never depends on the count: the T14b parity gate
+/// proves byte identity at 2/4/16 workers.
+pub fn configure_workers(jobs: usize) {
+    // A pool needs at least one worker; zero is a usage error the
+    // CLI rejects before reaching here.
+    debug_assert!(jobs >= 1, "a worker pool needs at least one worker");
+    let _ = rayon::ThreadPoolBuilder::new()
+        .num_threads(jobs)
+        .build_global();
+}
+
 /// Failures of the batch (typed, never a panic): planning problems
 /// and output writes. Per-file conversion failures are NOT here -
 /// they become `Failed` rows of the report and the batch goes on
