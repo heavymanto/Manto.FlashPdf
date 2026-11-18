@@ -342,10 +342,11 @@ fn f07_heading_chain_resolution() {
     let run = styles.resolve_run(paragraph(&document, 8), &paragraph(&document, 8).runs[0]);
     assert_eq!(run.bold, Some(true));
     assert_eq!(run.font_size, Some(HalfPoints::new(22)));
-    // p[11] Heading4: keep_with_next comes from the style only
-    // (no direct flag), bold + italic, sz inherited.
+    // p[11] Heading4: keep_with_next and keep_lines come from the
+    // style only (no direct flag), bold + italic, sz inherited.
     let heading4 = styles.resolve_paragraph(paragraph(&document, 11));
     assert!(heading4.keep_with_next);
+    assert!(heading4.keep_lines);
     let run = styles.resolve_run(paragraph(&document, 11), &paragraph(&document, 11).runs[0]);
     assert_eq!(run.bold, Some(true));
     assert_eq!(run.italic, Some(true));
@@ -397,7 +398,9 @@ fn f07_dropped_counts() {
         subtitle_seen,
         "the f-07 Subtitle run resolves tracking 15, no kern"
     );
-    assert_eq!(dropped_count(&styles, &Property::KeepLines), Some(4));
+    // T11b: w:keepLines left the dropped epilogue too - it is
+    // modeled in the cascade now (Heading1-4 resolve it onto their
+    // paragraphs), no KeepLines drop anymore.
     assert_eq!(dropped_count(&styles, &Property::OutlineLevel), Some(4));
     let _ = paragraph(&document, 0);
 }

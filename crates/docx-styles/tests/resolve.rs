@@ -825,3 +825,50 @@ fn underline_and_vertalign_map_through_the_cascade() {
     assert_eq!(run.underline, Some(UnderlineStyle::Single));
     assert_eq!(run.vert_align, Some(VertAlign::Superscript));
 }
+
+
+#[test]
+fn style_keep_lines_flows_into_resolution() {
+    // I-02 amendment (T11b): a style-declared w:keepLines travels
+    // the cascade onto the styled paragraph (the corpus shape:
+    // Heading1-9 carry it in every document). The Plain control
+    // style stays off.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Keep">"#,
+        r#"<w:name w:val="Keep"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:keepLines/></w:pPr></w:style>"#,
+        r#"<w:style w:type="paragraph" w:styleId="Plain">"#,
+        r#"<w:name w:val="Plain"/><w:basedOn w:val="Normal"/></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Keep"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    assert!(styles.resolve_paragraph(paragraph(&document, 0)).keep_lines);
+}
+
+#[test]
+fn style_without_keep_lines_stays_off() {
+    // Control: the Plain style resolves keep_lines false - the flag
+    // is not injected by the cascade machinery itself.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Plain">"#,
+        r#"<w:name w:val="Plain"/><w:basedOn w:val="Normal"/></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Plain"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    assert!(!styles.resolve_paragraph(paragraph(&document, 0)).keep_lines);
+}
+
+#[test]
+fn direct_keep_lines_without_style_resolves_on() {
+    // Direct declaration on an unstyled paragraph: the parser feeds
+    // the flag, the resolution passes it through.
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:keepLines/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(""),
+    );
+    assert!(styles.resolve_paragraph(paragraph(&document, 0)).keep_lines);
+}

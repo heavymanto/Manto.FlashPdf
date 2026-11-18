@@ -179,14 +179,35 @@ fn paragraph_mark_rpr_is_skipped_and_counted() {
 fn unrepresentable_ppr_children_are_counted() {
     // R-01 D9: declared but not representable direct properties
     // are counted, never silent. (`w:pBdr` left this list in T11a:
-    // its bottom side is parsed, the other sides have their own
-    // test below.)
-    let document = parse_body(r#"<w:p><w:pPr><w:keepLines/><w:jc w:val="center"/></w:pPr></w:p>"#);
-    assert_eq!(skipped_count(&document, "w:keepLines"), Some(1));
+    // its bottom side is parsed, `w:keepLines` in T11b - both have
+    // their own tests below.)
+    let document =
+        parse_body(r#"<w:p><w:pPr><w:outlineLvl w:val="0"/><w:jc w:val="center"/></w:pPr></w:p>"#);
+    assert_eq!(skipped_count(&document, "w:outlineLvl"), Some(1));
     assert_eq!(
         paragraph(&document, 0).props.alignment,
         Some(Alignment::Center)
     );
+}
+
+#[test]
+fn keep_lines_is_parsed() {
+    // I-02 amendment (T11b): `w:keepLines` enters the vocabulary
+    // and feeds the paginator's whole-paragraph withdrawal (R-12
+    // D7, already ratified). No longer counted as skipped.
+    let document = parse_body(r#"<w:p><w:pPr><w:keepLines/><w:jc w:val="center"/></w:pPr></w:p>"#);
+    assert!(paragraph(&document, 0).props.keep_lines);
+    assert_eq!(skipped_count(&document, "w:keepLines"), None);
+}
+
+#[test]
+fn keep_lines_explicit_off_is_false() {
+    // The flag is a plain bool like `keep_with_next`: an explicit
+    // off parses as false (turning a chain declaration off is not
+    // representable - declared T08 limitation, OR merge).
+    let document = parse_body(r#"<w:p><w:pPr><w:keepLines w:val="0"/></w:pPr></w:p>"#);
+    assert!(!paragraph(&document, 0).props.keep_lines);
+    assert_eq!(skipped_count(&document, "w:keepLines"), None);
 }
 
 #[test]
