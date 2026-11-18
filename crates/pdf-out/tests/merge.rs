@@ -15,8 +15,8 @@ mod support;
 
 use mantoconvert_units::Twips;
 use pdf_out::{
-    Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, RenderDocument, RenderFont, RenderLine,
-    RenderPage, merge, render,
+    Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, RenderDocument, RenderFont,
+    RenderImageXObject, RenderLine, RenderPage, RenderTextbox, merge, render,
 };
 
 use support::{FaceSpec, face_bytes, to_unicode, widths};
@@ -163,6 +163,86 @@ fn merge_unifies_the_font_table_and_remaps_the_runs() {
     // Page 1 (from the second document): X remapped to 0, Y to 1.
     assert_eq!(merged.pages[1].lines[0].runs[0].font, 0);
     assert_eq!(merged.pages[1].lines[0].runs[1].font, 1);
+}
+
+#[test]
+fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
+    // Regression of the latent T22f defect, surfaced by the T14b
+    // merge gate over the synthetic tier (mkt-10 carries a
+    // `w:pict`): the textbox lines joined `RenderPage` after the
+    // merge was written, so their run font references and line
+    // image references were never remapped - a stale index that
+    // silently points at the wrong font (or fails the render when
+    // the shifted entry lacks the ToUnicode of the used glyph).
+    let mut first = one_page_document(11906, &face_a(), 0);
+    // A distinct image in the first document: the second document's
+    // image 0 shifts to the merged index 1.
+    first.images.push(RenderImageXObject {
+        width_px: 2,
+        height_px: 1,
+        idat: vec![1, 2, 3],
+    });
+    let mut second = one_page_document(11906, &face_b(), 0);
+    // One image in the textbox line, referencing the document's
+    // image 0; the merged table shifts it.
+    second.images.push(RenderImageXObject {
+        width_px: 4,
+        height_px: 4,
+        idat: vec![9; 11],
+    });
+    second.pages[0].textboxes.push(RenderTextbox {
+        x_tw: Twips::new(1000),
+        y_tw: Twips::new(1000),
+        width_tw: Twips::new(3000),
+        height_tw: Twips::new(2000),
+        fill: None,
+        stroke: None,
+        stroke_width_tw: Twips::new(0),
+        lines: vec![RenderLine {
+            baseline_tw: Twips::new(300),
+            images: vec![pdf_out::RenderImage {
+                image: 0,
+                x_tw: Twips::new(0),
+                y_tw: Twips::new(0),
+                width_tw: Twips::new(960),
+                height_tw: Twips::new(960),
+                floating: false,
+                behind_doc: false,
+            }],
+            runs: vec![PlacedRun {
+                font: 0,
+                size_pt: 11.0,
+                x_tw: Twips::new(120),
+                color: Color::default(),
+                underline: false,
+                highlight: None,
+                baseline_offset_tw: Twips::new(0),
+                glyphs: vec![PlacedGlyph {
+                    id: support::glyph_id(&face_b(), 'B'),
+                    advance_pt: 2.42,
+                    x_offset_pt: 0.0,
+                }],
+                spans: Vec::new(),
+            }],
+        }],
+    });
+
+    let merged = merge(&[first, second]).expect("the two documents merge");
+    assert_eq!(merged.fonts.len(), 2, "face A and face B stay distinct");
+    let textbox = &merged.pages[1].textboxes[0];
+    // Face B is the merged font 1: the textbox run must point there.
+    assert_eq!(
+        textbox.lines[0].runs[0].font, 1,
+        "the textbox runs remap like the page lines"
+    );
+    assert_eq!(
+        textbox.lines[0].images[0].image, 1,
+        "the textbox line images remap like the page line images"
+    );
+    // And the merged document renders: every used glyph keeps its
+    // ToUnicode (the original symptom).
+    let bytes = render(&merged).expect("the merged document renders");
+    assert!(bytes.starts_with(b"%PDF-"));
 }
 
 #[test]
