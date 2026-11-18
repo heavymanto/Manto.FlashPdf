@@ -62,6 +62,14 @@ const MAX_ELEMENT_DEPTH: usize = 256;
 /// carry no text and no layout meaning of their own - the separator
 /// rectangle the golden master draws is synthesized by the engine
 /// (T21b law L3), not by these runs.
+///
+/// `w:commentRangeStart`/`w:commentRangeEnd`/`w:commentReference`
+/// joined in the «commenti Word» micro-task (serie qualità 1,
+/// `TMP/commenti/passo0/`): LibreOffice headless does not render
+/// the comment - its text is absent from the golden pdf of leg-10,
+/// the only carrier of 128 documents - so the markers are
+/// zero-width and benign. The `word/comments.xml` part stays
+/// unread (declared lacuna L3: neither side renders the comment).
 const ALLOWLISTED_ELEMENTS: &[&str] = &[
     "w:proofErr",
     "w:bookmarkStart",
@@ -70,6 +78,9 @@ const ALLOWLISTED_ELEMENTS: &[&str] = &[
     "w:tblLook",
     "w:separator",
     "w:continuationSeparator",
+    "w:commentRangeStart",
+    "w:commentRangeEnd",
+    "w:commentReference",
 ];
 
 /// `w:pPr` children known to WordprocessingML but not carried by

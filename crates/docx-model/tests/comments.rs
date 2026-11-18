@@ -11,8 +11,8 @@
 //!   runs of the paragraphs they span, `w:commentReference` inside
 //!   its own rStyle run (sonda 2, the exact leg-10 shape);
 //! - LibreOffice headless does NOT render the comment: its text is
-//!   absent from the golden pdf and no anchor ink appears (sonda 1)
-//!   - so the markers are zero-width and benign, skipped and
+//!   absent from the golden pdf and no anchor ink appears (sonda 1),
+//!   so the markers are zero-width and benign, skipped and
 //!   counted like the other allowlist entries, never a fallback
 //!   reason;
 //! - the text inside the range flows intact across the markers
@@ -23,8 +23,8 @@
 mod common;
 
 use common::{docx_bytes, wrap_body};
-use docx_model::parse;
 use docx_model::Document;
+use docx_model::parse;
 use ooxml_pkg::Package;
 
 fn parse_body(inner: &str) -> Document {
@@ -48,14 +48,12 @@ fn comment_markers_are_skipped_and_never_a_reason() {
     // paragraph. Three markers, zero width, zero ink - LibreOffice
     // headless does not render the comment, so the markers must not
     // appear in the unsupported list.
-    let document = parse_body(
-        concat!(
-            r#"<w:p><w:r><w:t>alpha</w:t></w:r><w:commentRangeStart w:id="1"/></w:p>"#,
-            r#"<w:p><w:r><w:t>beta</w:t></w:r><w:commentRangeEnd w:id="1"/>"#,
-            r#"<w:r><w:rPr><w:rStyle w:val="Rimandocommento"/></w:rPr>"#,
-            r#"<w:commentReference w:id="1"/></w:r></w:p>"#
-        ),
-    );
+    let document = parse_body(concat!(
+        r#"<w:p><w:r><w:t>alpha</w:t></w:r><w:commentRangeStart w:id="1"/></w:p>"#,
+        r#"<w:p><w:r><w:t>beta</w:t></w:r><w:commentRangeEnd w:id="1"/>"#,
+        r#"<w:r><w:rPr><w:rStyle w:val="Rimandocommento"/></w:rPr>"#,
+        r#"<w:commentReference w:id="1"/></w:r></w:p>"#
+    ));
     assert_eq!(
         skipped_count(&document, "w:commentRangeStart"),
         1,
@@ -82,14 +80,12 @@ fn the_text_inside_the_comment_range_flows() {
     // L2: the runs inside the range are ordinary runs - the text
     // crosses the markers intact and the reference run adds nothing
     // (it carries no w:t).
-    let document = parse_body(
-        concat!(
-            r#"<w:p><w:r><w:t>alpha</w:t></w:r><w:commentRangeStart w:id="1"/></w:p>"#,
-            r#"<w:p><w:r><w:t>beta</w:t></w:r><w:commentRangeEnd w:id="1"/>"#,
-            r#"<w:r><w:rPr><w:rStyle w:val="Rimandocommento"/></w:rPr>"#,
-            r#"<w:commentReference w:id="1"/></w:r></w:p>"#
-        ),
-    );
+    let document = parse_body(concat!(
+        r#"<w:p><w:r><w:t>alpha</w:t></w:r><w:commentRangeStart w:id="1"/></w:p>"#,
+        r#"<w:p><w:r><w:t>beta</w:t></w:r><w:commentRangeEnd w:id="1"/>"#,
+        r#"<w:r><w:rPr><w:rStyle w:val="Rimandocommento"/></w:rPr>"#,
+        r#"<w:commentReference w:id="1"/></w:r></w:p>"#
+    ));
     let paragraphs: Vec<String> = document
         .text_paragraphs()
         .into_iter()
