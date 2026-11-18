@@ -863,6 +863,25 @@ fn departing_line<'a>(
     })
 }
 
+/// The exit border pile (T22i, law LN6): the outgoing
+/// table->paragraph step stacks the border of the departing table
+/// plus every ancestor's, up to the top-level table - LibreOffice
+/// draws each level's bottom border below the departing line (the
+/// leg-10 p6 measurement: natural 258 + nested 10 + host 10 vs
+/// the former single 10, the post-table body 11 tw high). A flat
+/// departing table degenerates to the T17d single border.
+/// `host_of` is the parenthood map derived from the cell blocks
+/// (see `paginate`).
+fn exit_border_pile_tw(doc: &Document, host_of: &[Option<usize>], table: usize) -> i32 {
+    let mut pile = doc.tables[table].border_tw;
+    let mut current = table;
+    while let Some(host) = host_of[current] {
+        pile += doc.tables[host].border_tw;
+        current = host;
+    }
+    pile
+}
+
 /// The departing unit of a placed row fragment (T22b, law LN5):
 /// the argmax of `baseline + D_eff` over the host row's lines and
 /// the nested fragments in placement order - the host wins ties,
@@ -1690,6 +1709,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             par_block[*pi] = bi;
         }
     }
+    // T22i (law LN6): the parenthood map of the nested tables - a
+    // table reached only through a host cell's walk parents to the
+    // table whose cell blocks reference it. Validation (T22b)
+    // guarantees each nested table exactly one cell reference and
+    // the DFS anti-cycle check rules out loops, so the map is a
+    // forest rooted at the top-level tables.
+    let mut host_of: Vec<Option<usize>> = vec![None; doc.tables.len()];
+    for (hi, table) in doc.tables.iter().enumerate() {
+        for row in &table.rows {
+            for cell in &row.cells {
+                for block in &cell.blocks {
+                    if let CellBlock::Table(nested) = block {
+                        host_of[*nested] = Some(hi);
+                    }
+                }
+            }
+        }
+    }
 
     let mut pages: Vec<Page> = Vec::new();
     let mut current: Vec<Placed> = Vec::new();
@@ -1808,10 +1845,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             baseline_tw,
                         }) => {
                             // Outgoing table boundary (I-06
-                            // amendment, T17d): the departing cell
-                            // line's rhythm plus the next `before`
-                            // and the border. The cell paragraph's
-                            // own bottom border does not concur
+                            // amendment, T17d; T22i law LN6): the
+                            // departing cell line's rhythm plus the
+                            // next `before` and the FULL border pile
+                            // below the departing line - the
+                            // departing table's border plus every
+                            // ancestor's. The cell paragraph's own
+                            // bottom border does not concur
                             // (declared gap).
                             let cell_para =
                                 &doc.tables[table].rows[row].cells[cell].paragraphs[paragraph];
@@ -1820,7 +1860,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let step =
                                 shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule)
                                     + para.spacing_before_tw.max(0)
-                                    + doc.tables[table].border_tw;
+                                    + exit_border_pile_tw(doc, &host_of, table);
                             baseline_tw + step
                         }
                     };
@@ -2407,7 +2447,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             }) => {
                 // A table can only precede the FIRST endnote line
                 // (the endnote lines follow endnote lines): the L7
-                // anchor on the departing cell line.
+                // anchor on the departing cell line. T22i declared
+                // lacuna: no exit border pile here - zero measured
+                // instances in corpus and campaign.
                 let cell_para = &doc.tables[table].rows[row].cells[cell].paragraphs[paragraph];
                 let dep_eff = effective_metrics(&cell_para.line_rule, &cell_para.lines[prev_line]);
                 baseline_tw
