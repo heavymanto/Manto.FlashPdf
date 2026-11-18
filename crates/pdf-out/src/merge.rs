@@ -86,7 +86,16 @@ pub fn merge(documents: &[RenderDocument]) -> Result<RenderDocument, PdfOutError
         }
         for page in &document.pages {
             let mut page = page.clone();
-            for line in &mut page.lines {
+            // The font and image remaps visit every line container of
+            // the page: the placed lines AND the textbox lines (the
+            // T22f channel - a textbox line carries runs and images
+            // exactly like a page line, and the merged indices shift
+            // for both).
+            for line in page.lines.iter_mut().chain(
+                page.textboxes
+                    .iter_mut()
+                    .flat_map(|box_| box_.lines.iter_mut()),
+            ) {
                 for run in &mut line.runs {
                     run.font = remap[run.font];
                 }
