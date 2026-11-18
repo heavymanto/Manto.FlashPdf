@@ -61,8 +61,17 @@ fn normalize_flow(text: &str) -> String {
     out
 }
 
-/// Tolerance of the measurement channel, golden side only (T07
-/// finding, R-13 par. 4.1 amendment ratified 9 nov 2026).
+/// The word flow of one side of the comparison after both channel
+/// normalizations (errata R-13 par. 4.1, symmetric since 18 Nov
+/// 2026): whitespace collapse + the space-before-punctuation strip,
+/// applied identically to ours and to the golden reference.
+fn channel_flow(text: &str) -> String {
+    strip_spaces_before_punctuation(&normalize_flow(text))
+}
+
+/// Tolerance of the measurement channel (T07 finding, R-13 par.
+/// 4.1 amendment ratified 9 Nov 2026; **symmetric errata ratified
+/// 18 Nov 2026**, campaign closure T16-T22i).
 ///
 /// LibreOffice leaves a ~1.2 pt gap between an accented glyph and
 /// the following period (justification/kerning segmentation:
@@ -72,11 +81,14 @@ fn normalize_flow(text: &str) -> String {
 /// "invalidità ." where the document says "invalidità.". Census
 /// over the 26-file slice: 10 golden occurrences, 0 real ones in
 /// the DOCX text - all the same "a pena di invalidità." clause of
-/// the four legal documents.
+/// the four legal documents. Since T22g our accented-cluster
+/// composition emits a fresh Tm after the EMC and the artifact
+/// appears in our own PDFs too.
 ///
-/// The golden flow alone is cleaned, never ours: a document that
-/// really contains a space before punctuation still diverges, so
-/// the gate stays falsifiable.
+/// Both sides get the strip (`channel_flow`): a real word
+/// difference still diverges, so the gate stays falsifiable (the
+/// abrogated golden-only convention is the T07b form; the Python
+/// gate `gate_t12_l3.py` switched first, in T22g).
 fn strip_spaces_before_punctuation(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut pending_space = false;
@@ -136,9 +148,10 @@ fn divergence_context(ours: &str, golden: &str) -> String {
 /// is deterministic and applied to both sides, which is all the
 /// multiset fallback below needs.
 ///
-/// No trimming (T07b hardening, R-13 par. 4.1 ratified): fragments
-/// keep their surrounding spaces so a spurious space before ".!?"
-/// diverges the multiset instead of being absorbed. A whole
+/// No trimming (T07b hardening, R-13 par. 4.1): fragments
+/// keep their surrounding spaces so a missing or extra space at
+/// a fragment boundary diverges the multiset instead of being
+/// absorbed. A whole
 /// sentence moved by the channel reorder keeps its leading space
 /// (after normalization every mid-flow fragment starts with one),
 /// which is why the censused f-02 reorder stays tolerated.
@@ -272,8 +285,8 @@ fn text_only_slice_matches_the_golden_references() {
             .map(|paragraph| paragraph.text.as_str())
             .collect::<Vec<_>>()
             .join(" ");
-        let ours_flow = normalize_flow(&ours);
-        let golden_flow = strip_spaces_before_punctuation(&normalize_flow(&golden_raw));
+        let ours_flow = channel_flow(&ours);
+        let golden_flow = channel_flow(&golden_raw);
         if ours_flow != golden_flow {
             // The exact flow diverges: either the parser is wrong
             // (non-allowlisted documents fail right here, allowlisted
@@ -329,10 +342,7 @@ fn real_word_difference_diverges_under_the_symmetric_strip() {
     let ours = channel_flow("frase uno . Parola diversa.");
     let golden = channel_flow("frase uno. Altra frase.");
     assert_ne!(ours, golden);
-    assert_ne!(
-        sentence_histogram(&ours),
-        sentence_histogram(&golden)
-    );
+    assert_ne!(sentence_histogram(&ours), sentence_histogram(&golden));
 }
 
 /// T07b, R-13 par. 4.1 ratified hardening: the multiset fallback
