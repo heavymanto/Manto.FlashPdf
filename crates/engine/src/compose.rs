@@ -4082,8 +4082,13 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
 ///   edge at the stop;
 /// - a dot leader fills from the pen (the pre-text ink end,
 ///   trailing spaces included) forward with real '.' glyphs at the
-///   pitch of the TAB RUN's resolved face:
-///   `n = floor((post_start - pen) / pitch)`;
+///   pitch of the TAB RUN's resolved face. The stop law (T25,
+///   black-box probes `TMP\t25\passo0\`): LibreOffice accepts the
+///   k-th dot iff `k*g <= W - 2`, with `W` the pen-to-post-start
+///   distance in whole twips and `g` the dot pitch floored to whole
+///   twips - integer products only, never float division against
+///   the exact pitch (a fractional pitch like 55.44 tw makes the
+///   float floor drop the dot LO draws);
 /// - a pen past post_start - or past every stop - degenerates to a
 ///   ZERO advance: no leader, the post glued right after the pre
 ///   ink (it may overflow past the stop);
@@ -4216,8 +4221,18 @@ fn tab_segment(
                 // The leader: real '.' glyphs at the tab run's
                 // pitch, from the pen forward - only the dot leader
                 // (every other variety is a declared lacuna that
-                // aligns without ink).
-                let n = (f64::from(post_start_tw - pen_tw) / 20.0 / pitch_pt).floor() as usize;
+                // aligns without ink). The count is the T25 stop
+                // law: k*g <= W - 2 in integer twips, g the floored
+                // pitch - a float floor against the exact pitch
+                // (e.g. 55.44 tw) systematically drops the dot LO
+                // draws (the sweep's under-filled leaders).
+                let w_tw = post_start_tw - pen_tw;
+                let g_tw = (pitch_pt * 20.0) as i32;
+                let n = if g_tw > 0 {
+                    w_tw.checked_sub(2).map_or(0, |span| (span / g_tw) as usize)
+                } else {
+                    0
+                };
                 if stop.leader == Some(docx_model::TabLeader::Dots) && n > 0 {
                     let leader_run = composed.runs.len();
                     composed.runs.push(tab_line_run);
