@@ -27,7 +27,8 @@ const SUBSET_TAG: &[u8] = b"AAAAAA+";
 /// document is a valid zero-page PDF.
 pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
     // Pass 1 - validation and subsetting. Every used glyph must have
-    // its Unicode map entry; every face must survive subsetting.
+    // its Unicode map entry - unless an ActualText span covers it
+    // (T22g) - and every face must survive subsetting.
     // Errors surface before a single PDF byte is written.
     let used = used_glyphs(document)?;
     let subsets = subset_fonts(document, &used)?;
@@ -166,8 +167,11 @@ fn used_glyphs(document: &RenderDocument) -> Result<Vec<BTreeSet<u16>>, PdfOutEr
 }
 
 /// The run-level law of pass 1: the referenced face exists and
-/// every used glyph carries ToUnicode and /W; the glyph is marked
-/// used for the subsetting. The `where_label` names the path in
+/// every used glyph carries ToUnicode and /W - except the glyphs of
+/// an ActualText span (T22g): a decomposition group extracts through
+/// the span, so its cids carry no ToUnicode entry (the golden
+/// master's mirror). The glyph is marked used for the subsetting.
+/// The `where_label` names the path in
 /// the diagnostics ("body" / "textbox").
 fn note_used_run(
     run: &PlacedRun,
@@ -183,8 +187,24 @@ fn note_used_run(
             document.fonts.len()
         )));
     };
-    for glyph in &run.glyphs {
-        if !font.to_unicode.contains_key(&glyph.id) {
+    for span in &run.spans {
+        if span.start >= span.end || span.end > run.glyphs.len() {
+            return Err(PdfOutError::InvalidDocument(format!(
+                "page {page_index} ({where_label}): font {} ({}): span {:?}..{:?} outside the run glyphs (0..{})",
+                run.font,
+                font.name,
+                span.start,
+                span.end,
+                run.glyphs.len()
+            )));
+        }
+    }
+    for (index, glyph) in run.glyphs.iter().enumerate() {
+        let spanned = run
+            .spans
+            .iter()
+            .any(|span| span.start <= index && index < span.end);
+        if !font.to_unicode.contains_key(&glyph.id) && !spanned {
             return Err(PdfOutError::InvalidDocument(format!(
                 "font {} ({}): glyph {} is used but has no ToUnicode entry",
                 run.font, font.name, glyph.id
@@ -495,14 +515,47 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
 
             let mut x = round4(run.x_tw.to_points());
             let run_start = x;
-            for glyph in &run.glyphs {
-                content.set_text_matrix([1.0, 0.0, 0.0, 1.0, x as f32, y as f32]);
+            // T22g (ratifica differita): the ActualText spans. A
+            // decomposition group opens a `/Span` before its base
+            // and closes it after its last mark; the extraction
+            // channel reads the span text for the whole group (the
+            // golden master's own mechanism, probe
+            // `TMP\t22\fix3\loprobe\out\cam-reg.pdf`).
+            let mut next_span = 0usize;
+            let mut open_until: Option<usize> = None;
+            for (index, glyph) in run.glyphs.iter().enumerate() {
+                if open_until.is_none()
+                    && let Some(span) = run.spans.get(next_span)
+                    && span.start == index
+                {
+                    {
+                        let mut marked =
+                            content.begin_marked_content_with_properties(Name(b"Span"));
+                        marked.properties().actual_text(TextStr(&span.text));
+                    }
+                    open_until = Some(span.end);
+                    next_span += 1;
+                }
+                // T22g (ratifica differita): a mark glyph emits its
+                // Tm at the pen plus its GPOS offset while the pen
+                // stays - the pull-back adjustment the golden master
+                // writes as a TJ number (verbale section 12).
+                let emit_x = if glyph.x_offset_pt != 0.0 {
+                    round4(x + glyph.x_offset_pt)
+                } else {
+                    x
+                };
+                content.set_text_matrix([1.0, 0.0, 0.0, 1.0, emit_x as f32, y as f32]);
                 let cid = context.subsets[run.font]
                     .remapper
                     .get(glyph.id)
                     .expect("pass 1 validated every used glyph");
                 content.show(Str(&cid.to_be_bytes()));
                 x = round4(x + glyph.advance_pt);
+                if open_until == Some(index + 1) {
+                    content.end_marked_content();
+                    open_until = None;
+                }
             }
 
             // The underline law stroke, in the run color, spanning

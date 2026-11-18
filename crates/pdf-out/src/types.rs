@@ -243,6 +243,28 @@ pub struct PlacedRun {
     pub baseline_offset_tw: Twips,
     /// The glyphs, in order.
     pub glyphs: Vec<PlacedGlyph>,
+    /// The ActualText spans of the run (I-07 amendment, T22g,
+    /// ratifica differita): a `ccmp` decomposition group - base
+    /// plus combining marks sharing one cluster - renders inside a
+    /// `/Span<</ActualText<...>>> BDC ... EMC` carrying the cluster
+    /// text and carries NO ToUnicode entry, the mirror of the golden
+    /// master (its CMaps leave the mark cid unmapped; poppler
+    /// extracts the NFC cluster from the span). Indices address
+    /// `glyphs`; empty on every run without decompositions.
+    pub spans: Vec<ActualTextSpan>,
+}
+
+/// One ActualText span of a placed run (I-07 amendment, T22g): the
+/// glyph index range `[start, end)` of a decomposition group and the
+/// Unicode text the extraction channel must read for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActualTextSpan {
+    /// First glyph index of the group (its base).
+    pub start: usize,
+    /// One past the last glyph index (the group's last mark).
+    pub end: usize,
+    /// The covered cluster text (NFC as the source document has it).
+    pub text: String,
 }
 
 /// One placed glyph (I-07): the (subset-remapped at render time)
@@ -253,6 +275,11 @@ pub struct PlacedGlyph {
     pub id: u16,
     /// Horizontal advance in pt at the run size.
     pub advance_pt: f64,
+    /// Placement x offset in pt (I-07 amendment, T22g, ratifica
+    /// differita): a zero-advance combining mark renders at the pen
+    /// plus this offset without moving the pen; zero on every
+    /// advancing glyph.
+    pub x_offset_pt: f64,
 }
 
 /// A font program ready for embedding (I-07): the face bytes, the

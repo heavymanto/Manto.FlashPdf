@@ -94,6 +94,8 @@ fn mark_document() -> RenderDocument {
                                 x_offset_pt: -1.034,
                             },
                         ],
+
+                        spans: Vec::new(),
                     },
                     PlacedRun {
                         font: 0,
@@ -107,6 +109,8 @@ fn mark_document() -> RenderDocument {
                             advance_pt: 5.5,
                             x_offset_pt: 0.0,
                         }],
+
+                        spans: Vec::new(),
                     },
                 ],
             }],

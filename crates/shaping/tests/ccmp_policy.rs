@@ -2,22 +2,32 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! L2 gate of the shaping feature policy (task T12, decision of the
-//! reviewer 11 Nov 2026, option B): the shaper must not decompose
-//! precomposed letters. Cambria's `ccmp` lookup splits "è" into the
-//! base `e` plus a combining grave mark placed by a negative offset;
-//! the reference (LibreOffice) embeds the precomposed glyph, and the
-//! MantoConvertPdf text channel reads `eè` because the mark carries the cluster.
-//! With `ccmp` off the cmap glyph of "è" is used as is.
+//! L2 gate of the shaping feature policy (T22g, ratifica differita;
+//! inverts the 11 Nov 2026 decision): the shaper keeps the golden
+//! master's own GSUB defaults.
 //!
-//! The observable is the first glyph covering the whole cluster: when
-//! the letter is split, the base glyph shares its cluster with the
-//! mark and its byte range is empty (see `shape.rs`, "Decompositions
-//! share a cluster"), so glyph 0 does not cover the letter.
+//! `ccmp` stays ON: the reference decomposes the precomposed
+//! letters. Cambria's `ccmp` splits "è" into the base `e` (the
+//! plain-letter glyph, advance 999) plus a zero-advance combining
+//! grave mark anchored by a negative x offset, exactly what every
+//! LO reference of the corpus draws (black-box evidence
+//! `TMP\t22\fix3\`: the probe matrix `loprobe.py` and the ToUnicode
+//! census of the refs, where the mark cid is unmapped and the
+//! cluster is covered by an `/Span<</ActualText>>` in the content
+//! stream). The old premise ("the text channel would read eè") is
+//! refuted: poppler extracts the NFC cluster from the ActualText
+//! span.
 //!
-//! Slow lane: compiled only with `--features bench` (Cambria is a
-//! system font of the bench, not part of the repo). CI runs without
-//! this feature.
+//! `liga` follows the reference too (same probe matrix): Calibri
+//! ligates ("ti" is one glyph) but a TRACKED run (`w:spacing` != 0,
+//! the corpus Title/Subtitle styles) is emitted without ligatures
+//! by the reference in every face and style - so the shaper turns
+//! `liga` off when the run carries tracking. Cambria never ligates
+//! "ti" with or without tracking.
+//!
+//! Slow lane: compiled only with `--features bench` (Cambria and
+//! Calibri are system fonts of the bench, not part of the repo).
+//! CI runs without this feature.
 
 #![cfg(feature = "bench")]
 
@@ -26,40 +36,102 @@ use shaping::{ShapeRun, Shaper};
 
 const SIZE_PT: f64 = 11.0;
 
-fn cambria_shaped(text: &str) -> shaping::ShapedText {
+fn shaped(family: &str, text: &str, tracking_pt: f64) -> shaping::ShapedText {
     let store = FontStore::open(&FontStoreConfig {
         include_system: true,
         ..FontStoreConfig::default()
     })
     .expect("font store must open on the bench");
-    let selected = store.select("Cambria", FontStyle::default());
+    let selected = store.select(family, FontStyle::default());
     assert!(
         !matches!(selected.origin, FontOrigin::LastResort),
-        "Cambria must be installed on the bench (T09 L3)"
+        "{family} must be installed on the bench (T09 L3)"
     );
-    let face = store.load(&selected).expect("Cambria must load");
+    let face = store.load(&selected).expect("the face must load");
     Shaper::new()
         .shape(&[ShapeRun {
             text: text.to_string(),
             face,
             size_pt: SIZE_PT,
             kern: false,
-            tracking_pt: 0.0,
+            tracking_pt,
         }])
-        .expect("shape must succeed on Cambria")
+        .expect("shape must succeed on {family}")
 }
 
 #[test]
-fn precomposed_grave_e_is_a_single_glyph_covering_the_cluster() {
-    let shaped = cambria_shaped("è");
-    let only = shaped.glyph(0);
+fn ccmp_decomposes_the_precomposed_grave_e_like_the_reference() {
+    let decomposed = shaped("Cambria", "è", 0.0);
     assert_eq!(
-        only.cluster, "è",
-        "the first glyph must cover the whole letter"
+        decomposed.glyph_count(),
+        2,
+        "the reference splits the precomposed letter into base plus mark"
+    );
+    let base = decomposed.glyph(0);
+    let mark = decomposed.glyph(1);
+    // The decomposition law the composition walks (compose.rs
+    // `collect_glyphs`): the base carries an EMPTY cluster (no
+    // ToUnicode entry of its own), the final member carries the
+    // whole cluster text - the ActualText span source.
+    assert_eq!(base.cluster, "", "the base shares the cluster");
+    assert_eq!(mark.cluster, "è", "the final member covers the letter");
+    // The mark: zero advance, anchored by its GPOS offset (the
+    // pull-back the reference writes as a TJ number).
+    assert!(
+        mark.advance_pt.abs() < 1e-9,
+        "the combining mark does not move the pen, got {}",
+        mark.advance_pt
     );
     assert!(
-        only.x_offset_pt.abs() < 1e-9,
-        "a precomposed glyph is placed at its origin, got offset {}",
-        only.x_offset_pt
+        mark.x_offset_pt != 0.0,
+        "the combining mark is anchored by a GPOS offset"
+    );
+    // The base reuses the plain-letter glyph: the reference's CMaps
+    // map that cid to the plain "e" from its standalone uses.
+    let plain = shaped("Cambria", "e", 0.0);
+    assert_eq!(plain.glyph_count(), 1);
+    assert_eq!(
+        plain.glyph(0).id,
+        base.id,
+        "the base of the decomposition is the plain-letter glyph"
+    );
+    assert_eq!(
+        plain.glyph(0).advance_pt,
+        base.advance_pt,
+        "the decomposition does not change the advance"
+    );
+}
+
+#[test]
+fn liga_ligates_calibri_but_not_a_tracked_run() {
+    let untracked = shaped("Calibri", "ti", 0.0);
+    assert_eq!(
+        untracked.glyph_count(),
+        1,
+        "the reference ligates Calibri's 'ti' (gid415, the refs' own ToUnicode says 'ti')"
+    );
+    assert_eq!(untracked.glyph(0).cluster, "ti");
+
+    // The Subtitle condition of the corpus: w:spacing 15 at 12 pt
+    // is 0.75 pt of tracking per glyph.
+    let tracked = shaped("Calibri", "ti", 0.75);
+    assert_eq!(
+        tracked.glyph_count(),
+        2,
+        "a tracked run is emitted without ligatures by the reference"
+    );
+    assert_eq!(tracked.glyph(0).cluster, "t");
+    assert_eq!(tracked.glyph(1).cluster, "i");
+}
+
+#[test]
+fn cambria_never_ligates_ti() {
+    let untracked = shaped("Cambria", "ti", 0.0);
+    assert_eq!(untracked.glyph_count(), 2);
+    let tracked = shaped("Cambria", "ti", 0.75);
+    assert_eq!(
+        tracked.glyph_count(),
+        2,
+        "tracking only turns ligatures off, never on"
     );
 }

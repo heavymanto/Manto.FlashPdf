@@ -33,6 +33,7 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
         .map(|character| PlacedGlyph {
             id: glyph_id(spec, *character),
             advance_pt: 3.0,
+            x_offset_pt: 0.0,
         })
         .collect();
     RenderDocument {
@@ -56,6 +57,8 @@ fn document_on(spec: &FaceSpec, name: &str, used: &[char]) -> RenderDocument {
                     underline: false,
                     baseline_offset_tw: Twips::new(0),
                     glyphs,
+
+                    spans: Vec::new(),
                 }],
             }],
             rules: Vec::new(),

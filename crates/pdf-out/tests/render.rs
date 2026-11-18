@@ -52,12 +52,16 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
                         PlacedGlyph {
                             id: support::glyph_id(&spec, 'H'),
                             advance_pt: 3.63,
+                            x_offset_pt: 0.0,
                         },
                         PlacedGlyph {
                             id: support::glyph_id(&spec, 'i'),
                             advance_pt: 2.42,
+                            x_offset_pt: 0.0,
                         },
                     ],
+
+                    spans: Vec::new(),
                 }],
             }],
             rules: Vec::new(),

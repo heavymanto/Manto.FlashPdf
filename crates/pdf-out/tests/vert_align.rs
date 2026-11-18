@@ -40,7 +40,10 @@ fn va_document() -> RenderDocument {
         glyphs: vec![PlacedGlyph {
             id: glyph_id(&spec, character),
             advance_pt: 3.2,
+            x_offset_pt: 0.0,
         }],
+
+        spans: Vec::new(),
     };
     RenderDocument {
         pages: vec![RenderPage {

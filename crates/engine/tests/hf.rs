@@ -23,9 +23,9 @@
 //!   (no clamp: 16258 > 16118);
 //! - body baseline = 720 + 176 = 896, one ¶ per 220 tw;
 //! - the column is [720, 11186] = 10466 tw = 523.3 pt: a centered
-//!   single letter (5.5 pt) starts at 720 + round(258.9 pt * 20) =
-//!   5898; at 9 pt (A = 144) the header baseline is 360 + 144 = 504
-//!   and a centered letter (4.5 pt) starts at 5908.
+//!   single letter (5.5 pt) starts at 720 + 2 + round(258.9 pt * 20) =
+//!   5900 (T22g bias); at 9 pt (A = 144) the header baseline is 360 + 144 = 504
+//!   and a centered letter (4.5 pt) starts at 5910.
 
 mod support;
 
@@ -203,7 +203,7 @@ fn header_and_footer_place_on_their_anchors() {
     let page = &composed.document.pages[0];
     assert!(has_line_at(page, 896), "the body line must stay at 896");
     let header = single_run(page, 536);
-    assert_eq!(header.x_tw.get(), 5898);
+    assert_eq!(header.x_tw.get(), 5900);
     assert_eq!(
         header
             .glyphs
@@ -213,7 +213,7 @@ fn header_and_footer_place_on_their_anchors() {
         vec![glyph_id(&FaceSpec::probe(), 'H').expect("H maps")]
     );
     let footer = single_run(page, 16434);
-    assert_eq!(footer.x_tw.get(), 5898);
+    assert_eq!(footer.x_tw.get(), 5900);
     assert_eq!(
         footer
             .glyphs
@@ -524,7 +524,7 @@ fn header_style_resolves_through_the_chain() {
     // The campaign header style `Intestazione`: 9 pt through the
     // style chain (basedOn Normal, docDefaults family), so the
     // anchor is 360 + 144 = 504 and the run renders at 9.0 pt - a
-    // centered 4.5 pt letter starts at 5908.
+    // centered 4.5 pt letter starts at 5910 (T22g bias).
     let dir = TempDir::new("hf-style");
     let header = hdr(
         r#"<w:p><w:pPr><w:pStyle w:val="Intestazione"/><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">H</w:t></w:r></w:p>"#,
@@ -537,7 +537,7 @@ fn header_style_resolves_through_the_chain() {
     let page = &composed.document.pages[0];
     let run = single_run(page, 504);
     assert_eq!(run.size_pt, 9.0);
-    assert_eq!(run.x_tw.get(), 5908);
+    assert_eq!(run.x_tw.get(), 5910);
     assert_eq!(
         run.glyphs.iter().map(|glyph| glyph.id).collect::<Vec<_>>(),
         vec![glyph_id(&FaceSpec::probe(), 'H').expect("H maps")]

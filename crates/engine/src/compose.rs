@@ -48,8 +48,10 @@ use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper, li
 use crate::EngineError;
 use crate::FallbackReason;
 use crate::align::{
-    ComposedLine, LineAnchor, LineGlyph, LineImage, LineRun, MarkerRun, place_images, place_line,
+    ComposedLine, LineActualSpan, LineAnchor, LineGlyph, LineImage, LineRun, LineUse, MarkerRun,
+    place_images, place_line_reanchors,
 };
+use crate::labels::LabelRace;
 
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
@@ -118,14 +120,13 @@ pub fn postscript_name(family: &str, subfamily: &str) -> String {
 }
 
 /// The width of one glyph in the 1000-unit glyph space (I-07
-/// amendment): the natural advance in pt, normalized by the body
-/// size that produced it. Size-independent by construction
-/// (the advance scales with the size), and the shaped advance is
-/// the natural one because kerning is off (the T10 policy) - so
-/// any run of the face fixes the entry. Rounded half away from
-/// zero, like every MantoConvertPdf rounding law (R-06 spirit).
-pub fn glyph_width_units(advance_pt: f64, size_pt: f64) -> u16 {
-    (advance_pt / size_pt * 1000.0).round() as u16
+/// amendment, T22g): the natural advance in font units scaled by
+/// the units-per-em, FLOORED - the /W law of the golden master
+/// (ENG-13: 1050 units at 2048 upem -> 512, where the pt-based
+/// rounding of T12 gave 513). Size-independent by construction.
+pub fn glyph_width_units(advance_units: i32, units_per_em: u16) -> u16 {
+    let width = (i64::from(advance_units) * 1000).div_euclid(i64::from(units_per_em));
+    width.clamp(0, i64::from(u16::MAX)) as u16
 }
 
 /// The fixed producer string (I-07 Q4): the product name and
@@ -219,6 +220,15 @@ pub fn assemble_document(
     // T17e: the isolation law of T17c ends here - the cell fonts
     // merge into the render table and the cell runs remap onto it.
     let (fonts, remap) = merge_fonts(fonts, table_fonts);
+    // T22g fix4: the label race - the first-use label table that
+    // decides which naked uses re-anchor. It walks the pages in the
+    // reference's painting order (header, footer, body, notes,
+    // tables, textboxes - `TMP\t22\fix3\stream_order5.txt`), so the
+    // placement of each line consumes the re-anchor set its own
+    // paint position dictates. The stable baseline sort below never
+    // feeds back into it: the race follows the walk, not the emit
+    // order.
+    let mut race = LabelRace::new();
     // T20b: the page's position within its section - the per-page
     // slots index their lines by it, and the first page of a
     // section is where `title_page` suppresses them.
@@ -256,19 +266,26 @@ pub fn assemble_document(
                 if !(first_of_section && section_hf.title_page) {
                     for slot in [&section_hf.header, &section_hf.footer] {
                         let hf_line = match slot {
-                            HfSlot::Static(line) => line.as_ref(),
+                            HfSlot::Static(line) => line.as_deref(),
                             HfSlot::PerPage(per_page) => per_page
                                 .lines
                                 .get(page_in_section[index])
                                 .and_then(|line| line.as_ref()),
                         };
                         if let Some(hf_line) = hf_line {
+                            // The hf lines refine first (the
+                            // reference paints them before the body
+                            // - a footer cluster can define the
+                            // label the body's naked uses then
+                            // mismatch, the tec-05 law).
+                            let extra = race.refine(&hf_line.line, |font| font);
                             lines.push(RenderLine {
                                 baseline_tw: mantoconvert_units::Twips::new(hf_line.baseline_tw),
-                                runs: place_line(
+                                runs: place_line_reanchors(
                                     &hf_line.line,
                                     hf_line.box_left_tw,
                                     hf_line.box_width_tw,
+                                    &extra,
                                 ),
                                 // The image reason skips the whole part, so
                                 // an hf line never carries an image span.
@@ -283,17 +300,35 @@ pub fn assemble_document(
             // on this page (law L2), the endnote area in flow (law
             // L7) - and join before the sort, so the stable
             // baseline order keeps them at their own baselines.
-            let place_page_line = |placed: &layout::PageLine| -> RenderLine {
+            let place_page_line = |race: &mut LabelRace, placed: &layout::PageLine| -> RenderLine {
                 let composed = &paragraphs[placed.paragraph][placed.line];
+                let extra = race.refine(composed, |font| font);
                 RenderLine {
                     baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
-                    runs: place_line(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
+                    runs: place_line_reanchors(
+                        composed,
+                        placed.box_tw.x0_tw,
+                        placed.box_tw.width_tw,
+                        &extra,
+                    ),
                     images: place_images(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                 }
             };
-            lines.extend(page.lines.iter().map(place_page_line));
-            lines.extend(page.footnotes.iter().map(place_page_line));
-            lines.extend(page.endnotes.iter().map(place_page_line));
+            lines.extend(
+                page.lines
+                    .iter()
+                    .map(|placed| place_page_line(&mut race, placed)),
+            );
+            lines.extend(
+                page.footnotes
+                    .iter()
+                    .map(|placed| place_page_line(&mut race, placed)),
+            );
+            lines.extend(
+                page.endnotes
+                    .iter()
+                    .map(|placed| place_page_line(&mut race, placed)),
+            );
             let mut rendered_tables = Vec::with_capacity(page.tables.len());
             for fragment in &page.tables {
                 let composed_table = &tables[fragment.table];
@@ -317,8 +352,19 @@ pub fn assemble_document(
                         }
                         let cell = &composed_table.rows[row.row].cells[placed.cell];
                         let composed = &cell.paragraphs[placed.paragraph].lines[placed.line];
-                        let mut runs =
-                            place_line(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw);
+                        // T22g fix4: the cell uses key the MERGED
+                        // table - the remap closes the two font
+                        // spaces for the race too (an approximation:
+                        // the reference interleaves table and body
+                        // text in its own paint order; declared, the
+                        // faces usually differ).
+                        let extra = race.refine(composed, |font| remap[font]);
+                        let mut runs = place_line_reanchors(
+                            composed,
+                            placed.box_tw.x0_tw,
+                            placed.box_tw.width_tw,
+                            &extra,
+                        );
                         for run in &mut runs {
                             run.font = remap[run.font];
                         }
@@ -403,10 +449,11 @@ pub fn assemble_document(
                                     - tb.position.inset_left_tw
                                     - tb.position.inset_right_tw)
                                     .max(1);
-                                let placed_runs = crate::align::place_line(
+                                let placed_runs = crate::align::place_line_reanchors(
                                     cl,
                                     tb.position.inset_left_tw,
                                     content_width_tw,
+                                    &race.refine(cl, |font| font),
                                 );
                                 pdf_out::RenderLine {
                                     baseline_tw: mantoconvert_units::Twips::new(
@@ -1639,8 +1686,10 @@ pub struct SectionHf {
 #[derive(Debug, Clone)]
 pub enum HfSlot {
     /// The part carries no evaluable field: one line for every
-    /// page of the section, or none.
-    Static(Option<HfLine>),
+    /// page of the section, or none. Boxed: the line grew past the
+    /// enum's variant budget when the label uses joined it (T22g
+    /// fix4) - one line is one allocation, never in a hot loop.
+    Static(Option<Box<HfLine>>),
     /// The part carries fields: one entry per page of the section,
     /// in page order.
     PerPage(PerPageHf),
@@ -1671,7 +1720,7 @@ pub struct PerPageHf {
 /// or the representative clamp of a per-page part.
 fn slot_clamp(slot: &HfSlot) -> Option<i32> {
     match slot {
-        HfSlot::Static(line) => line.as_ref().map(|line| line.clamp_tw),
+        HfSlot::Static(line) => line.as_deref().map(|line| line.clamp_tw),
         HfSlot::PerPage(per_page) => per_page.clamp_tw,
     }
 }
@@ -2140,18 +2189,21 @@ fn hf_slot(
             .iter()
             .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
     {
-        return Ok(HfSlot::Static(compose_hf_line(
-            kind,
-            Some(name),
-            section,
-            document,
-            styles,
-            store,
-            shaper,
-            table,
-            fallback_reasons,
-            None,
-        )?));
+        return Ok(HfSlot::Static(
+            compose_hf_line(
+                kind,
+                Some(name),
+                section,
+                document,
+                styles,
+                store,
+                shaper,
+                table,
+                fallback_reasons,
+                None,
+            )?
+            .map(Box::new),
+        ));
     }
     // T20b: the representative composition fixes the clamp (law L5
     // - the line metrics are value-independent, per-run font
@@ -3079,6 +3131,8 @@ impl Walk<'_> {
                 color: fill_color(props.color),
                 underline: props.underline.is_some(),
                 baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
+                units_per_em: table.face_metrics(font_index).units_per_em,
+                tracking_tw: props.tracking.unwrap_or(0),
             });
         }
         Ok((shape_runs, line_runs))
@@ -3129,6 +3183,8 @@ impl Walk<'_> {
                 color: fill_color(props.color),
                 underline: props.underline.is_some(),
                 baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
+                units_per_em: table.face_metrics(font_index).units_per_em,
+                tracking_tw: props.tracking.unwrap_or(0),
             },
         ))
     }
@@ -3150,27 +3206,7 @@ impl Walk<'_> {
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
-        let mut glyphs = Vec::with_capacity(broken_line.glyph_end - broken_line.glyph_start);
-        for index in broken_line.glyph_start..broken_line.glyph_end {
-            let data = shaped.glyph(index);
-            let id = u16::try_from(data.id).map_err(|_| {
-                EngineError::Incoherent(format!("glyph id {} exceeds the u16 face range", data.id))
-            })?;
-            let stretchable = is_space_cluster(data.cluster);
-            glyphs.push(LineGlyph {
-                id,
-                advance_pt: data.advance_pt,
-                run: data.run,
-                stretchable,
-            });
-            table.note(
-                line_runs[data.run].font,
-                id,
-                data.cluster,
-                data.advance_pt,
-                line_runs[data.run].size_pt,
-            );
-        }
+        let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, line_runs, table)?;
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
             None => (self.box_left_tw, self.box_width_tw),
@@ -3189,6 +3225,8 @@ impl Walk<'_> {
                 anchors: Vec::new(),
                 runs: line_runs.to_vec(),
                 glyphs,
+                actual,
+                uses,
                 images: Vec::new(),
                 width_pt: broken_line.width_pt,
             },
@@ -3240,6 +3278,8 @@ impl Walk<'_> {
                     height_tw,
                 }],
                 glyphs: Vec::new(),
+                actual: Vec::new(),
+                uses: Vec::new(),
                 width_pt: f64::from(width_tw) / 20.0,
             },
         ))
@@ -3263,6 +3303,8 @@ impl Walk<'_> {
                 anchors: Vec::new(),
                 runs: Vec::new(),
                 glyphs: Vec::new(),
+                actual: Vec::new(),
+                uses: Vec::new(),
                 images: Vec::new(),
                 width_pt: 0.0,
             },
@@ -3370,32 +3412,34 @@ impl Walk<'_> {
         let Some(broken) = shaped.break_lines(f64::INFINITY).into_iter().next() else {
             return Ok(None);
         };
-        let mut glyphs = Vec::with_capacity(broken.glyph_end - broken.glyph_start);
-        for index in broken.glyph_start..broken.glyph_end {
-            let data = shaped.glyph(index);
-            let id = u16::try_from(data.id).map_err(|_| {
-                EngineError::Incoherent(format!("glyph id {} exceeds the u16 face range", data.id))
-            })?;
-            glyphs.push(LineGlyph {
-                id,
-                advance_pt: data.advance_pt,
-                run: 0,
-                stretchable: false,
-            });
-            table.note(font_index, id, data.cluster, data.advance_pt, size_pt);
-        }
+        let marker_upem = table.face_metrics(font_index).units_per_em;
+        let marker_run = LineRun {
+            font: font_index,
+            size_pt,
+            color: fill_color(props.color),
+            underline: false,
+            baseline_offset_tw: 0,
+            units_per_em: marker_upem,
+            tracking_tw: 0,
+        };
+        // The marker never joins the label race (fix4, declared
+        // lacuna: a custom `lvlText` can carry precomposed letters,
+        // but the marker glyphs sit on their own line walk - the
+        // race only feeds the placed body/hf/note lines).
+        let (glyphs, actual, _uses) = collect_glyphs(
+            &shaped,
+            &broken,
+            0,
+            std::slice::from_ref(&marker_run),
+            table,
+        )?;
         if glyphs.is_empty() {
             return Ok(None);
         }
         Ok(Some(MarkerRun {
-            run: LineRun {
-                font: font_index,
-                size_pt,
-                color: fill_color(props.color),
-                underline: false,
-                baseline_offset_tw: 0,
-            },
+            run: marker_run,
             glyphs,
+            actual,
             x_offset_tw: -level.hanging_tw.get(),
         }))
     }
@@ -3535,14 +3579,24 @@ impl FontTable {
     }
 
     /// Notes a placed glyph into its font's maps: the Unicode
-    /// cluster and the natural width in the 1000-unit glyph space
-    /// (first write wins - the same glyph always carries the same
-    /// font data).
-    fn note(&mut self, font: usize, id: u16, cluster: &str, advance_pt: f64, size_pt: f64) {
+    /// cluster and the natural width in the 1000-unit glyph space,
+    /// floored from the font units (first write wins - the same
+    /// glyph always carries the same font data).
+    fn note(&mut self, font: usize, id: u16, cluster: &str, advance_units: i32, units_per_em: u16) {
         self.builders[font].note(id, cluster);
         self.widths[font]
             .entry(id)
-            .or_insert_with(|| glyph_width_units(advance_pt, size_pt));
+            .or_insert_with(|| glyph_width_units(advance_units, units_per_em));
+    }
+
+    /// Notes only the natural width (T22g): the glyph of a
+    /// decomposition group carries no Unicode of its own - the
+    /// ActualText span owns its extraction, so the CMap leaves the
+    /// cid unmapped like the golden master's.
+    fn note_width(&mut self, font: usize, id: u16, advance_units: i32, units_per_em: u16) {
+        self.widths[font]
+            .entry(id)
+            .or_insert_with(|| glyph_width_units(advance_units, units_per_em));
     }
 
     /// Finishes the render fonts with their Unicode maps and their
@@ -4093,8 +4147,8 @@ fn tab_segment(
             tab_line_run.font,
             dot_id,
             dot_data.cluster,
-            pitch_pt,
-            tab_line_run.size_pt,
+            dot_data.advance_units,
+            tab_line_run.units_per_em,
         );
 
         // The post: shaped unbreakable (the marker pattern). The
@@ -4151,6 +4205,8 @@ fn tab_segment(
                             advance_pt: pitch_pt,
                             run: leader_run,
                             stretchable: false,
+                            advance_units: dot_data.advance_units,
+                            x_offset_pt: 0.0,
                         });
                     }
                     metrics = merge_metrics(metrics, dot_line.metrics);
@@ -4205,26 +4261,113 @@ fn push_post(
     let run_offset = composed.runs.len();
     composed.runs.extend(line_runs.iter().cloned());
     let start = composed.glyphs.len();
-    for index in line.glyph_start..line.glyph_end {
+    let (glyphs, spans, uses) = collect_glyphs(shaped, line, run_offset, line_runs, table)?;
+    composed.glyphs.extend(glyphs);
+    // The post's spans address the post's own glyphs: shift them
+    // onto the line's index space.
+    for mut span in spans {
+        span.start += start;
+        span.end += start;
+        composed.actual.push(span);
+    }
+    // The post's label uses address the post's own glyphs too
+    // (fix4): same shift.
+    for mut used in uses {
+        used.index += start;
+        composed.uses.push(used);
+    }
+    Ok(start)
+}
+
+/// The shared glyph walk of every composed line (T22g): collects
+/// the `LineGlyph`s of one broken line, notes the font maps and
+/// returns the ActualText spans of the `ccmp` decompositions plus
+/// the label uses of the line (fix4: every naked glyph and every
+/// group, the input of the label race).
+///
+/// The decomposition law: a group - a base plus its combining marks
+/// sharing one cluster - carries NO ToUnicode entry; the render
+/// wraps it in a `/Span<</ActualText<cluster>>>` instead, the mirror
+/// of the golden master (probe `TMP\t22\fix3\loprobe.py`: the
+/// reference CMaps leave the mark cid unmapped and poppler extracts
+/// the NFC cluster from the span). In the byte-range walk the base
+/// of a group carries an empty cluster and the final member carries
+/// the whole cluster text. A group never splits across lines: the
+/// R-03 par. 4.4 emergency cut advances while the piece fits and a
+/// zero-advance mark always fits after its base.
+///
+/// `run_base` offsets the glyph run indices (the tab post appends
+/// onto a line that already owns runs); `runs` resolves the font of
+/// `data.run`.
+/// The collected half of one composed line (T22g): the glyphs, the
+/// ActualText spans of the `ccmp` decompositions and the label uses
+/// (fix4).
+type CollectedLine = (Vec<LineGlyph>, Vec<LineActualSpan>, Vec<LineUse>);
+
+fn collect_glyphs(
+    shaped: &ShapedText,
+    broken: &shaping::Line,
+    run_base: usize,
+    runs: &[LineRun],
+    table: &mut FontTable,
+) -> Result<CollectedLine, EngineError> {
+    let mut glyphs = Vec::with_capacity(broken.glyph_end - broken.glyph_start);
+    let mut actual = Vec::new();
+    let mut uses = Vec::new();
+    // The line-glyph index where the open decomposition group
+    // started, if one is open.
+    let mut group_start: Option<usize> = None;
+    for index in broken.glyph_start..broken.glyph_end {
         let data = shaped.glyph(index);
         let id = u16::try_from(data.id).map_err(|_| {
             EngineError::Incoherent(format!("glyph id {} exceeds the u16 face range", data.id))
         })?;
-        composed.glyphs.push(LineGlyph {
+        let run = &runs[data.run];
+        glyphs.push(LineGlyph {
             id,
             advance_pt: data.advance_pt,
-            run: run_offset + data.run,
+            run: run_base + data.run,
             stretchable: is_space_cluster(data.cluster),
+            advance_units: data.advance_units,
+            x_offset_pt: data.x_offset_pt,
         });
-        table.note(
-            line_runs[data.run].font,
-            id,
-            data.cluster,
-            data.advance_pt,
-            line_runs[data.run].size_pt,
-        );
+        if data.cluster.is_empty() {
+            // A non-final member of a decomposition group: the next
+            // glyph shares this cluster, so the group opens here (or
+            // continues - several marks can follow one base).
+            group_start.get_or_insert(glyphs.len() - 1);
+            table.note_width(run.font, id, data.advance_units, run.units_per_em);
+        } else if let Some(start) = group_start.take() {
+            // The final member carries the cluster text: the span
+            // owns the group's text channel, no ToUnicode entry. The
+            // group is one label use (fix4): its base carries the
+            // cluster text.
+            actual.push(LineActualSpan {
+                start,
+                end: glyphs.len(),
+                text: data.cluster.to_string(),
+            });
+            uses.push(LineUse {
+                index: start,
+                text: data.cluster.to_string(),
+            });
+            table.note_width(run.font, id, data.advance_units, run.units_per_em);
+        } else {
+            // A naked glyph: one label use of its own (fix4).
+            uses.push(LineUse {
+                index: glyphs.len() - 1,
+                text: data.cluster.to_string(),
+            });
+            table.note(
+                run.font,
+                id,
+                data.cluster,
+                data.advance_units,
+                run.units_per_em,
+            );
+        }
     }
-    Ok(start)
+    Ok((glyphs, actual, uses))
 }
 
 /// Whether a cluster is plain spaces (U+0020): the justify stretch
@@ -4374,6 +4517,8 @@ fn compose_textbox(
                     color: fill_color(props.color),
                     underline: props.underline.is_some(),
                     baseline_offset_tw: placement.map_or(0, |p| p.baseline_offset_tw),
+                    units_per_em: table.face_metrics(font_index).units_per_em,
+                    tracking_tw: props.tracking.unwrap_or(0),
                 });
             }
 
@@ -4472,29 +4617,9 @@ fn place_textbox_line(
     _paragraph_index: usize,
     table: &mut FontTable,
 ) -> Result<ComposedLine, EngineError> {
-    use crate::align::{ComposedLine, LineGlyph};
+    use crate::align::ComposedLine;
 
-    let mut glyphs = Vec::with_capacity(broken_line.glyph_end - broken_line.glyph_start);
-
-    for index in broken_line.glyph_start..broken_line.glyph_end {
-        let data = shaped.glyph(index);
-        let id = u16::try_from(data.id).map_err(|_| {
-            EngineError::Incoherent(format!("glyph id {} exceeds the u16 face range", data.id))
-        })?;
-        glyphs.push(LineGlyph {
-            id,
-            advance_pt: data.advance_pt,
-            run: data.run,
-            stretchable: is_space_cluster(data.cluster),
-        });
-        table.note(
-            line_runs[data.run].font,
-            id,
-            data.cluster,
-            data.advance_pt,
-            line_runs[data.run].size_pt,
-        );
-    }
+    let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, line_runs, table)?;
 
     // The composed width: the plain sum of the advances (pt at the
     // run sizes) - the same law `Line::width_pt` follows on the
@@ -4520,6 +4645,8 @@ fn place_textbox_line(
         anchors: Vec::new(),
         runs,
         glyphs,
+        actual,
+        uses,
         images: Vec::new(),
         width_pt: composed_width_pt,
     };

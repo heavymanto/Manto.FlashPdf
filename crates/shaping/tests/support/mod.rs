@@ -353,8 +353,8 @@ fn gpos_table(glyphs: &[(char, u16)], pairs: &[(char, char, i16, i16)]) -> Vec<u
     for j in 0..nb {
         b.u16((2 + 2 * nb + 6 * j) as u16); // anchor offset
     }
-    for j in 0..nb {
-        let (dx, dy) = anchor_of(base_ids[j]);
+    for id in base_ids {
+        let (dx, dy) = anchor_of(id);
         b.u16(1); // anchor format: without contour points
         b.i16(dx as i16);
         b.i16(dy);
@@ -396,7 +396,7 @@ fn gdef_table(glyphs: &[(char, u16)], pairs: &[(char, char, i16, i16)]) -> Vec<u
     b.u16(0); // mark attach class def: none
     b.u16(1); // class def format: ranges of values
     b.u16(start); // first glyph id
-    b.u16(count as u16); // glyph count
+    b.u16(count); // glyph count
     for id in start..start + count {
         b.u16(if mark_ids.contains(&id) { 3 } else { 1 });
     }

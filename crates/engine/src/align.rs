@@ -10,7 +10,7 @@
 
 use docx_model::Alignment;
 use mantoconvert_units::Twips;
-use pdf_out::{PlacedGlyph, PlacedRun, RenderImage};
+use pdf_out::{ActualTextSpan, PlacedGlyph, PlacedRun, RenderImage};
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
 /// from zero. Declared duplication of `shaping`/`layout`: the
@@ -38,6 +38,13 @@ pub struct LineRun {
     /// raises the run (superscript), negative lowers it (subscript).
     /// Zero for every plain run.
     pub baseline_offset_tw: i32,
+    /// Units per em of the run's face (I-08 amendment, T22g, ratifica
+    /// differita): the denominator of the unit -> twip conversion of
+    /// the placement law.
+    pub units_per_em: u16,
+    /// Character tracking in twips (T22g): `w:spacing` as the
+    /// integer the law adds to the pen of every advancing glyph.
+    pub tracking_tw: i32,
 }
 
 /// One glyph of the line being placed.
@@ -52,6 +59,12 @@ pub struct LineGlyph {
     /// Whether the glyph covers plain spaces (U+0020): the justify
     /// stretch target. NBSP is kept but never stretched.
     pub stretchable: bool,
+    /// Natural advance in font units (I-08 amendment, T22g): the
+    /// raw shaper position - the integer-pen and /W laws consume it.
+    pub advance_units: i32,
+    /// GPOS placement x offset in pt (T22g): nonzero only on
+    /// zero-advance combining marks.
+    pub x_offset_pt: f64,
 }
 
 /// The numbering marker of a paragraph's first line (T16c): the
@@ -66,6 +79,11 @@ pub struct MarkerRun {
     /// The shaped marker glyphs, in order (the `run` field of each
     /// is unused: the marker carries one run).
     pub glyphs: Vec<LineGlyph>,
+    /// The ActualText spans of the marker (T22g): indices address
+    /// `glyphs`, like the placed run's. A level text can carry
+    /// precomposed letters (a custom `lvlText` is free text), so the
+    /// marker walks the decomposition law like every line.
+    pub actual: Vec<LineActualSpan>,
     /// X offset from the box left, in twips: `-hanging` of the
     /// level (golden law L1, `TMP\t16\passo0\word-level-report.txt`).
     pub x_offset_tw: i32,
@@ -101,6 +119,42 @@ pub struct LineImage {
     pub height_tw: i32,
 }
 
+/// One ActualText span of a composed line (T22g, ratifica
+/// differita): the glyph range `[start, end)` of a `ccmp`
+/// decomposition group - a base plus its combining marks sharing
+/// one cluster - and the cluster text. The group carries no
+/// ToUnicode entry: the render wraps it in a `/Span<</ActualText>>`
+/// carrying the text, the mirror of the golden master (probe
+/// `TMP\t22\fix3\loprobe.py`: the reference CMaps leave the mark
+/// cid unmapped and poppler extracts the NFC cluster from the
+/// span).
+#[derive(Debug, Clone)]
+pub struct LineActualSpan {
+    /// First glyph index of the group (its base).
+    pub start: usize,
+    /// One past the last glyph index (the group's last mark).
+    pub end: usize,
+    /// The covered cluster text (as the source document has it).
+    pub text: String,
+}
+
+/// One label use of a composed line (T22g fix4, ratifica differita):
+/// the glyph index a ToUnicode label can attach to - a naked glyph
+/// covers itself, a decomposition group covers its base - and the
+/// text of that use. The label race ([`crate::labels`]) walks the
+/// uses in painting order to decide which naked uses mismatch their
+/// face's first-use label and re-anchor (the LO emission law,
+/// `TMP\t22\fix3\order.txt`).
+#[derive(Debug, Clone)]
+pub struct LineUse {
+    /// Index into `ComposedLine::glyphs`: the naked glyph itself, or
+    /// the BASE of a decomposition group.
+    pub index: usize,
+    /// The text of the use: the naked glyph's cluster, or the
+    /// group's whole cluster text.
+    pub text: String,
+}
+
 /// One composed line ready for placement: the run and glyph data of
 /// a broken line plus what the `w:jc` law needs. Built by the
 /// composition walk; placed by [`place_line`].
@@ -125,6 +179,17 @@ pub struct ComposedLine {
     /// The glyphs of the line, in order (the breaking space is not
     /// part of the range, I-05).
     pub glyphs: Vec<LineGlyph>,
+    /// The ActualText spans of the line (T22g, ratifica differita):
+    /// the glyph ranges of the `ccmp` decomposition groups. Indices
+    /// address `glyphs`; the placement translates them into the
+    /// placed runs' local indices.
+    pub actual: Vec<LineActualSpan>,
+    /// The label uses of the line (T22g fix4, ratifica differita):
+    /// every naked glyph and every decomposition group, in order.
+    /// The label race walks them in painting order to find the
+    /// naked uses that mismatch their face's first-use label - the
+    /// extra re-anchor set of [`place_line_reanchors`].
+    pub uses: Vec<LineUse>,
     /// The image spans of the line (T19): empty on every text line.
     pub images: Vec<LineImage>,
     /// Effective line width in pt: internal spaces included,
@@ -132,23 +197,284 @@ pub struct ComposedLine {
     pub width_pt: f64,
 }
 
-/// Places one line in its box (the ratified T12 law): left lines
-/// start at the box left, centered lines split the slack, right
-/// lines take it all, justified lines stretch every space glyph
-/// equally - unless the line closes the paragraph (exemption) or
-/// carries no space (nothing to stretch: the line stays natural,
-/// like the reference). The T18c tab anchors override the origin of
-/// their spans (the leader at the pen, the post at the stop). Glyphs
-/// group into `PlacedRun`s by contiguous run span; the advances stay
-/// f64 pt (R-06: rounding happens at PDF emission), only the
-/// origins round to twips.
+/// Places one line in its box (the T22g law, ratifica differita):
+/// the golden master keeps an integer pen per run and emits every
+/// glyph advance through the per-mille law on the integer pen step.
+///
+/// - the line origin is the box left plus 2 twips (the measured
+///   calibration) and the `w:jc` shift (center splits the slack,
+///   right takes it all, rounded to the twip);
+/// - per run the pen walks in exact twip rationals:
+///   `contrib = (units*2*t + tracking_tw*upem) / upem` with
+///   `t = round(S*10)`; the integer step is `A + w` (`A` the floor
+///   of the contrib, `w` the carry of the accumulated fraction);
+/// - the emitted advance is the per-mille law V1f on the integer
+///   step `tl = A + w + stretch` (see [`law_advance`]) - but a base
+///   followed by a mark emits its plain `W` advance;
+/// - a zero-advance mark does not move the pen: it renders at the
+///   pen plus its x offset and closes the placed-run span; the next
+///   glyph re-anchors at `run_origin + floor(pen) + stretch`;
+/// - the run origin telescopes: `origin_next = line_origin +
+///   floor(pen) + stretch`;
+/// - justification (not the last line, gaps present) stretches by
+///   the integer e-rule (see [`justify_stretch`]);
+/// - the numbering marker keeps natural advances at
+///   `box_left + 2 + x_offset_tw`;
+/// - lines with tab anchors keep the legacy T12/T18c placement (the
+///   whole line is exempt from this law, ENG-12).
+///
+/// Glyphs group into `PlacedRun`s by contiguous run span; the
+/// advances stay f64 pt (R-06: rounding happens at PDF emission),
+/// only the origins round to twips.
 pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<PlacedRun> {
+    place_line_reanchors(line, box_left_tw, box_width_tw, &[])
+}
+
+/// Places one line with the extra re-anchor set (T22g fix4, ratifica
+/// differita): the glyph indices of the naked uses that mismatch
+/// their face's first-use label. A set member that is not a cluster
+/// base closes the open span before it AND after it - a
+/// single-glyph placed run - and the following glyph re-anchors at
+/// `run_origin + floor(pen) + stretch`, the same anchor the mark
+/// closures use on the CONTINUING pen (the carry never restarts
+/// inside a run). The mirror of the golden master's naked
+/// `/Span ActualText` emission (`TMP\t22\fix3\footer_ops.txt`).
+///
+/// An empty set is the plain T22g law: [`place_line`].
+pub fn place_line_reanchors(
+    line: &ComposedLine,
+    box_left_tw: i32,
+    box_width_tw: i32,
+    extra: &[usize],
+) -> Vec<PlacedRun> {
+    if !line.anchors.is_empty() {
+        return place_line_legacy(line, box_left_tw, box_width_tw);
+    }
+    place_line_law(line, box_left_tw, box_width_tw, extra)
+}
+
+/// A zero-advance combining mark (T22g): the GPOS-anchored glyph
+/// that renders at the pen without moving it.
+fn is_mark(glyph: &LineGlyph) -> bool {
+    glyph.advance_units == 0 && glyph.x_offset_pt != 0.0
+}
+
+/// Translates the line's ActualText spans into the local indices of
+/// one placed run covering the line glyphs `[first, end)` (T22g). A
+/// decomposition group never crosses a placed-run boundary: the
+/// placement law closes the run span before the group's base and
+/// after the group's last mark, the legacy law splits at run
+/// boundaries only.
+fn local_spans(line: &ComposedLine, first: usize, end: usize) -> Vec<ActualTextSpan> {
+    line.actual
+        .iter()
+        .filter(|span| span.start >= first && span.end <= end)
+        .map(|span| ActualTextSpan {
+            start: span.start - first,
+            end: span.end - first,
+            text: span.text.clone(),
+        })
+        .collect()
+}
+
+/// `t = round-half-away(S * 10)` on the EXACT value of the size
+/// double (T22g): the law multiplies the size the shaper consumed,
+/// not its decimal print. The practical sizes (half points, tenths
+/// of the vertAlign law) make the product an integer; the exact
+/// decomposition keeps the rounding honest for every other double.
+fn t_multiplier(size_pt: f64) -> i64 {
+    let bits = size_pt.to_bits();
+    let sign: i64 = if bits >> 63 == 0 { 1 } else { -1 };
+    let biased = ((bits >> 52) & 0x7ff) as i64;
+    let mantissa = (bits & 0x000f_ffff_ffff_ffff) as i128;
+    let (m, e) = if biased == 0 {
+        (mantissa, -1074i64)
+    } else {
+        (mantissa | 0x0010_0000_0000_0000, biased - 1075)
+    };
+    // S * 10 = m * 5 * 2^(e+1), rounded half away from zero. Sizes
+    // below 2^-60 round to zero; absurd magnitudes saturate.
+    let n = m * 5;
+    let shift = e + 1;
+    if shift <= -60 {
+        return 0;
+    }
+    if shift >= 64 {
+        return sign.saturating_mul(i64::MAX);
+    }
+    let value = if shift >= 0 {
+        n << shift
+    } else {
+        let d = 1i128 << -shift;
+        let q = n / d;
+        let r = n % d;
+        q + i128::from(2 * r >= d)
+    };
+    sign * i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+/// The per-mille advance law (T22g fix3, unified on all the
+/// black-box evidence: sci-01 title/subtitle 152/152 in
+/// `law-validate.txt` AND the com-10 untracked body 8167/0 in
+/// `com10-verify.txt`): on the integer pen step `t_layout` (natural
+/// floor `a` plus the carry and the stretch), with `w_pm` the
+/// glyph's per-mille width, `x = 50/S*t_layout - w_pm` rounded half
+/// away from zero to `r`, the emitted adjustment rides on the step
+/// when the rounded excess reaches one per-mille (`r >= 1` ->
+/// `r - 1`, the tracked emission), else it is the plain round
+/// (`r <= 0` -> `r`, the deficit side). This replaces the V1f
+/// carry-dependent clamp, which falsified the tracked titles (gate
+/// raster-L3 red). The V1f order (the quotient first, the
+/// subtraction after, both in f64) is the only verified one - do
+/// not reorder; the exact zeros of the law-neutral glyphs are safe
+/// (x ~ +-1e-13 rounds to r = 0 either way).
+fn law_advance(size_pt: f64, w_pm: i64, t_layout: i64) -> i64 {
+    let x = 50.0 / size_pt * t_layout as f64 - w_pm as f64;
+    let r = x.round() as i64;
+    let adj = if r >= 1 { r - 1 } else { r };
+    w_pm + adj
+}
+
+/// The per-glyph justify stretch of one line (T22g, verbale section
+/// 9): the integer e-rule. `e = floor((box_width + 1 - N)/ng)` with
+/// `N` the sum over runs of the floored natural pen over the
+/// content glyphs; each gap (the letter before a space run, the
+/// last space of the run) splits it as
+/// `e_l = floor(e/2 + phi after the letter)`, `e_s = e - e_l`. The
+/// last glyph of the line is never stretched.
+fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
+    let glyphs = &line.glyphs;
+    let mut stretch = vec![0i32; glyphs.len()];
+    if line.alignment != Alignment::Justify || line.last_line || glyphs.is_empty() {
+        return stretch;
+    }
+
+    // The content range: everything but a trailing stretchable
+    // glyph (its stretch could not move any ink).
+    let content = glyphs.len() - usize::from(glyphs[glyphs.len() - 1].stretchable);
+
+    // The gaps: a run of stretchable glyphs inside the content,
+    // with a non-mark letter before it.
+    let mut gaps: Vec<(usize, usize)> = Vec::new();
+    let mut m = 0usize;
+    while m < content {
+        if glyphs[m].stretchable {
+            let mut j = m;
+            while j < content && glyphs[j].stretchable {
+                j += 1;
+            }
+            if j < content {
+                let mut li = m as isize - 1;
+                while li >= 0 && is_mark(&glyphs[li as usize]) {
+                    li -= 1;
+                }
+                if li >= 0 {
+                    gaps.push((li as usize, j - 1));
+                }
+            }
+            m = j;
+        } else {
+            m += 1;
+        }
+    }
+    if gaps.is_empty() {
+        return stretch;
+    }
+
+    // N: per-run floor sums over the content glyphs (the exact
+    // rationals share the run's upem denominator, so the sum stays
+    // integral in the numerator).
+    let mut run_sums: Vec<Option<(i64, i64)>> = vec![None; line.runs.len()];
+    for glyph in &glyphs[..content] {
+        let run = &line.runs[glyph.run];
+        let upem = i64::from(run.units_per_em);
+        let t = t_multiplier(run.size_pt);
+        let num = i64::from(glyph.advance_units) * 2 * t + i64::from(run.tracking_tw) * upem;
+        let entry = run_sums[glyph.run].get_or_insert((0, upem));
+        entry.0 += num;
+    }
+    let n_total: i64 = run_sums
+        .iter()
+        .flatten()
+        .map(|(num, den)| num.div_euclid(*den))
+        .sum();
+    let ng = gaps.len() as i64;
+    let e = (i64::from(box_width_tw) + 1 - n_total)
+        .div_euclid(ng)
+        .max(0);
+
+    // The phi after every glyph (the run-continued pen; marks add
+    // nothing), kept as numerators over the run's upem.
+    let mut phi_after = vec![0i64; glyphs.len()];
+    let mut cur_run: Option<usize> = None;
+    let mut pen_num: i64 = 0;
+    let mut pen_den: i64 = 1;
+    for (i, glyph) in glyphs.iter().enumerate() {
+        if cur_run != Some(glyph.run) {
+            cur_run = Some(glyph.run);
+            pen_num = 0;
+            pen_den = i64::from(line.runs[glyph.run].units_per_em);
+        }
+        if !is_mark(glyph) {
+            let run = &line.runs[glyph.run];
+            let t = t_multiplier(run.size_pt);
+            pen_num +=
+                i64::from(glyph.advance_units) * 2 * t + i64::from(run.tracking_tw) * pen_den;
+        }
+        phi_after[i] = pen_num.rem_euclid(pen_den);
+    }
+
+    for &(li, si) in &gaps {
+        // e_l = floor(e/2 + phi) with phi = phi_num/upem:
+        // floor((e*upem + 2*phi_num) / (2*upem)).
+        let upem = i64::from(line.runs[glyphs[li].run].units_per_em);
+        let e_l = (e * upem + 2 * phi_after[li]).div_euclid(2 * upem);
+        stretch[li] = e_l as i32;
+        stretch[si] = (e - e_l) as i32;
+    }
+    // The last glyph is never stretched.
+    let last = stretch.len() - 1;
+    stretch[last] = 0;
+    stretch
+}
+
+/// Emits one placed run out of the open span (T22g fix3): takes the
+/// accumulated glyphs, closes the span at `origin`.
+fn push_span(
+    placed: &mut Vec<PlacedRun>,
+    line: &ComposedLine,
+    run: &LineRun,
+    origin: i32,
+    first: usize,
+    end: usize,
+    span_glyphs: &mut Vec<PlacedGlyph>,
+) {
+    placed.push(PlacedRun {
+        font: run.font,
+        size_pt: run.size_pt,
+        x_tw: Twips::new(origin),
+        color: run.color,
+        underline: run.underline,
+        baseline_offset_tw: Twips::new(run.baseline_offset_tw),
+        glyphs: std::mem::take(span_glyphs),
+        spans: local_spans(line, first, end),
+    });
+}
+
+/// The T22g walk (see [`place_line_reanchors`]).
+fn place_line_law(
+    line: &ComposedLine,
+    box_left_tw: i32,
+    box_width_tw: i32,
+    extra: &[usize],
+) -> Vec<PlacedRun> {
     let mut placed = Vec::new();
     // The numbering marker (T16c): a fixed prefix of the first line
     // - never stretched, never shifted by `w:jc`, sitting in the
-    // hanging zone before the box. It renders even when the line
-    // carries no glyph of its own (an empty numbered paragraph:
-    // the marker is real text, declared decision).
+    // hanging zone before the box at the biased origin. It renders
+    // even when the line carries no glyph of its own (an empty
+    // numbered paragraph: the marker is real text, declared
+    // decision).
     if let Some(marker) = &line.marker
         && !marker.glyphs.is_empty()
     {
@@ -158,6 +484,197 @@ pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
             .map(|glyph| PlacedGlyph {
                 id: glyph.id,
                 advance_pt: glyph.advance_pt,
+                x_offset_pt: 0.0,
+            })
+            .collect();
+        // The marker glyphs map one-to-one onto the placed run, so
+        // its spans translate unchanged.
+        let spans = marker
+            .actual
+            .iter()
+            .map(|span| ActualTextSpan {
+                start: span.start,
+                end: span.end,
+                text: span.text.clone(),
+            })
+            .collect();
+        placed.push(PlacedRun {
+            font: marker.run.font,
+            size_pt: marker.run.size_pt,
+            x_tw: Twips::new(box_left_tw + 2 + marker.x_offset_tw),
+            color: marker.run.color,
+            underline: marker.run.underline,
+            baseline_offset_tw: Twips::new(marker.run.baseline_offset_tw),
+            glyphs,
+            spans,
+        });
+    }
+    if line.glyphs.is_empty() {
+        return placed;
+    }
+
+    let box_width_pt = f64::from(box_width_tw) / 20.0;
+    let slack_pt = box_width_pt - line.width_pt;
+    let shift_pt = match line.alignment {
+        Alignment::Center => slack_pt / 2.0,
+        Alignment::Right => slack_pt,
+        _ => 0.0,
+    };
+    // The biased origin: the measured +2 twips calibration.
+    let line_origin = box_left_tw + 2 + round_twips(shift_pt);
+
+    let stretch = justify_stretch(line, box_width_tw);
+    let glyphs = &line.glyphs;
+
+    // The walk: per run, spans split at marks and re-anchor at every
+    // cluster base. The pen is an exact rational `pen_num / upem`;
+    // the run origin telescopes.
+    let mut origin_cursor = line_origin;
+    let mut i = 0usize;
+    while i < glyphs.len() {
+        let run_index = glyphs[i].run;
+        let run = &line.runs[run_index];
+        let upem = i64::from(run.units_per_em);
+        let size = run.size_pt;
+        let t = t_multiplier(size);
+        let tracking = i64::from(run.tracking_tw);
+        let run_origin = origin_cursor;
+        let mut pen_num: i64 = 0;
+        let mut stretch_run: i64 = 0;
+        let mut span_origin: Option<i32> = None;
+        let mut span_glyphs: Vec<PlacedGlyph> = Vec::new();
+
+        while i < glyphs.len() && glyphs[i].run == run_index {
+            let glyph = &glyphs[i];
+            let followed_by_mark = glyphs
+                .get(i + 1)
+                .is_some_and(|next| next.run == run_index && is_mark(next));
+            // A cluster base or a naked label mismatch re-anchors
+            // (fix3/fix4): the open span closes BEFORE it and the
+            // new span opens at the integer pen - the emitted
+            // advances never carry the pen across a cluster boundary
+            // or a mismatching `/Span ActualText` use (the reference
+            // emits a fresh Tm at both).
+            if (followed_by_mark || extra.contains(&i))
+                && !span_glyphs.is_empty()
+                && let Some(origin) = span_origin.take()
+            {
+                let first = i - span_glyphs.len();
+                push_span(&mut placed, line, run, origin, first, i, &mut span_glyphs);
+            }
+            if span_origin.is_none() {
+                span_origin =
+                    Some(run_origin + pen_num.div_euclid(upem) as i32 + stretch_run as i32);
+            }
+            if is_mark(glyph) {
+                span_glyphs.push(PlacedGlyph {
+                    id: glyph.id,
+                    advance_pt: 0.0,
+                    x_offset_pt: glyph.x_offset_pt,
+                });
+                // A mark run closes the span after its LAST mark.
+                let closes = glyphs
+                    .get(i + 1)
+                    .is_none_or(|next| next.run != run_index || !is_mark(next));
+                if closes && let Some(origin) = span_origin.take() {
+                    let first = i + 1 - span_glyphs.len();
+                    push_span(
+                        &mut placed,
+                        line,
+                        run,
+                        origin,
+                        first,
+                        i + 1,
+                        &mut span_glyphs,
+                    );
+                }
+                i += 1;
+                continue;
+            }
+            let contrib_num = i64::from(glyph.advance_units) * 2 * t + tracking * upem;
+            let a = contrib_num.div_euclid(upem);
+            let alpha = contrib_num.rem_euclid(upem);
+            let phi = pen_num.rem_euclid(upem);
+            let carry = i64::from(phi + alpha >= upem);
+            pen_num += contrib_num;
+            let st = i64::from(stretch[i]);
+            stretch_run += st;
+            let tl = a + carry + st;
+            let w_pm = (i64::from(glyph.advance_units) * 1000).div_euclid(upem);
+            let d = law_advance(size, w_pm, tl);
+            // A base followed by a mark keeps its plain W advance
+            // (the mark carries the anchoring as its offset).
+            let advance_pt = if followed_by_mark {
+                w_pm as f64 * size / 1000.0
+            } else {
+                d as f64 * size / 1000.0
+            };
+            span_glyphs.push(PlacedGlyph {
+                id: glyph.id,
+                advance_pt,
+                x_offset_pt: 0.0,
+            });
+            // A naked label mismatch re-anchors after itself too
+            // (fix4): the use renders as a single-glyph span and the
+            // following glyph re-anchors at the floor of the
+            // continuing pen. A cluster base never takes this path -
+            // its mark closes the span instead.
+            if extra.contains(&i)
+                && !followed_by_mark
+                && let Some(origin) = span_origin.take()
+            {
+                let first = i + 1 - span_glyphs.len();
+                push_span(
+                    &mut placed,
+                    line,
+                    run,
+                    origin,
+                    first,
+                    i + 1,
+                    &mut span_glyphs,
+                );
+            }
+            i += 1;
+        }
+        if let Some(origin) = span_origin.take() {
+            let first = i - span_glyphs.len();
+            push_span(&mut placed, line, run, origin, first, i, &mut span_glyphs);
+        }
+        origin_cursor = run_origin + pen_num.div_euclid(upem) as i32 + stretch_run as i32;
+    }
+    placed
+}
+
+/// The T12/T18c law, kept verbatim for anchored lines (exempt from
+/// the T22g law, ENG-12): left lines start at the box left,
+/// centered lines split the slack, right lines take it all,
+/// justified lines stretch every space glyph equally - unless the
+/// line closes the paragraph (exemption) or carries no space. The
+/// T18c tab anchors override the origin of their spans (the leader
+/// at the pen, the post at the stop). The numbering marker keeps
+/// its pre-T22g origin (the marker+anchor combination never occurs
+/// in the corpus; declared decision).
+fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<PlacedRun> {
+    let mut placed = Vec::new();
+    if let Some(marker) = &line.marker
+        && !marker.glyphs.is_empty()
+    {
+        let glyphs = marker
+            .glyphs
+            .iter()
+            .map(|glyph| PlacedGlyph {
+                id: glyph.id,
+                advance_pt: glyph.advance_pt,
+                x_offset_pt: 0.0,
+            })
+            .collect();
+        let spans = marker
+            .actual
+            .iter()
+            .map(|span| ActualTextSpan {
+                start: span.start,
+                end: span.end,
+                text: span.text.clone(),
             })
             .collect();
         placed.push(PlacedRun {
@@ -168,6 +685,7 @@ pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
             underline: marker.run.underline,
             baseline_offset_tw: Twips::new(marker.run.baseline_offset_tw),
             glyphs,
+            spans,
         });
     }
     if line.glyphs.is_empty() {
@@ -233,11 +751,16 @@ pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
             glyphs.push(PlacedGlyph {
                 id: glyph.id,
                 advance_pt,
+                // T22g: a decomposition mark of a tab line keeps its
+                // GPOS offset here too (the legacy law predates the
+                // marks; with `ccmp` on, tab lines can carry them).
+                x_offset_pt: glyph.x_offset_pt,
             });
             cursor_pt += advance_pt;
             index += 1;
         }
         let run = &line.runs[run_index];
+        let first = index - glyphs.len();
         placed.push(PlacedRun {
             font: run.font,
             size_pt: run.size_pt,
@@ -246,6 +769,7 @@ pub fn place_line(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
             underline: run.underline,
             baseline_offset_tw: Twips::new(run.baseline_offset_tw),
             glyphs,
+            spans: local_spans(line, first, index),
         });
     }
     placed

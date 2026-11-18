@@ -133,32 +133,33 @@ fn first_run_ids(line: &pdf_out::RenderLine) -> Vec<u16> {
 fn decimal_marker_sits_in_the_hanging_zone() {
     // Golden law L1: the marker is real text on the first line, at
     // x0 - hanging; the content stays at x0 (the level left). Level
-    // 0 boxes at 1440 (margin 720 + left 720), the marker at 720.
+    // 0 boxes at 1440 (margin 720 + left 720), the marker at 722
+    // (the T22g +2 bias applies to the marker origin too).
     let dir = TempDir::new("marker-geometry");
     let composed = compose(&dir, numbered(10, 0, "Alpha beta"));
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.runs.len(), 2);
     let (marker, text) = (&line.runs[0], &line.runs[1]);
-    assert_eq!(marker.x_tw.get(), 720);
+    assert_eq!(marker.x_tw.get(), 722);
     assert_eq!(marker.size_pt, 11.0);
     assert_eq!(marker.font, text.font);
     let one = glyph_id(&marker_face(), '1').expect("the face maps '1'");
     let period = glyph_id(&marker_face(), '.').expect("the face maps '.'");
     assert_eq!(first_run_ids(line), vec![one, period]);
-    assert_eq!(text.x_tw.get(), 1440);
+    assert_eq!(text.x_tw.get(), 1442);
 }
 
 #[test]
 fn marker_follows_the_level_of_the_paragraph() {
     // Level 1: left 1440, hanging 720 - the box starts at 2160 and
-    // the marker at 1440. The marker is the level-1 counter ("%2."),
-    // which starts at 1 like every fresh level.
+    // the marker at 1442 (T22g bias). The marker is the level-1
+    // counter ("%2."), which starts at 1 like every fresh level.
     let dir = TempDir::new("marker-level");
     let composed = compose(&dir, numbered(10, 1, "Alpha"));
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.runs.len(), 2);
-    assert_eq!(line.runs[0].x_tw.get(), 1440);
-    assert_eq!(line.runs[1].x_tw.get(), 2160);
+    assert_eq!(line.runs[0].x_tw.get(), 1442);
+    assert_eq!(line.runs[1].x_tw.get(), 2162);
 }
 
 #[test]
@@ -244,12 +245,12 @@ fn bullet_level_reports_feature_other_without_marker() {
     // A bullet level does not count: no marker renders and the
     // decision carries one honest Feature::Other reason naming the
     // bullet format. The level geometry still applies (T16b): the
-    // text boxes at 1440 with a single run.
+    // text boxes at 1442 (T22g bias) with a single run.
     let dir = TempDir::new("marker-bullet");
     let composed = compose(&dir, numbered(12, 0, "Alpha"));
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.runs.len(), 1);
-    assert_eq!(line.runs[0].x_tw.get(), 1440);
+    assert_eq!(line.runs[0].x_tw.get(), 1442);
     match &composed.decision {
         FallbackDecision::Fallback(reasons) => {
             assert_eq!(reasons.len(), 1);
@@ -274,9 +275,9 @@ fn wrapped_lines_carry_no_marker() {
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0].runs.len(), 2);
-    assert_eq!(lines[0].runs[0].x_tw.get(), 720);
+    assert_eq!(lines[0].runs[0].x_tw.get(), 722);
     assert_eq!(lines[1].runs.len(), 1);
-    assert_eq!(lines[1].runs[0].x_tw.get(), 1440);
+    assert_eq!(lines[1].runs[0].x_tw.get(), 1442);
 }
 
 #[test]
@@ -288,6 +289,6 @@ fn dangling_numid_renders_no_marker() {
     let composed = compose(&dir, numbered(999, 0, "Alpha"));
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.runs.len(), 1);
-    assert_eq!(line.runs[0].x_tw.get(), 720);
+    assert_eq!(line.runs[0].x_tw.get(), 722);
     assert_eq!(composed.decision, FallbackDecision::Convert);
 }

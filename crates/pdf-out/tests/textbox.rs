@@ -56,7 +56,10 @@ fn textbox_document() -> RenderDocument {
                     glyphs: vec![PlacedGlyph {
                         id,
                         advance_pt: 3.63,
+                        x_offset_pt: 0.0,
                     }],
+
+                    spans: Vec::new(),
                 }],
             }],
             textboxes: vec![RenderTextbox {
@@ -92,12 +95,16 @@ fn textbox_document() -> RenderDocument {
                             PlacedGlyph {
                                 id,
                                 advance_pt: 3.63,
+                                x_offset_pt: 0.0,
                             },
                             PlacedGlyph {
                                 id,
                                 advance_pt: 3.3,
+                                x_offset_pt: 0.0,
                             },
                         ],
+
+                        spans: Vec::new(),
                     }],
                 }],
             }],

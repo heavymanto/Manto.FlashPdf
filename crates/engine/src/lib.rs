@@ -22,6 +22,7 @@
 pub mod align;
 pub mod compose;
 mod image;
+pub mod labels;
 
 use std::path::Path;
 

@@ -31,6 +31,8 @@ fn black_run() -> LineRun {
         },
         underline: false,
         baseline_offset_tw: 0,
+        units_per_em: 1000,
+        tracking_tw: 0,
     }
 }
 
@@ -117,7 +119,10 @@ fn postscript_names_join_family_and_subfamily() {
 }
 
 /// One paragraph with a justified line then its last line, and an
-/// empty (pilcrow) paragraph, laid out on one A4 page.
+/// empty (pilcrow) paragraph, laid out on one A4 page. The glyphs
+/// are law-neutral (a 500-unit letter walks exactly 110 twips and
+/// emits its W; T22g): the scenario isolates the assembly, not the
+/// placement law.
 fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     let first = ComposedLine {
         alignment: Alignment::Justify,
@@ -128,25 +133,33 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         glyphs: vec![
             LineGlyph {
                 id: 40,
-                advance_pt: 30.0,
+                advance_pt: 5.5,
                 run: 0,
                 stretchable: false,
+                advance_units: 500,
+                x_offset_pt: 0.0,
             },
             LineGlyph {
                 id: 3,
-                advance_pt: 10.0,
+                advance_pt: 2.75,
                 run: 0,
                 stretchable: true,
+                advance_units: 250,
+                x_offset_pt: 0.0,
             },
             LineGlyph {
                 id: 41,
-                advance_pt: 30.0,
+                advance_pt: 5.5,
                 run: 0,
                 stretchable: false,
+                advance_units: 500,
+                x_offset_pt: 0.0,
             },
         ],
         images: Vec::new(),
-        width_pt: 70.0,
+        actual: Vec::new(),
+        uses: Vec::new(),
+        width_pt: 13.75,
     };
     let last = ComposedLine {
         alignment: Alignment::Justify,
@@ -156,12 +169,16 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         runs: vec![black_run()],
         glyphs: vec![LineGlyph {
             id: 42,
-            advance_pt: 30.0,
+            advance_pt: 5.5,
             run: 0,
             stretchable: false,
+            advance_units: 500,
+            x_offset_pt: 0.0,
         }],
         images: Vec::new(),
-        width_pt: 30.0,
+        actual: Vec::new(),
+        uses: Vec::new(),
+        width_pt: 5.5,
     };
     let pilcrow = ComposedLine {
         alignment: Alignment::Left,
@@ -170,6 +187,8 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         anchors: Vec::new(),
         runs: Vec::new(),
         glyphs: Vec::new(),
+        actual: Vec::new(),
+        uses: Vec::new(),
         images: Vec::new(),
         width_pt: 0.0,
     };
@@ -250,19 +269,24 @@ fn the_assembly_places_lines_by_page_and_section() {
     assert_eq!(document.pages[0].lines.len(), 3);
     assert_eq!(document.metadata.title.as_deref(), Some("Assembly probe"));
 
-    // The justified line is stretched: 360 - 70 = 290 pt over its
-    // single space -> 10 + 290 = 300.
+    // The justified line is stretched by the e-rule (T22g):
+    // N = 275 over the content, e = floor((7200 + 1 - 275)/1) =
+    // 6926, split 3463/3463 over the letter and the space.
     let stretched = &document.pages[0].lines[0];
     assert_eq!(stretched.baseline_tw, Twips::new(1000));
     assert_eq!(stretched.runs.len(), 1);
     assert_eq!(
-        stretched.runs[0].glyphs[1].advance_pt, 300.0,
-        "the assembly applies the w:jc law"
+        stretched.runs[0].glyphs[0].advance_pt, 178.64,
+        "the assembly applies the placement law to the letter"
+    );
+    assert_eq!(
+        stretched.runs[0].glyphs[1].advance_pt, 175.89,
+        "the assembly applies the placement law to the space"
     );
 
     // The last line of the paragraph is exempt.
     let last = &document.pages[0].lines[1];
-    assert_eq!(last.runs[0].glyphs[0].advance_pt, 30.0);
+    assert_eq!(last.runs[0].glyphs[0].advance_pt, 5.5);
 
     // The pilcrow line places no runs.
     assert!(
@@ -319,14 +343,14 @@ fn run_is_a_typed_entry_point() {
 }
 
 #[test]
-fn glyph_widths_normalize_to_the_thousand_unit_space() {
-    // The I-07 amendment law: the natural advance in pt, divided
-    // by the body size that produced it, times 1000 - the width in
-    // the 1000-unit glyph space, independent of the run size
-    // (kern-off: the shaped advance is the natural one).
-    assert_eq!(cli::compose::glyph_width_units(3.3, 11.0), 300);
-    assert_eq!(cli::compose::glyph_width_units(6.6, 13.2), 500);
-    // Rounding, both directions.
-    assert_eq!(cli::compose::glyph_width_units(3.335, 11.0), 303);
-    assert_eq!(cli::compose::glyph_width_units(3.34, 11.0), 304);
+fn glyph_widths_floor_from_the_font_units() {
+    // The I-07 amendment law (T22g): the natural advance in font
+    // units scaled by the units-per-em, FLOORED - the /W law of the
+    // golden master (ENG-13: 1050 units at 2048 upem -> 512, where
+    // the pt-based rounding of T12 gave 513).
+    assert_eq!(cli::compose::glyph_width_units(1050, 2048), 512);
+    assert_eq!(cli::compose::glyph_width_units(500, 1000), 500);
+    // The floor, both directions.
+    assert_eq!(cli::compose::glyph_width_units(2047, 2048), 999);
+    assert_eq!(cli::compose::glyph_width_units(2050, 2048), 1000);
 }

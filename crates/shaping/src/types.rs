@@ -52,6 +52,13 @@ pub struct ShapedText {
 }
 
 impl ShapedText {
+    /// The number of shaped glyphs (I-05 amendment, T22g, ratifica
+    /// differita): the policy gates read the decomposition and
+    /// ligature counts as their observable.
+    pub fn glyph_count(&self) -> usize {
+        self.glyphs.len()
+    }
+
     /// The data of one glyph (I-05 amendment): run index, glyph id,
     /// advance and offsets in pt, and the covered text (the cluster).
     /// The glyph-to-Unicode map of the ToUnicode CMap (I-07) is
@@ -62,6 +69,7 @@ impl ShapedText {
             run: glyph.run,
             id: glyph.id,
             advance_pt: self.prefix[index + 1] - self.prefix[index],
+            advance_units: glyph.advance_units,
             x_offset_pt: glyph.x_offset_pt,
             y_offset_pt: glyph.y_offset_pt,
             cluster: self
@@ -81,6 +89,13 @@ impl ShapedText {
     pub fn run_size_pt(&self, run: usize) -> f64 {
         self.runs[run].size_pt
     }
+
+    /// The units-per-em of a run's face (I-05 amendment, T22g,
+    /// ratifica differita): the denominator of the unit -> twip
+    /// conversion of the placement law.
+    pub fn run_units_per_em(&self, run: usize) -> u16 {
+        self.runs[run].units_per_em
+    }
 }
 
 /// Per-glyph exposure of the shaper output (I-05 amendment): what
@@ -94,6 +109,11 @@ pub struct GlyphData<'a> {
     pub id: u32,
     /// Horizontal advance in pt.
     pub advance_pt: f64,
+    /// Natural horizontal advance in font units (I-05 amendment,
+    /// T22g): straight from the shaper positions, before the T12e
+    /// fold and the tracking - the integer-pen and /W laws consume
+    /// it.
+    pub advance_units: i32,
     /// Placement offset in pt (GPOS marks; zero without positioning).
     pub x_offset_pt: f64,
     /// Placement offset in pt (GPOS marks; zero without positioning).
@@ -116,6 +136,9 @@ pub(crate) struct RunInfo {
     pub(crate) descent_pt: f64,
     /// R-02 par. 4.4: `round((asc + gap - desc) / upem * size * 20)`.
     pub(crate) single_tw: i32,
+    /// Units per em of the run's face (T22g): the denominator of
+    /// the unit -> twip conversion of the placement law.
+    pub(crate) units_per_em: u16,
 }
 
 /// One shaped glyph (internal): the byte range of the text it covers
@@ -129,6 +152,9 @@ pub(crate) struct Glyph {
     pub(crate) run: usize,
     /// Glyph id in the face (rustybuzz codepoint).
     pub(crate) id: u32,
+    /// Natural advance in font units (T22g): the raw shaper
+    /// position, before the T12e fold and the tracking.
+    pub(crate) advance_units: i32,
     /// GPOS placement offset in pt.
     pub(crate) x_offset_pt: f64,
     /// GPOS placement offset in pt.

@@ -131,12 +131,16 @@ fn underlined_document(underline: bool) -> RenderDocument {
                         PlacedGlyph {
                             id: glyph_id(&spec, 'H'),
                             advance_pt: 3.63,
+                            x_offset_pt: 0.0,
                         },
                         PlacedGlyph {
                             id: glyph_id(&spec, 'i'),
                             advance_pt: 2.42,
+                            x_offset_pt: 0.0,
                         },
                     ],
+
+                    spans: Vec::new(),
                 }],
             }],
             rules: Vec::new(),

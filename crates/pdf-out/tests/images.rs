@@ -71,7 +71,10 @@ fn text_line(baseline: i32) -> RenderLine {
             glyphs: vec![PlacedGlyph {
                 id: glyph_id(&spec, 'H'),
                 advance_pt: 3.63,
+                x_offset_pt: 0.0,
             }],
+
+            spans: Vec::new(),
         }],
         images: Vec::new(),
     }

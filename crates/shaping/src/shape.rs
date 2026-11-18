@@ -25,9 +25,10 @@ struct PlanEntry {
 }
 
 /// Plan identity: the face (bytes pointer + index), the segment
-/// properties the plan was compiled for and the kerning policy -
-/// the feature set lives in the plan, so on/off needs two plans
-/// (T12e, I-05 amendment).
+/// properties the plan was compiled for and the kerning/ligature
+/// policies - the feature set lives in the plan, so every on/off
+/// combination needs its own plan (T12e, I-05 amendment; T22g adds
+/// the ligature axis).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct PlanKey {
     bytes: usize,
@@ -35,6 +36,7 @@ struct PlanKey {
     direction: Direction,
     script: Script,
     kern: bool,
+    no_liga: bool,
 }
 
 /// The shaping feature policy of the golden (T10 L2 evidence,
@@ -51,20 +53,40 @@ struct PlanKey {
 /// ECMA half-point threshold) turns the feature on: the Title
 /// styles of this corpus do (kern 28 at 26 pt).
 ///
-/// `ccmp` is off (reviewer decision, 11 Nov 2026): Cambria's
-/// `ccmp` splits precomposed letters ("è") into base plus combining
-/// mark, sharing one cluster; the reference embeds the precomposed
-/// glyph and the text channel would read "eè". With `ccmp` off the
-/// cmap glyph is used as is.
-fn plan_features(kern: bool) -> Vec<rustybuzz::Feature> {
-    vec![
-        rustybuzz::Feature::new(
-            rustybuzz::ttf_parser::Tag::from_bytes(b"kern"),
-            u32::from(kern),
+/// `ccmp` stays ON (T22g, black-box evidence `TMP\t22\fix3\`): the
+/// reference itself decomposes the precomposed letters - Cambria's
+/// `ccmp` splits "è" into the base `e` (advance 999) plus a
+/// zero-advance combining mark (xoff -194), exactly what the LO
+/// references draw (probe `loprobe.py`, ToUnicode of every ref: the
+/// base keeps its plain-letter cid, the mark cid is unmapped and the
+/// cluster is covered by an `/Span<</ActualText>>` in the content
+/// stream). The 11 Nov 2026 decision to turn `ccmp` off rested on a
+/// text-channel premise ("poppler would read eè") that the evidence
+/// refutes: poppler extracts the NFC cluster from the ActualText
+/// span. Inversion ratified in deferred campaign review.
+///
+/// `liga` follows the reference too (T22g probe `loprobe.py`,
+/// matrix font x italic x tracking): the golden ligates Calibri
+/// ("ti", "tt", "ffi" - the `ti` ligature gid415 fires in every
+/// Calibri face, Cambria never ligates) but a run with tracking
+/// (`w:spacing` != 0) is emitted WITHOUT ligatures by the reference
+/// in every face and style. So `liga` is on by default and off for
+/// tracked runs - the corpus Title (spacing 5) and Subtitle
+/// (spacing 15) styles are the tracked ones.
+fn plan_features(kern: bool, no_liga: bool) -> Vec<rustybuzz::Feature> {
+    let mut features = vec![rustybuzz::Feature::new(
+        rustybuzz::ttf_parser::Tag::from_bytes(b"kern"),
+        u32::from(kern),
+        ..,
+    )];
+    if no_liga {
+        features.push(rustybuzz::Feature::new(
+            rustybuzz::ttf_parser::Tag::from_bytes(b"liga"),
+            0,
             ..,
-        ),
-        rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(b"ccmp"), 0, ..),
-    ]
+        ));
+    }
+    features
 }
 
 /// The shaper (I-05): one shape plan per face and segment properties,
@@ -144,6 +166,10 @@ impl Shaper {
                 direction,
                 script,
                 run.kern,
+                // T22g: a tracked run is emitted without ligatures by
+                // the reference (probe matrix font x italic x tracking
+                // in `TMP\t22\fix3\loprobe.py`).
+                run.tracking_pt != 0.0,
             );
 
             let shaped = rustybuzz::shape_with_plan(&face, &plan, buffer);
@@ -163,6 +189,7 @@ impl Shaper {
                 ascent_pt,
                 descent_pt,
                 single_tw,
+                units_per_em: u16::try_from(face.units_per_em()).unwrap_or(1000),
             });
 
             // Clusters are byte offsets in the run text; the next
@@ -180,8 +207,12 @@ impl Shaper {
             // and total widths are unchanged and the downstream
             // stays advance-only. Only non-first glyphs fold - a
             // pair never crosses a run boundary (K4) and the first
-            // glyph of a run starts at the run origin. Mark placement
-            // offsets are out of scope (ccmp off, no mark features).
+            // glyph of a run starts at the run origin. T22g (ratifica
+            // differita): zero-advance marks are exempt from the fold
+            // - their placement offset is the GPOS mark-to-base
+            // anchoring the golden master emits as a TJ adjustment at
+            // the pen (verbale section 12); the fold used to absorb it
+            // into the base advance, destroying it.
             let mut advances: Vec<f64> = positions
                 .iter()
                 .map(|position| position.x_advance as f64 / upem * size)
@@ -192,7 +223,7 @@ impl Shaper {
                 .collect();
             for glyph in 1..count {
                 let offset = x_offsets[glyph];
-                if offset != 0.0 {
+                if offset != 0.0 && positions[glyph].x_advance != 0 {
                     advances[glyph - 1] += offset;
                     advances[glyph] -= offset;
                     x_offsets[glyph] = 0.0;
@@ -223,6 +254,7 @@ impl Shaper {
                 glyphs.push(Glyph {
                     run: run_info_index,
                     id: info.glyph_id,
+                    advance_units: positions[index].x_advance,
                     x_offset_pt: x_offsets[index],
                     y_offset_pt: positions[index].y_offset as f64 / upem * size,
                     byte_start,
@@ -240,11 +272,13 @@ impl Shaper {
     }
 
     /// The compiled plan for a face and segment properties, cached
-    /// per face and kerning policy: the key is the face bytes
-    /// address (pinned by the entry for as long as it lives) plus
-    /// index, direction, script and the kern flag (T12e). Built
-    /// outside the lock on first sight - plan compilation is the
-    /// expensive part, the lock only guards the map.
+    /// per face and kerning/ligature policy: the key is the face
+    /// bytes address (pinned by the entry for as long as it lives)
+    /// plus index, direction, script and the kern/no-liga flags
+    /// (T12e; no-liga added by T22g). Built outside the lock on
+    /// first sight - plan compilation is the expensive part, the
+    /// lock only guards the map.
+    #[allow(clippy::too_many_arguments)] // the key axes, no natural grouping (T22g)
     fn plan_for(
         &self,
         face: &rustybuzz::Face<'_>,
@@ -253,6 +287,7 @@ impl Shaper {
         direction: Direction,
         script: Script,
         kern: bool,
+        no_liga: bool,
     ) -> Arc<ShapePlan> {
         let key = PlanKey {
             bytes: Arc::as_ptr(bytes) as *const u8 as usize,
@@ -260,6 +295,7 @@ impl Shaper {
             direction,
             script,
             kern,
+            no_liga,
         };
         let cached = {
             let cache = self.plans.lock().expect("shaper plan cache poisoned");
@@ -273,7 +309,7 @@ impl Shaper {
                     direction,
                     Some(script),
                     None,
-                    &plan_features(kern),
+                    &plan_features(kern, no_liga),
                 ));
                 self.plans
                     .lock()

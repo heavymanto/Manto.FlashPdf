@@ -425,8 +425,8 @@ fn center_tab_keeps_the_space_mirror() {
     assert_eq!(runs[1].glyphs[0].advance_pt, 2.75);
     assert_eq!(
         runs[2].x_tw.get(),
-        1215,
-        "the post flows after pre + space (720 + 495)"
+        1217,
+        "the post flows after pre + space (720 + 2 + 495)"
     );
 }
 
@@ -440,7 +440,7 @@ fn tab_without_stops_keeps_the_space_mirror() {
     assert_eq!(runs[1].glyphs.len(), 1);
     assert_eq!(
         runs[2].x_tw.get(),
-        1215,
-        "the post flows after pre + space (720 + 495)"
+        1217,
+        "the post flows after pre + space (720 + 2 + 495)"
     );
 }

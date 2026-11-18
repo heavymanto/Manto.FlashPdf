@@ -26,6 +26,10 @@
 //! `w:ind w:left="567" w:hanging="567"` the thread is 2993 tw =
 //! 149.65 pt and the first line boxes at the column (178.0 pt):
 //! first line 5 words, following lines 4.
+//!
+//! T22g regeneration: every placed origin carries the +2 twips bias
+//! of the LO emission law (the glyphs are law-neutral, so only the
+//! origins and the stretched sum move).
 
 mod support;
 
@@ -132,8 +136,8 @@ fn hanging_pulls_the_first_line_into_the_zone() {
     assert_eq!(lines[0].runs.len(), 1);
     assert_eq!(
         lines[0].runs[0].x_tw.get(),
-        720,
-        "the first line sits at the column"
+        722,
+        "the first line sits at the column (plus the T22g bias)"
     );
     assert_eq!(
         lines[0].runs[0].glyphs.len(),
@@ -142,15 +146,15 @@ fn hanging_pulls_the_first_line_into_the_zone() {
     );
     assert_eq!(
         lines[1].runs[0].x_tw.get(),
-        1287,
-        "the second line sits at left"
+        1289,
+        "the second line sits at left (plus the bias)"
     );
     assert_eq!(
         lines[1].runs[0].glyphs.len(),
         27,
         "4 words = 24 letters + 3 spaces"
     );
-    assert_eq!(lines[2].runs[0].x_tw.get(), 1287);
+    assert_eq!(lines[2].runs[0].x_tw.get(), 1289);
     assert_eq!(lines[2].runs[0].glyphs.len(), 6);
 }
 
@@ -170,21 +174,21 @@ fn first_line_pushes_right_and_wins_over_hanging() {
     assert_eq!(lines.len(), 3, "3 + 4 + 1 words on three lines");
     assert_eq!(
         lines[0].runs[0].x_tw.get(),
-        1854,
-        "the first line sits at left + firstLine"
+        1856,
+        "the first line sits at left + firstLine (plus the bias)"
     );
     assert_eq!(
         lines[0].runs[0].glyphs.len(),
         20,
         "3 words = 18 letters + 2 spaces"
     );
-    assert_eq!(lines[1].runs[0].x_tw.get(), 1287);
+    assert_eq!(lines[1].runs[0].x_tw.get(), 1289);
     assert_eq!(
         lines[1].runs[0].glyphs.len(),
         27,
         "4 words = 24 letters + 3 spaces"
     );
-    assert_eq!(lines[2].runs[0].x_tw.get(), 1287);
+    assert_eq!(lines[2].runs[0].x_tw.get(), 1289);
     assert_eq!(lines[2].runs[0].glyphs.len(), 6);
 }
 
@@ -198,7 +202,7 @@ fn paragraph_without_indent_keeps_one_box() {
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 2);
     for line in lines {
-        assert_eq!(line.runs[0].x_tw.get(), 720);
+        assert_eq!(line.runs[0].x_tw.get(), 722);
         assert_eq!(line.runs[0].glyphs.len(), 34);
     }
 }
@@ -233,8 +237,8 @@ fn effective_numbering_keeps_the_marker_zone_law() {
     for line in lines {
         assert_eq!(
             line.runs[0].x_tw.get(),
-            1440,
-            "every line sits at the level left, the first line is not pulled into the zone"
+            1442,
+            "every line sits at the level left (plus the bias), the first line is not pulled into the zone"
         );
     }
     assert_eq!(lines[0].runs[0].glyphs.len(), 27);
@@ -265,7 +269,7 @@ fn page_break_segment_resumes_the_thread_box() {
     let composed = compose(&dir, &body);
     let first = &composed.document.pages[0].lines;
     assert_eq!(first.len(), 1, "the pre-break segment fits one line");
-    assert_eq!(first[0].runs[0].x_tw.get(), 720);
+    assert_eq!(first[0].runs[0].x_tw.get(), 722);
     assert_eq!(
         first[0].runs[0].glyphs.len(),
         34,
@@ -278,7 +282,7 @@ fn page_break_segment_resumes_the_thread_box() {
         "the post-break segment breaks at the thread"
     );
     for line in second {
-        assert_eq!(line.runs[0].x_tw.get(), 1287);
+        assert_eq!(line.runs[0].x_tw.get(), 1289);
         assert_eq!(line.runs[0].glyphs.len(), 27);
     }
 }
@@ -300,9 +304,13 @@ fn justified_first_line_stretches_against_the_first_box() {
     let composed = compose(&dir, &body);
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines[0].runs[0].x_tw.get(), 720);
+    assert_eq!(lines[0].runs[0].x_tw.get(), 722);
+    // T22g: the e-rule gives N = 3520, e = floor(41/4) = 10 split
+    // 5/5 per gap; the emitted sum is 26*5.5 + 4*5.742 + 4*2.992 =
+    // 177.936 pt (the per-mille law drifts a hair under the box,
+    // like the golden master).
     assert!(
-        (advance_sum(&lines[0]) - 178.0).abs() < 1e-6,
+        (advance_sum(&lines[0]) - 177.936).abs() < 1e-6,
         "the first line stretches to the first box, got {}",
         advance_sum(&lines[0])
     );

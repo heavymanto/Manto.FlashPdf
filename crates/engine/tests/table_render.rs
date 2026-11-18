@@ -447,14 +447,15 @@ fn cell_text_lands_in_the_page_lines_sorted_by_baseline() {
     // The two wrapped lines of the wide text anchor at 1359 and
     // 1579; the body line stays at 896. The cell lines land in
     // `page.lines` through the same `w:jc` placement (left-aligned:
-    // the first glyph starts at the cell box left 720).
+    // the first glyph starts at the cell box left 720 plus the T22g
+    // +2 bias).
     let dir = TempDir::new("render-cell-text");
     let body = table(&[4000], &row(&cell(4000, "", &para(&wide_text()))));
     let composed = fixture(&dir, (11906, 16838), &body);
     assert_eq!(baselines(&composed, 0), vec![896, 1359, 1579]);
     let cell_line = &composed.document.pages[0].lines[1];
     assert_eq!(cell_line.runs.len(), 1);
-    assert_eq!(cell_line.runs[0].x_tw, Twips::new(720));
+    assert_eq!(cell_line.runs[0].x_tw, Twips::new(722));
     assert!(!cell_line.runs[0].glyphs.is_empty(), "the cell text shaped");
 }
 

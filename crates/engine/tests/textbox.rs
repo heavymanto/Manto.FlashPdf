@@ -286,7 +286,7 @@ fn e_left_textbox_line_starts_at_the_left_inset() {
     assert_eq!(lines.len(), 1, "the short line does not wrap");
     assert_eq!(
         lines[0].runs[0].x_tw.get(),
-        117,
-        "the line origin is the left inset, not the box edge"
+        119,
+        "the line origin is the left inset, not the box edge (plus the T22g bias)"
     );
 }

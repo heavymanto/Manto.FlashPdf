@@ -146,7 +146,8 @@ fn br_line_breaks_the_line_end_to_end() {
     // mirror) the four words fit one line (140.25 pt <= 178.0); with
     // the law the line closes at the br: two lines of 13 glyphs each
     // (2 words = 12 letters + 1 space, the br itself contributes no
-    // glyph), both at the column, and the page does NOT close.
+    // glyph), both at the column (plus the T22g +2 bias), and the
+    // page does NOT close.
     let dir = TempDir::new("br-core");
     let body = para_br("", BR, &words(2), &words(2));
     let composed = compose(&dir, &body);
@@ -158,7 +159,7 @@ fn br_line_breaks_the_line_end_to_end() {
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 2, "the line closes at the br");
     for line in lines {
-        assert_eq!(line.runs[0].x_tw.get(), 720, "both lines sit at the column");
+        assert_eq!(line.runs[0].x_tw.get(), 722, "both lines sit at the column");
         assert_eq!(
             line.runs[0].glyphs.len(),
             13,
@@ -170,12 +171,12 @@ fn br_line_breaks_the_line_end_to_end() {
 #[test]
 fn br_line_resumes_the_thread_box_not_the_first_line() {
     // The T18a law meets the br: `left=567 hanging=567` gives the
-    // first line the column box (178.0 pt, x 720) and the thread
-    // 149.65 pt (x 1287). Four words before the br fit the first box
-    // (140.25); the unit after the br breaks at the THREAD - four
-    // words (140.25 <= 149.65) on one line at x 1287. Joined, the
-    // eight words would wrap 5 + 3 (the second line carrying 20
-    // glyphs, not 27).
+    // first line the column box (178.0 pt, x 722 with the T22g bias)
+    // and the thread 149.65 pt (x 1289). Four words before the br fit
+    // the first box (140.25); the unit after the br breaks at the
+    // THREAD - four words (140.25 <= 149.65) on one line at x 1289.
+    // Joined, the eight words would wrap 5 + 3 (the second line
+    // carrying 20 glyphs, not 27).
     let dir = TempDir::new("br-thread");
     let body = para_br(
         r#"<w:ind w:left="567" w:hanging="567"/>"#,
@@ -188,13 +189,13 @@ fn br_line_resumes_the_thread_box_not_the_first_line() {
     assert_eq!(lines.len(), 2);
     assert_eq!(
         lines[0].runs[0].x_tw.get(),
-        720,
+        722,
         "the first line keeps the first box"
     );
     assert_eq!(lines[0].runs[0].glyphs.len(), 27, "4 words before the br");
     assert_eq!(
         lines[1].runs[0].x_tw.get(),
-        1287,
+        1289,
         "the line after the br resumes the thread box"
     );
     assert_eq!(
@@ -220,7 +221,7 @@ fn text_before_br_wraps_first_when_too_long() {
     let composed = compose(&dir, &body);
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 4, "5 + 4 + 1 wrapped, then the post-br line");
-    let expected = [(720, 34), (1287, 27), (1287, 6), (1287, 13)];
+    let expected = [(722, 34), (1289, 27), (1289, 6), (1289, 13)];
     for (line, (x, glyphs)) in lines.iter().zip(expected) {
         assert_eq!(line.runs[0].x_tw.get(), x);
         assert_eq!(line.runs[0].glyphs.len(), glyphs);

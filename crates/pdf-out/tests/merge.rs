@@ -68,7 +68,10 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
                     glyphs: vec![PlacedGlyph {
                         id: support::glyph_id(spec, spec.glyphs[0].0),
                         advance_pt: 3.63,
+                        x_offset_pt: 0.0,
                     }],
+
+                    spans: Vec::new(),
                 }],
             }],
             rules: Vec::new(),
@@ -137,7 +140,10 @@ fn merge_unifies_the_font_table_and_remaps_the_runs() {
         glyphs: vec![PlacedGlyph {
             id: support::glyph_id(&face_b(), 'B'),
             advance_pt: 2.42,
+            x_offset_pt: 0.0,
         }],
+
+        spans: Vec::new(),
     });
 
     let merged = merge(&[x_first, x_second]).expect("the two documents merge");

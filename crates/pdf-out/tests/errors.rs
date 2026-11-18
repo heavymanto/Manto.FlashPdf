@@ -43,8 +43,11 @@ fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
                         .map(|id| PlacedGlyph {
                             id: *id,
                             advance_pt: 3.0,
+                            x_offset_pt: 0.0,
                         })
                         .collect(),
+
+                    spans: Vec::new(),
                 }],
             }],
             rules: Vec::new(),

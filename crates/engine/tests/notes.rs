@@ -253,8 +253,8 @@ fn footnote_renders_the_area_end_to_end() {
     assert_eq!(note_line.runs[0].baseline_offset_tw.get(), 0);
     assert_eq!(
         note_line.runs[0].x_tw.get(),
-        720,
-        "the auto-mark sits at text left"
+        722,
+        "the auto-mark sits at text left (plus the T22g bias)"
     );
     assert_eq!(
         note_line.runs[1].size_pt, 6.4,
