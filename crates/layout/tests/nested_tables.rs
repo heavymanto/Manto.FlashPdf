@@ -454,9 +454,13 @@ fn a_row_ending_with_a_nested_table_anchors_the_next_paragraph() {
     // LN5: the departing unit of the row is the deepest placed
     // line, nested lines included - the nested first line at 1520,
     // not the leading paragraph at 1210 (which would sit ~40 pt
-    // too high on leg-10). The outgoing table->paragraph law then
-    // steps round(D + A) + extra + before + bt from it:
-    // 1520 + 300 + 0 + 0 + 10 = 1830.
+    // too high on leg-10). LN6 (T22i, leg-10 p6): the outgoing
+    // table->paragraph step stacks the FULL border pile below the
+    // departing line - round(D + A) + extra + before + the
+    // departing table's border plus every ancestor's:
+    // 1520 + 300 + 0 + 0 + 10 (nested) + 10 (host) = 1840. The
+    // pre-T22i law stopped at the first border (1830), 11 tw short
+    // of LibreOffice on the leg-10 measurement.
     let document = doc(
         vec![para()],
         vec![
@@ -468,7 +472,63 @@ fn a_row_ending_with_a_nested_table_anchors_the_next_paragraph() {
     let pages = run(&document);
     assert_eq!(pages.len(), 1);
     assert_eq!(pages[0].lines.len(), 1);
-    assert_eq!(pages[0].lines[0].baseline_tw, 1830);
+    assert_eq!(pages[0].lines[0].baseline_tw, 1840);
+}
+
+#[test]
+fn a_doubly_nested_exit_stacks_the_whole_pile() {
+    // LN6 by construction (no LibreOffice specimen - declared
+    // lacuna): a chain host -> middle -> inner walks the whole
+    // pile. The host opens at the page top (b0 = 1000) with a
+    // table-only cell (LN3's opening law), the middle's cell is
+    // table-only too, so the inner table carries the only line.
+    // The exit step from the inner line is the natural term plus
+    // THREE borders (inner + middle + host): the anchors are the
+    // green T22b walk, only the outgoing step changes.
+    let middle_cell = TableCellFlow {
+        paragraphs: Vec::new(),
+        blocks: vec![CellBlock::Table(2)],
+    };
+    let middle = TableFlow {
+        section: 0,
+        border_tw: 10,
+        left_offset_tw: -108,
+        grid: vec![1500, 1500],
+        rows: vec![TableRowFlow {
+            cells: vec![middle_cell],
+        }],
+        nested: Some(NestedGeometry {
+            left_rel_tw: 108,
+            clip_rel_tw: 3010,
+        }),
+    };
+    let document = doc(
+        vec![para()],
+        vec![
+            host_table(vec![host_row(vec![host_cell_table_only()])]),
+            middle,
+            nested_table(vec![nested_row(1)]),
+        ],
+        vec![FlowBlock::Table(0), FlowBlock::Paragraph(0)],
+    );
+    let pages = run(&document);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0].tables.len(), 3, "one entry per table");
+    // The inner line: the deepest placed unit of the walk. The
+    // table-only opening law chains twice - host b0 = 1000,
+    // content 1010; middle boundary 1010, content 1020; inner
+    // boundary 1020, content 1030, first line 1230.
+    let inner = pages[0].tables[2]
+        .rows
+        .iter()
+        .flat_map(|row| row.lines.iter())
+        .map(|line| line.baseline_tw)
+        .max()
+        .expect("the inner table places its line");
+    assert_eq!(inner, 1230);
+    // The pile: natural 300 + inner 10 + middle 10 + host 10.
+    assert_eq!(pages[0].lines[0].baseline_tw, inner + 330);
+    assert_eq!(pages[0].lines[0].baseline_tw, 1560);
 }
 
 // --- validation ---------------------------------------------------------------
