@@ -44,6 +44,11 @@ pub struct FaceSpec {
     pub hhea: (i16, i16, i16),
     /// post header: underline position, underline thickness.
     pub post: (i16, i16),
+    /// OS/2 win box: usWinAscent, usWinDescent (both positive). The
+    /// highlight law of T23 reads it from `RenderFont` (composition
+    /// data, not parsed here: the minimal fixture font carries no
+    /// OS/2 table).
+    pub win: (i16, i16),
     /// (character, advance in font units). Glyph ids are assigned in
     /// ascending codepoint order starting from 1; `.notdef` (glyph
     /// 0) advances 0.
@@ -58,6 +63,7 @@ impl FaceSpec {
             units_per_em: 1000,
             hhea: (800, -200, 0),
             post: (-100, 50),
+            win: (900, 200),
             glyphs: Vec::new(),
         }
     }
@@ -85,6 +91,12 @@ impl FaceSpec {
     /// Sets the post header underline metrics (position, thickness).
     pub fn with_post(mut self, position: i16, thickness: i16) -> Self {
         self.post = (position, thickness);
+        self
+    }
+
+    /// Sets the OS/2 win box (ascent, descent, both positive).
+    pub fn with_win(mut self, ascent: i16, descent: i16) -> Self {
+        self.win = (ascent, descent);
         self
     }
 }
