@@ -80,6 +80,33 @@ accettabile / 0 diverso, quality gate 26/26 = 100% of the text-only
 slice. Evidence: TMP/t18/t18a (diff-lines-freeze.txt,
 raster-gate.txt).
 
+Fourth re-freeze (18 Nov 2026, T22g, campaign): the unified glyph
+advance law (law_advance single law for r >= 1, span push, cluster
+re-anchoring in place_line_law; ccmp on, zero-advance marks exempt
+from the fold, no_liga axis for tracked runs) makes the pen
+positions match the reference exactly - 31/31 glyphs on the com-01
+"Corso delle Nazioni 82 - Padova" line, where the previous build
+drifted up to 0.1 pt. Class movements: synthetic/tec-02 moved
+accettabile -> identico (0.98350); features/f-02 (0.97933) and
+synthetic/mkt-01 (0.97995) fell below the 0.98 knife edge ->
+accettabile. New state: 3 identico / 23 accettabile / 0 diverso
+(first freeze with zero diverso), quality gate 26/26 = 100%.
+
+Adjudication of the 100 dpi deltas (R-14, deferred ratification):
+12/26 documents measure 0.003-0.010 SSIM lower than the previous
+build at 100 dpi while the content is strictly closer to the
+reference. Evidence chain (TMP/t22/fix3, VERBALE-fix3.md): at 400
+dpi 0/26 are worse and every document improves +0.020..+0.059
+(min SSIM 0.9926..0.9998, dpi400.txt); the com-01 line renders
+pixel-perfect at 400 dpi (|ref-new| = 0, line400.txt); all 31 line
+glyph records are byte-identical across old/new/ref fonts and the
+FontFile2 transplant changes nothing (transplant.txt); the loss is
+FreeType grid-fitting phase noise at 15.28 ppem (100 dpi, 11 pt),
+where pens within ~0.1 px of a pixel boundary snap whole glyphs by
+1 px (n and P of the com-01 line, np100.txt). The classes are
+frozen as measured; the noise does not reverse under the frozen
+thresholds (no document is anywhere near 0.93).
+
 Usage (from the repo root or anywhere):
     python -X utf8 tools/fixgen_t12_l3.py
 """

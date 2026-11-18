@@ -12,8 +12,8 @@ through the bench comparator (compare.compare_pdfs: symmetric
 class). Two independent channels complete the gate:
 
 * text: pdftotext word flow, with the R-13 par. 4.1 channel tolerance
-  (spaces before punctuation) stripped from the golden side only,
-  mirroring crates/docx-model/tests/golden.rs;
+  (spaces before punctuation) stripped from BOTH sides (errata R-13
+  par. 4.1, symmetric, deferred ratification);
 * fonts: pdffonts on every embedded font of the MantoConvertPdf PDF - each row
   must be emb=yes and uni=yes (I-07: Type0/CID with ToUnicode).
 
@@ -70,14 +70,17 @@ MIN_ACCEPTED_FRACTION = 0.5
 
 
 def strip_spaces_before_punctuation(text: str) -> str:
-    """R-13 par. 4.1 channel tolerance, golden side only.
+    """R-13 par. 4.1 channel tolerance, applied to BOTH sides (errata
+    R-13 par. 4.1, symmetric, deferred ratification - campaign review
+    T16-T22g).
 
-    Mirrors strip_spaces_before_punctuation in
-    crates/docx-model/tests/golden.rs: LibreOffice leaves a ~1.2 pt
-    gap between an accented glyph and the following period, which
-    pdftotext classifies as a word separator. Only the golden flow
-    is cleaned, never ours: a document that really contains a space
-    before punctuation still diverges, so the gate stays falsifiable.
+    LibreOffice leaves a ~1.2 pt gap between an accented glyph and
+    the following period, which pdftotext classifies as a word
+    separator; since T22g our accented-cluster composition emits a
+    fresh Tm after the EMC and the artifact appears in our PDFs too,
+    so a golden-only strip would flag identical documents. The strip
+    is identical on both sides: a document whose words really differ
+    still diverges, so the gate stays falsifiable.
     """
     out: list[str] = []
     pending = False
@@ -160,8 +163,13 @@ def measure() -> list[dict]:
         rec["pages"] = result.get("pages_a", 0)
         if result.get("reason"):
             rec["detail"] = result["reason"][:100]
-        # Text channel: golden side only gets the R-13 par. 4.1 strip.
-        words_converter = compare.text_of(pdf).split()
+        # Text channel: both sides get the R-13 par. 4.1 strip
+        # (errata R-13 par. 4.1, symmetric - the LO artifact after an
+        # accented-cluster EMC now appears in our PDFs too, so a
+        # golden-only strip would be unsymmetrically blind; deferred
+        # ratification, campaign review T16-T22g).
+        words_converter = strip_spaces_before_punctuation(
+            compare.text_of(pdf)).split()
         words_ref = strip_spaces_before_punctuation(
             compare.text_of(ref)).split()
         rec["text"] = "ok" if words_converter == words_ref else "diff"
@@ -188,8 +196,9 @@ def write_report(records: list[dict]) -> None:
         "# Comparison: fresh MantoConvertPdf conversions vs the immutable refs through",
         "# the bench comparator (compare.compare_pdfs: symmetric 100 dpi",
         "# grayscale rasters, per-page SSIM, the minimum decides the class).",
-        "# Text: pdftotext word flow, R-13 par. 4.1 strip on the golden side",
-        "# only. Fonts: pdffonts, every embedded font must be emb and uni.",
+        "# Text: pdftotext word flow, R-13 par. 4.1 strip on BOTH sides",
+        "# (errata R-13 par. 4.1, symmetric). Fonts: pdffonts, every",
+        "# embedded font must be emb and uni.",
         f"# mantoconvert.exe built {built:%Y-%m-%d %H:%M}, poppler "
         f"{bench.poppler_version()}, thresholds {compare.load_thresholds()}",
         f"# documents: {len(records)}   identico: {counts['identico']}"

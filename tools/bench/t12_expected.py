@@ -24,7 +24,7 @@ that moved on the whole slice."""
 #: (tier, id, class) of every document of the gate.
 EXPECTED: list[tuple[str, str, str]] = [
     ("features", "f-01", "accettabile"),
-    ("features", "f-02", "identico"),
+    ("features", "f-02", "accettabile"),
     ("features", "f-04", "accettabile"),
     ("features", "f-05", "accettabile"),
     ("features", "f-06", "accettabile"),
@@ -33,12 +33,12 @@ EXPECTED: list[tuple[str, str, str]] = [
     ("synthetic", "com-02", "accettabile"),
     ("synthetic", "leg-01", "accettabile"),
     ("synthetic", "leg-02", "accettabile"),
-    ("synthetic", "mkt-01", "identico"),
+    ("synthetic", "mkt-01", "accettabile"),
     ("synthetic", "mkt-02", "accettabile"),
     ("synthetic", "sci-01", "accettabile"),
     ("synthetic", "sci-02", "accettabile"),
     ("synthetic", "tec-01", "accettabile"),
-    ("synthetic", "tec-02", "accettabile"),
+    ("synthetic", "tec-02", "identico"),
     ("laundered", "com-01", "accettabile"),
     ("laundered", "com-02", "accettabile"),
     ("laundered", "leg-01", "accettabile"),
