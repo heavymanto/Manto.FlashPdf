@@ -43,6 +43,13 @@
 //! margin: stop x 3720, post_start 128.0 pt, pen 22.0 pt ->
 //! floor(106 / 2.75) = 38 dots. The second fixture face "ProbeDot"
 //! advances '.' 4.4 pt -> floor(106 / 4.4) = 24 dots.
+//!
+//! The T25 boundary faces "ProbeFrac" ('.' 2.772 pt = 55.44 tw ->
+//! g 55) and "ProbeFrac2" ('.' 3.19 pt = 63.8 tw -> g 63) exist
+//! because a whole-twip pitch cannot discriminate the leader stop
+//! law's margin: with W = pos - 880 tw, a stop at pos 1157 gives
+//! W = 277 = 5*55 + 2, where LibreOffice draws the fifth dot and a
+//! float floor against the exact pitch drops it.
 
 mod support;
 
@@ -118,6 +125,37 @@ fn probe_face() -> FaceSpec {
 fn dot_face() -> FaceSpec {
     let mut spec = FaceSpec::probe().with_glyph('.', 400);
     spec.family = "ProbeDot".to_string();
+    spec
+}
+
+/// Run properties pointing at the T25 fractional-pitch face.
+const RPR_FRAC: &str = concat!(
+    r#"<w:rPr><w:rFonts w:ascii="ProbeFrac" w:hAnsi="ProbeFrac"/>"#,
+    r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#
+);
+
+/// Run properties pointing at the second T25 fractional face.
+const RPR_FRAC2: &str = concat!(
+    r#"<w:rPr><w:rFonts w:ascii="ProbeFrac2" w:hAnsi="ProbeFrac2"/>"#,
+    r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#
+);
+
+/// The T25 fractional-pitch face: '.' advances 252 units = 2.772 pt =
+/// 55.44 tw at 11 pt, so the floored pitch g = 55 while the float
+/// pitch stays 55.44 - the boundary cases of the stop law only
+/// discriminate with a pitch that is not a whole number of twips.
+fn frac_face() -> FaceSpec {
+    let mut spec = FaceSpec::probe().with_glyph('.', 252);
+    spec.family = "ProbeFrac".to_string();
+    spec
+}
+
+/// The second T25 fractional face: '.' advances 290 units = 3.19 pt =
+/// 63.8 tw -> g = 63 (a rounded pitch would give 64: this face pins
+/// the floor).
+fn frac2_face() -> FaceSpec {
+    let mut spec = FaceSpec::probe().with_glyph('.', 290);
+    spec.family = "ProbeFrac2".to_string();
     spec
 }
 
@@ -443,4 +481,112 @@ fn tab_without_stops_keeps_the_space_mirror() {
         1217,
         "the post flows after pre + space (720 + 2 + 495)"
     );
+}
+
+/// One T25 boundary fixture: 'aaaa' TAB 'bbbb' with the tab run on
+/// `tab_rpr` and a single right/dot stop at `pos` tw. The pre ink is
+/// 440 tw (pen 1160), the post ink 440 tw, so the stop-law input is
+/// W = pos - 880 tw.
+fn boundary_line(
+    dir: &TempDir,
+    pos: i32,
+    tab_rpr: &str,
+    extra: &[(&str, FaceSpec)],
+) -> Vec<pdf_out::PlacedRun> {
+    let tabs = format!(r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{pos}"/></w:tabs>"#);
+    let body = para(
+        &tabs,
+        &format!(
+            "{}{}{}",
+            text_run(RPR, "aaaa"),
+            tab_run(tab_rpr),
+            text_run(RPR, "bbbb")
+        ),
+    );
+    let composed = compose(dir, &body, extra);
+    assert_eq!(composed.document.pages.len(), 1);
+    let lines = &composed.document.pages[0].lines;
+    assert_eq!(lines.len(), 1, "the boundary fixture stays on one line");
+    lines[0].runs.clone()
+}
+
+#[test]
+fn leader_accepts_the_dot_at_delta_two() {
+    // T25 law (probe-leader-round): LibreOffice accepts the k-th dot
+    // iff k*g <= W - 2, integer products of the floored pitch g.
+    // ProbeFrac: g = 55, W = 1157 - 880 = 277 = 5*55 + 2 -> five
+    // dots. The float law floor(13.85 / 2.772) = 4 drops the dot LO
+    // draws (the sweep's systematic under-fill).
+    let dir = TempDir::new("tab-delta2");
+    let runs = boundary_line(&dir, 1157, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 3, "pre, leader and post are three runs");
+    assert_eq!(runs[1].x_tw.get(), 1160, "the leader starts at the pen");
+    assert_eq!(runs[1].glyphs.len(), 5, "delta = 2: (277 - 2) div 55 = 5 dots");
+    assert_eq!(
+        runs[2].x_tw.get(),
+        1437,
+        "the post anchors at stop - width (720 + 1157 - 440)"
+    );
+}
+
+#[test]
+fn leader_accepts_delta_two_at_a_larger_count() {
+    // The same acceptance one octave up: W = 1212 - 880 = 332 =
+    // 6*55 + 2 -> six dots (float law: floor(16.6 / 2.772) = 5).
+    let dir = TempDir::new("tab-delta2b");
+    let runs = boundary_line(&dir, 1212, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 6, "delta = 2: (332 - 2) div 55 = 6 dots");
+}
+
+#[test]
+fn leader_rejects_the_dot_at_delta_one() {
+    // W = 1156 - 880 = 276 = 5*55 + 1: the two-twip margin eats the
+    // fifth dot - four dots (both laws agree; this pins the margin).
+    let dir = TempDir::new("tab-delta1");
+    let runs = boundary_line(&dir, 1156, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 4, "delta = 1: (276 - 2) div 55 = 4 dots");
+}
+
+#[test]
+fn leader_rejects_the_dot_at_delta_zero() {
+    // W = 1155 - 880 = 275 = 5*55 + 0: a dot landing exactly on the
+    // post start is refused - four dots (probe-leader-round: the
+    // delta-0 rows of the sweep stay rejected).
+    let dir = TempDir::new("tab-delta0");
+    let runs = boundary_line(&dir, 1155, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 4, "delta = 0: (275 - 2) div 55 = 4 dots");
+}
+
+#[test]
+fn leader_keeps_the_count_at_a_deep_remainder() {
+    // W = 1200 - 880 = 320 = 5*55 + 45: far from the boundary, both
+    // laws give five dots (the mid-range pin).
+    let dir = TempDir::new("tab-mid");
+    let runs = boundary_line(&dir, 1200, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 5, "(320 - 2) div 55 = 5 dots");
+}
+
+#[test]
+fn leader_count_floors_the_pitch() {
+    // ProbeFrac2: '.' 3.19 pt = 63.8 tw -> g = 63 (rounding would
+    // give 64). W = 1134 - 880 = 254 = 4*63 + 2 -> four dots; the
+    // float law floor(12.7 / 3.19) = 3, a rounded g would give 3.
+    let dir = TempDir::new("tab-floorg");
+    let runs = boundary_line(&dir, 1134, RPR_FRAC2, &[("ProbeFrac2.ttf", frac2_face())]);
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].glyphs.len(), 4, "delta = 2 at g = 63: (254 - 2) div 63 = 4 dots");
+}
+
+#[test]
+fn leader_below_the_margin_draws_nothing() {
+    // W = 882 - 880 = 2: the margin consumes the whole span - no
+    // leader run, the post still right-aligns at its stop.
+    let dir = TempDir::new("tab-tinyw");
+    let runs = boundary_line(&dir, 882, RPR_FRAC, &[("ProbeFrac.ttf", frac_face())]);
+    assert_eq!(runs.len(), 2, "no leader run below the two-twip margin");
+    assert_eq!(runs[1].x_tw.get(), 1162, "the post anchors at stop - width");
 }
