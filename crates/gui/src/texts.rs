@@ -51,6 +51,8 @@ pub const GLYPH_REFRESH: &str = "\u{E72C}";
 pub const GLYPH_CHOOSE_OUTPUT: &str = "\u{E8B7}";
 /// The glyph of the "open folder" button (Segoe MDL2, FolderOpen).
 pub const GLYPH_OPEN_OUTPUT: &str = "\u{E838}";
+/// The glyph of the "settings" button (Segoe MDL2, Setting).
+pub const GLYPH_SETTINGS: &str = "\u{E713}";
 
 /// The plural of a counted noun: "1 {one}" / "{count} {many}". The
 /// shape is the same in English and Italian - only the words differ,
@@ -141,6 +143,51 @@ impl Catalog {
             "Open the results folder.",
             "Apri la cartella dei risultati.",
         )
+    }
+
+    // --- the settings popup (T15m) ---
+
+    /// The tooltip of the gear button.
+    pub fn settings_tip(&self) -> &'static str {
+        self.pick(
+            "Language and theme: they apply when you press OK.",
+            "Lingua e tema: si applicano quando premi OK.",
+        )
+    }
+
+    /// The title of the settings popup.
+    pub fn settings_title(&self) -> &'static str {
+        self.pick("Settings", "Impostazioni")
+    }
+
+    /// The label of the language row.
+    pub fn settings_language(&self) -> &'static str {
+        self.pick("Language:", "Lingua:")
+    }
+
+    /// The label of the theme row.
+    pub fn settings_theme(&self) -> &'static str {
+        self.pick("Theme:", "Tema:")
+    }
+
+    /// The localized name of a theme, for the settings combo (T15m):
+    /// the combo speaks the language it is opened in.
+    pub fn settings_theme_name(&self, theme: crate::theme::ThemeId) -> &'static str {
+        use crate::theme::ThemeId;
+        match theme {
+            ThemeId::Light => self.pick("Light", "Chiaro"),
+            ThemeId::Dark => self.pick("Dark", "Scuro"),
+        }
+    }
+
+    /// The confirm button: the only path that applies.
+    pub fn settings_ok(&self) -> &'static str {
+        self.pick("OK", "OK")
+    }
+
+    /// The dismiss button: the draft is thrown away.
+    pub fn settings_cancel(&self) -> &'static str {
+        self.pick("Cancel", "Annulla")
     }
 
     // --- filter row ---

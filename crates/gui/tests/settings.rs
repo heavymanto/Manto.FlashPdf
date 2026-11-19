@@ -17,8 +17,7 @@ use gui::theme::ThemeId;
 
 /// A scratch file of this test only (Sacra 2: isolation).
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir()
-        .join(format!("gui-settings-{}-{}", name, std::process::id()));
+    let dir = std::env::temp_dir().join(format!("gui-settings-{}-{}", name, std::process::id()));
     fs::create_dir_all(&dir).expect("the scratch directory builds");
     dir.join("settings.txt")
 }
@@ -47,8 +46,14 @@ fn an_empty_or_broken_file_is_the_factory_default() {
     // unread parts become defaults (the tolerant reader of RustPad).
     assert_eq!(Settings::from_text(""), Settings::DEFAULT);
     assert_eq!(Settings::from_text("# a comment only\n"), Settings::DEFAULT);
-    assert_eq!(Settings::from_text("garbage without equals\n"), Settings::DEFAULT);
-    assert_eq!(Settings::from_text("lang=??\ntheme=blue\n"), Settings::DEFAULT);
+    assert_eq!(
+        Settings::from_text("garbage without equals\n"),
+        Settings::DEFAULT
+    );
+    assert_eq!(
+        Settings::from_text("lang=??\ntheme=blue\n"),
+        Settings::DEFAULT
+    );
     // A broken file on disk is the same as no file at all.
     let path = scratch("broken");
     fs::write(&path, b"\0\xFF not utf-8\xff\n").expect("the broken seed writes");

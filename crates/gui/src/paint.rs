@@ -58,23 +58,24 @@ impl Painter {
         }
     }
 
-    /// Hooks the surfaces of the shell: the window (its background)
-    /// and the framed groups - the statics and the input parented to
-    /// a group send their color requests to their *immediate*
-    /// parent, so the groups need the hook of their own. Every
-    /// static child (labels, checkboxes, radios, frames) and the
-    /// edit input speak light text on the dark surface; the buttons
-    /// and the list header stay with the system (declared lacuna).
+    /// Hooks the surfaces of the shell: its windows (the main one
+    /// and the settings popup - T15m D29) and the framed groups -
+    /// the statics and the input parented to a group send their color
+    /// requests to their *immediate* parent, so the groups need the
+    /// hook of their own. Every static child (labels, checkboxes,
+    /// radios, frames) and the edit input speak light text on the
+    /// dark surface; the buttons, the combos and the list header stay
+    /// with the system (declared lacuna).
     pub fn attach(
         &mut self,
-        window: &nwg::Window,
+        windows: &[&nwg::Window],
         groups: &[&nwg::Frame],
         palette: &Palette,
     ) -> Result<(), nwg::NwgError> {
         let brush = self.brush;
         let text = colorref(palette.text);
         let surface = colorref(palette.surface);
-        let mut handles = vec![window.handle];
+        let mut handles: Vec<_> = windows.iter().map(|window| window.handle).collect();
         handles.extend(groups.iter().map(|group| group.handle));
         for handle in handles {
             let handler =

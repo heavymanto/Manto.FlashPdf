@@ -58,6 +58,11 @@ native-windows-gui = { version = "1.0.13", default-features = false, features = 
     "rich-textbox",
     "frame",
     "image-decoder",
+    # T15m (deferred ratification, errata ADR-0010 pattern): the
+    # settings popup needs the ComboBox control. The code is already
+    # compiled in the library, the feature only opens the module -
+    # zero new crates (cargo tree checked).
+    "combobox",
 ] }
 # ADR-0012 (T15l, reviser decision 19 nov 2026 via question tool):
 # the dark painter needs the raw Win32 color calls nwg does not wrap

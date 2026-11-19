@@ -112,13 +112,44 @@ pub struct Shell {
     theme: crate::theme::ThemeId,
     /// The dark painter, attached only while the theme is Dark.
     painter: Option<crate::paint::Painter>,
+    /// The gear that opens the settings popup (T15m).
+    settings_button: nwg::Button,
+    /// The settings popup (T15m): a window of its own, built once,
+    /// shown by the gear. Its children report to it, not to the main
+    /// window (T15e law: the immediate parent hears the events).
+    settings_window: nwg::Window,
+    settings_lang_label: nwg::Label,
+    lang_combo: nwg::ComboBox<String>,
+    settings_theme_label: nwg::Label,
+    theme_combo: nwg::ComboBox<String>,
+    settings_ok: nwg::Button,
+    settings_cancel: nwg::Button,
+    /// Where the settings persist: next to the exe in production, a
+    /// scratch path in the smoke lane (Sacra 2 isolation).
+    settings_path: PathBuf,
 }
 
 impl Shell {
     /// Builds the window and spawns the worker (which builds the
     /// engine in the background: the font scan does not block the
-    /// first paint).
+    /// first paint). The settings persist next to the exe.
     fn build(session: Session) -> Result<Shell, nwg::NwgError> {
+        Shell::build_with_settings(session, &crate::settings::Settings::path())
+    }
+
+    /// Builds with an explicit settings path: the production `build`
+    /// passes the file next to the exe, the smoke lane a scratch file
+    /// (a test must not read what another test wrote).
+    fn build_with_settings(
+        session: Session,
+        settings_path: &std::path::Path,
+    ) -> Result<Shell, nwg::NwgError> {
+        // D28: the shell starts as the user left it. The settings
+        // load BEFORE any control exists, so every string (the popup
+        // title included - nwg has no window title setter) is born in
+        // the saved language. A missing or broken file is the factory
+        // default: the start never fails on it.
+        let settings = crate::settings::Settings::load(settings_path);
         let (worker_tx, ui_rx) = spawn_worker();
 
         let mut shell = Shell {
@@ -151,9 +182,18 @@ impl Shell {
             save_dialog: Default::default(),
             session,
             worker_tx,
-            tr: crate::texts::Catalog::default(),
+            tr: crate::texts::Catalog::new(settings.lang),
             theme: crate::theme::ThemeId::DEFAULT,
             painter: None,
+            settings_button: Default::default(),
+            settings_window: Default::default(),
+            settings_lang_label: Default::default(),
+            lang_combo: Default::default(),
+            settings_theme_label: Default::default(),
+            theme_combo: Default::default(),
+            settings_ok: Default::default(),
+            settings_cancel: Default::default(),
+            settings_path: settings_path.to_path_buf(),
             ui_rx,
             running: false,
             engine_dead: false,
@@ -208,14 +248,26 @@ impl Shell {
             .parent(&shell.window)
             .build(&mut shell.convert)?;
 
+        // The gear (T15m): language and theme, one door. It sits
+        // between the filter group and Converti, icon-only (MDL2
+        // Setting glyph, the icon font is the icon).
+        nwg::Button::builder()
+            .text(texts::GLYPH_SETTINGS)
+            .font(Some(&shell.icon_font))
+            .size((36, 40))
+            .position((802, 5))
+            .parent(&shell.window)
+            .build(&mut shell.settings_button)?;
+
         // The action group (T15f D11 + T15g D12): the open buttons and
         // the name filter live together in one framed block that owns
-        // the row from the margin - inputs together, Converti stays
-        // outside at the far right. The events of the children reach
-        // the window handler (nwg subclasses every descendant, T15e).
+        // the row from the margin - inputs together, Converti and the
+        // gear stay outside at the far right. The events of the
+        // children reach the window handler (nwg subclasses every
+        // descendant, T15e).
         nwg::Frame::builder()
             .flags(nwg::FrameFlags::VISIBLE | nwg::FrameFlags::BORDER)
-            .size((838, 44))
+            .size((788, 44))
             .position((10, 3))
             .parent(&shell.window)
             .build(&mut shell.filter_group)?;
@@ -380,6 +432,62 @@ impl Shell {
             .tip
             .register(&shell.choose_output, tr.choose_output_tip());
         shell.tip.register(&shell.open_output, tr.open_output_tip());
+        shell
+            .tip
+            .register(&shell.settings_button, tr.settings_tip());
+
+        // The settings popup (T15m): born invisible, the gear shows
+        // it. The combos draft; nothing applies until OK (the
+        // RustPad law, verbale passo 0). Its own window: the children
+        // report to it and its handler is bound beside the main one.
+        nwg::Window::builder()
+            .flags(nwg::WindowFlags::WINDOW)
+            .size((320, 170))
+            .position((360, 300))
+            .title(tr.settings_title())
+            .build(&mut shell.settings_window)?;
+        nwg::Label::builder()
+            .text(tr.settings_language())
+            .size((80, 22))
+            .position((12, 16))
+            .parent(&shell.settings_window)
+            .build(&mut shell.settings_lang_label)?;
+        nwg::ComboBox::builder()
+            .size((200, 200))
+            .position((100, 12))
+            .parent(&shell.settings_window)
+            .build(&mut shell.lang_combo)?;
+        nwg::Label::builder()
+            .text(tr.settings_theme())
+            .size((80, 22))
+            .position((12, 60))
+            .parent(&shell.settings_window)
+            .build(&mut shell.settings_theme_label)?;
+        nwg::ComboBox::builder()
+            .size((200, 200))
+            .position((100, 56))
+            .parent(&shell.settings_window)
+            .build(&mut shell.theme_combo)?;
+        nwg::Button::builder()
+            .text(tr.settings_ok())
+            .size((90, 30))
+            .position((110, 110))
+            .parent(&shell.settings_window)
+            .build(&mut shell.settings_ok)?;
+        nwg::Button::builder()
+            .text(tr.settings_cancel())
+            .size((90, 30))
+            .position((210, 110))
+            .parent(&shell.settings_window)
+            .build(&mut shell.settings_cancel)?;
+
+        // The saved language reaches the session too (the status line
+        // speaks it), then the theme (the painter can attach: the
+        // popup window is already built - D29).
+        shell.session.set_language(settings.lang);
+        if settings.theme != crate::theme::ThemeId::DEFAULT {
+            shell.set_theme(settings.theme)?;
+        }
 
         Ok(shell)
     }
@@ -566,9 +674,8 @@ impl Shell {
     /// follows, and every control re-speaks without a rebuild -
     /// labels, options, list columns, tooltips, dialogs, the output
     /// row; the status line re-derives at the next repaint. The
-    /// settings combo (T15m) flips this switch - until then only the
-    /// smoke lane calls it.
-    #[allow(dead_code)]
+    /// settings popup (T15m) flips this switch on OK; the build flips
+    /// it when the saved language is not the default.
     fn set_language(&mut self, lang: crate::lang::Lang) {
         if self.tr.lang() == lang {
             return;
@@ -602,6 +709,8 @@ impl Shell {
             .set_text(&self.choose_output.handle, self.tr.choose_output_tip());
         self.tip
             .set_text(&self.open_output.handle, self.tr.open_output_tip());
+        self.tip
+            .set_text(&self.settings_button.handle, self.tr.settings_tip());
         let _ = self.file_dialog.set_filters(self.tr.open_docx_filters());
         let _ = self.save_dialog.set_filters(self.tr.save_pdf_filters());
         self.repaint();
@@ -616,9 +725,9 @@ impl Shell {
     /// look - no painter, not a pixel moves; Dark attaches the
     /// confined Win32 painter (the window, the statics and the input
     /// go semi-dark) while the list and the status line follow their
-    /// palettes through the nwg setters. The settings combo (T15m)
-    /// flips this switch - until then only the smoke lane calls it.
-    #[allow(dead_code)]
+    /// palettes through the nwg setters. The settings popup (T15m)
+    /// flips this switch on OK; the build flips it when the saved
+    /// theme is not the default.
     pub fn set_theme(&mut self, theme: crate::theme::ThemeId) -> Result<(), nwg::NwgError> {
         if self.theme == theme {
             return Ok(());
@@ -627,7 +736,14 @@ impl Shell {
         match theme {
             crate::theme::ThemeId::Dark => {
                 let mut painter = crate::paint::Painter::new(&palette);
-                painter.attach(&self.window, &[&self.filter_group, &self.group], &palette)?;
+                // D29: the painter follows the settings popup too -
+                // its labels speak light on the dark surface. The
+                // combos stay system-drawn (declared lacuna).
+                painter.attach(
+                    &[&self.window, &self.settings_window],
+                    &[&self.filter_group, &self.group],
+                    &palette,
+                )?;
                 self.painter = Some(painter);
             }
             crate::theme::ThemeId::Light => {
@@ -644,8 +760,64 @@ impl Shell {
             .set_text_color(palette.text[0], palette.text[1], palette.text[2]);
         self.status.set_background_color(palette.surface);
         crate::paint::refresh(&self.window);
+        crate::paint::refresh(&self.settings_window);
         self.repaint();
         Ok(())
+    }
+
+    // --- the settings popup (T15m) ---
+
+    /// Opens the settings popup: the combos draft the current
+    /// language and theme in the language the surface speaks.
+    /// Nothing applies until OK (the RustPad law, D26).
+    fn on_settings(&mut self) {
+        let languages: Vec<String> = crate::lang::Lang::ALL
+            .iter()
+            .map(|lang| lang.name().to_owned())
+            .collect();
+        let themes: Vec<String> = crate::theme::ThemeId::ALL
+            .iter()
+            .map(|theme| self.tr.settings_theme_name(*theme).to_owned())
+            .collect();
+        self.lang_combo.set_collection(languages);
+        self.theme_combo.set_collection(themes);
+        let lang = self.tr.lang();
+        self.lang_combo
+            .set_selection(crate::lang::Lang::ALL.iter().position(|l| *l == lang));
+        self.theme_combo.set_selection(
+            crate::theme::ThemeId::ALL
+                .iter()
+                .position(|t| *t == self.theme),
+        );
+        self.settings_window.set_visible(true);
+    }
+
+    /// OK: the draft applies - the language, then the theme - and
+    /// persists next to the exe. A failed save is silent: the
+    /// settings are a courtesy, not a contract (D27).
+    fn confirm_settings(&mut self) {
+        let lang = self
+            .lang_combo
+            .selection()
+            .and_then(|index| crate::lang::Lang::ALL.get(index).copied())
+            .unwrap_or(crate::lang::Lang::DEFAULT);
+        let theme = self
+            .theme_combo
+            .selection()
+            .and_then(|index| crate::theme::ThemeId::ALL.get(index).copied())
+            .unwrap_or(crate::theme::ThemeId::DEFAULT);
+        self.close_settings();
+        self.set_language(lang);
+        if let Err(error) = self.set_theme(theme) {
+            modal_error(&format!("the theme could not switch: {error}"));
+        }
+        let settings = crate::settings::Settings { lang, theme };
+        let _ = crate::settings::Settings::save(&self.settings_path, &settings);
+    }
+
+    /// Cancel or X: the draft dies, nothing applies.
+    fn close_settings(&mut self) {
+        self.settings_window.set_visible(false);
     }
 
     /// Drains the worker channel (one timer tick) and repaints if
@@ -802,9 +974,9 @@ impl Shell {
 
         // The action group (T15f D11 + T15g D12): one framed block
         // owns the row from the margin - open buttons, then the
-        // filter - and Converti stays outside at the far right. The
-        // children are positioned relative to the group.
-        let fw = (w - 2 * M - 64 - 12).max(480);
+        // filter - and the gear and Converti stay outside at the far
+        // right. The children are positioned relative to the group.
+        let fw = (w - 2 * M - 36 - 6 - 64 - 8).max(480);
         self.filter_group.set_position(M, 3);
         self.filter_group.set_size(fw as u32, 44);
         self.add_files.set_position(8, 7);
@@ -819,6 +991,8 @@ impl Shell {
         self.refresh.set_size(36, 28);
         self.recursive.set_position(464, 9);
         self.recursive.set_size((fw - 464 - 8).max(60) as u32, 26);
+        self.settings_button.set_position(w - M - 64 - 6 - 36, 5);
+        self.settings_button.set_size(36, 40);
         self.convert.set_position(w - M - 64, 5);
         self.convert.set_size(64, 40);
 
@@ -884,21 +1058,25 @@ pub fn run() -> Result<(), String> {
     });
     let shell = Shell::build(session).map_err(|e| format!("the window could not build: {e}"))?;
     let shell = Rc::new(RefCell::new(shell));
-    let handler = bind_shell(&shell);
+    let handlers = bind_shell(&shell);
     {
         let mut shell = shell.borrow_mut();
         shell.relayout();
         shell.repaint();
     }
     nwg::dispatch_thread_events();
-    nwg::unbind_event_handler(&handler);
+    for handler in handlers {
+        nwg::unbind_event_handler(&handler);
+    }
     Ok(())
 }
 
 /// Binds the shell to its window events. `try_borrow_mut` on every
 /// event: a modal dialog pumps messages and can re-enter the
 /// handler, and a re-entrant tick is skippable, not a panic.
-fn bind_shell(shell: &Rc<RefCell<Shell>>) -> nwg::EventHandler {
+/// Returns every handler it bound: the main window's and the
+/// settings popup's (a window of its own, T15m).
+fn bind_shell(shell: &Rc<RefCell<Shell>>) -> Vec<nwg::EventHandler> {
     let shell_handle = shell.clone();
     let window = shell.borrow().window.handle;
     let add_files = shell.borrow().add_files.handle;
@@ -907,6 +1085,7 @@ fn bind_shell(shell: &Rc<RefCell<Shell>>) -> nwg::EventHandler {
     let convert = shell.borrow().convert.handle;
     let choose_output = shell.borrow().choose_output.handle;
     let open_output = shell.borrow().open_output.handle;
+    let settings_button = shell.borrow().settings_button.handle;
     let pattern = shell.borrow().pattern.handle;
     let recursive = shell.borrow().recursive.handle;
     let skip_existing = shell.borrow().skip_existing.handle;
@@ -914,7 +1093,7 @@ fn bind_shell(shell: &Rc<RefCell<Shell>>) -> nwg::EventHandler {
     let merge = shell.borrow().merge.handle;
     let timer = shell.borrow().timer.handle;
 
-    nwg::full_bind_event_handler(&window, move |event, data, handle| {
+    let main_handler = nwg::full_bind_event_handler(&window, move |event, data, handle| {
         let Ok(mut shell) = shell_handle.try_borrow_mut() else {
             return;
         };
@@ -928,6 +1107,8 @@ fn bind_shell(shell: &Rc<RefCell<Shell>>) -> nwg::EventHandler {
                     shell.on_refresh();
                 } else if handle == convert {
                     shell.on_convert();
+                } else if handle == settings_button {
+                    shell.on_settings();
                 } else if handle == choose_output {
                     shell.on_choose_output();
                 } else if handle == open_output {
@@ -968,7 +1149,36 @@ fn bind_shell(shell: &Rc<RefCell<Shell>>) -> nwg::EventHandler {
             }
             _ => {}
         }
-    })
+    });
+
+    // The settings popup hears its own children (T15e law: the
+    // immediate parent). OK applies, Cancel and the X throw the
+    // draft away - and the X of the popup must NOT stop the whole
+    // dispatch loop.
+    let shell_handle = shell.clone();
+    let settings_window = shell.borrow().settings_window.handle;
+    let settings_ok = shell.borrow().settings_ok.handle;
+    let settings_cancel = shell.borrow().settings_cancel.handle;
+    let popup_handler = nwg::full_bind_event_handler(&settings_window, move |event, _, handle| {
+        let Ok(mut shell) = shell_handle.try_borrow_mut() else {
+            return;
+        };
+        match event {
+            nwg::Event::OnButtonClick => {
+                if handle == settings_ok {
+                    shell.confirm_settings();
+                } else if handle == settings_cancel {
+                    shell.close_settings();
+                }
+            }
+            nwg::Event::OnWindowClose => {
+                shell.close_settings();
+            }
+            _ => {}
+        }
+    });
+
+    vec![main_handler, popup_handler]
 }
 
 /// Spawns the worker that owns the engine (I-13: built once, lent to
@@ -1112,7 +1322,7 @@ mod smoke_tests {
         init_nwg();
         let shell = Shell::build(empty_session()).expect("the shell builds");
         let shell = Rc::new(RefCell::new(shell));
-        let handler = bind_shell(&shell);
+        let handlers = bind_shell(&shell);
         {
             let mut shell = shell.borrow_mut();
             shell.relayout();
@@ -1123,7 +1333,9 @@ mod smoke_tests {
             // release exe).
         }
         pump(&shell, 10);
-        nwg::unbind_event_handler(&handler);
+        for handler in handlers {
+            nwg::unbind_event_handler(&handler);
+        }
         let shell = shell.borrow();
         assert!(
             shell.window.visible(),
@@ -1438,7 +1650,7 @@ mod smoke_tests {
         let a = placeholder_docx(&dir, "fake.docx");
         let shell = Shell::build(empty_session()).expect("the shell builds");
         let shell = Rc::new(RefCell::new(shell));
-        let handler = bind_shell(&shell);
+        let handlers = bind_shell(&shell);
         {
             let mut shell = shell.borrow_mut();
             shell.relayout();
@@ -1450,7 +1662,9 @@ mod smoke_tests {
         // The engine build (~200 ms) plus the run must fit in the
         // pump window: 100 ticks = 3 s.
         pump(&shell, 100);
-        nwg::unbind_event_handler(&handler);
+        for handler in handlers {
+            nwg::unbind_event_handler(&handler);
+        }
         let shell = shell.borrow();
         assert!(!shell.running, "the run resolved within the window");
         assert!(
