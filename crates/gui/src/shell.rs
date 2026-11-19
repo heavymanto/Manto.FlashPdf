@@ -990,8 +990,14 @@ mod smoke_tests {
         assert_eq!(shell.skip_existing.text(), texts::SKIP_EXISTING);
         assert_eq!(shell.separate.text(), texts::SEPARATE);
         assert_eq!(shell.merge.text(), texts::MERGE);
-        assert_eq!(shell.convert.text(), texts::CONVERT);
         assert_eq!(shell.filter_label.text(), texts::FILTER_LABEL);
+        // T15e D8: every button is icon-only, Converti included.
+        assert_eq!(shell.convert.text(), texts::GLYPH_CONVERT);
+        // T15e D9: the destination and its options live in one group.
+        assert!(
+            shell.group.handle.hwnd().is_some(),
+            "the output block is a framed group"
+        );
         // The icon-only buttons carry their Segoe MDL2 glyph as text
         // (D2: zero binary assets, the code is the icon).
         assert_eq!(shell.add_files.text(), "\u{E8A5}");
@@ -1093,6 +1099,16 @@ mod smoke_tests {
         // A failed run paints the line red (D5).
         let fmt = shell.status.char_format(0..shell.status.len());
         assert_eq!(fmt.text_color, Some(texts::COLOR_FAILED));
+        // T15e D10: the finished line carries the elapsed seconds.
+        let line = shell.status.text();
+        let tail = line
+            .split("in ")
+            .nth(1)
+            .unwrap_or_else(|| panic!("an elapsed segment in: {line}"));
+        assert!(
+            tail.contains(',') && tail.ends_with(" s"),
+            "seconds with the Italian comma: {line}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

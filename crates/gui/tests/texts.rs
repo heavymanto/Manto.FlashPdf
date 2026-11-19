@@ -46,8 +46,8 @@ fn the_static_surface_is_italian() {
     // The output block.
     assert_eq!(texts::SEPARATE, "Un PDF per documento");
     assert_eq!(texts::MERGE, "Un unico PDF unito");
-    // The action row.
-    assert_eq!(texts::CONVERT, "Converti");
+    // The action row (T15e D8: every button is icon-only).
+    assert_eq!(texts::GLYPH_CONVERT, "\u{E768}");
     // The list columns.
     assert_eq!(texts::COLUMN_DOCUMENT, "Documento");
     assert_eq!(texts::COLUMN_STATUS, "Stato");
@@ -86,6 +86,14 @@ fn italian_plurals() {
     assert_eq!(texts::plural(1, "documento", "documenti"), "1 documento");
     assert_eq!(texts::plural(2, "documento", "documenti"), "2 documenti");
     assert_eq!(texts::plural(5, "pagina", "pagine"), "5 pagine");
+}
+
+#[test]
+fn elapsed_seconds_speak_italian() {
+    // D10: one decimal, Italian comma, always seconds.
+    assert_eq!(texts::elapsed_seconds(500), "0,5 s");
+    assert_eq!(texts::elapsed_seconds(1400), "1,4 s");
+    assert_eq!(texts::elapsed_seconds(60_000), "60,0 s");
 }
 
 #[test]

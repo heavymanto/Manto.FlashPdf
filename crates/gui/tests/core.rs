@@ -402,6 +402,61 @@ fn a_stale_filter_tints_the_status_line_with_a_hint() {
     );
 }
 
+// --- T15e D10: the elapsed time of the run in the status line ---
+
+#[test]
+fn the_finished_line_carries_the_elapsed_time() {
+    let d = Scratch::new("elapsed");
+    let a = d.docx("a.docx");
+    let b = d.docx("b.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[a, b]).expect("the files add");
+    session.apply(BatchEvent::Started {
+        index: 0,
+        total: 2,
+        input: d.root.join("a.docx"),
+    });
+    session.apply(BatchEvent::Converted {
+        index: 0,
+        pages: 2,
+        ms: 120,
+    });
+    session.apply(BatchEvent::Converted {
+        index: 1,
+        pages: 3,
+        ms: 30,
+    });
+    assert!(matches!(session.progress().state, RunState::Finished));
+    session.set_run_elapsed(1450);
+    let text = session.status_text();
+    assert!(
+        text.contains("in 1,4 s"),
+        "the finished line carries the elapsed time: {text}"
+    );
+    // A new run starts clean: no stale seconds from the previous one.
+    session.start_run();
+    session.apply(BatchEvent::Started {
+        index: 0,
+        total: 2,
+        input: d.root.join("a.docx"),
+    });
+    session.apply(BatchEvent::Converted {
+        index: 0,
+        pages: 2,
+        ms: 120,
+    });
+    session.apply(BatchEvent::Converted {
+        index: 1,
+        pages: 3,
+        ms: 30,
+    });
+    let fresh = session.status_text();
+    assert!(
+        !fresh.contains("in 1,4 s"),
+        "a fresh run carries no stale elapsed time: {fresh}"
+    );
+}
+
 #[test]
 fn missing_folder_is_a_typed_invalid_root() {
     let d = Scratch::new("missing-root");
