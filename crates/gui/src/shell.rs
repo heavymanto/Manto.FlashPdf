@@ -123,7 +123,8 @@ impl Shell {
             .flags(
                 nwg::WindowFlags::WINDOW
                     | nwg::WindowFlags::MINIMIZE_BOX
-                    | nwg::WindowFlags::MAXIMIZE_BOX,
+                    | nwg::WindowFlags::MAXIMIZE_BOX
+                    | nwg::WindowFlags::VISIBLE,
             )
             .size((1020, 640))
             .position((110, 70))
