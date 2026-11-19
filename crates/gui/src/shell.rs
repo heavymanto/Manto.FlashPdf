@@ -169,22 +169,6 @@ impl Shell {
             .accept_files(true)
             .build(&mut shell.window)?;
 
-        // The action row: two icon buttons on the left, the one bold
-        // word on the right (D6).
-        nwg::Button::builder()
-            .text(texts::GLYPH_ADD_FILES)
-            .font(Some(&shell.icon_font))
-            .size((44, 34))
-            .position((10, 8))
-            .parent(&shell.window)
-            .build(&mut shell.add_files)?;
-        nwg::Button::builder()
-            .text(texts::GLYPH_ADD_FOLDER)
-            .font(Some(&shell.icon_font))
-            .size((44, 34))
-            .position((58, 8))
-            .parent(&shell.window)
-            .build(&mut shell.add_folder)?;
         nwg::Button::builder()
             .text(texts::GLYPH_CONVERT)
             .font(Some(&shell.convert_font))
@@ -193,39 +177,54 @@ impl Shell {
             .parent(&shell.window)
             .build(&mut shell.convert)?;
 
-        // The filter group (T15f D11): the name filter and its
-        // options live next to the open buttons, framed like the
-        // output block. The events of the children reach the window
-        // handler (same nwg subclassing as the output group, T15e).
+        // The action group (T15f D11 + T15g D12): the open buttons and
+        // the name filter live together in one framed block that owns
+        // the row from the margin - inputs together, Converti stays
+        // outside at the far right. The events of the children reach
+        // the window handler (nwg subclasses every descendant, T15e).
         nwg::Frame::builder()
             .flags(nwg::FrameFlags::VISIBLE | nwg::FrameFlags::BORDER)
-            .size((560, 44))
-            .position((112, 3))
+            .size((838, 44))
+            .position((10, 3))
             .parent(&shell.window)
             .build(&mut shell.filter_group)?;
+        nwg::Button::builder()
+            .text(texts::GLYPH_ADD_FILES)
+            .font(Some(&shell.icon_font))
+            .size((44, 32))
+            .position((8, 7))
+            .parent(&shell.filter_group)
+            .build(&mut shell.add_files)?;
+        nwg::Button::builder()
+            .text(texts::GLYPH_ADD_FOLDER)
+            .font(Some(&shell.icon_font))
+            .size((44, 32))
+            .position((56, 7))
+            .parent(&shell.filter_group)
+            .build(&mut shell.add_folder)?;
         nwg::Label::builder()
             .text(texts::FILTER_LABEL)
             .size((80, 22))
-            .position((10, 11))
+            .position((112, 11))
             .parent(&shell.filter_group)
             .build(&mut shell.filter_label)?;
         nwg::TextInput::builder()
             .text("")
             .size((220, 24))
-            .position((92, 9))
+            .position((194, 9))
             .parent(&shell.filter_group)
             .build(&mut shell.pattern)?;
         nwg::Button::builder()
             .text(texts::GLYPH_REFRESH)
             .font(Some(&shell.icon_font))
             .size((36, 28))
-            .position((318, 7))
+            .position((420, 7))
             .parent(&shell.filter_group)
             .build(&mut shell.refresh)?;
         nwg::CheckBox::builder()
             .text(texts::RECURSIVE)
             .size((200, 26))
-            .position((362, 9))
+            .position((464, 9))
             .parent(&shell.filter_group)
             .build(&mut shell.recursive)?;
 
@@ -673,28 +672,27 @@ impl Shell {
         let (w, h) = (w as i32, h as i32);
         const M: i32 = 10;
 
-        // The action row (D6, T15e D8: Converti is icon-only too).
-        self.add_files.set_position(M, 8);
-        self.add_files.set_size(44, 34);
-        self.add_folder.set_position(M + 48, 8);
-        self.add_folder.set_size(44, 34);
+        // The action group (T15f D11 + T15g D12): one framed block
+        // owns the row from the margin - open buttons, then the
+        // filter - and Converti stays outside at the far right. The
+        // children are positioned relative to the group.
+        let fw = (w - 2 * M - 64 - 12).max(480);
+        self.filter_group.set_position(M, 3);
+        self.filter_group.set_size(fw as u32, 44);
+        self.add_files.set_position(8, 7);
+        self.add_files.set_size(44, 32);
+        self.add_folder.set_position(56, 7);
+        self.add_folder.set_size(44, 32);
+        self.filter_label.set_position(112, 11);
+        self.filter_label.set_size(80, 22);
+        self.pattern.set_position(194, 9);
+        self.pattern.set_size(220, 24);
+        self.refresh.set_position(420, 7);
+        self.refresh.set_size(36, 28);
+        self.recursive.set_position(464, 9);
+        self.recursive.set_size((fw - 464 - 8).max(60) as u32, 26);
         self.convert.set_position(w - M - 64, 5);
         self.convert.set_size(64, 40);
-
-        // The filter group (T15f D11): framed, next to the open
-        // buttons; the children positioned relative to it. It yields
-        // to Converti on narrow windows.
-        let fw = (w - 2 * M - 64 - 112 - 16).max(320);
-        self.filter_group.set_position(M + 102, 3);
-        self.filter_group.set_size(fw as u32, 44);
-        self.filter_label.set_position(10, 11);
-        self.filter_label.set_size(80, 22);
-        self.pattern.set_position(92, 9);
-        self.pattern.set_size(220, 24);
-        self.refresh.set_position(318, 7);
-        self.refresh.set_size(36, 28);
-        self.recursive.set_position(362, 9);
-        self.recursive.set_size((fw - 362 - 8).max(60) as u32, 26);
 
         // The list, from the action row to the output group: it
         // gains the row the filter has left (T15f D11).
