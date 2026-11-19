@@ -84,3 +84,6 @@ eframe = { version = "0.32", default-features = false, features = [
 # ADR-0014 (ratified Q3): the same ratatui version Manto.RustPad
 # uses, so the ported theme code (`src/temi/term.rs`) stays verbatim.
 ratatui = "0.30"
+# T15q (ADR-0013 census): the window icon decodes the project PNG.
+# The version eframe already carries (0.18): zero new crates.
+png = "0.18"

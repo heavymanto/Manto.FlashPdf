@@ -203,7 +203,8 @@ fn the_status_line_speaks_the_core_text_in_the_state_color() {
             .any(|(s, c)| s.contains("Ready") && *c == t.log_info),
         "the ready line is painted in the ok color: {:?}",
         solo_testi(&out)
-    );    let d = Scratch::new("failed");
+    );
+    let d = Scratch::new("failed");
     let gamma = d.docx("gamma.docx");
     let mut session = Session::new(options());
     session.add_paths(&[gamma]).expect("the add plans");
@@ -211,14 +212,19 @@ fn the_status_line_speaks_the_core_text_in_the_state_color() {
         index: 0,
         error: EngineError::Io("the disk is full".to_owned()),
     });
+    // The sentence is the core's (here the summary of a closed run -
+    // the per-file line only speaks while the run is open); the law
+    // under test is that the window paints THAT sentence in the
+    // error color.
+    let line = session.status_text();
     let (mut f, ctx) = finestra(session, ThemeId::Dark);
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     assert!(
         testi(&out)
             .iter()
-            .any(|(s, c)| s.contains("gamma.docx") && *c == t.log_errore),
-        "the failure line is painted in the error color: {:?}",
+            .any(|(s, c)| s == &line && *c == t.log_errore),
+        "the failure line {line:?} is painted in the error color: {:?}",
         solo_testi(&out)
     );
 }

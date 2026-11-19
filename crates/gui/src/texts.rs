@@ -170,13 +170,19 @@ impl Catalog {
         self.pick("Theme:", "Tema:")
     }
 
-    /// The localized name of a theme, for the settings combo (T15m):
-    /// the combo speaks the language it is opened in.
-    pub fn settings_theme_name(&self, theme: crate::theme::ThemeId) -> &'static str {
-        use crate::theme::ThemeId;
+    /// The localized name of a theme, for the settings combo (T15m,
+    /// extended to the six MantoPad themes in T15q): the combo speaks
+    /// the language it is opened in. The four terminal themes keep
+    /// the MantoPad names.
+    pub fn settings_theme_name(&self, theme: crate::temi::term::ThemeId) -> &'static str {
+        use crate::temi::term::ThemeId;
         match theme {
-            ThemeId::Light => self.pick("Light", "Chiaro"),
+            ThemeId::Night => self.pick("Night", "Blu"),
+            ThemeId::Debian => self.pick("Debian", "Debian"),
+            ThemeId::Console => self.pick("Console", "Console"),
+            ThemeId::Minimal => self.pick("Minimal", "Minimal"),
             ThemeId::Dark => self.pick("Dark", "Scuro"),
+            ThemeId::Light => self.pick("Light", "Chiaro"),
         }
     }
 

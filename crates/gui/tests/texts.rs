@@ -111,12 +111,18 @@ fn the_settings_popup_is_bilingual() {
         it.settings_tip(),
         "Lingua e tema: si applicano quando premi OK."
     );
-    // The theme names the combo carries, in the language it speaks.
-    use gui::theme::ThemeId;
+    // The theme names the combo carries, in the language it speaks:
+    // the six MantoPad themes (T15q).
+    use gui::temi::term::ThemeId;
     assert_eq!(en.settings_theme_name(ThemeId::Light), "Light");
     assert_eq!(en.settings_theme_name(ThemeId::Dark), "Dark");
+    assert_eq!(en.settings_theme_name(ThemeId::Night), "Night");
+    assert_eq!(en.settings_theme_name(ThemeId::Debian), "Debian");
+    assert_eq!(en.settings_theme_name(ThemeId::Console), "Console");
+    assert_eq!(en.settings_theme_name(ThemeId::Minimal), "Minimal");
     assert_eq!(it.settings_theme_name(ThemeId::Light), "Chiaro");
     assert_eq!(it.settings_theme_name(ThemeId::Dark), "Scuro");
+    assert_eq!(it.settings_theme_name(ThemeId::Night), "Blu");
 }
 
 #[test]

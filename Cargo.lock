@@ -1212,6 +1212,7 @@ dependencies = [
  "eframe",
  "engine",
  "native-windows-gui",
+ "png",
  "ratatui",
  "winapi",
 ]

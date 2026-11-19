@@ -56,7 +56,10 @@ fn the_six_theme_codes_round_trip() {
             theme,
         };
         let text = settings.to_text();
-        assert!(text.contains(&format!("theme={}", theme.code())), "{theme:?}");
+        assert!(
+            text.contains(&format!("theme={}", theme.code())),
+            "{theme:?}"
+        );
         assert_eq!(Settings::from_text(&text), settings, "{theme:?}");
     }
 }
@@ -65,10 +68,7 @@ fn the_six_theme_codes_round_trip() {
 fn an_old_two_theme_file_still_works() {
     // A `settings.txt` written by the nwg shell (T15m) keeps working:
     // `light` and `dark` are codes of the six-theme enum too (Q6).
-    assert_eq!(
-        Settings::from_text("theme=light\n").theme,
-        ThemeId::Light
-    );
+    assert_eq!(Settings::from_text("theme=light\n").theme, ThemeId::Light);
     assert_eq!(Settings::from_text("theme=dark\n").theme, ThemeId::Dark);
 }
 

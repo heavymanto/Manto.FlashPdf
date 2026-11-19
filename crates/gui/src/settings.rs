@@ -15,7 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::lang::Lang;
-use crate::theme::ThemeId;
+use crate::temi::term::ThemeId;
 
 /// The persisted settings: what the popup writes on OK and what the
 /// shell reads at startup (D26-D28).
@@ -28,8 +28,9 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    /// The factory defaults: English and Light (the ratified
-    /// defaults of T15k/T15l - a missing file is a fresh install).
+    /// The factory defaults: English and Dark - the MantoPad theme
+    /// the reviser picked for the egui shell (Q6, T15p passo 0); a
+    /// missing file is a fresh install.
     fn default() -> Settings {
         Settings::DEFAULT
     }
@@ -73,7 +74,7 @@ impl Settings {
                     }
                 }
                 "theme" => {
-                    if let Some(theme) = ThemeId::from_code(&value) {
+                    if let Some(theme) = ThemeId::parse(&value) {
                         settings.theme = theme;
                     }
                 }
@@ -88,7 +89,7 @@ impl Settings {
     pub fn to_text(&self) -> String {
         format!(
             "# MantoConvertPdf settings: language and theme, saved by the program.\n\
-             # Delete this file to return to the defaults (English, light).\n\
+             # Delete this file to return to the defaults (English, dark).\n\
              lang={}\n\
              theme={}\n",
             self.lang.code(),
