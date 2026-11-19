@@ -1366,6 +1366,71 @@ mod smoke_tests {
     }
 
     #[test]
+    fn the_settings_popup_applies_on_ok_and_persists() {
+        // T15m: the reviser's gear opens the settings popup. The
+        // RustPad law: the combos are a draft, nothing changes until
+        // OK; OK applies language and theme and writes settings.txt
+        // next to the exe (a scratch path here, Sacra 2 isolation).
+        let _guard = SERIAL.lock().unwrap();
+        init_nwg();
+        let dir = scratch("settings");
+        let settings_path = dir.join("settings.txt");
+        fs::write(&settings_path, b"lang=it\ntheme=dark\n").expect("the seed writes");
+
+        let shell = Shell::build_with_settings(empty_session(), &settings_path)
+            .expect("the shell builds with settings");
+        let mut shell = shell;
+        shell.relayout();
+        // D28: the shell starts as the user left it (Italian, dark).
+        let it = crate::texts::Catalog::new(crate::lang::Lang::It);
+        assert_eq!(shell.filter_label.text(), it.filter_label());
+        assert_eq!(shell.theme(), crate::theme::ThemeId::Dark);
+        // The gear is on the action row and speaks its tooltip.
+        assert!(shell.settings_button.visible());
+        assert_eq!(
+            shell.tip.text(&shell.settings_button.handle, None),
+            it.settings_tip()
+        );
+
+        // D26: the popup drafts, the shell is untouched until OK.
+        shell.on_settings();
+        assert!(shell.settings_window.visible());
+        shell.lang_combo.set_selection(Some(0)); // English
+        shell.theme_combo.set_selection(Some(0)); // Light
+        assert_eq!(
+            shell.filter_label.text(),
+            it.filter_label(),
+            "nothing changes before OK"
+        );
+        assert_eq!(shell.theme(), crate::theme::ThemeId::Dark);
+        // Cancel closes and drafts nothing.
+        shell.close_settings();
+        assert!(!shell.settings_window.visible());
+        assert_eq!(shell.theme(), crate::theme::ThemeId::Dark);
+
+        // OK applies and persists.
+        shell.on_settings();
+        shell.lang_combo.set_selection(Some(0));
+        shell.theme_combo.set_selection(Some(0));
+        shell.confirm_settings();
+        assert!(!shell.settings_window.visible());
+        let en = crate::texts::Catalog::default();
+        assert_eq!(shell.filter_label.text(), en.filter_label());
+        assert_eq!(shell.theme(), crate::theme::ThemeId::Light);
+        let saved = fs::read_to_string(&settings_path).expect("the settings persist");
+        assert!(saved.contains("lang=en"), "the language saves: {saved}");
+        assert!(saved.contains("theme=light"), "the theme saves: {saved}");
+
+        // A fresh shell over the same file speaks the saved way (D28).
+        drop(shell);
+        let shell = Shell::build_with_settings(empty_session(), &settings_path)
+            .expect("the shell rebuilds");
+        assert_eq!(shell.theme(), crate::theme::ThemeId::Light);
+        assert_eq!(shell.filter_label.text(), en.filter_label());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn worker_reports_a_typed_failure_for_a_fake_document() {
         let _guard = SERIAL.lock().unwrap();
         init_nwg();

@@ -88,6 +88,32 @@ fn the_tooltips_are_bilingual() {
 }
 
 #[test]
+fn the_settings_popup_is_bilingual() {
+    // T15m: every string the settings popup shows, in both languages.
+    let en = Catalog::default();
+    assert_eq!(en.settings_title(), "Settings");
+    assert_eq!(en.settings_language(), "Language:");
+    assert_eq!(en.settings_theme(), "Theme:");
+    assert_eq!(en.settings_ok(), "OK");
+    assert_eq!(en.settings_cancel(), "Cancel");
+    assert_eq!(
+        en.settings_tip(),
+        "Language and theme: they apply when you press OK."
+    );
+
+    let it = Catalog::new(Lang::It);
+    assert_eq!(it.settings_title(), "Impostazioni");
+    assert_eq!(it.settings_language(), "Lingua:");
+    assert_eq!(it.settings_theme(), "Tema:");
+    assert_eq!(it.settings_ok(), "OK");
+    assert_eq!(it.settings_cancel(), "Annulla");
+    assert_eq!(
+        it.settings_tip(),
+        "Lingua e tema: si applicano quando premi OK."
+    );
+}
+
+#[test]
 fn the_dialog_messages_are_bilingual() {
     let en = Catalog::default();
     assert_eq!(en.msg_no_documents(), "Add some .docx documents first.");
