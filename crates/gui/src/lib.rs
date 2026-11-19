@@ -3,9 +3,10 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 //! The GUI crate of MantoConvertPdf (interface I-13): a headless
-//! session core (`core`, all of the unit-testable surface) and - from
-//! the shell stage - a thin native-windows-gui layer that only draws
-//! and forwards. The GUI never contains conversion, discovery or
-//! merge logic: it presents a batch and marshals its events.
+//! session core (`core`, all of the unit-testable surface) and a thin
+//! native-windows-gui layer (`shell`) that only draws and forwards.
+//! The GUI never contains conversion, discovery or merge logic: it
+//! presents a batch and marshals its events.
 
 pub mod core;
+pub mod shell;

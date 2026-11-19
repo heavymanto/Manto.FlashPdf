@@ -1,0 +1,944 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! Strato 2 di I-13: il guscio nwg, sottile per contratto. Non
+//! contiene logica di business: compone la richiesta dell'utente
+//! nella [`Session`] (strato 1), presta il piano a un thread worker
+//! che possiede l'`Engine` e gira `batch::run`, e riscolpisce quello
+//! che il core decide. Il marshalling è timer-only a 30 ms (sonda T15
+//! stadio 0: un risveglio per burst, zero perdite); la X è inerte
+//! durante la corsa attiva (decisione del revisore); la status bar è
+//! sempre accesa e racconta la corsa tramite [`Session::status_text`].
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+use std::time::Duration;
+
+use native_windows_gui as nwg;
+
+use batch::{BatchEvent, BatchPlan, BatchReport, ExistingFiles, Progress};
+use engine::{Engine, EngineOptions};
+
+use crate::core::{OutputChoice, RowStatus, RunState, Session, SessionOptions};
+
+/// How often the UI thread wakes up to drain the worker channel
+/// (sonda T15 stadio 0: 30 ms balances tail latency and wake-ups).
+const TICK: Duration = Duration::from_millis(30);
+
+/// What the worker thread sends to the UI thread.
+enum ToUi {
+    /// One batch event, in plan order (the coordinator of T14b
+    /// already re-emits them ordered).
+    Event(BatchEvent),
+    /// The final report: it carries the fallback decisions the
+    /// events do not, and it closes the run.
+    Report(BatchReport),
+    /// The worker could not build the engine (typed, shown once).
+    EngineFailed(String),
+    /// The run itself failed on a write (the rows keep their state).
+    RunFailed(String),
+}
+
+/// The shell: every nwg control plus the session it presents. It
+/// lives on the UI thread only; the worker never touches it.
+pub struct Shell {
+    // --- controls (nwg owns the windows; this owns the wrappers)
+    window: nwg::Window,
+    add_files: nwg::Button,
+    add_folder: nwg::Button,
+    convert: nwg::Button,
+    choose_output: nwg::Button,
+    open_output: nwg::Button,
+    pattern: nwg::TextInput,
+    recursive: nwg::CheckBox,
+    skip_existing: nwg::CheckBox,
+    separate: nwg::RadioButton,
+    merge: nwg::RadioButton,
+    out_label: nwg::Label,
+    list: nwg::ListView,
+    bar: nwg::ProgressBar,
+    status: nwg::Label,
+    timer: nwg::AnimationTimer,
+    file_dialog: nwg::FileDialog,
+    folder_dialog: nwg::FileDialog,
+    save_dialog: nwg::FileDialog,
+
+    // --- state
+    /// The headless session (I-13 layer 1): every decision is here.
+    session: Session,
+    /// Plans handed to the worker.
+    worker_tx: Sender<BatchPlan>,
+    /// The worker channel the timer drains.
+    ui_rx: Receiver<ToUi>,
+    /// True from the convert click until the run resolves (the
+    /// session flips to `Running` only on the first event).
+    running: bool,
+    /// The engine died at startup: converting is impossible.
+    engine_dead: bool,
+    /// The output to reveal with the explorer button.
+    reveal: Option<PathBuf>,
+}
+
+impl Shell {
+    /// Builds the window and spawns the worker (which builds the
+    /// engine in the background: the font scan does not block the
+    /// first paint).
+    fn build(session: Session) -> Result<Shell, nwg::NwgError> {
+        let (worker_tx, ui_rx) = spawn_worker();
+
+        let mut shell = Shell {
+            window: Default::default(),
+            add_files: Default::default(),
+            add_folder: Default::default(),
+            convert: Default::default(),
+            choose_output: Default::default(),
+            open_output: Default::default(),
+            pattern: Default::default(),
+            recursive: Default::default(),
+            skip_existing: Default::default(),
+            separate: Default::default(),
+            merge: Default::default(),
+            out_label: Default::default(),
+            list: Default::default(),
+            bar: Default::default(),
+            status: Default::default(),
+            timer: Default::default(),
+            file_dialog: Default::default(),
+            folder_dialog: Default::default(),
+            save_dialog: Default::default(),
+            session,
+            worker_tx,
+            ui_rx,
+            running: false,
+            engine_dead: false,
+            reveal: None,
+        };
+
+        nwg::Window::builder()
+            .flags(
+                nwg::WindowFlags::WINDOW
+                    | nwg::WindowFlags::MINIMIZE_BOX
+                    | nwg::WindowFlags::MAXIMIZE_BOX,
+            )
+            .size((1020, 640))
+            .position((110, 70))
+            .title("MantoConvertPdf")
+            .accept_files(true)
+            .build(&mut shell.window)?;
+
+        nwg::Button::builder()
+            .text("Add documents...")
+            .size((150, 32))
+            .position((10, 8))
+            .parent(&shell.window)
+            .build(&mut shell.add_files)?;
+        nwg::Button::builder()
+            .text("Add folder...")
+            .size((150, 32))
+            .position((170, 8))
+            .parent(&shell.window)
+            .build(&mut shell.add_folder)?;
+        nwg::Button::builder()
+            .text("Convert")
+            .size((200, 36))
+            .position((810, 6))
+            .parent(&shell.window)
+            .build(&mut shell.convert)?;
+
+        nwg::TextInput::builder()
+            .text("")
+            .size((140, 24))
+            .position((10, 48))
+            .parent(&shell.window)
+            .build(&mut shell.pattern)?;
+        nwg::CheckBox::builder()
+            .text("Recursive")
+            .size((110, 26))
+            .position((158, 46))
+            .parent(&shell.window)
+            .build(&mut shell.recursive)?;
+        nwg::CheckBox::builder()
+            .text("Skip existing")
+            .size((130, 26))
+            .position((276, 46))
+            .parent(&shell.window)
+            .build(&mut shell.skip_existing)?;
+        nwg::RadioButton::builder()
+            .text("Separate PDFs")
+            .size((140, 26))
+            .position((414, 46))
+            .check_state(nwg::RadioButtonState::Checked)
+            .parent(&shell.window)
+            .build(&mut shell.separate)?;
+        nwg::RadioButton::builder()
+            .text("One merged PDF")
+            .size((150, 26))
+            .position((560, 46))
+            .parent(&shell.window)
+            .build(&mut shell.merge)?;
+        nwg::Button::builder()
+            .text("Choose output...")
+            .size((200, 30))
+            .position((810, 44))
+            .parent(&shell.window)
+            .build(&mut shell.choose_output)?;
+
+        nwg::Label::builder()
+            .text("Output: (add documents to anchor it)")
+            .size((1000, 22))
+            .position((10, 80))
+            .parent(&shell.window)
+            .build(&mut shell.out_label)?;
+
+        nwg::ListView::builder()
+            .size((1000, 420))
+            .position((10, 108))
+            .parent(&shell.window)
+            .build(&mut shell.list)?;
+        shell.list.insert_column(column(0, "Document", 300));
+        shell.list.insert_column(column(1, "Status", 110));
+        shell.list.insert_column(column(2, "Time", 90));
+        shell.list.insert_column(column(3, "Fallback reasons", 470));
+
+        nwg::ProgressBar::builder()
+            .size((790, 22))
+            .position((10, 556))
+            .parent(&shell.window)
+            .build(&mut shell.bar)?;
+        nwg::Button::builder()
+            .text("Open output folder")
+            .size((200, 30))
+            .position((810, 552))
+            .parent(&shell.window)
+            .build(&mut shell.open_output)?;
+        shell.open_output.set_enabled(false);
+
+        nwg::Label::builder()
+            .text("")
+            .size((1000, 30))
+            .position((0, 610))
+            .parent(&shell.window)
+            .build(&mut shell.status)?;
+
+        nwg::AnimationTimer::builder()
+            .parent(&shell.window)
+            .interval(TICK)
+            .active(true)
+            .build(&mut shell.timer)?;
+
+        nwg::FileDialog::builder()
+            .action(nwg::FileDialogAction::Open)
+            .multiselect(true)
+            .filters("Word documents(*.docx)|All files(*.*)")
+            .build(&mut shell.file_dialog)?;
+        nwg::FileDialog::builder()
+            .action(nwg::FileDialogAction::OpenDirectory)
+            .build(&mut shell.folder_dialog)?;
+        nwg::FileDialog::builder()
+            .action(nwg::FileDialogAction::Save)
+            .filters("PDF documents(*.pdf)|All files(*.*)")
+            .build(&mut shell.save_dialog)?;
+
+        Ok(shell)
+    }
+
+    // --- composition (the shell decides WHAT to ask, never HOW)
+
+    /// Adds explicit documents through the file dialog.
+    fn on_add_files(&mut self) {
+        if self.file_dialog.run(Some(&self.window)) {
+            match self.file_dialog.get_selected_items() {
+                Ok(items) => {
+                    let paths: Vec<PathBuf> = items.into_iter().map(PathBuf::from).collect();
+                    self.add(&paths);
+                }
+                Err(error) => modal_error(&format!("the selection failed: {error}")),
+            }
+        }
+    }
+
+    /// Adds a folder (discovered with the current options).
+    fn on_add_folder(&mut self) {
+        if self.folder_dialog.run(Some(&self.window)) {
+            match self.folder_dialog.get_selected_item() {
+                Ok(item) => self.add(&[PathBuf::from(item)]),
+                Err(error) => modal_error(&format!("the selection failed: {error}")),
+            }
+        }
+    }
+
+    /// The shared add path of the dialog and the drag&drop.
+    fn add(&mut self, paths: &[PathBuf]) {
+        if let Err(error) = self.session.add_paths(paths) {
+            modal_error(&match error {
+                crate::core::GuiError::InvalidRoot(path) => {
+                    format!("this path cannot be added:\n{}", path.display())
+                }
+                crate::core::GuiError::InvalidPattern(message) => {
+                    format!("the name pattern is not valid:\n{message}")
+                }
+            });
+        }
+        self.repaint();
+    }
+
+    /// Reads the option controls into the session (they shape future
+    /// folder adds; the skip policy also re-anchors the separate
+    /// output, a composition choice of the shell, not core logic).
+    fn on_options(&mut self) {
+        let pattern_text = self.pattern.text().trim().to_owned();
+        self.session.set_options(SessionOptions {
+            pattern: if pattern_text.is_empty() {
+                None
+            } else {
+                Some(pattern_text)
+            },
+            recursive: self.recursive.check_state() == nwg::CheckBoxState::Checked,
+            existing: self.policy_from_checks(),
+        });
+        // The skip policy must reach the current separate output too
+        // (the core anchors it once): re-issue it with the same dir.
+        if let Some(OutputChoice::Separate { dir, .. }) = self.session.output().cloned() {
+            self.session.set_output(OutputChoice::Separate {
+                dir,
+                existing: self.policy_from_checks(),
+            });
+        }
+        self.repaint();
+    }
+
+    /// The collision policy the checkboxes ask for.
+    fn policy_from_checks(&self) -> ExistingFiles {
+        match self.skip_existing.check_state() {
+            nwg::CheckBoxState::Checked => ExistingFiles::Skip,
+            _ => ExistingFiles::Overwrite,
+        }
+    }
+
+    /// Switches the output mode. The merge path defaults to the
+    /// current directory plus `merged.pdf`; "Choose output..." refines.
+    fn on_mode(&mut self) {
+        let merging = self.merge.check_state() == nwg::RadioButtonState::Checked;
+        if merging {
+            if !matches!(self.session.output(), Some(OutputChoice::Merge { .. })) {
+                let dir = self.current_dir();
+                let file = dir
+                    .unwrap_or_else(|| PathBuf::from("merged.pdf"))
+                    .join("merged.pdf");
+                self.session.set_output(OutputChoice::Merge { file });
+            }
+        } else if !matches!(self.session.output(), Some(OutputChoice::Separate { .. })) {
+            let dir = self.current_dir().unwrap_or_default();
+            self.session.set_output(OutputChoice::Separate {
+                dir,
+                existing: self.policy_from_checks(),
+            });
+        }
+        self.repaint();
+    }
+
+    /// Chooses the output explicitly: a directory for the separate
+    /// mode, a PDF file for the merge.
+    fn on_choose_output(&mut self) {
+        let merging = self.merge.check_state() == nwg::RadioButtonState::Checked;
+        if merging {
+            if self.save_dialog.run(Some(&self.window)) {
+                match self.save_dialog.get_selected_item() {
+                    Ok(item) => {
+                        let mut file = PathBuf::from(item);
+                        if file.extension().is_none() {
+                            file.set_extension("pdf");
+                        }
+                        self.session.set_output(OutputChoice::Merge { file });
+                        self.repaint();
+                    }
+                    Err(error) => modal_error(&format!("the selection failed: {error}")),
+                }
+            }
+        } else if self.folder_dialog.run(Some(&self.window)) {
+            match self.folder_dialog.get_selected_item() {
+                Ok(item) => {
+                    self.session.set_output(OutputChoice::Separate {
+                        dir: PathBuf::from(item),
+                        existing: self.policy_from_checks(),
+                    });
+                    self.repaint();
+                }
+                Err(error) => modal_error(&format!("the selection failed: {error}")),
+            }
+        }
+    }
+
+    /// Starts the run: the plan goes to the worker, the events come
+    /// back through the channel, the timer applies them.
+    fn on_convert(&mut self) {
+        if self.running || self.engine_dead {
+            return;
+        }
+        let Some(plan) = self.session.plan() else {
+            modal_info("MantoConvertPdf", "Add some .docx documents first.");
+            return;
+        };
+        if plan.entries.is_empty() {
+            modal_info("MantoConvertPdf", "The plan is empty: nothing to convert.");
+            return;
+        }
+        let plan = plan.clone();
+        if self.worker_tx.send(plan).is_err() {
+            modal_error("the worker is gone: restart the application");
+            return;
+        }
+        self.running = true;
+        self.reveal = None;
+        self.open_output.set_enabled(false);
+        self.set_controls_running(true);
+        self.repaint();
+    }
+
+    /// Reveals the first output (or the merged PDF) in the explorer.
+    fn on_open_output(&mut self) {
+        if let Some(path) = self.reveal.clone() {
+            let _ = Command::new("explorer")
+                .arg(format!("/select,{}", path.display()))
+                .spawn();
+        }
+    }
+
+    // --- marshalling
+
+    /// Drains the worker channel (one timer tick) and repaints if
+    /// anything arrived.
+    fn drain(&mut self) {
+        let mut applied = false;
+        loop {
+            match self.ui_rx.try_recv() {
+                Ok(ToUi::Event(event)) => {
+                    self.session.apply(event);
+                    applied = true;
+                }
+                Ok(ToUi::Report(report)) => {
+                    self.session.apply_report(&report);
+                    applied = true;
+                    self.finish_run();
+                }
+                Ok(ToUi::EngineFailed(message)) => {
+                    self.engine_dead = true;
+                    self.running = false;
+                    self.set_controls_running(false);
+                    self.convert.set_enabled(false);
+                    modal_error(&format!("the engine could not start:\n{message}"));
+                    self.repaint();
+                }
+                Ok(ToUi::RunFailed(message)) => {
+                    self.running = false;
+                    self.set_controls_running(false);
+                    modal_error(&format!("the run failed:\n{message}"));
+                    self.repaint();
+                }
+                Err(_) => break,
+            }
+        }
+        if applied {
+            self.repaint();
+        }
+    }
+
+    /// The run resolved: re-enable the composition and point the
+    /// explorer button at the first output.
+    fn finish_run(&mut self) {
+        self.running = false;
+        self.set_controls_running(false);
+        self.reveal = match self.session.plan() {
+            Some(plan) => match &plan.output {
+                batch::OutputMode::Merge { file } => Some(file.clone()),
+                batch::OutputMode::SeparateFiles { .. } => {
+                    plan.entries.first().map(|entry| entry.output.clone())
+                }
+            },
+            None => None,
+        };
+        self.open_output.set_enabled(self.reveal.is_some());
+    }
+
+    // --- presentation
+
+    /// Enables or disables every composition control around a run.
+    fn set_controls_running(&mut self, running: bool) {
+        let enabled = !running;
+        self.add_files.set_enabled(enabled);
+        self.add_folder.set_enabled(enabled);
+        self.convert.set_enabled(enabled);
+        self.choose_output.set_enabled(enabled);
+        self.pattern.set_enabled(enabled);
+        self.recursive.set_enabled(enabled);
+        self.skip_existing.set_enabled(enabled);
+        self.separate.set_enabled(enabled);
+        self.merge.set_enabled(enabled);
+    }
+
+    /// Scolpisce la sessione nei controlli: righe, barra, linea di
+    /// stato. Zero decisioni qui: tutto viene dal core.
+    fn repaint(&mut self) {
+        let rows = self.session.rows();
+        while self.list.len() < rows.len() {
+            let index = self.list.len() as i32;
+            self.list.insert_item(nwg::InsertListViewItem {
+                index: Some(index),
+                column_index: 0,
+                text: Some(String::new()),
+            });
+        }
+        for (i, row) in rows.iter().enumerate() {
+            let time = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
+            let cells = [
+                Some(row.name.clone()),
+                Some(status_label(&row.status).to_owned()),
+                Some(time),
+                row.reason.clone(),
+            ];
+            for (column, text) in cells.into_iter().enumerate() {
+                self.list.update_item(
+                    i,
+                    nwg::InsertListViewItem {
+                        index: Some(i as i32),
+                        column_index: column as i32,
+                        text,
+                    },
+                );
+            }
+        }
+
+        let progress = self.session.progress();
+        let waiting_merge = progress.state == RunState::Running && progress.done == progress.total;
+        if waiting_merge {
+            // Every entry resolved but the run is still open: the
+            // merge (or the last paint) is in flight.
+            self.bar.set_marquee(true, 30);
+        } else {
+            self.bar.set_marquee(false, 30);
+            self.bar.set_range(0..progress.total.max(1) as u32);
+            self.bar.set_pos(progress.done as u32);
+        }
+
+        self.status.set_text(&self.session.status_text());
+        self.out_label
+            .set_text(&output_label(self.session.output()));
+    }
+
+    /// Recomputes every control position from the client size
+    /// (`Window::size` is the client rect in nwg).
+    fn relayout(&mut self) {
+        let (w, h) = self.window.size();
+        let (w, h) = (w as i32, h as i32);
+        const M: i32 = 10;
+
+        self.add_files.set_position(M, 8);
+        self.add_files.set_size(150, 32);
+        self.add_folder.set_position(M + 160, 8);
+        self.add_folder.set_size(150, 32);
+        self.convert.set_position(w - M - 200, 6);
+        self.convert.set_size(200, 36);
+
+        self.pattern.set_position(M, 48);
+        self.pattern.set_size(140, 24);
+        self.recursive.set_position(M + 148, 46);
+        self.recursive.set_size(110, 26);
+        self.skip_existing.set_position(M + 266, 46);
+        self.skip_existing.set_size(130, 26);
+        self.separate.set_position(M + 404, 46);
+        self.separate.set_size(140, 26);
+        self.merge.set_position(M + 550, 46);
+        self.merge.set_size(150, 26);
+        self.choose_output.set_position(w - M - 200, 44);
+        self.choose_output.set_size(200, 30);
+
+        self.out_label.set_position(M, 80);
+        self.out_label.set_size((w - 2 * M) as u32, 22);
+
+        let top = 108;
+        let bottom = h - 96;
+        self.list.set_position(M, top);
+        self.list
+            .set_size((w - 2 * M) as u32, (bottom - top).max(80) as u32);
+
+        self.bar.set_position(M, h - 84);
+        self.bar.set_size((w - 2 * M - 210).max(200) as u32, 22);
+        self.open_output.set_position(w - M - 200, h - 88);
+        self.open_output.set_size(200, 30);
+
+        // The status line docks at the very bottom, full width: it
+        // is always on and always tells the run (the nwg StatusBar
+        // control is unusable here - its `hook_parent_resize` fails
+        // on every nwg window, evidence `TMP\t15\smoke\sbprobe`).
+        self.status.set_position(0, h - 30);
+        self.status.set_size(w as u32, 30);
+    }
+
+    /// The directory the current output is anchored at.
+    fn current_dir(&self) -> Option<PathBuf> {
+        match self.session.output() {
+            Some(OutputChoice::Separate { dir, .. }) => Some(dir.clone()),
+            Some(OutputChoice::Merge { file }) => file.parent().map(|p| p.to_owned()),
+            None => None,
+        }
+    }
+}
+
+/// The window entry point: build, bind, dispatch until the user
+/// closes the window (the X is inert while a run is active).
+pub fn run() -> Result<(), String> {
+    nwg::init().map_err(|e| format!("the window system could not start: {e}"))?;
+    nwg::enable_visual_styles();
+
+    let session = Session::new(SessionOptions {
+        pattern: None,
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    });
+    let shell = Shell::build(session).map_err(|e| format!("the window could not build: {e}"))?;
+    let shell = Rc::new(RefCell::new(shell));
+    let handler = bind_shell(&shell);
+    {
+        let mut shell = shell.borrow_mut();
+        shell.relayout();
+        shell.repaint();
+    }
+    nwg::dispatch_thread_events();
+    nwg::unbind_event_handler(&handler);
+    Ok(())
+}
+
+/// Binds the shell to its window events. `try_borrow_mut` on every
+/// event: a modal dialog pumps messages and can re-enter the
+/// handler, and a re-entrant tick is skippable, not a panic.
+fn bind_shell(shell: &Rc<RefCell<Shell>>) -> nwg::EventHandler {
+    let shell_handle = shell.clone();
+    let window = shell.borrow().window.handle;
+    let add_files = shell.borrow().add_files.handle;
+    let add_folder = shell.borrow().add_folder.handle;
+    let convert = shell.borrow().convert.handle;
+    let choose_output = shell.borrow().choose_output.handle;
+    let open_output = shell.borrow().open_output.handle;
+    let pattern = shell.borrow().pattern.handle;
+    let recursive = shell.borrow().recursive.handle;
+    let skip_existing = shell.borrow().skip_existing.handle;
+    let separate = shell.borrow().separate.handle;
+    let merge = shell.borrow().merge.handle;
+    let timer = shell.borrow().timer.handle;
+
+    nwg::full_bind_event_handler(&window, move |event, data, handle| {
+        let Ok(mut shell) = shell_handle.try_borrow_mut() else {
+            return;
+        };
+        match event {
+            nwg::Event::OnButtonClick => {
+                if handle == add_files {
+                    shell.on_add_files();
+                } else if handle == add_folder {
+                    shell.on_add_folder();
+                } else if handle == convert {
+                    shell.on_convert();
+                } else if handle == choose_output {
+                    shell.on_choose_output();
+                } else if handle == open_output {
+                    shell.on_open_output();
+                } else if handle == recursive || handle == skip_existing {
+                    shell.on_options();
+                } else if handle == separate || handle == merge {
+                    shell.on_mode();
+                }
+            }
+            nwg::Event::OnTextInput => {
+                if handle == pattern {
+                    shell.on_options();
+                }
+            }
+            nwg::Event::OnTimerTick => {
+                if handle == timer {
+                    shell.drain();
+                }
+            }
+            nwg::Event::OnWindowClose => {
+                // The X is inert while a run is active (reviser
+                // decision: no torn runs, no queue).
+                if !shell.running && shell.session.progress().state != RunState::Running {
+                    nwg::stop_thread_dispatch();
+                }
+            }
+            nwg::Event::OnResize => {
+                if handle == window {
+                    shell.relayout();
+                }
+            }
+            nwg::Event::OnFileDrop => {
+                if let nwg::EventData::OnFileDrop(drop) = data {
+                    let paths: Vec<PathBuf> = drop.files().into_iter().map(PathBuf::from).collect();
+                    shell.add(&paths);
+                }
+            }
+            _ => {}
+        }
+    })
+}
+
+/// Spawns the worker that owns the engine (I-13: built once, lent to
+/// every run, never cloned) and runs the plans the UI thread sends.
+fn spawn_worker() -> (Sender<BatchPlan>, Receiver<ToUi>) {
+    let (ui_tx, ui_rx) = channel::<ToUi>();
+    let (worker_tx, worker_rx) = channel::<BatchPlan>();
+    thread::spawn(move || {
+        let engine = match Engine::new(&EngineOptions::default()) {
+            Ok(engine) => engine,
+            Err(error) => {
+                let _ = ui_tx.send(ToUi::EngineFailed(error.to_string()));
+                return;
+            }
+        };
+        for plan in worker_rx {
+            let progress = UiProgress {
+                sender: ui_tx.clone(),
+            };
+            match batch::run(&engine, &plan, &progress) {
+                Ok(report) => {
+                    let _ = ui_tx.send(ToUi::Report(report));
+                }
+                Err(error) => {
+                    let _ = ui_tx.send(ToUi::RunFailed(error.to_string()));
+                }
+            }
+        }
+    });
+    (worker_tx, ui_rx)
+}
+
+/// The worker-side progress: every batch event becomes one channel
+/// message, in plan order.
+struct UiProgress {
+    sender: Sender<ToUi>,
+}
+
+impl Progress for UiProgress {
+    fn event(&self, event: BatchEvent) {
+        let _ = self.sender.send(ToUi::Event(event));
+    }
+}
+
+/// One list view column.
+fn column(index: i32, text: &str, width: i32) -> nwg::InsertListViewColumn {
+    nwg::InsertListViewColumn {
+        index: Some(index),
+        fmt: None,
+        width: Some(width),
+        text: Some(text.to_owned()),
+    }
+}
+
+/// The row status as the list shows it.
+fn status_label(status: &RowStatus) -> &'static str {
+    match status {
+        RowStatus::Pending => "Queued",
+        RowStatus::Working => "Converting...",
+        RowStatus::Done => "Done",
+        RowStatus::Failed(_) => "Failed",
+        RowStatus::Skipped => "Skipped",
+    }
+}
+
+/// The output line under the options.
+fn output_label(output: Option<&OutputChoice>) -> String {
+    match output {
+        Some(OutputChoice::Separate { dir, existing }) => format!(
+            "Output: {} (one PDF per document, {})",
+            dir.display(),
+            match existing {
+                ExistingFiles::Overwrite => "overwrite",
+                ExistingFiles::Skip => "skip existing",
+                ExistingFiles::Error => "error on existing",
+            }
+        ),
+        Some(OutputChoice::Merge { file }) => {
+            format!("Output: {} (one merged PDF)", file.display())
+        }
+        None => "Output: (add documents to anchor it)".to_owned(),
+    }
+}
+
+/// A modal error (the shell reports, it never decides). The message
+/// box pumps messages: the handler re-enters through `try_borrow_mut`
+/// and skips, it never panics.
+fn modal_error(message: &str) {
+    nwg::error_message("MantoConvertPdf", message);
+}
+
+/// A modal information.
+fn modal_info(title: &str, message: &str) {
+    nwg::simple_message(title, message);
+}
+
+#[cfg(all(test, feature = "smoke"))]
+mod smoke_tests {
+    //! Smoke test del guscio (gate 2 di T15, slow lane sul banco:
+    //! serve un desktop). Tre percorsi: la finestra costruisce e
+    //! pompa messaggi senza crash; il repaint segue una corsa
+    //! sintetica; il worker vero riporta un errore tipizzato su un
+    //! finto documento. Ogni test possiede la propria scratch
+    //! directory (Sacra 2: isolamento totale).
+
+    use super::*;
+    use std::fs;
+    use std::sync::Mutex;
+
+    /// The tests share one desktop: they run one at a time (a failed
+    /// lock would be flakiness, Sacra 2.10). `nwg::init` is called
+    /// per thread: it initializes COM for the thread that pumps
+    /// (S_FALSE on an already-initialized thread is fine).
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn init_nwg() {
+        nwg::init().expect("nwg init");
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("gui-smoke-{}-{}", tag, std::process::id()));
+        fs::create_dir_all(&dir).expect("the scratch directory builds");
+        dir
+    }
+
+    fn placeholder_docx(dir: &std::path::Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, b"not a real docx").expect("the placeholder writes");
+        path
+    }
+
+    fn empty_session() -> Session {
+        Session::new(SessionOptions {
+            pattern: None,
+            recursive: false,
+            existing: ExistingFiles::Overwrite,
+        })
+    }
+
+    /// Drives the dispatch loop for a bounded time: a stopper timer
+    /// stops itself after `ticks` and closes the loop (the handler
+    /// binds to the window: the timers have no HWND of their own).
+    fn pump(shell: &Rc<RefCell<Shell>>, ticks: u64) {
+        let mut stopper = nwg::AnimationTimer::default();
+        nwg::AnimationTimer::builder()
+            .parent(&shell.borrow().window)
+            .interval(Duration::from_millis(30))
+            .max_tick(Some(ticks))
+            .active(true)
+            .build(&mut stopper)
+            .expect("the stopper builds");
+        let stopper_handle = stopper.handle;
+        let window = shell.borrow().window.handle;
+        let handler = nwg::full_bind_event_handler(&window, move |event, _, handle| {
+            if event == nwg::Event::OnTimerStop && handle == stopper_handle {
+                nwg::stop_thread_dispatch();
+            }
+        });
+        nwg::dispatch_thread_events();
+        nwg::unbind_event_handler(&handler);
+    }
+
+    #[test]
+    fn window_builds_and_pumps() {
+        let _guard = SERIAL.lock().unwrap();
+        init_nwg();
+        let shell = Shell::build(empty_session()).expect("the shell builds");
+        let shell = Rc::new(RefCell::new(shell));
+        let handler = bind_shell(&shell);
+        {
+            let mut shell = shell.borrow_mut();
+            shell.relayout();
+            shell.repaint();
+            shell.window.set_visible(true);
+        }
+        pump(&shell, 10);
+        nwg::unbind_event_handler(&handler);
+        let shell = shell.borrow();
+        assert!(shell.window.handle.hwnd().is_some());
+        assert!(shell.list.handle.hwnd().is_some());
+        assert!(shell.bar.handle.hwnd().is_some());
+        assert!(shell.status.handle.hwnd().is_some());
+        assert!(
+            !shell.status.text().is_empty(),
+            "the status line is always on: {}",
+            shell.status.text()
+        );
+    }
+
+    #[test]
+    fn repaint_tracks_a_synthetic_run() {
+        let _guard = SERIAL.lock().unwrap();
+        init_nwg();
+        let dir = scratch("synthetic");
+        let a = placeholder_docx(&dir, "a.docx");
+        let b = placeholder_docx(&dir, "b.docx");
+        let shell = Shell::build(empty_session()).expect("the shell builds");
+        let shell = Rc::new(RefCell::new(shell));
+        {
+            let mut shell = shell.borrow_mut();
+            shell.relayout();
+            shell.repaint();
+            shell.session.add_paths(&[a, b]).expect("the paths add");
+            shell.repaint();
+            shell.session.apply(BatchEvent::Started {
+                index: 0,
+                total: 2,
+                input: dir.join("a.docx"),
+            });
+            shell.session.apply(BatchEvent::Converted {
+                index: 0,
+                pages: 3,
+                ms: 145,
+            });
+            shell.repaint();
+        }
+        let shell = shell.borrow();
+        assert_eq!(shell.list.len(), 2);
+        let line = shell.status.text();
+        assert!(
+            line.contains("Converted 1/2") && line.contains("3 pages"),
+            "the status bar tells the run: {line}"
+        );
+        assert_eq!(shell.bar.pos(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn worker_reports_a_typed_failure_for_a_fake_document() {
+        let _guard = SERIAL.lock().unwrap();
+        init_nwg();
+        let dir = scratch("worker");
+        let a = placeholder_docx(&dir, "fake.docx");
+        let shell = Shell::build(empty_session()).expect("the shell builds");
+        let shell = Rc::new(RefCell::new(shell));
+        let handler = bind_shell(&shell);
+        {
+            let mut shell = shell.borrow_mut();
+            shell.relayout();
+            shell.repaint();
+            shell.session.add_paths(&[a]).expect("the path adds");
+            shell.repaint();
+            shell.on_convert();
+        }
+        // The engine build (~200 ms) plus the run must fit in the
+        // pump window: 100 ticks = 3 s.
+        pump(&shell, 100);
+        nwg::unbind_event_handler(&handler);
+        let shell = shell.borrow();
+        assert!(!shell.running, "the run resolved within the window");
+        assert!(
+            matches!(shell.session.rows()[0].status, RowStatus::Failed(_)),
+            "a fake document fails typed: {:?}",
+            shell.session.rows()[0].status
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

@@ -17,12 +17,35 @@ workspace = true
 # Smoke test of the nwg shell (T15 stage 3): local bench only, the
 # window needs a desktop. CI runs the fast lane without it.
 smoke = []
+# Slow lane (L3/L4): the parity gate against the CLI batch runs on
+# the local bench only (the testbench tree lives outside the repo,
+# AGENTS.md).
+bench = []
+
+[[bin]]
+name = "MantoConvertPdf"
+path = "src/main.rs"
 
 [dependencies]
-# Internal only at this stage (I-13): the session plans through the
-# batch (I-09), formats the engine's fallback decisions and typed
-# errors (I-08) and speaks the I-02 feature vocabulary. The
-# native-windows-gui dependency joins with the shell (ADR-0010).
+# Internal only (I-13): the session plans through the batch (I-09),
+# formats the engine's fallback decisions and typed errors (I-08)
+# and speaks the I-02 feature vocabulary. Never `cli` (I-13).
 batch = { path = "../batch" }
 engine = { path = "../engine" }
 docx-model = { path = "../docx-model" }
+# ADR-0010 (T15): the Win32 toolkit of the shell, confined to this
+# crate. Errata (deferred ratification, sonda T15 stadio 0 + the
+# reviser's status bar note): the marshalling is timer-only (no
+# `notice`, no `message-window`), the deprecated `Timer` gives way
+# to `AnimationTimer`. The always-on status line is a manually
+# docked `Label`: the nwg `StatusBar` control is unusable (its
+# `hook_parent_resize` fails on every nwg window, evidence
+# `TMP\t15\smoke\sbprobe`), so the `status-bar` feature stays out.
+# The ratified `menu`/`listbox`/`tooltip` are unused by the minimal
+# T15 surface.
+native-windows-gui = { version = "1.0.13", default-features = false, features = [
+    "file-dialog",
+    "progress-bar",
+    "list-view",
+    "animation-timer",
+] }
