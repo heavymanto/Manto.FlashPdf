@@ -188,6 +188,72 @@ fn the_row_list_draws_the_session_rows() {
     );
 }
 
+/// The color the glyphs of a text shape will actually paint with: a
+/// concrete color in the galley section wins over the shape fallback
+/// (the epaint law), while a `Color32::PLACEHOLDER` section is
+/// replaced by the fallback at tessellation time.
+fn colori_effettivi(t: &eframe::egui::epaint::TextShape) -> Vec<Color32> {
+    t.galley
+        .job
+        .sections
+        .iter()
+        .map(|s| {
+            if s.format.color == Color32::PLACEHOLDER {
+                t.fallback_color
+            } else {
+                s.format.color
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn the_column_headers_wear_the_screen_text_of_the_theme() {
+    // The user's first real run (19 nov 2026, theme light carried
+    // over by the nwg-era settings.txt) opened a blank window: egui
+    // paints `ui.strong` with `strong_text_color`, which the MantoPad
+    // port sets to the ACTIVE widget stroke - the risalto of the
+    // theme, white text on a blue selection in Chiaro. White headers
+    // on the white panel: invisible. The law: the headers paint in
+    // the screen text color of the theme, on every theme (MantoPad
+    // paints plain or weak text on its panels; the strong color is
+    // for the slider thumbs only, never for panel text).
+    for theme in ThemeId::ALL {
+        let (mut f, ctx) = finestra(Session::new(options()), theme);
+        giro(&mut f, &ctx);
+        let out = giro(&mut f, &ctx);
+        let t = Tavolozza::di(theme);
+        for header in ["Document", "Status", "Time", "Fallback reasons"] {
+            let mut paint = None;
+            fn visita(
+                s: &Shape,
+                header: &str,
+                paint: &mut Option<Vec<Color32>>,
+            ) {
+                match s {
+                    Shape::Text(t) => {
+                        if t.galley.text().contains(header) && paint.is_none() {
+                            *paint = Some(colori_effettivi(t));
+                        }
+                    }
+                    Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, header, paint)),
+                    _ => {}
+                }
+            }
+            for c in &out.shapes {
+                visita(&c.shape, header, &mut paint);
+            }
+            let colori = paint.unwrap_or_else(|| panic!("{theme:?}: the {header} header is not drawn"));
+            assert!(
+                colori.iter().all(|c| *c == t.schermo_fg),
+                "{theme:?}: the {header} header paints in {:?}, the screen text is {:?}",
+                colori,
+                t.schermo_fg
+            );
+        }
+    }
+}
+
 #[test]
 fn the_status_line_speaks_the_core_text_in_the_state_color() {
     // At rest the ready line is painted in the ok green of the theme;
