@@ -58,3 +58,34 @@ archiviate in `TMP\` (confronti byte mrp-vs-mrp già riportati): atteso e innocu
 - La DLL e il binario si chiamano come il prodotto: nessun acronimo da spiegare.
 - Il crate `mantoconvert-units` mantiene il nome pieno (scelta ratificata): verboso
   nei `use`, ma interno al workspace (path dependency, mai pubblicato su crates.io).
+
+## Errata (19 nov 2026, micro-task T15c): nomenclatura di famiglia dei due binari
+
+**Stato**: in attesa di ratifica (ratifica differita, pattern campagna).
+
+Il revisore ha deciso che i due eseguibili affiancati seguono la convenzione della
+famiglia di prodotti Manto (Manto.FreeDisk, Manto.RustPad): suffisso `-CLI`/`-GUI`
+auto-descrittivo, la coppia si legge come un prodotto con due accessi.
+
+| Superficie | Prima | Dopo |
+|---|---|---|
+| Binario CLI (`[[bin]]` del crate `cli`) | `mantoconvert.exe` | **`MantoConvertPdf-CLI.exe`** |
+| Binario GUI (`[[bin]]` del crate `gui`) | `MantoConvertPdf.exe` | **`MantoConvertPdf-GUI.exe`** |
+| Nome comando clap, prefissi stderr, stringhe usage/help | `mantoconvert` | **`MantoConvertPdf-CLI`** |
+
+**Lasciate invariabili di proposito** (estensione dell'elenco sopra):
+
+4. La DLL `mantoconvert.dll` del crate `ffi` (invariante di questa ADR): il rename
+   riguarda i due eseguibili; l'incoerenza residua DLL-vs-exe è segnalata al
+   revisore per una decisione al packaging.
+5. L'etichetta `mantoconvert_pages` del report pages-L3: la parsa `fixgen_t11_l3.py`
+   dipende da quel formato (compatibilità dei dati, come gli schemi `mrp-testbench`).
+6. Le stringhe prodotto **interne** alla GUI (titolo finestra, didascalie dei
+   dialoghi: «MantoConvertPdf»): è il nome del prodotto, non del binario.
+
+**Impatto sui gate certificati**: nessuno a livello semantico — il canale è
+byte/SSIM/testo, non i nomi dei file binari — ma i due gate che invocano l'exe per
+nome sono stati **ri-eseguiti** col binario nuovo: raster-L3 PASSED 3/23/0
+(classi congelate immobili), parità L4 PASS 15/15 + merged. Il crate
+`mantoconvert-units` e la DLL non compaiono nel grafo di nessuno dei due binari
+rinominati oltre a ciò che già era.
