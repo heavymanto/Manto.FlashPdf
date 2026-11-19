@@ -20,7 +20,8 @@ use docx_model::Feature;
 use engine::{EngineError, FallbackDecision, FallbackReason};
 
 use gui::core::{
-    GuiError, OutputChoice, RowStatus, RunState, Session, SessionOptions, feature_name,
+    GuiError, OutputChoice, RowStatus, RunState, Session, SessionOptions, StatusState,
+    feature_name,
 };
 
 #[test]
@@ -204,6 +205,44 @@ fn folder_recursion_walks_subdirectories() {
 }
 
 // --- T15d: the live folder re-scan (the filter as a view, not a gate) ---
+
+// --- T15l: the status state the theme colors follow ---
+
+#[test]
+fn the_status_state_ranks_the_failure_first() {
+    let d = Scratch::new("status-state");
+    let a = d.docx("a.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[a]).expect("the file adds");
+    // Nothing failed and the filter is fresh: Ok.
+    assert_eq!(session.status_state(), StatusState::Ok);
+    // The filter goes stale: Stale.
+    session.set_options(SessionOptions {
+        pattern: Some("z*".to_owned()),
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    });
+    assert_eq!(
+        session.status_state(),
+        StatusState::Stale,
+        "the stale hint speaks before any failure"
+    );
+    // A failed row outranks the stale hint (the D5 law, as a state).
+    session.apply(BatchEvent::Started {
+        index: 0,
+        total: 1,
+        input: d.root.join("a.docx"),
+    });
+    session.apply(BatchEvent::Failed {
+        index: 0,
+        error: EngineError::Io("the disk is full".to_owned()),
+    });
+    assert_eq!(
+        session.status_state(),
+        StatusState::Failed,
+        "the failure outranks the stale hint"
+    );
+}
 
 #[test]
 fn refresh_rescans_folder_rows_with_the_new_filter() {

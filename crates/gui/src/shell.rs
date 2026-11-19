@@ -1264,6 +1264,55 @@ mod smoke_tests {
     }
 
     #[test]
+    fn the_theme_changes_at_runtime() {
+        // T15l: the reviser's combo (T15m) flips this switch - the
+        // surface goes semi-dark (the confined Win32 painter) and
+        // back, and the status line follows the palette of the live
+        // theme. The light default must not move a pixel.
+        let _guard = SERIAL.lock().unwrap();
+        init_nwg();
+        let dir = scratch("theme");
+        let a = placeholder_docx(&dir, "a.docx");
+        let mut session = empty_session();
+        session.add_paths(&[a]).expect("the file adds");
+        session.apply(BatchEvent::Started {
+            index: 0,
+            total: 1,
+            input: dir.join("a.docx"),
+        });
+        session.apply(BatchEvent::Failed {
+            index: 0,
+            error: engine::EngineError::Io("the disk is full".to_owned()),
+        });
+        let shell = Shell::build(session).expect("the shell builds");
+        let mut shell = shell;
+        shell.relayout();
+        shell.repaint();
+        // Light by default (the ratified default): today's red.
+        assert_eq!(shell.theme(), crate::theme::ThemeId::Light);
+        let fmt = shell.status.char_format(0..shell.status.len());
+        assert_eq!(fmt.text_color, Some(texts::COLOR_FAILED));
+        // Dark: the failure red lifts onto the dark surface.
+        shell
+            .set_theme(crate::theme::ThemeId::Dark)
+            .expect("the painter attaches");
+        assert_eq!(shell.theme(), crate::theme::ThemeId::Dark);
+        let fmt = shell.status.char_format(0..shell.status.len());
+        assert_eq!(
+            fmt.text_color,
+            Some(crate::theme::Palette::DARK.status_failed)
+        );
+        // And back to light: not a pixel moves.
+        shell
+            .set_theme(crate::theme::ThemeId::Light)
+            .expect("the painter detaches");
+        assert_eq!(shell.theme(), crate::theme::ThemeId::Light);
+        let fmt = shell.status.char_format(0..shell.status.len());
+        assert_eq!(fmt.text_color, Some(texts::COLOR_FAILED));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn worker_reports_a_typed_failure_for_a_fake_document() {
         let _guard = SERIAL.lock().unwrap();
         init_nwg();

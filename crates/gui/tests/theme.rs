@@ -107,3 +107,26 @@ fn every_palette_field_is_a_color_the_shell_can_set() {
         );
     }
 }
+
+#[test]
+fn the_status_color_follows_the_state_and_the_theme() {
+    // T15l: the palette maps the state the core decides (Ok, Stale,
+    // Failed) to the color of the line - the light theme must not
+    // move a pixel (the texts constants), the dark one lifts them
+    // onto its surface.
+    use gui::core::StatusState;
+    let light = ThemeId::Light.palette();
+    assert_eq!(light.status_color(StatusState::Ok), gui::texts::COLOR_OK);
+    assert_eq!(
+        light.status_color(StatusState::Stale),
+        gui::texts::COLOR_STALE
+    );
+    assert_eq!(
+        light.status_color(StatusState::Failed),
+        gui::texts::COLOR_FAILED
+    );
+    let dark = ThemeId::Dark.palette();
+    assert_eq!(dark.status_color(StatusState::Ok), dark.status_ok);
+    assert_eq!(dark.status_color(StatusState::Stale), dark.status_stale);
+    assert_eq!(dark.status_color(StatusState::Failed), dark.status_failed);
+}
