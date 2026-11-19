@@ -20,7 +20,7 @@ use docx_model::Feature;
 use engine::{EngineError, FallbackDecision, FallbackReason};
 
 use gui::core::{
-    feature_name, GuiError, OutputChoice, RowStatus, RunState, Session, SessionOptions,
+    GuiError, OutputChoice, RowStatus, RunState, Session, SessionOptions, feature_name,
 };
 
 /// Una directory di prova che si ripulisce da sola (Sacra 2: nessun
@@ -33,12 +33,8 @@ impl Scratch {
     fn new(tag: &str) -> Scratch {
         static N: AtomicUsize = AtomicUsize::new(0);
         let n = N.fetch_add(1, Ordering::SeqCst);
-        let root = std::env::temp_dir().join(format!(
-            "gui-core-{}-{}-{}",
-            tag,
-            std::process::id(),
-            n
-        ));
+        let root =
+            std::env::temp_dir().join(format!("gui-core-{}-{}-{}", tag, std::process::id(), n));
         fs::create_dir_all(&root).expect("the scratch directory builds");
         Scratch { root }
     }
@@ -61,6 +57,11 @@ impl Scratch {
     /// Un percorso che non esiste.
     fn missing(&self, rel: &str) -> PathBuf {
         self.root.join(rel)
+    }
+
+    /// La radice come input da aggiungere (la cartella «droppata»).
+    fn as_input(&self) -> PathBuf {
+        self.root.clone()
     }
 }
 
@@ -148,7 +149,7 @@ fn folder_add_discovers_docx_lexicographically() {
     fs::write(&note, b"not a document").expect("the note writes");
     d.docx("sub/d.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[d.root.clone()]).expect("the folder adds");
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
     let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["a.docx", "c.docx"], "no recursion, no txt");
 }
@@ -164,7 +165,7 @@ fn folder_pattern_filters_discovery() {
         recursive: false,
         existing: ExistingFiles::Overwrite,
     });
-    session.add_paths(&[d.root.clone()]).expect("the folder adds");
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
     let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["a1.docx", "a2.docx"]);
 }
@@ -180,7 +181,7 @@ fn folder_recursion_walks_subdirectories() {
         recursive: true,
         existing: ExistingFiles::Overwrite,
     });
-    session.add_paths(&[d.root.clone()]).expect("the folder adds");
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
     let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["a.docx", "c.docx", "d.docx"]);
 }
@@ -190,7 +191,7 @@ fn missing_folder_is_a_typed_invalid_root() {
     let d = Scratch::new("missing-root");
     let missing = d.missing("nope");
     let mut session = Session::new(options());
-    match session.add_paths(&[missing.clone()]) {
+    match session.add_paths(std::slice::from_ref(&missing)) {
         Err(GuiError::InvalidRoot(path)) => assert_eq!(path, missing),
         other => panic!("a typed InvalidRoot, not {other:?}"),
     }
@@ -205,7 +206,7 @@ fn invalid_pattern_is_a_typed_error() {
         recursive: false,
         existing: ExistingFiles::Overwrite,
     });
-    match session.add_paths(&[d.root.clone()]) {
+    match session.add_paths(&[d.as_input()]) {
         Err(GuiError::InvalidPattern(_)) => {}
         other => panic!("a typed InvalidPattern, not {other:?}"),
     }
@@ -326,7 +327,10 @@ fn apply_converted_completes_the_row() {
     assert!(matches!(session.rows()[0].status, RowStatus::Done));
     assert_eq!(session.rows()[0].ms, Some(145));
     let progress = session.progress();
-    assert_eq!((progress.done, progress.converted, progress.pages), (1, 1, 3));
+    assert_eq!(
+        (progress.done, progress.converted, progress.pages),
+        (1, 1, 3)
+    );
     let text = session.status_text();
     assert!(text.contains("Converted 1/2"), "the line counts: {text}");
     assert!(text.contains("3 pages"), "the line carries pages: {text}");
@@ -367,16 +371,22 @@ fn apply_failed_keeps_the_message() {
 
 #[test]
 fn apply_skipped_honors_the_skip() {
+    // Fixture correction (GREEN, documented): the original one-file
+    // fixture finished the run with the same event, so the transient
+    // line was pinned on a Finished session - not observable. Two
+    // files keep the run in flight and the skip line visible.
     let d = Scratch::new("skipped");
     let a = d.docx("a.docx");
+    let b = d.docx("b.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[a]).expect("the file adds");
+    session.add_paths(&[a, b]).expect("the files add");
     session.apply(BatchEvent::Skipped { index: 0 });
     assert!(matches!(session.rows()[0].status, RowStatus::Skipped));
     let progress = session.progress();
     assert_eq!((progress.done, progress.skipped), (1, 1));
+    assert!(matches!(progress.state, RunState::Running));
     assert!(
-        session.status_text().contains("Skipped 1/1"),
+        session.status_text().contains("Skipped 1/2"),
         "the line says it: {}",
         session.status_text()
     );
@@ -468,7 +478,10 @@ fn apply_merged_closes_the_run() {
     assert!(matches!(session.progress().state, RunState::Finished));
     assert_eq!(session.progress().merged, Some((2, 9)));
     let text = session.status_text();
-    assert!(text.contains("Merged 2 documents"), "the line says it: {text}");
+    assert!(
+        text.contains("Merged 2 documents"),
+        "the line says it: {text}"
+    );
     assert!(text.contains("9 pages"), "the line carries pages: {text}");
 }
 
@@ -486,10 +499,12 @@ fn out_of_range_events_change_nothing() {
     });
     session.apply(BatchEvent::Merged { files: 9, pages: 9 });
     assert_eq!(session.rows().len(), 2);
-    assert!(session
-        .rows()
-        .iter()
-        .all(|r| matches!(r.status, RowStatus::Pending)));
+    assert!(
+        session
+            .rows()
+            .iter()
+            .all(|r| matches!(r.status, RowStatus::Pending))
+    );
     assert_eq!(session.progress().done, 0);
     assert_eq!(session.progress().merged, None);
 }
@@ -538,7 +553,9 @@ fn fallback_reasons_format_like_the_cli_source() {
     let d = Scratch::new("reasons");
     let a = d.docx("a.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[a.clone()]).expect("the file adds");
+    session
+        .add_paths(std::slice::from_ref(&a))
+        .expect("the file adds");
     session.apply(BatchEvent::Started {
         index: 0,
         total: 1,
@@ -579,7 +596,9 @@ fn convert_decision_leaves_no_reason() {
     let d = Scratch::new("convert");
     let a = d.docx("a.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[a.clone()]).expect("the file adds");
+    session
+        .add_paths(std::slice::from_ref(&a))
+        .expect("the file adds");
     session.apply(BatchEvent::Started {
         index: 0,
         total: 1,
@@ -628,13 +647,15 @@ fn set_options_shapes_future_folder_adds() {
     d.docx("a.docx");
     d.docx("c.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[d.root.clone()]).expect("the folder adds");
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
     session.set_options(SessionOptions {
         pattern: Some("a*".to_owned()),
         recursive: false,
         existing: ExistingFiles::Overwrite,
     });
-    session.add_paths(&[d.root.clone()]).expect("the folder adds again");
+    session
+        .add_paths(&[d.as_input()])
+        .expect("the folder adds again");
     let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["a.docx", "c.docx", "a.docx"]);
 }

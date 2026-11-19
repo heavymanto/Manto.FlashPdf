@@ -2,6 +2,522 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! Strato 1 di I-13: la sessione GUI, pura e thread-agnostic.
-//!
-//! Stadio RED di T15: i tipi del contratto non esistono ancora.
+//! Strato 1 di I-13: la sessione GUI, pura e thread-agnostic. Non
+//! conosce nwg, non converte, non scopre da sola: pianifica attraverso
+//! `batch::plan` (I-09), piega gli eventi di `batch::run` in righe di
+//! presentazione e tiene la linea di stato che la shell scolpisce
+//! nella status bar. Il guscio (stadio 3) possiede l'`Engine` su un
+//! thread worker e marshalla gli eventi: qui si arriva solo con il
+//! canale.
+
+use std::path::{Path, PathBuf};
+
+use batch::{
+    BatchError, BatchEvent, BatchOptions, BatchPlan, BatchReport, ExistingFiles, InputSpec,
+    OutputMode, Pattern,
+};
+use docx_model::Feature;
+use engine::FallbackDecision;
+
+/// The session configuration: how folder adds discover and how
+/// collisions are treated by default. Fixed at construction, replaced
+/// as a whole by [`Session::set_options`] - the options shape FUTURE
+/// adds only, they never replan what is already in the session.
+#[derive(Debug, Clone)]
+pub struct SessionOptions {
+    /// Optional name filter (`*` / `?`, I-09 Q7) for folder adds.
+    pub pattern: Option<String>,
+    /// Whether folder adds walk subdirectories.
+    pub recursive: bool,
+    /// The collision policy of the default separate output.
+    pub existing: ExistingFiles,
+}
+
+/// The output side of the session (I-13 `set_output`).
+#[derive(Debug, Clone)]
+pub enum OutputChoice {
+    /// One PDF per document, in this directory, with this collision
+    /// policy.
+    Separate {
+        /// The output directory.
+        dir: PathBuf,
+        /// What to do with an existing output.
+        existing: ExistingFiles,
+    },
+    /// All the documents fused into one PDF, in plan order.
+    Merge {
+        /// The merged PDF path.
+        file: PathBuf,
+    },
+}
+
+/// Failures of the session (typed, never a panic): the two planning
+/// errors of the batch, wrapped (I-13).
+#[derive(Debug)]
+pub enum GuiError {
+    /// The input root does not exist, is not a directory, or cannot
+    /// be walked (I-09: the path, not a message).
+    InvalidRoot(PathBuf),
+    /// The name pattern is not valid. The message names the pattern.
+    InvalidPattern(String),
+}
+
+/// The status of one row of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowStatus {
+    /// In the plan, not touched yet.
+    Pending,
+    /// The conversion of this entry started.
+    Working,
+    /// Converted (its PDF is written, or staged for the merge).
+    Done,
+    /// The conversion failed; the message names the cause.
+    Failed(String),
+    /// A planned skip was honored.
+    Skipped,
+}
+
+/// One row of presentation (I-13 `Row`): the values the list view
+/// reads at every repaint, already formatted for the view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// The file name of the input document.
+    pub name: String,
+    /// What happened to it.
+    pub status: RowStatus,
+    /// The formatted fallback reasons (same source as the CLI
+    /// report: `Feature@location`, comma separated), when the
+    /// conversion recommends LibreOffice.
+    pub reason: Option<String>,
+    /// The wall-clock conversion time.
+    pub ms: Option<u128>,
+}
+
+/// The state of the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RunState {
+    /// No run yet (or a fresh session).
+    #[default]
+    Idle,
+    /// A run is applying events - converting, or fusing the merge.
+    Running,
+    /// The run is over (failures included: they are rows).
+    Finished,
+}
+
+/// The overall advancement of the session (I-13 `progress`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Progress {
+    /// The state of the run.
+    pub state: RunState,
+    /// How many entries are resolved (converted, failed or skipped).
+    pub done: usize,
+    /// How many entries the plan carries.
+    pub total: usize,
+    /// How many entries converted.
+    pub converted: usize,
+    /// How many entries failed.
+    pub failed: usize,
+    /// How many entries were skipped.
+    pub skipped: usize,
+    /// The summed page count of the converted documents.
+    pub pages: usize,
+    /// The merge summary once the merged PDF is written: (files, pages).
+    pub merged: Option<(usize, usize)>,
+}
+
+/// The session GUI, pure and thread-agnostic (I-13 strato 1). It
+/// lives on the thread that owns the window; the worker never touches
+/// it - the events travel through the marshalling channel and arrive
+/// here one by one.
+pub struct Session {
+    options: SessionOptions,
+    /// The inputs in add order, verbatim (I-09 `Files` semantics:
+    /// duplicates included, the drop order is the merge order).
+    inputs: Vec<PathBuf>,
+    /// The chosen output; `None` until the first add anchors the
+    /// default separate output at the first input's parent.
+    output: Option<OutputChoice>,
+    /// The plan snapshot the shell runs (`batch::run`).
+    plan: Option<BatchPlan>,
+    rows: Vec<Row>,
+    progress: Progress,
+    /// The status bar line of the last event.
+    line: String,
+}
+
+impl Session {
+    /// Builds the session over the given options.
+    pub fn new(options: SessionOptions) -> Session {
+        Session {
+            options,
+            inputs: Vec::new(),
+            output: None,
+            plan: None,
+            rows: Vec::new(),
+            progress: Progress::default(),
+            line: String::new(),
+        }
+    }
+
+    /// Adds paths (files and/or folders): `.docx` files become rows,
+    /// folders are discovered through `batch::plan` with the current
+    /// options, anything else is not a document and is ignored. A
+    /// missing path is a typed `InvalidRoot`. The add is atomic: an
+    /// error leaves the session exactly as it was.
+    pub fn add_paths(&mut self, paths: &[PathBuf]) -> Result<(), GuiError> {
+        let mut collected: Vec<PathBuf> = Vec::new();
+        for path in paths {
+            if path.is_dir() {
+                collected.extend(self.discover(path)?);
+            } else if path.is_file() {
+                if is_docx(path) {
+                    collected.push(path.clone());
+                }
+            } else {
+                // Neither a file nor a directory: it does not exist.
+                return Err(GuiError::InvalidRoot(path.clone()));
+            }
+        }
+        for input in collected {
+            self.inputs.push(input.clone());
+            self.rows.push(Row {
+                name: file_name(&input),
+                status: RowStatus::Pending,
+                reason: None,
+                ms: None,
+            });
+        }
+        self.rebuild();
+        Ok(())
+    }
+
+    /// Chooses the output: separate PDFs (with collision policy) or
+    /// the one merged PDF. Replaces the default.
+    pub fn set_output(&mut self, output: OutputChoice) {
+        self.output = Some(output);
+        self.rebuild();
+    }
+
+    /// The current output, if the session has one.
+    pub fn output(&self) -> Option<&OutputChoice> {
+        self.output.as_ref()
+    }
+
+    /// Replaces the options; they shape future folder adds only.
+    pub fn set_options(&mut self, options: SessionOptions) {
+        self.options = options;
+    }
+
+    /// The plan snapshot the shell runs, in execution order.
+    pub fn plan(&self) -> Option<&BatchPlan> {
+        self.plan.as_ref()
+    }
+
+    /// Applies one batch event (I-09 `BatchEvent`) to the
+    /// presentation. Events outside the plan change nothing: the
+    /// coordinator emits in plan order, an out-of-range index is a
+    /// shell bug that must not corrupt the session.
+    pub fn apply(&mut self, event: BatchEvent) {
+        match event {
+            BatchEvent::Started { index, input, .. } => {
+                if index >= self.rows.len() {
+                    return;
+                }
+                self.progress.state = RunState::Running;
+                self.rows[index].status = RowStatus::Working;
+                self.line = format!(
+                    "Converting {}/{} - {}",
+                    index + 1,
+                    self.rows.len(),
+                    file_name(&input)
+                );
+            }
+            BatchEvent::Converted { index, pages, ms } => {
+                if index >= self.rows.len() {
+                    return;
+                }
+                self.progress.state = RunState::Running;
+                self.rows[index].status = RowStatus::Done;
+                self.rows[index].ms = Some(ms);
+                self.progress.done += 1;
+                self.progress.converted += 1;
+                self.progress.pages += pages;
+                self.line = format!(
+                    "Converted {}/{} - {} - {} - {} ms",
+                    index + 1,
+                    self.rows.len(),
+                    self.rows[index].name,
+                    count_noun(pages, "page"),
+                    ms
+                );
+                self.close_if_complete();
+            }
+            BatchEvent::Failed { index, error } => {
+                if index >= self.rows.len() {
+                    return;
+                }
+                self.progress.state = RunState::Running;
+                self.rows[index].status = RowStatus::Failed(error.to_string());
+                self.progress.done += 1;
+                self.progress.failed += 1;
+                self.line = format!(
+                    "Failed {}/{} - {} - {}",
+                    index + 1,
+                    self.rows.len(),
+                    self.rows[index].name,
+                    error
+                );
+                self.close_if_complete();
+            }
+            BatchEvent::Skipped { index } => {
+                if index >= self.rows.len() {
+                    return;
+                }
+                self.progress.state = RunState::Running;
+                self.rows[index].status = RowStatus::Skipped;
+                self.progress.done += 1;
+                self.progress.skipped += 1;
+                self.line = format!(
+                    "Skipped {}/{} - {}",
+                    index + 1,
+                    self.rows.len(),
+                    self.rows[index].name
+                );
+                self.close_if_complete();
+            }
+            BatchEvent::Merged { files, pages } => {
+                // A merge only closes a run in flight.
+                if self.progress.state != RunState::Running {
+                    return;
+                }
+                self.progress.merged = Some((files, pages));
+                self.progress.state = RunState::Finished;
+                self.line = String::new();
+            }
+        }
+    }
+
+    /// Applies the run report (I-09 `BatchReport`): it carries the
+    /// fallback decisions the events do not, and it closes a run that
+    /// never saw a `Merged` event (a merge with nothing to fuse).
+    pub fn apply_report(&mut self, report: &BatchReport) {
+        for file_report in &report.rows {
+            let Some(reason) = reason_text(&file_report.decision) else {
+                continue;
+            };
+            if let Some(index) = self.inputs.iter().position(|p| *p == file_report.input) {
+                self.rows[index].reason = Some(reason);
+            }
+        }
+        if self.progress.state == RunState::Running {
+            self.progress.state = RunState::Finished;
+        }
+    }
+
+    /// The current rows, one per file of the plan.
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// The overall advancement and the state of the run.
+    pub fn progress(&self) -> Progress {
+        self.progress
+    }
+
+    /// The status bar line: what the run is doing, always. The shell
+    /// carves it at every repaint - the whole sentence is decided
+    /// here, never in the window.
+    pub fn status_text(&self) -> String {
+        match self.progress.state {
+            RunState::Idle => {
+                if self.rows.is_empty() {
+                    "Ready: drop or choose the .docx documents".to_owned()
+                } else {
+                    format!("{} queued", count_noun(self.rows.len(), "document"))
+                }
+            }
+            RunState::Running => {
+                if self.fusing() {
+                    "Fusing the documents".to_owned()
+                } else {
+                    self.line.clone()
+                }
+            }
+            RunState::Finished => {
+                let progress = &self.progress;
+                let mut text = format!(
+                    "Done: {} converted - {} failed - {} skipped",
+                    progress.converted, progress.failed, progress.skipped
+                );
+                if progress.pages > 0 {
+                    text.push_str(&format!(" - {}", count_noun(progress.pages, "page")));
+                }
+                if let Some((files, pages)) = progress.merged {
+                    text.push_str(&format!(
+                        " - Merged {} - {}",
+                        count_noun(files, "document"),
+                        count_noun(pages, "page")
+                    ));
+                }
+                text
+            }
+        }
+    }
+
+    /// The merge phase: every entry resolved, a merge output, no
+    /// `Merged` event yet.
+    fn fusing(&self) -> bool {
+        self.progress.done == self.progress.total
+            && self.progress.total > 0
+            && self.progress.merged.is_none()
+            && matches!(self.output, Some(OutputChoice::Merge { .. }))
+    }
+
+    /// A separate-files run finishes on its last resolution; a merge
+    /// keeps running until the `Merged` event (the fusing phase is
+    /// visible in the status line).
+    fn close_if_complete(&mut self) {
+        if self.progress.done == self.progress.total && !self.fusing() {
+            self.progress.state = RunState::Finished;
+        }
+    }
+
+    /// Discovers the `.docx` documents of a folder through the batch
+    /// planner (I-09 discovery: lexicographic, pattern, recursion).
+    /// The output mode here is a discovery-only placeholder: the
+    /// session plan is rebuilt with the real output afterwards.
+    fn discover(&self, root: &Path) -> Result<Vec<PathBuf>, GuiError> {
+        let pattern = match &self.options.pattern {
+            Some(raw) => Some(Pattern::new(raw).map_err(map_error)?),
+            None => None,
+        };
+        let options = BatchOptions {
+            input: InputSpec::Directory {
+                root: root.to_owned(),
+                pattern,
+                recursive: self.options.recursive,
+            },
+            output: OutputMode::SeparateFiles {
+                dir: root.to_owned(),
+            },
+            existing: self.options.existing,
+            dry_run: true,
+        };
+        let plan = batch::plan(&options).map_err(map_error)?;
+        Ok(plan.entries.into_iter().map(|entry| entry.input).collect())
+    }
+
+    /// Rebuilds the plan snapshot: the inputs in add order through
+    /// the batch planner, with the chosen output. The first add also
+    /// anchors the default output at the first input's parent.
+    fn rebuild(&mut self) {
+        self.progress.total = self.rows.len();
+        if self.inputs.is_empty() {
+            self.plan = None;
+            return;
+        }
+        if self.output.is_none() {
+            let dir = self
+                .inputs
+                .first()
+                .and_then(|p| p.parent())
+                .map(|p| p.to_owned())
+                .unwrap_or_default();
+            self.output = Some(OutputChoice::Separate {
+                dir,
+                existing: self.options.existing,
+            });
+        }
+        let existing = match self.output.as_ref().expect("an output exists here") {
+            OutputChoice::Separate { existing, .. } => *existing,
+            OutputChoice::Merge { .. } => self.options.existing,
+        };
+        let output_mode = match self.output.as_ref().expect("an output exists here") {
+            OutputChoice::Separate { dir, .. } => OutputMode::SeparateFiles { dir: dir.clone() },
+            OutputChoice::Merge { file } => OutputMode::Merge { file: file.clone() },
+        };
+        let options = BatchOptions {
+            input: InputSpec::Files(self.inputs.clone()),
+            output: output_mode,
+            existing,
+            dry_run: false,
+        };
+        // `discover` on an explicit file list is verbatim (I-09): the
+        // planner cannot fail here, but a dropped plan is honest -
+        // the shell would refuse to start a session without one.
+        self.plan = batch::plan(&options).ok();
+    }
+}
+
+/// The name of a feature, the same source as the CLI report (T14
+/// gap 6 precedent: the fold is duplicated here because the GUI
+/// never depends on `cli` - I-13 - and the strings are pinned by
+/// test).
+pub fn feature_name(feature: &Feature) -> String {
+    match feature {
+        Feature::MultiColumn => "MultiColumn".to_owned(),
+        Feature::AnchoredImage => "AnchoredImage".to_owned(),
+        Feature::TextBox => "TextBox".to_owned(),
+        Feature::Field => "Field".to_owned(),
+        Feature::Footnote => "Footnote".to_owned(),
+        Feature::Endnote => "Endnote".to_owned(),
+        Feature::Comment => "Comment".to_owned(),
+        Feature::Table => "Table".to_owned(),
+        Feature::Numbering => "Numbering".to_owned(),
+        Feature::Other(name) => format!("Other({name})"),
+        // `Feature` is non-exhaustive (I-02): a variant this fold
+        // does not know yet reports under its Debug name, which
+        // stays deterministic, until this match grows with it.
+        _ => format!("{feature:?}"),
+    }
+}
+
+/// The fallback reasons of one decision, formatted for a row:
+/// `Feature@location`, comma separated.
+fn reason_text(decision: &FallbackDecision) -> Option<String> {
+    let FallbackDecision::Fallback(reasons) = decision else {
+        return None;
+    };
+    Some(
+        reasons
+            .iter()
+            .map(|reason| format!("{}@{}", feature_name(&reason.feature), reason.location))
+            .collect::<Vec<String>>()
+            .join(", "),
+    )
+}
+
+/// Maps the planning errors of the batch onto the session typing.
+/// `BatchError` is non-exhaustive: a failure that is neither root
+/// nor pattern (today only the run's `Write`, which a plan never
+/// returns) is still reported as typed text.
+fn map_error(error: BatchError) -> GuiError {
+    match error {
+        BatchError::InvalidRoot(path) => GuiError::InvalidRoot(path),
+        BatchError::InvalidPattern(message) => GuiError::InvalidPattern(message),
+        _ => GuiError::InvalidPattern(error.to_string()),
+    }
+}
+
+/// `.docx`, case-insensitively (I-09 discovery parity).
+fn is_docx(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("docx"))
+}
+
+/// The file name of a path, for the rows and the status line.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+/// "1 page" / "3 pages": the status line pluralizes.
+fn count_noun(count: usize, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
+}
