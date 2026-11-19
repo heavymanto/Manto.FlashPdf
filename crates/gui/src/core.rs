@@ -10,6 +10,7 @@
 //! thread worker e marshalla gli eventi: qui si arriva solo con il
 //! canale.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use batch::{
@@ -130,11 +131,34 @@ pub struct Progress {
 /// lives on the thread that owns the window; the worker never touches
 /// it - the events travel through the marshalling channel and arrive
 /// here one by one.
+/// One added input (T15d): a file chosen by hand never re-scans; a
+/// folder keeps its discovery snapshot and the filter it was scanned
+/// with, so a refresh can rebuild its rows under the current view.
+#[derive(Debug)]
+enum Input {
+    File(PathBuf),
+    Folder {
+        root: PathBuf,
+        /// The discovered documents, in plan order.
+        files: Vec<PathBuf>,
+        /// The pattern/recursive pair this snapshot was scanned with.
+        key: DiscoveryKey,
+    },
+}
+
+/// The discovery-relevant options: the skip policy never changes the
+/// file set, only these two do.
+type DiscoveryKey = (Option<String>, bool);
+
 pub struct Session {
     options: SessionOptions,
     /// The inputs in add order, verbatim (I-09 `Files` semantics:
     /// duplicates included, the drop order is the merge order).
-    inputs: Vec<PathBuf>,
+    inputs: Vec<Input>,
+    /// The paths behind the rows, always parallel to `rows` (the row
+    /// itself only carries the file name; the path is what survives
+    /// a refresh).
+    row_paths: Vec<PathBuf>,
     /// The chosen output; `None` until the first add anchors the
     /// default separate output at the first input's parent.
     output: Option<OutputChoice>,
@@ -152,6 +176,7 @@ impl Session {
         Session {
             options,
             inputs: Vec::new(),
+            row_paths: Vec::new(),
             output: None,
             plan: None,
             rows: Vec::new(),
@@ -166,28 +191,27 @@ impl Session {
     /// missing path is a typed `InvalidRoot`. The add is atomic: an
     /// error leaves the session exactly as it was.
     pub fn add_paths(&mut self, paths: &[PathBuf]) -> Result<(), GuiError> {
-        let mut collected: Vec<PathBuf> = Vec::new();
+        let key = self.discovery_key();
+        let mut collected: Vec<Input> = Vec::new();
         for path in paths {
             if path.is_dir() {
-                collected.extend(self.discover(path)?);
+                let files = self.discover(path)?;
+                collected.push(Input::Folder {
+                    root: path.clone(),
+                    files,
+                    key: key.clone(),
+                });
             } else if path.is_file() {
                 if is_docx(path) {
-                    collected.push(path.clone());
+                    collected.push(Input::File(path.clone()));
                 }
             } else {
                 // Neither a file nor a directory: it does not exist.
                 return Err(GuiError::InvalidRoot(path.clone()));
             }
         }
-        for input in collected {
-            self.inputs.push(input.clone());
-            self.rows.push(Row {
-                name: file_name(&input),
-                status: RowStatus::Pending,
-                reason: None,
-                ms: None,
-            });
-        }
+        self.inputs.extend(collected);
+        self.rebuild_rows();
         self.rebuild();
         Ok(())
     }
@@ -204,9 +228,51 @@ impl Session {
         self.output.as_ref()
     }
 
-    /// Replaces the options; they shape future folder adds only.
+    /// Replaces the options. They shape the next discoveries; the
+    /// folder rows already in the session follow them at the next
+    /// [`Session::refresh`] (the filter is a view, not a gate).
     pub fn set_options(&mut self, options: SessionOptions) {
         self.options = options;
+    }
+
+    /// True when some folder row was scanned with a different
+    /// pattern/recursion than the current options: the view is
+    /// staler than the filter asks for, a refresh catches up.
+    pub fn is_stale(&self) -> bool {
+        let key = self.discovery_key();
+        self.inputs
+            .iter()
+            .any(|input| matches!(input, Input::Folder { key: k, .. } if *k != key))
+    }
+
+    /// Re-scans every folder entry with the current options and
+    /// rebuilds its rows (T15d: the filter as a view). Files added
+    /// by hand never re-scan; a row whose file survives the new scan
+    /// keeps its outcome. The refresh is atomic: a typed error (an
+    /// invalid pattern, a vanished folder) leaves the session
+    /// exactly as it was.
+    pub fn refresh(&mut self) -> Result<(), GuiError> {
+        let key = self.discovery_key();
+        let mut scans: Vec<(usize, Vec<PathBuf>)> = Vec::new();
+        for (index, input) in self.inputs.iter().enumerate() {
+            if let Input::Folder { root, .. } = input {
+                scans.push((index, self.discover(root)?));
+            }
+        }
+        for (index, files) in scans {
+            if let Input::Folder {
+                files: slot,
+                key: slot_key,
+                ..
+            } = &mut self.inputs[index]
+            {
+                *slot = files;
+                *slot_key = key.clone();
+            }
+        }
+        self.rebuild_rows();
+        self.rebuild();
+        Ok(())
     }
 
     /// The plan snapshot the shell runs, in execution order.
@@ -323,7 +389,7 @@ impl Session {
             let Some(reason) = reason_text(&file_report.decision) else {
                 continue;
             };
-            if let Some(index) = self.inputs.iter().position(|p| *p == file_report.input) {
+            if let Some(index) = self.row_paths.iter().position(|p| *p == file_report.input) {
                 self.rows[index].reason = Some(reason);
             }
         }
@@ -430,13 +496,13 @@ impl Session {
     /// anchors the default output at the first input's parent.
     fn rebuild(&mut self) {
         self.progress.total = self.rows.len();
-        if self.inputs.is_empty() {
+        if self.row_paths.is_empty() {
             self.plan = None;
             return;
         }
         if self.output.is_none() {
             let dir = self
-                .inputs
+                .row_paths
                 .first()
                 .and_then(|p| p.parent())
                 .map(|p| p.to_owned())
@@ -455,7 +521,7 @@ impl Session {
             OutputChoice::Merge { file } => OutputMode::Merge { file: file.clone() },
         };
         let options = BatchOptions {
-            input: InputSpec::Files(self.inputs.clone()),
+            input: InputSpec::Files(self.row_paths.clone()),
             output: output_mode,
             existing,
             dry_run: false,
@@ -464,6 +530,47 @@ impl Session {
         // planner cannot fail here, but a dropped plan is honest -
         // the shell would refuse to start a session without one.
         self.plan = batch::plan(&options).ok();
+    }
+
+    /// Rebuilds the rows (and their paths, parallel) from the
+    /// inputs; a row whose file was already there at the same path
+    /// keeps its outcome, reason and time (T15d: a refresh narrows
+    /// the view, it never erases what already converted).
+    fn rebuild_rows(&mut self) {
+        let mut kept: HashMap<PathBuf, Row> = HashMap::new();
+        for (path, row) in self.row_paths.drain(..).zip(self.rows.drain(..)) {
+            kept.entry(path).or_insert(row);
+        }
+        let mut order: Vec<PathBuf> = Vec::new();
+        for input in &self.inputs {
+            match input {
+                Input::File(path) => order.push(path.clone()),
+                Input::Folder { files, .. } => {
+                    order.extend(files.iter().cloned());
+                }
+            }
+        }
+        for path in &order {
+            self.push_row(path, &mut kept);
+        }
+    }
+
+    /// One row for one path, reusing the kept outcome when the path
+    /// survives the rebuild.
+    fn push_row(&mut self, path: &Path, kept: &mut HashMap<PathBuf, Row>) {
+        let row = kept.remove(path).unwrap_or_else(|| Row {
+            name: file_name(path),
+            status: RowStatus::Pending,
+            reason: None,
+            ms: None,
+        });
+        self.rows.push(row);
+        self.row_paths.push(path.to_owned());
+    }
+
+    /// The discovery-relevant half of the current options.
+    fn discovery_key(&self) -> DiscoveryKey {
+        (self.options.pattern.clone(), self.options.recursive)
     }
 }
 
