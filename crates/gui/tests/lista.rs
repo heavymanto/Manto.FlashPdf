@@ -1,0 +1,211 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! T15u RED: the document list of the egui shell (the reviser's
+//! report on the real window: the list did not scroll, it was cut by
+//! the panel, and the drawing of the retired nwg ListView should
+//! come back). The laws under test, all visible behavior of the
+//! painted pass (no internals):
+//!
+//! * the list SCROLLS: when the rows exceed the panel, a wheel over
+//!   the list brings the bottom rows into view;
+//! * the header row is FIXED - it never scrolls away with the rows
+//!   (the detailed ListView of the nwg shell kept its header);
+//! * the four columns keep the nwg slots (280/110/90/400): a long
+//!   name is cut at its column edge, it cannot push the Status
+//!   column out of its slot.
+//!
+//! RED: the current list is a bare `Grid` in the `CentralPanel` - no
+//! scroll container (the wheel does nothing) and grid columns sized
+//! by the longest content (a long name pushes the Status column).
+
+use std::fs;
+use std::path::PathBuf;
+
+use batch::ExistingFiles;
+use eframe::egui::{
+    Context, Event, FullOutput, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Shape, Vec2,
+};
+
+use gui::core::{Session, SessionOptions};
+use gui::finestra::Finestra;
+use gui::temi::term::ThemeId;
+
+/// The session the shell would build (the T15 shell's own options).
+fn options() -> SessionOptions {
+    SessionOptions {
+        pattern: None,
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    }
+}
+
+/// A scratch directory of this test only (Sacra 2: isolation), with
+/// placeholder `.docx` seeds - the session never parses them.
+struct Scratch {
+    root: PathBuf,
+}
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        let root = std::env::temp_dir().join(format!("gui-lista-{tag}-{}", std::process::id()));
+        fs::create_dir_all(&root).expect("the scratch directory builds");
+        Scratch { root }
+    }
+
+    fn docx(&self, name: &str) -> PathBuf {
+        let path = self.root.join(name);
+        fs::write(&path, b"placeholder").expect("the seed writes");
+        path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// One pass of the window, headless (the `tests\finestra.rs` pattern).
+fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// One pass with the wheel rolled DOWN over the middle of the list
+/// (the pointer must hover the scroll area for egui to scroll it).
+/// A negative Y moves the content up, revealing the bottom rows.
+fn giro_con_rotella(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: vec![
+            Event::PointerMoved(Pos2::new(500.0, 350.0)),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: Vec2::new(0.0, -120.0),
+                modifiers: Modifiers::NONE,
+            },
+        ],
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// The VISIBLE texts of a pass with their screen rects: a text shape
+/// counts only when its rectangle actually intersects its clip rect
+/// (the rows cut by the panel edge are painted-but-clipped, which is
+/// exactly the "tranciata" the reviser reported).
+fn testi_visibili(o: &FullOutput) -> Vec<(String, Rect)> {
+    fn visita(s: &Shape, clip: Rect, v: &mut Vec<(String, Rect)>) {
+        match s {
+            Shape::Text(t) => {
+                let rett = t.galley.mesh_bounds.translate(t.pos.to_vec2());
+                let inter = rett.intersect(clip);
+                if inter.width() > 1.0 && inter.height() > 1.0 {
+                    v.push((t.galley.text().to_string(), rett));
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, clip, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, c.clip_rect, &mut v);
+    }
+    v
+}
+
+#[test]
+fn the_long_list_scrolls_under_a_fixed_header() {
+    // Sixty rows overflow the panel (~18 px each against ~530 px of
+    // list): the bottom row is below the fold, and the wheel must
+    // bring it into view while the header stays where it was.
+    let d = Scratch::new("scroll");
+    let mut session = Session::new(options());
+    let percorsi: Vec<_> = (0..60)
+        .map(|i| d.docx(&format!("doc-{i:02}.docx")))
+        .collect();
+    session.add_paths(&percorsi).expect("the add plans");
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    let ctx = Context::default();
+    giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = testi_visibili(&out);
+    assert!(
+        testi.iter().any(|(t, _)| t == "doc-00.docx"),
+        "the first row is above the fold"
+    );
+    assert!(
+        !testi.iter().any(|(t, _)| t == "doc-59.docx"),
+        "the last row starts below the fold"
+    );
+    assert!(
+        testi.iter().any(|(t, _)| t == "Document"),
+        "the header is painted"
+    );
+    // The wheel over the list scrolls the rows, not the header.
+    let out = giro_con_rotella(&mut f, &ctx);
+    let testi = testi_visibili(&out);
+    assert!(
+        testi.iter().any(|(t, _)| t == "doc-59.docx"),
+        "the wheel brings the last row into view (the list scrolls)"
+    );
+    assert!(
+        testi.iter().any(|(t, _)| t == "Document"),
+        "the header stays fixed while the rows scroll"
+    );
+}
+
+#[test]
+fn the_columns_keep_the_nwg_slots() {
+    // The retired nwg ListView drew four fixed columns
+    // (280/110/90/400). A name longer than its slot is cut at the
+    // column edge: it cannot push the Status column away.
+    let d = Scratch::new("colonne");
+    let mut session = Session::new(options());
+    let corto = d.docx("breve.docx");
+    let lungo = d.docx("documento-con-un-nome-veramente-lungo-che-trabocca-la-colonna.docx");
+    session
+        .add_paths(&[corto, lungo])
+        .expect("the add plans");
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    let ctx = Context::default();
+    giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = testi_visibili(&out);
+    // Two planned rows carry the "Queued" status...
+    let slot_stato: Vec<f32> = testi
+        .iter()
+        .filter(|(t, _)| t == "Queued")
+        .map(|(_, r)| r.left())
+        .collect();
+    assert_eq!(slot_stato.len(), 2, "two planned rows carry the status");
+    // ...in the nwg slot: the Document column is 280 px wide, the
+    // Status column starts right after it (panel margin ~8 px +
+    // spacing ~8 px), well before 330.
+    for x in &slot_stato {
+        assert!(
+            *x < 330.0,
+            "the Status column stays in its slot even with the long name (x = {x})"
+        );
+    }
+    assert!(
+        (slot_stato[0] - slot_stato[1]).abs() < 0.5,
+        "both rows share the same column slot"
+    );
+    // And the long name itself is cut at the Document column edge.
+    let nome_lungo = testi
+        .iter()
+        .find(|(t, _)| t.starts_with("documento-con-un-nome"))
+        .expect("the long name is painted");
+    assert!(
+        nome_lungo.1.width() <= 300.0,
+        "the long name is cut at the column edge (width = {})",
+        nome_lungo.1.width()
+    );
+}
