@@ -106,6 +106,12 @@ pub struct Shell {
     /// The language the surface speaks (T15k): English by default,
     /// swapped by the settings combo (T15m).
     tr: crate::texts::Catalog,
+    /// The live theme (T15l): Light by default - today's look, no
+    /// painter attached. Dark attaches the confined Win32 painter of
+    /// `paint.rs`.
+    theme: crate::theme::ThemeId,
+    /// The dark painter, attached only while the theme is Dark.
+    painter: Option<crate::paint::Painter>,
 }
 
 impl Shell {
@@ -146,6 +152,8 @@ impl Shell {
             session,
             worker_tx,
             tr: crate::texts::Catalog::default(),
+            theme: crate::theme::ThemeId::DEFAULT,
+            painter: None,
             ui_rx,
             running: false,
             engine_dead: false,
@@ -599,6 +607,47 @@ impl Shell {
         self.repaint();
     }
 
+    /// The live theme (T15l).
+    pub fn theme(&self) -> crate::theme::ThemeId {
+        self.theme
+    }
+
+    /// Swaps the theme of the whole surface (T15l): Light is today's
+    /// look - no painter, not a pixel moves; Dark attaches the
+    /// confined Win32 painter (the window, the statics and the input
+    /// go semi-dark) while the list and the status line follow their
+    /// palettes through the nwg setters. The settings combo (T15m)
+    /// flips this switch - until then only the smoke lane calls it.
+    #[allow(dead_code)]
+    pub fn set_theme(&mut self, theme: crate::theme::ThemeId) -> Result<(), nwg::NwgError> {
+        if self.theme == theme {
+            return Ok(());
+        }
+        let palette = theme.palette();
+        match theme {
+            crate::theme::ThemeId::Dark => {
+                let mut painter = crate::paint::Painter::new(&palette);
+                painter.attach(&self.window, &[&self.filter_group, &self.group], &palette)?;
+                self.painter = Some(painter);
+            }
+            crate::theme::ThemeId::Light => {
+                // The Drop unbinds the hooks and frees the brush: the
+                // statics and the window fall back to the system
+                // colors on their own.
+                self.painter = None;
+            }
+        }
+        self.theme = theme;
+        self.list
+            .set_background_color(palette.surface[0], palette.surface[1], palette.surface[2]);
+        self.list
+            .set_text_color(palette.text[0], palette.text[1], palette.text[2]);
+        self.status.set_background_color(palette.surface);
+        crate::paint::refresh(&self.window);
+        self.repaint();
+        Ok(())
+    }
+
     /// Drains the worker channel (one timer tick) and repaints if
     /// anything arrived.
     fn drain(&mut self) {
@@ -726,9 +775,13 @@ impl Shell {
 
         self.status.set_text(&self.session.status_text());
         // The color of the line follows the same law the core
-        // decides for the sentence (D5): the format is re-applied
-        // after every text change, the rich edit resets it.
-        let color = self.session.status_color();
+        // decides for the sentence (D5), spoken in the palette of the
+        // live theme (T15l): the format is re-applied after every
+        // text change, the rich edit resets it.
+        let color = self
+            .theme
+            .palette()
+            .status_color(self.session.status_state());
         self.status.set_char_format(
             0..self.status.len(),
             &nwg::CharFormat {

@@ -78,6 +78,20 @@ pub enum RowStatus {
     Skipped,
 }
 
+/// The state of the status line (T15l): what the theme colors follow.
+/// A failure outranks everything, the stale hint speaks before any
+/// failure, green otherwise - the D5 law as a state, so the palette
+/// of the live theme can map it to a color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusState {
+    /// Everything went well (or nothing happened yet).
+    Ok,
+    /// The filter is staler than the view.
+    Stale,
+    /// At least one row failed.
+    Failed,
+}
+
 /// One row of presentation (I-13 `Row`): the values the list view
 /// reads at every repaint, already formatted for the view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -472,20 +486,21 @@ impl Session {
         text
     }
 
-    /// The color of the status line (T15d D5): red when a row failed
-    /// (a failure outranks everything), orange when the filter is
-    /// staler than the view, green otherwise.
-    pub fn status_color(&self) -> [u8; 3] {
+    /// The state the status line is in (T15d D5, restated as a state
+    /// for T15l): a failure outranks everything, the stale hint
+    /// speaks before any failure, green otherwise. The theme maps
+    /// this state to the color of its palette.
+    pub fn status_state(&self) -> StatusState {
         if self
             .rows
             .iter()
             .any(|row| matches!(row.status, RowStatus::Failed(_)))
         {
-            crate::texts::COLOR_FAILED
+            StatusState::Failed
         } else if self.is_stale() {
-            crate::texts::COLOR_STALE
+            StatusState::Stale
         } else {
-            crate::texts::COLOR_OK
+            StatusState::Ok
         }
     }
 

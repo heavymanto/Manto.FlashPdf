@@ -95,4 +95,15 @@ impl Palette {
         status_failed: [240, 105, 97],
         status_stale: [240, 178, 90],
     };
+
+    /// The color of the status line for the state the core decides
+    /// (T15l): the light theme keeps today's colors (not a pixel
+    /// moves), the dark one lifts them onto its surface.
+    pub fn status_color(&self, state: crate::core::StatusState) -> [u8; 3] {
+        match state {
+            crate::core::StatusState::Ok => self.status_ok,
+            crate::core::StatusState::Stale => self.status_stale,
+            crate::core::StatusState::Failed => self.status_failed,
+        }
+    }
 }

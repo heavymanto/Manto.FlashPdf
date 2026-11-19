@@ -59,3 +59,11 @@ native-windows-gui = { version = "1.0.13", default-features = false, features = 
     "frame",
     "image-decoder",
 ] }
+# ADR-0012 (T15l, reviser decision 19 nov 2026 via question tool):
+# the dark painter needs the raw Win32 color calls nwg does not wrap
+# (SetTextColor/SetBkColor/FillRect on WM_CTLCOLORSTATIC and
+# WM_ERASEBKGND). winapi is already in the tree through nwg (0.3.9,
+# MIT OR Apache-2.0) - a direct dependency adds zero new crates. The
+# `unsafe` of the product lives ONLY in `src/paint.rs` (Sacra 7.2:
+# reviser reviews it personally).
+winapi = { version = "0.3", features = ["winuser", "wingdi"] }

@@ -20,8 +20,7 @@ use docx_model::Feature;
 use engine::{EngineError, FallbackDecision, FallbackReason};
 
 use gui::core::{
-    GuiError, OutputChoice, RowStatus, RunState, Session, SessionOptions, StatusState,
-    feature_name,
+    GuiError, OutputChoice, RowStatus, RunState, Session, SessionOptions, StatusState, feature_name,
 };
 
 #[test]
@@ -210,10 +209,13 @@ fn folder_recursion_walks_subdirectories() {
 
 #[test]
 fn the_status_state_ranks_the_failure_first() {
+    // Fixture correction (GREEN, documented): the stale hint only
+    // exists for a folder input scanned with a different discovery
+    // key - the first draft added a bare file, which is never stale.
     let d = Scratch::new("status-state");
-    let a = d.docx("a.docx");
+    d.docx("a.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[a]).expect("the file adds");
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
     // Nothing failed and the filter is fresh: Ok.
     assert_eq!(session.status_state(), StatusState::Ok);
     // The filter goes stale: Stale.

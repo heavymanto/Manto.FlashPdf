@@ -11,6 +11,7 @@
 pub mod core;
 pub mod icons;
 pub mod lang;
+pub mod paint;
 pub mod shell;
 pub mod texts;
 pub mod theme;
