@@ -1030,12 +1030,14 @@ mod smoke_tests {
             "the status line is always on: {}",
             shell.status.text()
         );
-        // T15d: the Italian surface, pinned control by control.
-        assert_eq!(shell.recursive.text(), texts::RECURSIVE);
-        assert_eq!(shell.skip_existing.text(), texts::SKIP_EXISTING);
-        assert_eq!(shell.separate.text(), texts::SEPARATE);
-        assert_eq!(shell.merge.text(), texts::MERGE);
-        assert_eq!(shell.filter_label.text(), texts::FILTER_LABEL);
+        // T15k: the surface speaks English by default (the reviser's
+        // ratified default language).
+        let tr = shell.tr.clone();
+        assert_eq!(shell.recursive.text(), tr.recursive());
+        assert_eq!(shell.skip_existing.text(), tr.skip_existing());
+        assert_eq!(shell.separate.text(), tr.separate());
+        assert_eq!(shell.merge.text(), tr.merge());
+        assert_eq!(shell.filter_label.text(), tr.filter_label());
         // T15e D8 + T15i: Converti is icon-only - now a green play
         // triangle built in memory, pinned by its image.
         let mut bitmap = None;
@@ -1097,18 +1099,19 @@ mod smoke_tests {
         assert_eq!(shell.refresh.text(), "\u{E72C}");
         assert_eq!(shell.choose_output.text(), "\u{E8B7}");
         assert_eq!(shell.open_output.text(), "\u{E838}");
-        // The tooltip explains every icon button (D2).
+        // The tooltip explains every icon button (D2), in the active
+        // language (T15k).
         assert_eq!(
             shell.tip.text(&shell.add_files.handle, None),
-            texts::ADD_FILES_TIP
+            tr.add_files_tip()
         );
         assert_eq!(
             shell.tip.text(&shell.refresh.handle, None),
-            texts::REFRESH_TIP
+            tr.refresh_tip()
         );
         assert_eq!(
             shell.tip.text(&shell.open_output.handle, None),
-            texts::OPEN_OUTPUT_TIP
+            tr.open_output_tip()
         );
         // The status line is colored (D5): caught-up and idle is green.
         let fmt = shell.status.char_format(0..shell.status.len());
@@ -1150,7 +1153,7 @@ mod smoke_tests {
         assert_eq!(shell.list.len(), 2);
         let line = shell.status.text();
         assert!(
-            line.contains("Completato 1/2") && line.contains("3 pagine"),
+            line.contains("Done 1/2") && line.contains("3 pages"),
             "the status bar tells the run: {line}"
         );
         assert_eq!(shell.bar.pos(), 1);
@@ -1158,6 +1161,41 @@ mod smoke_tests {
         let fmt = shell.status.char_format(0..shell.status.len());
         assert_eq!(fmt.text_color, Some(texts::COLOR_OK));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_language_changes_at_runtime() {
+        // T15k: the reviser's combo (T15m) will flip this switch - the
+        // whole surface re-speaks without a rebuild: labels, options,
+        // columns, tooltips, the status line.
+        let _guard = SERIAL.lock().unwrap();
+        init_nwg();
+        let shell = Shell::build(empty_session()).expect("the shell builds");
+        let mut shell = shell;
+        // English by default (the ratified default).
+        assert_eq!(shell.filter_label.text(), "Name filter:");
+        assert_eq!(shell.list.column(0, 64).unwrap().text, "Document");
+        shell.set_language(crate::lang::Lang::It);
+        assert_eq!(shell.filter_label.text(), "Filtro nomi:");
+        assert_eq!(shell.recursive.text(), "Anche nelle sottocartelle");
+        assert_eq!(shell.separate.text(), "Un PDF per documento");
+        assert_eq!(shell.list.column(0, 64).unwrap().text, "Documento");
+        assert_eq!(shell.list.column(3, 64).unwrap().text, "Motivi di fallback");
+        assert_eq!(
+            shell.tip.text(&shell.add_files.handle, None),
+            "Aggiungi documenti Word (.docx)."
+        );
+        // The session follows: the idle line is Italian again at the
+        // next repaint read.
+        assert!(
+            shell.session.status_text().contains("Pronto"),
+            "the session re-speaks: {}",
+            shell.session.status_text()
+        );
+        // And back to English.
+        shell.set_language(crate::lang::Lang::En);
+        assert_eq!(shell.filter_label.text(), "Name filter:");
+        assert_eq!(shell.list.column(0, 64).unwrap().text, "Document");
     }
 
     #[test]

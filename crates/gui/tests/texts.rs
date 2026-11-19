@@ -2,166 +2,260 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! T15d: the Italian surface of the GUI. Every user-facing string
-//! lives in one module (`gui::texts`, decision D1) so a future
-//! translation swaps the module and nothing else; the color law of
-//! the status line (D5) is pinned here too, on the pure session.
+//! L1 tests of the text catalog (T15k): every visible string in
+//! English and Italian, in code, English by default (reviser
+//! ratification, 19 nov 2026). The catalog is pure data - the shell
+//! and the session speak through it.
 
-use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use gui::lang::Lang;
+use gui::texts::Catalog;
 
-use batch::{BatchEvent, ExistingFiles};
-use engine::EngineError;
-
-use gui::core::{Session, SessionOptions};
-use gui::texts;
-
-static SCRATCH: AtomicUsize = AtomicUsize::new(0);
-
-fn options() -> SessionOptions {
-    SessionOptions {
-        pattern: None,
-        recursive: false,
-        existing: ExistingFiles::Overwrite,
-    }
-}
-
-/// A scratch folder with one `.docx` inside (Sacra 2: every test
-/// builds its own data).
-fn scratch(tag: &str) -> PathBuf {
-    let n = SCRATCH.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("gui-texts-{tag}-{n}"));
-    fs::create_dir_all(&dir).expect("the scratch directory builds");
-    fs::write(dir.join("a1.docx"), b"not a real docx").expect("the document writes");
-    dir
+#[test]
+fn the_default_catalog_is_english() {
+    let tr = Catalog::default();
+    assert_eq!(tr.lang(), Lang::En);
+    assert_eq!(tr.status_ready(), "Ready: drag or pick .docx documents");
 }
 
 #[test]
-fn the_static_surface_is_italian() {
-    // The option row.
-    assert_eq!(texts::FILTER_LABEL, "Filtro nomi:");
-    assert_eq!(texts::RECURSIVE, "Anche nelle sottocartelle");
-    assert_eq!(texts::SKIP_EXISTING, "Non sovrascrivere i PDF esistenti");
-    // The output block.
-    assert_eq!(texts::SEPARATE, "Un PDF per documento");
-    assert_eq!(texts::MERGE, "Un unico PDF unito");
-    // The action row (T15e D8: every button is icon-only).
-    assert_eq!(texts::GLYPH_CONVERT, "\u{E768}");
-    // The list columns.
-    assert_eq!(texts::COLUMN_DOCUMENT, "Documento");
-    assert_eq!(texts::COLUMN_STATUS, "Stato");
-    assert_eq!(texts::COLUMN_TIME, "Tempo");
-    assert_eq!(texts::COLUMN_REASONS, "Motivi di fallback");
-    // The row statuses.
-    assert_eq!(texts::ROW_PENDING, "In coda");
-    assert_eq!(texts::ROW_WORKING, "In conversione...");
-    assert_eq!(texts::ROW_DONE, "Completato");
-    assert_eq!(texts::ROW_FAILED, "Errore");
-    assert_eq!(texts::ROW_SKIPPED, "Saltato");
+fn the_catalog_speaks_italian_on_demand() {
+    let tr = Catalog::new(Lang::It);
+    assert_eq!(tr.lang(), Lang::It);
+    assert_eq!(tr.status_ready(), "Pronto: trascina o scegli i documenti .docx");
 }
 
 #[test]
-fn every_tooltip_explains_its_button() {
-    // D2: the icon-only buttons speak through their tooltips, so a
-    // translation only touches this module.
-    for tip in [
-        texts::ADD_FILES_TIP,
-        texts::ADD_FOLDER_TIP,
-        texts::REFRESH_TIP,
-        texts::CONVERT_TIP,
-        texts::CHOOSE_OUTPUT_TIP,
-        texts::OPEN_OUTPUT_TIP,
-    ] {
-        assert!(!tip.is_empty(), "an icon button without a tooltip");
-        assert!(
-            tip.ends_with('.') || tip.ends_with(')') || tip.ends_with('?'),
-            "the tooltip is a sentence: {tip}"
-        );
-    }
-}
-
-#[test]
-fn italian_plurals() {
-    assert_eq!(texts::plural(1, "documento", "documenti"), "1 documento");
-    assert_eq!(texts::plural(2, "documento", "documenti"), "2 documenti");
-    assert_eq!(texts::plural(5, "pagina", "pagine"), "5 pagine");
-}
-
-#[test]
-fn elapsed_seconds_speak_italian() {
-    // D10: one decimal, Italian comma, always seconds.
-    assert_eq!(texts::elapsed_seconds(500), "0,5 s");
-    assert_eq!(texts::elapsed_seconds(1400), "1,4 s");
-    assert_eq!(texts::elapsed_seconds(60_000), "60,0 s");
-}
-
-#[test]
-fn the_window_title_carries_the_version() {
-    // T15h: the window title names the product and its version,
-    // single-sourced from the workspace package version.
-    let title = texts::window_title();
-    assert!(
-        title.starts_with("MantoConvertPdf "),
-        "the title names the product: {title}"
-    );
-    assert!(
-        title.ends_with(env!("CARGO_PKG_VERSION")),
-        "the title carries the workspace version: {title}"
-    );
-}
-
-#[test]
-fn the_status_line_color_law() {
-    let dir = scratch("colors");
-    let mut session = Session::new(options());
-    session
-        .add_paths(std::slice::from_ref(&dir))
-        .expect("the folder adds");
+fn the_action_row_is_bilingual() {
+    let en = Catalog::default();
+    assert_eq!(en.filter_label(), "Name filter:");
+    assert_eq!(en.recursive(), "Include subfolders");
+    assert_eq!(en.separate(), "One PDF per document");
+    assert_eq!(en.merge(), "One merged PDF");
+    assert_eq!(en.skip_existing(), "Do not overwrite existing PDFs");
     assert_eq!(
-        session.status_color(),
-        texts::COLOR_OK,
-        "a caught-up session paints the line green"
+        en.output_none(),
+        "Destination: (add documents to anchor it)"
     );
-    session.set_options(SessionOptions {
-        pattern: Some("zzz*".to_owned()),
-        recursive: false,
-        existing: ExistingFiles::Overwrite,
-    });
+
+    let it = Catalog::new(Lang::It);
+    assert_eq!(it.filter_label(), "Filtro nomi:");
+    assert_eq!(it.recursive(), "Anche nelle sottocartelle");
+    assert_eq!(it.separate(), "Un PDF per documento");
+    assert_eq!(it.merge(), "Un unico PDF unito");
+    assert_eq!(it.skip_existing(), "Non sovrascrivere i PDF esistenti");
     assert_eq!(
-        session.status_color(),
-        texts::COLOR_STALE,
-        "a stale filter paints the line orange"
+        it.output_none(),
+        "Destinazione: (aggiungi documenti per ancorarla)"
     );
-    session.set_options(options());
+}
+
+#[test]
+fn the_columns_and_row_states_are_bilingual() {
+    let en = Catalog::default();
+    assert_eq!(en.column_document(), "Document");
+    assert_eq!(en.column_status(), "Status");
+    assert_eq!(en.column_time(), "Time");
+    assert_eq!(en.column_reasons(), "Fallback reasons");
+    assert_eq!(en.row_pending(), "Queued");
+    assert_eq!(en.row_working(), "Converting...");
+    assert_eq!(en.row_done(), "Done");
+    assert_eq!(en.row_failed(), "Failed");
+    assert_eq!(en.row_skipped(), "Skipped");
+
+    let it = Catalog::new(Lang::It);
+    assert_eq!(it.column_document(), "Documento");
+    assert_eq!(it.column_status(), "Stato");
+    assert_eq!(it.column_time(), "Tempo");
+    assert_eq!(it.column_reasons(), "Motivi di fallback");
+    assert_eq!(it.row_pending(), "In coda");
+    assert_eq!(it.row_working(), "In conversione...");
+    assert_eq!(it.row_done(), "Completato");
+    assert_eq!(it.row_failed(), "Errore");
+    assert_eq!(it.row_skipped(), "Saltato");
+}
+
+#[test]
+fn the_tooltips_are_bilingual() {
+    let en = Catalog::default();
+    assert_eq!(en.add_files_tip(), "Add Word documents (.docx).");
+    assert_eq!(en.convert_tip(), "Convert the documents to PDF.");
+    let it = Catalog::new(Lang::It);
+    assert_eq!(it.add_files_tip(), "Aggiungi documenti Word (.docx).");
+    assert_eq!(it.convert_tip(), "Converte i documenti in PDF.");
+}
+
+#[test]
+fn the_dialog_messages_are_bilingual() {
+    let en = Catalog::default();
+    assert_eq!(en.msg_no_documents(), "Add some .docx documents first.");
+    assert_eq!(en.msg_empty_plan(), "The list is empty: nothing to convert.");
     assert_eq!(
-        session.status_color(),
-        texts::COLOR_OK,
-        "the green comes back with the options"
+        en.msg_worker_gone(),
+        "The conversion process is not responding: restart the application."
     );
-    session.apply(BatchEvent::Started {
-        index: 0,
-        total: 1,
-        input: dir.join("a1.docx"),
-    });
-    session.apply(BatchEvent::Failed {
-        index: 0,
-        error: EngineError::Io("the disk is full".to_owned()),
-    });
+    let it = Catalog::new(Lang::It);
+    assert_eq!(it.msg_no_documents(), "Aggiungi prima qualche documento .docx.");
     assert_eq!(
-        session.status_color(),
-        texts::COLOR_FAILED,
-        "a failed row paints the line red"
+        it.msg_empty_plan(),
+        "L'elenco è vuoto: niente da convertire."
     );
-    session.set_options(SessionOptions {
-        pattern: Some("zzz*".to_owned()),
-        recursive: false,
-        existing: ExistingFiles::Overwrite,
-    });
+}
+
+#[test]
+fn the_status_lines_count_in_both_languages() {
+    let en = Catalog::default();
+    assert_eq!(en.status_queued(1), "Queued: 1 document");
+    assert_eq!(en.status_queued(3), "Queued: 3 documents");
     assert_eq!(
-        session.status_color(),
-        texts::COLOR_FAILED,
-        "a failure outranks a stale filter"
+        en.status_done(2, 1, 0),
+        "Done: 2 converted - 1 failed - 0 skipped"
     );
-    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(en.status_pages(1), "1 page");
+    assert_eq!(en.status_pages(4), "4 pages");
+    assert_eq!(en.status_merged(2, 6), "Merged PDF: 2 documents - 6 pages");
+
+    let it = Catalog::new(Lang::It);
+    assert_eq!(it.status_queued(1), "In coda: 1 documento");
+    assert_eq!(it.status_queued(3), "In coda: 3 documenti");
+    assert_eq!(
+        it.status_done(2, 1, 0),
+        "Completato: 2 convertiti - 1 con errore - 0 saltati"
+    );
+    assert_eq!(it.status_pages(1), "1 pagina");
+    assert_eq!(it.status_pages(4), "4 pagine");
+    assert_eq!(it.status_merged(2, 6), "PDF unito: 2 documenti - 6 pagine");
+}
+
+#[test]
+fn the_run_events_speak_both_languages() {
+    let en = Catalog::default();
+    assert_eq!(en.status_converting(1, 2, "a.docx"), "Converting 1/2 - a.docx");
+    assert_eq!(
+        en.status_converted(1, 2, "a.docx", 3, 120),
+        "Done 1/2 - a.docx - 3 pages - 120 ms"
+    );
+    assert_eq!(
+        en.status_failed(1, 2, "a.docx", "boom"),
+        "Failed 1/2 - a.docx - boom"
+    );
+    assert_eq!(en.status_skipped(1, 2, "a.docx"), "Skipped 1/2 - a.docx");
+
+    let it = Catalog::new(Lang::It);
+    assert_eq!(
+        it.status_converted(1, 2, "a.docx", 3, 120),
+        "Completato 1/2 - a.docx - 3 pagine - 120 ms"
+    );
+    assert_eq!(
+        it.status_failed(1, 2, "a.docx", "boom"),
+        "Errore 1/2 - a.docx - boom"
+    );
+}
+
+#[test]
+fn elapsed_seconds_speak_english_by_default() {
+    // T15e D10 kept its Italian comma - now the decimal separator is
+    // a language fact: period in English, comma in Italian.
+    let en = Catalog::default();
+    assert_eq!(en.elapsed_seconds(500), "0.5 s");
+    assert_eq!(en.elapsed_seconds(1400), "1.4 s");
+    let it = Catalog::new(Lang::It);
+    assert_eq!(it.elapsed_seconds(500), "0,5 s");
+    assert_eq!(it.elapsed_seconds(60_000), "60,0 s");
+}
+
+#[test]
+fn the_run_summary_carries_the_elapsed_time_in_language() {
+    let en = Catalog::default();
+    assert_eq!(en.status_in_elapsed(1400), "in 1.4 s");
+    let it = Catalog::new(Lang::It);
+    assert_eq!(it.status_in_elapsed(1400), "in 1,4 s");
+}
+
+#[test]
+fn the_stale_hint_is_bilingual() {
+    let en = Catalog::default();
+    assert_eq!(
+        en.status_stale_suffix(),
+        " (filter changed: press Refresh)"
+    );
+    let it = Catalog::new(Lang::It);
+    assert_eq!(
+        it.status_stale_suffix(),
+        " (filtro modificato: premi Aggiorna)"
+    );
+}
+
+#[test]
+fn the_output_row_is_bilingual() {
+    use gui::core::OutputChoice;
+    use std::path::Path;
+
+    let dir = Path::new(r"C:\out");
+    let en = Catalog::default();
+    let separate = OutputChoice::Separate {
+        dir: dir.to_owned(),
+        existing: batch::ExistingFiles::Overwrite,
+    };
+    assert_eq!(
+        en.output_row(Some(&separate)),
+        "Destination: C:\\out (one PDF per document, overwrite)"
+    );
+    let merge = OutputChoice::Merge {
+        file: dir.join("merged.pdf"),
+    };
+    assert_eq!(
+        en.output_row(Some(&merge)),
+        "Destination: C:\\out\\merged.pdf (one merged PDF)"
+    );
+    assert_eq!(en.output_row(None), "Destination: (add documents to anchor it)");
+
+    let it = Catalog::new(Lang::It);
+    assert_eq!(
+        it.output_row(Some(&separate)),
+        "Destinazione: C:\\out (un PDF per documento, sovrascrivi)"
+    );
+    assert_eq!(
+        it.output_row(Some(&merge)),
+        "Destinazione: C:\\out\\merged.pdf (un unico PDF unito)"
+    );
+}
+
+#[test]
+fn the_collision_policies_are_bilingual() {
+    let en = Catalog::default();
+    assert_eq!(en.existing_policy(batch::ExistingFiles::Overwrite), "overwrite");
+    assert_eq!(en.existing_policy(batch::ExistingFiles::Skip), "skip existing");
+    assert_eq!(en.existing_policy(batch::ExistingFiles::Error), "error if existing");
+
+    let it = Catalog::new(Lang::It);
+    assert_eq!(it.existing_policy(batch::ExistingFiles::Overwrite), "sovrascrivi");
+    assert_eq!(it.existing_policy(batch::ExistingFiles::Skip), "salta gli esistenti");
+    assert_eq!(it.existing_policy(batch::ExistingFiles::Error), "errore se esistenti");
+}
+
+#[test]
+fn the_dialog_filters_are_bilingual() {
+    let en = Catalog::default();
+    assert_eq!(
+        en.open_docx_filters(),
+        "Word documents (*.docx)|All files (*.*)"
+    );
+    assert_eq!(
+        en.save_pdf_filters(),
+        "PDF documents (*.pdf)|All files (*.*)"
+    );
+    let it = Catalog::new(Lang::It);
+    assert_eq!(
+        it.open_docx_filters(),
+        "Documenti Word (*.docx)|Tutti i file (*.*)"
+    );
+}
+
+#[test]
+fn the_window_title_is_language_independent() {
+    // The product name and its version do not translate.
+    assert_eq!(
+        gui::texts::window_title(),
+        concat!("MantoConvertPdf ", env!("CARGO_PKG_VERSION"))
+    );
 }
