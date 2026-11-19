@@ -56,6 +56,9 @@ pub struct Shell {
     convert: nwg::Button,
     choose_output: nwg::Button,
     open_output: nwg::Button,
+    /// The framed group that keeps the name filter and its options
+    /// together in the action row (T15f D11).
+    filter_group: nwg::Frame,
     filter_label: nwg::Label,
     pattern: nwg::TextInput,
     recursive: nwg::CheckBox,
@@ -111,6 +114,7 @@ impl Shell {
             convert: Default::default(),
             choose_output: Default::default(),
             open_output: Default::default(),
+            filter_group: Default::default(),
             filter_label: Default::default(),
             pattern: Default::default(),
             recursive: Default::default(),
@@ -189,37 +193,45 @@ impl Shell {
             .parent(&shell.window)
             .build(&mut shell.convert)?;
 
-        // The filter row: the label, the pattern, the explicit
-        // refresh, the recursion (D3/D6).
+        // The filter group (T15f D11): the name filter and its
+        // options live next to the open buttons, framed like the
+        // output block. The events of the children reach the window
+        // handler (same nwg subclassing as the output group, T15e).
+        nwg::Frame::builder()
+            .flags(nwg::FrameFlags::VISIBLE | nwg::FrameFlags::BORDER)
+            .size((560, 44))
+            .position((112, 3))
+            .parent(&shell.window)
+            .build(&mut shell.filter_group)?;
         nwg::Label::builder()
             .text(texts::FILTER_LABEL)
             .size((80, 22))
-            .position((10, 50))
-            .parent(&shell.window)
+            .position((10, 11))
+            .parent(&shell.filter_group)
             .build(&mut shell.filter_label)?;
         nwg::TextInput::builder()
             .text("")
             .size((220, 24))
-            .position((92, 48))
-            .parent(&shell.window)
+            .position((92, 9))
+            .parent(&shell.filter_group)
             .build(&mut shell.pattern)?;
         nwg::Button::builder()
             .text(texts::GLYPH_REFRESH)
             .font(Some(&shell.icon_font))
             .size((36, 28))
-            .position((318, 46))
-            .parent(&shell.window)
+            .position((318, 7))
+            .parent(&shell.filter_group)
             .build(&mut shell.refresh)?;
         nwg::CheckBox::builder()
             .text(texts::RECURSIVE)
             .size((200, 26))
-            .position((362, 46))
-            .parent(&shell.window)
+            .position((362, 9))
+            .parent(&shell.filter_group)
             .build(&mut shell.recursive)?;
 
         nwg::ListView::builder()
-            .size((900, 300))
-            .position((10, 82))
+            .size((900, 326))
+            .position((10, 56))
             .parent(&shell.window)
             .build(&mut shell.list)?;
         shell
@@ -669,18 +681,24 @@ impl Shell {
         self.convert.set_position(w - M - 64, 5);
         self.convert.set_size(64, 40);
 
-        // The filter row.
-        self.filter_label.set_position(M, 50);
+        // The filter group (T15f D11): framed, next to the open
+        // buttons; the children positioned relative to it. It yields
+        // to Converti on narrow windows.
+        let fw = (w - 2 * M - 64 - 112 - 16).max(320);
+        self.filter_group.set_position(M + 102, 3);
+        self.filter_group.set_size(fw as u32, 44);
+        self.filter_label.set_position(10, 11);
         self.filter_label.set_size(80, 22);
-        self.pattern.set_position(M + 82, 48);
+        self.pattern.set_position(92, 9);
         self.pattern.set_size(220, 24);
-        self.refresh.set_position(M + 308, 46);
+        self.refresh.set_position(318, 7);
         self.refresh.set_size(36, 28);
-        self.recursive.set_position(M + 352, 46);
-        self.recursive.set_size(200, 26);
+        self.recursive.set_position(362, 9);
+        self.recursive.set_size((fw - 362 - 8).max(60) as u32, 26);
 
-        // The list, from the filter row to the output group.
-        let top = 82;
+        // The list, from the action row to the output group: it
+        // gains the row the filter has left (T15f D11).
+        let top = 56;
         let bottom = h - 200;
         self.list.set_position(M, top);
         self.list
