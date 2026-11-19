@@ -17,6 +17,7 @@ members = [
     "crates/engine",
     "crates/batch",
     "crates/ffi",
+    "crates/gui",
     "crates/cli",
 ]
 
