@@ -72,3 +72,15 @@ native-windows-gui = { version = "1.0.13", default-features = false, features = 
 # `unsafe` of the product lives ONLY in `src/paint.rs` (Sacra 7.2:
 # reviser reviews it personally).
 winapi = { version = "0.3", features = ["winuser", "wingdi"] }
+# ADR-0013 (T15p, reviser decisions 19 nov 2026): the shell moves to
+# egui - it paints every pixel, so the MantoPad themes can be copied
+# to the letter (ADR-0014). Confined to this crate, minimal feature
+# set (x11/wayland are dead on Windows, ratified Q4). The 111-crate
+# graph carries a permissive license exception recorded in the ADR.
+eframe = { version = "0.32", default-features = false, features = [
+    "default_fonts",
+    "glow",
+] }
+# ADR-0014 (ratified Q3): the same ratatui version Manto.RustPad
+# uses, so the ported theme code (`src/temi/term.rs`) stays verbatim.
+ratatui = "0.30"

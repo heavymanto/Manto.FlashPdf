@@ -57,48 +57,85 @@ fn the_six_themes_exist_in_menu_order_with_codes_and_parse() {
     assert_eq!(ThemeId::parse("nope"), None);
 }
 
-/// (theme, schermo_bg, schermo_fg, popup_bg, popup_fg, risalto_bg,
-/// risalto_fg, bordo, log_errore, log_avviso, log_info, log_debug):
-/// hand-written from the MantoPad theme values mapped through the
-/// Windows console ANSI palette.
+/// The expected palette of one theme, hand-written from the
+/// MantoPad theme values mapped through the Windows console ANSI
+/// palette.
+struct Atteso {
+    tema: ThemeId,
+    schermo_bg: [u8; 3],
+    schermo_fg: [u8; 3],
+    popup_bg: [u8; 3],
+    popup_fg: [u8; 3],
+    risalto_bg: [u8; 3],
+    risalto_fg: [u8; 3],
+    bordo: [u8; 3],
+    log_errore: [u8; 3],
+    log_avviso: [u8; 3],
+    log_info: [u8; 3],
+    log_debug: [u8; 3],
+}
+
 #[rustfmt::skip]
-const ATTESI: [(ThemeId, [u8; 3], [u8; 3], [u8; 3], [u8; 3], [u8; 3], [u8; 3], [u8; 3], [u8; 3], [u8; 3], [u8; 3], [u8; 3]); 6] = [
-    // Night: the Norton/Total Commander blue, cyan-free accents,
-    // yellow selection (black on yellow)
-    (ThemeId::Night,   [0, 0, 170], [242, 242, 242], [0, 0, 170], [242, 242, 242], [193, 156, 0], [12, 12, 12], [193, 156, 0], [231, 72, 86], [193, 156, 0], [22, 198, 12], [204, 204, 204]),
+const ATTESI: [Atteso; 6] = [
+    // Night: the Norton/Total Commander blue, yellow selection
+    // (black on yellow)
+    Atteso { tema: ThemeId::Night,   schermo_bg: [0, 0, 170], schermo_fg: [242, 242, 242], popup_bg: [0, 0, 170], popup_fg: [242, 242, 242], risalto_bg: [193, 156, 0], risalto_fg: [12, 12, 12], bordo: [193, 156, 0], log_errore: [231, 72, 86], log_avviso: [193, 156, 0], log_info: [22, 198, 12], log_debug: [204, 204, 204] },
     // Debian: blue screen, light gray debconf dialogs with black
     // text, red accents and selection
-    (ThemeId::Debian,  [0, 0, 170], [242, 242, 242], [204, 204, 204], [12, 12, 12], [197, 15, 31], [242, 242, 242], [197, 15, 31], [231, 72, 86], [193, 156, 0], [22, 198, 12], [204, 204, 204]),
+    Atteso { tema: ThemeId::Debian,  schermo_bg: [0, 0, 170], schermo_fg: [242, 242, 242], popup_bg: [204, 204, 204], popup_fg: [12, 12, 12], risalto_bg: [197, 15, 31], risalto_fg: [242, 242, 242], bordo: [197, 15, 31], log_errore: [231, 72, 86], log_avviso: [193, 156, 0], log_info: [22, 198, 12], log_debug: [204, 204, 204] },
     // Console: black on white, yellow accents, light green
     // selection (black on green)
-    (ThemeId::Console, [12, 12, 12], [242, 242, 242], [12, 12, 12], [242, 242, 242], [22, 198, 12], [12, 12, 12], [193, 156, 0], [231, 72, 86], [193, 156, 0], [19, 161, 14], [59, 120, 255]),
+    Atteso { tema: ThemeId::Console, schermo_bg: [12, 12, 12], schermo_fg: [242, 242, 242], popup_bg: [12, 12, 12], popup_fg: [242, 242, 242], risalto_bg: [22, 198, 12], risalto_fg: [12, 12, 12], bordo: [193, 156, 0], log_errore: [231, 72, 86], log_avviso: [193, 156, 0], log_info: [19, 161, 14], log_debug: [59, 120, 255] },
     // Minimal: no color imposed - the ANSI defaults (light gray on
     // almost black), even the selection
-    (ThemeId::Minimal, [12, 12, 12], [204, 204, 204], [12, 12, 12], [204, 204, 204], [12, 12, 12], [204, 204, 204], [204, 204, 204], [204, 204, 204], [204, 204, 204], [204, 204, 204], [204, 204, 204]),
+    Atteso { tema: ThemeId::Minimal, schermo_bg: [12, 12, 12], schermo_fg: [204, 204, 204], popup_bg: [12, 12, 12], popup_fg: [204, 204, 204], risalto_bg: [12, 12, 12], risalto_fg: [204, 204, 204], bordo: [204, 204, 204], log_errore: [204, 204, 204], log_avviso: [204, 204, 204], log_info: [204, 204, 204], log_debug: [204, 204, 204] },
     // Dark: soft dark gray, light gray text, blue selection, blue
     // border (VS Code-like)
-    (ThemeId::Dark,    [30, 30, 30], [212, 212, 212], [37, 37, 38], [212, 212, 212], [9, 71, 113], [255, 255, 255], [86, 156, 214], [231, 72, 86], [193, 156, 0], [19, 161, 14], [59, 120, 255]),
+    Atteso { tema: ThemeId::Dark,    schermo_bg: [30, 30, 30], schermo_fg: [212, 212, 212], popup_bg: [37, 37, 38], popup_fg: [212, 212, 212], risalto_bg: [9, 71, 113], risalto_fg: [255, 255, 255], bordo: [86, 156, 214], log_errore: [231, 72, 86], log_avviso: [193, 156, 0], log_info: [19, 161, 14], log_debug: [59, 120, 255] },
     // Light: white page, almost black text, blue accents and
     // selection
-    (ThemeId::Light,   [255, 255, 255], [31, 31, 31], [243, 243, 243], [31, 31, 31], [0, 96, 192], [255, 255, 255], [4, 81, 165], [163, 21, 21], [152, 104, 1], [9, 134, 88], [0, 102, 191]),
+    Atteso { tema: ThemeId::Light,   schermo_bg: [255, 255, 255], schermo_fg: [31, 31, 31], popup_bg: [243, 243, 243], popup_fg: [31, 31, 31], risalto_bg: [0, 96, 192], risalto_fg: [255, 255, 255], bordo: [4, 81, 165], log_errore: [163, 21, 21], log_avviso: [152, 104, 1], log_info: [9, 134, 88], log_debug: [0, 102, 191] },
 ];
 
 #[test]
 fn the_palette_of_every_theme_carries_the_mantopad_colors() {
-    for &(id, s_bg, s_fg, p_bg, p_fg, r_bg, r_fg, bordo, e, w, i, d) in &ATTESI {
-        let t = Tavolozza::di(id);
-        assert_eq!(t.schermo_bg, rgb(s_bg), "{id:?} schermo_bg");
-        assert_eq!(t.schermo_fg, rgb(s_fg), "{id:?} schermo_fg");
-        assert_eq!(t.popup_bg, rgb(p_bg), "{id:?} popup_bg");
-        assert_eq!(t.popup_fg, rgb(p_fg), "{id:?} popup_fg");
-        assert_eq!(t.risalto_bg, rgb(r_bg), "{id:?} risalto_bg");
-        assert_eq!(t.risalto_fg, rgb(r_fg), "{id:?} risalto_fg");
-        assert_eq!(t.bordo, rgb(bordo), "{id:?} bordo");
-        assert_eq!(t.log_errore, rgb(e), "{id:?} log_errore");
-        assert_eq!(t.log_avviso, rgb(w), "{id:?} log_avviso");
-        assert_eq!(t.log_info, rgb(i), "{id:?} log_info");
-        assert_eq!(t.log_debug, rgb(d), "{id:?} log_debug");
-        assert_eq!(t.scuro, id.is_dark(), "{id:?} scuro");
+    for a in &ATTESI {
+        let t = Tavolozza::di(a.tema);
+        assert_eq!(t.schermo_bg, rgb(a.schermo_bg), "{:?} schermo_bg", a.tema);
+        assert_eq!(t.schermo_fg, rgb(a.schermo_fg), "{:?} schermo_fg", a.tema);
+        assert_eq!(t.popup_bg, rgb(a.popup_bg), "{:?} popup_bg", a.tema);
+        assert_eq!(t.popup_fg, rgb(a.popup_fg), "{:?} popup_fg", a.tema);
+        assert_eq!(t.risalto_bg, rgb(a.risalto_bg), "{:?} risalto_bg", a.tema);
+        assert_eq!(t.risalto_fg, rgb(a.risalto_fg), "{:?} risalto_fg", a.tema);
+        assert_eq!(t.bordo, rgb(a.bordo), "{:?} bordo", a.tema);
+        assert_eq!(t.log_errore, rgb(a.log_errore), "{:?} log_errore", a.tema);
+        assert_eq!(t.log_avviso, rgb(a.log_avviso), "{:?} log_avviso", a.tema);
+        assert_eq!(t.log_info, rgb(a.log_info), "{:?} log_info", a.tema);
+        assert_eq!(t.log_debug, rgb(a.log_debug), "{:?} log_debug", a.tema);
+        assert_eq!(t.scuro, a.tema.is_dark(), "{:?} scuro", a.tema);
+    }
+}
+
+#[test]
+fn the_visuals_paint_panels_windows_and_selection_with_the_theme() {
+    for a in &ATTESI {
+        let t = Tavolozza::di(a.tema);
+        let v = gui::temi::stile::visuals(&t);
+        assert_eq!(v.dark_mode, t.scuro, "{:?}", a.tema);
+        assert_eq!(v.panel_fill, rgb(a.schermo_bg), "{:?} panel_fill", a.tema);
+        assert_eq!(v.window_fill, rgb(a.popup_bg), "{:?} window_fill", a.tema);
+        assert_eq!(
+            v.window_stroke.color,
+            rgb(a.bordo),
+            "{:?} window_stroke",
+            a.tema
+        );
+        assert_eq!(
+            v.selection.bg_fill,
+            rgb(a.risalto_bg),
+            "{:?} selection",
+            a.tema
+        );
     }
 }
 
@@ -113,17 +150,4 @@ fn the_text_fields_of_the_popups_follow_the_light_of_the_dialog() {
     // Console/Minimal: [12,12,12] brought 35% toward black = [8,8,8]
     assert_eq!(Tavolozza::di(ThemeId::Console).campo_bg, rgb([8, 8, 8]));
     assert_eq!(Tavolozza::di(ThemeId::Minimal).campo_bg, rgb([8, 8, 8]));
-}
-
-#[test]
-fn the_visuals_paint_panels_windows_and_selection_with_the_theme() {
-    for &(id, s_bg, _, p_bg, _, r_bg, _, bordo, ..) in &ATTESI {
-        let t = Tavolozza::di(id);
-        let v = gui::temi::stile::visuals(&t);
-        assert_eq!(v.dark_mode, t.scuro, "{id:?}");
-        assert_eq!(v.panel_fill, rgb(s_bg), "{id:?} panel_fill");
-        assert_eq!(v.window_fill, rgb(p_bg), "{id:?} window_fill");
-        assert_eq!(v.window_stroke.color, rgb(bordo), "{id:?} window_stroke");
-        assert_eq!(v.selection.bg_fill, rgb(r_bg), "{id:?} selection");
-    }
 }

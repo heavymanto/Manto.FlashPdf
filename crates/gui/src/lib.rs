@@ -14,5 +14,6 @@ pub mod lang;
 pub mod paint;
 pub mod settings;
 pub mod shell;
+pub mod temi;
 pub mod texts;
 pub mod theme;
