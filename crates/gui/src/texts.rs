@@ -196,6 +196,32 @@ impl Catalog {
         self.pick("Cancel", "Annulla")
     }
 
+    // --- action buttons (T15r: the composition surface) ---
+
+    pub fn add_files(&self) -> &'static str {
+        self.pick("Add documents", "Aggiungi documenti")
+    }
+
+    pub fn add_folder(&self) -> &'static str {
+        self.pick("Add folder", "Aggiungi cartella")
+    }
+
+    pub fn refresh(&self) -> &'static str {
+        self.pick("Refresh", "Aggiorna")
+    }
+
+    pub fn convert(&self) -> &'static str {
+        self.pick("Convert", "Converti")
+    }
+
+    pub fn choose_output(&self) -> &'static str {
+        self.pick("Choose...", "Scegli...")
+    }
+
+    pub fn open_output(&self) -> &'static str {
+        self.pick("Open folder", "Apri cartella")
+    }
+
     // --- filter row ---
 
     pub fn filter_label(&self) -> &'static str {

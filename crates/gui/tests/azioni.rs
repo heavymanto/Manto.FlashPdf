@@ -107,6 +107,10 @@ impl Recitato {
         let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
         let visti = piani.clone();
         let corpo: CorpoDelWorker = Arc::new(move |rx, a_ui, ctx| {
+            // The outer closure is `Fn`: the thread takes its own
+            // clones, so the body can serve more than one spawn.
+            let visti = visti.clone();
+            let copione = copione.clone();
             std::thread::spawn(move || {
                 for piano in rx {
                     visti.lock().unwrap().push(piano.clone());
@@ -128,7 +132,9 @@ impl Recitato {
 
     /// Pumps `giro` until the run resolves (the events arrive from
     /// the worker thread; the repaint request is what would wake a
-    /// real window - here the test pumps).
+    /// real window - here the test pumps). No extra pass at the end:
+    /// a pass CONSUMES the outstanding repaint request, and the
+    /// repaint law is read right after the loop.
     fn aspetta_fine(&mut self, ms_max: u64) {
         let inizio = Instant::now();
         while self.finestra.in_corsa() {
@@ -139,7 +145,6 @@ impl Recitato {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
-        self.gira();
     }
 }
 
@@ -222,7 +227,12 @@ fn the_action_row_and_the_output_panel_speak() {
     f.set_language(Lang::It);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
-    for atteso in ["Aggiungi documenti", "Aggiungi cartella", "Converti", "Apri cartella"] {
+    for atteso in [
+        "Aggiungi documenti",
+        "Aggiungi cartella",
+        "Converti",
+        "Apri cartella",
+    ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
             "the Italian surface carries {atteso:?}: {testi:?}"
@@ -269,7 +279,8 @@ fn converti_hands_the_plan_to_the_worker_and_the_events_come_home() {
     let alpha = d.docx("alpha.docx");
     let beta = d.docx("beta.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[alpha.clone(), beta.clone()])
+    session
+        .add_paths(&[alpha.clone(), beta.clone()])
         .expect("the add plans");
     let atteso = session.plan().expect("the plan").clone();
 
@@ -277,7 +288,10 @@ fn converti_hands_the_plan_to_the_worker_and_the_events_come_home() {
     r.finestra.converti(&r.ctx);
     assert!(r.finestra.in_corsa(), "the run is in flight");
     assert!(
-        r.finestra.session().rows().iter()
+        r.finestra
+            .session()
+            .rows()
+            .iter()
             .all(|riga| riga.status == RowStatus::Pending),
         "the run starts over every row"
     );
@@ -341,8 +355,10 @@ fn the_worker_request_wakes_the_window() {
     let d = Scratch::new("repaint");
     let alpha = d.docx("alpha.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[alpha.clone()]).expect("the add plans");
-    let mut r = Recitato::nuovo(session, corsa_pulita(&[alpha.clone()]));
+    session
+        .add_paths(std::slice::from_ref(&alpha))
+        .expect("the add plans");
+    let mut r = Recitato::nuovo(session, corsa_pulita(std::slice::from_ref(&alpha)));
     r.finestra.converti(&r.ctx);
     r.aspetta_fine(5_000);
     assert!(
@@ -409,8 +425,10 @@ fn a_second_run_starts_over_the_same_session() {
     let d = Scratch::new("doppia");
     let alpha = d.docx("alpha.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[alpha.clone()]).expect("the add plans");
-    let mut r = Recitato::nuovo(session, corsa_pulita(&[alpha.clone()]));
+    session
+        .add_paths(std::slice::from_ref(&alpha))
+        .expect("the add plans");
+    let mut r = Recitato::nuovo(session, corsa_pulita(std::slice::from_ref(&alpha)));
     r.finestra.converti(&r.ctx);
     r.aspetta_fine(5_000);
     assert!(r.finestra.session().rows()[0].status == RowStatus::Done);
@@ -440,7 +458,7 @@ fn dropped_files_become_rows_through_the_same_door() {
         }],
         ..Default::default()
     };
-    ctx.run(raw, |ctx| f.giro(ctx));
+    let _ = ctx.run(raw, |ctx| f.giro(ctx));
     assert_eq!(f.session().rows().len(), 1, "the dropped file joined");
     assert_eq!(f.session().rows()[0].name, "alpha.docx");
 }
@@ -456,7 +474,7 @@ fn the_filter_shapes_future_adds_and_the_refresh_catches_up() {
     d.docx("c.docx");
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
-    f.aggiungi(&[d.root.clone()]);
+    f.aggiungi(std::slice::from_ref(&d.root));
     assert_eq!(f.session().rows().len(), 3);
     f.imposta_filtro("a*");
     assert_eq!(f.session().rows().len(), 3, "no re-scan before the refresh");
@@ -466,7 +484,11 @@ fn the_filter_shapes_future_adds_and_the_refresh_catches_up() {
         f.session().status_text()
     );
     f.aggiorna();
-    assert_eq!(f.session().rows().len(), 2, "the refresh follows the filter");
+    assert_eq!(
+        f.session().rows().len(),
+        2,
+        "the refresh follows the filter"
+    );
     assert!(
         !f.session().status_text().contains("filter changed"),
         "the hint leaves: {}",
@@ -484,8 +506,7 @@ fn an_invalid_add_speaks_a_typed_message() {
     let fantasma = std::env::temp_dir().join("gui-azioni-fantasma-non-esiste.docx");
     f.aggiungi(&[fantasma]);
     assert!(
-        f.messaggio()
-            .is_some_and(|m| m.contains("cannot be added")),
+        f.messaggio().is_some_and(|m| m.contains("cannot be added")),
         "the typed message speaks: {:?}",
         f.messaggio()
     );
@@ -592,7 +613,9 @@ mod bench {
             "every row converted: {righe:?}"
         );
         for documento in &documenti {
-            let pdf = uscita.join(documento.stem().unwrap().to_string_lossy() + ".pdf");
+            let mut nome = documento.file_stem().unwrap().to_string_lossy().into_owned();
+            nome.push_str(".pdf");
+            let pdf = uscita.join(nome);
             assert!(pdf.is_file(), "the PDF was written: {}", pdf.display());
             assert!(fs::metadata(&pdf).is_ok_and(|m| m.len() > 0));
         }
