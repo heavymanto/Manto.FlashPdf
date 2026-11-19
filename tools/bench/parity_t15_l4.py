@@ -14,7 +14,7 @@ the production engine of the current sources.
   application, final report, a second run for the merge - the same
   session, `start_run` between them). Cargo rebuilds what changed,
   so the side is fresh by construction.
-* CLI side: a fresh batch invocation of target/debug/mantoconvert.exe
+* CLI side: a fresh batch invocation of target/debug/MantoConvertPdf-CLI.exe
   (built by the script itself through cargo - cargo is the source of
   truth for freshness; the gate_t12_l3 mtime guard would be wrong
   here because crates/gui is not in the converter graph) with
@@ -46,7 +46,7 @@ import bench  # noqa: E402
 TIER = bench.TESTBENCH / "corpus" / "features"
 DOCS = sorted(p.stem for p in TIER.glob("*.docx"))
 
-CONVERTER_EXE = bench.GIT / "target" / "debug" / "mantoconvert.exe"
+CONVERTER_EXE = bench.GIT / "target" / "debug" / "MantoConvertPdf-CLI.exe"
 RENDER_DIR = bench.TESTBENCH / "render" / "t15-parity"
 GUI_SEPARATE = RENDER_DIR / "gui-separate"
 GUI_MERGED = RENDER_DIR / "gui-merged.pdf"
@@ -59,7 +59,7 @@ def build_cli() -> None:
     """Builds the CLI side binary through cargo: cargo is the source
     of truth for freshness. (The gate_t12_l3 mtime guard would be
     wrong here: crates/gui is NOT in the converter graph, so its
-    newer sources would flag a perfectly fresh mantoconvert.exe.)"""
+    newer sources would flag a perfectly fresh MantoConvertPdf-CLI.exe.)"""
     proc = subprocess.run(
         ["cargo", "+stable-gnu", "build", "-p", "cli"],
         cwd=bench.GIT, capture_output=True, text=True, encoding="utf-8",
@@ -116,7 +116,7 @@ def write_report(records: list[dict], merged_match: bool) -> None:
         "# (cargo test -p gui --features bench --test parity), the CLI side",
         "# through a fresh batch invocation. The comparison is sha256 per",
         "# document; the gate asserts every pair identical.",
-        f"# CLI binary: target/debug/mantoconvert.exe built {built:%Y-%m-%d %H:%M}",
+        f"# CLI binary: target/debug/MantoConvertPdf-CLI.exe built {built:%Y-%m-%d %H:%M}",
         "",
         f"documents\t{len(DOCS)}",
         f"merged\t{'identical' if merged_match else 'DIFFERENT'}",

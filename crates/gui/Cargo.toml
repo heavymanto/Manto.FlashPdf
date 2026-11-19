@@ -23,7 +23,7 @@ smoke = []
 bench = []
 
 [[bin]]
-name = "MantoConvertPdf"
+name = "MantoConvertPdf-GUI"
 path = "src/main.rs"
 
 [dependencies]

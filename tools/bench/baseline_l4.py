@@ -8,7 +8,7 @@ Document set: the T11/T12 gate set - the 26-document text-only slice
 (T07) plus the three stress documents (29 total).
 
 Protocol:
-* MantoConvertPdf: one `mantoconvert.exe` invocation per document (the CLI converts one
+* MantoConvertPdf: one `MantoConvertPdf-CLI.exe` invocation per document (the CLI converts one
   file at a time; batch is T13), release build, wall time per file
   via perf_counter, guarded against a stale binary (mtime vs the
   newest .rs under crates/).
@@ -48,7 +48,7 @@ DOCS = (
     + [("stress", s) for s in ("com-long", "sci-long", "tec-long")]
 )
 
-CONVERTER_EXE = bench.GIT / "target" / "release" / "mantoconvert.exe"
+CONVERTER_EXE = bench.GIT / "target" / "release" / "MantoConvertPdf-CLI.exe"
 CONVERTER_OUT = bench.TESTBENCH / "render" / "l4-converter"
 LO_OUT = bench.TESTBENCH / "render" / "l4-lo"
 LO_PROFILE = bench.TESTBENCH / ".profiles" / "l4-baseline"
@@ -80,7 +80,7 @@ def run_converter() -> list[tuple[str, float]]:
                               capture_output=True, text=True, timeout=300)
         elapsed = time.perf_counter() - start
         if proc.returncode != 0 or not pdf.exists():
-            sys.exit(f"ERROR: mantoconvert failed on {tier}/{doc}: "
+            sys.exit(f"ERROR: MantoConvertPdf-CLI failed on {tier}/{doc}: "
                      f"rc={proc.returncode}")
         times.append((f"{tier}/{doc}", elapsed))
     return times

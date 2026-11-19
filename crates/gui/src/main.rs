@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! `MantoConvertPdf.exe` (I-13): the desktop window. The CLI stays
-//! `mantoconvert.exe` - the two executables are side by side and
-//! independent (reviser decision, pre-T14): no no-args dispatch.
+//! `MantoConvertPdf-GUI.exe` (I-13): the desktop window. The CLI stays
+//! `MantoConvertPdf-CLI.exe` - the two executables are side by side,
+//! self-describing, and independent (family naming, reviser decision
+//! 19 nov 2026; no no-args dispatch, pre-T14 decision unchanged).
 
 // The console stays in debug builds (early crashes are readable),
 // the release window is console-less.

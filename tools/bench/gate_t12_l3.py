@@ -5,7 +5,7 @@
 text-only slice, frozen and enforced.
 
 Protocol: every document of the T07 text-only slice (26 documents) is
-converted fresh with the MantoConvertPdf CLI (target/debug/mantoconvert.exe, guarded
+converted fresh with the MantoConvertPdf CLI (target/debug/MantoConvertPdf-CLI.exe, guarded
 against stale binaries) and compared against the immutable reference
 through the bench comparator (compare.compare_pdfs: symmetric
 100 dpi grayscale rasters, per-page SSIM, the minimum decides the
@@ -61,7 +61,7 @@ SLICE = (
        for n in (1, 2)]
 )
 
-CONVERTER_EXE = bench.GIT / "target" / "debug" / "mantoconvert.exe"
+CONVERTER_EXE = bench.GIT / "target" / "debug" / "MantoConvertPdf-CLI.exe"
 RENDER_DIR = bench.TESTBENCH / "render" / "t12"
 REPORT = bench.TESTBENCH / "reports" / "raster-l3.txt"
 
@@ -97,7 +97,7 @@ def strip_spaces_before_punctuation(text: str) -> str:
 
 def check_binary() -> None:
     """Anti-stale guard: the CLI binary must exist and be at least as
-    new as the newest Rust source under crates/ (a stale mantoconvert.exe
+    new as the newest Rust source under crates/ (a stale MantoConvertPdf-CLI.exe
     would measure an old converter, not the code of today)."""
     if not CONVERTER_EXE.exists():
         sys.exit(f"ERROR: {CONVERTER_EXE} not found: build it with "
@@ -199,7 +199,7 @@ def write_report(records: list[dict]) -> None:
         "# Text: pdftotext word flow, R-13 par. 4.1 strip on BOTH sides",
         "# (errata R-13 par. 4.1, symmetric). Fonts: pdffonts, every",
         "# embedded font must be emb and uni.",
-        f"# mantoconvert.exe built {built:%Y-%m-%d %H:%M}, poppler "
+        f"# MantoConvertPdf-CLI.exe built {built:%Y-%m-%d %H:%M}, poppler "
         f"{bench.poppler_version()}, thresholds {compare.load_thresholds()}",
         f"# documents: {len(records)}   identico: {counts['identico']}"
         f"   accettabile: {counts['accettabile']}"
