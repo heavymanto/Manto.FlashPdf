@@ -1069,6 +1069,12 @@ mod smoke_tests {
             shell.convert.position().0 > 700,
             "Converti stays outside the group, at the far right"
         );
+        // T15h: the window title carries the version.
+        assert_eq!(
+            shell.window.text(),
+            texts::window_title(),
+            "the window title names the product and its version"
+        );
         // The icon-only buttons carry their Segoe MDL2 glyph as text
         // (D2: zero binary assets, the code is the icon).
         assert_eq!(shell.add_files.text(), "\u{E8A5}");

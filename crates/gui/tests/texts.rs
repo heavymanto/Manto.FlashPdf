@@ -97,6 +97,21 @@ fn elapsed_seconds_speak_italian() {
 }
 
 #[test]
+fn the_window_title_carries_the_version() {
+    // T15h: the window title names the product and its version,
+    // single-sourced from the workspace package version.
+    let title = texts::window_title();
+    assert!(
+        title.starts_with("MantoConvertPdf "),
+        "the title names the product: {title}"
+    );
+    assert!(
+        title.ends_with(env!("CARGO_PKG_VERSION")),
+        "the title carries the workspace version: {title}"
+    );
+}
+
+#[test]
 fn the_status_line_color_law() {
     let dir = scratch("colors");
     let mut session = Session::new(options());
