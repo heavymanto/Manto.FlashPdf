@@ -115,7 +115,7 @@ fn new_session_is_empty_and_idle() {
     assert!(matches!(progress.state, RunState::Idle));
     assert_eq!((progress.done, progress.total), (0, 0));
     assert!(
-        session.status_text().contains("Ready"),
+        session.status_text().contains("Pronto"),
         "the idle line says so: {}",
         session.status_text()
     );
@@ -353,6 +353,49 @@ fn refresh_without_folder_entries_is_a_noop() {
     assert!(!session.is_stale(), "nothing left to catch up");
 }
 
+// --- T15d: the status line speaks Italian and tells a stale filter ---
+
+#[test]
+fn the_idle_line_counts_the_queue_in_italian() {
+    let d = Scratch::new("italian-idle");
+    let a = d.docx("a.docx");
+    let b = d.docx("b.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[a, b]).expect("the files add");
+    let text = session.status_text();
+    assert!(text.contains("In coda"), "the line counts the queue: {text}");
+    assert!(text.contains("2 documenti"), "the plural is Italian: {text}");
+}
+
+#[test]
+fn a_stale_filter_tints_the_status_line_with_a_hint() {
+    let d = Scratch::new("italian-stale");
+    d.docx("a1.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
+    let clean = session.status_text();
+    assert!(
+        !clean.contains("filtro"),
+        "a caught-up line carries no hint: {clean}"
+    );
+    session.set_options(SessionOptions {
+        pattern: Some("a*".to_owned()),
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    });
+    let stale = session.status_text();
+    assert!(
+        stale.contains("filtro modificato"),
+        "the stale line asks for the refresh: {stale}"
+    );
+    session.refresh().expect("the refresh catches up");
+    let caught = session.status_text();
+    assert!(
+        !caught.contains("filtro"),
+        "the hint leaves with the refresh: {caught}"
+    );
+}
+
 #[test]
 fn missing_folder_is_a_typed_invalid_root() {
     let d = Scratch::new("missing-root");
@@ -499,8 +542,8 @@ fn apply_converted_completes_the_row() {
         (1, 1, 3)
     );
     let text = session.status_text();
-    assert!(text.contains("Converted 1/2"), "the line counts: {text}");
-    assert!(text.contains("3 pages"), "the line carries pages: {text}");
+    assert!(text.contains("Completato 1/2"), "the line counts: {text}");
+    assert!(text.contains("3 pagine"), "the line carries pages: {text}");
     assert!(text.contains("145 ms"), "the line carries time: {text}");
 }
 
@@ -530,7 +573,7 @@ fn apply_failed_keeps_the_message() {
     let progress = session.progress();
     assert_eq!((progress.done, progress.failed), (1, 1));
     assert!(
-        session.status_text().contains("Failed 1/2"),
+        session.status_text().contains("Errore 1/2"),
         "the line says it: {}",
         session.status_text()
     );
@@ -553,7 +596,7 @@ fn apply_skipped_honors_the_skip() {
     assert_eq!((progress.done, progress.skipped), (1, 1));
     assert!(matches!(progress.state, RunState::Running));
     assert!(
-        session.status_text().contains("Skipped 1/2"),
+        session.status_text().contains("Saltato 1/2"),
         "the line says it: {}",
         session.status_text()
     );
@@ -588,8 +631,8 @@ fn separate_run_finishes_on_the_last_conversion() {
     });
     assert!(matches!(session.progress().state, RunState::Finished));
     let text = session.status_text();
-    assert!(text.contains("Done:"), "the summary line: {text}");
-    assert!(text.contains("2 converted"), "the summary counts: {text}");
+    assert!(text.contains("Completato:"), "the summary line: {text}");
+    assert!(text.contains("2 convertiti"), "the summary counts: {text}");
 }
 
 #[test]
@@ -609,7 +652,7 @@ fn merge_phase_is_visible_before_the_merged_event() {
     });
     assert!(matches!(session.progress().state, RunState::Running));
     assert!(
-        session.status_text().contains("Fusing"),
+        session.status_text().contains("Unione"),
         "the merge phase is told: {}",
         session.status_text()
     );
@@ -646,10 +689,10 @@ fn apply_merged_closes_the_run() {
     assert_eq!(session.progress().merged, Some((2, 9)));
     let text = session.status_text();
     assert!(
-        text.contains("Merged 2 documents"),
+        text.contains("PDF unito: 2 documenti"),
         "the line says it: {text}"
     );
-    assert!(text.contains("9 pages"), "the line carries pages: {text}");
+    assert!(text.contains("9 pagine"), "the line carries pages: {text}");
 }
 
 #[test]

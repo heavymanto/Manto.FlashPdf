@@ -792,6 +792,7 @@ mod smoke_tests {
     //! directory (Sacra 2: isolamento totale).
 
     use super::*;
+    use crate::texts;
     use std::fs;
     use std::sync::Mutex;
 
@@ -880,6 +881,40 @@ mod smoke_tests {
             "the status line is always on: {}",
             shell.status.text()
         );
+        // T15d: the Italian surface, pinned control by control.
+        assert_eq!(shell.recursive.text(), texts::RECURSIVE);
+        assert_eq!(shell.skip_existing.text(), texts::SKIP_EXISTING);
+        assert_eq!(shell.separate.text(), texts::SEPARATE);
+        assert_eq!(shell.merge.text(), texts::MERGE);
+        assert_eq!(shell.convert.text(), texts::CONVERT);
+        assert_eq!(shell.filter_label.text(), texts::FILTER_LABEL);
+        // The icon-only buttons carry their Segoe MDL2 glyph as text
+        // (D2: zero binary assets, the code is the icon).
+        assert_eq!(shell.add_files.text(), "\u{E8A5}");
+        assert_eq!(shell.add_folder.text(), "\u{E8F4}");
+        assert_eq!(shell.refresh.text(), "\u{E72C}");
+        assert_eq!(shell.choose_output.text(), "\u{E8B7}");
+        assert_eq!(shell.open_output.text(), "\u{E838}");
+        // The tooltip explains every icon button (D2).
+        assert_eq!(
+            shell.tip.text(&shell.add_files.handle, None),
+            texts::ADD_FILES_TIP
+        );
+        assert_eq!(
+            shell.tip.text(&shell.refresh.handle, None),
+            texts::REFRESH_TIP
+        );
+        assert_eq!(
+            shell.tip.text(&shell.open_output.handle, None),
+            texts::OPEN_OUTPUT_TIP
+        );
+        // The status line is colored (D5): caught-up and idle is green.
+        let fmt = shell.status.char_format(0..shell.status.len());
+        assert_eq!(
+            fmt.text_color,
+            Some(texts::COLOR_OK),
+            "an idle caught-up line is green"
+        );
     }
 
     #[test]
@@ -913,10 +948,13 @@ mod smoke_tests {
         assert_eq!(shell.list.len(), 2);
         let line = shell.status.text();
         assert!(
-            line.contains("Converted 1/2") && line.contains("3 pages"),
+            line.contains("Completato 1/2") && line.contains("3 pagine"),
             "the status bar tells the run: {line}"
         );
         assert_eq!(shell.bar.pos(), 1);
+        // A clean conversion paints the line green (D5).
+        let fmt = shell.status.char_format(0..shell.status.len());
+        assert_eq!(fmt.text_color, Some(texts::COLOR_OK));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -948,6 +986,54 @@ mod smoke_tests {
             "a fake document fails typed: {:?}",
             shell.session.rows()[0].status
         );
+        // A failed run paints the line red (D5).
+        let fmt = shell.status.char_format(0..shell.status.len());
+        assert_eq!(fmt.text_color, Some(texts::COLOR_FAILED));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_refresh_button_rescans_the_folder_rows() {
+        let _guard = SERIAL.lock().unwrap();
+        init_nwg();
+        let dir = scratch("refresh");
+        placeholder_docx(&dir, "a1.docx");
+        placeholder_docx(&dir, "a2.docx");
+        placeholder_docx(&dir, "c.docx");
+        let shell = Shell::build(empty_session()).expect("the shell builds");
+        let shell = Rc::new(RefCell::new(shell));
+        {
+            let mut shell = shell.borrow_mut();
+            shell.relayout();
+            shell.repaint();
+            shell.session.add_paths(&[dir]).expect("the folder adds");
+            shell.repaint();
+            assert_eq!(shell.list.len(), 3);
+            // The user types a filter: the line turns stale, the list
+            // does not move (the refresh is explicit, D3).
+            shell.pattern.set_text("a*");
+            shell.on_options();
+            shell.repaint();
+            let stale = shell.status.text();
+            assert!(
+                stale.contains("filtro modificato"),
+                "the line asks for the refresh: {stale}"
+            );
+            let fmt = shell.status.char_format(0..shell.status.len());
+            assert_eq!(fmt.text_color, Some(texts::COLOR_STALE));
+            assert_eq!(shell.list.len(), 3, "no re-scan before the click");
+            // The click catches up.
+            shell.on_refresh();
+        }
+        let shell = shell.borrow();
+        assert_eq!(shell.list.len(), 2, "the refresh follows the filter");
+        let caught = shell.status.text();
+        assert!(
+            !caught.contains("filtro"),
+            "the hint leaves with the refresh: {caught}"
+        );
+        let fmt = shell.status.char_format(0..shell.status.len());
+        assert_eq!(fmt.text_color, Some(texts::COLOR_OK));
         let _ = fs::remove_dir_all(&dir);
     }
 }
