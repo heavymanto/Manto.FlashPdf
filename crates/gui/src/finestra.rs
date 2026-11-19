@@ -714,21 +714,35 @@ impl Finestra {
         // ACTIVE widget stroke (the risalto - white on Chiaro):
         // invisible on the panel. MantoPad paints plain or weak text
         // on its panels, the strong color is for the slider thumbs.
+        //
+        // T15u (the reviser's report): the list SCROLLS under a FIXED
+        // header and keeps the drawing of the retired nwg ListView -
+        // a detailed list with four fixed slots (280/110/90/400, the
+        // T15e column widths). A cell longer than its slot is cut at
+        // the slot edge (truncate), it cannot push the next column.
         egui::CentralPanel::default().show(ctx, |ui| {
-            egui::Grid::new("rows").num_columns(4).show(ui, |ui| {
-                ui.label(self.tr.column_document());
-                ui.label(self.tr.column_status());
-                ui.label(self.tr.column_time());
-                ui.label(self.tr.column_reasons());
-                ui.end_row();
-                for row in self.session.rows() {
-                    ui.label(&row.name);
-                    ui.label(self.tr.row_status(&row.status));
-                    ui.label(row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default());
-                    ui.label(row.reason.as_deref().unwrap_or_default());
-                    ui.end_row();
-                }
-            });
+            riga_della_lista(
+                ui,
+                [
+                    self.tr.column_document(),
+                    self.tr.column_status(),
+                    self.tr.column_time(),
+                    self.tr.column_reasons(),
+                ],
+            );
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .id_salt("lista-documenti")
+                .animated(false)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for row in self.session.rows() {
+                        let tempo = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
+                        let motivo = row.reason.clone().unwrap_or_default();
+                        let stato = self.tr.row_status(&row.status);
+                        riga_della_lista(ui, [&row.name, stato, &tempo, &motivo]);
+                    }
+                });
         });
         // The typed message of the popup, if one is open.
         if let Some(testo) = self.messaggio.clone() {
@@ -839,6 +853,23 @@ impl eframe::App for Finestra {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.giro(ctx);
     }
+}
+
+/// The column widths of the retired nwg ListView (the T15e shell),
+/// in pixels: the reviser asked the list back "as it was" and the
+/// nwg drawing IS the fixed-slot detailed list.
+const COLONNE_DELLA_LISTA: [f32; 4] = [280.0, 110.0, 90.0, 400.0];
+
+/// One row of the document list (the header included): four cells in
+/// the fixed nwg slots. A cell longer than its slot is cut at the
+/// slot edge - it never pushes the next column away.
+fn riga_della_lista(ui: &mut egui::Ui, celle: [&str; 4]) {
+    ui.horizontal(|ui| {
+        let altezza = ui.spacing().interact_size.y;
+        for (testo, larghezza) in celle.iter().zip(COLONNE_DELLA_LISTA) {
+            ui.add_sized([larghezza, altezza], egui::Label::new(*testo).truncate());
+        }
+    });
 }
 
 /// The production worker body: the engine is built ONCE (the font

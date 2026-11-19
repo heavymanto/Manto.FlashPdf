@@ -79,17 +79,28 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
 /// One pass with the wheel rolled DOWN over the middle of the list
 /// (the pointer must hover the scroll area for egui to scroll it).
 /// A negative Y moves the content up, revealing the bottom rows.
+///
+/// Fixture note: the events are POINT units of less than 8 each -
+/// egui treats a Line wheel as `unprocessed_scroll_delta` and smears
+/// it over frames with an exponential factor that needs a running
+/// clock (a headless pass has none), while small Point deltas are
+/// `smooth_scroll_delta` and apply in full on the very pass they
+/// arrive. One hundred fifty of them is ~1050 points of scroll,
+/// past the bottom of a sixty-row list (egui clamps the offset to
+/// the content height - the exact amount does not matter, only that
+/// it reaches the end).
 fn giro_con_rotella(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let mut eventi = vec![Event::PointerMoved(Pos2::new(500.0, 350.0))];
+    for _ in 0..150 {
+        eventi.push(Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, -7.0),
+            modifiers: Modifiers::NONE,
+        });
+    }
     let raw = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
-        events: vec![
-            Event::PointerMoved(Pos2::new(500.0, 350.0)),
-            Event::MouseWheel {
-                unit: MouseWheelUnit::Line,
-                delta: Vec2::new(0.0, -120.0),
-                modifiers: Modifiers::NONE,
-            },
-        ],
+        events: eventi,
         ..Default::default()
     };
     ctx.run(raw, |ctx| f.giro(ctx))
@@ -149,14 +160,18 @@ fn the_long_list_scrolls_under_a_fixed_header() {
         "the header is painted"
     );
     // The wheel over the list scrolls the rows, not the header.
-    let out = giro_con_rotella(&mut f, &ctx);
-    let testi = testi_visibili(&out);
+    // egui consumes the wheel delta in `Prepared::end`, AFTER the
+    // content of the pass is painted - the scrolled rows show up on
+    // the NEXT pass. Pump it, then assert.
+    giro_con_rotella(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi: Vec<String> = testi_visibili(&out).into_iter().map(|(t, _)| t).collect();
     assert!(
-        testi.iter().any(|(t, _)| t == "doc-59.docx"),
+        testi.iter().any(|t| t == "doc-59.docx"),
         "the wheel brings the last row into view (the list scrolls)"
     );
     assert!(
-        testi.iter().any(|(t, _)| t == "Document"),
+        testi.iter().any(|t| t == "Document"),
         "the header stays fixed while the rows scroll"
     );
 }
@@ -170,9 +185,7 @@ fn the_columns_keep_the_nwg_slots() {
     let mut session = Session::new(options());
     let corto = d.docx("breve.docx");
     let lungo = d.docx("documento-con-un-nome-veramente-lungo-che-trabocca-la-colonna.docx");
-    session
-        .add_paths(&[corto, lungo])
-        .expect("the add plans");
+    session.add_paths(&[corto, lungo]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
     giro(&mut f, &ctx);
