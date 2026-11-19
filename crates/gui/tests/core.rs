@@ -650,11 +650,13 @@ fn start_run_resets_the_previous_run() {
     let a = d.docx("a.docx");
     let b = d.docx("b.docx");
     let mut session = Session::new(options());
-    session.add_paths(&[a.clone(), b.clone()]).expect("the files add");
+    session
+        .add_paths(&[a.clone(), b.clone()])
+        .expect("the files add");
     session.apply(BatchEvent::Started {
         index: 0,
         total: 2,
-        input: a,
+        input: a.clone(),
     });
     session.apply(BatchEvent::Converted {
         index: 0,
@@ -679,7 +681,13 @@ fn start_run_resets_the_previous_run() {
     assert!(matches!(progress.state, RunState::Idle), "a fresh run");
     assert_eq!(progress.total, 2, "the plan is still there");
     assert_eq!(
-        (progress.done, progress.converted, progress.failed, progress.skipped, progress.pages),
+        (
+            progress.done,
+            progress.converted,
+            progress.failed,
+            progress.skipped,
+            progress.pages
+        ),
         (0, 0, 0, 0, 0),
         "the counters start over"
     );
@@ -712,7 +720,10 @@ fn start_run_resets_the_previous_run() {
     });
     let progress = session.progress();
     assert!(matches!(progress.state, RunState::Finished));
-    assert_eq!((progress.done, progress.converted, progress.pages), (2, 2, 7));
+    assert_eq!(
+        (progress.done, progress.converted, progress.pages),
+        (2, 2, 7)
+    );
     assert!(
         session
             .rows()

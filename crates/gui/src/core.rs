@@ -214,6 +214,23 @@ impl Session {
         self.plan.as_ref()
     }
 
+    /// Starts a new run on the same session: every counter, row and
+    /// the merge summary start over (the plan stays). The shell
+    /// calls this on the convert click - a session can serve
+    /// consecutive runs (a separate one, then a merge).
+    pub fn start_run(&mut self) {
+        self.progress = Progress {
+            total: self.rows.len(),
+            ..Progress::default()
+        };
+        for row in &mut self.rows {
+            row.status = RowStatus::Pending;
+            row.reason = None;
+            row.ms = None;
+        }
+        self.line = String::new();
+    }
+
     /// Applies one batch event (I-09 `BatchEvent`) to the
     /// presentation. Events outside the plan change nothing: the
     /// coordinator emits in plan order, an out-of-range index is a

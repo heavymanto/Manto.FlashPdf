@@ -394,6 +394,7 @@ impl Shell {
             return;
         }
         self.running = true;
+        self.session.start_run();
         self.reveal = None;
         self.open_output.set_enabled(false);
         self.set_controls_running(true);
