@@ -1,0 +1,208 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! T15s RED: the settings popup of the egui shell (the RustPad D26
+//! law on the egui surface). The popup edits a DRAFT: nothing the
+//! combos touch applies until OK - and OK applies the language and
+//! the theme together, then writes `settings.txt` (the path is
+//! injectable here, so the test never touches the exe's own file).
+//! Cancel and the X of the popup throw the draft away. Headless
+//! pattern of `tests\finestra.rs` (`ctx.run`, no desktop).
+//! RED: the doors do not exist yet (E0599).
+
+use std::fs;
+use std::path::PathBuf;
+
+use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Vec2};
+
+use gui::core::{Session, SessionOptions};
+use gui::finestra::Finestra;
+use gui::lang::Lang;
+use gui::settings::Settings;
+use gui::temi::term::ThemeId;
+
+fn options() -> SessionOptions {
+    SessionOptions {
+        pattern: None,
+        recursive: false,
+        existing: batch::ExistingFiles::Overwrite,
+    }
+}
+
+/// One pass of the window, headless.
+fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+fn solo_testi(o: &FullOutput) -> Vec<String> {
+    fn visita(s: &eframe::egui::Shape, v: &mut Vec<String>) {
+        match s {
+            eframe::egui::Shape::Text(t) => v.push(t.galley.text().to_string()),
+            eframe::egui::Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+/// A scratch settings path of this test only (Sacra 2: isolation -
+/// the exe's own settings.txt is never touched).
+fn percorso_scratch(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("gui-impostazioni-{tag}-{}.txt", std::process::id()))
+}
+
+#[test]
+fn the_settings_button_and_the_popup_speak() {
+    // The surface carries the settings door (localized), and the
+    // popup it opens speaks the whole law: the title, the two rows,
+    // the OK and Cancel of the draft, the tip that says when they
+    // apply. The captions come from the catalog, never hardcoded.
+    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    let ctx = Context::default();
+    let out = giro(&mut f, &ctx);
+    assert!(
+        solo_testi(&out).iter().any(|t| t.contains("Settings")),
+        "the surface carries the settings door"
+    );
+    f.apri_impostazioni();
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in [
+        "Settings",
+        "Language:",
+        "Theme:",
+        "OK",
+        "Cancel",
+        "they apply when you press OK",
+    ] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the popup carries {atteso:?}: {testi:?}"
+        );
+    }
+    // The Italian popup speaks too (one door, T15k).
+    f.set_language(Lang::It);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in ["Impostazioni", "Lingua:", "Tema:", "Annulla", "si applicano quando premi OK"] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the Italian popup carries {atteso:?}: {testi:?}"
+        );
+    }
+    f.annulla_impostazioni();
+}
+
+#[test]
+fn the_draft_touches_nothing_until_ok() {
+    // The D26 law: the combos edit a draft, the window and the
+    // session keep speaking the current language and wearing the
+    // current theme until OK is pressed.
+    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    let ctx = Context::default();
+    giro(&mut f, &ctx);
+    f.apri_impostazioni();
+    f.bozza_lingua(Lang::It);
+    f.bozza_tema(ThemeId::Night);
+    giro(&mut f, &ctx);
+    assert_eq!(f.tema(), ThemeId::Dark, "the theme is untouched");
+    assert!(
+        f.session().status_text().contains("Ready"),
+        "the language is untouched: {}",
+        f.session().status_text()
+    );
+    assert!(
+        f.impostazioni_aperti(),
+        "the popup stays open while drafting"
+    );
+    // Cancel throws the draft away - still untouched, popup closed.
+    f.annulla_impostazioni();
+    giro(&mut f, &ctx);
+    assert!(!f.impostazioni_aperti(), "the popup closed");
+    assert_eq!(f.tema(), ThemeId::Dark);
+    assert!(f.session().status_text().contains("Ready"));
+}
+
+#[test]
+fn ok_applies_the_draft_and_saves_the_file() {
+    // OK applies the language and the theme together and writes
+    // `settings.txt` to the injected path: the same tolerant file the
+    // startup reads back.
+    let percorso = percorso_scratch("ok");
+    let _ = fs::remove_file(&percorso);
+    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    let ctx = Context::default();
+    giro(&mut f, &ctx);
+    f.imposta_percorso_impostazioni(percorso.clone());
+    f.apri_impostazioni();
+    f.bozza_lingua(Lang::It);
+    f.bozza_tema(ThemeId::Night);
+    f.conferma_impostazioni();
+    giro(&mut f, &ctx);
+    assert!(!f.impostazioni_aperti(), "the popup closed on OK");
+    assert_eq!(f.tema(), ThemeId::Night, "the theme applied");
+    assert!(
+        f.session().status_text().contains("Pronto"),
+        "the language applied: {}",
+        f.session().status_text()
+    );
+    // The file speaks the same settings the startup would read back.
+    let salvate = Settings::load(&percorso);
+    assert_eq!(salvate.lang, Lang::It);
+    assert_eq!(salvate.theme, ThemeId::Night);
+    let _ = fs::remove_file(&percorso);
+}
+
+#[test]
+fn cancel_writes_nothing() {
+    // Cancel discards the draft AND writes no file: the disk only
+    // ever sees a deliberate OK.
+    let percorso = percorso_scratch("cancel");
+    let _ = fs::remove_file(&percorso);
+    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    let ctx = Context::default();
+    giro(&mut f, &ctx);
+    f.imposta_percorso_impostazioni(percorso.clone());
+    f.apri_impostazioni();
+    f.bozza_lingua(Lang::It);
+    f.annulla_impostazioni();
+    giro(&mut f, &ctx);
+    assert!(!percorso.exists(), "no file was written");
+    let _ = fs::remove_file(&percorso);
+}
+
+#[test]
+fn the_draft_reopens_from_the_current() {
+    // Reopening starts the draft from what the window wears NOW -
+    // not from what the last session drafted and threw away.
+    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    let ctx = Context::default();
+    f.set_language(Lang::It);
+    giro(&mut f, &ctx);
+    f.apri_impostazioni();
+    f.bozza_tema(ThemeId::Night);
+    f.annulla_impostazioni();
+    f.apri_impostazioni();
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    // The combos speak the CURRENT values (Italian surface, Dark
+    // theme name) - the drafted Night is gone.
+    assert!(
+        testi.iter().any(|t| t.contains("Scuro")),
+        "the theme combo starts from the current theme: {testi:?}"
+    );
+    assert!(
+        testi.iter().any(|t| t.contains("Italiano")),
+        "the language combo starts from the current language: {testi:?}"
+    );
+    f.annulla_impostazioni();
+}
