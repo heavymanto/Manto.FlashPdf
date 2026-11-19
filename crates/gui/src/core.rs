@@ -168,6 +168,10 @@ pub struct Session {
     progress: Progress,
     /// The status bar line of the last event.
     line: String,
+    /// The elapsed time of the last run, measured by the shell
+    /// (click to resolution) and folded into the summary line
+    /// (T15e D10). Reset by `start_run`.
+    elapsed_ms: Option<u64>,
 }
 
 impl Session {
@@ -182,6 +186,7 @@ impl Session {
             rows: Vec::new(),
             progress: Progress::default(),
             line: String::new(),
+            elapsed_ms: None,
         }
     }
 
@@ -295,6 +300,14 @@ impl Session {
             row.ms = None;
         }
         self.line = String::new();
+        self.elapsed_ms = None;
+    }
+
+    /// Records the elapsed time of the run (T15e D10): the shell
+    /// measures it (convert click to resolution) and hands it over;
+    /// the summary line folds it in as Italian seconds.
+    pub fn set_run_elapsed(&mut self, ms: u64) {
+        self.elapsed_ms = Some(ms);
     }
 
     /// Applies one batch event (I-09 `BatchEvent`) to the
@@ -435,6 +448,10 @@ impl Session {
                 if let Some((files, pages)) = progress.merged {
                     text.push_str(" - ");
                     text.push_str(&crate::texts::status_merged(files, pages));
+                }
+                if let Some(ms) = self.elapsed_ms {
+                    text.push_str(" - in ");
+                    text.push_str(&crate::texts::elapsed_seconds(ms));
                 }
                 text
             }

@@ -62,6 +62,9 @@ pub struct Shell {
     skip_existing: nwg::CheckBox,
     separate: nwg::RadioButton,
     merge: nwg::RadioButton,
+    /// The framed group that keeps the destination and its options
+    /// together (T15e D9).
+    group: nwg::Frame,
     out_label: nwg::Label,
     list: nwg::ListView,
     bar: nwg::ProgressBar,
@@ -84,6 +87,9 @@ pub struct Shell {
     /// True from the convert click until the run resolves (the
     /// session flips to `Running` only on the first event).
     running: bool,
+    /// When the current run started: the elapsed time of the summary
+    /// line is measured here (T15e D10).
+    run_started: Option<std::time::Instant>,
     /// The engine died at startup: converting is impossible.
     engine_dead: bool,
     /// The output to reveal with the explorer button.
@@ -111,6 +117,7 @@ impl Shell {
             skip_existing: Default::default(),
             separate: Default::default(),
             merge: Default::default(),
+            group: Default::default(),
             out_label: Default::default(),
             list: Default::default(),
             bar: Default::default(),
@@ -128,17 +135,20 @@ impl Shell {
             running: false,
             engine_dead: false,
             reveal: None,
+            run_started: None,
         };
 
         // The typography of the restyling (D2/D5): the icon buttons
         // speak Segoe MDL2 Assets (the glyph is the text, zero
-        // binary assets), Converti is the only bold, larger word.
+        // binary assets); Converti is the same language, bolder and
+        // larger (T15e D8: every button is icon-only).
         nwg::Font::builder()
             .family(texts::ICON_FONT_FAMILY)
             .size(17)
             .build(&mut shell.icon_font)?;
         nwg::Font::builder()
-            .size(15)
+            .family(texts::ICON_FONT_FAMILY)
+            .size(20)
             .weight(700)
             .build(&mut shell.convert_font)?;
 
@@ -172,10 +182,10 @@ impl Shell {
             .parent(&shell.window)
             .build(&mut shell.add_folder)?;
         nwg::Button::builder()
-            .text(texts::CONVERT)
+            .text(texts::GLYPH_CONVERT)
             .font(Some(&shell.convert_font))
-            .size((200, 40))
-            .position((710, 5))
+            .size((64, 40))
+            .position((846, 5))
             .parent(&shell.window)
             .build(&mut shell.convert)?;
 
@@ -223,39 +233,47 @@ impl Shell {
             .list
             .insert_column(column(3, texts::COLUMN_REASONS, 400));
 
-        // The output block, under the list (D6): the destination
-        // line with its chooser, then the mode radios and the skip.
+        // The output group (T15e D9): the destination and its options
+        // live together in one framed block under the list. The
+        // events of the children reach the window handler: nwg
+        // subclasses every descendant (EnumChildWindows).
+        nwg::Frame::builder()
+            .flags(nwg::FrameFlags::VISIBLE | nwg::FrameFlags::BORDER)
+            .size((900, 84))
+            .position((10, 388))
+            .parent(&shell.window)
+            .build(&mut shell.group)?;
         nwg::Label::builder()
             .text(texts::OUTPUT_NONE)
-            .size((844, 22))
-            .position((10, 392))
-            .parent(&shell.window)
+            .size((830, 22))
+            .position((12, 12))
+            .parent(&shell.group)
             .build(&mut shell.out_label)?;
         nwg::Button::builder()
             .text(texts::GLYPH_CHOOSE_OUTPUT)
             .font(Some(&shell.icon_font))
             .size((44, 30))
-            .position((866, 388))
-            .parent(&shell.window)
+            .position((842, 8))
+            .parent(&shell.group)
             .build(&mut shell.choose_output)?;
         nwg::RadioButton::builder()
             .text(texts::SEPARATE)
             .size((180, 26))
-            .position((10, 424))
+            .position((12, 46))
             .check_state(nwg::RadioButtonState::Checked)
-            .parent(&shell.window)
+            .parent(&shell.group)
             .build(&mut shell.separate)?;
         nwg::RadioButton::builder()
             .text(texts::MERGE)
             .size((180, 26))
-            .position((194, 424))
-            .parent(&shell.window)
+            .position((196, 46))
+            .parent(&shell.group)
             .build(&mut shell.merge)?;
         nwg::CheckBox::builder()
             .text(texts::SKIP_EXISTING)
             .size((250, 26))
-            .position((388, 424))
-            .parent(&shell.window)
+            .position((390, 46))
+            .parent(&shell.group)
             .build(&mut shell.skip_existing)?;
 
         // The progress row and the always-on status line (D5/D6).
@@ -478,6 +496,7 @@ impl Shell {
         self.running = true;
         self.session.start_run();
         self.reveal = None;
+        self.run_started = Some(std::time::Instant::now());
         self.open_output.set_enabled(false);
         self.set_controls_running(true);
         self.repaint();
@@ -536,6 +555,10 @@ impl Shell {
     fn finish_run(&mut self) {
         self.running = false;
         self.set_controls_running(false);
+        if let Some(started) = self.run_started.take() {
+            self.session
+                .set_run_elapsed(started.elapsed().as_millis() as u64);
+        }
         self.reveal = match self.session.plan() {
             Some(plan) => match &plan.output {
                 batch::OutputMode::Merge { file } => Some(file.clone()),
@@ -638,13 +661,13 @@ impl Shell {
         let (w, h) = (w as i32, h as i32);
         const M: i32 = 10;
 
-        // The action row (D6).
+        // The action row (D6, T15e D8: Converti is icon-only too).
         self.add_files.set_position(M, 8);
         self.add_files.set_size(44, 34);
         self.add_folder.set_position(M + 48, 8);
         self.add_folder.set_size(44, 34);
-        self.convert.set_position(w - M - 200, 5);
-        self.convert.set_size(200, 40);
+        self.convert.set_position(w - M - 64, 5);
+        self.convert.set_size(64, 40);
 
         // The filter row.
         self.filter_label.set_position(M, 50);
@@ -656,23 +679,27 @@ impl Shell {
         self.recursive.set_position(M + 352, 46);
         self.recursive.set_size(200, 26);
 
-        // The list, from the filter row to the output block.
+        // The list, from the filter row to the output group.
         let top = 82;
-        let bottom = h - 188;
+        let bottom = h - 200;
         self.list.set_position(M, top);
         self.list
             .set_size((w - 2 * M) as u32, (bottom - top).max(80) as u32);
 
-        // The output block under the list.
-        self.out_label.set_position(M, h - 186);
-        self.out_label.set_size((w - 2 * M - 52) as u32, 22);
-        self.choose_output.set_position(w - M - 44, h - 190);
+        // The output group (T15e D9): one framed block, the children
+        // positioned relative to it.
+        self.group.set_position(M, h - 192);
+        self.group.set_size((w - 2 * M) as u32, 84);
+        let gw = w - 2 * M;
+        self.out_label.set_position(12, 12);
+        self.out_label.set_size((gw - 12 - 58) as u32, 22);
+        self.choose_output.set_position(gw - 58, 8);
         self.choose_output.set_size(44, 30);
-        self.separate.set_position(M, h - 154);
+        self.separate.set_position(12, 46);
         self.separate.set_size(180, 26);
-        self.merge.set_position(M + 184, h - 154);
+        self.merge.set_position(196, 46);
         self.merge.set_size(180, 26);
-        self.skip_existing.set_position(M + 378, h - 154);
+        self.skip_existing.set_position(390, 46);
         self.skip_existing.set_size(250, 26);
 
         // The progress row.

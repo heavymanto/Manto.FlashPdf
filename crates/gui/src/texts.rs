@@ -13,9 +13,6 @@
 /// Il titolo della finestra: il nome del prodotto (T14c).
 pub const TITLE: &str = "MantoConvertPdf";
 
-/// Il pulsante principale (l'unico con testo: bold e corpo maggiore).
-pub const CONVERT: &str = "Converti";
-
 // --- tooltip (D2: i pulsanti icona-solo parlano solo qui) ---
 
 pub const ADD_FILES_TIP: &str = "Aggiungi documenti Word (.docx).";
@@ -112,6 +109,12 @@ pub fn status_merged(files: usize, pages: usize) -> String {
     )
 }
 
+/// Il tempo di elaborazione di una corsa (T15e D10): secondi, un
+/// decimale, virgola italiana — "1,4 s".
+pub fn elapsed_seconds(ms: u64) -> String {
+    format!("{:.1} s", ms as f64 / 1000.0).replace('.', ",")
+}
+
 /// La riga di destinazione sotto l'elenco.
 pub fn output_separate(dir: &std::path::Path, policy: &str) -> String {
     format!(
@@ -197,6 +200,9 @@ pub const GLYPH_REFRESH: &str = "\u{E72C}";
 pub const GLYPH_CHOOSE_OUTPUT: &str = "\u{E8B7}";
 /// Il glifo del pulsante "apri cartella" (Segoe MDL2, FolderOpen).
 pub const GLYPH_OPEN_OUTPUT: &str = "\u{E838}";
+/// Il glifo del pulsante Converti (Segoe MDL2, Play; T15e D8: anche
+/// l'azione principale è icona-solo, il tooltip la nomina).
+pub const GLYPH_CONVERT: &str = "\u{E768}";
 
 /// Il plurale italiano: "1 documento" / "3 documenti".
 pub fn plural(count: usize, one: &str, many: &str) -> String {
