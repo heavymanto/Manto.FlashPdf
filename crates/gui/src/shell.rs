@@ -1025,6 +1025,12 @@ mod smoke_tests {
             shell.group.handle.hwnd().is_some(),
             "the output block is a framed group"
         );
+        // T15f D11: the filter block lives in the action row, framed
+        // like the output one, and owns its controls.
+        assert!(
+            shell.filter_group.handle.hwnd().is_some(),
+            "the filter block is a framed group in the action row"
+        );
         // The icon-only buttons carry their Segoe MDL2 glyph as text
         // (D2: zero binary assets, the code is the icon).
         assert_eq!(shell.add_files.text(), "\u{E8A5}");
