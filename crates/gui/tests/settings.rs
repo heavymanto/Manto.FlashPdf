@@ -2,18 +2,20 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! L1 tests of the persisted settings (T15m): the two keys that
-//! survive the session (`lang`, `theme`) in an ASCII-tolerant
-//! `settings.txt` next to the exe, pattern `mrp-tui\src\settings.rs`
-//! shrunk to what this shell needs. Pure data - no control is
-//! touched. RED: the module does not exist yet (E0432).
+//! L1 tests of the persisted settings (T15m, extended to the six
+//! MantoPad themes in T15q): the two keys that survive the session
+//! (`lang`, `theme`) in an ASCII-tolerant `settings.txt` next to the
+//! exe, pattern `mrp-tui\src\settings.rs` shrunk to what this shell
+//! needs. Pure data - no control is touched. RED (T15q): the settings
+//! still carry the old two-theme `ThemeId`, so the six-theme literals
+//! do not even compile (E0308).
 
 use std::fs;
 use std::path::PathBuf;
 
 use gui::lang::Lang;
 use gui::settings::Settings;
-use gui::theme::ThemeId;
+use gui::temi::term::ThemeId;
 
 /// A scratch file of this test only (Sacra 2: isolation).
 fn scratch(name: &str) -> PathBuf {
@@ -23,21 +25,51 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[test]
-fn the_defaults_are_english_and_light() {
+fn the_defaults_are_english_and_dark() {
+    // The factory default of the egui shell is the Dark theme of
+    // MantoPad (reviser decision Q6, T15p passo 0) - a missing file
+    // is a fresh install.
     assert_eq!(Settings::DEFAULT.lang, Lang::En);
-    assert_eq!(Settings::DEFAULT.theme, ThemeId::Light);
+    assert_eq!(Settings::DEFAULT.theme, ThemeId::Dark);
+    assert_eq!(Settings::default(), Settings::DEFAULT);
 }
 
 #[test]
 fn the_text_round_trips() {
     let settings = Settings {
         lang: Lang::It,
-        theme: ThemeId::Dark,
+        theme: ThemeId::Night,
     };
     let text = settings.to_text();
     assert!(text.contains("lang=it"), "the language is a line: {text}");
-    assert!(text.contains("theme=dark"), "the theme is a line: {text}");
+    assert!(text.contains("theme=night"), "the theme is a line: {text}");
     assert_eq!(Settings::from_text(&text), settings);
+}
+
+#[test]
+fn the_six_theme_codes_round_trip() {
+    // The settings speak all six MantoPad themes, by their stable
+    // codes.
+    for theme in ThemeId::ALL {
+        let settings = Settings {
+            lang: Lang::En,
+            theme,
+        };
+        let text = settings.to_text();
+        assert!(text.contains(&format!("theme={}", theme.code())), "{theme:?}");
+        assert_eq!(Settings::from_text(&text), settings, "{theme:?}");
+    }
+}
+
+#[test]
+fn an_old_two_theme_file_still_works() {
+    // A `settings.txt` written by the nwg shell (T15m) keeps working:
+    // `light` and `dark` are codes of the six-theme enum too (Q6).
+    assert_eq!(
+        Settings::from_text("theme=light\n").theme,
+        ThemeId::Light
+    );
+    assert_eq!(Settings::from_text("theme=dark\n").theme, ThemeId::Dark);
 }
 
 #[test]
@@ -68,16 +100,16 @@ fn unknown_values_keep_the_other_key() {
     // One bad key does not take the good one down with it.
     let settings = Settings::from_text("lang=it\ntheme=blue\n");
     assert_eq!(settings.lang, Lang::It);
-    assert_eq!(settings.theme, ThemeId::Light);
+    assert_eq!(settings.theme, ThemeId::Dark);
 }
 
 #[test]
 fn the_reader_trims_and_forgives_case() {
     // A hand-edited file speaks spaces and capitals; the codes of
     // `Lang` and `ThemeId` are lowercase, the reader normalizes.
-    let settings = Settings::from_text("  LANG = IT \n Theme = DARK \n");
+    let settings = Settings::from_text("  LANG = IT \n Theme = DEBIAN \n");
     assert_eq!(settings.lang, Lang::It);
-    assert_eq!(settings.theme, ThemeId::Dark);
+    assert_eq!(settings.theme, ThemeId::Debian);
 }
 
 #[test]
@@ -85,7 +117,7 @@ fn the_file_survives_a_save_and_a_load() {
     let path = scratch("roundtrip");
     let settings = Settings {
         lang: Lang::It,
-        theme: ThemeId::Dark,
+        theme: ThemeId::Console,
     };
     Settings::save(&path, &settings).expect("the save writes");
     assert_eq!(Settings::load(&path), settings);

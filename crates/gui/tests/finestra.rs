@@ -1,0 +1,270 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! T15q RED: the minimal egui shell (series T15p-T15t, ADR-0013/0014).
+//! The headless pattern of `mrp-gui\tests\tema.rs` / `stile_temi.rs`:
+//! `Context::default()` + `RawInput` + `ctx.run` - no window, no
+//! desktop, this is fast lane. The expected colors are the MantoPad
+//! palette values already pinned by `tests\temi.rs`; what these tests
+//! pin is the SHELL law: the window wears the current theme, the rows
+//! and the status line of the injected `Session` are carved at every
+//! pass, and the status state reaches the painter as a theme color.
+//! RED: the module does not exist yet (E0432).
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use batch::{BatchEvent, ExistingFiles};
+use eframe::egui::{Color32, Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
+use engine::EngineError;
+
+use gui::core::{Session, SessionOptions, StatusState};
+use gui::finestra::Finestra;
+use gui::lang::Lang;
+use gui::temi::stile::{self, Tavolozza};
+use gui::temi::term::ThemeId;
+
+/// The session the shell would build (the T15 shell's own options).
+fn options() -> SessionOptions {
+    SessionOptions {
+        pattern: None,
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    }
+}
+
+/// A scratch directory of this test only (Sacra 2: isolation), with
+/// placeholder `.docx` seeds - the session never parses them (the
+/// discovery only looks at the extension, `tests\core.rs` precedent).
+struct Scratch {
+    root: PathBuf,
+}
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("gui-finestra-{}-{}-{}", tag, std::process::id(), n));
+        fs::create_dir_all(&root).expect("the scratch directory builds");
+        Scratch { root }
+    }
+
+    fn docx(&self, name: &str) -> PathBuf {
+        let path = self.root.join(name);
+        fs::write(&path, b"placeholder").expect("the seed writes");
+        path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn finestra(session: Session, theme: ThemeId) -> (Finestra, Context) {
+    (Finestra::nuova(session, theme), Context::default())
+}
+
+/// One pass of the window, headless: the same `update` eframe calls.
+fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// The texts of the last pass with the color each was painted with.
+fn testi(o: &FullOutput) -> Vec<(String, Color32)> {
+    fn visita(s: &Shape, v: &mut Vec<(String, Color32)>) {
+        match s {
+            Shape::Text(t) => v.push((t.galley.text().to_string(), t.fallback_color)),
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+fn solo_testi(o: &FullOutput) -> Vec<String> {
+    testi(o).into_iter().map(|(t, _)| t).collect()
+}
+
+#[test]
+fn the_window_is_born_on_the_current_theme() {
+    // Every MantoPad theme, not just light and dark: the controls of
+    // egui (panels, windows, selections) follow it from the first
+    // pass, and the palette of the pass is registered for the popups.
+    for theme in ThemeId::ALL {
+        let (mut f, ctx) = finestra(Session::new(options()), theme);
+        giro(&mut f, &ctx);
+        giro(&mut f, &ctx);
+        let t = Tavolozza::di(theme);
+        let v = &ctx.style().visuals;
+        assert_eq!(v.dark_mode, t.scuro, "{theme:?}");
+        assert_eq!(v.panel_fill, t.schermo_bg, "{theme:?} panels");
+        assert_eq!(v.window_fill, t.popup_bg, "{theme:?} windows");
+        assert_eq!(v.selection.bg_fill, t.risalto_bg, "{theme:?} selection");
+        assert_eq!(
+            stile::corrente(&ctx),
+            t,
+            "{theme:?} the palette is registered for the popups"
+        );
+    }
+}
+
+#[test]
+fn the_theme_can_be_swapped_while_the_window_is_open() {
+    // The settings popup (T15s) swaps the theme of a live window: the
+    // next pass repaints with the new visuals, no rebuild.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    giro(&mut f, &ctx);
+    giro(&mut f, &ctx);
+    assert!(ctx.style().visuals.dark_mode);
+    f.set_theme(ThemeId::Light);
+    giro(&mut f, &ctx);
+    giro(&mut f, &ctx);
+    let v = &ctx.style().visuals;
+    assert!(!v.dark_mode, "the controls passed to light");
+    assert_eq!(v.panel_fill, Tavolozza::di(ThemeId::Light).schermo_bg);
+    assert_eq!(
+        stile::corrente(&ctx),
+        Tavolozza::di(ThemeId::Light),
+        "the registered palette follows the swap"
+    );
+}
+
+#[test]
+fn the_row_list_draws_the_session_rows() {
+    // The list is a pure carving of the injected session: names,
+    // localized outcomes, times and the localized column headers.
+    let d = Scratch::new("rows");
+    let alpha = d.docx("alpha.docx");
+    let beta = d.docx("beta.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[alpha, beta]).expect("the add plans");
+    session.apply(BatchEvent::Converted {
+        index: 0,
+        pages: 3,
+        ms: 123,
+    });
+    let (mut f, ctx) = finestra(session, ThemeId::Dark);
+    giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let texts = solo_testi(&out);
+    for header in ["Document", "Status", "Time", "Fallback reasons"] {
+        assert!(
+            texts.iter().any(|t| t.contains(header)),
+            "the {header} column is drawn: {texts:?}"
+        );
+    }
+    assert!(
+        texts.iter().any(|t| t.contains("alpha.docx")),
+        "the first row by name: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("beta.docx")),
+        "the second row by name: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("Done")),
+        "the converted outcome: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("Queued")),
+        "the pending outcome: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("123 ms")),
+        "the conversion time: {texts:?}"
+    );
+}
+
+#[test]
+fn the_status_line_speaks_the_core_text_in_the_state_color() {
+    // At rest the ready line is painted in the ok green of the theme;
+    // a failure turns the line to the error red. The whole sentence
+    // comes from the core (`status_text`), the shell only colors it.
+    let t = Tavolozza::di(ThemeId::Dark);
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    assert!(
+        testi(&out)
+            .iter()
+            .any(|(s, c)| s.contains("Ready") && *c == t.log_info),
+        "the ready line is painted in the ok color: {:?}",
+        solo_testi(&out)
+    );    let d = Scratch::new("failed");
+    let gamma = d.docx("gamma.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[gamma]).expect("the add plans");
+    session.apply(BatchEvent::Failed {
+        index: 0,
+        error: EngineError::Io("the disk is full".to_owned()),
+    });
+    let (mut f, ctx) = finestra(session, ThemeId::Dark);
+    giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    assert!(
+        testi(&out)
+            .iter()
+            .any(|(s, c)| s.contains("gamma.docx") && *c == t.log_errore),
+        "the failure line is painted in the error color: {:?}",
+        solo_testi(&out)
+    );
+}
+
+#[test]
+fn the_status_color_law_maps_the_core_state_onto_the_theme() {
+    // The T15l D5 law restated for the MantoPad palette: ok is the
+    // green of the theme, stale the warning yellow, a failure the
+    // error red - on every theme.
+    for theme in ThemeId::ALL {
+        let (f, _ctx) = finestra(Session::new(options()), theme);
+        let t = Tavolozza::di(theme);
+        assert_eq!(f.status_color(StatusState::Ok), t.log_info, "{theme:?} ok");
+        assert_eq!(
+            f.status_color(StatusState::Stale),
+            t.log_avviso,
+            "{theme:?} stale"
+        );
+        assert_eq!(
+            f.status_color(StatusState::Failed),
+            t.log_errore,
+            "{theme:?} failed"
+        );
+    }
+}
+
+#[test]
+fn the_columns_and_the_status_follow_the_language() {
+    // One door: `set_language` speaks for the window (columns) and
+    // for the session (the status line) together, so they can never
+    // diverge.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    f.set_language(Lang::It);
+    giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let texts = solo_testi(&out);
+    for header in ["Documento", "Stato", "Tempo", "Motivi di fallback"] {
+        assert!(
+            texts.iter().any(|t| t.contains(header)),
+            "the {header} column speaks Italian: {texts:?}"
+        );
+    }
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Pronto: trascina o scegli i documenti .docx")),
+        "the status line speaks Italian: {texts:?}"
+    );
+}
