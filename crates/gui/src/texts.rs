@@ -489,6 +489,18 @@ impl Catalog {
         )
     }
 
+    /// The settings could not be written (they still apply for this
+    /// session - the failure is on the disk side).
+    pub fn msg_settings_save_failed(&self, errore: &std::io::Error) -> String {
+        format!(
+            "{}\n{errore}",
+            self.pick(
+                "The settings could not be saved:",
+                "Impossibile salvare le impostazioni:"
+            )
+        )
+    }
+
     pub fn msg_empty_plan(&self) -> &'static str {
         self.pick(
             "The list is empty: nothing to convert.",

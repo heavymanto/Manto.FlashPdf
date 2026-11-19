@@ -33,9 +33,17 @@ use engine::{Engine, EngineOptions};
 
 use crate::core::{GuiError, OutputChoice, Session, SessionOptions, StatusState};
 use crate::lang::Lang;
+use crate::settings::Settings;
 use crate::temi::stile::{self, Tavolozza};
 use crate::temi::term::ThemeId;
 use crate::texts::Catalog;
+
+/// The draft of the settings popup (T15s, the RustPad D26 law): the
+/// combos edit THIS, never the window - nothing applies until OK.
+struct ImpostazioniBozza {
+    lingua: Lang,
+    tema: ThemeId,
+}
 
 /// What the worker thread tells the window (the I-13 stadio 3
 /// marshalling channel): the events and the report of a run, or the
@@ -99,6 +107,12 @@ pub struct Finestra {
     /// The typed message of the popup (add failures, engine and run
     /// failures, the empty-session refusal), closed by its OK.
     messaggio: Option<String>,
+    /// The draft of the settings popup: `None` when the popup is
+    /// closed. It always starts from what the window wears NOW.
+    bozza: Option<ImpostazioniBozza>,
+    /// Where OK writes `settings.txt` (the exe's own file in
+    /// production; injected by the tests).
+    percorso_impostazioni: PathBuf,
     /// The worker thread, spawned at the first conversion (an idle
     /// window builds no engine): the plans go down its channel.
     worker: Option<Sender<BatchPlan>>,
@@ -139,6 +153,8 @@ impl Finestra {
             corsa_iniziata: None,
             rivela: None,
             messaggio: None,
+            bozza: None,
+            percorso_impostazioni: Settings::path(),
             worker: None,
             a_casa_tx,
             a_casa,
@@ -165,6 +181,81 @@ impl Finestra {
     /// Closes the message popup (its OK).
     pub fn chiudi_messaggio(&mut self) {
         self.messaggio = None;
+    }
+
+    // --- the settings popup doors (T15s: the draft law) ---
+
+    /// The theme the window wears (the settings draft reads it, the
+    /// tests read it).
+    pub fn tema(&self) -> ThemeId {
+        self.theme
+    }
+
+    /// Whether the settings popup is open.
+    pub fn impostazioni_aperti(&self) -> bool {
+        self.bozza.is_some()
+    }
+
+    /// Opens the settings popup: the draft starts from what the
+    /// window wears NOW - never from a draft thrown away before.
+    pub fn apri_impostazioni(&mut self) {
+        self.bozza = Some(ImpostazioniBozza {
+            lingua: self.lingua_corrente(),
+            tema: self.theme,
+        });
+    }
+
+    /// Writes the draft's language (the combo door; a closed popup
+    /// keeps the no-op honest).
+    pub fn bozza_lingua(&mut self, lingua: Lang) {
+        if let Some(bozza) = self.bozza.as_mut() {
+            bozza.lingua = lingua;
+        }
+    }
+
+    /// Writes the draft's theme (the combo door).
+    pub fn bozza_tema(&mut self, tema: ThemeId) {
+        if let Some(bozza) = self.bozza.as_mut() {
+            bozza.tema = tema;
+        }
+    }
+
+    /// OK: the draft applies - the language and the theme together -
+    /// and `settings.txt` is written to the settings path. A write
+    /// failure speaks the typed message; the settings still apply
+    /// for this session.
+    pub fn conferma_impostazioni(&mut self) {
+        let Some(bozza) = self.bozza.take() else {
+            return;
+        };
+        self.set_language(bozza.lingua);
+        self.set_theme(bozza.tema);
+        let salvate = Settings {
+            lang: bozza.lingua,
+            theme: bozza.tema,
+        };
+        if let Err(errore) = Settings::save(&self.percorso_impostazioni, &salvate) {
+            self.messaggio = Some(self.tr.msg_settings_save_failed(&errore));
+        }
+    }
+
+    /// Cancel (and the X of the popup): the draft is thrown away,
+    /// nothing is written.
+    pub fn annulla_impostazioni(&mut self) {
+        self.bozza = None;
+    }
+
+    /// Where OK writes the settings (the test door: the exe's own
+    /// file is never touched by a test).
+    pub fn imposta_percorso_impostazioni(&mut self, percorso: PathBuf) {
+        self.percorso_impostazioni = percorso;
+    }
+
+    /// The language the window speaks right now: that of its
+    /// catalog (the session keeps its own, in step via
+    /// `set_language` - one door, they cannot diverge).
+    fn lingua_corrente(&self) -> Lang {
+        self.tr.lang()
     }
 
     /// The output the open-folder door would reveal (the first
@@ -512,8 +603,12 @@ impl Finestra {
                     {
                         self.apri_uscita();
                     }
+                    // The bar owns its width: without one the widget
+                    // collapses to a dot (the T15r sonda caught it).
                     let barra = if self.in_fusione() {
-                        egui::ProgressBar::new(0.0).animate(true)
+                        egui::ProgressBar::new(0.0)
+                            .animate(true)
+                            .desired_width(160.0)
                     } else {
                         let avanzamento = self.session.progress();
                         let frazione = if avanzamento.total == 0 {
@@ -521,7 +616,9 @@ impl Finestra {
                         } else {
                             avanzamento.done as f32 / avanzamento.total as f32
                         };
-                        egui::ProgressBar::new(frazione).show_percentage()
+                        egui::ProgressBar::new(frazione)
+                            .show_percentage()
+                            .desired_width(160.0)
                     };
                     ui.add(barra);
                 });
@@ -568,6 +665,17 @@ impl Finestra {
                     {
                         self.aggiorna();
                     }
+                    // The settings door, at the far right of the
+                    // action row (the popup of T15s speaks here).
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(self.tr.settings_title())
+                            .on_hover_text(self.tr.settings_tip())
+                            .clicked()
+                        {
+                            self.apri_impostazioni();
+                        }
+                    });
                 });
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
@@ -634,6 +742,66 @@ impl Finestra {
                         self.chiudi_messaggio();
                     }
                 });
+        }
+        // The settings popup (T15s): the DRAFT law - the combos edit
+        // a copy, nothing applies until OK, Cancel and the X throw
+        // the draft away. The draft is taken OUT of the window for
+        // the pass, so the closure edits a local while `self` stays
+        // readable for the captions.
+        if self.bozza.is_some() {
+            let mut bozza = self.bozza.take().expect("the draft was checked");
+            let mut aperta = true;
+            let mut premuto_ok = false;
+            let mut premuto_annulla = false;
+            egui::Window::new(self.tr.settings_title())
+                .open(&mut aperta)
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label(self.tr.settings_tip());
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(self.tr.settings_language());
+                        egui::ComboBox::from_id_salt("impostazioni-lingua")
+                            .selected_text(bozza.lingua.name())
+                            .show_ui(ui, |ui| {
+                                for lingua in Lang::ALL {
+                                    ui.selectable_value(&mut bozza.lingua, lingua, lingua.name());
+                                }
+                            });
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(self.tr.settings_theme());
+                        egui::ComboBox::from_id_salt("impostazioni-tema")
+                            .selected_text(self.tr.settings_theme_name(bozza.tema))
+                            .show_ui(ui, |ui| {
+                                for tema in ThemeId::ALL {
+                                    ui.selectable_value(
+                                        &mut bozza.tema,
+                                        tema,
+                                        self.tr.settings_theme_name(tema),
+                                    );
+                                }
+                            });
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(self.tr.settings_ok()).clicked() {
+                            premuto_ok = true;
+                        }
+                        if ui.button(self.tr.settings_cancel()).clicked() {
+                            premuto_annulla = true;
+                        }
+                    });
+                });
+            if premuto_ok {
+                self.bozza = Some(bozza);
+                self.conferma_impostazioni();
+            } else if aperta && !premuto_annulla {
+                self.bozza = Some(bozza);
+            }
+            // A closed window, the Cancel button or the X - all the
+            // same law: the draft is gone, nothing was written.
         }
     }
 

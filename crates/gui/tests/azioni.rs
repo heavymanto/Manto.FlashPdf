@@ -613,7 +613,11 @@ mod bench {
             "every row converted: {righe:?}"
         );
         for documento in &documenti {
-            let mut nome = documento.file_stem().unwrap().to_string_lossy().into_owned();
+            let mut nome = documento
+                .file_stem()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
             nome.push_str(".pdf");
             let pdf = uscita.join(nome);
             assert!(pdf.is_file(), "the PDF was written: {}", pdf.display());

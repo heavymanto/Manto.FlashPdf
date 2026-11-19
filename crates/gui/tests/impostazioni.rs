@@ -74,6 +74,10 @@ fn the_settings_button_and_the_popup_speak() {
         "the surface carries the settings door"
     );
     f.apri_impostazioni();
+    // The FIRST pass of a new egui Window is a sizing pass: the area
+    // is measured but not painted (egui `Area::begin`, state.is_none
+    // -> sizing_pass). The painted pass is the next one - pump it.
+    giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
@@ -89,11 +93,19 @@ fn the_settings_button_and_the_popup_speak() {
             "the popup carries {atteso:?}: {testi:?}"
         );
     }
-    // The Italian popup speaks too (one door, T15k).
+    // The Italian popup speaks too (one door, T15k). The new title
+    // is a new window id: one more sizing pass, then the painted one.
     f.set_language(Lang::It);
+    giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
-    for atteso in ["Impostazioni", "Lingua:", "Tema:", "Annulla", "si applicano quando premi OK"] {
+    for atteso in [
+        "Impostazioni",
+        "Lingua:",
+        "Tema:",
+        "Annulla",
+        "si applicano quando premi OK",
+    ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
             "the Italian popup carries {atteso:?}: {testi:?}"
@@ -192,6 +204,8 @@ fn the_draft_reopens_from_the_current() {
     f.bozza_tema(ThemeId::Night);
     f.annulla_impostazioni();
     f.apri_impostazioni();
+    // The sizing pass of the window, then the painted one.
+    giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     // The combos speak the CURRENT values (Italian surface, Dark
