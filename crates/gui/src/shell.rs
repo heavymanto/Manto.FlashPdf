@@ -182,6 +182,18 @@ impl Shell {
         shell.window.set_icon(Some(&shell.family_icon));
 
         nwg::Button::builder()
+            // T15n (reviser): the triangle speaks alone. The nwg
+            // ButtonBuilder defaults its text to "Button" and Win32
+            // draws caption + icon together without BS_ICON - the
+            // icon-only style and an empty caption keep the button
+            // to the green triangle.
+            .flags(
+                nwg::ButtonFlags::VISIBLE
+                    | nwg::ButtonFlags::TAB_STOP
+                    | nwg::ButtonFlags::NOTIFY
+                    | nwg::ButtonFlags::ICON,
+            )
+            .text("")
             .icon(Some(&shell.play_icon))
             .size((64, 40))
             .position((846, 5))
