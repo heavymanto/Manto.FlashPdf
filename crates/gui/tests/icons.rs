@@ -67,9 +67,11 @@ fn the_play_background_is_transparent() {
 #[test]
 fn the_family_png_is_embedded() {
     // The family icon recycled from Manto.RustPad (verbale T15i): a
-    // valid 64x64 PNG, embedded in the binary.
+    // valid 64x64 PNG, embedded in the binary. PNG fields are
+    // big-endian (fixture correction: the first read was LE).
     let png = gui::icons::FAMILY_PNG;
     assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
-    assert_eq!(u32_at(png, 16), 64, "width");
-    assert_eq!(u32_at(png, 20), 64, "height");
+    let be = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+    assert_eq!(be(16), 64, "width");
+    assert_eq!(be(20), 64, "height");
 }

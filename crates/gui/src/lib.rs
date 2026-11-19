@@ -9,5 +9,6 @@
 //! presents a batch and marshals its events.
 
 pub mod core;
+pub mod icons;
 pub mod shell;
 pub mod texts;

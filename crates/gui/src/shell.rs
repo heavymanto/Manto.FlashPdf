@@ -74,7 +74,11 @@ pub struct Shell {
     status: nwg::RichLabel,
     tip: nwg::Tooltip,
     icon_font: nwg::Font,
-    convert_font: nwg::Font,
+    /// The family icon of the window (T15i, recycled from
+    /// Manto.RustPad).
+    family_icon: nwg::Icon,
+    /// The green play triangle of Converti (T15i, built in memory).
+    play_icon: nwg::Icon,
     timer: nwg::AnimationTimer,
     file_dialog: nwg::FileDialog,
     folder_dialog: nwg::FileDialog,
@@ -128,7 +132,8 @@ impl Shell {
             status: Default::default(),
             tip: Default::default(),
             icon_font: Default::default(),
-            convert_font: Default::default(),
+            family_icon: Default::default(),
+            play_icon: Default::default(),
             timer: Default::default(),
             file_dialog: Default::default(),
             folder_dialog: Default::default(),
@@ -144,18 +149,14 @@ impl Shell {
 
         // The typography of the restyling (D2/D5): the icon buttons
         // speak Segoe MDL2 Assets (the glyph is the text, zero
-        // binary assets); Converti is the same language, bolder and
-        // larger (T15e D8: every button is icon-only).
+        // binary assets). Converti speaks with its green triangle
+        // (T15i): the icon is code, not a font.
         nwg::Font::builder()
             .family(texts::ICON_FONT_FAMILY)
             .size(17)
             .build(&mut shell.icon_font)?;
-        nwg::Font::builder()
-            .family(texts::ICON_FONT_FAMILY)
-            .size(20)
-            .weight(700)
-            .build(&mut shell.convert_font)?;
-
+        shell.family_icon = crate::icons::family_icon()?;
+        shell.play_icon = crate::icons::play_icon()?;
         nwg::Window::builder()
             .flags(
                 nwg::WindowFlags::WINDOW
@@ -168,10 +169,11 @@ impl Shell {
             .title(&(texts::window_title()))
             .accept_files(true)
             .build(&mut shell.window)?;
+        // The family icon (T15i): title bar and taskbar.
+        shell.window.set_icon(Some(&shell.family_icon));
 
         nwg::Button::builder()
-            .text(texts::GLYPH_CONVERT)
-            .font(Some(&shell.convert_font))
+            .icon(Some(&shell.play_icon))
             .size((64, 40))
             .position((846, 5))
             .parent(&shell.window)

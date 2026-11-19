@@ -46,6 +46,9 @@ docx-model = { path = "../docx-model" }
 # owner-draw `unsafe`) and adds the `tooltip` control for the
 # icon-only buttons - `rich-textbox` pulls `newline-converter` 0.2.2
 # (MIT, Sacra 9 compatible). The ratified `menu`/`listbox` stay out.
+# T15i errata (deferred ratification): `image-decoder` decodes the
+# embedded family PNG and the in-memory play ICO (WIC, win32 internal,
+# no new crates - cargo tree checked).
 native-windows-gui = { version = "1.0.13", default-features = false, features = [
     "file-dialog",
     "progress-bar",
@@ -54,4 +57,5 @@ native-windows-gui = { version = "1.0.13", default-features = false, features = 
     "tooltip",
     "rich-textbox",
     "frame",
+    "image-decoder",
 ] }
