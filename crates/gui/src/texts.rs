@@ -13,6 +13,13 @@
 /// Il titolo della finestra: il nome del prodotto (T14c).
 pub const TITLE: &str = "MantoConvertPdf";
 
+/// Il titolo della finestra col nome del prodotto e la versione
+/// (T15h): la versione è sorgente-unica, quella del pacchetto del
+/// workspace — la stessa che il Producer scrive nei PDF.
+pub fn window_title() -> String {
+    concat!("MantoConvertPdf ", env!("CARGO_PKG_VERSION")).to_owned()
+}
+
 // --- tooltip (D2: i pulsanti icona-solo parlano solo qui) ---
 
 pub const ADD_FILES_TIP: &str = "Aggiungi documenti Word (.docx).";

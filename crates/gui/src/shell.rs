@@ -165,7 +165,7 @@ impl Shell {
             )
             .size((920, 580))
             .position((110, 70))
-            .title(texts::TITLE)
+            .title(&(texts::window_title()))
             .accept_files(true)
             .build(&mut shell.window)?;
 
