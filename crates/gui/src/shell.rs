@@ -1090,6 +1090,16 @@ mod smoke_tests {
             icon.is_some(),
             "Converti carries the green play icon, not a text glyph"
         );
+        // T15n (reviser, 19 nov): the triangle speaks alone - no
+        // caption next to it. The nwg ButtonBuilder defaults its text
+        // to "Button" and without BS_ICON Win32 draws caption + icon
+        // together; the icon-only style plus the empty caption is the
+        // law.
+        assert!(
+            shell.convert.text().is_empty(),
+            "Converti carries no caption: {:?}",
+            shell.convert.text()
+        );
         // T15i: the window carries the family icon (recycled from
         // Manto.RustPad).
         assert!(
