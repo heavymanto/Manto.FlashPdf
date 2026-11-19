@@ -112,13 +112,18 @@ impl Finestra {
         });
         // The rows: a pure carving of the session (name, outcome,
         // time, fallback reasons) under the localized headers. Zero
-        // decisions here - everything comes from the core.
+        // decisions here - everything comes from the core. The
+        // headers are PLAIN labels: `ui.strong` would paint them in
+        // `strong_text_color`, which the MantoPad palette sets to the
+        // ACTIVE widget stroke (the risalto - white on Chiaro):
+        // invisible on the panel. MantoPad paints plain or weak text
+        // on its panels, the strong color is for the slider thumbs.
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::Grid::new("rows").num_columns(4).show(ui, |ui| {
-                ui.strong(self.tr.column_document());
-                ui.strong(self.tr.column_status());
-                ui.strong(self.tr.column_time());
-                ui.strong(self.tr.column_reasons());
+                ui.label(self.tr.column_document());
+                ui.label(self.tr.column_status());
+                ui.label(self.tr.column_time());
+                ui.label(self.tr.column_reasons());
                 ui.end_row();
                 for row in self.session.rows() {
                     ui.label(&row.name);

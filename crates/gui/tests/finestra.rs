@@ -225,11 +225,7 @@ fn the_column_headers_wear_the_screen_text_of_the_theme() {
         let t = Tavolozza::di(theme);
         for header in ["Document", "Status", "Time", "Fallback reasons"] {
             let mut paint = None;
-            fn visita(
-                s: &Shape,
-                header: &str,
-                paint: &mut Option<Vec<Color32>>,
-            ) {
+            fn visita(s: &Shape, header: &str, paint: &mut Option<Vec<Color32>>) {
                 match s {
                     Shape::Text(t) => {
                         if t.galley.text().contains(header) && paint.is_none() {
@@ -243,7 +239,8 @@ fn the_column_headers_wear_the_screen_text_of_the_theme() {
             for c in &out.shapes {
                 visita(&c.shape, header, &mut paint);
             }
-            let colori = paint.unwrap_or_else(|| panic!("{theme:?}: the {header} header is not drawn"));
+            let colori =
+                paint.unwrap_or_else(|| panic!("{theme:?}: the {header} header is not drawn"));
             assert!(
                 colori.iter().all(|c| *c == t.schermo_fg),
                 "{theme:?}: the {header} header paints in {:?}, the screen text is {:?}",
