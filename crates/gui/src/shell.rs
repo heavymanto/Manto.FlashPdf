@@ -1034,8 +1034,21 @@ mod smoke_tests {
         assert_eq!(shell.separate.text(), texts::SEPARATE);
         assert_eq!(shell.merge.text(), texts::MERGE);
         assert_eq!(shell.filter_label.text(), texts::FILTER_LABEL);
-        // T15e D8: every button is icon-only, Converti included.
-        assert_eq!(shell.convert.text(), texts::GLYPH_CONVERT);
+        // T15e D8 + T15i: Converti is icon-only - now a green play
+        // triangle built in memory, pinned by its image.
+        let mut bitmap = None;
+        let mut icon = None;
+        shell.convert.image(&mut bitmap, &mut icon);
+        assert!(
+            icon.is_some(),
+            "Converti carries the green play icon, not a text glyph"
+        );
+        // T15i: the window carries the family icon (recycled from
+        // Manto.RustPad).
+        assert!(
+            shell.window.icon().is_some(),
+            "the window carries the family icon"
+        );
         // T15e D9: the destination and its options live in one group.
         assert!(
             shell.group.handle.hwnd().is_some(),
