@@ -21,7 +21,10 @@ fn the_default_catalog_is_english() {
 fn the_catalog_speaks_italian_on_demand() {
     let tr = Catalog::new(Lang::It);
     assert_eq!(tr.lang(), Lang::It);
-    assert_eq!(tr.status_ready(), "Pronto: trascina o scegli i documenti .docx");
+    assert_eq!(
+        tr.status_ready(),
+        "Pronto: trascina o scegli i documenti .docx"
+    );
 }
 
 #[test]
@@ -88,13 +91,19 @@ fn the_tooltips_are_bilingual() {
 fn the_dialog_messages_are_bilingual() {
     let en = Catalog::default();
     assert_eq!(en.msg_no_documents(), "Add some .docx documents first.");
-    assert_eq!(en.msg_empty_plan(), "The list is empty: nothing to convert.");
+    assert_eq!(
+        en.msg_empty_plan(),
+        "The list is empty: nothing to convert."
+    );
     assert_eq!(
         en.msg_worker_gone(),
         "The conversion process is not responding: restart the application."
     );
     let it = Catalog::new(Lang::It);
-    assert_eq!(it.msg_no_documents(), "Aggiungi prima qualche documento .docx.");
+    assert_eq!(
+        it.msg_no_documents(),
+        "Aggiungi prima qualche documento .docx."
+    );
     assert_eq!(
         it.msg_empty_plan(),
         "L'elenco è vuoto: niente da convertire."
@@ -129,7 +138,10 @@ fn the_status_lines_count_in_both_languages() {
 #[test]
 fn the_run_events_speak_both_languages() {
     let en = Catalog::default();
-    assert_eq!(en.status_converting(1, 2, "a.docx"), "Converting 1/2 - a.docx");
+    assert_eq!(
+        en.status_converting(1, 2, "a.docx"),
+        "Converting 1/2 - a.docx"
+    );
     assert_eq!(
         en.status_converted(1, 2, "a.docx", 3, 120),
         "Done 1/2 - a.docx - 3 pages - 120 ms"
@@ -174,10 +186,7 @@ fn the_run_summary_carries_the_elapsed_time_in_language() {
 #[test]
 fn the_stale_hint_is_bilingual() {
     let en = Catalog::default();
-    assert_eq!(
-        en.status_stale_suffix(),
-        " (filter changed: press Refresh)"
-    );
+    assert_eq!(en.status_stale_suffix(), " (filter changed: press Refresh)");
     let it = Catalog::new(Lang::It);
     assert_eq!(
         it.status_stale_suffix(),
@@ -207,7 +216,10 @@ fn the_output_row_is_bilingual() {
         en.output_row(Some(&merge)),
         "Destination: C:\\out\\merged.pdf (one merged PDF)"
     );
-    assert_eq!(en.output_row(None), "Destination: (add documents to anchor it)");
+    assert_eq!(
+        en.output_row(None),
+        "Destination: (add documents to anchor it)"
+    );
 
     let it = Catalog::new(Lang::It);
     assert_eq!(
@@ -223,14 +235,32 @@ fn the_output_row_is_bilingual() {
 #[test]
 fn the_collision_policies_are_bilingual() {
     let en = Catalog::default();
-    assert_eq!(en.existing_policy(batch::ExistingFiles::Overwrite), "overwrite");
-    assert_eq!(en.existing_policy(batch::ExistingFiles::Skip), "skip existing");
-    assert_eq!(en.existing_policy(batch::ExistingFiles::Error), "error if existing");
+    assert_eq!(
+        en.existing_policy(batch::ExistingFiles::Overwrite),
+        "overwrite"
+    );
+    assert_eq!(
+        en.existing_policy(batch::ExistingFiles::Skip),
+        "skip existing"
+    );
+    assert_eq!(
+        en.existing_policy(batch::ExistingFiles::Error),
+        "error if existing"
+    );
 
     let it = Catalog::new(Lang::It);
-    assert_eq!(it.existing_policy(batch::ExistingFiles::Overwrite), "sovrascrivi");
-    assert_eq!(it.existing_policy(batch::ExistingFiles::Skip), "salta gli esistenti");
-    assert_eq!(it.existing_policy(batch::ExistingFiles::Error), "errore se esistenti");
+    assert_eq!(
+        it.existing_policy(batch::ExistingFiles::Overwrite),
+        "sovrascrivi"
+    );
+    assert_eq!(
+        it.existing_policy(batch::ExistingFiles::Skip),
+        "salta gli esistenti"
+    );
+    assert_eq!(
+        it.existing_policy(batch::ExistingFiles::Error),
+        "errore se esistenti"
+    );
 }
 
 #[test]

@@ -24,7 +24,9 @@ use native_windows_gui as nwg;
 use batch::{BatchEvent, BatchPlan, BatchReport, ExistingFiles, Progress};
 use engine::{Engine, EngineOptions};
 
-use crate::core::{OutputChoice, RowStatus, RunState, Session, SessionOptions};
+#[cfg(all(test, feature = "smoke"))]
+use crate::core::RowStatus;
+use crate::core::{OutputChoice, RunState, Session, SessionOptions};
 use crate::texts;
 
 /// How often the UI thread wakes up to drain the worker channel
@@ -101,6 +103,9 @@ pub struct Shell {
     engine_dead: bool,
     /// The output to reveal with the explorer button.
     reveal: Option<PathBuf>,
+    /// The language the surface speaks (T15k): English by default,
+    /// swapped by the settings combo (T15m).
+    tr: crate::texts::Catalog,
 }
 
 impl Shell {
@@ -140,6 +145,7 @@ impl Shell {
             save_dialog: Default::default(),
             session,
             worker_tx,
+            tr: crate::texts::Catalog::default(),
             ui_rx,
             running: false,
             engine_dead: false,
@@ -157,6 +163,9 @@ impl Shell {
             .build(&mut shell.icon_font)?;
         shell.family_icon = crate::icons::family_icon()?;
         shell.play_icon = crate::icons::play_icon()?;
+        // The active language (T15k): English by default, one catalog
+        // speaks for the whole surface.
+        let tr = shell.tr;
         nwg::Window::builder()
             .flags(
                 nwg::WindowFlags::WINDOW
@@ -205,7 +214,7 @@ impl Shell {
             .parent(&shell.filter_group)
             .build(&mut shell.add_folder)?;
         nwg::Label::builder()
-            .text(texts::FILTER_LABEL)
+            .text(tr.filter_label())
             .size((80, 22))
             .position((112, 11))
             .parent(&shell.filter_group)
@@ -224,27 +233,36 @@ impl Shell {
             .parent(&shell.filter_group)
             .build(&mut shell.refresh)?;
         nwg::CheckBox::builder()
-            .text(texts::RECURSIVE)
+            .text(tr.recursive())
             .size((200, 26))
             .position((464, 9))
             .parent(&shell.filter_group)
             .build(&mut shell.recursive)?;
 
         nwg::ListView::builder()
+            .list_style(nwg::ListViewStyle::Detailed)
             .size((900, 326))
             .position((10, 56))
             .parent(&shell.window)
             .build(&mut shell.list)?;
+        // Latent defect found by the T15k RED: without an explicit
+        // style the nwg ListView stays in Icon mode - the columns we
+        // insert do not exist, the items show as icon labels. The
+        // builder also force-adds LVS_NOCOLUMNHEADER: strip it so the
+        // headers of the table are visible.
+        shell.list.set_headers_enabled(true);
         shell
             .list
-            .insert_column(column(0, texts::COLUMN_DOCUMENT, 280));
+            .insert_column(column(0, tr.column_document(), COLUMN_WIDTHS[0]));
         shell
             .list
-            .insert_column(column(1, texts::COLUMN_STATUS, 110));
-        shell.list.insert_column(column(2, texts::COLUMN_TIME, 90));
+            .insert_column(column(1, tr.column_status(), COLUMN_WIDTHS[1]));
         shell
             .list
-            .insert_column(column(3, texts::COLUMN_REASONS, 400));
+            .insert_column(column(2, tr.column_time(), COLUMN_WIDTHS[2]));
+        shell
+            .list
+            .insert_column(column(3, tr.column_reasons(), COLUMN_WIDTHS[3]));
 
         // The output group (T15e D9): the destination and its options
         // live together in one framed block under the list. The
@@ -257,7 +275,7 @@ impl Shell {
             .parent(&shell.window)
             .build(&mut shell.group)?;
         nwg::Label::builder()
-            .text(texts::OUTPUT_NONE)
+            .text(tr.output_none())
             .size((830, 22))
             .position((12, 12))
             .parent(&shell.group)
@@ -270,20 +288,20 @@ impl Shell {
             .parent(&shell.group)
             .build(&mut shell.choose_output)?;
         nwg::RadioButton::builder()
-            .text(texts::SEPARATE)
+            .text(tr.separate())
             .size((180, 26))
             .position((12, 46))
             .check_state(nwg::RadioButtonState::Checked)
             .parent(&shell.group)
             .build(&mut shell.separate)?;
         nwg::RadioButton::builder()
-            .text(texts::MERGE)
+            .text(tr.merge())
             .size((180, 26))
             .position((196, 46))
             .parent(&shell.group)
             .build(&mut shell.merge)?;
         nwg::CheckBox::builder()
-            .text(texts::SKIP_EXISTING)
+            .text(tr.skip_existing())
             .size((250, 26))
             .position((390, 46))
             .parent(&shell.group)
@@ -320,30 +338,28 @@ impl Shell {
         nwg::FileDialog::builder()
             .action(nwg::FileDialogAction::Open)
             .multiselect(true)
-            .filters(texts::OPEN_DOCX_FILTERS)
+            .filters(tr.open_docx_filters())
             .build(&mut shell.file_dialog)?;
         nwg::FileDialog::builder()
             .action(nwg::FileDialogAction::OpenDirectory)
             .build(&mut shell.folder_dialog)?;
         nwg::FileDialog::builder()
             .action(nwg::FileDialogAction::Save)
-            .filters(texts::SAVE_PDF_FILTERS)
+            .filters(tr.save_pdf_filters())
             .build(&mut shell.save_dialog)?;
 
         // One tooltip control carries the explanation of every
         // icon-only button (D2): the languages hook here, not in the
         // layout.
         nwg::Tooltip::builder().build(&mut shell.tip)?;
-        shell.tip.register(&shell.add_files, texts::ADD_FILES_TIP);
-        shell.tip.register(&shell.add_folder, texts::ADD_FOLDER_TIP);
-        shell.tip.register(&shell.refresh, texts::REFRESH_TIP);
-        shell.tip.register(&shell.convert, texts::CONVERT_TIP);
+        shell.tip.register(&shell.add_files, tr.add_files_tip());
+        shell.tip.register(&shell.add_folder, tr.add_folder_tip());
+        shell.tip.register(&shell.refresh, tr.refresh_tip());
+        shell.tip.register(&shell.convert, tr.convert_tip());
         shell
             .tip
-            .register(&shell.choose_output, texts::CHOOSE_OUTPUT_TIP);
-        shell
-            .tip
-            .register(&shell.open_output, texts::OPEN_OUTPUT_TIP);
+            .register(&shell.choose_output, tr.choose_output_tip());
+        shell.tip.register(&shell.open_output, tr.open_output_tip());
 
         Ok(shell)
     }
@@ -377,9 +393,9 @@ impl Shell {
     fn add(&mut self, paths: &[PathBuf]) {
         if let Err(error) = self.session.add_paths(paths) {
             modal_error(&match error {
-                crate::core::GuiError::InvalidRoot(path) => texts::msg_invalid_root(&path),
+                crate::core::GuiError::InvalidRoot(path) => self.tr.msg_invalid_root(&path),
                 crate::core::GuiError::InvalidPattern(message) => {
-                    texts::msg_invalid_pattern(&message)
+                    self.tr.msg_invalid_pattern(&message)
                 }
             });
         }
@@ -391,9 +407,9 @@ impl Shell {
     fn on_refresh(&mut self) {
         if let Err(error) = self.session.refresh() {
             modal_error(&match error {
-                crate::core::GuiError::InvalidRoot(path) => texts::msg_invalid_root(&path),
+                crate::core::GuiError::InvalidRoot(path) => self.tr.msg_invalid_root(&path),
                 crate::core::GuiError::InvalidPattern(message) => {
-                    texts::msg_invalid_pattern(&message)
+                    self.tr.msg_invalid_pattern(&message)
                 }
             });
         }
@@ -494,16 +510,16 @@ impl Shell {
             return;
         }
         let Some(plan) = self.session.plan() else {
-            modal_info(texts::TITLE, texts::MSG_NO_DOCUMENTS);
+            modal_info(texts::TITLE, self.tr.msg_no_documents());
             return;
         };
         if plan.entries.is_empty() {
-            modal_info(texts::TITLE, texts::MSG_EMPTY_PLAN);
+            modal_info(texts::TITLE, self.tr.msg_empty_plan());
             return;
         }
         let plan = plan.clone();
         if self.worker_tx.send(plan).is_err() {
-            modal_error(texts::MSG_WORKER_GONE);
+            modal_error(self.tr.msg_worker_gone());
             return;
         }
         self.running = true;
@@ -526,6 +542,51 @@ impl Shell {
 
     // --- marshalling
 
+    /// Swaps the language of the whole surface (T15k): the session
+    /// follows, and every control re-speaks without a rebuild -
+    /// labels, options, list columns, tooltips, dialogs, the output
+    /// row; the status line re-derives at the next repaint. The
+    /// settings combo (T15m) flips this switch - until then only the
+    /// smoke lane calls it.
+    #[allow(dead_code)]
+    fn set_language(&mut self, lang: crate::lang::Lang) {
+        if self.tr.lang() == lang {
+            return;
+        }
+        self.tr = crate::texts::Catalog::new(lang);
+        self.session.set_language(lang);
+        self.filter_label.set_text(self.tr.filter_label());
+        self.recursive.set_text(self.tr.recursive());
+        self.separate.set_text(self.tr.separate());
+        self.merge.set_text(self.tr.merge());
+        self.skip_existing.set_text(self.tr.skip_existing());
+        for (index, width) in COLUMN_WIDTHS.into_iter().enumerate() {
+            let text = match index {
+                0 => self.tr.column_document(),
+                1 => self.tr.column_status(),
+                2 => self.tr.column_time(),
+                _ => self.tr.column_reasons(),
+            };
+            self.list
+                .update_column(index, column(index as i32, text, width));
+        }
+        self.tip
+            .set_text(&self.add_files.handle, self.tr.add_files_tip());
+        self.tip
+            .set_text(&self.add_folder.handle, self.tr.add_folder_tip());
+        self.tip
+            .set_text(&self.refresh.handle, self.tr.refresh_tip());
+        self.tip
+            .set_text(&self.convert.handle, self.tr.convert_tip());
+        self.tip
+            .set_text(&self.choose_output.handle, self.tr.choose_output_tip());
+        self.tip
+            .set_text(&self.open_output.handle, self.tr.open_output_tip());
+        let _ = self.file_dialog.set_filters(self.tr.open_docx_filters());
+        let _ = self.save_dialog.set_filters(self.tr.save_pdf_filters());
+        self.repaint();
+    }
+
     /// Drains the worker channel (one timer tick) and repaints if
     /// anything arrived.
     fn drain(&mut self) {
@@ -546,13 +607,13 @@ impl Shell {
                     self.running = false;
                     self.set_controls_running(false);
                     self.convert.set_enabled(false);
-                    modal_error(&texts::msg_engine_failed(&message));
+                    modal_error(&self.tr.msg_engine_failed(&message));
                     self.repaint();
                 }
                 Ok(ToUi::RunFailed(message)) => {
                     self.running = false;
                     self.set_controls_running(false);
-                    modal_error(&texts::msg_run_failed(&message));
+                    modal_error(&self.tr.msg_run_failed(&message));
                     self.repaint();
                 }
                 Err(_) => break,
@@ -623,7 +684,7 @@ impl Shell {
             let time = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
             let cells = [
                 Some(row.name.clone()),
-                Some(status_label(&row.status).to_owned()),
+                Some(self.tr.row_status(&row.status).to_owned()),
                 Some(time),
                 row.reason.clone(),
             ];
@@ -664,7 +725,7 @@ impl Shell {
             },
         );
         self.out_label
-            .set_text(&output_label(self.session.output()));
+            .set_text(&self.tr.output_row(self.session.output()));
     }
 
     /// Recomputes every control position from the client size
@@ -887,6 +948,10 @@ impl Progress for UiProgress {
     }
 }
 
+/// The list column widths (T15d): shared by the build and the
+/// re-translation (T15k) so a language switch never moves a pixel.
+const COLUMN_WIDTHS: [i32; 4] = [280, 110, 90, 400];
+
 /// One list view column.
 fn column(index: i32, text: &str, width: i32) -> nwg::InsertListViewColumn {
     nwg::InsertListViewColumn {
@@ -894,28 +959,6 @@ fn column(index: i32, text: &str, width: i32) -> nwg::InsertListViewColumn {
         fmt: None,
         width: Some(width),
         text: Some(text.to_owned()),
-    }
-}
-
-/// The row status as the list shows it.
-fn status_label(status: &RowStatus) -> &'static str {
-    match status {
-        RowStatus::Pending => texts::ROW_PENDING,
-        RowStatus::Working => texts::ROW_WORKING,
-        RowStatus::Done => texts::ROW_DONE,
-        RowStatus::Failed(_) => texts::ROW_FAILED,
-        RowStatus::Skipped => texts::ROW_SKIPPED,
-    }
-}
-
-/// The output line under the options.
-fn output_label(output: Option<&OutputChoice>) -> String {
-    match output {
-        Some(OutputChoice::Separate { dir, existing }) => {
-            texts::output_separate(dir, texts::existing_policy(*existing))
-        }
-        Some(OutputChoice::Merge { file }) => texts::output_merge(file),
-        None => texts::OUTPUT_NONE.to_owned(),
     }
 }
 
@@ -1032,7 +1075,7 @@ mod smoke_tests {
         );
         // T15k: the surface speaks English by default (the reviser's
         // ratified default language).
-        let tr = shell.tr.clone();
+        let tr = shell.tr;
         assert_eq!(shell.recursive.text(), tr.recursive());
         assert_eq!(shell.skip_existing.text(), tr.skip_existing());
         assert_eq!(shell.separate.text(), tr.separate());
@@ -1236,8 +1279,8 @@ mod smoke_tests {
             .nth(1)
             .unwrap_or_else(|| panic!("an elapsed segment in: {line}"));
         assert!(
-            tail.contains(',') && tail.ends_with(" s"),
-            "seconds with the Italian comma: {line}"
+            tail.contains('.') && tail.ends_with(" s"),
+            "seconds with the English decimal point (the default language): {line}"
         );
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1269,7 +1312,7 @@ mod smoke_tests {
             shell.repaint();
             let stale = shell.status.text();
             assert!(
-                stale.contains("filtro modificato"),
+                stale.contains("filter changed"),
                 "the line asks for the refresh: {stale}"
             );
             let fmt = shell.status.char_format(0..shell.status.len());

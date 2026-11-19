@@ -2,220 +2,468 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! T15d (decision D1): ogni stringa visibile all'utente della GUI
-//! vive qui, in italiano. Il guscio e il core non annidano letterali:
-//! una traduzione futura sostituisce questo modulo e non tocca
-//! layout né logica (le lingue si agganciano ai controlli attraverso
-//! i tooltip, decisione del revisore 19 nov 2026).
+//! The text catalog of the shell (T15d origin, T15k bilingual): every
+//! string the user can see, in English and Italian, **in code** - the
+//! reviser's decision (19 nov 2026), recycled in technique from
+//! Manto.RustPad (`mrp-core\src\lang.rs`: one language per module, key
+//! degradation) shrunk to what this shell needs. English is the
+//! default (ratified), nothing sniffs the system language. The shell
+//! and the session speak through a [`Catalog`]; a translation adds a
+//! language to [`Lang`] and fills the `pick` pairs, nothing else
+//! moves.
 
-// --- finestra e riga delle azioni ---
+use crate::lang::Lang;
 
-/// Il titolo della finestra: il nome del prodotto (T14c).
+// --- window and action row ---
+
+/// The window title: the product name (T14c).
 pub const TITLE: &str = "MantoConvertPdf";
 
-/// Il titolo della finestra col nome del prodotto e la versione
-/// (T15h): la versione è sorgente-unica, quella del pacchetto del
-/// workspace — la stessa che il Producer scrive nei PDF.
+/// The window title with the product name and its version (T15h):
+/// the version is single-sourced - the workspace package version,
+/// the same one the Producer writes into the PDFs.
 pub fn window_title() -> String {
     concat!("MantoConvertPdf ", env!("CARGO_PKG_VERSION")).to_owned()
 }
 
-// --- tooltip (D2: i pulsanti icona-solo parlano solo qui) ---
+// --- status line colors (D5) ---
 
-pub const ADD_FILES_TIP: &str = "Aggiungi documenti Word (.docx).";
-pub const ADD_FOLDER_TIP: &str = "Aggiungi una cartella: i .docx dentro entrano in elenco.";
-pub const REFRESH_TIP: &str = "Aggiorna l'elenco delle cartelle con il filtro attuale.";
-pub const CONVERT_TIP: &str = "Converte i documenti in PDF.";
-pub const CHOOSE_OUTPUT_TIP: &str = "Scegli dove salvare i PDF.";
-pub const OPEN_OUTPUT_TIP: &str = "Apri la cartella dei risultati.";
-
-// --- riga del filtro ---
-
-pub const FILTER_LABEL: &str = "Filtro nomi:";
-pub const RECURSIVE: &str = "Anche nelle sottocartelle";
-
-// --- blocco destinazione ---
-
-pub const SEPARATE: &str = "Un PDF per documento";
-pub const MERGE: &str = "Un unico PDF unito";
-pub const SKIP_EXISTING: &str = "Non sovrascrivere i PDF esistenti";
-
-/// La destinazione quando ancora non c'è (ancorata al primo add).
-pub const OUTPUT_NONE: &str = "Destinazione: (aggiungi documenti per ancorarla)";
-
-// --- colonne dell'elenco ---
-
-pub const COLUMN_DOCUMENT: &str = "Documento";
-pub const COLUMN_STATUS: &str = "Stato";
-pub const COLUMN_TIME: &str = "Tempo";
-pub const COLUMN_REASONS: &str = "Motivi di fallback";
-
-// --- stato delle righe ---
-
-pub const ROW_PENDING: &str = "In coda";
-pub const ROW_WORKING: &str = "In conversione...";
-pub const ROW_DONE: &str = "Completato";
-pub const ROW_FAILED: &str = "Errore";
-pub const ROW_SKIPPED: &str = "Saltato";
-
-// --- la riga di stato, sempre accesa (il core la decide) ---
-
-/// La linea a riposo, senza documenti.
-pub const STATUS_READY: &str = "Pronto: trascina o scegli i documenti .docx";
-
-/// La fase di unione, prima dell'evento `Merged`.
-pub const STATUS_FUSING: &str = "Unione dei documenti in corso";
-
-/// L'appendede che chiede il refresh quando il filtro è stantio (D3).
-pub const STATUS_STALE_SUFFIX: &str = " (filtro modificato: premi Aggiorna)";
-
-/// La coda a riposo: "In coda: 3 documenti".
-pub fn status_queued(count: usize) -> String {
-    format!("In coda: {}", plural(count, "documento", "documenti"))
-}
-
-/// La conversione in corso di una voce.
-pub fn status_converting(done: usize, total: usize, name: &str) -> String {
-    format!("Conversione {done}/{total} - {name}")
-}
-
-/// Una voce convertita.
-pub fn status_converted(done: usize, total: usize, name: &str, pages: usize, ms: u128) -> String {
-    format!(
-        "Completato {done}/{total} - {name} - {} - {ms} ms",
-        plural(pages, "pagina", "pagine")
-    )
-}
-
-/// Una voce fallita.
-pub fn status_failed(done: usize, total: usize, name: &str, error: &str) -> String {
-    format!("Errore {done}/{total} - {name} - {error}")
-}
-
-/// Una voce saltata.
-pub fn status_skipped(done: usize, total: usize, name: &str) -> String {
-    format!("Saltato {done}/{total} - {name}")
-}
-
-/// Il riepilogo a fine corsa.
-pub fn status_done(converted: usize, failed: usize, skipped: usize) -> String {
-    format!("Completato: {converted} convertiti - {failed} con errore - {skipped} saltati")
-}
-
-/// Le pagine totali del riepilogo.
-pub fn status_pages(pages: usize) -> String {
-    plural(pages, "pagina", "pagine")
-}
-
-/// L'esito dell'unione nel riepilogo.
-pub fn status_merged(files: usize, pages: usize) -> String {
-    format!(
-        "PDF unito: {} - {}",
-        plural(files, "documento", "documenti"),
-        plural(pages, "pagina", "pagine")
-    )
-}
-
-/// Il tempo di elaborazione di una corsa (T15e D10): secondi, un
-/// decimale, virgola italiana — "1,4 s".
-pub fn elapsed_seconds(ms: u64) -> String {
-    format!("{:.1} s", ms as f64 / 1000.0).replace('.', ",")
-}
-
-/// La riga di destinazione sotto l'elenco.
-pub fn output_separate(dir: &std::path::Path, policy: &str) -> String {
-    format!(
-        "Destinazione: {} (un PDF per documento, {policy})",
-        dir.display()
-    )
-}
-
-/// La riga di destinazione in modalità unione.
-pub fn output_merge(file: &std::path::Path) -> String {
-    format!("Destinazione: {} (un unico PDF unito)", file.display())
-}
-
-/// La politica di collisione in italiano, per la riga di destinazione.
-pub fn existing_policy(existing: batch::ExistingFiles) -> &'static str {
-    match existing {
-        batch::ExistingFiles::Overwrite => "sovrascrivi",
-        batch::ExistingFiles::Skip => "salta gli esistenti",
-        batch::ExistingFiles::Error => "errore se esistenti",
-    }
-}
-
-// --- dialoghi ---
-
-/// I filtri del dialogo di apertura dei documenti.
-pub const OPEN_DOCX_FILTERS: &str = "Documenti Word (*.docx)|Tutti i file (*.*)";
-
-/// I filtri del dialogo di salvataggio del PDF.
-pub const SAVE_PDF_FILTERS: &str = "Documenti PDF (*.pdf)|Tutti i file (*.*)";
-
-pub const MSG_NO_DOCUMENTS: &str = "Aggiungi prima qualche documento .docx.";
-pub const MSG_EMPTY_PLAN: &str = "L'elenco è vuoto: niente da convertire.";
-
-/// Un percorso che non può essere aggiunto.
-pub fn msg_invalid_root(path: &std::path::Path) -> String {
-    format!(
-        "Questo percorso non può essere aggiunto:\n{}",
-        path.display()
-    )
-}
-
-/// Un pattern non valido.
-pub fn msg_invalid_pattern(message: &str) -> String {
-    format!("Il filtro nomi non è valido:\n{message}")
-}
-
-/// Il motore non è partito.
-pub fn msg_engine_failed(message: &str) -> String {
-    format!("Il motore di conversione non è partito:\n{message}")
-}
-
-/// La corsa è fallita su una scrittura.
-pub fn msg_run_failed(message: &str) -> String {
-    format!("La conversione è fallita:\n{message}")
-}
-
-/// Il thread worker è morto.
-pub const MSG_WORKER_GONE: &str =
-    "Il processo di conversione non risponde: riavvia l'applicazione.";
-
-// --- colori della riga di stato (D5) ---
-
-/// Tutto bene: verde.
+/// All good: green.
 pub const COLOR_OK: [u8; 3] = [0, 128, 0];
-/// Una corsa con errori: rosso.
+/// A run with failures: red.
 pub const COLOR_FAILED: [u8; 3] = [200, 0, 0];
-/// Filtro stantio: arancione.
+/// A stale filter: orange.
 pub const COLOR_STALE: [u8; 3] = [210, 110, 0];
 
-// --- tipografia (D2/D5) ---
+// --- typography (D2/D5) ---
 
-/// Il font di icone di sistema: i pulsanti icona-solo ne mostrano i
-/// glifi (zero asset binari, il codice è l'icona).
+/// The system icon font: the icon-only buttons show its glyphs (zero
+/// binary assets, the code is the icon).
 pub const ICON_FONT_FAMILY: &str = "Segoe MDL2 Assets";
 
-/// Il glifo del pulsante "aggiungi documenti" (Segoe MDL2, Document).
+/// The glyph of the "add documents" button (Segoe MDL2, Document).
 pub const GLYPH_ADD_FILES: &str = "\u{E8A5}";
-/// Il glifo del pulsante "aggiungi cartella" (Segoe MDL2, NewFolder).
+/// The glyph of the "add folder" button (Segoe MDL2, NewFolder).
 pub const GLYPH_ADD_FOLDER: &str = "\u{E8F4}";
-/// Il glifo del pulsante "aggiorna" (Segoe MDL2, Refresh).
+/// The glyph of the "refresh" button (Segoe MDL2, Refresh).
 pub const GLYPH_REFRESH: &str = "\u{E72C}";
-/// Il glifo del pulsante "scegli destinazione" (Segoe MDL2, Folder).
+/// The glyph of the "choose output" button (Segoe MDL2, Folder).
 pub const GLYPH_CHOOSE_OUTPUT: &str = "\u{E8B7}";
-/// Il glifo del pulsante "apri cartella" (Segoe MDL2, FolderOpen).
+/// The glyph of the "open folder" button (Segoe MDL2, FolderOpen).
 pub const GLYPH_OPEN_OUTPUT: &str = "\u{E838}";
-/// Il glifo del pulsante Converti (Segoe MDL2, Play; T15e D8: anche
-/// l'azione principale è icona-solo, il tooltip la nomina).
-pub const GLYPH_CONVERT: &str = "\u{E768}";
 
-/// Il plurale italiano: "1 documento" / "3 documenti".
+/// The plural of a counted noun: "1 {one}" / "{count} {many}". The
+/// shape is the same in English and Italian - only the words differ,
+/// and the caller picks them per language.
 pub fn plural(count: usize, one: &str, many: &str) -> String {
     if count == 1 {
         format!("1 {one}")
     } else {
         format!("{count} {many}")
+    }
+}
+
+// --- the catalog ---
+
+/// The active language with every visible string (T15k). Cloned
+/// cheaply (it is a `Lang` in disguise); the shell and each session
+/// carry one and re-speak on change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Catalog {
+    lang: Lang,
+}
+
+impl Default for Catalog {
+    /// The reviser's ratified default: English.
+    fn default() -> Catalog {
+        Catalog::new(Lang::DEFAULT)
+    }
+}
+
+impl Catalog {
+    /// The catalog of a language.
+    pub fn new(lang: Lang) -> Catalog {
+        Catalog { lang }
+    }
+
+    /// The language this catalog speaks.
+    pub fn lang(&self) -> Lang {
+        self.lang
+    }
+
+    /// Picks between the English and the Italian wording.
+    fn pick(&self, en: &'static str, it: &'static str) -> &'static str {
+        match self.lang {
+            Lang::En => en,
+            Lang::It => it,
+        }
+    }
+
+    // --- tooltips (D2: the icon-only buttons speak only here) ---
+
+    pub fn add_files_tip(&self) -> &'static str {
+        self.pick(
+            "Add Word documents (.docx).",
+            "Aggiungi documenti Word (.docx).",
+        )
+    }
+
+    pub fn add_folder_tip(&self) -> &'static str {
+        self.pick(
+            "Add a folder: the .docx files inside join the list.",
+            "Aggiungi una cartella: i .docx dentro entrano in elenco.",
+        )
+    }
+
+    pub fn refresh_tip(&self) -> &'static str {
+        self.pick(
+            "Refresh the folder list with the current filter.",
+            "Aggiorna l'elenco delle cartelle con il filtro attuale.",
+        )
+    }
+
+    pub fn convert_tip(&self) -> &'static str {
+        self.pick(
+            "Convert the documents to PDF.",
+            "Converte i documenti in PDF.",
+        )
+    }
+
+    pub fn choose_output_tip(&self) -> &'static str {
+        self.pick(
+            "Choose where to save the PDFs.",
+            "Scegli dove salvare i PDF.",
+        )
+    }
+
+    pub fn open_output_tip(&self) -> &'static str {
+        self.pick(
+            "Open the results folder.",
+            "Apri la cartella dei risultati.",
+        )
+    }
+
+    // --- filter row ---
+
+    pub fn filter_label(&self) -> &'static str {
+        self.pick("Name filter:", "Filtro nomi:")
+    }
+
+    pub fn recursive(&self) -> &'static str {
+        self.pick("Include subfolders", "Anche nelle sottocartelle")
+    }
+
+    // --- destination block ---
+
+    pub fn separate(&self) -> &'static str {
+        self.pick("One PDF per document", "Un PDF per documento")
+    }
+
+    pub fn merge(&self) -> &'static str {
+        self.pick("One merged PDF", "Un unico PDF unito")
+    }
+
+    pub fn skip_existing(&self) -> &'static str {
+        self.pick(
+            "Do not overwrite existing PDFs",
+            "Non sovrascrivere i PDF esistenti",
+        )
+    }
+
+    pub fn output_none(&self) -> &'static str {
+        self.pick(
+            "Destination: (add documents to anchor it)",
+            "Destinazione: (aggiungi documenti per ancorarla)",
+        )
+    }
+
+    // --- list columns ---
+
+    pub fn column_document(&self) -> &'static str {
+        self.pick("Document", "Documento")
+    }
+
+    pub fn column_status(&self) -> &'static str {
+        self.pick("Status", "Stato")
+    }
+
+    pub fn column_time(&self) -> &'static str {
+        self.pick("Time", "Tempo")
+    }
+
+    pub fn column_reasons(&self) -> &'static str {
+        self.pick("Fallback reasons", "Motivi di fallback")
+    }
+
+    // --- row states ---
+
+    pub fn row_pending(&self) -> &'static str {
+        self.pick("Queued", "In coda")
+    }
+
+    pub fn row_working(&self) -> &'static str {
+        self.pick("Converting...", "In conversione...")
+    }
+
+    pub fn row_done(&self) -> &'static str {
+        self.pick("Done", "Completato")
+    }
+
+    pub fn row_failed(&self) -> &'static str {
+        self.pick("Failed", "Errore")
+    }
+
+    pub fn row_skipped(&self) -> &'static str {
+        self.pick("Skipped", "Saltato")
+    }
+
+    /// The row status as the list shows it, in the active language.
+    pub fn row_status(&self, status: &crate::core::RowStatus) -> &'static str {
+        match status {
+            crate::core::RowStatus::Pending => self.row_pending(),
+            crate::core::RowStatus::Working => self.row_working(),
+            crate::core::RowStatus::Done => self.row_done(),
+            crate::core::RowStatus::Failed(_) => self.row_failed(),
+            crate::core::RowStatus::Skipped => self.row_skipped(),
+        }
+    }
+
+    // --- the status line, always on (the core decides it) ---
+
+    /// The line at rest, with no documents.
+    pub fn status_ready(&self) -> &'static str {
+        self.pick(
+            "Ready: drag or pick .docx documents",
+            "Pronto: trascina o scegli i documenti .docx",
+        )
+    }
+
+    /// The merge phase, before the `Merged` event.
+    pub fn status_fusing(&self) -> &'static str {
+        self.pick("Merging the documents", "Unione dei documenti in corso")
+    }
+
+    /// The suffix asking for a refresh when the filter is stale (D3).
+    pub fn status_stale_suffix(&self) -> &'static str {
+        self.pick(
+            " (filter changed: press Refresh)",
+            " (filtro modificato: premi Aggiorna)",
+        )
+    }
+
+    /// The queue at rest: "Queued: 3 documents".
+    pub fn status_queued(&self, count: usize) -> String {
+        format!(
+            "{} {}",
+            self.pick("Queued:", "In coda:"),
+            match self.lang {
+                Lang::En => plural(count, "document", "documents"),
+                Lang::It => plural(count, "documento", "documenti"),
+            }
+        )
+    }
+
+    /// One entry being converted.
+    pub fn status_converting(&self, done: usize, total: usize, name: &str) -> String {
+        format!(
+            "{} {done}/{total} - {name}",
+            self.pick("Converting", "Conversione")
+        )
+    }
+
+    /// One entry converted.
+    pub fn status_converted(
+        &self,
+        done: usize,
+        total: usize,
+        name: &str,
+        pages: usize,
+        ms: u128,
+    ) -> String {
+        format!(
+            "{} {done}/{total} - {name} - {} - {ms} ms",
+            self.pick("Done", "Completato"),
+            self.status_pages(pages)
+        )
+    }
+
+    /// One entry failed.
+    pub fn status_failed(&self, done: usize, total: usize, name: &str, error: &str) -> String {
+        format!(
+            "{} {done}/{total} - {name} - {error}",
+            self.pick("Failed", "Errore")
+        )
+    }
+
+    /// One entry skipped.
+    pub fn status_skipped(&self, done: usize, total: usize, name: &str) -> String {
+        format!(
+            "{} {done}/{total} - {name}",
+            self.pick("Skipped", "Saltato")
+        )
+    }
+
+    /// The end-of-run summary.
+    pub fn status_done(&self, converted: usize, failed: usize, skipped: usize) -> String {
+        match self.lang {
+            Lang::En => {
+                format!("Done: {converted} converted - {failed} failed - {skipped} skipped")
+            }
+            Lang::It => format!(
+                "Completato: {converted} convertiti - {failed} con errore - {skipped} saltati"
+            ),
+        }
+    }
+
+    /// The total pages of the summary.
+    pub fn status_pages(&self, pages: usize) -> String {
+        match self.lang {
+            Lang::En => plural(pages, "page", "pages"),
+            Lang::It => plural(pages, "pagina", "pagine"),
+        }
+    }
+
+    /// The merge outcome of the summary.
+    pub fn status_merged(&self, files: usize, pages: usize) -> String {
+        format!(
+            "{}: {} - {}",
+            self.pick("Merged PDF", "PDF unito"),
+            match self.lang {
+                Lang::En => plural(files, "document", "documents"),
+                Lang::It => plural(files, "documento", "documenti"),
+            },
+            self.status_pages(pages)
+        )
+    }
+
+    /// The elapsed time of a run (T15e D10): seconds, one decimal -
+    /// the decimal separator is a language fact (period in English,
+    /// comma in Italian).
+    pub fn elapsed_seconds(&self, ms: u64) -> String {
+        match self.lang {
+            Lang::En => format!("{:.1} s", ms as f64 / 1000.0),
+            Lang::It => format!("{:.1} s", ms as f64 / 1000.0).replace('.', ","),
+        }
+    }
+
+    /// The elapsed-time footer of the summary: "in 1.4 s" / "in 1,4 s".
+    pub fn status_in_elapsed(&self, ms: u64) -> String {
+        format!("{} {}", self.pick("in", "in"), self.elapsed_seconds(ms))
+    }
+
+    // --- the output row under the list ---
+
+    /// The output row for the current choice: the anchored
+    /// destination with its policy, the merged PDF, or the
+    /// not-yet-anchored placeholder. The parenthetical speaks in
+    /// lowercase (the radio labels are capitalized).
+    pub fn output_row(&self, output: Option<&crate::core::OutputChoice>) -> String {
+        match output {
+            Some(crate::core::OutputChoice::Separate { dir, existing }) => format!(
+                "{} {} ({}, {})",
+                self.pick("Destination:", "Destinazione:"),
+                dir.display(),
+                self.pick("one PDF per document", "un PDF per documento"),
+                self.existing_policy(*existing)
+            ),
+            Some(crate::core::OutputChoice::Merge { file }) => format!(
+                "{} {} ({})",
+                self.pick("Destination:", "Destinazione:"),
+                file.display(),
+                self.pick("one merged PDF", "un unico PDF unito")
+            ),
+            None => self.output_none().to_owned(),
+        }
+    }
+
+    /// The collision policy for the output row.
+    pub fn existing_policy(&self, existing: batch::ExistingFiles) -> &'static str {
+        match existing {
+            batch::ExistingFiles::Overwrite => self.pick("overwrite", "sovrascrivi"),
+            batch::ExistingFiles::Skip => self.pick("skip existing", "salta gli esistenti"),
+            batch::ExistingFiles::Error => self.pick("error if existing", "errore se esistenti"),
+        }
+    }
+
+    // --- dialogs ---
+
+    /// The filters of the document-open dialog.
+    pub fn open_docx_filters(&self) -> &'static str {
+        self.pick(
+            "Word documents (*.docx)|All files (*.*)",
+            "Documenti Word (*.docx)|Tutti i file (*.*)",
+        )
+    }
+
+    /// The filters of the PDF-save dialog.
+    pub fn save_pdf_filters(&self) -> &'static str {
+        self.pick(
+            "PDF documents (*.pdf)|All files (*.*)",
+            "Documenti PDF (*.pdf)|Tutti i file (*.*)",
+        )
+    }
+
+    pub fn msg_no_documents(&self) -> &'static str {
+        self.pick(
+            "Add some .docx documents first.",
+            "Aggiungi prima qualche documento .docx.",
+        )
+    }
+
+    pub fn msg_empty_plan(&self) -> &'static str {
+        self.pick(
+            "The list is empty: nothing to convert.",
+            "L'elenco è vuoto: niente da convertire.",
+        )
+    }
+
+    /// A path that cannot be added.
+    pub fn msg_invalid_root(&self, path: &std::path::Path) -> String {
+        format!(
+            "{}\n{}",
+            self.pick(
+                "This path cannot be added:",
+                "Questo percorso non può essere aggiunto:"
+            ),
+            path.display()
+        )
+    }
+
+    /// An invalid pattern.
+    pub fn msg_invalid_pattern(&self, message: &str) -> String {
+        format!(
+            "{}\n{message}",
+            self.pick(
+                "The name filter is not valid:",
+                "Il filtro nomi non è valido:"
+            )
+        )
+    }
+
+    /// The engine did not start.
+    pub fn msg_engine_failed(&self, message: &str) -> String {
+        format!(
+            "{}\n{message}",
+            self.pick(
+                "The conversion engine could not start:",
+                "Il motore di conversione non è partito:"
+            )
+        )
+    }
+
+    /// The run failed on a write.
+    pub fn msg_run_failed(&self, message: &str) -> String {
+        format!(
+            "{}\n{message}",
+            self.pick("The conversion failed:", "La conversione è fallita:")
+        )
+    }
+
+    /// The worker thread is gone.
+    pub fn msg_worker_gone(&self) -> &'static str {
+        self.pick(
+            "The conversion process is not responding: restart the application.",
+            "Il processo di conversione non risponde: riavvia l'applicazione.",
+        )
     }
 }

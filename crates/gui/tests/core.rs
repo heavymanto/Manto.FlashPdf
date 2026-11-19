@@ -363,10 +363,7 @@ fn the_idle_line_counts_the_queue_in_italian() {
     let mut session = Session::new(options());
     session.add_paths(&[a, b]).expect("the files add");
     let text = session.status_text();
-    assert!(
-        text.contains("Queued"),
-        "the line counts the queue: {text}"
-    );
+    assert!(text.contains("Queued"), "the line counts the queue: {text}");
     assert!(
         text.contains("2 documents"),
         "the plural is English (the default language, T15k): {text}"
@@ -430,7 +427,7 @@ fn the_finished_line_carries_the_elapsed_time() {
     session.set_run_elapsed(1450);
     let text = session.status_text();
     assert!(
-        text.contains("in 1,4 s"),
+        text.contains("in 1.4 s"),
         "the finished line carries the elapsed time: {text}"
     );
     // A new run starts clean: no stale seconds from the previous one.
@@ -452,7 +449,7 @@ fn the_finished_line_carries_the_elapsed_time() {
     });
     let fresh = session.status_text();
     assert!(
-        !fresh.contains("in 1,4 s"),
+        !fresh.contains("in 1.4 s"),
         "a fresh run carries no stale elapsed time: {fresh}"
     );
 }
@@ -750,10 +747,10 @@ fn apply_merged_closes_the_run() {
     assert_eq!(session.progress().merged, Some((2, 9)));
     let text = session.status_text();
     assert!(
-        text.contains("PDF unito: 2 documenti"),
+        text.contains("Merged PDF: 2 documents"),
         "the line says it: {text}"
     );
-    assert!(text.contains("9 pagine"), "the line carries pages: {text}");
+    assert!(text.contains("9 pages"), "the line carries pages: {text}");
 }
 
 #[test]

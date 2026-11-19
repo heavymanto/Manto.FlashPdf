@@ -172,6 +172,9 @@ pub struct Session {
     /// (click to resolution) and folded into the summary line
     /// (T15e D10). Reset by `start_run`.
     elapsed_ms: Option<u64>,
+    /// The language the status lines speak (T15k): English by
+    /// default, swapped by the shell when the user picks one.
+    texts: crate::texts::Catalog,
 }
 
 impl Session {
@@ -187,6 +190,7 @@ impl Session {
             progress: Progress::default(),
             line: String::new(),
             elapsed_ms: None,
+            texts: crate::texts::Catalog::default(),
         }
     }
 
@@ -226,6 +230,15 @@ impl Session {
     pub fn set_output(&mut self, output: OutputChoice) {
         self.output = Some(output);
         self.rebuild();
+    }
+
+    /// Swaps the language of the status lines (T15k): English by
+    /// default, Italian (or back) when the user picks. The idle and
+    /// summary lines re-derive on read, so they re-speak at once; a
+    /// line mid-run keeps the old language until the next event - it
+    /// is transient and the next event speaks anew.
+    pub fn set_language(&mut self, lang: crate::lang::Lang) {
+        self.texts = crate::texts::Catalog::new(lang);
     }
 
     /// The current output, if the session has one.
@@ -323,7 +336,8 @@ impl Session {
                 self.progress.state = RunState::Running;
                 self.rows[index].status = RowStatus::Working;
                 self.line =
-                    crate::texts::status_converting(index + 1, self.rows.len(), &file_name(&input));
+                    self.texts
+                        .status_converting(index + 1, self.rows.len(), &file_name(&input));
             }
             BatchEvent::Converted { index, pages, ms } => {
                 if index >= self.rows.len() {
@@ -335,7 +349,7 @@ impl Session {
                 self.progress.done += 1;
                 self.progress.converted += 1;
                 self.progress.pages += pages;
-                self.line = crate::texts::status_converted(
+                self.line = self.texts.status_converted(
                     index + 1,
                     self.rows.len(),
                     &self.rows[index].name,
@@ -352,7 +366,7 @@ impl Session {
                 self.rows[index].status = RowStatus::Failed(error.to_string());
                 self.progress.done += 1;
                 self.progress.failed += 1;
-                self.line = crate::texts::status_failed(
+                self.line = self.texts.status_failed(
                     index + 1,
                     self.rows.len(),
                     &self.rows[index].name,
@@ -368,11 +382,9 @@ impl Session {
                 self.rows[index].status = RowStatus::Skipped;
                 self.progress.done += 1;
                 self.progress.skipped += 1;
-                self.line = crate::texts::status_skipped(
-                    index + 1,
-                    self.rows.len(),
-                    &self.rows[index].name,
-                );
+                self.line =
+                    self.texts
+                        .status_skipped(index + 1, self.rows.len(), &self.rows[index].name);
                 self.close_if_complete();
             }
             BatchEvent::Merged { files, pages } => {
@@ -422,42 +434,40 @@ impl Session {
         let mut text = match self.progress.state {
             RunState::Idle => {
                 if self.rows.is_empty() {
-                    crate::texts::STATUS_READY.to_owned()
+                    self.texts.status_ready().to_owned()
                 } else {
-                    crate::texts::status_queued(self.rows.len())
+                    self.texts.status_queued(self.rows.len())
                 }
             }
             RunState::Running => {
                 if self.fusing() {
-                    crate::texts::STATUS_FUSING.to_owned()
+                    self.texts.status_fusing().to_owned()
                 } else {
                     self.line.clone()
                 }
             }
             RunState::Finished => {
                 let progress = &self.progress;
-                let mut text = crate::texts::status_done(
-                    progress.converted,
-                    progress.failed,
-                    progress.skipped,
-                );
+                let mut text =
+                    self.texts
+                        .status_done(progress.converted, progress.failed, progress.skipped);
                 if progress.pages > 0 {
                     text.push_str(" - ");
-                    text.push_str(&crate::texts::status_pages(progress.pages));
+                    text.push_str(&self.texts.status_pages(progress.pages));
                 }
                 if let Some((files, pages)) = progress.merged {
                     text.push_str(" - ");
-                    text.push_str(&crate::texts::status_merged(files, pages));
+                    text.push_str(&self.texts.status_merged(files, pages));
                 }
                 if let Some(ms) = self.elapsed_ms {
-                    text.push_str(" - in ");
-                    text.push_str(&crate::texts::elapsed_seconds(ms));
+                    text.push_str(" - ");
+                    text.push_str(&self.texts.status_in_elapsed(ms));
                 }
                 text
             }
         };
         if self.progress.state != RunState::Running && self.is_stale() {
-            text.push_str(crate::texts::STATUS_STALE_SUFFIX);
+            text.push_str(self.texts.status_stale_suffix());
         }
         text
     }
