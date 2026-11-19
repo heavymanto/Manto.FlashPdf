@@ -858,11 +858,18 @@ mod smoke_tests {
             let mut shell = shell.borrow_mut();
             shell.relayout();
             shell.repaint();
-            shell.window.set_visible(true);
+            // NOTE: no manual set_visible here - the production window
+            // must show itself (this fixture used to mask the missing
+            // VISIBLE flag, found by the reviser double-clicking the
+            // release exe).
         }
         pump(&shell, 10);
         nwg::unbind_event_handler(&handler);
         let shell = shell.borrow();
+        assert!(
+            shell.window.visible(),
+            "the production window is visible right after the build"
+        );
         assert!(shell.window.handle.hwnd().is_some());
         assert!(shell.list.handle.hwnd().is_some());
         assert!(shell.bar.handle.hwnd().is_some());
