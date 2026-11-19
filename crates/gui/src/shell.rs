@@ -1049,6 +1049,28 @@ mod smoke_tests {
             shell.filter_group.handle.hwnd().is_some(),
             "the filter block is a framed group in the action row"
         );
+        // T15g D12: the open buttons live inside the group - it owns
+        // the whole row from the margin - and the positions are
+        // parent-relative, so the icons report group coordinates.
+        assert_eq!(
+            shell.filter_group.position(),
+            (10, 3),
+            "the action group owns the row from the window margin"
+        );
+        assert_eq!(
+            shell.add_files.position(),
+            (8, 7),
+            "the open-files icon is positioned inside the group"
+        );
+        assert_eq!(
+            shell.add_folder.position(),
+            (56, 7),
+            "the open-folder icon is positioned inside the group"
+        );
+        assert!(
+            shell.convert.position().0 > 700,
+            "Converti stays outside the group, at the far right"
+        );
         // The icon-only buttons carry their Segoe MDL2 glyph as text
         // (D2: zero binary assets, the code is the icon).
         assert_eq!(shell.add_files.text(), "\u{E8A5}");
