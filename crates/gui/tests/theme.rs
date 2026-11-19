@@ -68,9 +68,11 @@ fn the_status_colors_stay_readable_on_their_surface() {
     for theme in ThemeId::ALL {
         let p = theme.palette();
         let surface = luminance(p.surface);
-        for (name, color) in
-            [("ok", p.status_ok), ("failed", p.status_failed), ("stale", p.status_stale)]
-        {
+        for (name, color) in [
+            ("ok", p.status_ok),
+            ("failed", p.status_failed),
+            ("stale", p.status_stale),
+        ] {
             let gap = (luminance(color) - surface).abs();
             assert!(
                 gap > 0.25,
@@ -96,6 +98,12 @@ fn every_palette_field_is_a_color_the_shell_can_set() {
     // three status colors.
     for theme in ThemeId::ALL {
         let p: Palette = theme.palette();
-        let _ = (p.surface, p.text, p.status_ok, p.status_failed, p.status_stale);
+        let _ = (
+            p.surface,
+            p.text,
+            p.status_ok,
+            p.status_failed,
+            p.status_stale,
+        );
     }
 }

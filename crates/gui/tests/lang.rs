@@ -41,7 +41,10 @@ fn unknown_codes_are_rejected() {
 
 #[test]
 fn the_menu_lists_both_languages_english_first() {
-    assert_eq!(gui::lang::Lang::ALL, [gui::lang::Lang::En, gui::lang::Lang::It]);
+    assert_eq!(
+        gui::lang::Lang::ALL,
+        [gui::lang::Lang::En, gui::lang::Lang::It]
+    );
 }
 
 #[test]
