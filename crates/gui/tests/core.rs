@@ -642,6 +642,87 @@ fn apply_report_closes_a_run_without_merge() {
 }
 
 #[test]
+fn start_run_resets_the_previous_run() {
+    // Found while writing the T15 parity gate: the shell reuses one
+    // session for consecutive runs (separate first, then merge), and
+    // the counters of the previous run would pile on the new one.
+    let d = Scratch::new("restart");
+    let a = d.docx("a.docx");
+    let b = d.docx("b.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[a.clone(), b.clone()]).expect("the files add");
+    session.apply(BatchEvent::Started {
+        index: 0,
+        total: 2,
+        input: a,
+    });
+    session.apply(BatchEvent::Converted {
+        index: 0,
+        pages: 2,
+        ms: 5,
+    });
+    session.apply(BatchEvent::Started {
+        index: 1,
+        total: 2,
+        input: b,
+    });
+    session.apply(BatchEvent::Failed {
+        index: 1,
+        error: EngineError::Io("the disk is full".to_owned()),
+    });
+    assert!(matches!(session.progress().state, RunState::Finished));
+    assert_eq!(session.progress().done, 2);
+
+    session.start_run();
+
+    let progress = session.progress();
+    assert!(matches!(progress.state, RunState::Idle), "a fresh run");
+    assert_eq!(progress.total, 2, "the plan is still there");
+    assert_eq!(
+        (progress.done, progress.converted, progress.failed, progress.skipped, progress.pages),
+        (0, 0, 0, 0, 0),
+        "the counters start over"
+    );
+    assert_eq!(progress.merged, None, "the merge summary is cleared");
+    assert!(
+        session
+            .rows()
+            .iter()
+            .all(|row| matches!(row.status, RowStatus::Pending)
+                && row.reason.is_none()
+                && row.ms.is_none()),
+        "every row starts over"
+    );
+
+    // The second run closes again, on its own counters.
+    session.apply(BatchEvent::Started {
+        index: 0,
+        total: 2,
+        input: a,
+    });
+    session.apply(BatchEvent::Converted {
+        index: 0,
+        pages: 3,
+        ms: 7,
+    });
+    session.apply(BatchEvent::Converted {
+        index: 1,
+        pages: 4,
+        ms: 9,
+    });
+    let progress = session.progress();
+    assert!(matches!(progress.state, RunState::Finished));
+    assert_eq!((progress.done, progress.converted, progress.pages), (2, 2, 7));
+    assert!(
+        session
+            .rows()
+            .iter()
+            .all(|row| matches!(row.status, RowStatus::Done)),
+        "the rows track the second run"
+    );
+}
+
+#[test]
 fn set_options_shapes_future_folder_adds() {
     let d = Scratch::new("set-options");
     d.docx("a.docx");
