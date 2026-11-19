@@ -203,6 +203,156 @@ fn folder_recursion_walks_subdirectories() {
     assert_eq!(names, ["a.docx", "c.docx", "d.docx"]);
 }
 
+// --- T15d: the live folder re-scan (the filter as a view, not a gate) ---
+
+#[test]
+fn refresh_rescans_folder_rows_with_the_new_filter() {
+    let d = Scratch::new("rescan-filter");
+    d.docx("a1.docx");
+    d.docx("a2.docx");
+    d.docx("c.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
+    session.set_options(SessionOptions {
+        pattern: Some("a*".to_owned()),
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    });
+    assert!(
+        session.is_stale(),
+        "the pattern changed after the last scan"
+    );
+    session.refresh().expect("the refresh re-scans");
+    let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["a1.docx", "a2.docx"], "the view follows the filter");
+    assert!(!session.is_stale(), "the refresh caught up");
+}
+
+#[test]
+fn refresh_walks_subfolders_when_recursion_turns_on() {
+    let d = Scratch::new("rescan-recursive");
+    d.docx("a.docx");
+    d.docx("sub/d.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
+    session.set_options(SessionOptions {
+        pattern: None,
+        recursive: true,
+        existing: ExistingFiles::Overwrite,
+    });
+    session.refresh().expect("the refresh re-scans");
+    let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["a.docx", "d.docx"]);
+}
+
+#[test]
+fn manual_files_survive_a_refresh_untouched() {
+    let d = Scratch::new("rescan-manual");
+    let manual = d.docx("m.docx");
+    d.docx("folder/a1.docx");
+    d.docx("folder/c1.docx");
+    let folder = d.root.join("folder");
+    let mut session = Session::new(options());
+    session
+        .add_paths(&[manual, folder])
+        .expect("the mixed drop adds");
+    session.set_options(SessionOptions {
+        pattern: Some("a*".to_owned()),
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    });
+    session.refresh().expect("the refresh re-scans");
+    let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["m.docx", "a1.docx"],
+        "the manual file never re-scans, the folder row follows the filter"
+    );
+}
+
+#[test]
+fn refresh_preserves_the_state_of_surviving_rows() {
+    let d = Scratch::new("rescan-keep-state");
+    d.docx("a1.docx");
+    d.docx("a2.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
+    session.apply(BatchEvent::Started {
+        index: 0,
+        total: 2,
+        input: d.root.join("a1.docx"),
+    });
+    session.apply(BatchEvent::Converted {
+        index: 0,
+        pages: 2,
+        ms: 90,
+    });
+    session.set_options(SessionOptions {
+        pattern: Some("a*".to_owned()),
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    });
+    session.refresh().expect("the refresh re-scans");
+    assert_eq!(session.rows().len(), 2);
+    assert!(
+        matches!(session.rows()[0].status, RowStatus::Done),
+        "a surviving row keeps its outcome"
+    );
+    assert_eq!(session.rows()[0].ms, Some(90));
+    assert!(matches!(session.rows()[1].status, RowStatus::Pending));
+}
+
+#[test]
+fn refresh_with_an_invalid_pattern_is_a_typed_error_and_changes_nothing() {
+    let d = Scratch::new("rescan-bad-pattern");
+    d.docx("a1.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
+    session.set_options(SessionOptions {
+        pattern: Some("a/b".to_owned()),
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    });
+    match session.refresh() {
+        Err(GuiError::InvalidPattern(_)) => {}
+        other => panic!("a typed InvalidPattern, not {other:?}"),
+    }
+    let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["a1.docx"], "the failed refresh is atomic");
+    assert!(session.is_stale(), "still stale after the failure");
+}
+
+#[test]
+fn a_vanished_folder_at_refresh_is_a_typed_invalid_root() {
+    let d = Scratch::new("rescan-missing-root");
+    d.docx("a1.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
+    fs::remove_dir_all(&d.root).expect("the scratch folder goes away");
+    match session.refresh() {
+        Err(GuiError::InvalidRoot(path)) => assert_eq!(path, d.root),
+        other => panic!("a typed InvalidRoot, not {other:?}"),
+    }
+    let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["a1.docx"], "the failed refresh is atomic");
+}
+
+#[test]
+fn refresh_without_folder_entries_is_a_noop() {
+    let d = Scratch::new("rescan-noop");
+    let a = d.docx("a.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[a]).expect("the file adds");
+    session.set_options(SessionOptions {
+        pattern: Some("zzz*".to_owned()),
+        recursive: true,
+        existing: ExistingFiles::Skip,
+    });
+    session.refresh().expect("the refresh is a no-op");
+    assert_eq!(session.rows().len(), 1, "manual files never re-scan");
+    assert!(!session.is_stale(), "nothing left to catch up");
+}
+
 #[test]
 fn missing_folder_is_a_typed_invalid_root() {
     let d = Scratch::new("missing-root");
