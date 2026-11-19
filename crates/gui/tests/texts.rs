@@ -92,7 +92,9 @@ fn italian_plurals() {
 fn the_status_line_color_law() {
     let dir = scratch("colors");
     let mut session = Session::new(options());
-    session.add_paths(&[dir]).expect("the folder adds");
+    session
+        .add_paths(std::slice::from_ref(&dir))
+        .expect("the folder adds");
     assert_eq!(
         session.status_color(),
         texts::COLOR_OK,
@@ -138,4 +140,5 @@ fn the_status_line_color_law() {
         texts::COLOR_FAILED,
         "a failure outranks a stale filter"
     );
+    let _ = fs::remove_dir_all(&dir);
 }

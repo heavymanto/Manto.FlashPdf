@@ -41,11 +41,16 @@ docx-model = { path = "../docx-model" }
 # docked `Label`: the nwg `StatusBar` control is unusable (its
 # `hook_parent_resize` fails on every nwg window, evidence
 # `TMP\t15\smoke\sbprobe`), so the `status-bar` feature stays out.
-# The ratified `menu`/`listbox`/`tooltip` are unused by the minimal
-# T15 surface.
+# T15d errata (deferred ratification): the restyling turns the
+# status line into a `RichLabel` (the only colorable control without
+# owner-draw `unsafe`) and adds the `tooltip` control for the
+# icon-only buttons - `rich-textbox` pulls `newline-converter` 0.2.2
+# (MIT, Sacra 9 compatible). The ratified `menu`/`listbox` stay out.
 native-windows-gui = { version = "1.0.13", default-features = false, features = [
     "file-dialog",
     "progress-bar",
     "list-view",
     "animation-timer",
+    "tooltip",
+    "rich-textbox",
 ] }

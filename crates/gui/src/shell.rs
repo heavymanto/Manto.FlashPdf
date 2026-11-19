@@ -25,6 +25,7 @@ use batch::{BatchEvent, BatchPlan, BatchReport, ExistingFiles, Progress};
 use engine::{Engine, EngineOptions};
 
 use crate::core::{OutputChoice, RowStatus, RunState, Session, SessionOptions};
+use crate::texts;
 
 /// How often the UI thread wakes up to drain the worker channel
 /// (sonda T15 stadio 0: 30 ms balances tail latency and wake-ups).
@@ -51,9 +52,11 @@ pub struct Shell {
     window: nwg::Window,
     add_files: nwg::Button,
     add_folder: nwg::Button,
+    refresh: nwg::Button,
     convert: nwg::Button,
     choose_output: nwg::Button,
     open_output: nwg::Button,
+    filter_label: nwg::Label,
     pattern: nwg::TextInput,
     recursive: nwg::CheckBox,
     skip_existing: nwg::CheckBox,
@@ -62,7 +65,10 @@ pub struct Shell {
     out_label: nwg::Label,
     list: nwg::ListView,
     bar: nwg::ProgressBar,
-    status: nwg::Label,
+    status: nwg::RichLabel,
+    tip: nwg::Tooltip,
+    icon_font: nwg::Font,
+    convert_font: nwg::Font,
     timer: nwg::AnimationTimer,
     file_dialog: nwg::FileDialog,
     folder_dialog: nwg::FileDialog,
@@ -95,9 +101,11 @@ impl Shell {
             window: Default::default(),
             add_files: Default::default(),
             add_folder: Default::default(),
+            refresh: Default::default(),
             convert: Default::default(),
             choose_output: Default::default(),
             open_output: Default::default(),
+            filter_label: Default::default(),
             pattern: Default::default(),
             recursive: Default::default(),
             skip_existing: Default::default(),
@@ -107,6 +115,9 @@ impl Shell {
             list: Default::default(),
             bar: Default::default(),
             status: Default::default(),
+            tip: Default::default(),
+            icon_font: Default::default(),
+            convert_font: Default::default(),
             timer: Default::default(),
             file_dialog: Default::default(),
             folder_dialog: Default::default(),
@@ -119,6 +130,18 @@ impl Shell {
             reveal: None,
         };
 
+        // The typography of the restyling (D2/D5): the icon buttons
+        // speak Segoe MDL2 Assets (the glyph is the text, zero
+        // binary assets), Converti is the only bold, larger word.
+        nwg::Font::builder()
+            .family(texts::ICON_FONT_FAMILY)
+            .size(17)
+            .build(&mut shell.icon_font)?;
+        nwg::Font::builder()
+            .size(15)
+            .weight(700)
+            .build(&mut shell.convert_font)?;
+
         nwg::Window::builder()
             .flags(
                 nwg::WindowFlags::WINDOW
@@ -126,103 +149,134 @@ impl Shell {
                     | nwg::WindowFlags::MAXIMIZE_BOX
                     | nwg::WindowFlags::VISIBLE,
             )
-            .size((1020, 640))
+            .size((920, 580))
             .position((110, 70))
-            .title("MantoConvertPdf")
+            .title(texts::TITLE)
             .accept_files(true)
             .build(&mut shell.window)?;
 
+        // The action row: two icon buttons on the left, the one bold
+        // word on the right (D6).
         nwg::Button::builder()
-            .text("Add documents...")
-            .size((150, 32))
+            .text(texts::GLYPH_ADD_FILES)
+            .font(Some(&shell.icon_font))
+            .size((44, 34))
             .position((10, 8))
             .parent(&shell.window)
             .build(&mut shell.add_files)?;
         nwg::Button::builder()
-            .text("Add folder...")
-            .size((150, 32))
-            .position((170, 8))
+            .text(texts::GLYPH_ADD_FOLDER)
+            .font(Some(&shell.icon_font))
+            .size((44, 34))
+            .position((58, 8))
             .parent(&shell.window)
             .build(&mut shell.add_folder)?;
         nwg::Button::builder()
-            .text("Convert")
-            .size((200, 36))
-            .position((810, 6))
+            .text(texts::CONVERT)
+            .font(Some(&shell.convert_font))
+            .size((200, 40))
+            .position((710, 5))
             .parent(&shell.window)
             .build(&mut shell.convert)?;
 
+        // The filter row: the label, the pattern, the explicit
+        // refresh, the recursion (D3/D6).
+        nwg::Label::builder()
+            .text(texts::FILTER_LABEL)
+            .size((80, 22))
+            .position((10, 50))
+            .parent(&shell.window)
+            .build(&mut shell.filter_label)?;
         nwg::TextInput::builder()
             .text("")
-            .size((140, 24))
-            .position((10, 48))
+            .size((220, 24))
+            .position((92, 48))
             .parent(&shell.window)
             .build(&mut shell.pattern)?;
+        nwg::Button::builder()
+            .text(texts::GLYPH_REFRESH)
+            .font(Some(&shell.icon_font))
+            .size((36, 28))
+            .position((318, 46))
+            .parent(&shell.window)
+            .build(&mut shell.refresh)?;
         nwg::CheckBox::builder()
-            .text("Recursive")
-            .size((110, 26))
-            .position((158, 46))
+            .text(texts::RECURSIVE)
+            .size((200, 26))
+            .position((362, 46))
             .parent(&shell.window)
             .build(&mut shell.recursive)?;
-        nwg::CheckBox::builder()
-            .text("Skip existing")
-            .size((130, 26))
-            .position((276, 46))
+
+        nwg::ListView::builder()
+            .size((900, 300))
+            .position((10, 82))
             .parent(&shell.window)
-            .build(&mut shell.skip_existing)?;
+            .build(&mut shell.list)?;
+        shell
+            .list
+            .insert_column(column(0, texts::COLUMN_DOCUMENT, 280));
+        shell
+            .list
+            .insert_column(column(1, texts::COLUMN_STATUS, 110));
+        shell.list.insert_column(column(2, texts::COLUMN_TIME, 90));
+        shell
+            .list
+            .insert_column(column(3, texts::COLUMN_REASONS, 400));
+
+        // The output block, under the list (D6): the destination
+        // line with its chooser, then the mode radios and the skip.
+        nwg::Label::builder()
+            .text(texts::OUTPUT_NONE)
+            .size((844, 22))
+            .position((10, 392))
+            .parent(&shell.window)
+            .build(&mut shell.out_label)?;
+        nwg::Button::builder()
+            .text(texts::GLYPH_CHOOSE_OUTPUT)
+            .font(Some(&shell.icon_font))
+            .size((44, 30))
+            .position((866, 388))
+            .parent(&shell.window)
+            .build(&mut shell.choose_output)?;
         nwg::RadioButton::builder()
-            .text("Separate PDFs")
-            .size((140, 26))
-            .position((414, 46))
+            .text(texts::SEPARATE)
+            .size((180, 26))
+            .position((10, 424))
             .check_state(nwg::RadioButtonState::Checked)
             .parent(&shell.window)
             .build(&mut shell.separate)?;
         nwg::RadioButton::builder()
-            .text("One merged PDF")
-            .size((150, 26))
-            .position((560, 46))
+            .text(texts::MERGE)
+            .size((180, 26))
+            .position((194, 424))
             .parent(&shell.window)
             .build(&mut shell.merge)?;
-        nwg::Button::builder()
-            .text("Choose output...")
-            .size((200, 30))
-            .position((810, 44))
+        nwg::CheckBox::builder()
+            .text(texts::SKIP_EXISTING)
+            .size((250, 26))
+            .position((388, 424))
             .parent(&shell.window)
-            .build(&mut shell.choose_output)?;
+            .build(&mut shell.skip_existing)?;
 
-        nwg::Label::builder()
-            .text("Output: (add documents to anchor it)")
-            .size((1000, 22))
-            .position((10, 80))
-            .parent(&shell.window)
-            .build(&mut shell.out_label)?;
-
-        nwg::ListView::builder()
-            .size((1000, 420))
-            .position((10, 108))
-            .parent(&shell.window)
-            .build(&mut shell.list)?;
-        shell.list.insert_column(column(0, "Document", 300));
-        shell.list.insert_column(column(1, "Status", 110));
-        shell.list.insert_column(column(2, "Time", 90));
-        shell.list.insert_column(column(3, "Fallback reasons", 470));
-
+        // The progress row and the always-on status line (D5/D6).
         nwg::ProgressBar::builder()
-            .size((790, 22))
-            .position((10, 556))
+            .size((844, 22))
+            .position((10, 490))
             .parent(&shell.window)
             .build(&mut shell.bar)?;
         nwg::Button::builder()
-            .text("Open output folder")
-            .size((200, 30))
-            .position((810, 552))
+            .text(texts::GLYPH_OPEN_OUTPUT)
+            .font(Some(&shell.icon_font))
+            .size((44, 30))
+            .position((866, 486))
             .parent(&shell.window)
             .build(&mut shell.open_output)?;
         shell.open_output.set_enabled(false);
 
-        nwg::Label::builder()
+        nwg::RichLabel::builder()
             .text("")
-            .size((1000, 30))
-            .position((0, 610))
+            .size((900, 30))
+            .position((0, 540))
             .parent(&shell.window)
             .build(&mut shell.status)?;
 
@@ -235,15 +289,30 @@ impl Shell {
         nwg::FileDialog::builder()
             .action(nwg::FileDialogAction::Open)
             .multiselect(true)
-            .filters("Word documents(*.docx)|All files(*.*)")
+            .filters(texts::OPEN_DOCX_FILTERS)
             .build(&mut shell.file_dialog)?;
         nwg::FileDialog::builder()
             .action(nwg::FileDialogAction::OpenDirectory)
             .build(&mut shell.folder_dialog)?;
         nwg::FileDialog::builder()
             .action(nwg::FileDialogAction::Save)
-            .filters("PDF documents(*.pdf)|All files(*.*)")
+            .filters(texts::SAVE_PDF_FILTERS)
             .build(&mut shell.save_dialog)?;
+
+        // One tooltip control carries the explanation of every
+        // icon-only button (D2): the languages hook here, not in the
+        // layout.
+        nwg::Tooltip::builder().build(&mut shell.tip)?;
+        shell.tip.register(&shell.add_files, texts::ADD_FILES_TIP);
+        shell.tip.register(&shell.add_folder, texts::ADD_FOLDER_TIP);
+        shell.tip.register(&shell.refresh, texts::REFRESH_TIP);
+        shell.tip.register(&shell.convert, texts::CONVERT_TIP);
+        shell
+            .tip
+            .register(&shell.choose_output, texts::CHOOSE_OUTPUT_TIP);
+        shell
+            .tip
+            .register(&shell.open_output, texts::OPEN_OUTPUT_TIP);
 
         Ok(shell)
     }
@@ -277,11 +346,23 @@ impl Shell {
     fn add(&mut self, paths: &[PathBuf]) {
         if let Err(error) = self.session.add_paths(paths) {
             modal_error(&match error {
-                crate::core::GuiError::InvalidRoot(path) => {
-                    format!("this path cannot be added:\n{}", path.display())
-                }
+                crate::core::GuiError::InvalidRoot(path) => texts::msg_invalid_root(&path),
                 crate::core::GuiError::InvalidPattern(message) => {
-                    format!("the name pattern is not valid:\n{message}")
+                    texts::msg_invalid_pattern(&message)
+                }
+            });
+        }
+        self.repaint();
+    }
+
+    /// Re-scans the folder rows with the current filter (D3): the
+    /// explicit refresh of the "filter as a view" law.
+    fn on_refresh(&mut self) {
+        if let Err(error) = self.session.refresh() {
+            modal_error(&match error {
+                crate::core::GuiError::InvalidRoot(path) => texts::msg_invalid_root(&path),
+                crate::core::GuiError::InvalidPattern(message) => {
+                    texts::msg_invalid_pattern(&message)
                 }
             });
         }
@@ -382,16 +463,16 @@ impl Shell {
             return;
         }
         let Some(plan) = self.session.plan() else {
-            modal_info("MantoConvertPdf", "Add some .docx documents first.");
+            modal_info(texts::TITLE, texts::MSG_NO_DOCUMENTS);
             return;
         };
         if plan.entries.is_empty() {
-            modal_info("MantoConvertPdf", "The plan is empty: nothing to convert.");
+            modal_info(texts::TITLE, texts::MSG_EMPTY_PLAN);
             return;
         }
         let plan = plan.clone();
         if self.worker_tx.send(plan).is_err() {
-            modal_error("the worker is gone: restart the application");
+            modal_error(texts::MSG_WORKER_GONE);
             return;
         }
         self.running = true;
@@ -433,13 +514,13 @@ impl Shell {
                     self.running = false;
                     self.set_controls_running(false);
                     self.convert.set_enabled(false);
-                    modal_error(&format!("the engine could not start:\n{message}"));
+                    modal_error(&texts::msg_engine_failed(&message));
                     self.repaint();
                 }
                 Ok(ToUi::RunFailed(message)) => {
                     self.running = false;
                     self.set_controls_running(false);
-                    modal_error(&format!("the run failed:\n{message}"));
+                    modal_error(&texts::msg_run_failed(&message));
                     self.repaint();
                 }
                 Err(_) => break,
@@ -474,6 +555,7 @@ impl Shell {
         let enabled = !running;
         self.add_files.set_enabled(enabled);
         self.add_folder.set_enabled(enabled);
+        self.refresh.set_enabled(enabled);
         self.convert.set_enabled(enabled);
         self.choose_output.set_enabled(enabled);
         self.pattern.set_enabled(enabled);
@@ -494,6 +576,12 @@ impl Shell {
                 column_index: 0,
                 text: Some(String::new()),
             });
+        }
+        // A refresh can shrink the view (T15d D3: the filter as a
+        // view): the extra rows go away, the survivors keep their
+        // place.
+        while self.list.len() > rows.len() {
+            self.list.remove_item(self.list.len() - 1);
         }
         for (i, row) in rows.iter().enumerate() {
             let time = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
@@ -528,6 +616,17 @@ impl Shell {
         }
 
         self.status.set_text(&self.session.status_text());
+        // The color of the line follows the same law the core
+        // decides for the sentence (D5): the format is re-applied
+        // after every text change, the rich edit resets it.
+        let color = self.session.status_color();
+        self.status.set_char_format(
+            0..self.status.len(),
+            &nwg::CharFormat {
+                text_color: Some(color),
+                ..Default::default()
+            },
+        );
         self.out_label
             .set_text(&output_label(self.session.output()));
     }
@@ -539,45 +638,55 @@ impl Shell {
         let (w, h) = (w as i32, h as i32);
         const M: i32 = 10;
 
+        // The action row (D6).
         self.add_files.set_position(M, 8);
-        self.add_files.set_size(150, 32);
-        self.add_folder.set_position(M + 160, 8);
-        self.add_folder.set_size(150, 32);
-        self.convert.set_position(w - M - 200, 6);
-        self.convert.set_size(200, 36);
+        self.add_files.set_size(44, 34);
+        self.add_folder.set_position(M + 48, 8);
+        self.add_folder.set_size(44, 34);
+        self.convert.set_position(w - M - 200, 5);
+        self.convert.set_size(200, 40);
 
-        self.pattern.set_position(M, 48);
-        self.pattern.set_size(140, 24);
-        self.recursive.set_position(M + 148, 46);
-        self.recursive.set_size(110, 26);
-        self.skip_existing.set_position(M + 266, 46);
-        self.skip_existing.set_size(130, 26);
-        self.separate.set_position(M + 404, 46);
-        self.separate.set_size(140, 26);
-        self.merge.set_position(M + 550, 46);
-        self.merge.set_size(150, 26);
-        self.choose_output.set_position(w - M - 200, 44);
-        self.choose_output.set_size(200, 30);
+        // The filter row.
+        self.filter_label.set_position(M, 50);
+        self.filter_label.set_size(80, 22);
+        self.pattern.set_position(M + 82, 48);
+        self.pattern.set_size(220, 24);
+        self.refresh.set_position(M + 308, 46);
+        self.refresh.set_size(36, 28);
+        self.recursive.set_position(M + 352, 46);
+        self.recursive.set_size(200, 26);
 
-        self.out_label.set_position(M, 80);
-        self.out_label.set_size((w - 2 * M) as u32, 22);
-
-        let top = 108;
-        let bottom = h - 96;
+        // The list, from the filter row to the output block.
+        let top = 82;
+        let bottom = h - 188;
         self.list.set_position(M, top);
         self.list
             .set_size((w - 2 * M) as u32, (bottom - top).max(80) as u32);
 
-        self.bar.set_position(M, h - 84);
-        self.bar.set_size((w - 2 * M - 210).max(200) as u32, 22);
-        self.open_output.set_position(w - M - 200, h - 88);
-        self.open_output.set_size(200, 30);
+        // The output block under the list.
+        self.out_label.set_position(M, h - 186);
+        self.out_label.set_size((w - 2 * M - 52) as u32, 22);
+        self.choose_output.set_position(w - M - 44, h - 190);
+        self.choose_output.set_size(44, 30);
+        self.separate.set_position(M, h - 154);
+        self.separate.set_size(180, 26);
+        self.merge.set_position(M + 184, h - 154);
+        self.merge.set_size(180, 26);
+        self.skip_existing.set_position(M + 378, h - 154);
+        self.skip_existing.set_size(250, 26);
+
+        // The progress row.
+        self.bar.set_position(M, h - 92);
+        self.bar.set_size((w - 2 * M - 52).max(200) as u32, 22);
+        self.open_output.set_position(w - M - 44, h - 96);
+        self.open_output.set_size(44, 30);
 
         // The status line docks at the very bottom, full width: it
-        // is always on and always tells the run (the nwg StatusBar
-        // control is unusable here - its `hook_parent_resize` fails
-        // on every nwg window, evidence `TMP\t15\smoke\sbprobe`).
-        self.status.set_position(0, h - 30);
+        // is always on, colored (D5), and always tells the run (the
+        // nwg StatusBar control is unusable here - its
+        // `hook_parent_resize` fails on every nwg window, evidence
+        // `TMP\t15\smoke\sbprobe`).
+        self.status.set_position(0, h - 36);
         self.status.set_size(w as u32, 30);
     }
 
@@ -623,6 +732,7 @@ fn bind_shell(shell: &Rc<RefCell<Shell>>) -> nwg::EventHandler {
     let window = shell.borrow().window.handle;
     let add_files = shell.borrow().add_files.handle;
     let add_folder = shell.borrow().add_folder.handle;
+    let refresh = shell.borrow().refresh.handle;
     let convert = shell.borrow().convert.handle;
     let choose_output = shell.borrow().choose_output.handle;
     let open_output = shell.borrow().open_output.handle;
@@ -643,6 +753,8 @@ fn bind_shell(shell: &Rc<RefCell<Shell>>) -> nwg::EventHandler {
                     shell.on_add_files();
                 } else if handle == add_folder {
                     shell.on_add_folder();
+                } else if handle == refresh {
+                    shell.on_refresh();
                 } else if handle == convert {
                     shell.on_convert();
                 } else if handle == choose_output {
@@ -743,30 +855,22 @@ fn column(index: i32, text: &str, width: i32) -> nwg::InsertListViewColumn {
 /// The row status as the list shows it.
 fn status_label(status: &RowStatus) -> &'static str {
     match status {
-        RowStatus::Pending => "Queued",
-        RowStatus::Working => "Converting...",
-        RowStatus::Done => "Done",
-        RowStatus::Failed(_) => "Failed",
-        RowStatus::Skipped => "Skipped",
+        RowStatus::Pending => texts::ROW_PENDING,
+        RowStatus::Working => texts::ROW_WORKING,
+        RowStatus::Done => texts::ROW_DONE,
+        RowStatus::Failed(_) => texts::ROW_FAILED,
+        RowStatus::Skipped => texts::ROW_SKIPPED,
     }
 }
 
 /// The output line under the options.
 fn output_label(output: Option<&OutputChoice>) -> String {
     match output {
-        Some(OutputChoice::Separate { dir, existing }) => format!(
-            "Output: {} (one PDF per document, {})",
-            dir.display(),
-            match existing {
-                ExistingFiles::Overwrite => "overwrite",
-                ExistingFiles::Skip => "skip existing",
-                ExistingFiles::Error => "error on existing",
-            }
-        ),
-        Some(OutputChoice::Merge { file }) => {
-            format!("Output: {} (one merged PDF)", file.display())
+        Some(OutputChoice::Separate { dir, existing }) => {
+            texts::output_separate(dir, texts::existing_policy(*existing))
         }
-        None => "Output: (add documents to anchor it)".to_owned(),
+        Some(OutputChoice::Merge { file }) => texts::output_merge(file),
+        None => texts::OUTPUT_NONE.to_owned(),
     }
 }
 
@@ -774,7 +878,7 @@ fn output_label(output: Option<&OutputChoice>) -> String {
 /// box pumps messages: the handler re-enters through `try_borrow_mut`
 /// and skips, it never panics.
 fn modal_error(message: &str) {
-    nwg::error_message("MantoConvertPdf", message);
+    nwg::error_message(texts::TITLE, message);
 }
 
 /// A modal information.
@@ -1006,7 +1110,10 @@ mod smoke_tests {
             let mut shell = shell.borrow_mut();
             shell.relayout();
             shell.repaint();
-            shell.session.add_paths(&[dir]).expect("the folder adds");
+            shell
+                .session
+                .add_paths(std::slice::from_ref(&dir))
+                .expect("the folder adds");
             shell.repaint();
             assert_eq!(shell.list.len(), 3);
             // The user types a filter: the line turns stale, the list

@@ -309,12 +309,8 @@ impl Session {
                 }
                 self.progress.state = RunState::Running;
                 self.rows[index].status = RowStatus::Working;
-                self.line = format!(
-                    "Converting {}/{} - {}",
-                    index + 1,
-                    self.rows.len(),
-                    file_name(&input)
-                );
+                self.line =
+                    crate::texts::status_converting(index + 1, self.rows.len(), &file_name(&input));
             }
             BatchEvent::Converted { index, pages, ms } => {
                 if index >= self.rows.len() {
@@ -326,13 +322,12 @@ impl Session {
                 self.progress.done += 1;
                 self.progress.converted += 1;
                 self.progress.pages += pages;
-                self.line = format!(
-                    "Converted {}/{} - {} - {} - {} ms",
+                self.line = crate::texts::status_converted(
                     index + 1,
                     self.rows.len(),
-                    self.rows[index].name,
-                    count_noun(pages, "page"),
-                    ms
+                    &self.rows[index].name,
+                    pages,
+                    ms,
                 );
                 self.close_if_complete();
             }
@@ -344,12 +339,11 @@ impl Session {
                 self.rows[index].status = RowStatus::Failed(error.to_string());
                 self.progress.done += 1;
                 self.progress.failed += 1;
-                self.line = format!(
-                    "Failed {}/{} - {} - {}",
+                self.line = crate::texts::status_failed(
                     index + 1,
                     self.rows.len(),
-                    self.rows[index].name,
-                    error
+                    &self.rows[index].name,
+                    &error.to_string(),
                 );
                 self.close_if_complete();
             }
@@ -361,11 +355,10 @@ impl Session {
                 self.rows[index].status = RowStatus::Skipped;
                 self.progress.done += 1;
                 self.progress.skipped += 1;
-                self.line = format!(
-                    "Skipped {}/{} - {}",
+                self.line = crate::texts::status_skipped(
                     index + 1,
                     self.rows.len(),
-                    self.rows[index].name
+                    &self.rows[index].name,
                 );
                 self.close_if_complete();
             }
@@ -410,41 +403,62 @@ impl Session {
 
     /// The status bar line: what the run is doing, always. The shell
     /// carves it at every repaint - the whole sentence is decided
-    /// here, never in the window.
+    /// here, never in the window. A stale filter (T15d D3) tints the
+    /// line with the refresh hint whenever no run is in flight.
     pub fn status_text(&self) -> String {
-        match self.progress.state {
+        let mut text = match self.progress.state {
             RunState::Idle => {
                 if self.rows.is_empty() {
-                    "Ready: drop or choose the .docx documents".to_owned()
+                    crate::texts::STATUS_READY.to_owned()
                 } else {
-                    format!("{} queued", count_noun(self.rows.len(), "document"))
+                    crate::texts::status_queued(self.rows.len())
                 }
             }
             RunState::Running => {
                 if self.fusing() {
-                    "Fusing the documents".to_owned()
+                    crate::texts::STATUS_FUSING.to_owned()
                 } else {
                     self.line.clone()
                 }
             }
             RunState::Finished => {
                 let progress = &self.progress;
-                let mut text = format!(
-                    "Done: {} converted - {} failed - {} skipped",
-                    progress.converted, progress.failed, progress.skipped
+                let mut text = crate::texts::status_done(
+                    progress.converted,
+                    progress.failed,
+                    progress.skipped,
                 );
                 if progress.pages > 0 {
-                    text.push_str(&format!(" - {}", count_noun(progress.pages, "page")));
+                    text.push_str(" - ");
+                    text.push_str(&crate::texts::status_pages(progress.pages));
                 }
                 if let Some((files, pages)) = progress.merged {
-                    text.push_str(&format!(
-                        " - Merged {} - {}",
-                        count_noun(files, "document"),
-                        count_noun(pages, "page")
-                    ));
+                    text.push_str(" - ");
+                    text.push_str(&crate::texts::status_merged(files, pages));
                 }
                 text
             }
+        };
+        if self.progress.state != RunState::Running && self.is_stale() {
+            text.push_str(crate::texts::STATUS_STALE_SUFFIX);
+        }
+        text
+    }
+
+    /// The color of the status line (T15d D5): red when a row failed
+    /// (a failure outranks everything), orange when the filter is
+    /// staler than the view, green otherwise.
+    pub fn status_color(&self) -> [u8; 3] {
+        if self
+            .rows
+            .iter()
+            .any(|row| matches!(row.status, RowStatus::Failed(_)))
+        {
+            crate::texts::COLOR_FAILED
+        } else if self.is_stale() {
+            crate::texts::COLOR_STALE
+        } else {
+            crate::texts::COLOR_OK
         }
     }
 
@@ -635,13 +649,4 @@ fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string())
-}
-
-/// "1 page" / "3 pages": the status line pluralizes.
-fn count_noun(count: usize, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
-    }
 }

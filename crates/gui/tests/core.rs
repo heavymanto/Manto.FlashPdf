@@ -363,8 +363,14 @@ fn the_idle_line_counts_the_queue_in_italian() {
     let mut session = Session::new(options());
     session.add_paths(&[a, b]).expect("the files add");
     let text = session.status_text();
-    assert!(text.contains("In coda"), "the line counts the queue: {text}");
-    assert!(text.contains("2 documenti"), "the plural is Italian: {text}");
+    assert!(
+        text.contains("In coda"),
+        "the line counts the queue: {text}"
+    );
+    assert!(
+        text.contains("2 documenti"),
+        "the plural is Italian: {text}"
+    );
 }
 
 #[test]
