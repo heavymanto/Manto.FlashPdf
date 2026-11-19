@@ -111,6 +111,12 @@ fn the_settings_popup_is_bilingual() {
         it.settings_tip(),
         "Lingua e tema: si applicano quando premi OK."
     );
+    // The theme names the combo carries, in the language it speaks.
+    use gui::theme::ThemeId;
+    assert_eq!(en.settings_theme_name(ThemeId::Light), "Light");
+    assert_eq!(en.settings_theme_name(ThemeId::Dark), "Dark");
+    assert_eq!(it.settings_theme_name(ThemeId::Light), "Chiaro");
+    assert_eq!(it.settings_theme_name(ThemeId::Dark), "Scuro");
 }
 
 #[test]
