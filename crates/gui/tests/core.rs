@@ -23,6 +23,23 @@ use gui::core::{
     GuiError, OutputChoice, RowStatus, RunState, Session, SessionOptions, feature_name,
 };
 
+#[test]
+fn the_gui_binary_is_named_after_the_product() {
+    // Micro-task T15c (family naming, reviser decision 19 nov 2026):
+    // the GUI binary is `MantoConvertPdf-GUI`, side by side with
+    // `MantoConvertPdf-CLI` - the declaration-test precedent of T14c.
+    let manifest = include_str!("../Cargo.toml");
+    assert!(
+        manifest.contains("[[bin]]"),
+        "the gui crate must declare its binary"
+    );
+    assert!(
+        manifest.contains("name = \"MantoConvertPdf-GUI\""),
+        "the product binary must be MantoConvertPdf-GUI (family naming), \
+         not the old MantoConvertPdf"
+    );
+}
+
 /// Una directory di prova che si ripulisce da sola (Sacra 2: nessun
 /// effetto collaterale sopravvive al test).
 struct Scratch {
