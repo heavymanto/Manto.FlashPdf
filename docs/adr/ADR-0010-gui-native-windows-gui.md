@@ -1,8 +1,16 @@
 # ADR-0010 · Dipendenza GUI: native-windows-gui
 
-**Stato**: accettata (12 nov 2026 — passo 0 di T15 ratificato dal revisore umano
-via question tool: toolkit nwg, ADR approvata, gate confermati; contratto I-13
-approvato nella stessa sessione).
+**Stato**: ritirata (19 nov 2026 — il guscio è passato a eframe/egui alla
+serie T15p–T15t, vedi ADR-0013 e ADR-0014; questa ADR resta come
+registro della decisione originale).
+**Errata (T15t, ratifica differita)**: la dipendenza
+`native-windows-gui` è stata **rimossa** dal `Cargo.toml` di `gui`
+insieme alla feature `smoke` (i test del guscio nwg sono stati
+sostituiti dalla fast lane headless di egui e dalle sonde a finestra
+reale). Restano di ADR-0010: il nome del binario
+`MantoConvertPdf.exe` (poi `MantoConvertPdf-GUI.exe` in ADR-0013),
+l'invariante `cargo tree -p gui` (mai clap, mai serde_json, mai crate
+di logica) e il perimetro Windows-only.
 **Task**: T15 · **Interfaccia**: I-13 (`DOC/Interfacce/I-13-gui.md`, approvata) ·
 **Evidenza**: verbale e sonde `TMP/t15/passo0/` (probe build, censimento
 dipendenze/licenze, diagnosi dlltool)

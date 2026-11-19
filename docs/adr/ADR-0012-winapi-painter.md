@@ -1,8 +1,16 @@
 # ADR-0012 · Dipendenza gui: winapi (il pittore del tema scuro, primo `unsafe` del prodotto)
 
-**Stato**: accettata (19 nov 2026 — decisione del revisore umano via question
-tool nel corso di T15l, opzione «Unsafe confinato nel tema (consigliata)»;
-ratifica formale differita col blocco della serie T15–T15m).
+**Stato**: ritirata (19 nov 2026 — con il guscio nwg, sostituito da
+eframe/egui in ADR-0013; il pittore Win32 non serve più perché egui
+dipinge ogni pixel, e il prodotto è tornato a **zero `unsafe`** alla
+chiusura della serie T15t, come previsto dalle Conseguenze di
+ADR-0013).
+**Errata (T15t, ratifica differita)**: la dipendenza `winapi` diretta di
+`gui` e `src/paint.rs` sono stati **rimossi**. winapi 0.3.9 resta
+nell'albero solo come transitoria di eframe/ratatui (verificato
+`cargo tree -p gui`); nessun `unsafe` nel crate `gui`. L'impegno di
+revisione personale del revisore su `paint.rs` decade per mancanza di
+oggetto.
 **Task**: T15l · **Interfaccia**: I-13 (guscio nwg) · **Evidenza**: verifica
 sul sorgente nwg 1.0.13 (`hook_background_color` / `hook_non_client_size`
 ritornano il brush ma mai `SetTextColor`), question tool in sessione, report

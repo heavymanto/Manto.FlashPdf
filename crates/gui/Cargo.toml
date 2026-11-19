@@ -4,7 +4,7 @@
 
 [package]
 name = "gui"
-description = "Desktop GUI core: the headless session behind MantoConvertPdf.exe (I-13)"
+description = "Desktop GUI of MantoConvertPdf: the headless session (I-13) and the egui shell (ADR-0013)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,9 +14,6 @@ repository.workspace = true
 workspace = true
 
 [features]
-# Smoke test of the nwg shell (T15 stage 3): local bench only, the
-# window needs a desktop. CI runs the fast lane without it.
-smoke = []
 # Slow lane (L3/L4): the parity gate against the CLI batch runs on
 # the local bench only (the testbench tree lives outside the repo,
 # AGENTS.md).
@@ -33,50 +30,14 @@ path = "src/main.rs"
 batch = { path = "../batch" }
 engine = { path = "../engine" }
 docx-model = { path = "../docx-model" }
-# ADR-0010 (T15): the Win32 toolkit of the shell, confined to this
-# crate. Errata (deferred ratification, sonda T15 stadio 0 + the
-# reviser's status bar note): the marshalling is timer-only (no
-# `notice`, no `message-window`), the deprecated `Timer` gives way
-# to `AnimationTimer`. The always-on status line is a manually
-# docked `Label`: the nwg `StatusBar` control is unusable (its
-# `hook_parent_resize` fails on every nwg window, evidence
-# `TMP\t15\smoke\sbprobe`), so the `status-bar` feature stays out.
-# T15d errata (deferred ratification): the restyling turns the
-# status line into a `RichLabel` (the only colorable control without
-# owner-draw `unsafe`) and adds the `tooltip` control for the
-# icon-only buttons - `rich-textbox` pulls `newline-converter` 0.2.2
-# (MIT, Sacra 9 compatible). The ratified `menu`/`listbox` stay out.
-# T15i errata (deferred ratification): `image-decoder` decodes the
-# embedded family PNG and the in-memory play ICO (WIC, win32 internal,
-# no new crates - cargo tree checked).
-native-windows-gui = { version = "1.0.13", default-features = false, features = [
-    "file-dialog",
-    "progress-bar",
-    "list-view",
-    "animation-timer",
-    "tooltip",
-    "rich-textbox",
-    "frame",
-    "image-decoder",
-    # T15m (deferred ratification, errata ADR-0010 pattern): the
-    # settings popup needs the ComboBox control. The code is already
-    # compiled in the library, the feature only opens the module -
-    # zero new crates (cargo tree checked).
-    "combobox",
-] }
-# ADR-0012 (T15l, reviser decision 19 nov 2026 via question tool):
-# the dark painter needs the raw Win32 color calls nwg does not wrap
-# (SetTextColor/SetBkColor/FillRect on WM_CTLCOLORSTATIC and
-# WM_ERASEBKGND). winapi is already in the tree through nwg (0.3.9,
-# MIT OR Apache-2.0) - a direct dependency adds zero new crates. The
-# `unsafe` of the product lives ONLY in `src/paint.rs` (Sacra 7.2:
-# reviser reviews it personally).
-winapi = { version = "0.3", features = ["winuser", "wingdi"] }
-# ADR-0013 (T15p, reviser decisions 19 nov 2026): the shell moves to
-# egui - it paints every pixel, so the MantoPad themes can be copied
-# to the letter (ADR-0014). Confined to this crate, minimal feature
-# set (x11/wayland are dead on Windows, ratified Q4). The 111-crate
-# graph carries a permissive license exception recorded in the ADR.
+# ADR-0013 (T15p, reviser decisions 19 nov 2026): the shell moved
+# from native-windows-gui to egui - it paints every pixel, so the
+# MantoPad themes could be copied to the letter (ADR-0014). The nwg
+# and winapi dependencies of the retired shell are GONE (T15t): the
+# egui shell has zero `unsafe`. Confined to this crate, minimal
+# feature set (x11/wayland are dead on Windows, ratified Q4). The
+# 111-crate graph carries a permissive license exception recorded in
+# the ADR.
 eframe = { version = "0.32", default-features = false, features = [
     "default_fonts",
     "glow",

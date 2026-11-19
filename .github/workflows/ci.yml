@@ -4,6 +4,11 @@
 # part of CI. External dependencies enter the workspace only with an
 # ADR (Sacra 9).
 #
+# The gui crate is EXCLUDED (T15t): the product is Windows-only and
+# its eframe graph is not worth ubuntu system libraries on the CI
+# runner. The gui fast lane runs on the local bench with every gate
+# (test, clippy, fmt, the parity L4 of `tools\bench`).
+#
 # The toolchain is PINNED to the bench rustc (1.99.1, recorded in
 # testbench/manifest-ambiente.json) so the fast lane always lints
 # with the same rustc/rustfmt that formats and tests on the bench:
@@ -31,6 +36,6 @@ jobs:
       - name: cargo fmt
         run: cargo fmt --all --check
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --exclude gui --all-targets -- -D warnings
       - name: cargo test
-        run: cargo test --workspace
+        run: cargo test --workspace --exclude gui
