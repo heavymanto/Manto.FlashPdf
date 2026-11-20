@@ -396,6 +396,18 @@ impl Finestra {
         self.applica_opzioni();
     }
 
+    /// The Enter law of the filter field (the reviser's ask, 21 Nov
+    /// 2026): with text in the field, Enter evaluates as a click on
+    /// the refresh button; an empty field confirms nothing. The paint
+    /// code forwards the key here, the law stays headless (the tests
+    /// reach the same door the window speaks).
+    pub fn conferma_filtro(&mut self) {
+        if self.filtro.trim().is_empty() {
+            return;
+        }
+        self.aggiorna();
+    }
+
     /// Sets the recursive flag of folder adds (the checkbox door).
     pub fn imposta_ricorsivo(&mut self, ricorsivo: bool) {
         self.ricorsivo = ricorsivo;
@@ -896,11 +908,16 @@ impl Finestra {
                     }
                     ui.separator();
                     ui.label(self.tr.filter_label());
-                    if ui
-                        .add(egui::TextEdit::singleline(&mut self.filtro).desired_width(110.0))
-                        .changed()
-                    {
+                    let campo_filtro =
+                        ui.add(egui::TextEdit::singleline(&mut self.filtro).desired_width(110.0));
+                    if campo_filtro.changed() {
                         self.applica_opzioni();
+                    }
+                    // The Enter law of the field (the reviser's ask,
+                    // 21 Nov 2026): with text in it, Enter speaks as
+                    // the refresh button; an empty field stays silent.
+                    if campo_filtro.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        self.conferma_filtro();
                     }
                     // T15v law, applied here too: the recursion
                     // checkbox paints no frame of its own, so its
