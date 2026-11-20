@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! T15s RED: the settings popup of the egui shell (the RustPad D26
-//! law on the egui surface). The popup edits a DRAFT: nothing the
-//! combos touch applies until OK - and OK applies the language and
-//! the theme together, then writes `settings.txt` (the path is
-//! injectable here, so the test never touches the exe's own file).
-//! Cancel and the X of the popup throw the draft away. Headless
+//! T15s/T15y: the settings popup of the egui shell. The reviser's
+//! law (20 nov 2026) abrogates the old draft law: the language and
+//! the theme apply THE MOMENT the combo changes (a live preview - the
+//! window wears the draft while the popup is open); OK keeps what is
+//! worn and writes `settings.txt` (the path is injectable here, so
+//! the test never touches the exe's own file); Cancel - and the X -
+//! revert to what the window wore when the popup opened. Headless
 //! pattern of `tests\finestra.rs` (`ctx.run`, no desktop).
-//! RED: the doors do not exist yet (E0599).
 
 use std::fs;
 use std::path::PathBuf;
@@ -86,7 +86,7 @@ fn the_settings_button_and_the_popup_speak() {
         "Theme:",
         "OK",
         "Cancel",
-        "they apply when you press OK",
+        "they apply as you change them",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
@@ -104,7 +104,7 @@ fn the_settings_button_and_the_popup_speak() {
         "Lingua:",
         "Tema:",
         "Annulla",
-        "si applicano quando premi OK",
+        "si applicano al cambio",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
@@ -115,33 +115,45 @@ fn the_settings_button_and_the_popup_speak() {
 }
 
 #[test]
-fn the_draft_touches_nothing_until_ok() {
-    // The D26 law: the combos edit a draft, the window and the
-    // session keep speaking the current language and wearing the
-    // current theme until OK is pressed.
+fn the_combos_apply_live_and_cancel_reverts() {
+    // The reviser's law (T15y, 20 nov 2026): the theme and the
+    // language apply THE MOMENT the combo changes - the window wears
+    // the draft while the popup is open (a live preview). OK keeps
+    // what is worn and saves it; Cancel (and the X) revert to what
+    // the window wore when the popup opened.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
     giro(&mut f, &ctx);
     f.apri_impostazioni();
-    f.bozza_lingua(Lang::It);
+    // A combo change applies NOW - not at OK.
     f.bozza_tema(ThemeId::Night);
     giro(&mut f, &ctx);
-    assert_eq!(f.tema(), ThemeId::Dark, "the theme is untouched");
+    assert_eq!(
+        f.tema(),
+        ThemeId::Night,
+        "the theme applies at the combo change"
+    );
+    f.bozza_lingua(Lang::It);
+    giro(&mut f, &ctx);
     assert!(
-        f.session().status_text().contains("Ready"),
-        "the language is untouched: {}",
+        f.session().status_text().contains("Pronto"),
+        "the language applies at the combo change: {}",
         f.session().status_text()
     );
     assert!(
         f.impostazioni_aperti(),
-        "the popup stays open while drafting"
+        "the popup stays open while previewing"
     );
-    // Cancel throws the draft away - still untouched, popup closed.
+    // Cancel reverts to what the window wore at open (Dark, English).
     f.annulla_impostazioni();
     giro(&mut f, &ctx);
     assert!(!f.impostazioni_aperti(), "the popup closed");
-    assert_eq!(f.tema(), ThemeId::Dark);
-    assert!(f.session().status_text().contains("Ready"));
+    assert_eq!(f.tema(), ThemeId::Dark, "the theme went back");
+    assert!(
+        f.session().status_text().contains("Ready"),
+        "the language went back: {}",
+        f.session().status_text()
+    );
 }
 
 #[test]
