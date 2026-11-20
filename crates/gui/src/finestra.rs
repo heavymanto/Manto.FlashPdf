@@ -101,6 +101,10 @@ pub struct Finestra {
     /// When the current run started (the elapsed line of the
     /// summary, measured click-to-resolution).
     corsa_iniziata: Option<Instant>,
+    /// The elapsed time of the last RESOLVED run (T15w): the fused
+    /// status row keeps speaking it after the run closes, until the
+    /// next one starts.
+    ultimo_tempo_ms: Option<u64>,
     /// The first output (or the merged PDF) the open-folder door
     /// reveals, set when a run resolves.
     rivela: Option<PathBuf>,
@@ -151,6 +155,7 @@ impl Finestra {
             in_corsa: false,
             motore_morto: false,
             corsa_iniziata: None,
+            ultimo_tempo_ms: None,
             rivela: None,
             messaggio: None,
             bozza: None,
@@ -490,8 +495,9 @@ impl Finestra {
     fn chiudi_corsa(&mut self) {
         self.in_corsa = false;
         if let Some(iniziata) = self.corsa_iniziata.take() {
-            self.session
-                .set_run_elapsed(iniziata.elapsed().as_millis() as u64);
+            let ms = iniziata.elapsed().as_millis() as u64;
+            self.session.set_run_elapsed(ms);
+            self.ultimo_tempo_ms = Some(ms);
         }
         self.rivela = self.session.plan().and_then(|piano| match &piano.output {
             batch::OutputMode::Merge { file } => Some(file.clone()),
@@ -531,6 +537,20 @@ impl Finestra {
             && matches!(self.session.output(), Some(OutputChoice::Merge { .. }))
     }
 
+    /// The elapsed text of the fused status row (T15w): the LIVE
+    /// elapsed while a run is open (convert click to now - it moves
+    /// with the repaints the worker events ask for), the final one of
+    /// the last run after it resolves.
+    fn testo_tempo(&self) -> Option<String> {
+        match self.corsa_iniziata {
+            Some(iniziata) => Some(
+                self.tr
+                    .elapsed_seconds(iniziata.elapsed().as_millis() as u64),
+            ),
+            None => self.ultimo_tempo_ms.map(|ms| self.tr.elapsed_seconds(ms)),
+        }
+    }
+
     /// One pass of the window: the same `update` eframe calls on
     /// every frame, and what the tests call headless.
     pub fn giro(&mut self, ctx: &Context) {
@@ -565,68 +585,136 @@ impl Finestra {
         if !cadute.is_empty() {
             self.aggiungi(&cadute);
         }
-        // The status line, always on: the whole sentence comes from
-        // the core, the window only colors it by state. Hand-placed
-        // so the color is the state color (a plain Label would keep
-        // the style text color).
+        // The fused status strip (T15w): the bottom-most row carries
+        // everything about the run together - the current message on
+        // the left (the whole sentence comes from the core, the window
+        // only colors it by state; hand-placed so the color is the
+        // state color, a plain Label would keep the style text color),
+        // the processed counter, the progress bar and the elapsed
+        // time on the right.
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            let line = self.session.status_text();
-            let color = self.status_color(self.session.status_state());
-            let (rect, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width().max(0.0), 22.0),
-                egui::Sense::hover(),
-            );
-            ui.painter().text(
-                rect.left_center() + egui::vec2(8.0, 0.0),
-                Align2::LEFT_CENTER,
-                line,
-                FontId::default(),
-                color,
-            );
+            ui.set_min_height(26.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // The elapsed time of the run: live while it is open,
+                // the final one of the last run afterwards.
+                if let Some(testo) = self.testo_tempo() {
+                    ui.label(testo);
+                }
+                // The bar owns its width: without one the widget
+                // collapses to a dot (the T15r sonda caught it). The
+                // percent speaks in the counter, not twice.
+                let barra = if self.in_fusione() {
+                    egui::ProgressBar::new(0.0)
+                        .animate(true)
+                        .desired_width(140.0)
+                } else {
+                    let avanzamento = self.session.progress();
+                    let frazione = if avanzamento.total == 0 {
+                        0.0
+                    } else {
+                        avanzamento.done as f32 / avanzamento.total as f32
+                    };
+                    egui::ProgressBar::new(frazione).desired_width(140.0)
+                };
+                ui.add(barra);
+                // The processed counter: "Elaborati: 12/50 | 24%".
+                let avanzamento = self.session.progress();
+                if avanzamento.total > 0 {
+                    ui.label(self.tr.processed_count(avanzamento.done, avanzamento.total));
+                }
+                // The message fills what remains of the row, clipped
+                // at the counter's edge (a long summary line is cut,
+                // never pushed under the cluster).
+                let line = self.session.status_text();
+                let color = self.status_color(self.session.status_state());
+                let larghezza = ui.available_width().max(0.0);
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(larghezza, 20.0), egui::Sense::hover());
+                let pittore = ui.painter().with_clip_rect(rect);
+                pittore.text(
+                    rect.left_center() + egui::vec2(8.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    line,
+                    FontId::default(),
+                    color,
+                );
+            });
         });
-        // The output panel: the destination line (the core words it),
-        // the progress bar, the open-folder door.
+        // The output zone (T15w): everything the run will do is
+        // decided HERE, under the list - the mode radios and the
+        // collision policy with the BIG Convert at the far right on
+        // the first row, the destination line with its own two doors
+        // (Choose... and Open folder) on the second. The input row
+        // above only feeds the queue.
         egui::TopBottomPanel::bottom("uscita").show(ctx, |ui| {
             egui::Frame::NONE.inner_margin(6.0).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(self.tr.output_row(self.session.output()));
+                ui.horizontal(|ui| {
+                    let schermo_fg = self.tavolozza.schermo_fg;
+                    etichette_fisse(ui, schermo_fg, |ui| {
+                        ui.radio_value(&mut self.unione, false, self.tr.separate());
+                        ui.radio_value(&mut self.unione, true, self.tr.merge());
+                        if ui
+                            .checkbox(&mut self.salta_esistenti, self.tr.skip_existing())
+                            .changed()
+                        {
+                            self.imposta_salta_esistenti(self.salta_esistenti);
+                        }
+                    });
+                    // "CONVERTI grande a destra": the reviser's own
+                    // words - a bigger font and a floor size make the
+                    // door of the whole window.
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let converti = egui::Button::new(
+                            egui::RichText::new(self.tr.convert()).size(FONTE_CONVERTI),
+                        )
+                        .min_size(egui::vec2(110.0, 32.0));
+                        if ui
+                            .add_enabled(!self.in_corsa, converti)
+                            .on_hover_text(self.tr.convert_tip())
+                            .clicked()
+                        {
+                            self.converti(ctx);
+                        }
+                    });
                 });
                 ui.add_space(2.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add_enabled(
-                            self.rivela.is_some(),
-                            egui::Button::new(self.tr.open_output()),
-                        )
-                        .on_hover_text(self.tr.open_output_tip())
-                        .clicked()
-                    {
-                        self.apri_uscita();
-                    }
-                    // The bar owns its width: without one the widget
-                    // collapses to a dot (the T15r sonda caught it).
-                    let barra = if self.in_fusione() {
-                        egui::ProgressBar::new(0.0)
-                            .animate(true)
-                            .desired_width(160.0)
-                    } else {
-                        let avanzamento = self.session.progress();
-                        let frazione = if avanzamento.total == 0 {
-                            0.0
-                        } else {
-                            avanzamento.done as f32 / avanzamento.total as f32
-                        };
-                        egui::ProgressBar::new(frazione)
-                            .show_percentage()
-                            .desired_width(160.0)
-                    };
-                    ui.add(barra);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_enabled(
+                                self.rivela.is_some(),
+                                egui::Button::new(self.tr.open_output()),
+                            )
+                            .on_hover_text(self.tr.open_output_tip())
+                            .clicked()
+                        {
+                            self.apri_uscita();
+                        }
+                        if ui
+                            .button(self.tr.choose_output())
+                            .on_hover_text(self.tr.choose_output_tip())
+                            .clicked()
+                        {
+                            self.scegli_uscita();
+                        }
+                        // The destination line fills the rest of the
+                        // row, cut at the doors' edge (a long path
+                        // never pushes them away).
+                        let testo = self.tr.output_row(self.session.output());
+                        let larghezza = ui.available_width().max(0.0);
+                        ui.add_sized(
+                            egui::vec2(larghezza, ui.spacing().interact_size.y),
+                            egui::Label::new(testo).truncate(),
+                        );
+                    });
                 });
             });
         });
-        // The action row: the open doors, the filter, the choice of
-        // the output, Convert at the far right (outside the filter's
-        // reach, the T15f D11 law of the old surface).
+        // The input zone (T15w): every input door on ONE top row -
+        // add documents, add folder, the filter with its recursion
+        // flag, refresh, and the settings door at the far right.
+        // Nothing about the OUTPUT lives here anymore: the queue
+        // feeds from the top, the run is decided below the list.
         egui::TopBottomPanel::top("azioni").show(ctx, |ui| {
             egui::Frame::NONE.inner_margin(6.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -652,12 +740,18 @@ impl Finestra {
                     {
                         self.applica_opzioni();
                     }
-                    if ui
-                        .checkbox(&mut self.ricorsivo, self.tr.recursive())
-                        .changed()
-                    {
-                        self.applica_opzioni();
-                    }
+                    // T15v law, applied here too: the recursion
+                    // checkbox paints no frame of its own, so its
+                    // label keeps the screen text color on hover.
+                    let schermo_fg = self.tavolozza.schermo_fg;
+                    etichette_fisse(ui, schermo_fg, |ui| {
+                        if ui
+                            .checkbox(&mut self.ricorsivo, self.tr.recursive())
+                            .changed()
+                        {
+                            self.applica_opzioni();
+                        }
+                    });
                     if ui
                         .button(self.tr.refresh())
                         .on_hover_text(self.tr.refresh_tip())
@@ -666,7 +760,7 @@ impl Finestra {
                         self.aggiorna();
                     }
                     // The settings door, at the far right of the
-                    // action row (the popup of T15s speaks here).
+                    // input row (the popup of T15s speaks here).
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .button(self.tr.settings_title())
@@ -674,53 +768,6 @@ impl Finestra {
                             .clicked()
                         {
                             self.apri_impostazioni();
-                        }
-                    });
-                });
-                ui.add_space(2.0);
-                ui.horizontal(|ui| {
-                    // T15v (the reviser's report on the real window):
-                    // the radio and the checkbox paint NO frame of
-                    // their own - egui allocates them a transparent
-                    // `Frame::default()` - so the MantoPad hover
-                    // reversal of `colora()` (which is right for the
-                    // FILLED widgets: buttons paint their own risalto
-                    // background) would paint these labels in
-                    // `risalto_fg` straight over the panel: unreadable
-                    // (white on Chiaro, near-black on Night). Inside
-                    // this scope the hovered, active and open labels
-                    // of the frame-less widgets keep the SCREEN text
-                    // color; the marker of the radio still takes the
-                    // risalto fill, so the hover feedback stays.
-                    ui.scope(|ui| {
-                        let testo = Stroke::new(1.0_f32, self.tavolozza.schermo_fg);
-                        let w = &mut ui.style_mut().visuals.widgets;
-                        for parte in [&mut w.hovered, &mut w.active, &mut w.open] {
-                            parte.fg_stroke = testo;
-                        }
-                        ui.radio_value(&mut self.unione, false, self.tr.separate());
-                        ui.radio_value(&mut self.unione, true, self.tr.merge());
-                        if ui
-                            .checkbox(&mut self.salta_esistenti, self.tr.skip_existing())
-                            .changed()
-                        {
-                            self.imposta_salta_esistenti(self.salta_esistenti);
-                        }
-                    });
-                    if ui
-                        .button(self.tr.choose_output())
-                        .on_hover_text(self.tr.choose_output_tip())
-                        .clicked()
-                    {
-                        self.scegli_uscita();
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(!self.in_corsa, egui::Button::new(self.tr.convert()))
-                            .on_hover_text(self.tr.convert_tip())
-                            .clicked()
-                        {
-                            self.converti(ctx);
                         }
                     });
                 });
@@ -879,6 +926,32 @@ impl eframe::App for Finestra {
 /// in pixels: the reviser asked the list back "as it was" and the
 /// nwg drawing IS the fixed-slot detailed list.
 const COLONNE_DELLA_LISTA: [f32; 4] = [280.0, 110.0, 90.0, 400.0];
+
+/// The font size of the BIG Convert door (T15w: "CONVERTI grande a
+/// destra") - the body speaks at 12.5, the door of the whole window
+/// shouts.
+const FONTE_CONVERTI: f32 = 18.0;
+
+/// The T15v law, as a scope (the reviser's report on the real
+/// window): the frame-less widgets (radios, checkboxes) paint no
+/// background of their own - egui allocates them a transparent
+/// `Frame::default()` - so the MantoPad hover reversal of `colora()`
+/// (right for the FILLED widgets: buttons paint their own risalto
+/// background) would paint their labels in `risalto_fg` straight
+/// over the panel: unreadable (white on Chiaro, near-black on
+/// Night). Inside this scope the hovered, active and open labels of
+/// the frame-less widgets keep the SCREEN text color; the markers
+/// still take the risalto fill, so the hover feedback stays.
+fn etichette_fisse(ui: &mut egui::Ui, schermo_fg: Color32, contenuto: impl FnOnce(&mut egui::Ui)) {
+    ui.scope(|ui| {
+        let testo = Stroke::new(1.0_f32, schermo_fg);
+        let w = &mut ui.style_mut().visuals.widgets;
+        for parte in [&mut w.hovered, &mut w.active, &mut w.open] {
+            parte.fg_stroke = testo;
+        }
+        contenuto(ui);
+    });
+}
 
 /// One row of the document list (the header included): four cells in
 /// the fixed nwg slots. A cell longer than its slot is cut at the

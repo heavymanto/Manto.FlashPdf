@@ -52,8 +52,7 @@ struct Scratch {
 
 impl Scratch {
     fn new(tag: &str) -> Scratch {
-        let root =
-            std::env::temp_dir().join(format!("gui-layout-{tag}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("gui-layout-{tag}-{}", std::process::id()));
         fs::create_dir_all(&root).expect("the scratch directory builds");
         Scratch { root }
     }
@@ -135,7 +134,8 @@ fn rettangoli_pieni(o: &FullOutput) -> Vec<Rect> {
 
 /// The rect and font size of the one text that equals `atteso`.
 fn esatto(testi: &[(String, Rect, f32)], atteso: &str) -> (Rect, f32) {
-    testi.iter()
+    testi
+        .iter()
         .find(|(t, _, _)| t == atteso)
         .map(|(_, r, s)| (*r, *s))
         .unwrap_or_else(|| panic!("the text {atteso:?} is not painted: {testi:?}"))
@@ -143,7 +143,8 @@ fn esatto(testi: &[(String, Rect, f32)], atteso: &str) -> (Rect, f32) {
 
 /// The rect of the first text that contains `atteso`.
 fn contiene(testi: &[(String, Rect, f32)], atteso: &str) -> Rect {
-    testi.iter()
+    testi
+        .iter()
         .find(|(t, _, _)| t.contains(atteso))
         .map(|(_, r, _)| *r)
         .unwrap_or_else(|| panic!("no text carries {atteso:?}: {testi:?}"))
@@ -328,16 +329,18 @@ fn the_elapsed_time_speaks_while_the_run_is_open() {
     // The copione opens the run and never resolves it: the window
     // stays in flight, the live elapsed is the only elapsed there
     // is.
-    let copione: Copione = Arc::new(|piano: BatchPlan, a_ui: &std::sync::mpsc::Sender<ToUi>, _ctx: &Context| {
-        let Some(voce) = piano.entries.first() else {
-            return;
-        };
-        let _ = a_ui.send(ToUi::Event(BatchEvent::Started {
-            index: 0,
-            total: piano.entries.len(),
-            input: voce.input.clone(),
-        }));
-    });
+    let copione: Copione = Arc::new(
+        |piano: BatchPlan, a_ui: &std::sync::mpsc::Sender<ToUi>, _ctx: &Context| {
+            let Some(voce) = piano.entries.first() else {
+                return;
+            };
+            let _ = a_ui.send(ToUi::Event(BatchEvent::Started {
+                index: 0,
+                total: piano.entries.len(),
+                input: voce.input.clone(),
+            }));
+        },
+    );
     let mut r = Recitato::nuovo(session, copione);
     r.gira();
     r.gira();
@@ -346,8 +349,9 @@ fn the_elapsed_time_speaks_while_the_run_is_open() {
     let out = loop {
         let out = r.gira();
         let del_passo = testi(&out);
-        let trascorso =
-            del_passo.iter().find(|(t, _, _)| t.ends_with(" s") && t.starts_with(|c: char| c.is_ascii_digit()));
+        let trascorso = del_passo
+            .iter()
+            .find(|(t, _, _)| t.ends_with(" s") && t.starts_with(|c: char| c.is_ascii_digit()));
         if let Some((_, rett, _)) = trascorso {
             // The label sits in the fused strip, below the output zone.
             let destinazione = contiene(&del_passo, "Destination:");

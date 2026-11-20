@@ -430,6 +430,17 @@ impl Catalog {
         format!("{} {}", self.pick("in", "in"), self.elapsed_seconds(ms))
     }
 
+    /// The processed counter of the fused status row (T15w): "Elaborati:
+    /// 12/50 | 24%" - the resolved entries over the plan, with the
+    /// integer percent.
+    pub fn processed_count(&self, done: usize, total: usize) -> String {
+        let percent = (done * 100).checked_div(total).unwrap_or(0);
+        match self.lang {
+            Lang::En => format!("Processed: {done}/{total} | {percent}%"),
+            Lang::It => format!("Elaborati: {done}/{total} | {percent}%"),
+        }
+    }
+
     // --- the output row under the list ---
 
     /// The output row for the current choice: the anchored
