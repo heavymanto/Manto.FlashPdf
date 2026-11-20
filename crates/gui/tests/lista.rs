@@ -277,9 +277,7 @@ fn the_scrollbar_of_the_long_list_is_solid_and_visible_at_rest() {
             .collect::<Vec<_>>();
         let maniglia = bordo
             .iter()
-            .filter(|(r, c)| {
-                r.width() >= 4.0 && c.a() > 0 && *c != pannello
-            })
+            .filter(|(r, c)| r.width() >= 4.0 && c.a() > 0 && *c != pannello)
             .collect::<Vec<_>>();
         assert!(
             !maniglia.is_empty(),

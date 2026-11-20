@@ -559,6 +559,19 @@ impl Finestra {
         if self.tema_applicato != Some(self.theme) {
             self.tavolozza = Tavolozza::di(self.theme);
             ctx.set_visuals(stile::visuals(&self.tavolozza));
+            // The scrollbar law (T15w, the reviser's report on the
+            // real window: «lo scroll è sparito»): the scrollbars of
+            // the window are SOLID and always visible. The egui
+            // default is the FLOATING style - 1.6 px wide and fully
+            // transparent at rest - a pop-up bar the eye never finds;
+            // here the bar owns its space and its handle speaks in
+            // the TEXT color of the zone (`foreground_color`: at rest
+            // egui reads `widgets.noninteractive.fg_stroke`, which
+            // `colora` already themes), so it contrasts with the
+            // panel on every theme.
+            let mut scroll = egui::style::ScrollStyle::solid();
+            scroll.foreground_color = true;
+            ctx.style_mut(|s| s.spacing.scroll = scroll);
             self.tema_applicato = Some(self.theme);
         }
         // The palette of the pass, registered for the popups (T15s).
