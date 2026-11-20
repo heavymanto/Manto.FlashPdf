@@ -724,12 +724,22 @@ impl Finestra {
                         }
                         // The destination line fills the rest of the
                         // row, cut at the doors' edge (a long path
-                        // never pushes them away).
+                        // never pushes them away) - and it SPEAKS
+                        // FROM THE LEFT (T15z, the reviser's
+                        // correction): a label inherits the layout
+                        // direction of its ui, so a right-to-left row
+                        // would right-justify the text against the
+                        // doors; the text is allocated in its own
+                        // left-to-right rect and starts where the row
+                        // starts.
                         let testo = self.tr.output_row(self.session.output());
                         let larghezza = ui.available_width().max(0.0);
-                        ui.add_sized(
+                        ui.allocate_ui_with_layout(
                             egui::vec2(larghezza, ui.spacing().interact_size.y),
-                            egui::Label::new(testo).truncate(),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.add(egui::Label::new(testo).truncate());
+                            },
                         );
                     });
                 });
