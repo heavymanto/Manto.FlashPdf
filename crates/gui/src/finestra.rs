@@ -659,12 +659,11 @@ impl Finestra {
                 );
             });
         });
-        // The output zone (T15w): everything the run will do is
-        // decided HERE, under the list - the mode radios and the
-        // collision policy with the BIG Convert at the far right on
-        // the first row, the destination line with its own two doors
-        // (Choose... and Open folder) on the second. The input row
-        // above only feeds the queue.
+        // The output zone (T15x, the reviser's correction on the real
+        // window): a STACK - the mode choice and the destination row
+        // speak first, and the BIG Convert door stands below them,
+        // horizontally centered: the door of the whole window, in the
+        // middle of it. The input row above only feeds the queue.
         egui::TopBottomPanel::bottom("uscita").show(ctx, |ui| {
             egui::Frame::NONE.inner_margin(6.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -677,22 +676,6 @@ impl Finestra {
                             .changed()
                         {
                             self.imposta_salta_esistenti(self.salta_esistenti);
-                        }
-                    });
-                    // "CONVERTI grande a destra": the reviser's own
-                    // words - a bigger font and a floor size make the
-                    // door of the whole window.
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let converti = egui::Button::new(
-                            egui::RichText::new(self.tr.convert()).size(FONTE_CONVERTI),
-                        )
-                        .min_size(egui::vec2(110.0, 32.0));
-                        if ui
-                            .add_enabled(!self.in_corsa, converti)
-                            .on_hover_text(self.tr.convert_tip())
-                            .clicked()
-                        {
-                            self.converti(ctx);
                         }
                     });
                 });
@@ -726,6 +709,23 @@ impl Finestra {
                             egui::Label::new(testo).truncate(),
                         );
                     });
+                });
+                ui.add_space(4.0);
+                // "CONVERTI grande in centro": a bigger font and a
+                // floor size make the door of the whole window, and it
+                // stands in the middle of the zone.
+                ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                    let converti = egui::Button::new(
+                        egui::RichText::new(self.tr.convert()).size(FONTE_CONVERTI),
+                    )
+                    .min_size(egui::vec2(110.0, 32.0));
+                    if ui
+                        .add_enabled(!self.in_corsa, converti)
+                        .on_hover_text(self.tr.convert_tip())
+                        .clicked()
+                    {
+                        self.converti(ctx);
+                    }
                 });
             });
         });
