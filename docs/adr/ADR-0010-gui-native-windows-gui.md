@@ -3,7 +3,7 @@
 **Stato**: ritirata (19 nov 2026 — il guscio è passato a eframe/egui alla
 serie T15p–T15t, vedi ADR-0013 e ADR-0014; questa ADR resta come
 registro della decisione originale).
-**Errata (T15t, ratifica differita)**: la dipendenza
+**Errata (T15t, ratificata alla chiusura della serie GUI, 20–21 nov 2026)**: la dipendenza
 `native-windows-gui` è stata **rimossa** dal `Cargo.toml` di `gui`
 insieme alla feature `smoke` (i test del guscio nwg sono stati
 sostituiti dalla fast lane headless di egui e dalle sonde a finestra

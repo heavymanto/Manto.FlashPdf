@@ -1,8 +1,9 @@
 # ADR-0015 · Dipendenza gui: rfd 0.18 (i dialog nativi dei file)
 
-**Stato**: accettata con ratifica differita (19 nov 2026 — micro-task T15r
-della serie GUI; le decisioni della serie si raccolgono alla revisione di
-serie, pattern campagna T12/T16+).
+**Stato**: accettata (ratifica alla chiusura della serie GUI, 20–21 nov 2026;
+differita al pattern serie, come ADR-0013/0014 — revisione Sacra 7.1 approvata,
+relazione `TMP\review\relazione-revisione-serie-gui-t15p-t15-icone-ter.md`; micro-task T15r
+della serie GUI).
 **Task**: T15r · **Interfaccia**: I-13 (guscio) · **Evidenza**: `cargo
 tree -p rfd --target x86_64-pc-windows-gnu` (log, raw-window-handle,
 windows-sys 0.61.2 + windows-link — tutte già nel grafo eframe di

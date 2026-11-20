@@ -5,7 +5,7 @@ eframe/egui in ADR-0013; il pittore Win32 non serve più perché egui
 dipinge ogni pixel, e il prodotto è tornato a **zero `unsafe`** alla
 chiusura della serie T15t, come previsto dalle Conseguenze di
 ADR-0013).
-**Errata (T15t, ratifica differita)**: la dipendenza `winapi` diretta di
+**Errata (T15t, ratificata alla chiusura della serie GUI, 20–21 nov 2026)**: la dipendenza `winapi` diretta di
 `gui` e `src/paint.rs` sono stati **rimossi**. winapi 0.3.9 resta
 nell'albero solo come transitoria di eframe/ratatui (verificato
 `cargo tree -p gui`); nessun `unsafe` nel crate `gui`. L'impegno di
