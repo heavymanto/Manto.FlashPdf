@@ -374,6 +374,41 @@ fn the_elapsed_time_speaks_while_the_run_is_open() {
     let _ = out;
 }
 
+#[test]
+fn the_fused_strip_stays_silent_until_a_run_speaks() {
+    // The probe on the real window (fase 1, 20 nov 2026) caught a
+    // lone blue dot at rest: the zero-progress bar painting its
+    // minimum fill with nothing to say. The law: the counter, the bar
+    // and the elapsed speak about a RUN - at rest (queue loaded, no
+    // run yet) the strip carries the message only.
+    let d = Scratch::new("riposo");
+    let alpha = d.docx("alpha.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[alpha]).expect("the add plans");
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    let ctx = Context::default();
+    giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi_passo = testi(&out);
+    assert!(
+        !testi_passo
+            .iter()
+            .any(|(t, _, _)| t.contains("Processed: 0/1")),
+        "no counter speaks before a run: {:?}",
+        testi_passo.iter().map(|(t, _, _)| t).collect::<Vec<_>>()
+    );
+    // And no bar paints in the bottom strip of the window (the last
+    // 100 px of a 700 px screen): the zero-progress pill is noise.
+    let striscia = rettangoli_pieni(&out)
+        .into_iter()
+        .filter(|r| (40.0..500.0).contains(&r.width()) && r.top() > 600.0)
+        .collect::<Vec<_>>();
+    assert!(
+        striscia.is_empty(),
+        "no bar speaks before a run: {striscia:?}"
+    );
+}
+
 /// What a scripted worker plays for one plan: the messages it sends
 /// home, in order (the `tests\azioni.rs` pattern, no engine).
 type Copione = Arc<dyn Fn(BatchPlan, &std::sync::mpsc::Sender<ToUi>, &Context) + Send + Sync>;
