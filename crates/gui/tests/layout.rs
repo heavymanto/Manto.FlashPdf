@@ -397,11 +397,13 @@ fn the_fused_strip_stays_silent_until_a_run_speaks() {
         "no counter speaks before a run: {:?}",
         testi_passo.iter().map(|(t, _, _)| t).collect::<Vec<_>>()
     );
-    // And no bar paints in the bottom strip of the window (the last
-    // 100 px of a 700 px screen): the zero-progress pill is noise.
+    // And no bar paints in the status strip - the bottom-most ~30 px
+    // of a 700 px screen (the filled rects above it are the BUTTONS
+    // of the output zone: the big Convert, Choose... and Open folder
+    // - the zero-progress pill is what must not be there).
     let striscia = rettangoli_pieni(&out)
         .into_iter()
-        .filter(|r| (40.0..500.0).contains(&r.width()) && r.top() > 600.0)
+        .filter(|r| (40.0..500.0).contains(&r.width()) && r.top() > 670.0)
         .collect::<Vec<_>>();
     assert!(
         striscia.is_empty(),

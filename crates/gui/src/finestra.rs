@@ -602,25 +602,31 @@ impl Finestra {
                 }
                 // The bar owns its width: without one the widget
                 // collapses to a dot (the T15r sonda caught it). The
-                // percent speaks in the counter, not twice.
-                let barra = if self.in_fusione() {
-                    egui::ProgressBar::new(0.0)
-                        .animate(true)
-                        .desired_width(140.0)
-                } else {
-                    let avanzamento = self.session.progress();
-                    let frazione = if avanzamento.total == 0 {
-                        0.0
-                    } else {
-                        avanzamento.done as f32 / avanzamento.total as f32
-                    };
-                    egui::ProgressBar::new(frazione).desired_width(140.0)
-                };
-                ui.add(barra);
-                // The processed counter: "Elaborati: 12/50 | 24%".
+                // percent speaks in the counter, not twice. The bar
+                // and the counter speak about a RUN: at rest (queue
+                // loaded, no run yet) the strip carries the message
+                // only - the probe on the real window caught the
+                // zero-progress pill painting its minimum fill with
+                // nothing to say.
                 let avanzamento = self.session.progress();
-                if avanzamento.total > 0 {
-                    ui.label(self.tr.processed_count(avanzamento.done, avanzamento.total));
+                if avanzamento.state != crate::core::RunState::Idle {
+                    let barra = if self.in_fusione() {
+                        egui::ProgressBar::new(0.0)
+                            .animate(true)
+                            .desired_width(140.0)
+                    } else {
+                        let frazione = if avanzamento.total == 0 {
+                            0.0
+                        } else {
+                            avanzamento.done as f32 / avanzamento.total as f32
+                        };
+                        egui::ProgressBar::new(frazione).desired_width(140.0)
+                    };
+                    ui.add(barra);
+                    // The processed counter: "Elaborati: 12/50 | 24%".
+                    if avanzamento.total > 0 {
+                        ui.label(self.tr.processed_count(avanzamento.done, avanzamento.total));
+                    }
                 }
                 // The message fills what remains of the row, clipped
                 // at the counter's edge (a long summary line is cut,
