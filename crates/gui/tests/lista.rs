@@ -25,11 +25,13 @@ use std::path::PathBuf;
 
 use batch::ExistingFiles;
 use eframe::egui::{
-    Context, Event, FullOutput, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Shape, Vec2,
+    Color32, Context, Event, FullOutput, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Shape,
+    Vec2,
 };
 
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
+use gui::temi::stile::Tavolozza;
 use gui::temi::term::ThemeId;
 
 /// The session the shell would build (the T15 shell's own options).
@@ -221,4 +223,68 @@ fn the_columns_keep_the_nwg_slots() {
         "the long name is cut at the column edge (width = {})",
         nome_lungo.1.width()
     );
+}
+
+/// The FILLED rects of a pass, with their color (the scroll handle
+/// and its track are filled rectangles on the right edge of the
+/// list).
+fn rettangoli_pieni(o: &FullOutput) -> Vec<(Rect, Color32)> {
+    fn visita(s: &Shape, v: &mut Vec<(Rect, Color32)>) {
+        match s {
+            Shape::Rect(r) => v.push((r.rect, r.fill)),
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+#[test]
+fn the_scrollbar_of_the_long_list_is_solid_and_visible_at_rest() {
+    // The reviser's report on the real window (20 nov 2026): «la
+    // grafica comincia ad essere pulita ma lo scroll è sparito». The
+    // sonda (TMP\t15w\sonda-scrollbar.txt) measured WHY: egui 0.32
+    // defaults to the FLOATING scroll style - 1.6 px wide, fully
+    // transparent at rest (`dormant_handle_opacity: 0.0`), a pop-up
+    // bar that only appears while the pointer rides it. The law: the
+    // scrollbar of the list is SOLID and ALWAYS visible - a filled
+    // handle at least 4 px wide stands on the right edge of the
+    // list, in a color that is not the panel background, on EVERY
+    // theme (the reviser runs Chiaro).
+    let d = Scratch::new("scrollbar");
+    let percorsi: Vec<_> = (0..60)
+        .map(|i| d.docx(&format!("doc-{i:02}.docx")))
+        .collect();
+    for theme in ThemeId::ALL {
+        let mut session = Session::new(options());
+        session.add_paths(&percorsi).expect("the add plans");
+        let mut f = Finestra::nuova(session, theme);
+        let ctx = Context::default();
+        giro(&mut f, &ctx);
+        let out = giro(&mut f, &ctx);
+        let pannello = Tavolozza::di(theme).schermo_bg;
+        // The handle stands in the right-edge band of the list (the
+        // screen is 1000 px wide, the list ends at the right edge).
+        let bordo = rettangoli_pieni(&out)
+            .into_iter()
+            .filter(|(r, _)| {
+                r.left() > 930.0 && r.top() > 60.0 && r.top() < 640.0 && r.height() > 50.0
+            })
+            .collect::<Vec<_>>();
+        let maniglia = bordo
+            .iter()
+            .filter(|(r, c)| {
+                r.width() >= 4.0 && c.a() > 0 && *c != pannello
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            !maniglia.is_empty(),
+            "the scrollbar of {theme:?} is solid and visible at rest (panel {pannello:?}, \
+             right-edge rects: {bordo:?})"
+        );
+    }
 }
