@@ -183,11 +183,12 @@ fn the_input_zone_stays_above_the_list_and_the_output_zone_below() {
 }
 
 #[test]
-fn the_convert_button_is_big_and_sits_at_the_right_of_the_output_zone() {
-    // "CONVERTI grande a destra": the Convert label speaks with a
-    // bigger font than the input buttons, and the button lands at the
-    // far right of the OUTPUT zone (below the list), not in the input
-    // row.
+fn the_convert_button_is_big_and_centered_below_the_output_choice() {
+    // The reviser's correction on the real window (20 nov 2026): the
+    // OUTPUT zone is a stack - the mode choice and the destination
+    // row speak FIRST, and the BIG Convert door stands BELOW them,
+    // horizontally CENTERED (not at the right of the radios): the
+    // door of the whole window, in the middle of it.
     let d = Scratch::new("grande");
     let alpha = d.docx("alpha.docx");
     let mut session = Session::new(options());
@@ -200,16 +201,31 @@ fn the_convert_button_is_big_and_sits_at_the_right_of_the_output_zone() {
     let (converti, corpo_converti) = esatto(&testi, "Convert");
     let (_, corpo_aggiungi) = esatto(&testi, "Add documents");
     let (radio, _) = esatto(&testi, "One PDF per document");
+    let destinazione = contiene(&testi, "Destination:");
     let (intestazione, _) = esatto(&testi, "Document");
     assert!(
         corpo_converti >= corpo_aggiungi + 4.0,
         "the Convert label is bigger ({corpo_converti} vs {corpo_aggiungi})"
     );
     assert!(
-        converti.left() > radio.left(),
-        "Convert sits at the right of the output zone ({} vs {})",
-        converti.left(),
-        radio.left()
+        converti.top() > radio.top(),
+        "Convert sits BELOW the output choice ({} vs {})",
+        converti.top(),
+        radio.top()
+    );
+    assert!(
+        converti.top() > destinazione.top(),
+        "Convert sits below the destination row ({} vs {})",
+        converti.top(),
+        destinazione.top()
+    );
+    // Centered: the screen is 1000 px wide, the door stands in the
+    // middle of it (the label is ~50 px wide, the tolerance absorbs
+    // the sizing).
+    let centro = converti.left() + converti.width() / 2.0;
+    assert!(
+        (centro - 500.0).abs() < 80.0,
+        "Convert is centered in the output zone (center {centro} vs 500)"
     );
     assert!(
         converti.top() > intestazione.top(),
