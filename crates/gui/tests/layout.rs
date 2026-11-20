@@ -270,6 +270,36 @@ fn the_destination_row_carries_the_choose_and_open_doors() {
 }
 
 #[test]
+fn the_destination_text_starts_at_the_left_of_the_zone() {
+    // The reviser's last design correction (20 nov 2026, the real
+    // window): the destination line SPEAKS FROM THE LEFT - the text
+    // starts where the row starts, the Choose.../Open doors stay at
+    // the far right. Today the right-to-left layout of the row
+    // right-justifies the text against the doors.
+    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    let ctx = Context::default();
+    giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = testi(&out);
+    // An empty session anchors no destination: the short text makes
+    // the slack visible, so WHERE it starts is a choice, not a full
+    // row.
+    let destinazione = contiene(&testi, "Destination:");
+    let scegli = contiene(&testi, "Choose...");
+    assert!(
+        destinazione.left() < 60.0,
+        "the destination text starts at the left of the zone ({} vs ~6)",
+        destinazione.left()
+    );
+    assert!(
+        destinazione.right() < scegli.left(),
+        "the destination text stays left of the doors ({} vs {})",
+        destinazione.right(),
+        scegli.left()
+    );
+}
+
+#[test]
 fn the_status_row_is_fused_message_counter_bar_and_elapsed_strip() {
     // The bottom-most strip carries EVERYTHING about the run in one
     // row: the current message (painted in the state color, the T15q
