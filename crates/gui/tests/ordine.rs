@@ -234,12 +234,12 @@ fn the_ok_cancel_row_is_centered() {
             .unwrap_or_else(|| panic!("the pass paints {testo:?}"));
         *r
     };
-    // The popup is painted: the tip and the three labels speak.
+    // The popup is painted: the tip used to speak here (T15-icone-bis
+    // oracle) but it left the body for the info tooltip
+    // (T15-icone-ter) - the Language row marks the painted popup now.
     assert!(
-        layout
-            .iter()
-            .any(|(t, _)| t.starts_with("Language, theme and button style")),
-        "the pass paints the settings tip"
+        layout.iter().any(|(t, _)| t == "Language:"),
+        "the pass paints the settings rows"
     );
 
     // The frame: the painted SHARP rect (the blurred one is the

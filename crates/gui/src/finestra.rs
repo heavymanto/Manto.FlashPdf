@@ -820,10 +820,44 @@ impl Finestra {
                 // floor size make the door of the whole window, and it
                 // stands in the middle of the zone.
                 ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                    let converti = egui::Button::new(
-                        egui::RichText::new(self.tr.convert()).size(FONTE_CONVERTI),
-                    )
-                    .min_size(egui::vec2(130.0, 36.0));
+                    // In icon style the door wears its bolt BESIDE its
+                    // word (T15-icone-ter): one galley, the glyph in
+                    // the icon family, both sections at the door body.
+                    // The sections carry a PLACEHOLDER color: the
+                    // button replaces it with its own live text color
+                    // (idle or hovered) at paint time.
+                    let converti = match self.stile {
+                        StilePulsanti::Testo => egui::Button::new(
+                            egui::RichText::new(self.tr.convert()).size(FONTE_CONVERTI),
+                        ),
+                        StilePulsanti::Icone => {
+                            let mut porta = egui::text::LayoutJob::default();
+                            porta.append(
+                                icone::CONVERTI,
+                                0.0,
+                                egui::TextFormat::simple(
+                                    egui::FontId::new(
+                                        FONTE_CONVERTI,
+                                        egui::FontFamily::Name(icone::FAMIGLIA.into()),
+                                    ),
+                                    Color32::PLACEHOLDER,
+                                ),
+                            );
+                            porta.append(
+                                format!(" {}", self.tr.convert()).as_str(),
+                                0.0,
+                                egui::TextFormat::simple(
+                                    egui::FontId::new(
+                                        FONTE_CONVERTI,
+                                        egui::FontFamily::Proportional,
+                                    ),
+                                    Color32::PLACEHOLDER,
+                                ),
+                            );
+                            egui::Button::new(porta)
+                        }
+                    };
+                    let converti = converti.min_size(egui::vec2(130.0, 36.0));
                     if ui
                         .add_enabled(!self.in_corsa, converti)
                         .on_hover_text(self.tr.convert_tip())
@@ -986,65 +1020,122 @@ impl Finestra {
                     // width makes the frame and the centering agree
                     // exactly.
                     ui.set_min_width(ui.available_width());
-                    ui.label(self.tr.settings_tip());
-                    ui.add_space(8.0);
-                    // The three rows are a GRID (T15-icone-bis, the
-                    // reviser's «ordine»): the value column is a
-                    // column - every combo starts at the same x, not
-                    // wherever its own label happens to end - and
-                    // the row spacing lets the rows breathe («tutto
-                    // appiccicato»).
-                    egui::Grid::new("impostazioni-righe")
-                        .num_columns(2)
-                        .spacing(egui::vec2(8.0, 10.0))
-                        .show(ui, |ui| {
-                            ui.label(self.tr.settings_language());
-                            egui::ComboBox::from_id_salt("impostazioni-lingua")
-                                .selected_text(bozza.lingua.name())
-                                .show_ui(ui, |ui| {
-                                    for lingua in Lang::ALL {
-                                        ui.selectable_value(
-                                            &mut bozza.lingua,
-                                            lingua,
-                                            lingua.name(),
-                                        );
-                                    }
+                    // The tip sentence LEAVES the body (T15-icone-ter,
+                    // reviser: «in mezzo alla schermata è orribile,
+                    // metti il testo come tool tip»): a small round
+                    // info glyph takes the top right corner of the
+                    // popup and speaks the sentence as its tooltip
+                    // (the T15v mechanism).
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 22.0),
+                        egui::Layout::right_to_left(egui::Align::Min),
+                        |ui| {
+                            let info = egui::Button::new(egui::RichText::new("i").strong())
+                                .min_size(egui::vec2(20.0, 20.0))
+                                .corner_radius(10.0);
+                            ui.add(info).on_hover_text(self.tr.settings_tip());
+                        },
+                    );
+                    ui.add_space(2.0);
+                    // The three rows DISTRIBUTE across the popup
+                    // (T15-icone-ter, reviser: «distribuisci meglio il
+                    // testo e le combo che sono allineate bene, ma
+                    // ammassate in mezza finestra»): every label speaks
+                    // from a slot as wide as the widest label (the
+                    // value column stays a column, T15-icone-bis) and
+                    // its combo FILLS the rest of the row, reaching the
+                    // right margin of the frame.
+                    let font_corpo = egui::TextStyle::Body.resolve(ui.style());
+                    let slot = [
+                        self.tr.settings_language(),
+                        self.tr.settings_theme(),
+                        self.tr.settings_buttons(),
+                    ]
+                    .iter()
+                    .map(|e| {
+                        ui.fonts(|f| {
+                            f.layout_delayed_color(
+                                (*e).to_owned(),
+                                font_corpo.clone(),
+                                f32::INFINITY,
+                            )
+                            .size()
+                            .x
+                        })
+                    })
+                    .fold(0.0_f32, f32::max)
+                        + ui.spacing().item_spacing.x;
+                    /// One settings row: the label in its fixed slot,
+                    /// the combo filling the rest of the width.
+                    fn riga(
+                        ui: &mut egui::Ui,
+                        slot: f32,
+                        etichetta: &str,
+                        combo: &mut dyn FnMut(&mut egui::Ui),
+                    ) {
+                        let alta = ui.spacing().interact_size.y;
+                        let larghezza = ui.available_width();
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(larghezza, alta),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.allocate_ui(egui::vec2(slot, alta), |ui| {
+                                    ui.set_min_width(slot);
+                                    ui.label(etichetta);
                                 });
-                            ui.end_row();
-                            ui.label(self.tr.settings_theme());
-                            egui::ComboBox::from_id_salt("impostazioni-tema")
-                                .selected_text(self.tr.settings_theme_name(bozza.tema))
-                                .show_ui(ui, |ui| {
-                                    for tema in ThemeId::ALL {
-                                        ui.selectable_value(
-                                            &mut bozza.tema,
-                                            tema,
-                                            self.tr.settings_theme_name(tema),
-                                        );
-                                    }
-                                });
-                            ui.end_row();
-                            ui.label(self.tr.settings_buttons());
-                            egui::ComboBox::from_id_salt("impostazioni-stile")
-                                .selected_text(match bozza.stile {
-                                    StilePulsanti::Testo => self.tr.settings_style_text(),
-                                    StilePulsanti::Icone => self.tr.settings_style_icons(),
-                                })
-                                .show_ui(ui, |ui| {
+                                combo(ui);
+                            },
+                        );
+                        // A breath between rows (the retired grid
+                        // carried a 10 px vertical spacing; the bare
+                        // row stride measured ~22 px, under the
+                        // T15-icone-bis law of 26).
+                        ui.add_space(7.0);
+                    }
+                    riga(ui, slot, self.tr.settings_language(), &mut |ui| {
+                        egui::ComboBox::from_id_salt("impostazioni-lingua")
+                            .selected_text(bozza.lingua.name())
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                for lingua in Lang::ALL {
+                                    ui.selectable_value(&mut bozza.lingua, lingua, lingua.name());
+                                }
+                            });
+                    });
+                    riga(ui, slot, self.tr.settings_theme(), &mut |ui| {
+                        egui::ComboBox::from_id_salt("impostazioni-tema")
+                            .selected_text(self.tr.settings_theme_name(bozza.tema))
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                for tema in ThemeId::ALL {
                                     ui.selectable_value(
-                                        &mut bozza.stile,
-                                        StilePulsanti::Testo,
-                                        self.tr.settings_style_text(),
+                                        &mut bozza.tema,
+                                        tema,
+                                        self.tr.settings_theme_name(tema),
                                     );
-                                    ui.selectable_value(
-                                        &mut bozza.stile,
-                                        StilePulsanti::Icone,
-                                        self.tr.settings_style_icons(),
-                                    );
-                                });
-                            ui.end_row();
-                        });
-                    ui.add_space(8.0);
+                                }
+                            });
+                    });
+                    riga(ui, slot, self.tr.settings_buttons(), &mut |ui| {
+                        egui::ComboBox::from_id_salt("impostazioni-stile")
+                            .selected_text(match bozza.stile {
+                                StilePulsanti::Testo => self.tr.settings_style_text(),
+                                StilePulsanti::Icone => self.tr.settings_style_icons(),
+                            })
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut bozza.stile,
+                                    StilePulsanti::Testo,
+                                    self.tr.settings_style_text(),
+                                );
+                                ui.selectable_value(
+                                    &mut bozza.stile,
+                                    StilePulsanti::Icone,
+                                    self.tr.settings_style_icons(),
+                                );
+                            });
+                    });
                     // OK/Cancel stand in the MIDDLE of the popup
                     // (T15-icone-bis: they were left-aligned). The
                     // centered parent (`top_down(Align::Center)`,

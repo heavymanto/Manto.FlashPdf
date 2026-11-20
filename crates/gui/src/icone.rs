@@ -36,6 +36,12 @@ pub const CHOOSE_OUTPUT: &str = "\u{1F5C1}";
 /// The glyph of the "open output" door (the outbox tray).
 pub const OPEN_OUTPUT: &str = "\u{1F4E4}";
 
+/// The glyph of the CONVERTI door (the lightning bolt): the door of
+/// the window keeps its word BESIDE the bolt (T15-icone-ter, reviser
+/// 20 nov 2026: «io in release vedo ancora il tasto CONVERTI
+/// testuale e non icona» - chosen: glyph AND word in one door).
+pub const CONVERTI: &str = "\u{26A1}";
+
 /// The body of an icon button: "icone un po' grandi" (reviser Q3) -
 /// bigger than the 12.5 body of the surface, as big as the CONVERTI
 /// door (`FONTE_CONVERTI`).

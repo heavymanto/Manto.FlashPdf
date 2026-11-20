@@ -59,11 +59,26 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
 }
 
 /// One pass with the pointer hovering `pos` (the `tests\hover.rs`
-/// pattern: egui ingests the move before the pass runs).
-fn giro_con_puntatore(f: &mut Finestra, ctx: &Context, pos: Pos2) -> FullOutput {
+/// pattern: egui ingests the move before the pass runs). `time` is
+/// the input clock: the tooltip waits `tooltip_delay` (0.5 s) of
+/// STILL pointer, so the test advances the clock past it.
+fn giro_con_puntatore(f: &mut Finestra, ctx: &Context, pos: Pos2, tempo: f64) -> FullOutput {
     let raw = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
         events: vec![eframe::egui::Event::PointerMoved(pos)],
+        time: Some(tempo),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// One pass with no events at all: the pointer keeps its position
+/// and the input clock jumps to `tempo` (the tooltip opens once the
+/// still pointer has outlasted the delay).
+fn giro_a_tempo(f: &mut Finestra, ctx: &Context, tempo: f64) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        time: Some(tempo),
         ..Default::default()
     };
     ctx.run(raw, |ctx| f.giro(ctx))
@@ -183,7 +198,10 @@ fn the_convert_door_wears_its_glyph_beside_the_word() {
             glifo_trovato = true;
         }
     }
-    assert!(glifo_trovato, "one section of the door speaks in the icon family: {testo:?}");
+    assert!(
+        glifo_trovato,
+        "one section of the door speaks in the icon family: {testo:?}"
+    );
 }
 
 #[test]
@@ -229,7 +247,14 @@ fn the_info_button_speaks_the_tip_on_hover() {
         .iter()
         .find(|(t, _)| t.as_str() == "i")
         .expect("the info glyph is drawn");
-    let out = giro_con_puntatore(&mut f, &ctx, rett_info.center());
+    // The pointer lands on the glyph, then stays still while the
+    // input clock outlasts the 0.5 s tooltip delay - and the tooltip
+    // paints in the pass AFTER the one that outlasts it (egui opens
+    // the tooltip popup one pass later; found with the scratch
+    // probe, `TMP\t15-icone-ter\`).
+    let _ = giro_con_puntatore(&mut f, &ctx, rett_info.center(), 10.0);
+    let _ = giro_a_tempo(&mut f, &ctx, 10.6);
+    let out = giro_a_tempo(&mut f, &ctx, 11.2);
     let testi_hover = testi(&out);
     assert!(
         testi_hover

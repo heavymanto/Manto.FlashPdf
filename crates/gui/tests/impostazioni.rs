@@ -80,14 +80,10 @@ fn the_settings_button_and_the_popup_speak() {
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
-    for atteso in [
-        "Settings",
-        "Language:",
-        "Theme:",
-        "OK",
-        "Cancel",
-        "they apply as you change them",
-    ] {
+    // The tip sentence left the body for the info tooltip
+    // (T15-icone-ter): the popup carries the rows and the info
+    // glyph, the sentence is pinned by `tests\informazione.rs`.
+    for atteso in ["Settings", "Language:", "Theme:", "OK", "Cancel", "i"] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
             "the popup carries {atteso:?}: {testi:?}"
@@ -99,13 +95,7 @@ fn the_settings_button_and_the_popup_speak() {
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
-    for atteso in [
-        "Impostazioni",
-        "Lingua:",
-        "Tema:",
-        "Annulla",
-        "si applicano al cambio",
-    ] {
+    for atteso in ["Impostazioni", "Lingua:", "Tema:", "Annulla", "i"] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
             "the Italian popup carries {atteso:?}: {testi:?}"
