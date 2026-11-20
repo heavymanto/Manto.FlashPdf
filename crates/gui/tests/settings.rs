@@ -14,7 +14,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use gui::lang::Lang;
-use gui::settings::Settings;
+use gui::settings::{Settings, StilePulsanti};
 use gui::temi::term::ThemeId;
 
 /// A scratch file of this test only (Sacra 2: isolation).
@@ -39,6 +39,7 @@ fn the_text_round_trips() {
     let settings = Settings {
         lang: Lang::It,
         theme: ThemeId::Night,
+        stile: StilePulsanti::Testo,
     };
     let text = settings.to_text();
     assert!(text.contains("lang=it"), "the language is a line: {text}");
@@ -54,6 +55,7 @@ fn the_six_theme_codes_round_trip() {
         let settings = Settings {
             lang: Lang::En,
             theme,
+            stile: StilePulsanti::Testo,
         };
         let text = settings.to_text();
         assert!(
@@ -118,6 +120,7 @@ fn the_file_survives_a_save_and_a_load() {
     let settings = Settings {
         lang: Lang::It,
         theme: ThemeId::Console,
+        stile: StilePulsanti::Icone,
     };
     Settings::save(&path, &settings).expect("the save writes");
     assert_eq!(Settings::load(&path), settings);
