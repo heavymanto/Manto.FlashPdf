@@ -94,22 +94,28 @@ fn the_settings_popup_is_bilingual() {
     assert_eq!(en.settings_title(), "Settings");
     assert_eq!(en.settings_language(), "Language:");
     assert_eq!(en.settings_theme(), "Theme:");
+    assert_eq!(en.settings_buttons(), "Button style:");
+    assert_eq!(en.settings_style_text(), "Text");
+    assert_eq!(en.settings_style_icons(), "Icons");
     assert_eq!(en.settings_ok(), "OK");
     assert_eq!(en.settings_cancel(), "Cancel");
     assert_eq!(
         en.settings_tip(),
-        "Language and theme: they apply as you change them. OK saves, Cancel goes back."
+        "Language, theme and button style: they apply as you change them. OK saves, Cancel goes back."
     );
 
     let it = Catalog::new(Lang::It);
     assert_eq!(it.settings_title(), "Impostazioni");
     assert_eq!(it.settings_language(), "Lingua:");
     assert_eq!(it.settings_theme(), "Tema:");
+    assert_eq!(it.settings_buttons(), "Stile pulsanti:");
+    assert_eq!(it.settings_style_text(), "Testo");
+    assert_eq!(it.settings_style_icons(), "Icone");
     assert_eq!(it.settings_ok(), "OK");
     assert_eq!(it.settings_cancel(), "Annulla");
     assert_eq!(
         it.settings_tip(),
-        "Lingua e tema: si applicano al cambio. OK salva, Annulla torna indietro."
+        "Lingua, tema e stile dei pulsanti: si applicano al cambio. OK salva, Annulla torna indietro."
     );
     // The theme names the combo carries, in the language it speaks:
     // the six MantoPad themes (T15q).

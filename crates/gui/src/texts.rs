@@ -150,8 +150,8 @@ impl Catalog {
     /// The tooltip of the gear button.
     pub fn settings_tip(&self) -> &'static str {
         self.pick(
-            "Language and theme: they apply as you change them. OK saves, Cancel goes back.",
-            "Lingua e tema: si applicano al cambio. OK salva, Annulla torna indietro.",
+            "Language, theme and button style: they apply as you change them. OK saves, Cancel goes back.",
+            "Lingua, tema e stile dei pulsanti: si applicano al cambio. OK salva, Annulla torna indietro.",
         )
     }
 
@@ -168,6 +168,23 @@ impl Catalog {
     /// The label of the theme row.
     pub fn settings_theme(&self) -> &'static str {
         self.pick("Theme:", "Tema:")
+    }
+
+    /// The label of the button-style row (T15-icone).
+    pub fn settings_buttons(&self) -> &'static str {
+        self.pick("Button style:", "Stile pulsanti:")
+    }
+
+    /// The name of the written style, for the settings combo
+    /// (T15-icone).
+    pub fn settings_style_text(&self) -> &'static str {
+        self.pick("Text", "Testo")
+    }
+
+    /// The name of the icon style, for the settings combo
+    /// (T15-icone).
+    pub fn settings_style_icons(&self) -> &'static str {
+        self.pick("Icons", "Icone")
     }
 
     /// The localized name of a theme, for the settings combo (T15m,

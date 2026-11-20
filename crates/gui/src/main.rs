@@ -38,6 +38,7 @@ fn run() -> i32 {
     });
     let mut finestra = Finestra::nuova(session, settings.theme);
     finestra.set_language(settings.lang);
+    finestra.set_stile(settings.stile);
     // The project icon in the title bar and the taskbar.
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size([1000.0, 700.0])
@@ -53,7 +54,14 @@ fn run() -> i32 {
     match eframe::run_native(
         "MantoConvertPdf",
         opzioni,
-        Box::new(move |_cc| Ok(Box::new(finestra))),
+        Box::new(move |cc| {
+            // The icon family is registered BEFORE the first pass
+            // (T15-icone): `set_fonts` becomes active at the start of
+            // the NEXT pass, so a fresh install that wears icons
+            // (from `settings.txt`) can never hit an unbound family.
+            cc.egui_ctx.set_fonts(gui::icone::definizioni());
+            Ok(Box::new(finestra))
+        }),
     ) {
         Ok(()) => 0,
         Err(e) => {

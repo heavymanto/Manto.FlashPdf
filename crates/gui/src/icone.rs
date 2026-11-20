@@ -1,0 +1,55 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+//! The icon buttons (T15-icone, reviser request 20 nov 2026): the
+//! glyphs of the doors when the window wears icons instead of
+//! written labels. The glyphs speak a DEDICATED egui family that
+//! carries only the `emoji-icon-font` already bundled in the tree
+//! (eframe `default_fonts` feature, MIT): no fallback race - in the
+//! default Proportional chain NotoEmoji would win every natural
+//! emoji codepoint and paint an outline emoji instead of the solid
+//! icon (passo 0, `TMP\t15-icone\passo0\sonda-glyphs.txt`). Zero new
+//! crates: the font bytes are already registered, the family only
+//! points at them.
+
+use eframe::egui::{FontDefinitions, FontFamily};
+
+/// The name of the dedicated family of the icon buttons.
+pub const FAMIGLIA: &str = "icone";
+
+/// The glyph of the "add documents" door (the inbox tray).
+pub const ADD_FILES: &str = "\u{1F4E5}";
+
+/// The glyph of the "add folder" door (the closed folder).
+pub const ADD_FOLDER: &str = "\u{1F5C0}";
+
+/// The glyph of the "refresh" door (the circular arrows).
+pub const REFRESH: &str = "\u{1F503}";
+
+/// The glyph of the "settings" door (the gear).
+pub const SETTINGS: &str = "\u{2699}";
+
+/// The glyph of the "choose output" door (the open folder).
+pub const CHOOSE_OUTPUT: &str = "\u{1F5C1}";
+
+/// The glyph of the "open output" door (the outbox tray).
+pub const OPEN_OUTPUT: &str = "\u{1F4E4}";
+
+/// The body of an icon button: "icone un po' grandi" (reviser Q3) -
+/// bigger than the 12.5 body of the surface, as big as the CONVERTI
+/// door (`FONTE_CONVERTI`).
+pub const CORPO: f32 = 18.0;
+
+/// The font definitions of the window: egui's defaults plus the
+/// dedicated icon family. The default `font_data` already carries
+/// the bundled `emoji-icon-font` (MIT) - the family only references
+/// it, no bytes are added.
+pub fn definizioni() -> FontDefinitions {
+    let mut definizioni = FontDefinitions::default();
+    definizioni.families.insert(
+        FontFamily::Name(FAMIGLIA.into()),
+        vec!["emoji-icon-font".to_owned()],
+    );
+    definizioni
+}

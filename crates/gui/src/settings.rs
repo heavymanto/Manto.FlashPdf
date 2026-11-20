@@ -2,20 +2,57 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! The settings that survive the session (T15m): the language and
-//! the theme, in an ASCII-tolerant `settings.txt` next to the exe.
-//! Pattern recycled from Manto.RustPad (`mrp-tui\src\settings.rs`),
-//! shrunk to two keys: one `key=value` line each, `#` for comments,
-//! anything the reader does not understand becomes the default of
-//! that key - never an error (a hand edit in Notepad cannot break
-//! the start). The file travels with the executable (series T15i
-//! decision), not in %APPDATA%.
+//! The settings that survive the session (T15m): the language, the
+//! theme and the button style (T15-icone), in an ASCII-tolerant
+//! `settings.txt` next to the exe. Pattern recycled from
+//! Manto.RustPad (`mrp-tui\src\settings.rs`). One `key=value` line
+//! each, `#` for comments, anything the reader does not understand
+//! becomes the default of that key - never an error (a hand edit in
+//! Notepad cannot break the start). The file travels with the
+//! executable (series T15i decision), not in %APPDATA%.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::lang::Lang;
 use crate::temi::term::ThemeId;
+
+/// The button style of the surface (T15-icone, reviser Q1): the
+/// written labels the reviser already approved - the default - or
+/// the ratified glyphs of `crate::icone`. Both stay in the exe: the
+/// choice lives here so the same window can wear either.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StilePulsanti {
+    /// The written labels (the default: a fresh install keeps the
+    /// design the reviser approved).
+    Testo,
+    /// The glyphs: the doors speak icons, the T15v tooltips speak
+    /// the labels.
+    Icone,
+}
+
+impl StilePulsanti {
+    /// The factory default: the written labels.
+    pub const DEFAULT: StilePulsanti = StilePulsanti::Testo;
+
+    /// The stable code of the settings file.
+    pub fn code(&self) -> &'static str {
+        match self {
+            StilePulsanti::Testo => "text",
+            StilePulsanti::Icone => "icons",
+        }
+    }
+
+    /// Reads a code of the settings file: `None` for anything else
+    /// (the reader then keeps the default).
+    pub fn parse(code: &str) -> Option<StilePulsanti> {
+        match code {
+            "text" => Some(StilePulsanti::Testo),
+            "icons" => Some(StilePulsanti::Icone),
+            _ => None,
+        }
+    }
+}
 
 /// The persisted settings: what the popup writes on OK and what the
 /// shell reads at startup (D26-D28).
@@ -25,6 +62,8 @@ pub struct Settings {
     pub lang: Lang,
     /// The theme the surface wears.
     pub theme: ThemeId,
+    /// The button style the surface wears (T15-icone).
+    pub stile: StilePulsanti,
 }
 
 impl Default for Settings {
@@ -41,6 +80,7 @@ impl Settings {
     pub const DEFAULT: Settings = Settings {
         lang: Lang::DEFAULT,
         theme: ThemeId::DEFAULT,
+        stile: StilePulsanti::DEFAULT,
     };
 
     /// Where the settings live: next to the executable (they travel
@@ -78,6 +118,11 @@ impl Settings {
                         settings.theme = theme;
                     }
                 }
+                "buttons" => {
+                    if let Some(stile) = StilePulsanti::parse(&value) {
+                        settings.stile = stile;
+                    }
+                }
                 _ => {}
             }
         }
@@ -85,15 +130,17 @@ impl Settings {
     }
 
     /// The file text: a comment that says what the file is, then the
-    /// two lines. Deterministic, ASCII.
+    /// three lines. Deterministic, ASCII.
     pub fn to_text(&self) -> String {
         format!(
-            "# MantoConvertPdf settings: language and theme, saved by the program.\n\
-             # Delete this file to return to the defaults (English, dark).\n\
+            "# MantoConvertPdf settings: language, theme and button style, saved by the program.\n\
+             # Delete this file to return to the defaults (English, dark, text buttons).\n\
              lang={}\n\
-             theme={}\n",
+             theme={}\n\
+             buttons={}\n",
             self.lang.code(),
-            self.theme.code()
+            self.theme.code(),
+            self.stile.code()
         )
     }
 

@@ -125,7 +125,7 @@ fn the_icon_family_is_the_bundled_font() {
         defs.font_data.contains_key("emoji-icon-font"),
         "the bundled font stays registered"
     );
-    let famiglia = FontFamily::Name(icone::FAMIGLIA.to_owned());
+    let famiglia = FontFamily::Name(icone::FAMIGLIA.into());
     assert_eq!(
         defs.families.get(&famiglia),
         Some(&vec!["emoji-icon-font".to_owned()]),
@@ -154,9 +154,17 @@ fn the_default_window_wears_text_buttons() {
 
 #[test]
 fn the_icon_style_paints_the_glyphs_in_the_icon_family() {
+    // The composition of `main`: the family is registered on the
+    // context at creation, so it is active from the FIRST pass.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     f.set_stile(StilePulsanti::Icone);
     let ctx = Context::default();
+    ctx.set_fonts(icone::definizioni());
+    // The FIRST pass of a fresh context is a sizing pass: the bottom
+    // panels (the destination row, CONVERTI) are not painted yet -
+    // in either style (verified while writing the test: a fresh
+    // TEXT window misses them too). Pump one pass, then measure.
+    let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     // Every ratified glyph is painted - in the icon family, at the
     // icon body ("un po' grandi").
@@ -175,7 +183,7 @@ fn the_icon_style_paints_the_glyphs_in_the_icon_family() {
             .unwrap_or_else(|| panic!("the glyph {glifo:?} is painted: {fonti:?}"));
         assert_eq!(
             parlato.1.family,
-            FontFamily::Name(icone::FAMIGLIA.to_owned()),
+            FontFamily::Name(icone::FAMIGLIA.into()),
             "{glifo:?} speaks in the icon family"
         );
         assert_eq!(parlato.1.size, icone::CORPO, "{glifo:?} is big");
@@ -220,7 +228,11 @@ fn the_settings_popup_carries_the_button_style_row() {
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
-    for atteso in ["Button style:", "Text", "Icons"] {
+    // The row speaks its label and its selected value (the options
+    // speak only inside the open dropdown - the closed combo paints
+    // the choice alone; their wording is pinned by the catalog
+    // suite, `tests\texts.rs`).
+    for atteso in ["Button style:", "Text"] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
             "the popup carries {atteso:?}: {testi:?}"
@@ -230,7 +242,7 @@ fn the_settings_popup_carries_the_button_style_row() {
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
-    for atteso in ["Stile pulsanti:", "Testo", "Icone"] {
+    for atteso in ["Stile pulsanti:", "Testo"] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
             "the Italian popup carries {atteso:?}: {testi:?}"
