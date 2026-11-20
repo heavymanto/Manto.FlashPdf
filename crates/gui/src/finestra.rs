@@ -27,7 +27,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
 use batch::{BatchEvent, BatchPlan, Progress};
-use eframe::egui::{self, Align2, Color32, Context, FontId};
+use eframe::egui::{self, Align2, Color32, Context, FontId, Stroke};
 
 use engine::{Engine, EngineOptions};
 
@@ -679,14 +679,34 @@ impl Finestra {
                 });
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.unione, false, self.tr.separate());
-                    ui.radio_value(&mut self.unione, true, self.tr.merge());
-                    if ui
-                        .checkbox(&mut self.salta_esistenti, self.tr.skip_existing())
-                        .changed()
-                    {
-                        self.imposta_salta_esistenti(self.salta_esistenti);
-                    }
+                    // T15v (the reviser's report on the real window):
+                    // the radio and the checkbox paint NO frame of
+                    // their own - egui allocates them a transparent
+                    // `Frame::default()` - so the MantoPad hover
+                    // reversal of `colora()` (which is right for the
+                    // FILLED widgets: buttons paint their own risalto
+                    // background) would paint these labels in
+                    // `risalto_fg` straight over the panel: unreadable
+                    // (white on Chiaro, near-black on Night). Inside
+                    // this scope the hovered, active and open labels
+                    // of the frame-less widgets keep the SCREEN text
+                    // color; the marker of the radio still takes the
+                    // risalto fill, so the hover feedback stays.
+                    ui.scope(|ui| {
+                        let testo = Stroke::new(1.0_f32, self.tavolozza.schermo_fg);
+                        let w = &mut ui.style_mut().visuals.widgets;
+                        for parte in [&mut w.hovered, &mut w.active, &mut w.open] {
+                            parte.fg_stroke = testo;
+                        }
+                        ui.radio_value(&mut self.unione, false, self.tr.separate());
+                        ui.radio_value(&mut self.unione, true, self.tr.merge());
+                        if ui
+                            .checkbox(&mut self.salta_esistenti, self.tr.skip_existing())
+                            .changed()
+                        {
+                            self.imposta_salta_esistenti(self.salta_esistenti);
+                        }
+                    });
                     if ui
                         .button(self.tr.choose_output())
                         .on_hover_text(self.tr.choose_output_tip())
