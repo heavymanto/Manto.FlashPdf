@@ -498,6 +498,48 @@ fn the_filter_shapes_future_adds_and_the_refresh_catches_up() {
 }
 
 #[test]
+fn enter_in_a_filled_filter_confirms_as_the_refresh_button() {
+    // The reviser's ask (21 Nov 2026): Enter in the filter field,
+    // with text in it, evaluates as a click on the refresh button.
+    // The door is headless - the paint code only forwards the key -
+    // and the law is the same one the button speaks.
+    let d = Scratch::new("invio-filtro");
+    d.docx("a1.docx");
+    d.docx("a2.docx");
+    d.docx("c.docx");
+    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    f.aggiungi(std::slice::from_ref(&d.root));
+    f.imposta_filtro("a*");
+    assert_eq!(f.session().rows().len(), 3, "no re-scan before the Enter");
+    f.conferma_filtro();
+    assert_eq!(
+        f.session().rows().len(),
+        2,
+        "the Enter follows the filter as the button does"
+    );
+}
+
+#[test]
+fn enter_in_an_empty_filter_is_silent() {
+    // The other half of the ask: an empty field confirms nothing.
+    // A file vanishing between the add and the Enter stays unseen -
+    // only a real refresh would re-scan and see it.
+    let d = Scratch::new("invio-vuoto");
+    let a1 = d.docx("a1.docx");
+    d.docx("c.docx");
+    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    f.aggiungi(std::slice::from_ref(&d.root));
+    f.imposta_filtro("");
+    fs::remove_file(&a1).expect("the seed vanishes");
+    f.conferma_filtro();
+    assert_eq!(
+        f.session().rows().len(),
+        2,
+        "the empty Enter re-scans nothing"
+    );
+}
+
+#[test]
 fn an_invalid_add_speaks_a_typed_message() {
     // A path that cannot be added (it does not exist) becomes the
     // typed message of the popup, never a panic.
