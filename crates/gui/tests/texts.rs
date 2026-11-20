@@ -98,7 +98,7 @@ fn the_settings_popup_is_bilingual() {
     assert_eq!(en.settings_cancel(), "Cancel");
     assert_eq!(
         en.settings_tip(),
-        "Language and theme: they apply when you press OK."
+        "Language and theme: they apply as you change them. OK saves, Cancel goes back."
     );
 
     let it = Catalog::new(Lang::It);
@@ -109,7 +109,7 @@ fn the_settings_popup_is_bilingual() {
     assert_eq!(it.settings_cancel(), "Annulla");
     assert_eq!(
         it.settings_tip(),
-        "Lingua e tema: si applicano quando premi OK."
+        "Lingua e tema: si applicano al cambio. OK salva, Annulla torna indietro."
     );
     // The theme names the combo carries, in the language it speaks:
     // the six MantoPad themes (T15q).

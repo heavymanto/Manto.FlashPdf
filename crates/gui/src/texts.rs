@@ -150,8 +150,8 @@ impl Catalog {
     /// The tooltip of the gear button.
     pub fn settings_tip(&self) -> &'static str {
         self.pick(
-            "Language and theme: they apply when you press OK.",
-            "Lingua e tema: si applicano quando premi OK.",
+            "Language and theme: they apply as you change them. OK saves, Cancel goes back.",
+            "Lingua e tema: si applicano al cambio. OK salva, Annulla torna indietro.",
         )
     }
 

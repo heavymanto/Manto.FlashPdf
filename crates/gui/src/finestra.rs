@@ -38,11 +38,18 @@ use crate::temi::stile::{self, Tavolozza};
 use crate::temi::term::ThemeId;
 use crate::texts::Catalog;
 
-/// The draft of the settings popup (T15s, the RustPad D26 law): the
-/// combos edit THIS, never the window - nothing applies until OK.
+/// The draft of the settings popup (T15y, the reviser's law of 20
+/// nov 2026): what the combos edit - and wear LIVE, the window
+/// applies it the moment it changes. `*_prima` remember what the
+/// window wore when the popup OPENED: Cancel (and the X) go back
+/// there; OK keeps what is worn and saves it.
 struct ImpostazioniBozza {
     lingua: Lang,
     tema: ThemeId,
+    /// What the window spoke when the popup opened.
+    lingua_prima: Lang,
+    /// What the window wore when the popup opened.
+    tema_prima: ThemeId,
 }
 
 /// What the worker thread tells the window (the I-13 stadio 3
@@ -202,33 +209,44 @@ impl Finestra {
     }
 
     /// Opens the settings popup: the draft starts from what the
-    /// window wears NOW - never from a draft thrown away before.
+    /// window wears NOW - never from a draft thrown away before -
+    /// and REMEMBERS it: that is where Cancel goes back to.
     pub fn apri_impostazioni(&mut self) {
         self.bozza = Some(ImpostazioniBozza {
             lingua: self.lingua_corrente(),
             tema: self.theme,
+            lingua_prima: self.lingua_corrente(),
+            tema_prima: self.theme,
         });
     }
 
     /// Writes the draft's language (the combo door; a closed popup
-    /// keeps the no-op honest).
+    /// keeps the no-op honest): it applies NOW - the window speaks it
+    /// while the popup is still open (the live preview of T15y).
     pub fn bozza_lingua(&mut self, lingua: Lang) {
         if let Some(bozza) = self.bozza.as_mut() {
             bozza.lingua = lingua;
+        } else {
+            return;
         }
+        self.set_language(lingua);
     }
 
-    /// Writes the draft's theme (the combo door).
+    /// Writes the draft's theme (the combo door): it applies NOW -
+    /// the window wears it while the popup is still open.
     pub fn bozza_tema(&mut self, tema: ThemeId) {
         if let Some(bozza) = self.bozza.as_mut() {
             bozza.tema = tema;
+        } else {
+            return;
         }
+        self.set_theme(tema);
     }
 
-    /// OK: the draft applies - the language and the theme together -
-    /// and `settings.txt` is written to the settings path. A write
-    /// failure speaks the typed message; the settings still apply
-    /// for this session.
+    /// OK: what the window wears NOW (the combos applied it live) is
+    /// confirmed and `settings.txt` is written to the settings path.
+    /// A write failure speaks the typed message; the settings still
+    /// apply for this session.
     pub fn conferma_impostazioni(&mut self) {
         let Some(bozza) = self.bozza.take() else {
             return;
@@ -244,10 +262,15 @@ impl Finestra {
         }
     }
 
-    /// Cancel (and the X of the popup): the draft is thrown away,
+    /// Cancel (and the X of the popup): the window goes back to what
+    /// it wore when the popup OPENED - the live preview is undone,
     /// nothing is written.
     pub fn annulla_impostazioni(&mut self) {
-        self.bozza = None;
+        let Some(bozza) = self.bozza.take() else {
+            return;
+        };
+        self.set_language(bozza.lingua_prima);
+        self.set_theme(bozza.tema_prima);
     }
 
     /// Where OK writes the settings (the test door: the exe's own
@@ -843,13 +866,17 @@ impl Finestra {
                     }
                 });
         }
-        // The settings popup (T15s): the DRAFT law - the combos edit
-        // a copy, nothing applies until OK, Cancel and the X throw
-        // the draft away. The draft is taken OUT of the window for
-        // the pass, so the closure edits a local while `self` stays
-        // readable for the captions.
+        // The settings popup (T15y): the LIVE law - a combo change
+        // applies the moment it happens (the window wears the draft
+        // while the popup is open), OK keeps what is worn and saves
+        // it, Cancel - and the X - go back to what the window wore
+        // when the popup opened. The draft is taken OUT of the window
+        // for the pass, so the closure edits a local while `self`
+        // stays readable for the captions.
         if self.bozza.is_some() {
             let mut bozza = self.bozza.take().expect("the draft was checked");
+            let prima_lingua = bozza.lingua;
+            let prima_tema = bozza.tema;
             let mut aperta = true;
             let mut premuto_ok = false;
             let mut premuto_annulla = false;
@@ -898,10 +925,22 @@ impl Finestra {
                 self.bozza = Some(bozza);
                 self.conferma_impostazioni();
             } else if aperta && !premuto_annulla {
+                // A combo change of THIS pass applies now: the live
+                // preview (the next repaint wears it - the interaction
+                // itself asks for the repaint).
+                if bozza.tema != prima_tema {
+                    self.set_theme(bozza.tema);
+                }
+                if bozza.lingua != prima_lingua {
+                    self.set_language(bozza.lingua);
+                }
                 self.bozza = Some(bozza);
+            } else {
+                // Cancel - or the X: the same law, the window goes
+                // back to what it wore at open.
+                self.bozza = Some(bozza);
+                self.annulla_impostazioni();
             }
-            // A closed window, the Cancel button or the X - all the
-            // same law: the draft is gone, nothing was written.
         }
     }
 
