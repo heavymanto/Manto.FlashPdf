@@ -823,7 +823,7 @@ impl Finestra {
                     let converti = egui::Button::new(
                         egui::RichText::new(self.tr.convert()).size(FONTE_CONVERTI),
                     )
-                    .min_size(egui::vec2(110.0, 32.0));
+                    .min_size(egui::vec2(130.0, 36.0));
                     if ui
                         .add_enabled(!self.in_corsa, converti)
                         .on_hover_text(self.tr.convert_tip())
@@ -976,60 +976,125 @@ impl Finestra {
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
+                    // The window must wear its FULL content width
+                    // (T15-icone-bis): the egui window opens at its
+                    // default width (340), wider than the widest
+                    // painted row - so the frame shrink-wraps to the
+                    // tip line while a centered row centers on the
+                    // full width, landing ~2.6 px off the painted
+                    // frame. Pinning the min width to the available
+                    // width makes the frame and the centering agree
+                    // exactly.
+                    ui.set_min_width(ui.available_width());
                     ui.label(self.tr.settings_tip());
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label(self.tr.settings_language());
-                        egui::ComboBox::from_id_salt("impostazioni-lingua")
-                            .selected_text(bozza.lingua.name())
-                            .show_ui(ui, |ui| {
-                                for lingua in Lang::ALL {
-                                    ui.selectable_value(&mut bozza.lingua, lingua, lingua.name());
-                                }
-                            });
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(self.tr.settings_theme());
-                        egui::ComboBox::from_id_salt("impostazioni-tema")
-                            .selected_text(self.tr.settings_theme_name(bozza.tema))
-                            .show_ui(ui, |ui| {
-                                for tema in ThemeId::ALL {
+                    ui.add_space(8.0);
+                    // The three rows are a GRID (T15-icone-bis, the
+                    // reviser's «ordine»): the value column is a
+                    // column - every combo starts at the same x, not
+                    // wherever its own label happens to end - and
+                    // the row spacing lets the rows breathe («tutto
+                    // appiccicato»).
+                    egui::Grid::new("impostazioni-righe")
+                        .num_columns(2)
+                        .spacing(egui::vec2(8.0, 10.0))
+                        .show(ui, |ui| {
+                            ui.label(self.tr.settings_language());
+                            egui::ComboBox::from_id_salt("impostazioni-lingua")
+                                .selected_text(bozza.lingua.name())
+                                .show_ui(ui, |ui| {
+                                    for lingua in Lang::ALL {
+                                        ui.selectable_value(
+                                            &mut bozza.lingua,
+                                            lingua,
+                                            lingua.name(),
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(self.tr.settings_theme());
+                            egui::ComboBox::from_id_salt("impostazioni-tema")
+                                .selected_text(self.tr.settings_theme_name(bozza.tema))
+                                .show_ui(ui, |ui| {
+                                    for tema in ThemeId::ALL {
+                                        ui.selectable_value(
+                                            &mut bozza.tema,
+                                            tema,
+                                            self.tr.settings_theme_name(tema),
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(self.tr.settings_buttons());
+                            egui::ComboBox::from_id_salt("impostazioni-stile")
+                                .selected_text(match bozza.stile {
+                                    StilePulsanti::Testo => self.tr.settings_style_text(),
+                                    StilePulsanti::Icone => self.tr.settings_style_icons(),
+                                })
+                                .show_ui(ui, |ui| {
                                     ui.selectable_value(
-                                        &mut bozza.tema,
-                                        tema,
-                                        self.tr.settings_theme_name(tema),
+                                        &mut bozza.stile,
+                                        StilePulsanti::Testo,
+                                        self.tr.settings_style_text(),
                                     );
+                                    ui.selectable_value(
+                                        &mut bozza.stile,
+                                        StilePulsanti::Icone,
+                                        self.tr.settings_style_icons(),
+                                    );
+                                });
+                            ui.end_row();
+                        });
+                    ui.add_space(8.0);
+                    // OK/Cancel stand in the MIDDLE of the popup
+                    // (T15-icone-bis: they were left-aligned). The
+                    // centered parent (`top_down(Align::Center)`,
+                    // the CONVERTI pattern) centers any child
+                    // NARROWER than the row - but `ui.horizontal`
+                    // grabs the full available width, and an
+                    // ANALYTICAL row width (galley + padding) drifts
+                    // a few px from the real button frame. So each
+                    // button is FORCED to its measured size
+                    // (`add_sized`): the row width is then exact by
+                    // construction, the parent centers it exactly,
+                    // and each button centers its own text.
+                    let font = egui::TextStyle::Button.resolve(ui.style());
+                    let pad = ui.style().spacing.button_padding.x;
+                    let tra = ui.style().spacing.item_spacing.x;
+                    let misura = |testo: &str| -> f32 {
+                        ui.fonts(|f| {
+                            f.layout_delayed_color(testo.to_owned(), font.clone(), f32::INFINITY)
+                                .size()
+                                .x
+                        })
+                    };
+                    let w_ok = misura(self.tr.settings_ok()) + 2.0 * pad;
+                    let w_no = misura(self.tr.settings_cancel()) + 2.0 * pad;
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                        let alta = ui.spacing().interact_size.y;
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(w_ok + w_no + tra, alta),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                if ui
+                                    .add_sized(
+                                        [w_ok, alta],
+                                        egui::Button::new(self.tr.settings_ok()),
+                                    )
+                                    .clicked()
+                                {
+                                    premuto_ok = true;
                                 }
-                            });
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(self.tr.settings_buttons());
-                        egui::ComboBox::from_id_salt("impostazioni-stile")
-                            .selected_text(match bozza.stile {
-                                StilePulsanti::Testo => self.tr.settings_style_text(),
-                                StilePulsanti::Icone => self.tr.settings_style_icons(),
-                            })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut bozza.stile,
-                                    StilePulsanti::Testo,
-                                    self.tr.settings_style_text(),
-                                );
-                                ui.selectable_value(
-                                    &mut bozza.stile,
-                                    StilePulsanti::Icone,
-                                    self.tr.settings_style_icons(),
-                                );
-                            });
-                    });
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        if ui.button(self.tr.settings_ok()).clicked() {
-                            premuto_ok = true;
-                        }
-                        if ui.button(self.tr.settings_cancel()).clicked() {
-                            premuto_annulla = true;
-                        }
+                                if ui
+                                    .add_sized(
+                                        [w_no, alta],
+                                        egui::Button::new(self.tr.settings_cancel()),
+                                    )
+                                    .clicked()
+                                {
+                                    premuto_annulla = true;
+                                }
+                            },
+                        );
                     });
                 });
             if premuto_ok {
@@ -1102,7 +1167,10 @@ const COLONNE_DELLA_LISTA: [f32; 4] = [280.0, 110.0, 90.0, 400.0];
 /// The font size of the BIG Convert door (T15w: "CONVERTI grande a
 /// destra") - the body speaks at 12.5, the door of the whole window
 /// shouts.
-const FONTE_CONVERTI: f32 = 18.0;
+/// The body of the CONVERTI door: the reviser grew it once more on
+/// the real window (T15-icone-bis, 20 nov 2026: «un po' più grande
+/// il tasto converti») - 20 px, a head over the 18 px icons.
+const FONTE_CONVERTI: f32 = 20.0;
 
 /// The T15v law, as a scope (the reviser's report on the real
 /// window): the frame-less widgets (radios, checkboxes) paint no

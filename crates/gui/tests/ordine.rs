@@ -90,12 +90,59 @@ fn retto_di(testi: &[(String, Rect, f32)], testo: &str) -> Rect {
 
 /// A pass with the settings popup open and painted (the sizing pass
 /// of the new window is pumped away).
-fn popup_dipinto(f: &mut Finestra, ctx: &Context) -> Vec<(String, Rect, f32)> {
+fn popup_pass(f: &mut Finestra, ctx: &Context) -> FullOutput {
     giro(f, ctx);
     f.apri_impostazioni();
     let _ = giro(f, ctx);
-    let out = giro(f, ctx);
-    testi(&out)
+    giro(f, ctx)
+}
+
+/// The popup texts of a pass, ink bounds and font size.
+fn popup_dipinto(f: &mut Finestra, ctx: &Context) -> Vec<(String, Rect, f32)> {
+    testi(&popup_pass(f, ctx))
+}
+
+/// The LAYOUT rects of the painted texts (origin + advance, not the
+/// ink bounds): the geometry egui actually aligned. The ink bounds
+/// bite off the trailing advance of a line (and the side bearings),
+/// which biased the centering oracle by ~8 px.
+fn rettangoli_layout(o: &FullOutput) -> Vec<(String, Rect)> {
+    fn visita(s: &Shape, v: &mut Vec<(String, Rect)>) {
+        match s {
+            Shape::Text(t) => {
+                let orig = t.pos;
+                v.push((
+                    t.galley.text().to_string(),
+                    Rect::from_min_size(orig, t.galley.size()),
+                ));
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+/// The rect shapes painted by a pass, with fill color and blur: a
+/// blurred rect is a shadow (painted offset around the frame), a
+/// sharp one is a frame, a button or a combo box.
+fn rettangoli(o: &FullOutput) -> Vec<(Rect, eframe::epaint::Color32, f32)> {
+    fn visita(s: &Shape, v: &mut Vec<(Rect, eframe::epaint::Color32, f32)>) {
+        match s {
+            Shape::Rect(r) => v.push((r.rect, r.fill, r.blur_width)),
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
 }
 
 #[test]
@@ -126,10 +173,14 @@ fn the_settings_combos_are_aligned() {
     let lingua = retto_di(&testi, "English");
     let tema = retto_di(&testi, "Dark");
     let stile = retto_di(&testi, "Text");
+    // The rect is the INK bounds: the left side bearing of the first
+    // glyph ('E', 'D', 'T') jitters the ink-left by ~1 px even when
+    // the layout origin is the same - the tolerance eats that, not a
+    // real misalignment (which was 14-28 px before the grid).
     let min = lingua.left().min(tema.left()).min(stile.left());
     let max = lingua.left().max(tema.left()).max(stile.left());
     assert!(
-        max - min <= 0.5,
+        max - min <= 1.5,
         "the three combos start at the same x: English={lingua:?} Dark={tema:?} Text={stile:?}"
     );
     f.annulla_impostazioni();
@@ -162,40 +213,54 @@ fn the_settings_rows_breathe() {
 #[test]
 fn the_ok_cancel_row_is_centered() {
     // «metti OK/Annulla allineati al centro»: the center of the
-    // OK..Cancel group sits on the center of the popup content (the
-    // content bbox is spoken by the popup's own texts - labels,
-    // values, tip, buttons - none of which the main window paints).
+    // OK..Cancel group sits on the center of the POPUP WINDOW - the
+    // honest visual law. The reference is the painted window frame
+    // FILL (the sharp rect that contains the settings rows and is
+    // not the full-screen central panel; the blurred rect around it
+    // is the shadow). Two oracle traps found while going GREEN, both
+    // in the report: the ink bounds of a text bite off its trailing
+    // advance, and the window used to open at its default width
+    // (340) while the frame shrink-wrapped to the widest row - a
+    // centered row then landed 2.6 px off the painted frame, which
+    // is why the window now pins its min width (finestra.rs).
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
-    let testi = popup_dipinto(&mut f, &ctx);
-    let mut bbox = retto_di(&testi, "Language:");
-    for chiave in [
-        "Theme:",
-        "Button style:",
-        "English",
-        "Dark",
-        "Text",
-        "OK",
-        "Cancel",
-    ] {
-        bbox = bbox.union(retto_di(&testi, chiave));
-    }
-    // The tip line is the widest row of the popup: it carries the
-    // true left and right edges of the content.
-    let (tip, rett, _) = testi
-        .iter()
-        .find(|(t, _, _)| t.starts_with("Language, theme and button style"))
-        .expect("the pass paints the settings tip");
-    assert!(tip.contains("OK saves"), "the tip line: {tip:?}");
-    bbox = bbox.union(*rett);
-
-    let ok = retto_di(&testi, "OK");
-    let annulla = retto_di(&testi, "Cancel");
-    let gruppo = ok.union(annulla);
-    let scarto = (gruppo.center().x - bbox.center().x).abs();
+    let out = popup_pass(&mut f, &ctx);
+    let layout = rettangoli_layout(&out);
+    let retto = |testo: &str| -> Rect {
+        let (_, r) = layout
+            .iter()
+            .find(|(t, _)| t == testo)
+            .unwrap_or_else(|| panic!("the pass paints {testo:?}"));
+        *r
+    };
+    // The popup is painted: the tip and the three labels speak.
     assert!(
-        scarto <= 1.5,
-        "the OK/Cancel group is centered (scarto {scarto} px; group {gruppo:?}, content {bbox:?})"
+        layout
+            .iter()
+            .any(|(t, _)| t.starts_with("Language, theme and button style")),
+        "the pass paints the settings tip"
+    );
+
+    // The frame: the painted SHARP rect (the blurred one is the
+    // shadow, painted offset around it) that contains the settings
+    // rows and is narrower than half the screen - the central panel
+    // that also contains them spans the whole 1000 px screen.
+    let ancora = retto("Language:").center();
+    let cornice = rettangoli(&out)
+        .into_iter()
+        .find(|(r, _, blur)| *blur == 0.0 && r.contains(ancora) && r.width() < 500.0)
+        .map(|(r, _, _)| r)
+        .expect("the popup window frame is painted");
+
+    // The button text is centered inside its own button frame, so
+    // the union of the two text layout rects has the same center as
+    // the union of the buttons themselves.
+    let gruppo = retto("OK").union(retto("Cancel"));
+    let scarto = (gruppo.center().x - cornice.center().x).abs();
+    assert!(
+        scarto <= 1.0,
+        "the OK/Cancel group is centered on the popup frame (scarto {scarto} px; group {gruppo:?}, frame {cornice:?})"
     );
     f.annulla_impostazioni();
 }
