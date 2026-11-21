@@ -16,6 +16,7 @@
         <img src="https://img.shields.io/badge/status-core%20%E2%89%8896%25-orange" alt="core about 96%" />
       </p>
       <p>
+        <a href="#downloads"><img src="https://img.shields.io/badge/%F0%9F%94%BD-DOWNLOADS-007ec6?style=flat-square" alt="Downloads" /></a>
         <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%94%A7-QUICKSTART-007ec6?style=flat-square" alt="Quickstart" /></a>
         <a href="#architecture-one-pipeline-thirteen-crates"><img src="https://img.shields.io/badge/%E2%9A%99%EF%B8%8F-ARCHITECTURE-007ec6?style=flat-square" alt="Architecture" /></a>
         <a href="#development"><img src="https://img.shields.io/badge/%F0%9F%A7%AA-DEVELOPMENT-007ec6?style=flat-square" alt="Development" /></a>
@@ -32,6 +33,18 @@
 **Convert Word documents to PDF in about 20 milliseconds per document — 115× faster than LibreOffice on the same corpus — with output that is measurably comparable, page by page, to LibreOffice's.**
 
 A DOCX → PDF converter written in Rust from scratch, available as a **CLI**, a **desktop GUI**, a **native DLL** and (soon) a **NuGet package** — four access points, one engine.
+
+## Downloads
+
+Prebuilt **Windows x64** binaries from [**v0.1.0 — early access**](https://github.com/heavymanto/Manto.RustPdf/releases/tag/v0.1.0):
+
+| File | What |
+|---|---|
+| [`MantoConvertPdf-CLI.exe`](https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-CLI.exe) | CLI — single document and batch conversion |
+| [`MantoConvertPdf-GUI.exe`](https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-GUI.exe) | Desktop app (English/Italian UI, light/dark themes) |
+| [`mantoconvert.dll`](https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/mantoconvert.dll) | C ABI for embedding |
+
+Every release and its notes live in [Releases](https://github.com/heavymanto/Manto.RustPdf/releases); the binaries are built from the release tag. For other platforms, build from source — see the [Quickstart](#quickstart).
 
 ## Why it exists
 

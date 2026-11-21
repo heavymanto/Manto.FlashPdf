@@ -16,6 +16,7 @@
         <img src="https://img.shields.io/badge/status-core%20%E2%89%8896%25-orange" alt="core circa 96%" />
       </p>
       <p>
+        <a href="#download"><img src="https://img.shields.io/badge/%F0%9F%94%BD-DOWNLOAD-007ec6?style=flat-square" alt="Download" /></a>
         <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%94%A7-QUICKSTART-007ec6?style=flat-square" alt="Quickstart" /></a>
         <a href="#architettura-una-pipeline-tredici-crate"><img src="https://img.shields.io/badge/%E2%9A%99%EF%B8%8F-ARCHITETTURA-007ec6?style=flat-square" alt="Architettura" /></a>
         <a href="#sviluppo"><img src="https://img.shields.io/badge/%F0%9F%A7%AA-SVILUPPO-007ec6?style=flat-square" alt="Sviluppo" /></a>
@@ -32,6 +33,18 @@
 **Converte documenti Word in PDF in circa 20 millisecondi per documento — 115× più veloce di LibreOffice sullo stesso corpus — con un output misurabilmente comparabile, pagina per pagina, a quello di LibreOffice.**
 
 Un convertitore DOCX → PDF scritto in Rust da zero, disponibile come **CLI**, **GUI desktop**, **DLL nativa** e (presto) **pacchetto NuGet** — quattro accessi, un solo motore.
+
+## Download
+
+Binari precompilati **Windows x64** dalla [**v0.1.0 — early access**](https://github.com/heavymanto/Manto.RustPdf/releases/tag/v0.1.0):
+
+| File | Cosa |
+|---|---|
+| [`MantoConvertPdf-CLI.exe`](https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-CLI.exe) | CLI — conversione mono-documento e batch |
+| [`MantoConvertPdf-GUI.exe`](https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-GUI.exe) | App desktop (UI inglese/italiana, temi chiaro/scuro) |
+| [`mantoconvert.dll`](https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/mantoconvert.dll) | ABI C per l'embedding |
+
+Tutte le release e le loro note sono in [Releases](https://github.com/heavymanto/Manto.RustPdf/releases); i binari sono costruiti dal tag della release. Per le altre piattaforme, build da sorgente — vedi il [Quickstart](#quickstart).
 
 ## Perché esiste
 
