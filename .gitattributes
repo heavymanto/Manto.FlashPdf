@@ -8,3 +8,7 @@
 *.png binary
 *.docx binary
 *.pdf binary
+
+# The official AGPL-3.0 text (ADR-0016) stays byte-identical to
+# https://www.gnu.org/licenses/agpl-3.0.txt - no line-ending conversion.
+LICENSE -text
