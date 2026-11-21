@@ -44,7 +44,7 @@ import bench  # noqa: E402
 
 TIERS = ["features", "synthetic", "laundered", "stress"]
 
-CONVERTER_EXE = bench.GIT / "target" / "release" / "MantoConvertPdf-CLI.exe"
+CONVERTER_EXE = bench.BUILD / "target" / "release" / "MantoConvertPdf-CLI.exe"
 CONVERTER_OUT = bench.TESTBENCH / "render" / "l4-batch-converter"
 LO_OUT = bench.TESTBENCH / "render" / "l4-batch-lo"
 LO_PROFILE = bench.TESTBENCH / ".profiles" / "l4-batch-baseline"

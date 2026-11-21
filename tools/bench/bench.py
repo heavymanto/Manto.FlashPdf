@@ -22,6 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 GIT = ROOT / "GIT"
 TESTBENCH = ROOT / "testbench"
+# Cargo build cache (target/): relocated outside the repo via the local
+# .cargo/config.toml — never under GIT/ (AGENTS.md, Struttura del progetto).
+BUILD = ROOT / "BUILD"
 
 # Golden master LibreOffice: console binary, always headless with a
 # dedicated profile, never soffice.exe (AGENTS.md, Ambiente).

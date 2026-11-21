@@ -1,5 +1,9 @@
-# Rust build output
+# Rust build output (cache relocated outside the repo: see .cargo/config.toml,
+# local and not versioned — CI and external clones use the default target/)
 /target
+
+# Local cargo config with machine-specific absolute paths
+.cargo/config.toml
 
 # Python tooling (tools/bench, tools/gen-corpus)
 __pycache__/

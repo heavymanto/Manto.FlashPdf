@@ -61,7 +61,7 @@ SLICE = (
        for n in (1, 2)]
 )
 
-CONVERTER_EXE = bench.GIT / "target" / "debug" / "MantoConvertPdf-CLI.exe"
+CONVERTER_EXE = bench.BUILD / "target" / "debug" / "MantoConvertPdf-CLI.exe"
 RENDER_DIR = bench.TESTBENCH / "render" / "t12"
 REPORT = bench.TESTBENCH / "reports" / "raster-l3.txt"
 

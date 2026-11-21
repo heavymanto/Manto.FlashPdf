@@ -48,7 +48,7 @@ DOCS = (
     + [("stress", s) for s in ("com-long", "sci-long", "tec-long")]
 )
 
-CONVERTER_EXE = bench.GIT / "target" / "release" / "MantoConvertPdf-CLI.exe"
+CONVERTER_EXE = bench.BUILD / "target" / "release" / "MantoConvertPdf-CLI.exe"
 CONVERTER_OUT = bench.TESTBENCH / "render" / "l4-converter"
 LO_OUT = bench.TESTBENCH / "render" / "l4-lo"
 LO_PROFILE = bench.TESTBENCH / ".profiles" / "l4-baseline"

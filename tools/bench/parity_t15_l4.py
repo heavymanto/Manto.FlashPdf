@@ -46,7 +46,7 @@ import bench  # noqa: E402
 TIER = bench.TESTBENCH / "corpus" / "features"
 DOCS = sorted(p.stem for p in TIER.glob("*.docx"))
 
-CONVERTER_EXE = bench.GIT / "target" / "debug" / "MantoConvertPdf-CLI.exe"
+CONVERTER_EXE = bench.BUILD / "target" / "debug" / "MantoConvertPdf-CLI.exe"
 RENDER_DIR = bench.TESTBENCH / "render" / "t15-parity"
 GUI_SEPARATE = RENDER_DIR / "gui-separate"
 GUI_MERGED = RENDER_DIR / "gui-merged.pdf"
