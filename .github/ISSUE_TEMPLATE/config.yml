@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: The rules
+    url: https://github.com/heavymanto/Manto.RustPdf/tree/main/docs/regole
+    about: How LibreOffice behaves, measured black-box and written down — one law per file, in Italian.

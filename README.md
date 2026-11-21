@@ -22,6 +22,14 @@
         <a href="README.it.md"><img src="https://img.shields.io/badge/%F0%9F%87%AE%F0%9F%87%B9-LEGGILO%20IN%20ITALIANO-007ec6?style=flat-square" alt="Leggilo in italiano" /></a>
       </p>
     </td>
+    <td width="25%" valign="middle" align="center">
+      <a href="https://github.com/heavymanto">
+        <picture>
+          <source media="(max-width: 767px)" srcset="docs/img/mnt_c1_small.png" />
+          <img src="docs/img/mnt_c1.png" alt="Manto, the author of MantoConvertPdf" />
+        </picture>
+      </a>
+    </td>
   </tr>
 </table>
 
