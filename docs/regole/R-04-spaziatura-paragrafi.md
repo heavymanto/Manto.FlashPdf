@@ -1,16 +1,15 @@
 # R-04 — Spaziatura verticale fra paragrafi
 
-> **Ratificata dal revisore umano** · 10 nov 2026 — bozza black-box del passo 0 di T11
-> accettata in sessione con tutte le decisioni come proposte (D1–D7), su sola evidenza
-> del banco (sonde DOCX → LibreOffice 26.2.6.3 → PDF → poppler 25.07.0
+> **Stato: ratificata** · 10 nov 2026 — derivata black-box con le decisioni D1–D7, su sola
+> evidenza del banco (sonde DOCX → LibreOffice 26.2.6.3 → PDF → poppler 25.07.0
 > `pdftotext -bbox-layout` + corpus; nessun sorgente LibreOffice letto né tradotto).
-> Serve per: T11 (impaginazione, contratto I-06) · Test: L1 unitari + L3 conteggio
-> pagine della fetta text-only · Stato: **ratificata** — da qui si cambia solo con ADR.
+> Serve per: l'impaginazione (crate `layout`) · Test: L1 unitari + L3 conteggio
+> pagine della fetta text-only · Da qui si cambia solo con ADR.
 
-> **Errata ratificata · 11 nov 2026 (stadio RED di T11, sonda probe5b)**: il §4.1 come
+> **Errata ratificata · 11 nov 2026 (sonda probe5b)**: il §4.1 come
 > ratificato era internamente incoerente — l'evidenza leg-02 (confine = passo 14,80 +
 > 10 di after, entrambe le ¶ a 1,15) dimostrava che al confine entra un termine extra,
-> ma la formula non lo prevedeva. La sonda discriminante sul corpus (`TMP\t11\red\`)
+> ma la formula non lo prevedeva. La sonda discriminante sul corpus
 > ha separato i tre contributi: (1) l'extra del `lineRule` presente al confine è
 > **quello della riga che parte** — regola di A calcolata sul single dell'ultima riga
 > di A — non quello della riga che arriva (intra-¶ resta «in arrivo», vedi la nota
@@ -21,9 +20,9 @@
 > (`w:pBdr`/`w:bottom`: `w:space` 4 pt + `w:sz 8/8` = 1 pt), che somma sotto l'extra
 > dell'ultima riga e prima dello spacing. Formula emendata al §4.1; evidenza probe5b
 > (15/15 confini e 25/25 passi intra-¶ esatti, tolleranza ≤ 0,02 pt) al §7. Il bordo
-> entra nel modello col micro-task **T11a** (parse `w:pBdr`, emendamento I-02).
+> entra nel modello col parsing di `w:pBdr` (emendamento I-02).
 
-> **Seconda errata ratificata · 12 nov 2026 (T12a passo 0, sonda probe-exact)**:
+> **Seconda errata ratificata · 12 nov 2026 (sonda probe-exact)**:
 > nella formula, `D_ultimaA` e `A_primaB` sono le **parti effettive** delle
 > righe — le parti di box della errata R-02 §4.7 (`a = round(0,8·N)`,
 > `d = round(0,2·N)`) quando la riga appartiene a una ¶ `exact`, le parti font
@@ -42,7 +41,7 @@
 >
 > Evidenza: 16/16 confini esatti ≤ 0,03 pt su base com-01 (facce Cambria 11 /
 > Calibri 26, N = 280/400/700/200 tw, confini misti per regola e faccia;
-> `TMP\t12a\passo0\probe-exact-report.txt`). L'ipotesi registrata in T12
+> report della sonda sul banco). L'ipotesi iniziale
 > («extra = `exact − single` della riga che parte») è confutata: l'extra si
 > spezza fra riga che parte e riga che arriva, e la somma delle parti dà N.
 
@@ -56,16 +55,15 @@ pagina. È la regola del «quanto spazio c'è fra due paragrafi».
 
 ## 2. Origine della regola
 
-Tre fonti, tutte lato banco (sessione T11 passo 0, 10 nov 2026; sonda scratch in
-`TMP\t11\`, numeri salienti al §7):
+Tre fonti, tutte lato banco (10 nov 2026; numeri salienti al §7):
 
 1. **probe2a** (`probe2a-report.txt`): pagina singola A4, matrice after/before con i
    casi discriminanti max/somma/before-wins (18/6, 6/18, 12/12, 24/6), ¶ vuote semplici
    e con spacing, catena S26/vuota/S28, transizioni cross-size 11→26 e 26→11 pt,
    prima ¶ del documento con `before=18`.
-2. **G-series di T10** (`TMP\t10\probe-report.txt`): 7 coppie di conferma (corpo
+2. **G-series** (sonde del banco): 7 coppie di conferma (corpo
    Cambria del template, 12,90 di passo).
-3. **Corpus** (`TMP\t11\probe3-report.txt`): gap ¶04→¶05 di leg-02 = passo 14,80 +
+3. **Corpus** (sonda probe3): gap ¶04→¶05 di leg-02 = passo 14,80 +
    10,00 (`after=200` del docDefaults, interlinea 1,15).
 
 ## 3. Che cosa dice lo standard (ECMA-376 / ISO 29500)
@@ -108,7 +106,7 @@ regola resta «extra sulla riga in arrivo» (nota in R-02).
 Il **bordo sotto** di A vale `w:space + w:sz/8` pt (twip in layout) del
 `w:pBdr/w:bottom` risolto di A, 0 se assente; sta sotto l'extra dell'ultima riga e
 prima dello spacing `max(after, before)`. Nel corpus vive nello stile Title
-(micro-task T11a: parse + cascata).
+(parsing e cascata).
 
 ### 4.2 Ogni confine è indipendente (D2)
 
@@ -152,9 +150,9 @@ R-06). Il confine fra paragrafi è un numero intero di twip.
 ## 6. Non copre (fuori MVP / lacune dichiarate)
 
 - `contextualSpacing`, `beforeAutospacing`/`afterAutospacing`: **zero occorrenze nel
-  corpus** (censimento 78 documenti, `TMP\t11\census-pages.txt`) → non modellati.
-- Spaziatura fra ¶ dentro tabelle o attorno a floating: fuori dalla fetta T11,
-  post-MVP.
+  corpus** (censimento 78 documenti) → non modellati.
+- Spaziatura fra ¶ dentro tabelle o attorno a floating: fuori dal perimetro
+  dell'MVP.
 - Interazione con keepNext/keepLines a fine pagina: governata da R-12 D6/D7.
 - **Bordo a fine pagina/fit**: il contributo di `bordo_sotto` nel test di capienza
   (`baseline + D + extra + bordo ≤ limite`) non è misurato — nel corpus il Title è
@@ -187,7 +185,7 @@ Calibri): spazio extra misurato = top-delta − passo:
 
 ### 7.1 Evidenza dell'errata (probe5b, 11 nov 2026)
 
-Sonda `probe5b_boundary.py` (`TMP\t11\red\probe5b-report.txt`): documento di controllo
+Sonda `probe5b_boundary.py` (report sul banco): documento di controllo
 su base com-01 (template del corpus, formattazione diretta), 21 ¶ su 2 pagine —
 repliche del confine Title→body senza bordo, ¶ misti 26↔11 pt, test max non degenere,
 ancore, repliche pBdr. **15/15 confini e 25/25 passi intra-¶ esatti (≤ 0,02 pt).**

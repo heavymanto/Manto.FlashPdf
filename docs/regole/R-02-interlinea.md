@@ -1,21 +1,22 @@
 # R-02 — Interlinea: il passo verticale fra le righe
 
-> **Ratificata dal revisore umano** · 10 nov 2026 — bozza black-box del passo 0 accettata
-> in sessione con tutte le decisioni come proposte (D1–D9; D7 = `atLeast` ratificata su
-> sola evidenza sonda, lacuna §5.1 dichiarata), su sola evidenza del banco (sonde DOCX →
-> LibreOffice 26.2.6.3 → PDF → poppler 25.07.0 `pdftotext -bbox-layout`; nessun sorgente
-> LibreOffice letto né tradotto). Serve per: T10 (righe, contratto I-05) · Test: L1 unitari
-> + L2 golden (bascule) · Stato: **ratificata** — da qui si cambia solo con ADR.
+> **Stato: ratificata** · 10 nov 2026 — derivata black-box con le decisioni D1–D9
+> (D7 = `atLeast` ratificata su sola evidenza di sonda, lacuna §5.1 dichiarata), su sola
+> evidenza del banco (sonde DOCX → LibreOffice 26.2.6.3 → PDF → poppler 25.07.0
+> `pdftotext -bbox-layout`; nessun sorgente LibreOffice letto né tradotto). Serve per:
+> il crate `shaping` (righe) · Test: L1 unitari + L2 golden (bascule) · Da qui si cambia
+> solo con ADR.
 
-> **Errata ratificata · 10 nov 2026 (chiusura T10, rilievo F5 della revisione)**: il §6
-> dichiarava «kerning assente dal corpus» — falso. Il congelamento L3 di T10 ha documentato
+> **Errata ratificata · 10 nov 2026**: il §6
+> dichiarava «kerning assente dal corpus» — falso. Il congelamento delle baseline L3 ha
+> documentato
 > `w:kern val=28` presente a 26 pt sugli stili Title/Titolo di 11 ¶ del corpus (classe
 > attesa `title-tracking`): `val=28` è la soglia in half-point (14 pt) sotto la quale il
 > kern è disattivo — coerente con kern-off a corpo 10–11 (sonde) e kern attivo a 26
 > (titoli). La politica kern-off resta valida per il corpo (evidence-based, §7); kern sopra
-> soglia di corpo e tracking restano post-MVP (lacuna dichiarata nel report TDD T10).
+> soglia di corpo e tracking restano post-MVP (lacuna dichiarata nel report TDD dello shaping).
 
-> **Nota di chiarimento ratificata · 11 nov 2026 (stadio RED di T11, sonda probe5b)**:
+> **Nota di chiarimento ratificata · 11 nov 2026 (stadio RED del layout, sonda probe5b)**:
 > l'extra «calcolato sulla riga in arrivo» (§4.4) vale **entro lo stesso paragrafo**.
 > La prima prova con single diversi fra righe consecutive (transizioni 26 pt ↔ 11 pt
 > nella stessa ¶, probe5b Q07/Q08) lo conferma: 18,85 e 32,45 esatti con l'extra del
@@ -25,16 +26,16 @@
 > `shaping::line_advance_tw` restano **invariate**; il passo di confine ha la sua
 > funzione dedicata (`shaping::boundary_advance_tw`, emendamento I-05).
 
-> **Errata ratificata · 10 nov 2026 (passo 0 di T11, scoperta trasversale)**: le sonde di
-> T10 che validarono la formula misuravano **Cambria**, non Calibri: i run ereditati senza
+> **Errata ratificata · 10 nov 2026 (scoperta trasversale)**: le sonde che
+> validarono la formula misuravano **Cambria**, non Calibri: i run ereditati senza
 > `w:rFonts` risolvono il tema minor del template del generatore (python-docx), che è
-> Cambria (il major è Calibri; coerenza col censimento font T09: «Cambria 78 PDF»,
+> Cambria (il major è Calibri; coerenza col censimento font del corpus: «Cambria 78 PDF»,
 > «Calibri 65 PDF» = heading/major). La formula è per-faccia e resta **invariata e
-> confermata su tre facce** con le hhea reali dei TTF del banco (`TMP\t11\font_metrics.py`):
+> confermata su tre facce** con le hhea reali dei TTF del banco:
 > Cambria 11 single = 12,90 pt ✓, Calibri 11 = (1536+452+512)/2048×11 = 13,43 ✓,
-> Calibri Light 26 = 31,74 ✓. Nota di canale per T12: la bbox di poppler
+> Calibri Light 26 = 31,74 ✓. Nota di canale: la bbox di poppler
 > (`-bbox`/`-bbox-layout`) è alta `winAsc+winDesc` (Calibri 11: 13,42 ✓), quindi la
-> baseline si ricostruisce dal ref come `baseline = yMin + winAsc_pt`; il modello MRP
+> baseline si ricostruisce dal ref come `baseline = yMin + winAsc_pt`; il modello
 > continua a usare le hhea di cui sopra. Il docDefaults del template porta
 > `after=200, line=276 auto`: il corpo del corpus viaggia a interlinea 1,15 (passo
 > misurato 14,80 su leg-02 ✓) — dettaglio registrato in R-04 §7.
@@ -48,8 +49,7 @@ e dove cadono gli arrotondamenti. È la regola del «quanto scende la baseline»
 
 ## 2. Origine della regola
 
-Quattro fonti, tutte lato banco (sessione T10 passo 0, 10 nov 2026; sonda scratch in
-`TMP\t10\`, numeri salienti al §7):
+Quattro fonti, tutte lato banco (10 nov 2026; numeri salienti al §7):
 
 1. **probe1** (`probe-report.txt`): matrice lineRule × corpo (9/10/11/16/26 pt) × 6 famiglie
    del banco (Calibri, Calibri Light, Cambria, Consolas, Georgia, Trebuchet MS); verifica
@@ -148,7 +148,7 @@ extra_{i+1} = N − round_twips( D_i + A_{i+1} )                     [twip]
 Il passo è `N` esatto: il contenuto non conta, `extra` può essere negativo (righe
 attaccate o sovrapposte, glifi che si toccano).
 
-> **Errata ratificata · 12 nov 2026 (T12a passo 0, sonda probe-exact)** — Il
+> **Errata ratificata · 12 nov 2026 (sonda probe-exact)** — Il
 > passo intra-¶ resta `N` (invariato). In più, il **box verticale della riga**
 > è `N` con la baseline all'80%: `a = round(0,8·N)`, `d = round(0,2·N)` in
 > twip (la somma dà esattamente N: `0,8N` e `0,2N` non cadono mai su un
@@ -160,7 +160,7 @@ attaccate o sovrapposte, glifi che si toccano).
 > Cambria 11: passi 10,00 esatti). `single_tw` della riga resta quello font
 > (mai consumato dalle regole exact). Evidenza: 16/16 confini + 3/3 ancore a
 > cima pagina + 19/19 passi intra-¶ esatti ≤ 0,03 pt
-> (`TMP\t12a\passo0\probe-exact-report.txt`). Lacune dichiarate: capienza a
+> (report della sonda sul banco). Lacune dichiarate: capienza a
 > fondo pagina con discesa di box (modello box-coerente, non sondata), ancora
 > a inizio documento con `before` + exact (composizione delle leggi, non
 > sondata), ¶ vuota exact (per costruzione), pBdr sotto ¶ exact (non sondato).
@@ -197,7 +197,7 @@ verificato cade sul pareggio); `trunc` tronca verso zero; `extra` è sempre un t
 ## 6. Che cosa questa regola NON copre
 
 - **Gap fra paragrafi** (`w:before`/`w:after`, `contextualSpacing`, prima baseline del
-  paragrafo, `w:id` del fratello precedente): è R-11, task separato.
+  paragrafo, `w:id` del fratello precedente): è una regola separata.
 - **Kerning**: assente dalle sonde e dal corpo del corpus, ma presente a 26 pt sugli stili
   Title (`w:kern val=28`, soglia 14 pt in half-point — errata del 10 nov 2026 in testa al
   file; classe L3 `title-tracking`); kern sopra soglia e tracking fuori dal perimetro MVP.
@@ -206,11 +206,11 @@ verificato cade sul pareggio); `trunc` tronca verso zero; `extra` è sempre un t
 
 ## 7. Evidenza raccolta (10 nov 2026, banco locale)
 
-| Artefatto (scratch `TMP\t10\`) | Che cosa dimostra |
+| Artefatto (sonde del banco) | Che cosa dimostra |
 |---|---|
 | `probe-report.txt` (probe1) | matrice lineRule × corpo × 6 famiglie; hhea scelta (Georgia 11: hhea 12,50 vs typo 11,75; Trebuchet 11: 12,75 vs 10,35); `w:kern` assente; legature ±0,02 pt; `vertAlign` senza effetto |
 | `probe3-report.txt` (probe3) | 38/38 punti M1–M38: formula §4.3 verificata (scarto ≤ 0,05 pt); M18: single di riga mista = max sui run; M38 (Calibri Light 26 sopra, Cambria 11 sotto): passo 16,95 = 6,50 + 10,45 → il gap sta nell'ascesa |
-| `testbench\reports\lines-census.txt` (tool `testbench\tools\census_lines.py`, promosso da scratch il 10 nov; le sonde probe restano in `TMP\t10\`) | corpus: docDefaults `line=276 auto`, stili Header/Footer/Title/Caption `line=240 auto`, f-06 `exact 280` ×3 + `auto 360` ×1; `atLeast` 0 occorrenze; 7 901 paragrafi, 1 405 403 caratteri |
+| `testbench\reports\lines-census.txt` (tool `testbench\tools\census_lines.py`) | corpus: docDefaults `line=276 auto`, stili Header/Footer/Title/Caption `line=240 auto`, f-06 `exact 280` ×3 + `auto 360` ×1; `atLeast` 0 occorrenze; 7 901 paragrafi, 1 405 403 caratteri |
 | `metrics-out.txt` | hhea/typo/win delle 6 famiglie (es. Cambria: asc 1946, desc −455, gap 0, upm 2048) |
 
 Metriche di riferimento (Cambria 11 pt): ascesa 10,45 pt, discesa 2,45 pt, single 258 tw
@@ -228,7 +228,7 @@ passo = round_twips(2,45 + 10,45) + trunc((360−240)/240 × 258)
 
 Stesso paragrafo con `exact 280`: passo = 280 tw fissi (extra = 280 − 258 = 22).
 
-## 9. Decisioni ratificate (10 nov 2026, revisore umano — tutte come proposte)
+## 9. Decisioni ratificate (10 nov 2026)
 
 | # | Decisione | Alternativa scartata |
 |---|---|---|

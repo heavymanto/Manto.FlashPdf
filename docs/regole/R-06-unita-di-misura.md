@@ -1,11 +1,10 @@
 # R-06 — Unità di misura, conversioni e arrotondamenti
 
-> **Ratificata dal revisore umano** · 9 nov 2026 — bozza del passo 0 accettata in sessione
-> con tutte le decisioni come proposto (D1–D5), su standard ECMA-376, implementazione
-> esistente `mrp-units` (I-11, T06: 9 test L1) ed errata corrige ADR-0001. Nessun sorgente
-> LibreOffice letto. Serve per: T07 (già applicata di fatto dal parser), T09 (metriche
-> font), **T11 (layout: è lì che decide la fedeltà visiva)** · Test: L1 (fattori pinnati in
-> I-11) · Stato: **ratificata — il codice di I-11 esiste già e resta valido**.
+> **Stato: ratificata** · 9 nov 2026 — derivata dallo standard ECMA-376, con l'implementazione
+> esistente del crate delle unità (9 test L1) e l'errata corrige ADR-0001. Nessun sorgente
+> LibreOffice letto. Serve per: il parser (già applicata di fatto), le metriche font e il
+> layout (**è lì che decide la fedeltà visiva**) · Test: L1 (fattori pinnati nei test) ·
+> Il codice esiste già e resta valido.
 
 ## 1. Scopo
 
@@ -18,13 +17,14 @@ ricavato a occhio, arrotondamenti deterministici e dichiarati una volta per tutt
 ## 2. Origine della regola
 
 1. **ECMA-376 / ISO 29500**: le definizioni dei tipi semplici `ST_*` (unità e range).
-2. **`mrp-units` (I-11, T06)**: i tipi `Twips`/`HalfPoints`/`Emu` già in produzione con i
+2. **`mantoconvert-units`**: i tipi `Twips`/`HalfPoints`/`Emu` già in produzione con i
    fattori pinnati da 9 test L1; l'errata corrige ADR-0001 (fattore half-point→EMU 127 →
    6 350) è stata scoperta dal test di coerenza incrociata del crate — prova che il
    metodo (fattori in un solo posto, pinnati) funziona.
 3. **Specifica PDF**: lo user space è in punti (1 pt = 1/72 in), i numeri reali sono
    testuali e senza limite di cifre dichiarato dallo standard.
-4. **Banco**: il comparatore rasterizza a 100 dpi in scala di grigi (manifest T00):
+4. **Banco**: il comparatore rasterizza a 100 dpi in scala di grigi (manifest
+   dell'ambiente):
    1 pt ≈ 1,39 px — la scala di riferimento per giudicare se un errore è visibile.
 
 ## 3. Che cosa dice lo standard (ECMA-376) e che cosa lascia aperto
@@ -52,7 +52,7 @@ convertire in virgola mobile né dove arrotondare: quella è la nostra politica 
 - 635 EMU = 1 twip · 6 350 EMU = 1 half-point (errata ADR-0001);
 - 914 400 EMU = 1 in = 72 pt · 360 000 EMU = 1 cm.
 
-Unità **non ancora** in I-11: si aggiungono al crate quando il task le esige (T11:
+Unità **non ancora** in I-11: si aggiungono al crate quando il task le esige (layout:
 `EighthsOfPoint` per i bordi, `Pct50` per le larghezze percentuali; la frazione di riga
 240esimi è già rappresentata da `Multiple(line/240)` in R-01 §4.5). Ogni aggiunta è un
 ciclo RED/GREEN su I-11, non una modifica dispersa.
@@ -80,13 +80,13 @@ ciclo RED/GREEN su I-11, non una modifica dispersa.
 ### 4.4 La formula dell'arrotondamento (deterministica, dichiarata)
 
 `round4(x) = copysign(trunc(|x|·10⁴ + 0,5), x) / 10⁴`, emessa con la formattazione
-minima che rappresenta il valore arrotondato. Meccanismo unico in `pdf-out` (T12);
+minima che rappresenta il valore arrotondato. Meccanismo unico in `pdf-out`;
 nessun altro punto del progetto arrotonda.
 
 ### 4.5 DPI: non è un'unità del prodotto
 
 Il PDF è vettoriale: user space in punti, nessun DPI. Il DPI esiste solo nel banco
-(raster 100 dpi gray del comparatore, manifest T00) e nel viewer. **Nessuna conversione
+(raster 100 dpi gray del comparatore, manifest dell'ambiente) e nel viewer. **Nessuna conversione
 DPI nel codice di produzione MVP**; le immagini passano da EMU a punti con i fattori
 esatti (§4.1).
 
@@ -99,7 +99,7 @@ esatti (§4.1).
 ### 4.7 Metriche font → punti (confine con R-10)
 
 I valori della name table/metriche sono in **unità font** (frazioni di em). La
-conversione è una formula sola, del layout (T11): `pt = unità_font × corpo_pt /
+conversione è una formula sola, del layout: `pt = unità_font × corpo_pt /
 units_per_em`. `fonts` (I-04) espone i valori grezzi e non converte.
 
 ## 5. Casi limite dichiarati
@@ -116,8 +116,8 @@ units_per_em`. `fonts` (I-04) espone i valori grezzi e non converte.
 ## 6. Che cosa questa regola NON copre
 
 - **Colori** (RGB, tema): non sono misure; clrScheme fuori MVP (R-01 D7).
-- **Immagini**: ridimensionamento e campionamento sono di T12; qui solo EMU → pt.
-- **Kerning/avanzamenti dei glifi**: i valori arrivano dallo shaping (T10) già in unità
+- **Immagini**: ridimensionamento e campionamento sono del rendering PDF; qui solo EMU → pt.
+- **Kerning/avanzamenti dei glifi**: i valori arrivano dallo shaping già in unità
   font e si convertono con la formula §4.7.
 - **Soglie di confronto del banco** (pixel, differenze tollerate): sono di R-14, non
   della conversione.
@@ -125,7 +125,7 @@ units_per_em`. `fonts` (I-04) espone i valori grezzi e non converte.
 
 ## 7. Evidenza raccolta
 
-1. I fattori §4.1 sono pinnati dai 9 test L1 di `mrp-units` (T06), compreso il test di
+1. I fattori §4.1 sono pinnati dai 9 test L1 di `mantoconvert-units`, compreso il test di
    coerenza incrociata twips↔half-points↔EMU che ha **scoperto** l'errata ADR-0001
    (127 → 6 350): il fattore sbagliato non è passato inosservato perché vive in un posto
    solo.
@@ -143,10 +143,10 @@ units_per_em`. `fonts` (I-04) espone i valori grezzi e non converte.
 - Margine `w:left=1440` → 72 pt.
 - `w:sz=8` su un bordo → 1 pt (ottavi: 8/8).
 
-## 9. Decisioni ratificate (9 nov 2026, revisore umano — tutte come proposto)
+## 9. Decisioni ratificate (9 nov 2026)
 
 - **D1 — Tabella fattori**: ratifica dei fattori I-11 esatti (§4.1) come unica fonte;
-  unità nuove (`EighthsOfPoint`, `Pct50`) solo a T11, con ciclo RED/GREEN su I-11.
+  unità nuove (`EighthsOfPoint`, `Pct50`) solo nel layout, con ciclo RED/GREEN su I-11.
 - **D2 — Rappresentazione**: interi tipizzati finché possibile, **f64 pt** nel layout;
   fixed-point scartato per l'MVP (ripristinabile con ADR su evidenza di drift al banco).
 - **D3 — Arrotondamento**: solo all'emissione PDF, 4 decimali, half-away-from-zero,

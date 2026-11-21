@@ -1,9 +1,7 @@
-# docs/regole — regole di LibreOffice riscritte
+# docs/regole — come si comporta LibreOffice, scritto nero su bianco
 
-Flusso clean-room (Sacra 1 dell'`AGENTS.md`):
+Una legge per file (`R-xx-<slug>.md`): che cosa fa LibreOffice, in quale condizione, e come questo progetto lo reimplementa. Ogni regola è stata dedotta in **black-box** — documenti in ingresso, PDF renderizzati in uscita, misure — mai leggendo o traducendo il sorgente di LibreOffice:
 
-**sorgente LibreOffice → analisi umana → regola in italiano qui → implementazione ex novo in Rust**
+**comportamento osservato di LibreOffice → misura → regola qui → implementazione ex novo in Rust**
 
-Nessun codice LibreOffice entra nel repo. Qui vivono solo regole scritte dal revisore umano, una per file (`R-xx-<slug>.md`): cosa fa LibreOffice, in quale condizione, come la reimplementiamo.
-
-Prima del RED di un task: se la regola che serve manca, ci si ferma e la si fa scrivere dal revisore (passo 0 del ciclo TDD, §5 del piano).
+Nessun codice LibreOffice entra in questo repository. Le regole sono state derivate con la versione 26.2.6.3 come golden master, invocata headless con profilo dedicato; il canale di misura tipico è `pdftotext -bbox` (poppler 25.07.0) sui PDF di entrambi i lati. Una regola ratificata si cambia solo con un ADR ([`../adr/`](../adr/)).

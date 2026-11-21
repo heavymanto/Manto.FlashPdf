@@ -1,12 +1,11 @@
 # R-12 — Interruzioni di pagina
 
-> **Ratificata dal revisore umano** · 10 nov 2026 — bozza black-box del passo 0 di T11
-> accettata in sessione con tutte le decisioni come proposte (D1–D9, lacune §6
-> dichiarate), su sola evidenza del banco (sonde DOCX → LibreOffice 26.2.6.3 → PDF →
-> poppler 25.07.0 `pdftotext -bbox-layout` + corpus leg-02/f-10/f-12/f-14; nessun
-> sorgente LibreOffice letto né tradotto). Serve per: T11 (impaginazione, contratto
-> I-06) · Test: L1 unitari + L3 conteggio pagine della fetta text-only e stress ·
-> Stato: **ratificata** — da qui si cambia solo con ADR.
+> **Stato: ratificata** · 10 nov 2026 — derivata black-box con le decisioni D1–D9
+> (lacune §6 dichiarate), su sola evidenza del banco (sonde DOCX → LibreOffice 26.2.6.3 →
+> PDF → poppler 25.07.0 `pdftotext -bbox-layout` + corpus leg-02/f-10/f-12/f-14; nessun
+> sorgente LibreOffice letto né tradotto). Serve per: l'impaginazione (crate `layout`) ·
+> Test: L1 unitari + L3 conteggio pagine della fetta text-only e stress · Da qui si cambia
+> solo con ADR.
 
 ## 1. Scopo
 
@@ -18,7 +17,7 @@ gira pagina».
 
 ## 2. Origine della regola
 
-Tre fonti, tutte lato banco (sessione T11 passo 0, 10 nov 2026; scratch in `TMP\t11\`):
+Tre fonti, tutte lato banco (10 nov 2026):
 
 1. **probe2b** (`probe2b-report.txt`): round 1 di calibrazione — capacità pagina 54
    righe (Cambria 11 single, passo 12,90, area 70,90–771,00 pt), prima riga a

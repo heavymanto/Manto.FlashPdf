@@ -1,18 +1,18 @@
 # R-03 — Spezzatura delle righe: opportunità, greedy, soglia del trattino, taglio d'emergenza
 
-> **Ratificata dal revisore umano** · 10 nov 2026 — bozza black-box del passo 0 accettata
-> in sessione con tutte le decisioni come proposte (D1–D7; D5: c = k × corpo con k = 1,85 em
-> al centro del bracket misurato [1,83; 1,87]), su sola evidenza del banco (sonde DOCX →
-> LibreOffice 26.2.6.3 → PDF → poppler 25.07.0; nessun sorgente LibreOffice letto né
-> tradotto). Serve per: T10 (righe, contratto I-05) · Test: L1 unitari + L2 golden (punti
-> di a capo) · Stato: **ratificata** — da qui si cambia solo con ADR.
+> **Stato: ratificata** · 10 nov 2026 — derivata black-box con le decisioni D1–D7
+> (D5: c = k × corpo con k = 1,85 em al centro del bracket misurato [1,83; 1,87]), su sola
+> evidenza del banco (sonde DOCX → LibreOffice 26.2.6.3 → PDF → poppler 25.07.0; nessun
+> sorgente LibreOffice letto né tradotto). Serve per: il crate `shaping` (righe) · Test:
+> L1 unitari + L2 golden (punti di a capo) · Da qui si cambia solo con ADR.
 
-> **Errata ratificata · 10 nov 2026 (chiusura T10, rilievo F5 della revisione)**: il §2 e
-> il §6 dichiaravano il kerning «assente» dal corpus — falso. Il congelamento L3 di T10 ha
+> **Errata ratificata · 10 nov 2026**: il §2 e
+> il §6 dichiaravano il kerning «assente» dal corpus — falso. Il congelamento delle
+> baseline L3 ha
 > documentato `w:kern val=28` (soglia 14 pt in half-point) presente a 26 pt sugli stili
 > Title/Titolo di 11 ¶ (classe attesa `title-tracking`). La spezzatura non cambia: la
 > politica kern-off resta (evidence-based per il corpo, dove la soglia non è mai superata);
-> kern sopra soglia e tracking sono post-MVP (report TDD T10).
+> kern sopra soglia e tracking sono post-MVP (report TDD dello shaping).
 
 ## 1. Scopo
 
@@ -23,8 +23,7 @@ golden quando nulla entra (taglio d'emergenza). È la regola del «dove si spezz
 
 ## 2. Origine della regola
 
-Cinque catene di sonde black-box (sessione T10 passo 0, 9–10 nov 2026; scratch in
-`TMP\t10\`, numeri al §7):
+Cinque catene di sonde black-box (9–10 nov 2026; numeri al §7):
 
 1. **probe2** (scala di larghezze, 1 871 righe): serie U (URL), H (multi-trattino),
    P/D (punti), S (slash), N (NBSP).
@@ -141,7 +140,7 @@ overflow vale il taglio d'emergenza a metà parola (serie N).
 
 Misure di riferimento (Cambria 11): pezzo `www.sito-` 48,8 pt · coda
 `.it/negozio/categoria` 99,9 pt · URL intero 188,4 pt · resto 139,6 pt · run `esempio`
-39,7 pt (= 139,6 − 99,9; **correzione**: il 34,7–34,9 delle note di sessione era un errore
+39,7 pt (= 139,6 − 99,9; **correzione**: il 34,7–34,9 dei primi appunti era un errore
 di misura — con 39,7 l'URL dà c ∈ [19,4; 21,4), coerente con probe6) · `q`×10 = 60,1 ·
 `i`×10 = 30,6 · `i`×20 = 61,1 · Georgia: pezzo 49,1, `q`×10 = 61,5 · Cambria 22: pezzo
 97,5, `q`×10 = 120,2.
@@ -174,7 +173,7 @@ Parola `www.sito-esempio.it/negozio/categoria` (188,4 pt), Cambria 11, riga fres
 - **W = 110**: slack 61,2 > 60,0 → **non idonea**; nessuna opportunità a sinistra →
   taglio d'emergenza: `www.sito-esempio.it/n` al filo.
 
-## 9. Decisioni ratificate (10 nov 2026, revisore umano — tutte come proposte)
+## 9. Decisioni ratificate (10 nov 2026)
 
 | # | Decisione | Alternativa scartata |
 |---|---|---|

@@ -34,6 +34,14 @@ e un pacchetto «MCP» sarebbero ambigui per umani e strumenti.
 menzioni MRP nei report TDD, negli ADR e nelle regole restano **storiche** — sono
 evidenza di ciò che era il nome allora (Sacra 3: l'evidenza non si riscrive).
 
+> **Emendamento · 21 nov 2026** (preparazione del repo pubblico, decisione del
+> revisore): le regole di `docs\regole\` sono state **lucidate** — i riferimenti
+> interni di workflow e le menzioni MRP sono stati normalizzati, perché le regole
+> sono legge vivente e non memoria. Gli ADR e i report TDD restano invece atti
+> storici datati e conservano il nome dell'epoca. L'evidenza non è stata riscritta:
+> la storia pre-lucidatura vive nella cronologia git e nel bundle di backup del
+> progetto.
+
 **Lasciati invariati di proposito**:
 
 1. `tools/gen-corpus`: le sue stringhe alimentano il contenuto del corpus congelato

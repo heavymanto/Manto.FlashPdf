@@ -1,15 +1,14 @@
 # R-01 — Risoluzione degli stili: cascata e precedenze
 
-> **Ratificata dal revisore umano** · 9 nov 2026 — bozza black-box accettata **senza
-> modifiche** (pattern R-13/R-14, su indicazione del revisore; l'inventario la segnala «LO»
-> ma non si è letto il sorgente LibreOffice): misure sul corpus DOCX, ground truth del
-> generatore e `pdffonts` sui PDF golden. Le decisioni D1–D10 (§9) sono ratificate.
-> Serve per: T08 · Test: L1 (5 file di `features\`, scelti dal revisore: f-01, f-02, f-03,
-> f-06, f-07 + fixture sintetiche) · Stato: **ratificata**.
+> **Stato: ratificata** · 9 nov 2026 — derivata black-box (misure sul corpus DOCX,
+> ground truth del generatore e `pdffonts` sui PDF golden; il sorgente LibreOffice non
+> è mai stato letto). Le decisioni D1–D10 (§9) sono ratificate.
+> Serve per: la risoluzione degli stili (crate `docx-styles`) · Test: L1 (5 file di
+> `features\` — f-01, f-02, f-03, f-06, f-07 — più fixture sintetiche).
 
 ## 1. Scopo
 
-Definire che cosa significa, per T08, «le proprietà effettive di un paragrafo e di un run»:
+Definire che cosa significa, per gli stili (crate `docx-styles`), «le proprietà effettive di un paragrafo e di un run»:
 da quali sorgenti nascono (default del documento, catena degli stili, tema, formattazione
 diretta), in che ordine si applicano, come si fondono proprietà per proprietà, e quale
 comportamento hanno i casi limite (riferimenti spezzati, cicli `basedOn`, dialetti Word
@@ -17,7 +16,7 @@ localizzati, attributi tema senza tema).
 
 ## 2. Origine della regola
 
-Tre fonti, tutte lato banco (9 nov 2026, sessione T08 passo 0):
+Tre fonti, tutte lato banco (9 nov 2026):
 
 1. **Censimento black-box del corpus** (19 file: 15 `features\`, 2 `synthetic\`, 2
    `laundered\`): styles.xml completo (docDefaults e 164 stili con `basedOn`/`link`/`next` e
@@ -98,7 +97,7 @@ Ogni slot (ascii, hAnsi, eastAsia, cs) si risolve così:
   (l'ereditarietà prosegue) + nota.
 
 `RunProps.font_family` riceve lo **slot ascii** (D5); la scelta dello slot per script del
-carattere è dello shaping (T10).
+carattere è dello shaping.
 
 ### 4.5 Semantica dei valori (parse, condivisa col parser I-02)
 
@@ -140,23 +139,23 @@ carattere è dello shaping (T10).
 | Parte tema assente / `typeface` vuoto | Slot non dichiarato + nota (corpus: `ea` e `cs` del tema sono vuoti) |
 | `themeColor` senza `w:val` | Colore non dichiarato + nota (D7; corpus: mai — `val` c'è sempre) |
 | `w:rStyle` verso uno stile paragrafo | Si risolve attraverso lo stile carattere collegato da `w:link` (D4) |
-| `w:rPr` del segno di paragrafo (`w:pPr`/`w:rPr`) | Saltato e contato; campo dedicato in I-02 a T11 (D10; corpus: 0 occorrenze) |
+| `w:rPr` del segno di paragrafo (`w:pPr`/`w:rPr`) | Saltato e contato; campo dedicato in I-02 del layout (D10; corpus: 0 occorrenze) |
 | `w:numPr` dentro uno stile, senza `w:numId` | Ignorato (evidenza §7.7) |
 | styleId localizzati (`Normale`, `Titolo`, …) | Nessuna corrispondenza per nome: `style_id` è opaco, il default si trova con `w:default` (evidenza §7.1) |
 
 ## 6. Che cosa questa regola NON copre
 
 - **Stili tabella → proprietà di cella**: la cascata riserva lo slot (§4.1/§4.2) ma la
-  risolione degli stili tabella è di R-08/T12.
-- **Numerazione** (numPr → numbering.xml, stile numerazione): R-07, post-T12. `numPr` si
+  risoluzione degli stili tabella è demandata a una regola futura.
+- **Numerazione** (numPr → numbering.xml, stile numerazione): regola futura, post-MVP. `numPr` si
   porta nel modello come riferimento, non si risolve qui.
 - **Colori tema** (clrScheme, tint/shade): D7; solo quando un caso reale li esigerà.
-- **Sostituzione dei font**: R-10/T09. Qui si risolvono solo i **nomi richiesti**.
-- **Scelta dello slot per script del carattere** (incluso `w:hint`): shaping, T10.
+- **Sostituzione dei font**: R-10. Qui si risolvono solo i **nomi richiesti**.
+- **Scelta dello slot per script del carattere** (incluso `w:hint`): shaping.
 - **Contenuto di header/footer**: le parti header/footer usano la stessa cascata (f-13 ha
   `header1.xml`/`footer1.xml` con stile Header/Footer), ma il loro contenuto entra nel
   modello con R-09.
-- **Parse delle proprietà dirette**: è del parser I-02 (T08 lo completa, §I-03); questa
+- **Parse delle proprietà dirette**: è del parser I-02 (§I-03); questa
   regola ne fissa la semantica dei valori (§4.5) e le precedenze (§4).
 
 ## 7. Evidenza raccolta (9 nov 2026, banco locale)
@@ -185,7 +184,7 @@ carattere è dello shaping (T10).
 6. **Zero rStyle e zero rPr del segno di paragrafo** su tutti i 19 file censiti: gli stili
    carattere e il mark rPr non sono esercitati dal corpus → fixture L1 sintetiche (D4, D10).
 7. **Subtitle dichiara `w:numPr` con `ilvl=1` ma senza `w:numId`** (template python-docx):
-   LibreOffice non renderizza alcun marcatore — f-07 sta nel gate testo T07 ed è verde (un
+   LibreOffice non renderizza alcun marcatore — f-07 sta nel gate testo ed è verde (un
    marcatore sarebbe comparso nel flusso `pdftotext`). Il numPr senza numId non è numerazione.
 8. **Uso per file** (features, da document.xml): f-01 Title; f-02 Title + diretti
    b/i/u/sz/rFonts; f-03 Title + vertAlign/highlight/color/rFonts+sz; f-04 `jc`×10; f-05
@@ -209,7 +208,7 @@ file: `features/f-03.docx` — il run con `w:highlight w:val="yellow"` risolve
 `highlight = Color{FF,FF,00}`; i run monospace risolvono `font_family = "Consolas"` con lo
 `sz` diretto, scavalcano il tema e non ereditano Cambria.
 
-## 9. Decisioni ratificate (9 nov 2026, revisore umano)
+## 9. Decisioni ratificate (9 nov 2026)
 
 - **D1 — Ordine delle sorgenti** (§4.1/§4.2): docDefaults → stile paragrafo → stile
   carattere → diretto; lo stile paragrafo forma anche i run (prove: §7.3, §7.4). Gli slot
@@ -221,7 +220,7 @@ file: `features/f-03.docx` — il run con `w:highlight w:val="yellow"` risolve
 - **D4 — rStyle su stile paragrafo**: si risolve via `w:link` verso lo stile carattere
   collegato; rStyle verso altri tipi → ignorato + nota. Corpus: zero rStyle (fixture L1).
 - **D5 — `font_family` = slot ascii**. Gli slot hAnsi/eastAsia/cs si risolvono internamente
-  ma il vocabolario I-02 non li espone (estensione via ADR quando servirà, T10); l'eventuale
+  ma il vocabolario I-02 non li espone (estensione via ADR quando servirà); l'eventuale
   divergenza da ascii è una nota del report.
 - **D6 — Varianti complex script** (`szCs`/`bCs`/`iCs`): scartate e contate (`font_size` ←
   `sz`, `bold` ← `b`, `italic` ← `i`). Corpus: sempre identiche alla controparte.
@@ -231,5 +230,5 @@ file: `features/f-03.docx` — il run con `w:highlight w:val="yellow"` risolve
   esplicito-off/assente: `UnderlineStyle` non ha variante off; corpus: mai).
 - **D9 — Proprietà non rappresentate** → contate nel report della risoluzione (niente
   sparizioni silenziose); confluiranno nella lista unsupported dell'engine (I-08).
-- **D10 — rPr del segno di paragrafo**: saltato e contato ora; campo dedicato in I-02 a T11
+- **D10 — rPr del segno di paragrafo**: saltato e contato ora; campo dedicato in I-02 del layout
   (altezza dei paragrafi vuoti). Corpus: 0 occorrenze.

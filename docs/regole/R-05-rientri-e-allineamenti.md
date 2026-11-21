@@ -1,13 +1,12 @@
 # R-05 — Rientri e allineamenti nel filo di spezzatura
 
-> **Ratificata dal revisore umano** · 10 nov 2026 — bozza black-box del passo 0 di T11
-> accettata in sessione con tutte le decisioni come proposte (D1–D5), su sola evidenza
-> del banco (census + geometria x dei ref; nessun sorgente LibreOffice letto né
-> tradotto). Serve per: T11 (larghezza riga in input a R-03, impaginazione I-06) ·
-> T12 (rendering degli allineamenti) · Test: L1 unitari + L3 conteggio pagine ·
-> Stato: **ratificata** — da qui si cambia solo con ADR.
+> **Stato: ratificata** · 10 nov 2026 — derivata black-box con le decisioni D1–D5, su sola
+> evidenza del banco (censimento + geometria x dei riferimenti; nessun sorgente LibreOffice
+> letto né tradotto). Serve per: la larghezza riga in input a R-03 e l'impaginazione
+> (crate `layout`), il rendering degli allineamenti (crate `pdf-out`) · Test: L1 unitari +
+> L3 conteggio pagine · Da qui si cambia solo con ADR.
 >
-> **Errata ratificata · 13 nov 2026 (T12f passo 0, sonde probe-numbering)**: il §4.6
+> **Errata ratificata · 13 nov 2026 (sonde probe-numbering)**: il §4.6
 > aggiunge la legge di soppressione del numPr senza lista — un `w:numPr` con
 > `w:numId` = 0 o non definito in `word/numbering.xml` spegne l'intero `w:ind`
 > della **catena di stile** (left, firstLine, hanging); l'indent diretto sopravvive.
@@ -20,13 +19,13 @@ spezzatura di R-03 riga per riga, e chiarire che `w:jc` non partecipa alla spezz
 
 ## 2. Origine della regola
 
-Due fonti, tutte lato banco (sessione T11 passo 0, 10 nov 2026; scratch in `TMP\t11\`):
+Due fonti, tutte lato banco (10 nov 2026):
 
 1. **Census + geometria x** (`probe4_indents.py` → `probe4-report.txt`): per la fetta
    text-only (26 documenti), inventory di `w:ind`/`w:jc` diretti e da stile, con la
    posizione x0/x1 reale di ogni riga del ref (f-05: unica portatrice di indent
    dirette; offset misurati 36,0 e 28,35 pt).
-2. **Classi L3 di T10** (`testbench\reports\lines-l3.txt`): 24 ¶ `hanging` + 3
+2. **Classi L3 delle righe** (`testbench\reports\lines-l3.txt`): 24 ¶ `hanging` + 3
    `first-line` divergenti perché la prima riga usciva dal filo — evidenza che gli
    indent devono entrare nella spezzatura (questa regola).
 
@@ -71,8 +70,8 @@ Tutte le righe dopo la prima usano `left` (e `right`) come margini effettivi.
 ### 4.4 `w:jc` non spezza (D4)
 
 L'allineamento (`left`/`both`/`right`/`center`) ridistribuisce lo spazio intra-riga
-dopo la spezzatura: non cambia i punti di rottura né il numero di righe. Per T11 è
-trasparente; T12 lo onora nel rendering. (Evidenza indiretta: il golden L3 di T10 ha
+dopo la spezzatura: non cambia i punti di rottura né il numero di righe. Per il layout è
+trasparente; il rendering PDF lo onora. (Evidenza indiretta: il golden L3 delle righe ha
 riprodotto il flusso righe dei ref giustificati — `both`, 62 ¶ nella fetta — con la
 sola larghezza.)
 
@@ -93,13 +92,13 @@ colonna pieno). L'indent **diretto** (`w:ind` nel `w:pPr` del paragrafo) sopravv
 intatto. Un `w:numPr` senza `w:numId` (solo `w:ilvl`, o niente) resta «nessuna
 numerazione»: la catena di stile si applica normalmente (R-01 par. 5).
 
-> **Errata ratificata · 13 nov 2026 (T12f passo 0, Q1–Q4 tutte come raccomandato)** —
-> Evidenza black-box: tre sonde (`TMP\t12f\passo0\probe-numbering*-report.txt`,
+> **Errata ratificata · 13 nov 2026** —
+> Evidenza black-box: tre sonde (report
 > 13 casi, base com-03 con gli stessi stili/numbering del corpus, golden
 > LibreOffice 26.2.6.3 vs build corrente, xMin per riga via `pdftotext
 > -bbox-layout`). Casi chiave (Δ dal margine): ListParagraph (left=720 di stile)
-> + numId 102 dangling → golden **+0,00** (noi +36,00 — la classe numbering di
-> T10, 121 ¶); ListParagraph da solo → +36,00 (la catena si applica); indent
+> + numId 102 dangling → golden **+0,00** (noi +36,00 — la classe numbering,
+> 121 ¶); ListParagraph da solo → +36,00 (la catena si applica); indent
 > diretto 720 + dangling → **+36,00** (il diretto sopravvive); **stile custom**
 > ind 720 + dangling → +0,00 (la soppressione è del numPr, stile-agnostica);
 > stile custom **firstLine**=720 + dangling → +0,00 anche in prima riga (cade
@@ -127,11 +126,11 @@ numerazione»: la catena di stile si applica normalmente (R-01 par. 5).
   geometria di livello sostituisce l'indent di stile nel golden (sonda F:
   marcatore a left−hanging, testo a left) e il marcatore viene renderizzato —
   il numbering rendering resta post-MVP; il corpus ha **zero** ¶ con numId
-  definito (lacuna dichiarata, T12f Q3). Il ramo **dangling** è invece coperto
-  dal §4.6 (errata 13 nov 2026): la classe L3 T10 `numbering` (121 ¶) nasceva
+  definito (lacuna dichiarata della numerazione). Il ramo **dangling** è invece coperto
+  dal §4.6 (errata 13 nov 2026): la classe L3 delle righe `numbering` (121 ¶) nasceva
   dall'indent di stile che il golden non applica.
 - `w:jc` distribute/justify-kashida e allineamenti verticali: post-MVP.
-- Indent dentro tabelle/celle (fuori fetta T11).
+- Indent dentro tabelle/celle (fuori dal perimetro del gate di paginazione).
 
 ## 7. Evidenza (black-box, 10 nov 2026)
 
@@ -144,10 +143,10 @@ numerazione»: la catena di stile si applica normalmente (R-01 par. 5).
 - Stili con indent definiti nei template (List/List2/List3, ListParagraph left=720,
   IntenseQuote left=right=936): presenti in tutti i 16 template synthetic+features e
   nei 10 laundered (nomi localizzati), ma **non referenziati da alcun ¶ della fetta
-  text-only** — lo sono nei documenti 03–10 (fuori gate T11, classi L3 T10).
+  text-only** — lo sono nei documenti 03–10 (fuori dal perimetro del gate di paginazione, classi L3 delle righe).
 - `w:jc` diretti nella fetta: `both` ×62, `right` ×5, `center` ×3 (probabili leg-01/02
   e features); nessun effetto sul flusso righe rispetto alla sola larghezza ✓ D4.
-- **T12f passo 0 (13 nov 2026)**: censimento `census_numbering.py` — 319 ¶ numerate
+- **Censimento della numerazione (13 nov 2026)**: 319 ¶ numerate
   nel corpus, **tutte** con numId dangling (101 ×45, 102 ×255, 103 ×19), tutte
   `pStyle=ListParagraph` con catena `ind left=720` e nessun indent diretto, 37
   documenti; `numbering.xml` definisce 1–9 (senza ind di livello) mai

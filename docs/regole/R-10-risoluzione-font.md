@@ -1,32 +1,31 @@
 # R-10 — Risoluzione e sostituzione dei font: la cascata
 
-> **Ratificata dal revisore umano** · 9 nov 2026 — bozza black-box del passo 0 accettata in
-> sessione con tutte le decisioni come proposto (D1–D10; D3 = tabella a 5 righe), su sola
-> evidenza del banco (censimento font del corpus, `pdffonts`/`pdftohtml` sui PDF golden,
-> registro Windows, manifest ambiente T00, verità del generatore; nessun sorgente
-> LibreOffice letto). Serve per: T09 (crate `fonts`, interfaccia I-04 approvata) · Test: L1
-> (fixture) + L3 corpus (report font completo, feature `bench`) · Stato: **ratificata**.
+> **Stato: ratificata** · 9 nov 2026 — derivata black-box con le decisioni D1–D10
+> (D3 = tabella a 5 righe), su sola evidenza del banco (censimento font del corpus,
+> `pdffonts`/`pdftohtml` sui PDF golden, registro Windows, manifest dell'ambiente,
+> verità del generatore; nessun sorgente LibreOffice letto). Serve per: il crate `fonts` ·
+> Test: L1 (fixture) + L3 corpus (report font completo, feature `bench`).
 
 ## 1. Scopo
 
-Definire che cosa significa, per T09, «il font richiesto dal documento è disponibile»: in
+Definire che cosa significa, per la risoluzione dei font, «il font richiesto dal documento è disponibile»: in
 quali sorgenti si cercano i file e in che ordine (la cascata), come si identifica una
 famiglia dentro un file (name table, non registro né nome file), quando scatta la
 sostituzione e con quale tabella, che cosa succede quando nulla risolve (fallback finale),
-quali metriche del file servono a T10/T11/T12 e che cosa finisce nel report di
+quali metriche del file servono a shaping, layout e rendering PDF e che cosa finisce nel report di
 trasparenza. La regola risolve **famiglie e facce**, non glifi: la scelta dello slot per
-script del carattere è dello shaping (T10), l'incorporamento nel PDF è di T12.
+script del carattere è dello shaping, l'incorporamento nel PDF è del rendering PDF.
 
 ## 2. Origine della regola
 
-Quattro fonti, tutte lato banco (9 nov 2026, sessione T09 passo 0; lo script è stato
+Quattro fonti, tutte lato banco (9 nov 2026; lo script è stato
 promosso a strumento ripetibile del banco — `testbench\tools\census_fonts.py`, report in
 `testbench\reports\font-census.txt` — e i numeri salienti sono riportati al §7):
 
 1. **Censimento black-box del corpus completo** (78 DOCX × 4 tier + 78 PDF golden):
    fontTable, `w:rFonts` espliciti in tutte le parti `word/*.xml`, fontScheme del tema,
    `pdffonts` su ogni golden, `pdftohtml -xml` per il caso anomalo.
-2. **Registro Windows + manifest ambiente T00** (463 file font in `C:\Windows\Fonts` con
+2. **Registro Windows + manifest dell'ambiente** (463 file font in `C:\Windows\Fonts` con
    hash): quali famiglie esistono davvero sulla macchina del banco.
 3. **Verità del generatore** (`GIT\tools\gen-corpus\scenarios.py`/`builders.py`): quali
    font ogni scenario dichiara di esercitare.
@@ -85,9 +84,9 @@ norma vive nel bundle; sul banco anche nel sistema). Tabella ratificata (D3):
 
 | Richiesto | Sostituto | Natura |
 |---|---|---|
-| Calibri | Carlito | metriche-compatibile (garanzia T09) |
-| Cambria | Caladea | metriche-compatibile (garanzia T09) |
-| Arial | Liberation Sans | metriche-compatibile (garanzia T09) |
+| Calibri | Carlito | metriche-compatibile (garanzia di risoluzione dei font) |
+| Cambria | Caladea | metriche-compatibile (garanzia di risoluzione dei font) |
+| Arial | Liberation Sans | metriche-compatibile (garanzia di risoluzione dei font) |
 | Times New Roman | Liberation Serif | metriche-compatibile (riga aggiuntiva, D3) |
 | Courier New | Liberation Mono | metriche-compatibile (riga aggiuntiva, D3) |
 
@@ -124,12 +123,12 @@ Se famiglia e sostituto non risolvono in nessuna sorgente:
   scansione; nota tipizzata `MissingFont { family }` nel report;
 - in parallelo esiste l'API severa `FontStore::require(families)` (I-04): fallisce con
   `MissingFonts` elencando **tutte** le famiglie finite in LastResort. È il canale con
-  cui CLI e banco verificano la garanzia T09 ed è il soggetto del RED «risoluzione che
+  cui CLI e banco verificano la garanzia di risoluzione dei font ed è il soggetto del RED «risoluzione che
   fallisce elencando i font non trovati».
 
 ### 4.6 Metriche esposte
 
-T09 espone per ogni faccia (in **unità font**, cioè frazioni di em; la conversione a
+Il crate `fonts` espone per ogni faccia (in **unità font**, cioè frazioni di em; la conversione a
 punti è del layout con la formula di R-06 §4.7):
 
 - `units_per_em` (`head`);
@@ -143,14 +142,14 @@ punti è del layout con la formula di R-06 §4.7):
 > «dal file» = valore di tabella senza segno.
 
 Si espongono **tutte** le famiglie di metriche verticali: quale governi l'altezza di
-riga è decisione di R-11/T11, su evidenza del banco, e non va bruciata qui (§9-D7).
+riga è decisione della regola dell'altezza di riga, su evidenza del banco, e non va bruciata qui (§9-D7).
 
 ### 4.7 Il report (trasparenza, pattern `StyleReport`)
 
 `FontReport` aggrega per risoluzione (famiglia+stile): richiesta, famiglia effettiva,
 origine (Configured/System/Bundle/LastResort), sostituzione applicata, faccia selezionata
 e note (faccia approssimata, font saltato perché corrotto, cartella assente), con
-conteggi. Il banco lo salva come artefatto della garanzia T09.
+conteggi. Il banco lo salva come artefatto della garanzia di risoluzione dei font.
 
 ### 4.8 Determinismo
 
@@ -169,7 +168,7 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
 | Cartella configurata assente o vuota | La cascata prosegue + nota |
 | Font registrato nel registro ma fuori dalle cartelle canoniche | Non indicizzato (MVP: scansione directory, §4.1) |
 | Famiglia non risolvibile in nessuna sorgente | LastResort + nota `MissingFont`; `require` fallisce elencandola (§4.5) |
-| Nome famiglia richiesto vuoto | Non è di questa regola: il default quando lo slot ascii è `None` appartiene a R-11/T11 |
+| Nome famiglia richiesto vuoto | Non è di questa regola: il default quando lo slot ascii è `None` appartiene a una regola di impaginazione |
 | Famiglia richiesta con maiuscole/spazi diversi («calibri », «CALIBRI») | Match case-insensitive con trim (§4.2) |
 
 > **Omologazione · 10 nov 2026**: solo i file con estensione `.ttf`/`.otf`/`.ttc` sono
@@ -181,16 +180,16 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
 ## 6. Che cosa questa regola NON copre
 
 - **Shaping e scelta dello slot per script** (ascii/hAnsi/eastAsia/cs per carattere,
-  `w:hint`): T10. Qui si risolve la famiglia richiesta dalla cascata I-03 (slot ascii,
+  `w:hint`): shaping. Qui si risolve la famiglia richiesta dalla cascata I-03 (slot ascii,
   R-01 D5).
-- **Incorporamento e subsetting nel PDF**: T12.
+- **Incorporamento e subsetting nel PDF**: rendering PDF.
 - **Formule OMML** (`m:oMath`): post-MVP (piano, tag `sci-`). Sul banco LibreOffice le
   rende col suo motore Math usando LiberationSerif±Italic (osservato in `sci-10`,
-  §7.5): non è una sostituzione di famiglia e non vincola MRP. Conseguenza: `sci-10` è
+  §7.5): non è una sostituzione di famiglia e non vincola MantoConvertPdf. Conseguenza: `sci-10` è
   candidato **classe attesa «diverso»** nel registro delle classi (R-14 §4.3) quando il
-  banco confronta i PDF MRP (§9-D10).
-- **Font simbolo per la numerazione** (Symbol nei marker di `numbering.xml`): R-07,
-  post-T12.
+  banco confronta i PDF di MantoConvertPdf (§9-D10).
+- **Font simbolo per la numerazione** (Symbol nei marker di `numbering.xml`): regola
+  futura, post-MVP.
 - **Variable fonts**: si legge l'istanza di default; nessun controllo delle variazioni
   (post-MVP).
 - **Hinting e rasterizzazione**: non ci riguarda (il PDF porta i glifi, rasterizza il
@@ -226,8 +225,8 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
    LiberationSerif: è il font del motore Math, non una sostituzione. OMML = post-MVP →
    classe attesa «diverso» per `sci-10` (§9-D10). Caveat del canale: il testo di quelle
    righe esce da `pdftohtml` mojibake (ToUnicode imperfetto del subset) — stesso genere
-   di artefatti censiti in T07 sul canale pdftotext.
-6. **Installati sul banco** (manifest T00, hash): Calibri, Carlito, Caladea, Cambria
+   di artefatti censiti sul canale pdftotext.
+6. **Installati sul banco** (manifest dell'ambiente, hash): Calibri, Carlito, Caladea, Cambria
    (TTC), Georgia, Consolas, Liberation, Courier New, Times New Roman — 463 file. La
    macchina del banco è la sorgente «sistema» completa per il corpus.
 7. **Caveat del censimento** (dichiarati): il regex sui `w:rFonts` catturava anche i
@@ -249,7 +248,7 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
 - `synthetic/sci-10.docx`: famiglie richieste = solite (Cambria/Cambia, Consolas no);
   le formule OMML non passano da R-10 in MVP — differenza attesa e dichiarata.
 
-## 9. Decisioni ratificate (9 nov 2026, revisore umano — tutte come proposto)
+## 9. Decisioni ratificate (9 nov 2026)
 
 - **D1 — Cascata** (formalizza la decisione §13.2-17 già presa): configurati → sistema →
   bundle OFL; vince la prima sorgente che contiene la famiglia; origine sempre nel
@@ -265,18 +264,18 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
   sostituto si cerca nella stessa cascata; sempre nel report.
 - **D5 — Fallback finale**: LastResort deterministico (Carlito se presente, altrimenti
   prima faccia disponibile) + nota; il rendering non si ferma mai. L'API severa
-  `require` fallisce elencando le famiglie in LastResort (soggetto del RED T09).
+  `require` fallisce elencando le famiglie in LastResort (soggetto del RED della risoluzione dei font).
 - **D6 — Selezione faccia**: match esatto su fsSelection/macStyle, altrimenti faccia
   reale più vicina + nota; niente sintesi in MVP. *(Errata 10 nov 2026 sui flag consultati:
   v. §4.4.)*
 - **D7 — Metriche**: units_per_em + hhea + OS/2 (typo e win) + cap_height; la scelta
-  dell'altezza di riga è rimandata a R-11/T11 su evidenza del banco.
+  dell'altezza di riga è rimandata alla regola dell'altezza di riga su evidenza del banco.
 - **D8 — Report**: aggregato per risoluzione (famiglia+stile) con conteggi e note
   tipizzate, pattern `StyleReport`.
-- **D9 — Bundle pinning**: versioni del bundle OFL pinnate con ADR dedicata a T09
-  (richiesta AGENTS/convenzioni). Proposta: le **stesse versioni installate sul banco e
-  hashate nel manifest T00**, così banco e prodotto coincidono; acquisizione dai canali
-  ufficiali al momento in cui il bundle diventa deliverable (per T09 il banco non lo
+- **D9 — Bundle pinning**: versioni del bundle OFL pinnate con ADR dedicata
+  (richiesta delle convenzioni di progetto). Proposta: le **stesse versioni installate sul banco e
+  hashate nel manifest dell'ambiente**, così banco e prodotto coincidono; acquisizione dai canali
+  ufficiali al momento in cui il bundle diventa deliverable (il banco non lo
   esercita mai: la sorgente sistema copre tutto).
 - **D10 — OMML/`sci-10`**: post-MVP confermato; classe attesa «diverso» per `sci-10` da
-  registrare nel registro classi (R-14 §4.3) all'attivazione del confronto PDF MRP.
+  registrare nel registro classi (R-14 §4.3) all'attivazione del confronto PDF di MantoConvertPdf.

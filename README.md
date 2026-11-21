@@ -163,7 +163,7 @@ target\release\MantoConvertPdf-CLI.exe C:\docs\*.docx --merge combined.pdf --rep
 
 The project grows test-first: every feature starts from a failing test, lands as the smallest change that makes it pass, and leaves a written report behind it. The way Word documents behave was learned the honest way — measured black-box against LibreOffice, never read from its source — and every rule is written down in [`docs/regole/`](docs/regole/). The test bench (corpus, golden-master references, page-by-page comparisons) stays out of the repository for privacy; the tools that drive it are in [`tools/bench/`](tools/bench/).
 
-Code and comments are in English; project documentation — rules, decisions, reports — is in Italian. The product was called «MRP» until November 2026, and the old reports keep the old name.
+Code and comments are in English. The method documentation — the rules and the design decisions — stays in Italian: the language it was drafted and ratified in. A translation would be a second, unratified copy of laws that are deliberately verbatim; machine translation reads them well, since they are mostly measurements, formulas and XML. The product was called «MRP» until November 2026 — the dated records in [`docs/adr/`](docs/adr/) keep the name of the time.
 
 ```sh
 cargo test --workspace

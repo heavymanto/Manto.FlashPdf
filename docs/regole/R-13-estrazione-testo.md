@@ -1,12 +1,12 @@
 # R-13 — Estrazione del testo dal modello e confronto col golden
 
-> **Ratificata dal revisore umano, 9 nov 2026** — bozza dell'agente accettata senza modifiche,
-> sulla base delle decisioni D1–D4 prese in sessione, ciascuna con evidenza dal banco (§7).
-> Numero assegnato: R-13, primo slot libero dell'inventario (dopo R-12).
+> **Stato: ratificata** · 9 nov 2026 — derivata con le decisioni D1–D4, ciascuna con
+> evidenza dal banco (§7). Numero assegnato: R-13, primo slot libero dell'inventario
+> (dopo R-12).
 
 ## 1. Scopo
 
-Definire che cosa significa, per T07 e per i gate successivi, «il testo estratto dal modello
+Definire che cosa significa, per il parser (`docx-model`) e per i gate successivi, «il testo estratto dal modello
 coincide con `pdftotext` del riferimento»: come nasce l'estratto dal modello, come si confronta
 con l'output di `pdftotext` sui PDF golden, e quale comportamento hanno i casi limite.
 
@@ -16,7 +16,7 @@ Non dal sorgente LibreOffice: dall'osservazione dell'**output del banco** (PDF g
 `pdftotext` 25.07.0) e dal **ground truth del generatore**, così verificata il 9 nov 2026:
 
 1. `pdftotext` spezza le righe al **layout**: dove va a capo dipende da font, margini,
-   giustificazione — non dalla struttura del documento. Territorio di T10 (R-03), non di T07.
+   giustificazione — non dalla struttura del documento. Territorio dello shaping (R-03), non del parser.
 2. `pdftotext` **non marca i confini di paragrafo** in modo affidabile: paragrafi adiacenti
    senza spazio verticale escono fusi in un blocco unico; le righe vuote compaiono solo dove
    c'è spazio reale (tipicamente prima degli heading). Un confronto paragrafo-per-paragrafo
@@ -36,14 +36,14 @@ Non dal sorgente LibreOffice: dall'osservazione dell'**output del banco** (PDF g
   - allowlist I-02 decisione 8 (`w:rsid*`, `w:proofErr`, `w:bookmarkStart/End`, …) →
     saltati e contati, zero contributo di testo;
   - elementi sconosciuti → `Feature::Other`, mai errore.
-- L'estratto è **API pubblica documentata** del parser: T07 la usa per il RED, T10/T11 la
-  riuseranno per le diagnosi (Sacra 2.5: il comportamento visibile è l'estratto della pipeline).
+- L'estratto è **API pubblica documentata** del parser: la usa per il RED, shaping e layout la
+  riuseranno per le diagnosi (il comportamento visibile è l'estratto della pipeline).
 
 ## 4. Il protocollo di confronto
 
 Due verifiche indipendenti, entrambe obbligatorie:
 
-1. **Flusso di parole.** Lato MRP: i testi dei paragrafi uniti da uno spazio. Lato golden:
+1. **Flusso di parole.** Lato MantoConvertPdf: i testi dei paragrafi uniti da uno spazio. Lato golden:
    `pdftotext` (senza `-layout`) del PDF di riferimento. Entrambi i lati normalizzati:
    ogni run di **whitespace ASCII** (U+0020, U+0009, U+000A, U+000D, U+000C, U+000B)
    collassato a un solo U+0020; trim degli estremi; **nessuna** normalizzazione Unicode
@@ -56,15 +56,15 @@ Due verifiche indipendenti, entrambe obbligatorie:
    - istogramma degli stili `HeadingN` = `headings` (Title/Subtitle **non** contati come
      heading: sono stili, non livelli).
 
-Le fixture si generano una volta dai riferimenti e si fissano nel repo (piano T07).
+Le fixture si generano una volta dai riferimenti e si fissano nel repo (il piano di lavoro).
 
 ### 4.1 Tolleranze del canale di misura — **emendamento ratificato, 9 nov 2026**
 
-> Trovate dal gate L2 di T07 il 9 nov 2026, misurate prima di decidere. Le fixture su disco
-> restano intatte e il flusso MRP resta verificato al carattere nel confronto esatto
+> Trovate dal gate L2 del parser il 9 nov 2026, misurate prima di decidere. Le fixture su disco
+> restano intatte e il flusso di MantoConvertPdf resta verificato al carattere nel confronto esatto
 > (pre-fallback): un documento che contenesse davvero questi pattern divergerebbe comunque.
 >
-> **Errata corrige del 9 nov (revisione T07, Sacra 7.1)**: l'intestazione originale diceva
+> **Errata corrige del 9 nov (revisione del parser)**: l'intestazione originale diceva
 > «la mitigazione vive solo lato golden» (nella normalizzazione del confronto,
 > `tests/golden.rs`). Vero per la tolleranza 1 — lo strip è applicato al solo flusso
 > golden —, **falso per la tolleranza 2**: il fallback multiset è simmetrico per
@@ -94,14 +94,14 @@ Le fixture si generano una volta dai riferimenti e si fissano nel repo (piano T0
    fallito. Una frase persa, duplicata o alterata fallisce comunque il gate; l'attivazione
    del fallback è visibile nel log (`--nocapture`).
 
-   **Precisazione e irrigidimento (revisione T07, 9 nov — parte dell'emendamento
+   **Precisazione e irrigidimento (revisione del parser, 9 nov — parte dell'emendamento
    ratificato).** Lo split attuale trimma ogni frase e il trim **assorbe uno
-   spazio spurio MRP prima di `.!?`**: dentro il fallback, la divergenza è garantita solo
+   spazio spurio di MantoConvertPdf prima di `.!?`**: dentro il fallback, la divergenza è garantita solo
    per `,;:`. Irrigidimento: (a) **allowlist esplicita** dei documenti ammessi al fallback
    (oggi: solo `features/f-02`); (b) split **senza trim**. Verificato fattibile il 9 nov su
    tutti i 26 file della fetta: f-02 resta tollerato, gli altri 25 restano al confronto
-   esatto, uno spazio spurio sintetico viene catturato. Implementazione come micro-task
-   RED/GREEN **T07b** (ratificato in sessione, 9 nov).
+   esatto, uno spazio spurio sintetico viene catturato. Implementazione RED/GREEN
+   dedicata (9 nov).
 
 ## 5. Casi limite dichiarati (fuori fetta)
 
@@ -111,7 +111,7 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
 |---|---|
 | Spazio unificatore U+00A0 e affini | **As-is**: la normalizzazione tocca solo whitespace ASCII; U+00A0 è un carattere significativo |
 | Testo dentro `w:hyperlink` | **Entra** nel flusso (i run renderizzano); mai errore — v. emendamento §5.1 sul conteggio |
-| Campi (`w:fldChar`/`w:instrText`) | `Feature::Field` con istruzione conservata, zero testo — v. emendamenti §5.1 e §5.2; i documenti con campi restano fuori dal gate testo (LibreOffice renderizza il risultato, che T07 non valuta) |
+| Campi (`w:fldChar`/`w:instrText`) | `Feature::Field` con istruzione conservata, zero testo — v. emendamenti §5.1 e §5.2; i documenti con campi restano fuori dal gate testo (LibreOffice renderizza il risultato, che il parser non valuta) |
 | Revisioni (`w:ins`/`w:del`/`w:delText`) | `Feature::Other`, fuori dal gate testo (LibreOffice renderizza lo stato accettato) |
 | `w:cr` | Come `w:br`: uno spazio |
 | `w:sym` | `Feature::Other` (nessun testo inventato) |
@@ -119,7 +119,7 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
 
 ### 5.1 Emendamento al conteggio delle feature — **ratificato, 9 nov 2026**
 
-> 9 nov 2026, trovato implementando T07 contro il vocabolario I-02 ratificato in T06. Due
+> 9 nov 2026, trovato implementando il parser contro il vocabolario I-02 ratificato. Due
 > righe della tabella qui sopra sono state corrette in corso; il testo originale resta
 > citato qui per tracciabilità.
 
@@ -138,12 +138,12 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
    Il rendering come link cliccabile è post-MVP e semmai sarà una feature di output, non
    di parsing.
 
-### 5.2 Emendamento: il risultato cached dei campi del corpo fluisce — **ratifica differita alla revisione di campagna**
+### 5.2 Emendamento: il risultato cached dei campi del corpo fluisce
 
-> 15 nov 2026, trovato nella campagna «50 uguali» (micro-task T22c, causa C7; verbale
-> `TMP\t22\t22c\passo0\verbale-passo0.md`). Il punto 1 di §5.1 («il contributo di testo
+> 15 nov 2026, trovato portando i documenti della campagna «50 uguali» alla
+> classe attesa (verbale della diagnosi). Il punto 1 di §5.1 («il contributo di testo
 > resta zero in ogni caso, anche per il risultato in cache tra `separate` e `end`») era
-> la legge T07: il golden master, misurato a canale testo sui PDF già su disco, rende il
+> la legge del parser: il golden master, misurato a canale testo sui PDF già su disco, rende il
 > risultato cached dei campi del corpo. Il testo vigente per il **corpo** è il seguente;
 > §5.1 resta citato per tracciabilità.
 
@@ -160,7 +160,7 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
 4. **Annidamento** (zero istanze nel corpus e nella campagna, legge ermetica): un testo
    fluisce se e solo se **ogni** campo aperto ha visto il proprio `separate` — la regione
    di istruzione di un campo esterno nasconde il risultato cached di un campo interno.
-5. **Parti invariate** (perimetro T20b): nei header/footer il campo complesso PAGE/
+5. **Parti invariate** (perimetro header/footer): nei header/footer il campo complesso PAGE/
    NUMPAGES resta `RunContent::Field(FieldRef)` valutato per pagina dal motore, ogni
    altra istruzione e ogni `w:fldSimple` tengono il motivo onesto alla locazione della
    parte e non rendono.
@@ -173,10 +173,10 @@ Nessuno di questi è esercitato dai 26 file del gate (§7): sono default dichiar
 
 ## 6. Che cosa questa regola NON copre
 
-- **A capo di layout e spezzatura delle righe** → T10, regola R-03 (gate con `pdftotext -layout`).
-- **Numero di pagine** → T11, regole R-04/R-05/R-12.
-- **Aspetto visivo** (pixel) → comparatore SSIM del banco (T03).
-- **Metadati** (titolo, autore da `core.xml`) → T12.
+- **A capo di layout e spezzatura delle righe** → shaping, regola R-03 (gate con `pdftotext -layout`).
+- **Numero di pagine** → layout, regole R-04/R-05/R-12.
+- **Aspetto visivo** (pixel) → comparatore SSIM del banco.
+- **Metadati** (titolo, autore da `core.xml`) → rendering PDF.
 
 ## 7. Evidenza raccolta (9 nov 2026, banco locale)
 
