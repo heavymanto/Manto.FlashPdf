@@ -12,7 +12,7 @@
       <p>
         <a href="https://github.com/heavymanto/Manto.RustPdf/actions/workflows/ci.yml"><img src="https://github.com/heavymanto/Manto.RustPdf/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
         <img src="https://img.shields.io/badge/test-908-brightgreen" alt="908 test" />
-        <img src="https://img.shields.io/badge/licenza-MPL--2.0-brightgreen" alt="MPL-2.0" />
+        <img src="https://img.shields.io/badge/licenza-AGPL--3.0-brightgreen" alt="AGPL-3.0" />
         <img src="https://img.shields.io/badge/status-core%20%E2%89%8896%25-orange" alt="core circa 96%" />
       </p>
       <p>
@@ -152,4 +152,4 @@ target\release\MantoConvertPdf-CLI.exe C:\docs\*.docx --merge combined.pdf --rep
 
 ## Licenza
 
-**MPL 2.0** — intestazione in ogni file sorgente. Tutte le dipendenze sono a licenza permissiva (MIT / Apache-2.0 / BSD / Zlib / MPL); nessun copyleft oltre la MPL stessa.
+**AGPL-3.0-only** — il testo integrale della licenza è in [`LICENSE`](LICENSE); ogni file sorgente porta l'intestazione SPDX. Chi incorpora MantoConvertPdf in un prodotto o lo offre come servizio di rete deve rilasciare il proprio progetto in forma compatibile con l'AGPL; l'autore (unico detentore del copyright) si riserva la facoltà di concedere licenze commerciali. Le dipendenze restano tutte a licenza permissiva (MIT / Apache-2.0 / BSD / Zlib / MPL / BSL-1.0).

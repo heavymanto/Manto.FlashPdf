@@ -68,8 +68,8 @@ fn every_rust_source_carries_the_agpl_header() {
     let missing: Vec<String> = sources
         .iter()
         .filter_map(|path| {
-            let text = fs::read_to_string(path)
-                .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+            let text =
+                fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
             (!text.contains(AGPL_SPDX)).then(|| path.display().to_string())
         })
         .collect();
@@ -84,8 +84,7 @@ fn every_rust_source_carries_the_agpl_header() {
 
 #[test]
 fn workspace_manifest_declares_agpl_only() {
-    let text = fs::read_to_string(git_root().join("Cargo.toml"))
-        .expect("workspace Cargo.toml");
+    let text = fs::read_to_string(git_root().join("Cargo.toml")).expect("workspace Cargo.toml");
     assert!(
         text.contains("license = \"AGPL-3.0-only\""),
         "the workspace license field must be AGPL-3.0-only (ADR-0016)"
@@ -97,7 +96,8 @@ fn official_agpl_license_text_ships_in_the_repository_root() {
     let text = fs::read_to_string(git_root().join("LICENSE"))
         .expect("LICENSE file in the repository root (ADR-0016)");
     assert!(
-        text.starts_with("GNU AFFERO GENERAL PUBLIC LICENSE"),
+        text.trim_start()
+            .starts_with("GNU AFFERO GENERAL PUBLIC LICENSE"),
         "LICENSE must be the official AGPL text, not a summary"
     );
     assert!(
@@ -105,7 +105,7 @@ fn official_agpl_license_text_ships_in_the_repository_root() {
         "LICENSE must be AGPL version 3"
     );
     assert!(
-        text.contains("13. REMOTE NETWORK INTERACTION"),
+        text.contains("13. Remote Network Interaction"),
         "LICENSE must carry the network clause of the AGPL"
     );
 }
@@ -116,7 +116,7 @@ fn both_readmes_carry_the_agpl_badge() {
         let text = fs::read_to_string(git_root().join(name))
             .unwrap_or_else(|e| panic!("read {name}: {e}"));
         assert!(
-            text.contains("license-AGPL--3.0"),
+            text.contains("AGPL--3.0"),
             "{name} must carry the AGPL-3.0 license badge"
         );
         assert!(
