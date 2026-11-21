@@ -13,7 +13,7 @@
 > attesa `title-tracking`): `val=28` è la soglia in half-point (14 pt) sotto la quale il
 > kern è disattivo — coerente con kern-off a corpo 10–11 (sonde) e kern attivo a 26
 > (titoli). La politica kern-off resta valida per il corpo (evidence-based, §7); kern sopra
-> soglia di corpo e tracking restano post-MVP (lacuna dichiarata in `docs/tdd/T10.tdd.md`).
+> soglia di corpo e tracking restano post-MVP (lacuna dichiarata nel report TDD T10).
 
 > **Nota di chiarimento ratificata · 11 nov 2026 (stadio RED di T11, sonda probe5b)**:
 > l'extra «calcolato sulla riga in arrivo» (§4.4) vale **entro lo stesso paragrafo**.

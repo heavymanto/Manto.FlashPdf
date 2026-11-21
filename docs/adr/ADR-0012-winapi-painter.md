@@ -14,7 +14,7 @@ oggetto.
 **Task**: T15l · **Interfaccia**: I-13 (guscio nwg) · **Evidenza**: verifica
 sul sorgente nwg 1.0.13 (`hook_background_color` / `hook_non_client_size`
 ritornano il brush ma mai `SetTextColor`), question tool in sessione, report
-`docs/tdd/T15l.tdd.md`.
+TDD T15l (documentazione di progetto, fuori dal repository).
 
 ## Contesto
 

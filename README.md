@@ -161,7 +161,7 @@ target\release\MantoConvertPdf-CLI.exe C:\docs\*.docx --merge combined.pdf --rep
 
 ## Development
 
-The project grows test-first: every feature starts from a failing test, lands as the smallest change that makes it pass, and leaves a written trail in [`docs/tdd/`](docs/tdd/). The way Word documents behave was learned the honest way — measured black-box against LibreOffice, never read from its source — and every rule is written down in [`docs/regole/`](docs/regole/). The test bench (corpus, golden-master references, page-by-page comparisons) stays out of the repository for privacy; the tools that drive it are in [`tools/bench/`](tools/bench/).
+The project grows test-first: every feature starts from a failing test, lands as the smallest change that makes it pass, and leaves a written report behind it. The way Word documents behave was learned the honest way — measured black-box against LibreOffice, never read from its source — and every rule is written down in [`docs/regole/`](docs/regole/). The test bench (corpus, golden-master references, page-by-page comparisons) stays out of the repository for privacy; the tools that drive it are in [`tools/bench/`](tools/bench/).
 
 Code and comments are in English; project documentation — rules, decisions, reports — is in Italian. The product was called «MRP» until November 2026, and the old reports keep the old name.
 

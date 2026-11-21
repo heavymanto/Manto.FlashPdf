@@ -12,7 +12,7 @@
 > documentato `w:kern val=28` (soglia 14 pt in half-point) presente a 26 pt sugli stili
 > Title/Titolo di 11 ¶ (classe attesa `title-tracking`). La spezzatura non cambia: la
 > politica kern-off resta (evidence-based per il corpo, dove la soglia non è mai superata);
-> kern sopra soglia e tracking sono post-MVP (report `docs/tdd/T10.tdd.md`).
+> kern sopra soglia e tracking sono post-MVP (report TDD T10).
 
 ## 1. Scopo
 
