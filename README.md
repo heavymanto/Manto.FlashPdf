@@ -33,6 +33,10 @@
 
 A DOCX → PDF converter written in Rust from scratch, available as a **CLI**, a **desktop GUI**, a **native DLL** and (soon) a **NuGet package** — four access points, one engine.
 
+| `MantoConvertPdf-CLI` — in the terminal | `MantoConvertPdf-GUI` — in a window |
+|:---:|:---:|
+| <a href="#quickstart"><img src="docs/img/cli-demo.gif" alt="MantoConvertPdf-CLI in motion: a folder of documents, one line each, milliseconds per document" /></a> | <a href="#four-access-points-one-engine"><img src="docs/img/gui-demo.gif" alt="MantoConvertPdf-GUI in motion: the documents land in the window, one click, all converted" /></a> |
+
 ## Downloads
 
 Current release: **v0.1.0 — early access** (November 2026). Nothing to install: the CLI and the GUI are portable executables, the DLL is for embedding. Windows x64 for now; elsewhere you build from source — two commands, in the [Quickstart](#quickstart).
