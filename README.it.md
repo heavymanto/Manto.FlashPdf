@@ -11,7 +11,6 @@
       </p>
       <p>
         <a href="https://github.com/heavymanto/Manto.RustPdf/actions/workflows/ci.yml"><img src="https://github.com/heavymanto/Manto.RustPdf/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-        <img src="https://img.shields.io/badge/test-908-brightgreen" alt="908 test" />
         <img src="https://img.shields.io/badge/licenza-AGPL--3.0-brightgreen" alt="AGPL-3.0" />
         <img src="https://img.shields.io/badge/status-core%20%E2%89%8896%25-orange" alt="core circa 96%" />
       </p>
@@ -36,15 +35,30 @@ Un convertitore DOCX → PDF scritto in Rust da zero, disponibile come **CLI**, 
 
 ## Download
 
-Binari precompilati **Windows x64** dalla [**v0.1.0 — early access**](https://github.com/heavymanto/Manto.RustPdf/releases/tag/v0.1.0):
+Versione attuale: **v0.1.0 — early access** (novembre 2026). Niente da installare: CLI e GUI sono eseguibili portabili, la DLL è per l'embedding. Per ora Windows x64; sulle altre piattaforme si costruisce da sorgente — due comandi, nel [Quickstart](#quickstart).
 
-| File | Cosa |
-|---|---|
-| [`MantoConvertPdf-CLI.exe`](https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-CLI.exe) | CLI — conversione mono-documento e batch |
-| [`MantoConvertPdf-GUI.exe`](https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-GUI.exe) | App desktop (UI inglese/italiana, temi chiaro/scuro) |
-| [`mantoconvert.dll`](https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/mantoconvert.dll) | ABI C per l'embedding |
+<div align="center">
+<details>
+<summary><h3>💚 ⬇️ DOWNLOAD ⬇️ 💚</h3></summary>
+<br/>
+<p align="center">
+  <b>Noi ti doniamo il software. Tu donaci una stella.</b> ⭐<br/>
+  <i>Le stelle fanno sognare — e per un progetto giovane sono la prova<br/>
+  che serve. Sono il carburante di ciò che verrà.</i>
+  <br/><br/>
+  <a href="https://github.com/heavymanto/Manto.RustPdf"><img src="https://img.shields.io/badge/%E2%AD%90-LASCIA%20UNA%20STELLA-e3b341?style=for-the-badge" alt="Lascia una stella" /></a>
+  <br/>
+  <a href="https://github.com/heavymanto/Manto.RustPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.RustPdf?style=flat-square&label=stelle" alt="stelle" /></a>
+  <a href="https://github.com/heavymanto/Manto.RustPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.RustPdf/total?style=flat-square&label=download" alt="download" /></a>
+  <br/><br/>
+  <a href="https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-CLI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-CLI-2ea44f?style=for-the-badge" alt="CLI" /></a>
+  <a href="https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-GUI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-GUI-2ea44f?style=for-the-badge" alt="GUI" /></a>
+  <a href="https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/mantoconvert.dll"><img src="https://img.shields.io/badge/%E2%AC%87-DLL-2ea44f?style=for-the-badge" alt="DLL" /></a>
+</p>
+</details>
+</div>
 
-Tutte le release e le loro note sono in [Releases](https://github.com/heavymanto/Manto.RustPdf/releases); i binari sono costruiti dal tag della release. Per le altre piattaforme, build da sorgente — vedi il [Quickstart](#quickstart).
+La CLI trasforma un documento o un'intera cartella in PDF (`--recursive`, `--merge`, `--report`, `--jobs`); la GUI è lo stesso motore con una finestra, in italiano e inglese; la DLL parla C con qualunque linguaggio la incorpori. Note di release e ogni build vivono in [Releases](https://github.com/heavymanto/Manto.RustPdf/releases).
 
 ## Perché esiste
 
@@ -55,18 +69,17 @@ Convertire molti file `.docx` in PDF oggi significa scegliere tra due opzioni ca
 
 **MantoConvertPdf** è costruito come *renderizzatore a senso unico*: legge OOXML, compone il testo e scrive PDF. Niente modello da editor, niente UNO, niente avvio per invocazione — una pipeline di funzioni pure che riusa lo store dei font e lo shaper tra i documenti. La velocità nasce dall'architettura, non dal tagliare gli angoli sulla fedeltà.
 
-## Misurato, non dichiarato
+## Misure
 
-Ogni affermazione di qualità e prestazioni in questo README è una riga di report generata da uno script sul [banco di prova certificato](#sviluppo), mai un'impressione.
+Una macchina di banco, un corpus di documenti, LibreOffice 26.2 come golden master:
 
-| Misura | Risultato |
-|---|---|
-| Velocità in batch, corpus di 78 documenti | **1,574 s totali (0,020 s/doc)** contro LibreOffice 26.2.6.3 a 226,6 s (2,905 s/doc) → **115,5×** |
-| Parità visiva, campagna di 50 documenti vs LibreOffice | **49/50 raster-comparabili** (SSIM su raster simmetrici a 100 dpi: 2 identici ≥ 0,98, 47 accettabili ≥ 0,93; l'unico fuori porta equazioni OMML, [post-MVP](#non-ancora-supportato)) |
-| Determinismo dell'output | stesso input → **PDF byte-identico**, nessun timestamp, nessuna data nascosta |
-| Codice `unsafe` nel prodotto | **zero blocchi** |
+| | Una cartella di documenti | Le pagine |
+|---|---|---|
+| LibreOffice, in batch | ~3 secondi per documento | il riferimento |
+| I convertitori veloci | rapidi | a-capo, impaginazione e aspetto se ne vanno per conto loro |
+| **MantoConvertPdf** | **~20 millisecondi per documento** | comparabile al riferimento pagina per pagina — tutti i documenti della campagna tranne uno, e quello è pieno di equazioni |
 
-Il golden master è LibreOffice 26.2.6.3, invocato headless con profilo dedicato; i confronti sono simmetrici (entrambi i lati rasterizzati allo stesso modo) e le baseline del corpus sono congelate — una modifica che peggiora *un qualunque* documento non può essere integrata.
+Nulla di tutto questo è un'impressione: ogni affermazione è una riga di report generata da uno script, le baseline sono congelate, e una modifica che peggiora anche un solo documento non viene integrata. Stesso input, PDF byte-identico — nessun timestamp, nessuna data nascosta, nessun `unsafe` nel prodotto.
 
 ## Quattro accessi, un solo motore
 
@@ -144,18 +157,22 @@ target\release\MantoConvertPdf-CLI.exe C:\docs\*.docx --merge combined.pdf --rep
 
 ## Sviluppo
 
-- **TDD, rigidamente**: ogni funzione parte da un test che fallisce (`test:` RED), riceve la modifica più piccola che lo fa passare (`fix:` GREEN) e si rifattorizza solo a verde (`refactor:`). Ogni task lascia un report in [`docs/tdd/`](docs/tdd/).
-- **Clean-room**: nessun sorgente LibreOffice è mai stato letto o tradotto per costruire questo prodotto. Ogni regola di comportamento è stata dedotta in black-box, per misura, ed è scritta (in italiano, per convenzione) in [`docs/regole/`](docs/regole/) — è il firewall sia di licenza sia di design.
-- **Banco di prova**: il corpus (78 documenti certificati in 4 tier, riferimenti golden master, confronto SSIM) vive *fuori* dal repository per privacy; nel repo restano gli strumenti ([`tools/bench/`](tools/bench/)) e i riepiloghi dei report. 908 test in fast lane girano in secondi; i gate in slow lane eseguono il corpus contro le baseline congelate.
-- **Convenzioni**: codice e commenti in inglese; documentazione di progetto (regole, ADR, report TDD) in italiano; le interfacce si cambiano solo tramite ADR ([`docs/adr/`](docs/adr/)).
-- Il prodotto si chiamava «MRP» fino al 12 novembre 2026: le menzioni storiche nei report e negli ADR conservano il vecchio nome.
+Il progetto cresce test-first: ogni funzione parte da un test che fallisce, arriva come la modifica più piccola che lo fa passare, e lascia una traccia scritta in [`docs/tdd/`](docs/tdd/). Il modo in cui i documenti Word si comportano è stato imparato nella maniera onesta — misurato in black-box contro LibreOffice, mai letto dal suo sorgente — e ogni regola è scritta in [`docs/regole/`](docs/regole/). Il banco di prova (corpus, riferimenti golden master, confronti pagina per pagina) resta fuori dal repository per privacy; nel repo vivono gli strumenti che lo pilotano ([`tools/bench/`](tools/bench/)).
+
+Codice e commenti in inglese; la documentazione di progetto — regole, decisioni, report — in italiano. Il prodotto si chiamava «MRP» fino a novembre 2026, e i vecchi report conservano il vecchio nome.
+
+```sh
+cargo test --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+```
 
 ## Roadmap
 
 | Area | Contenuto | Stato |
 |---|---|---|
 | Motore core | pipeline testo → layout → PDF | ✅ |
-| Parità di qualità | corpus certificato + campagna 50 documenti vs LibreOffice | ✅ 49/50 |
+| Parità di qualità | parità pagina per pagina con LibreOffice sul corpus del banco | ✅ |
 | CLI + batch | parallelo, fusione, report JSON | ✅ |
 | GUI desktop | app egui, UI en/it | ✅ MVP |
 | API C | `mantoconvert.dll` | ✅ |
