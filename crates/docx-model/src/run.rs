@@ -20,6 +20,7 @@
 
 use crate::Paragraph;
 use crate::image::ImageRef;
+use crate::math::MathZone;
 use mantoconvert_units::HalfPoints;
 
 /// A run: one sequence of text with uniform formatting (I-02).
@@ -106,6 +107,12 @@ pub enum RunContent {
     /// The textbox contains its own paragraphs with independent
     /// formatting, positioned absolutely via the VML shape attributes.
     Textbox(Textbox),
+    /// An OMML math zone (I-02 amendment, 22 Nov 2026, T27): the
+    /// typed tree of the minimum perimeter - the rendering laws
+    /// live in R-16 and land in T27b/T27c; until then the zone
+    /// renders nothing and the engine walk owns the honest
+    /// `Feature::Math` reasons at the host paragraph.
+    Math(MathZone),
 }
 
 /// Break kinds inside a run (I-02 minor enum, decision 6).

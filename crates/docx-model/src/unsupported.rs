@@ -45,6 +45,12 @@ pub enum Feature {
     /// List numbering rendering not available yet (double
     /// threshold - decision 9).
     Numbering,
+    /// An OMML construct outside the minimum perimeter (T27, R-16
+    /// Q1/Q3): the `m:` element name, the `Other` pattern. The
+    /// parser records the names on the zone; the engine walk owns
+    /// the reason at the host paragraph, once per kind - the
+    /// fallback statistic distinguishes math from the rest.
+    Math(String),
     /// Anything outside the known vocabulary, raw name preserved.
     Other(String),
 }

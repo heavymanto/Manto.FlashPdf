@@ -37,7 +37,7 @@
 
 mod common;
 
-use common::{docx_bytes};
+use common::docx_bytes;
 use docx_model::parse;
 use docx_model::{Block, Document, Feature, MathNode, MathZone, Paragraph, RunContent};
 use ooxml_pkg::Package;

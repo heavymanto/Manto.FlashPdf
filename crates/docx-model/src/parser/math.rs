@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! The OMML math zone parser (I-02 amendment, 22 Nov 2026, T27a):
+//! `m:oMath` becomes the typed tree of the minimum perimeter
+//! (R-16 Q1) - text runs, fractions, superscripts, subscripts - and
+//! the `m:oMathPara` wrapper is transparent (R-16 L9). The parser is
+//! silent on math (pattern T21a): the out-of-perimeter constructs
+//! are recorded on the zone for the engine walk, which owns the
+//! honest `Feature::Math` reasons at the host paragraph. The no-op
+//! vocabulary of R-16 L12 (`m:sty`, `w:rPr` inside `m:r`, `m:ctrlPr`
+//! and the property containers) is counted, never a reason.
+
+use quick_xml::events::Event;
+
+use crate::error::ModelError;
+use crate::math::{MathNode, MathZone};
+
+use super::ParseContext;
+use super::Scanner;
+use super::run::collect_text;
+
+/// The benign property containers of the math vocabulary (R-16 L12
+/// and the property elements of the perimeter constructs). They
+/// carry no layout meaning of their own; they nest one level
+/// (`m:fPr` carries `m:ctrlPr`, `m:ctrlPr` carries `w:rPr`), so the
+/// walker counts the container and descends into it - every element
+/// seen is counted under its name as written, never silent.
+const MATH_PROPS_CONTAINERS: &[&str] = &[
+    "m:rPr",
+    "m:fPr",
+    "m:sSupPr",
+    "m:sSubPr",
+    "m:ctrlPr",
+    "m:oMathParaPr",
+];
+
+/// Whether one element is a math property container.
+fn is_math_props(name: &str) -> bool {
+    MATH_PROPS_CONTAINERS.contains(&name)
+}
+
+/// Parse one `m:oMath` (I-02 amendment): the zone whose `Start` (or
+/// `Empty`) was just read. A self-closing element is an empty zone.
+pub(crate) fn parse_math_zone(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+) -> Result<MathZone, ModelError> {
+    let mut zone = MathZone::default();
+    if !empty {
+        zone.nodes = parse_math_nodes(scanner, context, "m:oMath", &mut zone)?;
+    }
+    Ok(zone)
+}
+
+/// Parse the children of one structural math element - the zone
+/// root, `m:num`, `m:den`, `m:e`, `m:sup`, `m:sub` - and return the
+/// collected constructs in document order. The in-perimeter
+/// constructs build the list; the benign property containers are
+/// counted and consumed; anything else is a construct outside the
+/// perimeter (R-16 Q1): its name is recorded on the zone
+/// (deduplicated, first-encounter order) and its subtree consumed -
+/// the engine walk owns the reason, the parser stays silent.
+fn parse_math_nodes(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    closing: &str,
+    zone: &mut MathZone,
+) -> Result<Vec<MathNode>, ModelError> {
+    let mut nodes = Vec::new();
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.count_rsid_attributes(&element);
+                match element.name().as_ref() {
+                    "m:r" => {
+                        if let Some(text) = parse_math_run(scanner, context, empty, zone)? {
+                            nodes.push(MathNode::TextRun(text));
+                        }
+                    }
+                    "m:f" => {
+                        let (num, den) = parse_math_fraction(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::Fraction { num, den });
+                    }
+                    "m:sSup" => {
+                        let (base, sup) = parse_math_script(scanner, context, empty, zone, true)?;
+                        nodes.push(MathNode::Sup { base, sup });
+                    }
+                    "m:sSub" => {
+                        let (base, sub) = parse_math_script(scanner, context, empty, zone, false)?;
+                        nodes.push(MathNode::Sub { base, sub });
+                    }
+                    name if is_math_props(name) => {
+                        context.note_skipped(name);
+                        parse_math_props(scanner, context, empty, name)?;
+                    }
+                    name => {
+                        record_out_of_perimeter(zone, name);
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == closing => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            // Whitespace between the constructs.
+            _ => {}
+        }
+    }
+    Ok(nodes)
+}
+
+/// Parse one `m:r` (the text run of the zone): its `m:t` children
+/// concatenate into one `TextRun` (R-13 par. 3 - the same character
+/// data law as `w:t`, entities unescaped, no trimming); the `w:rPr`
+/// and the math property containers are no-ops (R-16 L12), counted
+/// and consumed.
+fn parse_math_run(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<Option<String>, ModelError> {
+    let mut text: Option<String> = None;
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:t" => {
+                            if !empty {
+                                let value = collect_text(scanner, "m:t")?;
+                                text.get_or_insert_with(String::new).push_str(&value);
+                            }
+                        }
+                        "w:rPr" => {
+                            context.note_skipped("w:rPr");
+                            scanner.skip_content(empty)?;
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:r" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(text)
+}
+
+/// Parse one `m:f` (fraction): the `m:num` and `m:den` children are
+/// construct lists; a missing side is an empty list (tolerant, the
+/// well-formed documents always carry both). The `m:fPr` property
+/// container is a no-op.
+fn parse_math_fraction(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<(Vec<MathNode>, Vec<MathNode>), ModelError> {
+    let mut num = Vec::new();
+    let mut den = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:num" => {
+                            if !empty {
+                                num = parse_math_nodes(scanner, context, "m:num", zone)?;
+                            }
+                        }
+                        "m:den" => {
+                            if !empty {
+                                den = parse_math_nodes(scanner, context, "m:den", zone)?;
+                            }
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:f" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok((num, den))
+}
+
+/// Parse one `m:sSup` or `m:sSub` (script structure): the `m:e` base
+/// and the `m:sup`/`m:sub` side are construct lists; a missing side
+/// is an empty list. The `m:sSupPr`/`m:sSubPr` property containers
+/// are no-ops.
+fn parse_math_script(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+    sup_not_sub: bool,
+) -> Result<(Vec<MathNode>, Vec<MathNode>), ModelError> {
+    let closing = if sup_not_sub { "m:sSup" } else { "m:sSub" };
+    let side_tag = if sup_not_sub { "m:sup" } else { "m:sub" };
+    let mut base = Vec::new();
+    let mut side = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:e" => {
+                            if !empty {
+                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                            }
+                        }
+                        tag if tag == side_tag => {
+                            if !empty {
+                                side = parse_math_nodes(scanner, context, side_tag, zone)?;
+                            }
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == closing => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok((base, side))
+}
+
+/// Parse the children of one benign property container (R-16 L12):
+/// every element seen is counted under its name as written and its
+/// subtree consumed; a nested container (`m:ctrlPr` inside `m:fPr`)
+/// is descended the same way. Never a reason, never silent.
+fn parse_math_props(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    closing: &str,
+) -> Result<(), ModelError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.count_rsid_attributes(&element);
+                match element.name().as_ref() {
+                    name if is_math_props(name) => {
+                        context.note_skipped(name);
+                        parse_math_props(scanner, context, empty, name)?;
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == closing => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Record one out-of-perimeter construct name on the zone:
+/// deduplicated, first-encounter order (the engine walk owns the
+/// honest `Feature::Math` reason, once per kind - pattern T21a).
+fn record_out_of_perimeter(zone: &mut MathZone, name: &str) {
+    if !zone.unsupported.iter().any(|found| found == name) {
+        zone.unsupported.push(name.to_owned());
+    }
+}

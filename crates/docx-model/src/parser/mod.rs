@@ -34,6 +34,7 @@
 //!   only for broken XML, broken encoding or hostile nesting.
 
 mod body;
+mod math;
 mod notes;
 mod paragraph;
 mod part;

@@ -20,6 +20,7 @@
 use quick_xml::events::{BytesStart, Event};
 
 use crate::error::ModelError;
+use crate::math::MathZone;
 use crate::paragraph::{
     Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
     TabAlignment, TabLeader, TabStop,
@@ -28,6 +29,7 @@ use crate::run::{FieldRef, Hyperlink, Run, RunContent};
 use crate::table::BorderStyle;
 use crate::unsupported::Feature;
 
+use super::math::parse_math_zone;
 use super::run::{FieldState, parse_run, rgb};
 use super::section::SectionProps;
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off};
@@ -85,6 +87,24 @@ pub(crate) fn parse_paragraph(
                                 )?;
                             }
                         }
+                        // T27a (I-02 amendment, 22 Nov 2026): the
+                        // OMML zone is model vocabulary - the typed
+                        // tree of the minimum perimeter (R-16 Q1).
+                        // The parser is silent (pattern T21a): the
+                        // engine walk owns the honest reasons while
+                        // the formulas wait for T27b/T27c.
+                        "m:oMath" => {
+                            let zone = parse_math_zone(scanner, context, false)?;
+                            attach(&mut paragraph, RunContent::Math(zone));
+                        }
+                        // R-16 L9: the `m:oMathPara` wrapper is
+                        // transparent - each `m:oMath` child is its
+                        // own zone on the host paragraph. The wrapper
+                        // itself is benign and counted.
+                        "m:oMathPara" => {
+                            context.note_skipped("m:oMathPara");
+                            parse_omath_para(scanner, context, &mut paragraph)?;
+                        }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
                             scanner.skip_subtree()?;
@@ -119,6 +139,11 @@ pub(crate) fn parse_paragraph(
                                     &mut fields,
                                 )?;
                             }
+                        }
+                        // T27a: a self-closing zone is an empty zone;
+                        // a self-closing wrapper carries nothing.
+                        "m:oMath" => {
+                            attach(&mut paragraph, RunContent::Math(MathZone::default()));
                         }
                         name if is_allowlisted(name) => context.note_skipped(name),
                         _ => {
@@ -659,6 +684,51 @@ fn parse_fld_simple_body(
     }
     if paragraph.runs.len() == runs_before {
         context.note_unsupported(Feature::Field);
+    }
+    Ok(())
+}
+
+/// Parse one `m:oMathPara` (R-16 L9): the wrapper is transparent -
+/// every `m:oMath` child is its own zone on the host paragraph, the
+/// `m:oMathParaPr` properties are a counted no-op (its own `m:jc`
+/// was never sampled, R-16 lacuna 5.5), anything else is unknown
+/// WordprocessingML and keeps the honest `Feature::Other` of the
+/// paragraph level.
+fn parse_omath_para(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    paragraph: &mut Paragraph,
+) -> Result<(), ModelError> {
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.count_rsid_attributes(&element);
+                match element.name().as_ref() {
+                    "m:oMath" => {
+                        let zone = parse_math_zone(scanner, context, empty)?;
+                        attach(paragraph, RunContent::Math(zone));
+                    }
+                    "m:oMathParaPr" => {
+                        context.note_skipped("m:oMathParaPr");
+                        scanner.skip_content(empty)?;
+                    }
+                    name if is_allowlisted(name) => {
+                        context.note_skipped(name);
+                        scanner.skip_content(empty)?;
+                    }
+                    _ => {
+                        context.note_unsupported(feature_other(element.name().as_ref()));
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "m:oMathPara" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            // Whitespace between the zones.
+            _ => {}
+        }
     }
     Ok(())
 }

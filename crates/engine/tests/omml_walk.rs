@@ -82,7 +82,12 @@ fn zone_with(constructs: &str) -> String {
 
 /// Composes a document with the given extra body XML (and the
 /// optional header and footnotes parts).
-fn compose(dir: &TempDir, body: &str, header: Option<&str>, footnotes: Option<&str>) -> engine::Composed {
+fn compose(
+    dir: &TempDir,
+    body: &str,
+    header: Option<&str>,
+    footnotes: Option<&str>,
+) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let mut spec = DocxSpec::a4(&[])
         .with_extra_body(body)
@@ -218,9 +223,7 @@ fn math_nested_in_a_note_reasons_at_the_note_location() {
     // zone inside the note's own paragraph reasons at the note's
     // location (the T21b nested shape).
     let dir = TempDir::new("math-note");
-    let reference = format!(
-        r#"<w:r>{RPR}<w:footnoteReference w:id="1"/></w:r>"#
-    );
+    let reference = format!(r#"<w:r>{RPR}<w:footnoteReference w:id="1"/></w:r>"#);
     let body = paragraph(&format!("{}{}", run("Nota"), reference));
     let separator_entries = concat!(
         r#"<w:footnote w:type="separator" w:id="-1"><w:p><w:pPr>"#,

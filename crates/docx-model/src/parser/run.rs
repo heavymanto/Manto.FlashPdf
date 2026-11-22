@@ -1183,7 +1183,7 @@ fn parse_vml_inset(raw: &str, position: &mut TextboxPosition) {
 /// R-13 par. 3: no trimming, ever - `xml:space` is honored by not
 /// touching the edges (the trailing space of "Oggetto: " is
 /// significant).
-fn collect_text(scanner: &mut Scanner<'_>, closing: &str) -> Result<String, ModelError> {
+pub(crate) fn collect_text(scanner: &mut Scanner<'_>, closing: &str) -> Result<String, ModelError> {
     let mut text = String::new();
     loop {
         let event = scanner.next()?;

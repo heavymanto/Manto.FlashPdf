@@ -1128,6 +1128,16 @@ pub(crate) fn compose_document(
                         location: format!("body[{block_index}]"),
                     });
                 }
+                // T27a: a math zone inside a cell (or a nested table)
+                // renders nothing yet - the honest `Feature::Math`
+                // reasons at the table's body location, once per name
+                // (the zone element plus the out-of-perimeter kinds).
+                for name in table_math(block) {
+                    fallback_reasons.push(FallbackReason {
+                        feature: Feature::Math(name),
+                        location: format!("body[{block_index}]"),
+                    });
+                }
                 continue;
             };
             // T21b: a fn/en reference that resolves renders (the
@@ -1146,6 +1156,17 @@ pub(crate) fn compose_document(
             if dangling.endnote {
                 fallback_reasons.push(FallbackReason {
                     feature: Feature::Endnote,
+                    location: format!("body[{block_index}]"),
+                });
+            }
+            // T27a: the zone is model vocabulary but the formula
+            // renders nothing until T27c - the honest `Feature::Math`
+            // reasons at the host paragraph's body location, once per
+            // name (the zone element plus the out-of-perimeter kinds
+            // of R-16 Q1, pattern T21a).
+            for name in paragraph_math(paragraph) {
+                fallback_reasons.push(FallbackReason {
+                    feature: Feature::Math(name),
                     location: format!("body[{block_index}]"),
                 });
             }
@@ -1875,6 +1896,88 @@ fn part_notes(part: &HeaderFooterPart) -> NoteRefs {
     notes
 }
 
+/// Push one math reason name, deduplicated (T27a).
+fn push_math_name(names: &mut Vec<String>, name: &str) {
+    if !names.iter().any(|found| found == name) {
+        names.push(name.to_owned());
+    }
+}
+
+/// Merge math reason names, deduplicated (T27a).
+fn merge_math_names(names: &mut Vec<String>, more: &[String]) {
+    for name in more {
+        push_math_name(names, name);
+    }
+}
+
+/// The math reason names of one paragraph (T27a, pattern T21a): the
+/// zone element name once when the paragraph carries any zone - the
+/// formulas render at T27c, until then the honest reason stands -
+/// plus every out-of-perimeter construct name recorded on the zones
+/// (R-16 Q1), deduplicated, first-encounter order. Hyperlink runs
+/// included.
+fn paragraph_math(paragraph: &Paragraph) -> Vec<String> {
+    fn collect(run: &Run, names: &mut Vec<String>) {
+        for content in &run.content {
+            match content {
+                RunContent::Math(zone) => {
+                    push_math_name(names, "m:oMath");
+                    merge_math_names(names, &zone.unsupported);
+                }
+                RunContent::Hyperlink(link) => {
+                    for nested in &link.runs {
+                        collect(nested, names);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut names = Vec::new();
+    for run in &paragraph.runs {
+        collect(run, &mut names);
+    }
+    names
+}
+
+/// The math reason names of a block's tables (T27a): cells and
+/// nested tables included, the `table_notes` shape.
+fn table_math(block: &Block) -> Vec<String> {
+    let Block::Table(table) = block else {
+        return Vec::new();
+    };
+    fn table_walk(table: &Table, names: &mut Vec<String>) {
+        for row in &table.rows {
+            for cell in &row.cells {
+                for block in &cell.content {
+                    match block {
+                        Block::Paragraph(paragraph) => {
+                            merge_math_names(names, &paragraph_math(paragraph))
+                        }
+                        Block::Table(nested) => table_walk(nested, names),
+                        // The enum is non-exhaustive (I-02 style): a
+                        // future block carries no math by
+                        // construction.
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let mut names = Vec::new();
+    table_walk(table, &mut names);
+    names
+}
+
+/// The math reason names of a header/footer part (T27a).
+fn part_math(part: &HeaderFooterPart) -> Vec<String> {
+    let mut names = Vec::new();
+    for paragraph in &part.paragraphs {
+        merge_math_names(&mut names, &paragraph_math(paragraph));
+    }
+    names
+}
+
 /// The resolved number of one note reference (T21b, law L6): the
 /// flow the reference brings - indexed into the layout `Notes` lists
 /// - and the sequence text that renders at the reference and heads
@@ -2106,6 +2209,12 @@ fn compose_note_flow(
         }
         if nested.endnote {
             push_reason_once(fallback_reasons, Feature::Endnote, &location);
+        }
+        // T27a: a math zone inside the note's own paragraphs - the
+        // honest `Feature::Math` reasons at the note's location
+        // (pattern T21a, the nested shape of T21b).
+        for name in paragraph_math(original) {
+            push_reason_once(fallback_reasons, Feature::Math(name), &location);
         }
     }
     let section = &document.sections[draft.section];
@@ -2382,6 +2491,13 @@ fn compose_hf_line(
     }
     if notes.endnote {
         push_reason_once(fallback_reasons, Feature::Endnote, name);
+    }
+    // T27a: a math zone inside the part - the honest `Feature::Math`
+    // reasons at the part name, once per name (`push_reason_once`:
+    // a per-page part composes many times, the reason stays one
+    // line).
+    for math_name in part_math(part) {
+        push_reason_once(fallback_reasons, Feature::Math(math_name), name);
     }
     // The single-line law: the campaign shape is one paragraph.
     if part.paragraphs.len() > 1 {

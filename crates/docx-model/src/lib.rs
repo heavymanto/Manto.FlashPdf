@@ -35,6 +35,7 @@ mod document;
 mod error;
 mod extract;
 mod image;
+mod math;
 mod paragraph;
 mod parser;
 mod run;
@@ -50,6 +51,7 @@ pub use extract::ParagraphText;
 pub use image::{
     AnchorAxis, AnchorPosition, Dimensions, ImageRef, PosOrAlign, RelativeFrom, WrapKind,
 };
+pub use math::{MathNode, MathZone};
 pub use paragraph::{
     Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
     TabAlignment, TabLeader, TabStop,

@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! The OMML math zone vocabulary (I-02 amendment, 22 Nov 2026, T27):
+//! the typed tree of the minimum perimeter ratified at the T27
+//! passo 0 (Q1) - text runs, fractions, superscripts, subscripts.
+//! The rendering laws live in R-16 (`docs/regole/R-16-omml.md`);
+//! the sub-layout is an engine box (I-08, T27b) and the emission
+//! lands in T27c. The parser fills the tree; nothing here renders.
+
+/// One OMML math zone (I-02 amendment): the content of one
+/// `m:oMath` element - inline in the host paragraph, which can mix
+/// text and math (measured, R-16 L10). The `m:oMathPara` wrapper is
+/// transparent (R-16 L9): each `m:oMath` child is its own zone.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MathZone {
+    /// The in-perimeter constructs, in document order.
+    pub nodes: Vec<MathNode>,
+    /// The names of the out-of-perimeter constructs found inside
+    /// the zone (`m:rad`, `m:d`, ... - R-16 Q1 perimeter),
+    /// deduplicated, in first-encounter order. The parser records
+    /// them and stays silent; the engine walk owns the honest
+    /// `Feature::Math` reasons at the host paragraph, once per kind
+    /// (pattern T21a).
+    pub unsupported: Vec<String>,
+}
+
+/// One construct of the minimum perimeter (R-16 Q1): the typed OMML
+/// tree. Non-exhaustive like the other I-02 vocabularies - the G3
+/// census decides whether the perimeter grows.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum MathNode {
+    /// One text run (`m:r` with `m:t`): the literal text,
+    /// Unicode-clean UTF-8, no normalization (I-02 principle 5).
+    /// The R-16 L1 font map applies downstream (T27b), never here.
+    TextRun(String),
+    /// One fraction (`m:f`): numerator and denominator.
+    Fraction {
+        num: Vec<MathNode>,
+        den: Vec<MathNode>,
+    },
+    /// One superscript (`m:sSup`): base and superscript.
+    Sup {
+        base: Vec<MathNode>,
+        sup: Vec<MathNode>,
+    },
+    /// One subscript (`m:sSub`): base and subscript.
+    Sub {
+        base: Vec<MathNode>,
+        sub: Vec<MathNode>,
+    },
+}

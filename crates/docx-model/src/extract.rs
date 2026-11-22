@@ -84,6 +84,10 @@ fn run_text(run: &Run, text: &mut String) {
             | RunContent::EndnoteRef(_)
             | RunContent::Image(_)
             | RunContent::Textbox(_) => {}
+            // T27a: the math zone text stays out of the R-13 channel
+            // until T27c (Q5: the mirror golden extension and the
+            // deliberate re-freeze belong to that stage).
+            RunContent::Math(_) => {}
         }
     }
 }
