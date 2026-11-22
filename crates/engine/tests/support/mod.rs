@@ -692,6 +692,10 @@ pub fn png_idat(png: &[u8]) -> Vec<u8> {
 
 pub const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
+/// The OMML namespace (T27a): math fixtures write `m:` elements in
+/// the extra body, so the document root declares it.
+pub const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+
 const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
 
 const PACKAGE_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
@@ -925,11 +929,14 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
     // drawing namespaces only with media.
     let needs_r =
         !spec.media.is_empty() || !spec.header_refs.is_empty() || !spec.footer_refs.is_empty();
+    // T27a: the math namespace is always declared - the math fixtures
+    // write `m:` elements in the extra body.
+    let math_ns = format!(r#" xmlns:m="{M_NS}""#);
     let namespaces = if spec.media.is_empty() {
         if needs_r {
-            format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}""#)
+            format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}"{math_ns}"#)
         } else {
-            format!(r#"xmlns:w="{W_NS}""#)
+            format!(r#"xmlns:w="{W_NS}"{math_ns}"#)
         }
     } else {
         format!(
@@ -938,7 +945,7 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
                 r#" xmlns:a="{}" xmlns:pic="{}""#,
             ),
             W_NS, R_NS, WP_NS, A_NS, PIC_NS
-        )
+        ) + &math_ns
     };
     let mut body = String::new();
     for text in &spec.paragraphs {

@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the I-02 amendment ratified 22 Nov 2026 (T27 passo 0,
+//! Q3): an OMML math zone (`m:oMath`, the `m:oMathPara` wrapper
+//! transparent per R-16 L9) becomes model vocabulary - the typed tree
+//! of the minimum perimeter (Q1): text runs `m:r`/`m:t`, fraction
+//! `m:f`, superscript `m:sSup`, subscript `m:sSub`. The rendering
+//! laws live in R-16 and land in T27b/T27c; here only the parse.
+//!
+//! The two evidence shapes (census `testbench\reports\
+//! omml-census.txt`, `TMP\t27\passo0-pre\censimento-sci10-omath.txt`):
+//! the corpus sci-10 form - naked `m:oMath` children of the host
+//! paragraph, numeric character references in the text - and the
+//! laundered campaign form - the same formulas re-normalized by Word
+//! with an `m:oMathPara` wrapper, `m:ctrlPr` property containers and
+//! `w:rPr/w:rFonts` inside the `m:r`. The parser must digest both.
+//!
+//! Honest reasons (amendment, pattern T21a): the parser is silent on
+//! math - the out-of-perimeter constructs inside a zone (`m:rad`,
+//! `m:d`, ...) are recorded on the zone for the engine walk, which
+//! owns the `Feature::Math` reasons at the host paragraph. The math
+//! text stays out of the R-13 channel until T27c (Q5).
+
+mod common;
+
+use common::{docx_bytes};
+use docx_model::parse;
+use docx_model::{Block, Document, Feature, MathNode, MathZone, Paragraph, RunContent};
+use ooxml_pkg::Package;
+
+/// The OMML namespace, as Word writes it.
+const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+
+/// Wrap a `w:body` fragment into a document that also declares the
+/// math namespace.
+fn wrap_math(inner: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{}" xmlns:r="{}" xmlns:m="{}"><w:body>{inner}</w:body></w:document>"#,
+        common::W_NS,
+        common::R_NS,
+        M_NS
+    )
+}
+
+fn parse_body(inner: &str) -> Document {
+    let package = Package::from_bytes(&docx_bytes(&wrap_math(inner))).expect("package opens");
+    parse(&package).expect("parse succeeds")
+}
+
+/// The math zones of one paragraph, in document order (the runs'
+/// content, the hyperlink flattening of decision 10).
+fn paragraph_zones(paragraph: &Paragraph) -> Vec<&MathZone> {
+    paragraph
+        .runs
+        .iter()
+        .flat_map(|run| run.content.iter())
+        .filter_map(|content| match content {
+            RunContent::Math(zone) => Some(zone),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every math zone of the document's body paragraphs, in document
+/// order.
+fn body_zones(document: &Document) -> Vec<&MathZone> {
+    let mut zones = Vec::new();
+    for section in &document.sections {
+        for block in &section.body {
+            if let Block::Paragraph(paragraph) = block {
+                zones.extend(paragraph_zones(paragraph));
+            }
+        }
+    }
+    zones
+}
+
+/// How many times one element was benignly skipped and counted.
+fn skipped_count(document: &Document, element: &str) -> usize {
+    document
+        .skipped_elements()
+        .iter()
+        .find(|skipped| skipped.element == element)
+        .map(|skipped| skipped.count)
+        .unwrap_or(0)
+}
+
+/// The sci-10 corpus form of formula 1 (the naked `m:oMath` of
+/// `censimento-sci10-omath.txt`: `x=` then the fraction, the text
+/// with numeric character references exactly as Word writes it).
+const FORMULA_FRACTION: &str = concat!(
+    r#"<m:oMath>"#,
+    r#"<m:r><m:t>x=</m:t></m:r>"#,
+    r#"<m:f>"#,
+    r#"<m:num><m:r><m:t>-b&#177;&#8730;&#916;</m:t></m:r></m:num>"#,
+    r#"<m:den><m:r><m:t>2a</m:t></m:r></m:den>"#,
+    r#"</m:f>"#,
+    r#"</m:oMath>"#,
+);
+
+/// The sci-10 corpus form of formula 2 (`E=m` then the superscript).
+const FORMULA_SUP: &str = concat!(
+    r#"<m:oMath>"#,
+    r#"<m:r><m:t>E=m</m:t></m:r>"#,
+    r#"<m:sSup>"#,
+    r#"<m:e><m:r><m:t>c</m:t></m:r></m:e>"#,
+    r#"<m:sup><m:r><m:t>2</m:t></m:r></m:sup>"#,
+    r#"</m:sSup>"#,
+    r#"</m:oMath>"#,
+);
+
+/// The expected tree of [`FORMULA_FRACTION`]: `x=` then the fraction
+/// with its two text runs. The numeric references resolve to the
+/// literal characters (R-13 par. 3).
+fn fraction_tree() -> MathZone {
+    MathZone {
+        nodes: vec![
+            MathNode::TextRun("x=".to_owned()),
+            MathNode::Fraction {
+                num: vec![MathNode::TextRun("-b\u{b1}\u{221a}\u{394}".to_owned())],
+                den: vec![MathNode::TextRun("2a".to_owned())],
+            },
+        ],
+        unsupported: Vec::new(),
+    }
+}
+
+#[test]
+fn fraction_zone_parses_into_the_typed_tree() {
+    let document = parse_body(&format!(
+        r#"<w:p><w:r><w:t xml:space="preserve">Formula: </w:t></w:r>{FORMULA_FRACTION}</w:p>"#
+    ));
+    assert_eq!(body_zones(&document).len(), 1, "one zone in the paragraph");
+    assert_eq!(body_zones(&document)[0], &fraction_tree());
+}
+
+#[test]
+fn superscript_zone_parses_into_the_typed_tree() {
+    let document = parse_body(&format!(r#"<w:p>{FORMULA_SUP}</w:p>"#));
+    let expected = MathZone {
+        nodes: vec![
+            MathNode::TextRun("E=m".to_owned()),
+            MathNode::Sup {
+                base: vec![MathNode::TextRun("c".to_owned())],
+                sup: vec![MathNode::TextRun("2".to_owned())],
+            },
+        ],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn subscript_zone_parses_into_the_typed_tree() {
+    // `m:sSub` is perimeter (Q1) even though the corpus never
+    // carries it: the probe F05 shape.
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:sSub><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sub><m:r><m:t>n</m:t></m:r></m:sub></m:sSub></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Sub {
+            base: vec![MathNode::TextRun("x".to_owned())],
+            sub: vec![MathNode::TextRun("n".to_owned())],
+        }],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn omathpara_wrapper_is_transparent_with_noop_properties() {
+    // The laundered campaign form of formula 1: the `m:oMathPara`
+    // wrapper (transparent, R-16 L9) with the Word re-normalization
+    // noise - `m:rPr/m:sty`, `w:rPr/w:rFonts` inside the runs, the
+    // `m:fPr/m:ctrlPr` property containers. Same typed tree as the
+    // naked form; every no-op element counted, never a reason.
+    let laundered = concat!(
+        r#"<m:oMathPara>"#,
+        r#"<m:oMath>"#,
+        r#"<m:r><m:rPr><m:sty m:val="p"/></m:rPr>"#,
+        r#"<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr>"#,
+        r#"<m:t>x=</m:t></m:r>"#,
+        r#"<m:f><m:fPr><m:ctrlPr><w:rPr><w:i/></w:rPr></m:ctrlPr></m:fPr>"#,
+        r#"<m:num><m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr>"#,
+        r#"<m:t>-b&#177;&#8730;&#916;</m:t></m:r></m:num>"#,
+        r#"<m:den><m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr>"#,
+        r#"<m:t>2a</m:t></m:r></m:den>"#,
+        r#"</m:f>"#,
+        r#"</m:oMath>"#,
+        r#"</m:oMathPara>"#,
+    );
+    let document = parse_body(&format!(r#"<w:p>{laundered}</w:p>"#));
+    assert_eq!(body_zones(&document).len(), 1, "the wrapper is one zone");
+    assert_eq!(body_zones(&document)[0], &fraction_tree());
+    // The no-op vocabulary (R-16 L12): counted under the names as
+    // written, never silent, never a reason.
+    assert_eq!(skipped_count(&document, "m:oMathPara"), 1);
+    assert_eq!(skipped_count(&document, "m:rPr"), 1);
+    assert_eq!(skipped_count(&document, "m:sty"), 1);
+    assert_eq!(skipped_count(&document, "w:rPr"), 4);
+    assert_eq!(skipped_count(&document, "m:fPr"), 1);
+    assert_eq!(skipped_count(&document, "m:ctrlPr"), 1);
+    assert!(
+        document.unsupported_features().is_empty(),
+        "the laundered no-ops carry no reason: {:?}",
+        document.unsupported_features()
+    );
+}
+
+#[test]
+fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
+    // `m:rad` and `m:d` are outside the minimum perimeter (Q1):
+    // their subtrees are not modeled, the names are recorded on the
+    // zone - deduplicated, first-encounter order - for the engine
+    // walk reasons. The in-perimeter siblings keep their tree.
+    let document = parse_body(concat!(
+        r#"<w:p><m:oMath>"#,
+        r#"<m:r><m:t>a</m:t></m:r>"#,
+        r#"<m:rad><m:deg><m:r><m:t>n</m:t></m:r></m:deg><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
+        r#"<m:d><m:e><m:r><m:t>c</m:t></m:r></m:e></m:d>"#,
+        r#"<m:rad><m:e><m:r><m:t>d</m:t></m:r></m:e></m:rad>"#,
+        r#"</m:oMath></w:p>"#,
+    ));
+    let zones = body_zones(&document);
+    assert_eq!(zones.len(), 1);
+    assert_eq!(
+        zones[0].nodes,
+        vec![MathNode::TextRun("a".to_owned())],
+        "only the in-perimeter constructs build the tree"
+    );
+    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:d"]);
+    // The parser is silent (pattern T21a): no reason at parse time,
+    // the engine walk owns them at the host paragraph.
+    assert!(
+        document
+            .unsupported_features()
+            .iter()
+            .all(|found| !matches!(&found.feature, Feature::Math(_))),
+        "the parser records the names on the zone, not in the report"
+    );
+}
+
+#[test]
+fn in_perimeter_zone_is_silent_in_the_transparency_reports() {
+    let document = parse_body(&format!(r#"<w:p>{FORMULA_FRACTION}</w:p>"#));
+    assert!(
+        document.unsupported_features().is_empty(),
+        "a perimeter zone carries no reason: {:?}",
+        document.unsupported_features()
+    );
+    assert!(
+        document.skipped_elements().is_empty(),
+        "the naked corpus form carries no no-op either: {:?}",
+        document.skipped_elements()
+    );
+}
+
+#[test]
+fn math_text_stays_out_of_the_r13_channel() {
+    // Q5: the math text flows into the R-13 channel at T27c, with
+    // the golden mirror extension and the deliberate re-freeze.
+    // Until then the channel is byte-identical to the pre-T27
+    // behavior: the zone text does not flow.
+    let document = parse_body(&format!(
+        r#"<w:p><w:r><w:t xml:space="preserve">Formula: </w:t></w:r>{FORMULA_FRACTION}{FORMULA_SUP}</w:p>"#
+    ));
+    let paragraphs = document.text_paragraphs();
+    assert_eq!(paragraphs.len(), 1);
+    assert_eq!(paragraphs[0].text, "Formula: ");
+}
+
+#[test]
+fn host_paragraph_mixes_text_and_math_in_order() {
+    // The host paragraph can mix text and math (measured, R-16 L10):
+    // the zones attach to the run content (decision 10 flattening)
+    // and both zones of one paragraph survive.
+    let document = parse_body(&format!(
+        r#"<w:p><w:r><w:t>a</w:t></w:r>{FORMULA_FRACTION}{FORMULA_SUP}<w:r><w:t>b</w:t></w:r></w:p>"#
+    ));
+    let zones = body_zones(&document);
+    assert_eq!(zones.len(), 2, "both zones of the paragraph");
+    assert_eq!(zones[0], &fraction_tree());
+    let paragraphs = document.text_paragraphs();
+    assert_eq!(paragraphs[0].text, "ab", "the author text keeps flowing");
+}
+
+#[test]
+fn empty_omath_is_an_empty_zone() {
+    let document = parse_body(r#"<w:p><m:oMath/></w:p>"#);
+    let zones = body_zones(&document);
+    assert_eq!(zones.len(), 1);
+    assert_eq!(zones[0], &MathZone::default());
+    assert!(document.unsupported_features().is_empty());
+}
+
+#[test]
+fn math_feature_is_distinct_from_other() {
+    // The amendment motivation: the fallback statistic must
+    // distinguish math from the rest - `Feature::Math("m:rad")` and
+    // `Feature::Other("m:rad")` are different reasons.
+    assert_ne!(
+        Feature::Math("m:rad".to_owned()),
+        Feature::Other("m:rad".to_owned())
+    );
+    assert_eq!(
+        Feature::Math("m:rad".to_owned()),
+        Feature::Math("m:rad".to_owned())
+    );
+}
