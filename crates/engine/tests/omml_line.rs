@@ -41,11 +41,14 @@
 //!
 //! RED stage: runtime - only the existing `Composed` surface is
 //! touched (baselines and the decision); the math geometry itself
-//! lands with the I-07 amendment in `omml_box.rs`. The two pins
-//! (the honest `Math` reason stays whether the zone composes or
-//! not, and a zone without the math faces keeps the pilcrow line)
-//! already pass and must keep passing: T27b does not discharge the
-//! walk reason, T27c will with the render.
+//! lands with the I-07 amendment in `omml_box.rs`.
+//!
+//! T27c law (the render discharge): a zone that composes in the
+//! body flow renders - its atoms and bars draw - so the honest
+//! `Math` reason of T27a discharges; the out-of-perimeter construct
+//! reasons stay (the zone renders only its modeled part), and a
+//! zone without the math faces keeps both the pilcrow line and the
+//! reason (the guard probe).
 
 mod support;
 
@@ -201,13 +204,30 @@ fn zone_without_math_faces_keeps_the_pilcrow_line() {
 }
 
 #[test]
-fn composed_zone_keeps_the_honest_math_reason() {
+fn composed_zone_renders_and_discharges_the_math_reason() {
     let dir = TempDir::new("omml-line-reason");
     let composed = compose(&dir, &paragraph(ZONE_FRACTION), true);
-    // T27b composes the box but does not render it: the honest
-    // reason stands until T27c discharges it (the census gate).
+    // T27c: the zone composes its box and the renderer draws the
+    // atoms and bars - the honest `Math` reason of T27a discharges
+    // (the census gate: sci-10 leaves the fallback statistic).
+    assert_eq!(reasons(&composed), Vec::<String>::new());
+}
+
+#[test]
+fn unsupported_constructs_keep_their_reason_when_the_zone_renders() {
+    let dir = TempDir::new("omml-line-unsupported");
+    let zone = concat!(
+        r#"<m:oMath>"#,
+        r#"<m:r><m:t>a</m:t></m:r>"#,
+        r#"<m:rad><m:deg><m:r><m:t>n</m:t></m:r></m:deg><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
+        r#"</m:oMath>"#,
+    );
+    let composed = compose(&dir, &paragraph(zone), true);
+    // The zone renders its in-perimeter part, but the radical is out
+    // of the minimum perimeter (R-16 Q1): the construct reason stays
+    // while the zone reason discharges with the render.
     assert_eq!(
         reasons(&composed),
-        vec!["Math(\"m:oMath\")@body[0]".to_owned()]
+        vec!["Math(\"m:rad\")@body[0]".to_owned()]
     );
 }

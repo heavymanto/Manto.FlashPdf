@@ -33,7 +33,8 @@
 //! math - the out-of-perimeter constructs inside a zone (`m:rad`,
 //! `m:d`, ...) are recorded on the zone for the engine walk, which
 //! owns the `Feature::Math` reasons at the host paragraph. The math
-//! text stays out of the R-13 channel until T27c (Q5).
+//! text flows in the R-13 channel since T27c (Q5): every `m:t` of
+//! the zone in document order.
 
 mod common;
 
@@ -272,17 +273,21 @@ fn in_perimeter_zone_is_silent_in_the_transparency_reports() {
 }
 
 #[test]
-fn math_text_stays_out_of_the_r13_channel() {
-    // Q5: the math text flows into the R-13 channel at T27c, with
-    // the golden mirror extension and the deliberate re-freeze.
-    // Until then the channel is byte-identical to the pre-T27
-    // behavior: the zone text does not flow.
+fn math_text_flows_in_the_r13_channel_in_document_order() {
+    // Q5 (T27c): the zone text flows into the R-13 channel - every
+    // `m:t` of the zone in document order, num before den, base
+    // before script - the same walk the golden mirror extends
+    // (pattern T22c). The renderer draws the same glyphs with their
+    // ToUnicode voices, so the pdftotext channel sees them.
     let document = parse_body(&format!(
         r#"<w:p><w:r><w:t xml:space="preserve">Formula: </w:t></w:r>{FORMULA_FRACTION}{FORMULA_SUP}</w:p>"#
     ));
     let paragraphs = document.text_paragraphs();
     assert_eq!(paragraphs.len(), 1);
-    assert_eq!(paragraphs[0].text, "Formula: ");
+    assert_eq!(
+        paragraphs[0].text,
+        "Formula: x=-b\u{b1}\u{221a}\u{394}2aE=mc2"
+    );
 }
 
 #[test]
@@ -297,7 +302,10 @@ fn host_paragraph_mixes_text_and_math_in_order() {
     assert_eq!(zones.len(), 2, "both zones of the paragraph");
     assert_eq!(zones[0], &fraction_tree());
     let paragraphs = document.text_paragraphs();
-    assert_eq!(paragraphs[0].text, "ab", "the author text keeps flowing");
+    assert_eq!(
+        paragraphs[0].text, "ax=-b\u{b1}\u{221a}\u{394}2aE=mc2b",
+        "the author text and the zone text flow in document order"
+    );
 }
 
 #[test]
