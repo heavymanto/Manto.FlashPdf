@@ -154,7 +154,7 @@ fn compose(dir: &TempDir, body: &str) -> engine::Composed {
 }
 
 /// The one math line of the composed page.
-fn math_line<'a>(composed: &'a engine::Composed) -> &'a pdf_out::RenderLine {
+fn math_line(composed: &engine::Composed) -> &pdf_out::RenderLine {
     assert_eq!(composed.document.pages.len(), 1, "one page");
     let page = &composed.document.pages[0];
     assert_eq!(page.lines.len(), 1, "the math paragraph is one line");
@@ -166,6 +166,8 @@ fn math_line<'a>(composed: &'a engine::Composed) -> &'a pdf_out::RenderLine {
 /// the twip-quantized size, the pen x in twips and the baseline in
 /// pt (down-positive from the line baseline; the f64 stays exact,
 /// so the comparison keeps a 1e-9 tolerance for the constant chains).
+// Eight knobs: one assertion per law face of the atom.
+#[allow(clippy::too_many_arguments)]
 fn atom(
     doc: &RenderDocument,
     atom: &RenderMathAtom,

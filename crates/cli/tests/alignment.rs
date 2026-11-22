@@ -98,6 +98,7 @@ fn simple_line(
         actual: Vec::new(),
         uses: Vec::new(),
         images: Vec::new(),
+        math: Vec::new(),
         width_pt,
     }
 }

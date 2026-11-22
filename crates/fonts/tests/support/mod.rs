@@ -139,8 +139,10 @@ impl FontSpec {
 
     /// Maps `character` to a glyph with a real outline: the ink box
     /// is the bbox (T27b, the `glyph_ink` law).
-    // Shared support, per-binary dead-code analysis.
+    // Shared support, per-binary dead-code analysis. Eight knobs:
+    // the ink law pins every side of the box (T27b tests).
     #[allow(dead_code)]
+    #[allow(clippy::too_many_arguments)]
     pub fn with_glyph(
         mut self,
         character: char,
@@ -192,6 +194,10 @@ struct Buf(Vec<u8>);
 impl Buf {
     fn new() -> Self {
         Self(Vec::new())
+    }
+
+    fn u8(&mut self, v: u8) {
+        self.0.push(v);
     }
 
     fn u16(&mut self, v: u16) {
@@ -484,7 +490,7 @@ fn outline_tables(spec: &FontSpec) -> (Vec<usize>, Vec<u8>) {
         glyf.u16(3); // endPtsOfContours: the last point index
         glyf.u16(0); // instructionLength
         for _ in 0..4 {
-            glyf.u16(0x0001); // on-curve, int16 deltas
+            glyf.u8(0x0001); // on-curve, int16 deltas (one byte per point)
         }
         let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
         // Simple-glyph points: the x deltas first, then the y deltas
@@ -505,7 +511,7 @@ fn outline_tables(spec: &FontSpec) -> (Vec<usize>, Vec<u8>) {
             glyf.i16(*dy);
         }
         let mut len = glyf.0.len() - start;
-        if len % 2 != 0 {
+        if !len.is_multiple_of(2) {
             glyf.u16(0); // pad to even, part of the glyph's extent
             len += 1;
         }

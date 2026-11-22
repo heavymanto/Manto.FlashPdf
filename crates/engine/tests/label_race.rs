@@ -133,6 +133,7 @@ fn line_with(
         actual,
         uses,
         images: Vec::new(),
+        math: Vec::new(),
         width_pt,
     }
 }

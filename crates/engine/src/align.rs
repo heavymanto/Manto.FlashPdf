@@ -22,7 +22,7 @@
 
 use docx_model::Alignment;
 use mantoconvert_units::Twips;
-use pdf_out::{ActualTextSpan, PlacedGlyph, PlacedRun, RenderImage};
+use pdf_out::{ActualTextSpan, PlacedGlyph, PlacedRun, RenderImage, RenderMath};
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
 /// from zero. Declared duplication of `shaping`/`layout`: the
@@ -208,6 +208,12 @@ pub struct ComposedLine {
     pub uses: Vec<LineUse>,
     /// The image spans of the line (T19): empty on every text line.
     pub images: Vec<LineImage>,
+    /// The math zones of the line (T27b, R-16 Q2): the composed
+    /// boxes with pens normalized to the ink origin - the placement
+    /// shifts them onto the page like the image spans. Empty on
+    /// every line without a zone (a zone always sits alone, like an
+    /// image).
+    pub math: Vec<RenderMath>,
     /// Effective line width in pt: internal spaces included,
     /// breaking space excluded (I-05 `Line::width_pt`).
     pub width_pt: f64,
@@ -793,6 +799,37 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
         });
     }
     placed
+}
+
+/// Places the math zones of one line in its box (T27b, R-16): the
+/// `w:jc` law of the glyphs and the images applied to the zone's
+/// ink box - left lines start at the box left, centered lines split
+/// the slack (rounded to the twip), right lines take it all. The
+/// atoms' pens are normalized to the zone's ink origin, so the
+/// placement adds the box origin to every pen and bar. Empty on
+/// every line without a zone.
+pub fn place_math(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<RenderMath> {
+    line.math
+        .iter()
+        .map(|zone| {
+            let slack_tw = box_width_tw - zone.width_tw.get();
+            let shift_tw = match line.alignment {
+                Alignment::Center => round_twips(f64::from(slack_tw) / 40.0),
+                Alignment::Right => slack_tw,
+                _ => 0,
+            };
+            let origin_tw = box_left_tw + shift_tw;
+            let mut zone = zone.clone();
+            for atom in &mut zone.atoms {
+                atom.x_tw = Twips::new(atom.x_tw.get() + origin_tw);
+            }
+            for bar in &mut zone.bars {
+                bar.x0_tw = Twips::new(bar.x0_tw.get() + origin_tw);
+                bar.x1_tw = Twips::new(bar.x1_tw.get() + origin_tw);
+            }
+            zone
+        })
+        .collect()
 }
 
 /// Places the image spans of one line in its box (T19, the `w:jc`

@@ -170,6 +170,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
             },
         ],
         images: Vec::new(),
+        math: Vec::new(),
         actual: Vec::new(),
         uses: Vec::new(),
         width_pt: 13.75,
@@ -189,6 +190,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
             x_offset_pt: 0.0,
         }],
         images: Vec::new(),
+        math: Vec::new(),
         actual: Vec::new(),
         uses: Vec::new(),
         width_pt: 5.5,
@@ -203,6 +205,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         actual: Vec::new(),
         uses: Vec::new(),
         images: Vec::new(),
+        math: Vec::new(),
         width_pt: 0.0,
     };
     let paragraphs = vec![vec![first, last], vec![pilcrow]];

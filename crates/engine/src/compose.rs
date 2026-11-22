@@ -38,12 +38,12 @@ use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color, ColumnLayout, DocProperties,
-    Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, NoteKind, Paragraph,
+    Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, MathZone, NoteKind, Paragraph,
     ParagraphProps, Run, RunContent, Section, TabAlignment, TabStop, Table, TableCell, VMerge,
     VertAlign, WrapKind,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
-use fonts::{FontFace, FontMetrics, FontStore, FontStyle, VMetrics};
+use fonts::{FontFace, FontMetrics, FontOrigin, FontStore, FontStyle, VMetrics};
 use layout::{
     CellBlock, CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, LineNoteRef,
     NestedGeometry, NoteFlow, Notes, Page, PageTable, ParagraphFlow, SectionFrame, TableCellFlow,
@@ -61,9 +61,10 @@ use crate::EngineError;
 use crate::FallbackReason;
 use crate::align::{
     ComposedLine, LineActualSpan, LineAnchor, LineGlyph, LineImage, LineRun, LineUse, MarkerRun,
-    place_images, place_line_reanchors,
+    place_images, place_line_reanchors, place_math,
 };
 use crate::labels::LabelRace;
+use crate::math::ComposedMath;
 
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
@@ -304,6 +305,10 @@ pub fn assemble_document(
                             let extra = race.refine(&hf_line.line, |font| font);
                             lines.push(RenderLine {
                                 baseline_tw: mantoconvert_units::Twips::new(hf_line.baseline_tw),
+                                // T27b: the parts keep the T20b/T27a
+                                // perimeter - a zone in a part does
+                                // not compose (zero instances).
+                                math: Vec::new(),
                                 runs: place_line_reanchors(
                                     &hf_line.line,
                                     hf_line.box_left_tw,
@@ -335,6 +340,7 @@ pub fn assemble_document(
                         &extra,
                     ),
                     images: place_images(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
+                    math: place_math(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                 }
             };
             lines.extend(
@@ -397,6 +403,9 @@ pub fn assemble_document(
                             // T19: cell composition places no image
                             // (the table-level reason already says so).
                             images: Vec::new(),
+                            // T27b: nor a math zone (the table-level
+                            // reason of T27a owns it).
+                            math: Vec::new(),
                         });
                     }
                 }
@@ -484,6 +493,9 @@ pub fn assemble_document(
                                     ),
                                     runs: placed_runs,
                                     images: Vec::new(),
+                                    // T27b: a zone in a textbox does
+                                    // not compose (zero instances).
+                                    math: Vec::new(),
                                 }
                             })
                             .collect();
@@ -1384,14 +1396,40 @@ pub(crate) fn compose_document(
                 // page: the image line is the content there, no
                 // pilcrow follows it (T19). Also skip empty segments
                 // that have no image and don't close a page, ONLY if
-                // they follow a segment with an image (trailing empty
-                // segments after inline/anchored images).
+                // they follow a segment with an image or a math zone
+                // (trailing empty segments after inline/anchored
+                // images and composed zones).
                 if segment.chunks.is_empty()
                     && segment.image.is_none()
+                    && segment.math.is_none()
                     && !segment.closes_page
                     && number > 0
-                    && segment_list[number - 1].image.is_some()
+                    && (segment_list[number - 1].image.is_some()
+                        || segment_list[number - 1].math.is_some())
                 {
+                    continue;
+                }
+                // T27b (R-16 Q2): a math zone composes its own line -
+                // the unbreakable inline box, alone like an image
+                // (mixed text+zone is a declared lacuna, L10 is T27c
+                // territory). The honest `Feature::Math` reason of
+                // T27a stays whether the zone composes or not: T27c
+                // discharges it with the render.
+                if let Some(zone) = &segment.math {
+                    let first = if number == 0 { first_box } else { None };
+                    if let Some((flow, placed)) = walk.math_line(zone, first, &mut table)? {
+                        flow_lines.push(flow);
+                        placed_lines.push(placed);
+                    } else {
+                        // The guard probe failed: the store resolves
+                        // no real Liberation face, so the zone does
+                        // not compose - the pilcrow line of T27a
+                        // stays (the hermetic fixtures without the
+                        // math faces).
+                        let (flow, placed) = walk.pilcrow(&mut table)?;
+                        flow_lines.push(flow);
+                        placed_lines.push(placed);
+                    }
                     continue;
                 }
                 // T18c: a segment carrying tabs in a paragraph that
@@ -2253,7 +2291,20 @@ fn compose_note_flow(
         };
         let mut flow_lines: Vec<LineFlow> = Vec::new();
         let mut placed_lines: Vec<ComposedLine> = Vec::new();
-        for segment in segments_with(&cloned, None, None) {
+        // T27b: a math zone in a note does not compose (the T27a
+        // perimeter holds - the note-level reason owns it, zero
+        // instances); the zone-free view keeps the T27a pilcrow
+        // when nothing remains.
+        let segment_list = segments_with(&cloned, None, None);
+        let kept = segments_without_math(&segment_list);
+        if kept.is_empty() {
+            let pairs = compose_segment(&walk, &[], 0, None, table)?;
+            for (flow_line, placed) in pairs {
+                flow_lines.push(flow_line);
+                placed_lines.push(placed);
+            }
+        }
+        for segment in kept {
             let pairs = compose_segment(&walk, &mirror_tabs(&segment.chunks), 0, None, table)?;
             for (flow_line, placed) in pairs {
                 flow_lines.push(flow_line);
@@ -2534,7 +2585,18 @@ fn compose_hf_line(
     };
     let mut flow_lines: Vec<LineFlow> = Vec::new();
     let mut placed_lines: Vec<ComposedLine> = Vec::new();
-    for segment in segments_with(paragraph, values, None) {
+    // T27b: a math zone in a part does not compose (the T27a
+    // perimeter holds - the part-level `Feature::Math` reason
+    // already says so, zero instances in the corpus); the zone-free
+    // view keeps the T27a pilcrow when nothing remains.
+    let segment_list = segments_with(paragraph, values, None);
+    let kept = segments_without_math(&segment_list);
+    if kept.is_empty() {
+        let (flow, placed) = walk.pilcrow(table)?;
+        flow_lines.push(flow);
+        placed_lines.push(placed);
+    }
+    for segment in kept {
         let chunks = mirror_tabs(&segment.chunks);
         let (shape_runs, line_runs) = walk.runs(&chunks, table)?;
         let shaped = if shape_runs.is_empty() {
@@ -2958,7 +3020,9 @@ fn compose_cell_blocks(
 /// the same condition that routes the walk to the pilcrow path.
 fn paragraph_collapses(paragraph: &Paragraph) -> bool {
     segments(paragraph).iter().all(|segment| {
-        segment.image.is_none() && segment.chunks.iter().all(|chunk| chunk.text.is_empty())
+        segment.image.is_none()
+            && segment.math.is_none()
+            && segment.chunks.iter().all(|chunk| chunk.text.is_empty())
     })
 }
 
@@ -2992,7 +3056,17 @@ fn compose_cell_paragraph(
     let fonts = &mut *ctx.fonts;
     let mut flow_lines: Vec<LineFlow> = Vec::new();
     let mut placed_lines: Vec<ComposedLine> = Vec::new();
-    for segment in segments(paragraph) {
+    // T27b: a math zone in a cell does not compose (the table-level
+    // `Feature::Math` reason of T27a owns it, zero instances); the
+    // zone-free view keeps the T27a pilcrow when nothing remains.
+    let segment_list = segments(paragraph);
+    let kept = segments_without_math(&segment_list);
+    if kept.is_empty() {
+        let (flow, placed) = walk.pilcrow(fonts)?;
+        flow_lines.push(flow);
+        placed_lines.push(placed);
+    }
+    for segment in kept {
         // T19: cell composition places no image - the
         // table-level reason already says so, the segment
         // contributes no line of its own.
@@ -3372,6 +3446,7 @@ impl Walk<'_> {
                 actual,
                 uses,
                 images: Vec::new(),
+                math: Vec::new(),
                 width_pt: broken_line.width_pt,
             },
         ))
@@ -3421,12 +3496,65 @@ impl Walk<'_> {
                     width_tw,
                     height_tw,
                 }],
+                math: Vec::new(),
                 glyphs: Vec::new(),
                 actual: Vec::new(),
                 uses: Vec::new(),
                 width_pt: f64::from(width_tw) / 20.0,
             },
         ))
+    }
+
+    /// The flow/placement pair of one math zone line (T27b, R-16
+    /// Q2/L8): the zone is an unbreakable inline box blended with
+    /// the pilcrow exactly like an image line - the ascent grows to
+    /// `max(pilcrow ascent, zone ink top + ~1 pt pad)`, the descent
+    /// to `max(pilcrow descent, zone ink bottom + pad)` (the ink
+    /// union floored at the italic hhea pavement), the single step
+    /// is zero. `None` = the guard probe failed (the store resolves
+    /// no real Liberation face): the caller keeps the pilcrow line
+    /// of T27a.
+    fn math_line(
+        &self,
+        zone: &MathZone,
+        first_box: Option<&FirstLineBox>,
+        table: &mut FontTable,
+    ) -> Result<Option<(LineFlow, ComposedLine)>, EngineError> {
+        let Some(composed) = table.compose_math(self.store, zone)? else {
+            return Ok(None);
+        };
+        let pilcrow = self.pilcrow_metrics(table)?;
+        let metrics = LineMetrics {
+            ascent_pt: pilcrow.ascent_pt.max(composed.box_ascent_pt),
+            descent_pt: pilcrow.descent_pt.max(composed.box_descent_pt),
+            single_tw: 0,
+        };
+        let (box_left_tw, box_width_tw) = match first_box {
+            Some(first) => (first.left_tw, first.width_tw),
+            None => (self.box_left_tw, self.box_width_tw),
+        };
+        let width_pt = f64::from(composed.render.width_tw.get()) / 20.0;
+        Ok(Some((
+            LineFlow {
+                metrics,
+                box_left_tw,
+                box_width_tw,
+                page_break_after: false,
+            },
+            ComposedLine {
+                alignment: self.alignment,
+                last_line: true,
+                marker: None,
+                anchors: Vec::new(),
+                runs: Vec::new(),
+                glyphs: Vec::new(),
+                actual: Vec::new(),
+                uses: Vec::new(),
+                images: Vec::new(),
+                math: vec![composed.render],
+                width_pt,
+            },
+        )))
     }
 
     /// The flow/placement pair of an empty paragraph or segment
@@ -3450,6 +3578,7 @@ impl Walk<'_> {
                 actual: Vec::new(),
                 uses: Vec::new(),
                 images: Vec::new(),
+                math: Vec::new(),
                 width_pt: 0.0,
             },
         ))
@@ -3732,6 +3861,44 @@ impl FontTable {
         Ok((self.faces[index].clone(), index))
     }
 
+    /// Composes one math zone (T27b, R-16): the guard probe first -
+    /// the store must resolve a real `Liberation Serif` through the
+    /// R-10 cascade (LastResort means the hermetic fixtures without
+    /// the math faces, the zone does not compose) - then the two L1
+    /// map faces and the pure box law of [`crate::math`]. Every
+    /// placed atom lands in its font's ToUnicode/widths maps, like
+    /// the text walk's glyphs.
+    fn compose_math(
+        &mut self,
+        store: &FontStore,
+        zone: &MathZone,
+    ) -> Result<Option<ComposedMath>, EngineError> {
+        if matches!(
+            store.resolve(crate::math::FAMILY).origin,
+            FontOrigin::LastResort
+        ) {
+            return Ok(None);
+        }
+        let (italic, italic_font) = self.select(store, crate::math::FAMILY, false, true)?;
+        let (regular, regular_font) = self.select(store, crate::math::FAMILY, false, false)?;
+        let metrics = self.face_metrics(italic_font);
+        let faces = crate::math::MathFaces {
+            italic,
+            italic_font,
+            regular,
+            regular_font,
+            ascent_em: f64::from(metrics.hhea.ascender) / f64::from(metrics.units_per_em),
+            descent_em: f64::from(-metrics.hhea.descender) / f64::from(metrics.units_per_em),
+        };
+        let composed = crate::math::compose_zone(zone, &faces);
+        for (font, glyph, text, advance_em) in &composed.notes {
+            let upem = self.face_metrics(*font).units_per_em;
+            let advance_units = (advance_em * f64::from(upem)).round() as i32;
+            self.note(*font, *glyph, &text.to_string(), advance_units, upem);
+        }
+        Ok(Some(composed))
+    }
+
     /// Notes a placed glyph into its font's maps: the Unicode
     /// cluster and the natural width in the 1000-unit glyph space,
     /// floored from the font units (first write wins - the same
@@ -3915,6 +4082,10 @@ struct Segment<'a> {
     /// T19: the unit carries one inline image, always alone on its
     /// own line. A unit with an image carries no chunks.
     image: Option<ImageRef>,
+    /// T27b (R-16 Q2): the unit carries one math zone, always alone
+    /// on its own line - the unbreakable inline box. A unit with a
+    /// zone carries no chunks.
+    math: Option<MathZone>,
 }
 
 impl<'a> Segment<'a> {
@@ -3924,6 +4095,7 @@ impl<'a> Segment<'a> {
             closes_page: false,
             after_page_break,
             image: None,
+            math: None,
         }
     }
 }
@@ -3933,6 +4105,30 @@ impl<'a> Segment<'a> {
 /// is always present, possibly empty.
 fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
     segments_with(paragraph, None, None)
+}
+
+/// T27b: the segments a math-free context composes (cells, notes,
+/// header/footer parts, textboxes - the T27a perimeter: a zone
+/// there does not compose, its honest `Feature::Math` reason owns
+/// it). The zone units and the empty units they open drop out; a
+/// paragraph left with nothing still composes its pilcrow line
+/// (the T27a shape), which the caller sees as the empty list.
+fn segments_without_math<'a>(list: &'a [Segment<'a>]) -> Vec<&'a Segment<'a>> {
+    let mut kept: Vec<&Segment<'_>> = Vec::new();
+    for (number, segment) in list.iter().enumerate() {
+        if segment.math.is_some() {
+            continue;
+        }
+        if segment.chunks.is_empty()
+            && !segment.closes_page
+            && number > 0
+            && list[number - 1].math.is_some()
+        {
+            continue;
+        }
+        kept.push(segment);
+    }
+    kept
 }
 
 /// The paragraph split into breaking units, with the field values
@@ -4078,6 +4274,29 @@ fn segments_with<'a>(
                             closes_page: false,
                             after_page_break: false,
                             image: Some(image.clone()),
+                            math: None,
+                        });
+                    }
+                    out.push(Segment::new(false));
+                }
+                // T27b (R-16 Q2): the math zone composes its own
+                // line, exactly like an image - the unit carrying it
+                // holds no chunks and the unit after it collects any
+                // text that follows the zone.
+                RunContent::Math(zone) => {
+                    let current = out.last_mut().expect("the first segment opens the list");
+                    if current.chunks.is_empty()
+                        && current.image.is_none()
+                        && current.math.is_none()
+                    {
+                        current.math = Some(zone.clone());
+                    } else {
+                        out.push(Segment {
+                            chunks: Vec::new(),
+                            closes_page: false,
+                            after_page_break: false,
+                            image: None,
+                            math: Some(zone.clone()),
                         });
                     }
                     out.push(Segment::new(false));
@@ -4098,6 +4317,7 @@ fn segments_with<'a>(
                             closes_page: false,
                             after_page_break: false,
                             image: Some(image_ref),
+                            math: None,
                         });
                     }
                     out.push(Segment::new(false));
@@ -4609,6 +4829,11 @@ fn compose_textbox(
                 // Inline image in textbox - not supported in MVP
                 continue;
             }
+            // T27b: a math zone in a textbox stays uncomposed (the
+            // honest reason of T27a owns it, zero instances).
+            if segment.math.is_some() {
+                continue;
+            }
 
             // Collect text chunks from this segment
             let chunks: Vec<_> = segment
@@ -4833,6 +5058,7 @@ fn place_textbox_line(
         actual,
         uses,
         images: Vec::new(),
+        math: Vec::new(),
         width_pt: composed_width_pt,
     };
 

@@ -62,6 +62,7 @@ fn palette_document(underline: bool) -> RenderDocument {
         .iter()
         .enumerate()
         .map(|(index, &(r, g, b))| RenderLine {
+            math: Vec::new(),
             baseline_tw: Twips::new(2000 + 240 * index as i32),
             images: Vec::new(),
             runs: vec![PlacedRun {

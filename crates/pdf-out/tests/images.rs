@@ -54,6 +54,7 @@ fn idat() -> Vec<u8> {
 /// document table, the geometry in twips.
 fn image_line(image: usize, x: i32, width: i32, height: i32) -> RenderLine {
     RenderLine {
+        math: Vec::new(),
         baseline_tw: Twips::new(896),
         runs: Vec::new(),
         images: vec![RenderImage {
@@ -72,6 +73,7 @@ fn image_line(image: usize, x: i32, width: i32, height: i32) -> RenderLine {
 fn text_line(baseline: i32) -> RenderLine {
     let spec = face();
     RenderLine {
+        math: Vec::new(),
         baseline_tw: Twips::new(baseline),
         runs: vec![PlacedRun {
             font: 0,

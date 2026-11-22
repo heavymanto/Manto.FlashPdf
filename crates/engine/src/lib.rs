@@ -35,6 +35,7 @@ pub mod align;
 pub mod compose;
 mod image;
 pub mod labels;
+mod math;
 
 use std::path::Path;
 

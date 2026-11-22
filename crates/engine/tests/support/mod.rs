@@ -312,6 +312,10 @@ impl Buf {
         Self(Vec::new())
     }
 
+    fn u8(&mut self, value: u8) {
+        self.0.push(value);
+    }
+
     fn u16(&mut self, value: u16) {
         self.0.extend_from_slice(&value.to_be_bytes());
     }
@@ -482,9 +486,9 @@ fn outline_tables(spec: &FaceSpec) -> (Vec<usize>, Vec<u8>) {
     let mut lengths = vec![0usize]; // .notdef
     let mut glyf = Buf::new();
     if spec.inks.is_empty() {
-        for _ in 0..spec.glyphs.len() {
-            lengths.push(0);
-        }
+        // Blank glyphs: no outline, one zero length each (the
+        // same-item push is the point here - size, not content).
+        lengths.extend(std::iter::repeat_n(0, spec.glyphs.len()));
         return (lengths, glyf.0);
     }
     for (code, _, _) in mapped(&spec.glyphs) {
@@ -504,7 +508,7 @@ fn outline_tables(spec: &FaceSpec) -> (Vec<usize>, Vec<u8>) {
         glyf.u16(3); // endPtsOfContours: the last point index
         glyf.u16(0); // instructionLength
         for _ in 0..4 {
-            glyf.u16(0x0001); // on-curve, int16 deltas
+            glyf.u8(0x0001); // on-curve, int16 deltas (one byte per point)
         }
         let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
         // Simple-glyph points: the x deltas first, then the y deltas
@@ -525,7 +529,7 @@ fn outline_tables(spec: &FaceSpec) -> (Vec<usize>, Vec<u8>) {
             glyf.i16(*dy);
         }
         let mut len = glyf.0.len() - start;
-        if len % 2 != 0 {
+        if !len.is_multiple_of(2) {
             glyf.u16(0); // pad to even, part of the glyph's extent
             len += 1;
         }

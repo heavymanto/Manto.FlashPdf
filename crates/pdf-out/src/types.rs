@@ -187,6 +187,72 @@ pub struct RenderLine {
     /// production walk never mixes runs and images - but the
     /// contract allows both.
     pub images: Vec<RenderImage>,
+    /// The math zones of the line (I-07 amendment, T27b, R-16): a
+    /// zone is an unbreakable inline box that composes its own line,
+    /// exactly like an image, so the production walk never mixes
+    /// runs and zones. The atoms carry pen positions relative to the
+    /// zone's ink origin; the placement shifts them onto the page.
+    /// The renderer draws them at T27c - until then the zone is
+    /// composition-only and the honest `Feature::Math` reason
+    /// stands.
+    pub math: Vec<RenderMath>,
+}
+
+/// One composed math zone (I-07 amendment, T27b, R-16): the atoms
+/// with pen positions and baselines, the fraction bars and the
+/// unmapped characters, all in the zone's box coordinates - the pens
+/// normalized to the ink origin, `width_tw` the ink span. The pen
+/// law (R-16 L7): merged same-run letters/digits walk the advance,
+/// every other boundary closes the ink-to-ink gap G anchored through
+/// the side bearing.
+#[derive(Debug, Clone)]
+pub struct RenderMath {
+    /// The glyphs of the zone, in document order.
+    pub atoms: Vec<RenderMathAtom>,
+    /// The fraction bars (R-16 L3 with the L4 errata).
+    pub bars: Vec<RenderMathBar>,
+    /// The characters the L1 map does not cover or the face does not
+    /// map: transparent to the pen law, one entry each.
+    pub unmapped: Vec<char>,
+    /// The ink span of the zone in twips (the box width).
+    pub width_tw: Twips,
+}
+
+/// One math atom (I-07 amendment, T27b): a single glyph placed on
+/// the zone's grid.
+#[derive(Debug, Clone)]
+pub struct RenderMathAtom {
+    /// Index into `RenderDocument::fonts` (the L1 map face).
+    pub font: usize,
+    /// Body size in pt (R-16 L2: 12.00 fixed, scripts 0.60 x parent).
+    pub size_pt: f64,
+    /// The glyph id in the face (the cmap's own).
+    pub glyph: u16,
+    /// The source character - the ToUnicode entry of the glyph.
+    pub text: char,
+    /// Pen x in twips, from the zone's ink origin.
+    pub x_tw: Twips,
+    /// Baseline offset in pt, down-positive from the line baseline:
+    /// the numerator and superscripts sit above (negative), the
+    /// denominator and subscripts below (positive).
+    pub baseline_pt: f64,
+}
+
+/// One fraction bar (I-07 amendment, T27b, R-16 L3): a horizontal
+/// rule above the zone's main baseline.
+#[derive(Debug, Clone)]
+pub struct RenderMathBar {
+    /// The bar start in twips, from the zone's ink origin (the slot:
+    /// the ink end of the previous atom plus G, L4 errata).
+    pub x0_tw: Twips,
+    /// The bar end in twips (`max(num ink, den ink) + G`, L4).
+    pub x1_tw: Twips,
+    /// The top of the bar in pt, down-positive from the line
+    /// baseline (the bar bottom sits `0.2533 em` above the main
+    /// baseline, the thickness is `0.05 em`).
+    pub top_pt: f64,
+    /// The bar thickness in pt.
+    pub thickness_pt: f64,
 }
 
 /// One placed image (I-07 amendment, T19): the XObject index and

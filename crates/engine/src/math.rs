@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! The OMML math zone composition (task T27b, rule R-16, ratifica
+//! differita alla revisione di serie T27): the pure box law that
+//! turns a [`MathZone`] tree into the placed [`RenderMath`] - the
+//! atoms with pen positions and baselines, the fraction bars, the
+//! unmapped characters and the ink width - plus the ink box the
+//! line metrics blend with the pilcrow (law L8, the T19 image
+//! pattern). Pure math over the faces' glyph ink: no I/O, no
+//! shaper, no layout. The face selection and the guard probe live
+//! in [`crate::compose`] (the `FontTable` owns the faces); the PDF
+//! emission is T27c.
+//!
+//! Declared lacunae (R-16 par. 5, zero instances in the corpus and
+//! the campaign): a zone always sits alone on its own line, so
+//! math inline in text breaks the line (L10 measures the golden
+//! flowing it - T27c territory); the sub attach mirrors the sup
+//! law (par. 5.3); `÷`, `>=` and `\\` stay unmapped (par. 5.5 -
+//! expected LSI by family, off the measured map); the inter-atom
+//! gap G scales with the next atom's size (the measured law is
+//! 12-pt only); nested scripts at level >= 2 keep the level-1
+//! attach (par. 5.9).
+
+use docx_model::{MathNode, MathZone};
+use fonts::FontFace;
+use mantoconvert_units::Twips;
+use pdf_out::{RenderMath, RenderMathAtom, RenderMathBar};
+
+/// The L1 map family (R-16 L1/Q4): both faces of the minimum
+/// perimeter, resolved through the normal R-10 cascade.
+pub(crate) const FAMILY: &str = "Liberation Serif";
+
+/// The math body size (R-16 L2): 12.00 pt fixed, blind to the host
+/// paragraph's size.
+const MATH_SIZE_PT: f64 = 12.0;
+
+/// The inter-atom ink-to-ink gap (R-16 L7): G = 5/24 em.
+const GAP_EM: f64 = 5.0 / 24.0;
+
+/// The line-box pad (R-16 L8): ~1 pt per side.
+const BOX_PAD_PT: f64 = 1.0;
+
+/// The fraction bar (R-16 L3): the bottom sits 0.2533 em above the
+/// main baseline, the thickness is 0.05 em.
+const BAR_BOTTOM_EM: f64 = 0.2533;
+const BAR_THICKNESS_EM: f64 = 0.05;
+
+/// The bar-to-num/den ink gap (R-16 L3): 0.05 em.
+const BAR_GAP_EM: f64 = 0.05;
+
+/// The script laws (R-16 L5 with the passo-0 errata): size
+/// `round_twips(0.60 x parent)`, attach `0.144 em x script size`
+/// ink-to-ink, sup baseline `0.5 em` above the base, sub `0.2333
+/// em` below (the sub attach mirrors the sup law - lacuna par.
+/// 5.3).
+const SCRIPT_SIZE_FACTOR: f64 = 0.60;
+const SCRIPT_ATTACH_EM: f64 = 0.144;
+const SUP_BASELINE_EM: f64 = 0.5;
+const SUB_BASELINE_EM: f64 = 0.2333;
+
+/// The two faces of the L1 map, already selected through the
+/// `FontTable` (the render font indices travel on the atoms), with
+/// the italic face's hhea pair in em - the L8 pavement and the L3
+/// fraction constants.
+pub(crate) struct MathFaces {
+    /// The italic face (letters, `±`/`√`/`×`/`<=`, the space).
+    pub italic: FontFace,
+    /// Its render font index.
+    pub italic_font: usize,
+    /// The regular face (digits, `=`/`+`/`-`).
+    pub regular: FontFace,
+    /// Its render font index.
+    pub regular_font: usize,
+    /// The italic hhea ascent in em (1825/2048 on the real face).
+    pub ascent_em: f64,
+    /// The italic hhea descent in em, positive down (443/2048).
+    pub descent_em: f64,
+}
+
+/// One composed math zone (T27b): the placed [`RenderMath`] plus
+/// the ink box the line metrics blend with the pilcrow (L8) and
+/// the per-atom font notes - every placed glyph must land in its
+/// font's ToUnicode/widths maps, exactly like the text walk.
+pub(crate) struct ComposedMath {
+    pub render: RenderMath,
+    /// The ink top above the main baseline, pad included, in pt.
+    pub box_ascent_pt: f64,
+    /// The ink bottom below the main baseline, pad included, in pt.
+    pub box_descent_pt: f64,
+    /// `(font index, glyph id, text, advance in em)` per atom, in
+    /// document order.
+    pub notes: Vec<(usize, u16, char, f64)>,
+}
+
+/// The literal class of one character (R-16 L1/L7): the face it
+/// maps to and whether the merge regime applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    /// Latin and Greek letters - the italic face, merged runs.
+    Letter,
+    /// ASCII digits - the regular face, merged runs.
+    Digit,
+    /// `=`, `+`, `-` - the regular face, never merged.
+    Sign,
+    /// `±`, `√`, `×`, `<=` - the italic face, never merged.
+    Symbol,
+    /// The space - the italic face's blank glyph, never merged.
+    Space,
+}
+
+impl Class {
+    /// The merge regime (L7 a): only letters with letters and
+    /// digits with digits, inside one `m:t`.
+    fn merges(self) -> bool {
+        matches!(self, Class::Letter | Class::Digit)
+    }
+
+    fn italic(self) -> bool {
+        matches!(self, Class::Letter | Class::Symbol | Class::Space)
+    }
+}
+
+/// Classifies one character of `m:t` (L1): `None` is off the
+/// measured map - transparent to the pen law and listed as
+/// unmapped. The parentheses are OpenSymbol in the golden (L6), a
+/// face the minimum perimeter does not carry.
+fn classify(character: char) -> Option<Class> {
+    match character {
+        ' ' => Some(Class::Space),
+        '=' | '+' | '-' => Some(Class::Sign),
+        '\u{b1}' | '\u{221a}' | '\u{d7}' | '\u{2264}' => Some(Class::Symbol),
+        _ if is_letter(character) => Some(Class::Letter),
+        _ if character.is_ascii_digit() => Some(Class::Digit),
+        _ => None,
+    }
+}
+
+/// The letter class of the map: Latin and Greek.
+fn is_letter(character: char) -> bool {
+    character.is_ascii_alphabetic() || ('\u{0370}'..='\u{03ff}').contains(&character)
+}
+
+/// How a node sequence starts: at an absolute pen (the zone, the
+/// fraction num/den at local 0) or ink-anchored (a structure after
+/// the previous atom, a script after its base).
+#[derive(Clone, Copy)]
+enum Start {
+    Pen(f64),
+    Ink(f64),
+}
+
+/// One atom in the pen frame, before the ink normalization.
+struct AtomDraft {
+    font: usize,
+    size_pt: f64,
+    glyph: u16,
+    text: char,
+    x_tw: f64,
+    baseline_pt: f64,
+    advance_em: f64,
+}
+
+/// One fraction bar in the pen frame.
+struct BarDraft {
+    x0_tw: f64,
+    x1_tw: f64,
+    top_pt: f64,
+    thickness_pt: f64,
+}
+
+/// The zone composer: accumulates atoms, bars and unmapped
+/// characters in one pen frame while tracking the ink span and the
+/// vertical ink box (relative to the zone's main baseline).
+struct Composer<'a> {
+    faces: &'a MathFaces,
+    atoms: Vec<AtomDraft>,
+    bars: Vec<BarDraft>,
+    unmapped: Vec<char>,
+    ink_x0: f64,
+    ink_x1: f64,
+    top_pt: f64,
+    bottom_pt: f64,
+}
+
+impl<'a> Composer<'a> {
+    fn new(faces: &'a MathFaces) -> Self {
+        Composer {
+            faces,
+            atoms: Vec::new(),
+            bars: Vec::new(),
+            unmapped: Vec::new(),
+            ink_x0: f64::INFINITY,
+            ink_x1: f64::NEG_INFINITY,
+            top_pt: f64::NEG_INFINITY,
+            bottom_pt: f64::NEG_INFINITY,
+        }
+    }
+
+    /// The ink span width of what has been placed so far.
+    fn width_tw(&self) -> f64 {
+        if self.ink_x0.is_finite() {
+            self.ink_x1 - self.ink_x0
+        } else {
+            0.0
+        }
+    }
+
+    fn push_unmapped(&mut self, character: char) {
+        if !self.unmapped.contains(&character) {
+            self.unmapped.push(character);
+        }
+    }
+
+    fn track(
+        &mut self,
+        ink: &fonts::GlyphInk,
+        size_pt: f64,
+        baseline_pt: f64,
+        ink_x0: f64,
+        ink_x1: f64,
+    ) {
+        self.ink_x0 = self.ink_x0.min(ink_x0);
+        self.ink_x1 = self.ink_x1.max(ink_x1);
+        self.top_pt = self.top_pt.max(-baseline_pt + ink.ink_y1_em * size_pt);
+        self.bottom_pt = self.bottom_pt.max(baseline_pt - ink.ink_y0_em * size_pt);
+    }
+
+    /// Composes one node sequence (R-16 L7): the first node starts
+    /// at `start`, every node after it attaches ink-to-ink with G.
+    /// Within one text run the merge regime walks the advance
+    /// instead; an unmapped character is transparent and breaks
+    /// the merge.
+    fn nodes(&mut self, nodes: &[MathNode], size_pt: f64, baseline_pt: f64, start: Start) {
+        let size_tw = size_pt * 20.0;
+        let mut prev_end: Option<f64> = None;
+        for node in nodes {
+            match node {
+                MathNode::TextRun(text) => {
+                    let mut merge: Option<Class> = None;
+                    let mut prev_pen = 0.0;
+                    let mut prev_advance_tw = 0.0;
+                    for character in text.chars() {
+                        let Some(class) = classify(character) else {
+                            self.push_unmapped(character);
+                            merge = None;
+                            continue;
+                        };
+                        let (face, font) = if class.italic() {
+                            (&self.faces.italic, self.faces.italic_font)
+                        } else {
+                            (&self.faces.regular, self.faces.regular_font)
+                        };
+                        let Some(ink) = face.glyph_ink(character) else {
+                            // Off the face's cmap: the same honest
+                            // transparency as the map (L1).
+                            self.push_unmapped(character);
+                            merge = None;
+                            continue;
+                        };
+                        let lsb_tw = ink.ink_x0_em * size_tw;
+                        let pen =
+                            if merge.is_some_and(|previous| previous == class && class.merges()) {
+                                prev_pen + prev_advance_tw
+                            } else if let Some(end) = prev_end {
+                                end + gap_tw(size_tw) - lsb_tw
+                            } else {
+                                match start {
+                                    Start::Pen(pen) => pen,
+                                    Start::Ink(x) => x - lsb_tw,
+                                }
+                            };
+                        let ink_x0 = pen + lsb_tw;
+                        let ink_x1 = pen + ink.ink_x1_em * size_tw;
+                        self.atoms.push(AtomDraft {
+                            font,
+                            size_pt,
+                            glyph: ink.gid,
+                            text: character,
+                            x_tw: pen,
+                            baseline_pt,
+                            advance_em: ink.advance_em,
+                        });
+                        self.track(&ink, size_pt, baseline_pt, ink_x0, ink_x1);
+                        prev_end = Some(ink_x1);
+                        merge = Some(class);
+                        prev_pen = pen;
+                        prev_advance_tw = ink.advance_em * size_tw;
+                    }
+                }
+                MathNode::Fraction { num, den } => {
+                    // L3 + the L4 errata: the bar starts at the
+                    // slot (the previous ink end plus G), its width
+                    // is `max(num ink, den ink) + G`; the num and
+                    // the den compose independently - flush when
+                    // the chain's first glyph is an ASCII sign,
+                    // centered otherwise - and the fraction acts as
+                    // one atom whose ink ends at the bar end.
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let bar_bottom_pt = -BAR_BOTTOM_EM * size_pt;
+                    let bar_top_pt = bar_bottom_pt - BAR_THICKNESS_EM * size_pt;
+                    let num_baseline = bar_top_pt - (self.faces.descent_em + BAR_GAP_EM) * size_pt;
+                    let den_baseline =
+                        bar_bottom_pt + (self.faces.ascent_em + BAR_GAP_EM) * size_pt;
+                    let num = self.sub(num, size_pt, num_baseline);
+                    let den = self.sub(den, size_pt, den_baseline);
+                    let bar_width_tw = num.width_tw().max(den.width_tw()) + gap_tw(size_tw);
+                    let num_shift = shift_tw(&num, slot, bar_width_tw, leading_sign(&num));
+                    let den_shift = shift_tw(&den, slot, bar_width_tw, leading_sign(&den));
+                    self.merge_sub(num, num_shift);
+                    self.merge_sub(den, den_shift);
+                    self.bars.push(BarDraft {
+                        x0_tw: slot,
+                        x1_tw: slot + bar_width_tw,
+                        top_pt: bar_top_pt,
+                        thickness_pt: BAR_THICKNESS_EM * size_pt,
+                    });
+                    self.ink_x0 = self.ink_x0.min(slot);
+                    self.ink_x1 = self.ink_x1.max(slot + bar_width_tw);
+                    prev_end = Some(slot + bar_width_tw);
+                }
+                MathNode::Sup { base, sup } => {
+                    let (base_end, script) =
+                        self.script(base, sup, size_pt, baseline_pt, prev_end, start, true);
+                    self.merge_sub(script, 0.0);
+                    if base_end.is_finite() {
+                        prev_end = Some(base_end);
+                    }
+                }
+                MathNode::Sub { base, sub } => {
+                    let (base_end, script) =
+                        self.script(base, sub, size_pt, baseline_pt, prev_end, start, false);
+                    self.merge_sub(script, 0.0);
+                    if base_end.is_finite() {
+                        prev_end = Some(base_end);
+                    }
+                }
+                // The enum is non-exhaustive (I-02 style): the
+                // parser only builds the four perimeter variants -
+                // everything else lands in `zone.unsupported` with
+                // its honest `Feature::Math` reason (T27a), so
+                // there is nothing to compose here.
+                _ => {}
+            }
+        }
+    }
+
+    /// The script structure (L5 errata): the base composes like any
+    /// sequence - at `start` when first, ink-anchored one G past
+    /// the previous ink otherwise - and the script attaches
+    /// ink-to-ink `0.144 em x script size` past the base's ink
+    /// end, on its own baseline (`0.5 em` above for sup, `0.2333
+    /// em` below for sub, of the base size). Returns the
+    /// structure's ink end and the composed script (the base is
+    /// already merged in place).
+    #[allow(clippy::too_many_arguments)]
+    fn script(
+        &mut self,
+        base: &[MathNode],
+        script: &[MathNode],
+        size_pt: f64,
+        baseline_pt: f64,
+        prev_end: Option<f64>,
+        start: Start,
+        sup: bool,
+    ) -> (f64, Composer<'a>) {
+        let size_tw = size_pt * 20.0;
+        let script_size_pt = f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
+        let base_start = match prev_end {
+            Some(end) => Start::Ink(end + gap_tw(size_tw)),
+            None => start,
+        };
+        let mut base_composer = Composer::new(self.faces);
+        base_composer.nodes(base, size_pt, baseline_pt, base_start);
+        let attach_tw = f64::from(round_twips(SCRIPT_ATTACH_EM * script_size_pt));
+        let script_anchor = base_composer.ink_x1 + attach_tw;
+        let script_baseline = if sup {
+            baseline_pt - SUP_BASELINE_EM * size_pt
+        } else {
+            baseline_pt + SUB_BASELINE_EM * size_pt
+        };
+        let mut script_composer = Composer::new(self.faces);
+        script_composer.nodes(
+            script,
+            script_size_pt,
+            script_baseline,
+            Start::Ink(script_anchor),
+        );
+        let end = base_composer.ink_x1.max(script_composer.ink_x1);
+        self.merge_sub(base_composer, 0.0);
+        (end, script_composer)
+    }
+
+    /// A nested sequence in its own composer (fraction num/den).
+    fn sub(&self, nodes: &[MathNode], size_pt: f64, baseline_pt: f64) -> Composer<'a> {
+        let mut sub = Composer::new(self.faces);
+        sub.nodes(nodes, size_pt, baseline_pt, Start::Pen(0.0));
+        sub
+    }
+
+    /// Merges a nested composition into this one, shifted by
+    /// `shift_tw` twips (the fraction num/den placement).
+    fn merge_sub(&mut self, sub: Composer<'a>, shift: f64) {
+        for mut atom in sub.atoms {
+            atom.x_tw += shift;
+            self.atoms.push(atom);
+        }
+        for mut bar in sub.bars {
+            bar.x0_tw += shift;
+            bar.x1_tw += shift;
+            self.bars.push(bar);
+        }
+        for character in sub.unmapped {
+            self.push_unmapped(character);
+        }
+        if sub.ink_x0.is_finite() {
+            self.ink_x0 = self.ink_x0.min(sub.ink_x0 + shift);
+            self.ink_x1 = self.ink_x1.max(sub.ink_x1 + shift);
+        }
+        self.top_pt = self.top_pt.max(sub.top_pt);
+        self.bottom_pt = self.bottom_pt.max(sub.bottom_pt);
+    }
+
+    /// Normalizes the pen frame to the ink origin and builds the
+    /// render zone plus the line box (L8: the ink union floored at
+    /// the italic hhea pavement, padded ~1 pt per side).
+    fn finish(self) -> ComposedMath {
+        let empty = self.atoms.is_empty() && self.bars.is_empty();
+        let shift = if empty { 0.0 } else { self.ink_x0 };
+        let width = self.width_tw();
+        let atoms = self
+            .atoms
+            .iter()
+            .map(|atom| RenderMathAtom {
+                font: atom.font,
+                size_pt: atom.size_pt,
+                glyph: atom.glyph,
+                text: atom.text,
+                x_tw: Twips::new(twips(atom.x_tw - shift)),
+                baseline_pt: atom.baseline_pt,
+            })
+            .collect();
+        let bars = self
+            .bars
+            .iter()
+            .map(|bar| RenderMathBar {
+                x0_tw: Twips::new(twips(bar.x0_tw - shift)),
+                x1_tw: Twips::new(twips(bar.x1_tw - shift)),
+                top_pt: bar.top_pt,
+                thickness_pt: bar.thickness_pt,
+            })
+            .collect();
+        let notes = self
+            .atoms
+            .iter()
+            .map(|atom| (atom.font, atom.glyph, atom.text, atom.advance_em))
+            .collect();
+        ComposedMath {
+            render: RenderMath {
+                atoms,
+                bars,
+                unmapped: self.unmapped,
+                width_tw: Twips::new(twips(width)),
+            },
+            box_ascent_pt: self.top_pt.max(self.faces.ascent_em * MATH_SIZE_PT) + BOX_PAD_PT,
+            box_descent_pt: self.bottom_pt.max(self.faces.descent_em * MATH_SIZE_PT) + BOX_PAD_PT,
+            notes,
+        }
+    }
+}
+
+/// The num/den placement inside the bar (L4 errata): flush when
+/// the chain's first glyph is an ASCII sign (its ink starts at the
+/// bar start), centered otherwise.
+fn shift_tw(sub: &Composer<'_>, slot: f64, bar_width: f64, flush: bool) -> f64 {
+    if sub.ink_x0.is_finite() {
+        if flush {
+            slot - sub.ink_x0
+        } else {
+            slot + (bar_width - sub.width_tw()) / 2.0 - sub.ink_x0
+        }
+    } else {
+        0.0
+    }
+}
+
+/// Whether a chain's first placed glyph is an ASCII `+` or `-`
+/// (the L4 errata flush trigger - the numerator `-b` and a signed
+/// denominator both go flush).
+fn leading_sign(sub: &Composer<'_>) -> bool {
+    sub.atoms
+        .first()
+        .is_some_and(|atom| atom.text == '+' || atom.text == '-')
+}
+
+/// The inter-atom gap at one size, in twips (L7).
+fn gap_tw(size_tw: f64) -> f64 {
+    GAP_EM * size_tw
+}
+
+/// Points to integer twips (the R-06 emission rounding).
+fn round_twips(points: f64) -> i32 {
+    (points * 20.0).round() as i32
+}
+
+/// A twips float to the integer twip (the pen frame quantization).
+fn twips(value: f64) -> i32 {
+    value.round() as i32
+}
+
+/// Composes one zone on the given faces (T27b, R-16): the entry
+/// point the `FontTable` calls after the guard probe.
+pub(crate) fn compose_zone(zone: &MathZone, faces: &MathFaces) -> ComposedMath {
+    let mut composer = Composer::new(faces);
+    composer.nodes(&zone.nodes, MATH_SIZE_PT, 0.0, Start::Pen(0.0));
+    composer.finish()
+}

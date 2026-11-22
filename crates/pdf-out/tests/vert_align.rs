@@ -65,6 +65,7 @@ fn va_document() -> RenderDocument {
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
+                math: Vec::new(),
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
                 runs: vec![run('H', 11.0, 0), run('i', 6.4, 88), run('j', 6.4, -18)],

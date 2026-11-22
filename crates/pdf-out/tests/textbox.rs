@@ -52,6 +52,7 @@ fn textbox_document() -> RenderDocument {
             // 1500 tw - pass 1 and the subsetter see the face
             // exactly like in production.
             lines: vec![RenderLine {
+                math: Vec::new(),
                 baseline_tw: Twips::new(1500),
                 images: Vec::new(),
                 runs: vec![PlacedRun {
@@ -88,6 +89,7 @@ fn textbox_document() -> RenderDocument {
                 stroke: None,
                 stroke_width_tw: Twips::new(0),
                 lines: vec![RenderLine {
+                    math: Vec::new(),
                     // Relative to the box top (the RenderTextbox
                     // contract): 300 tw = 15 pt down from the top.
                     baseline_tw: Twips::new(300),

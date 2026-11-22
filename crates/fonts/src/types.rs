@@ -142,6 +142,66 @@ pub struct FontFace {
     pub face_index: u32,
 }
 
+/// The ink of one character (I-04 amendment, T27b, R-16): the cmap
+/// glyph id, the hmtx advance and the outline box, all in em units —
+/// the raw material of the math pen law (R-16 L7: the side bearings
+/// anchor the pen, the ink spans close the gaps). A blank glyph has
+/// no outline: its ink is the `[lsb, advance]` span with a
+/// zero-height y, the declared convention the math space atom
+/// follows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GlyphInk {
+    /// The glyph id the cmap resolves the character to.
+    pub gid: u16,
+    /// The hmtx advance, in em units.
+    pub advance_em: f64,
+    /// The left edge of the ink, in em units (the glyf bbox x_min;
+    /// the hmtx lsb for a blank glyph).
+    pub ink_x0_em: f64,
+    /// The right edge of the ink, in em units.
+    pub ink_x1_em: f64,
+    /// The bottom edge of the ink, in em units (up-positive).
+    pub ink_y0_em: f64,
+    /// The top edge of the ink, in em units (up-positive).
+    pub ink_y1_em: f64,
+}
+
+impl FontFace {
+    /// The ink of one character (I-04 amendment, T27b, R-16): the
+    /// glyph id from the cmap, the advance from hmtx and the box
+    /// from the glyf outline header — read on demand, like
+    /// [`FontStore::load`] the method is stateless. A character off
+    /// the cmap has no ink (`None`, the math walk's
+    /// unmapped-transparent regime); a blank glyph (no outline) inks
+    /// the `[lsb, advance]` span with a zero-height y.
+    pub fn glyph_ink(&self, character: char) -> Option<GlyphInk> {
+        let face = ttf_parser::Face::parse(&self.bytes, self.face_index).ok()?;
+        let gid = face.glyph_index(character)?;
+        let upem = f64::from(face.units_per_em());
+        let advance = f64::from(face.glyph_hor_advance(gid)?);
+        let (x0, x1, y0, y1) = match face.glyph_bounding_box(gid) {
+            Some(rect) => (
+                f64::from(rect.x_min),
+                f64::from(rect.x_max),
+                f64::from(rect.y_min),
+                f64::from(rect.y_max),
+            ),
+            None => {
+                let lsb = f64::from(face.glyph_hor_side_bearing(gid).unwrap_or(0));
+                (lsb, advance, 0.0, 0.0)
+            }
+        };
+        Some(GlyphInk {
+            gid: gid.0,
+            advance_em: advance / upem,
+            ink_x0_em: x0 / upem,
+            ink_x1_em: x1 / upem,
+            ink_y0_em: y0 / upem,
+            ink_y1_em: y1 / upem,
+        })
+    }
+}
+
 /// Typed transparency notes of the report (pattern `StyleNote`).
 #[non_exhaustive]
 #[derive(Debug, Clone)]
