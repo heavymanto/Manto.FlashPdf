@@ -95,6 +95,12 @@ pub struct FaceSpec {
     /// Legacy `kern` (version 0, format 0) pairs, T12e: (left
     /// character, right character, value in font units).
     pub kern_pairs: Vec<(char, char, i16)>,
+    /// Real outlines (T27b, R-16): (character, x0, x1, y0, y1) ink
+    /// box in font units for the glyphs the math ink law reads. The
+    /// simple-glyph corners ARE the box and the hmtx lsb equals the
+    /// ink x0 (the well-behaved-font shape the Liberation metrics
+    /// report measured). Empty keeps the legacy empty-outline bytes.
+    pub inks: Vec<(char, i16, i16, i16, i16)>,
 }
 
 impl FaceSpec {
@@ -114,6 +120,7 @@ impl FaceSpec {
             hhea: (800, -200, 0),
             glyphs: letters,
             kern_pairs: Vec::new(),
+            inks: Vec::new(),
         }
         .with_glyph(' ', 250)
     }
@@ -141,6 +148,79 @@ impl FaceSpec {
         self.kern_pairs.push((left, right, units));
         self
     }
+
+    /// Gives `character` (already mapped by `with_glyph`) a real
+    /// outline: a rectangle contour whose bbox is the ink box, so
+    /// the glyf header and the outline read the same ink, and the
+    /// hmtx lsb becomes the ink x0 (T27b, R-16 L7).
+    // Shared support, per-binary dead-code analysis (the with_post
+    // precedent of the fonts suite).
+    #[allow(dead_code)]
+    pub fn with_ink(mut self, character: char, x0: i16, x1: i16, y0: i16, y1: i16) -> Self {
+        self.inks.push((character, x0, x1, y0, y1));
+        self
+    }
+
+    /// The Liberation Serif italic probe face of the math suites
+    /// (T27b, R-16 L1): upem 2048 and hhea 1825/-443/0 like the real
+    /// face, every glyph coordinate a multiple of 128 units so each
+    /// em x size lands on an integer twip at 12 and 7.2 pt. The
+    /// letters and symbols of the L1 map with hand-computable ink
+    /// boxes; the space stays a blank glyph (the R-16 ink law:
+    /// [lsb, advance]).
+    #[allow(dead_code)]
+    pub fn math_italic() -> Self {
+        let mut spec = Self {
+            family: "Liberation Serif".to_string(),
+            subfamily: "Italic".to_string(),
+            units_per_em: 2048,
+            hhea: (1825, -443, 0),
+            glyphs: Vec::new(),
+            kern_pairs: Vec::new(),
+            inks: Vec::new(),
+        };
+        spec = spec.with_glyph(' ', 512);
+        for c in ['a', 'b', 'c', 'x'] {
+            spec = spec.with_glyph(c, 1024);
+        }
+        for c in ['\u{b1}', '\u{394}', '\u{221a}'] {
+            spec = spec.with_glyph(c, 1024);
+        }
+        for c in ['a', 'c', 'x'] {
+            spec = spec.with_ink(c, 128, 896, -384, 896);
+        }
+        spec = spec.with_ink('b', 128, 896, -256, 1792);
+        spec = spec.with_ink('\u{b1}', 0, 1024, -512, 1024);
+        spec = spec.with_ink('\u{394}', 256, 768, 0, 1792);
+        spec = spec.with_ink('\u{221a}', 256, 1024, -512, 1792);
+        spec
+    }
+
+    /// The Liberation Serif regular probe face (T27b, R-16 L1): the
+    /// digits and the ASCII operators of the map, same metrics as
+    /// [`FaceSpec::math_italic`].
+    #[allow(dead_code)]
+    pub fn math_regular() -> Self {
+        let mut spec = Self {
+            family: "Liberation Serif".to_string(),
+            subfamily: "Regular".to_string(),
+            units_per_em: 2048,
+            hhea: (1825, -443, 0),
+            glyphs: Vec::new(),
+            kern_pairs: Vec::new(),
+            inks: Vec::new(),
+        };
+        for c in ['2', '=', '+'] {
+            spec = spec.with_glyph(c, 1024);
+        }
+        spec = spec.with_glyph('-', 512);
+        spec = spec.with_ink('2', 128, 896, 0, 1792);
+        for c in ['=', '+'] {
+            spec = spec.with_ink(c, 256, 896, 384, 768);
+        }
+        spec = spec.with_ink('-', 128, 384, 512, 640);
+        spec
+    }
 }
 
 impl Default for FaceSpec {
@@ -152,15 +232,17 @@ impl Default for FaceSpec {
 /// A single-face TrueType file with every table the walk reads.
 pub fn ttf(spec: &FaceSpec) -> Vec<u8> {
     let num_glyphs = 1 + spec.glyphs.len() as u16;
+    // T27b: real outlines for the inked glyphs, blank otherwise
+    // (with no inks the bytes stay the legacy empty-outline ones).
+    let (lengths, glyf) = outline_tables(spec);
     let mut tables: Vec<([u8; 4], Vec<u8>)> = vec![
-        (*b"OS/2", os2_table()),
+        (*b"OS/2", os2_table(spec)),
         (*b"cmap", cmap_table(&spec.glyphs)),
-        // Empty outlines: every loca offset equal, glyf of length 0.
-        (*b"glyf", Vec::new()),
+        (*b"glyf", glyf),
         (*b"head", head_table(spec.units_per_em)),
         (*b"hhea", hhea_table(spec, num_glyphs)),
-        (*b"hmtx", hmtx_table(&spec.glyphs)),
-        (*b"loca", loca_table(num_glyphs)),
+        (*b"hmtx", hmtx_table(&spec.glyphs, &spec.inks)),
+        (*b"loca", loca_table(&lengths)),
         (*b"maxp", maxp_table(num_glyphs)),
         (*b"name", name_table(spec)),
         (*b"post", post_table()),
@@ -323,14 +405,22 @@ fn hhea_table(spec: &FaceSpec, num_glyphs: u16) -> Vec<u8> {
     b.0
 }
 
-fn hmtx_table(glyphs: &[(char, u16)]) -> Vec<u8> {
+fn hmtx_table(glyphs: &[(char, u16)], inks: &[(char, i16, i16, i16, i16)]) -> Vec<u8> {
     let mut b = Buf::new();
     // Glyph 0 (.notdef): zero advance.
     b.u16(0);
     b.i16(0); // left side bearing
-    for (_, _, units) in mapped(glyphs) {
+    for (code, _, units) in mapped(glyphs) {
+        let character = char::from_u32(code).expect("mapped codepoint");
+        // T27b: the lsb of an inked glyph is its ink x0; blank
+        // glyphs keep the legacy zero.
+        let lsb = inks
+            .iter()
+            .find(|(inked, ..)| *inked == character)
+            .map(|&(_, x0, ..)| x0)
+            .unwrap_or(0);
         b.u16(units);
-        b.i16(0); // left side bearing
+        b.i16(lsb);
     }
     b.0
 }
@@ -381,13 +471,80 @@ fn kern_table(glyphs: &[(char, u16)], pairs: &[(char, char, i16)]) -> Vec<u8> {
     b.0
 }
 
-/// Short loca format: `num_glyphs + 1` offsets, all zero (every
-/// glyph empty, glyf of length 0).
-fn loca_table(num_glyphs: u16) -> Vec<u8> {
-    let mut b = Buf::new();
-    for _ in 0..=num_glyphs {
-        b.u16(0);
+/// The per-glyph outline lengths and the glyf table bytes (T27b):
+/// every inked glyph gets one rectangle contour - the header bbox
+/// IS the ink box and the four on-curve corners are its edges, so
+/// the header and the outline read the same ink - while blank
+/// glyphs (and `.notdef`) stay empty. Each glyph is padded to an
+/// even length: the short loca stores offsets divided by two. With
+/// no inks at all the table is empty, the legacy bytes.
+fn outline_tables(spec: &FaceSpec) -> (Vec<usize>, Vec<u8>) {
+    let mut lengths = vec![0usize]; // .notdef
+    let mut glyf = Buf::new();
+    if spec.inks.is_empty() {
+        for _ in 0..spec.glyphs.len() {
+            lengths.push(0);
+        }
+        return (lengths, glyf.0);
     }
+    for (code, _, _) in mapped(&spec.glyphs) {
+        let character = char::from_u32(code).expect("mapped codepoint");
+        let Some(&(_, x0, x1, y0, y1)) = spec.inks.iter().find(|(inked, ..)| *inked == character)
+        else {
+            lengths.push(0);
+            continue;
+        };
+        let start = glyf.0.len();
+        // Simple glyph: one contour, no instructions.
+        glyf.i16(1); // numberOfContours
+        glyf.i16(x0); // xMin
+        glyf.i16(y0); // yMin
+        glyf.i16(x1); // xMax
+        glyf.i16(y1); // yMax
+        glyf.u16(3); // endPtsOfContours: the last point index
+        glyf.u16(0); // instructionLength
+        for _ in 0..4 {
+            glyf.u16(0x0001); // on-curve, int16 deltas
+        }
+        let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        // Simple-glyph points: the x deltas first, then the y deltas
+        // (two separate arrays, each relative to the previous point).
+        let mut prev = (0, 0);
+        let deltas: Vec<(i16, i16)> = corners
+            .iter()
+            .map(|(x, y)| {
+                let delta = (x - prev.0, y - prev.1);
+                prev = (*x, *y);
+                delta
+            })
+            .collect();
+        for (dx, _) in &deltas {
+            glyf.i16(*dx);
+        }
+        for (_, dy) in &deltas {
+            glyf.i16(*dy);
+        }
+        let mut len = glyf.0.len() - start;
+        if len % 2 != 0 {
+            glyf.u16(0); // pad to even, part of the glyph's extent
+            len += 1;
+        }
+        lengths.push(len);
+    }
+    (lengths, glyf.0)
+}
+
+/// Short loca format: `lengths.len() + 1` offsets (glyph starts
+/// plus the final end), stored divided by two. All-zero lengths
+/// give the legacy all-zero table.
+fn loca_table(lengths: &[usize]) -> Vec<u8> {
+    let mut b = Buf::new();
+    let mut offset = 0usize;
+    for len in lengths {
+        b.u16((offset / 2) as u16);
+        offset += len;
+    }
+    b.u16((offset / 2) as u16);
     b.0
 }
 
@@ -459,7 +616,7 @@ fn post_table() -> Vec<u8> {
 
 /// An OS/2 version 4 table with regular style and plausible metrics
 /// (the values the store reads for style and vertical metrics).
-fn os2_table() -> Vec<u8> {
+fn os2_table(spec: &FaceSpec) -> Vec<u8> {
     let mut b = Buf::new();
     b.u16(4); // version 4
     b.i16(500); // average char width
@@ -479,7 +636,15 @@ fn os2_table() -> Vec<u8> {
     // the win metrics landed on fsSelection/usFirstCharIndex (the
     // T14c vendor-id class). "MRP0" like the fonts-suite fixture.
     b.bytes(b"MRP0"); // vendor id
-    b.u16(1 << 6); // selection: regular
+    // T27b: the italic face declares its style (fsSelection bit 0,
+    // the production `is_italic` read); the regular face keeps the
+    // plain bit, so the legacy fixtures stay byte-identical.
+    let selection: u16 = if spec.subfamily.eq_ignore_ascii_case("italic") {
+        1
+    } else {
+        1 << 6
+    };
+    b.u16(selection); // selection: italic / regular
     b.u16(0x20); // first char index
     b.u16(0x7E); // last char index
     b.i16(730); // typo ascender

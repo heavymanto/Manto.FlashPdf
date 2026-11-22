@@ -88,6 +88,29 @@ Non campionati: `÷`, `≥`, `\` (attesi LSI per famiglia, lacuna §5.2).
   parentesi. I rect grandi (h 13–43) nel content stream sono clip invisibili,
   non inchiostro.
 
+**Errata (22 nov 2026, sonda `probe_frac_num.py`, ratifica differita alla
+revisione di serie T27):** la formulazione sopra copre solo il caso num e den
+entrambi centrati. La legge completa del box orizzontale (13 casi R + tre
+copie controllate del golden, analisi in `probe-fracnum-analysis.txt`):
+
+- **Filetto**: `x0 = slot`, `larghezza = max(ink_w(num), ink_w(den)) + G`
+  (slot = ink_end(atomo precedente) + G, legge L7).
+- **Num e den, indipendenti**: se il primo glifo della catena è un **segno
+  ASCII `+` o `-`**, il suo inchiostro parte **a filo** del filetto
+  (`ink_x0 = x0(filetto)`); altrimenti l'inchiostro è **centrato** nel
+  filetto.
+- Evidenza: a filo con segno iniziale R02/R03/R06/R09/R11/R12 e sul golden
+  stesso (g00 intatto; g02 num `-b`); centrati per lettere, cifre, `±`, `√`
+  (R01/R04/R05/R07/R08/R13) e su **g01 = sci-10 col meno tolto dal num, che
+  passa a centrato** — la causa è il contenuto, non il template. Identità:
+  centrato `numC = 0` (≤ 0,016 pt); a filo `numC = −(Rpad−Lpad)/2` al
+  decimalesimo; entrambi a filo `filetto = num∪den + G` (R11: −0,004 pt);
+  den col segno a filo pure (R10/R11: denC = −G/2).
+- Residuo sistematico non spiegato: Lpad dei casi a filo +0,045–0,050 pt
+  (≈ 1 tw, uguale su num e den, su `+` e `-`; verificato in coerenza sul
+  denC di R11: −1,208 previsto contro −1,203 misurato); legge modellata a
+  0, scarto sotto la tolleranza di canale (L11).
+
 ### L5 — apice/pedice
 
 - Apice: baseline = baseline base **+ 0,5 em**, corpo 0,60×.
@@ -96,6 +119,29 @@ Non campionati: `÷`, `≥`, `\` (attesi LSI per famiglia, lacuna §5.2).
   dall'inchiostro della base; apice misurato 1/16 em ink-to-ink su F04).
 - Verifiche: F04 (+5,96 pt = 0,4997 em), F05 (−2,80 pt = 0,2333 em), F06
   sub+sup coesistenti (−2,784 / +5,964), sci-02 `mc²` (+6,00 pt, 7,20).
+
+**Errata (22 nov 2026, sonda `probe_frac_num.py`, ratifica differita alla
+revisione di serie T27):** l'attacco orizzontale è **ink-to-ink, costante
+0,144 em × taglia dello script** — il «pen-gap 0,583–0,756 pt / 1/16 em» di
+cui sopra era la lettura pen della stessa legge, ed è confutato:
+
+```
+ink_x0(script) = ink_x1(base) + 0,144 em × S(script)
+pen(script)    = ink_x0(script) − lsb(script) × S(script)
+```
+
+- Dieci misure lvl1 (S01–S09 + golden `mc²`): gap 1,019–1,054 pt = 20,4–21,1
+  tw a S_sup 7,18–7,25; predizione 0,144 × 7,20 = 20,7 tw; wobble ±0,4 tw,
+  coerente con la quantizzazione delle taglie emesse (7,20/7,25 = 144/145 tw).
+- Posizionamento **ink-ancorato** lato script, provato glifo per glifo:
+  `pen = ink_x0 − lsb × S` esatto su sup `2` (lsb 0,0439 em), `c` (0,0308),
+  `m`, `i`. L'ancora **advance** della base è confutata: con rsb(`m`) =
+  0,0420 em il gap advance-ancorato salirebbe a 0,216 em_sup contro 0,139
+  dei casi `d` (rsb −0,0024) — spread 0,55 pt, inservibile; resta ink-to-ink.
+- **Taglia script**: `S = round_twips(0,60 × S_parent)` — da 12,00 pt: 144 tw
+  esatto; da 7,20: 86,4 → 86 tw = 4,30 pt (misurato 4,30 in S08/S09, con
+  hsc 0,99730 uniforme sulla zona intera = wobble L11).
+- Livello ≥ 2: lacuna §5.9 (Δ ≈ 1 tw, nessuna istanza nel corpus).
 
 ### L6 — parentesi
 
@@ -182,6 +228,12 @@ le posizioni di penna tornano entro ±0,05 pt.
 7. Frazioni annidate a corpo pieno: un solo caso (F03); `m:rad` con grado,
    `m:d` con begChr/endChr, `m:nary`, `m:mat` fuori perimetro minimo.
 8. `m:argPr`/`m:scr`/`m:aln` mai visti nel corpus (zero istanze su 128).
+9. **Script annidati (livello ≥ 2)** (sonda `probe_frac_num.py`, 22 nov,
+   errata L5): attacco misurato 13,4 tw = 0,1558 em × S_lvl2 contro 12,4 tw
+   previsti dalla legge lvl1 — Δ ≈ 1 tw su una sola misura (S08/S09,
+   contenuto identico); taglia ricorsiva round_twips(0,6×) verificata
+   (4,30 pt da 7,20); zero istanze nel corpus e nella campagna. Da pinnare
+   con sonda dedicata se il censimento G3 porta script annidati.
 
 ## 6. Evidenza raccolta (22 nov 2026, banco locale)
 
@@ -194,6 +246,7 @@ le posizioni di penna tornano entro ±0,05 pt.
 | `probe_font_metrics.py` + report metriche | advance/lsb/rsb/bbox TTF (LSI, LS, OpenSymbol) + hhea; con le metriche vere gli outlier di G spariscono |
 | `probe_pairs.py` + `probe-pairs-report.txt` | 150 coppie + triple: fusione, kern, gap → legge L7 |
 | `probe_lines.py` + `probe-lines-report.txt` | F01–F11 + oMathPara + inline: pitch, box, no-op di stile |
+| `probe_frac_num.py` + `probe-fracnum-analysis.txt` | placement num/den nel filetto (segno ASCII iniziale → a filo, altrimenti centrato; errata L4), attacco script 0,144 em ink-to-ink (errata L5), taglia script round_twips(0,6×); copie controllate g00/g01/g02 del golden |
 
 Verbale del passo 0 e sonde: cartella di sessione del banco (T27 passo 0), metodo
 black-box documentato.

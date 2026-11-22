@@ -64,6 +64,20 @@ impl Drop for TempDir {
 
 // ------------------------------------------------------------- font builder
 
+/// One mapped glyph of a probe face (T27b, the `glyph_ink` law):
+/// the advance and lsb come from hmtx, the ink box (when present)
+/// becomes a real rectangle outline whose bbox IS the box - the
+/// header and the outline read the same ink. A blank glyph (no
+/// outline) follows the space law: ink = [lsb, advance].
+#[derive(Clone)]
+pub struct GlyphSpec {
+    pub character: char,
+    pub advance: u16,
+    pub lsb: i16,
+    /// (x0, x1, y0, y1) in font units.
+    pub ink: Option<(i16, i16, i16, i16)>,
+}
+
 /// Specification of one minimal TrueType face.
 #[derive(Clone)]
 pub struct FontSpec {
@@ -85,6 +99,10 @@ pub struct FontSpec {
     pub post: (i16, i16),
     /// Typographic family (nameID 16) when different from nameID 1.
     pub typographic_family: Option<String>,
+    /// Mapped glyphs (T27b): glyph ids are 1-based and ascend with
+    /// the codepoint, `.notdef` (glyph 0) keeps the legacy advance.
+    /// Empty keeps the legacy one-glyph bytes.
+    pub glyphs: Vec<GlyphSpec>,
 }
 
 impl FontSpec {
@@ -104,6 +122,7 @@ impl FontSpec {
             cap_height: 700,
             post: (-100, 50),
             typographic_family: None,
+            glyphs: Vec::new(),
         }
     }
 
@@ -115,6 +134,42 @@ impl FontSpec {
     #[allow(dead_code)]
     pub fn with_post(mut self, position: i16, thickness: i16) -> Self {
         self.post = (position, thickness);
+        self
+    }
+
+    /// Maps `character` to a glyph with a real outline: the ink box
+    /// is the bbox (T27b, the `glyph_ink` law).
+    // Shared support, per-binary dead-code analysis.
+    #[allow(dead_code)]
+    pub fn with_glyph(
+        mut self,
+        character: char,
+        advance: u16,
+        lsb: i16,
+        x0: i16,
+        x1: i16,
+        y0: i16,
+        y1: i16,
+    ) -> Self {
+        self.glyphs.push(GlyphSpec {
+            character,
+            advance,
+            lsb,
+            ink: Some((x0, x1, y0, y1)),
+        });
+        self
+    }
+
+    /// Maps `character` to a blank glyph (no outline): the ink falls
+    /// back to [lsb, advance] (T27b, the space law).
+    #[allow(dead_code)]
+    pub fn with_blank_glyph(mut self, character: char, advance: u16, lsb: i16) -> Self {
+        self.glyphs.push(GlyphSpec {
+            character,
+            advance,
+            lsb,
+            ink: None,
+        });
         self
     }
 }
@@ -194,15 +249,25 @@ fn collection(specs: &[FontSpec]) -> Vec<u8> {
 }
 
 fn tables_of(spec: &FontSpec) -> Vec<([u8; 4], Vec<u8>)> {
-    vec![
+    // T27b: mapped glyphs extend the metrics tables and add
+    // cmap/glyf/loca; with no glyphs the bytes stay the legacy ones.
+    let num_glyphs = 1 + spec.glyphs.len() as u16;
+    let (lengths, glyf) = outline_tables(spec);
+    let mut tables: Vec<([u8; 4], Vec<u8>)> = vec![
         (*b"OS/2", os2_table(spec)),
         (*b"head", head_table(spec)),
-        (*b"hhea", hhea_table(spec)),
-        (*b"hmtx", hmtx_table()),
-        (*b"maxp", maxp_table()),
+        (*b"hhea", hhea_table(spec, num_glyphs)),
+        (*b"hmtx", hmtx_table(spec)),
+        (*b"maxp", maxp_table(num_glyphs)),
         (*b"name", name_table(spec)),
         (*b"post", post_table(spec)),
-    ]
+    ];
+    if !spec.glyphs.is_empty() {
+        tables.push((*b"cmap", cmap_table(spec)));
+        tables.push((*b"glyf", glyf));
+        tables.push((*b"loca", loca_table(&lengths)));
+    }
+    tables
 }
 
 /// The common 32-byte post header (version 3.0: no glyph names). The
@@ -292,7 +357,7 @@ fn head_table(spec: &FontSpec) -> Vec<u8> {
     b.0
 }
 
-fn hhea_table(spec: &FontSpec) -> Vec<u8> {
+fn hhea_table(spec: &FontSpec, number_of_h_metrics: u16) -> Vec<u8> {
     let mut b = Buf::new();
     b.u32(0x0001_0000); // version
     b.i16(spec.hhea.0);
@@ -309,24 +374,156 @@ fn hhea_table(spec: &FontSpec) -> Vec<u8> {
         b.i16(0); // reserved
     }
     b.i16(0); // metric data format
-    b.u16(1); // number of h metrics
+    b.u16(number_of_h_metrics); // number of h metrics
     b.0
 }
 
-fn hmtx_table() -> Vec<u8> {
+fn hmtx_table(spec: &FontSpec) -> Vec<u8> {
     let mut b = Buf::new();
     b.u16(500); // advance width of glyph 0
     b.i16(0); // left side bearing
+    // T27b: one h-metric per mapped glyph, in ascending-codepoint
+    // order (the glyph-id convention shared with the engine suite).
+    for entry in mapped(spec) {
+        b.u16(entry.advance);
+        b.i16(entry.lsb);
+    }
     b.0
 }
 
-fn maxp_table() -> Vec<u8> {
+fn maxp_table(num_glyphs: u16) -> Vec<u8> {
     let mut b = Buf::new();
     b.u32(0x0001_0000); // version 1.0
-    b.u16(1); // glyph count
+    b.u16(num_glyphs); // glyph count
     for _ in 0..13 {
         b.u16(0);
     }
+    b.0
+}
+
+/// Mapped glyphs sorted by codepoint (glyph ids are 1-based and
+/// ascend with the codepoint), with their hmtx pair.
+fn mapped(spec: &FontSpec) -> Vec<&GlyphSpec> {
+    let mut glyphs: Vec<&GlyphSpec> = spec.glyphs.iter().collect();
+    glyphs.sort_by_key(|glyph| u32::from(glyph.character));
+    glyphs.dedup_by(|a, b| a.character == b.character);
+    glyphs
+}
+
+/// A Windows Unicode BMP cmap, format 4 (the engine-suite builder):
+/// segments of contiguous codepoints, one idDelta per segment.
+fn cmap_table(spec: &FontSpec) -> Vec<u8> {
+    let entries = mapped(spec);
+    let mut segments: Vec<(u32, u32, u16)> = Vec::new(); // (start, end, first glyph)
+    for (index, glyph) in entries.iter().enumerate() {
+        let code = u32::from(glyph.character);
+        let id = index as u16 + 1;
+        match segments.last_mut() {
+            Some(last) if last.1 + 1 == code => last.1 = code,
+            _ => segments.push((code, code, id)),
+        }
+    }
+    // The required 0xFFFF terminator.
+    segments.push((0xFFFF, 0xFFFF, 1));
+
+    let count = segments.len();
+    let selector = (count as u32).ilog2().min(15);
+    let search_range = 2 * (1 << selector);
+    let subtable_len = 16 + 8 * count;
+
+    let mut b = Buf::new();
+    b.u16(0); // version
+    b.u16(1); // num tables
+    b.u16(3); // platform: Windows
+    b.u16(1); // encoding: Unicode BMP
+    b.u32(12); // subtable offset
+    // Format 4 subtable.
+    b.u16(4); // format
+    b.u16(subtable_len as u16);
+    b.u16(0); // language
+    b.u16((count * 2) as u16); // segCountX2
+    b.u16(search_range as u16);
+    b.u16(selector as u16);
+    b.u16((count * 2 - search_range) as u16); // rangeShift
+    for (_, end, _) in &segments {
+        b.u16(*end as u16);
+    }
+    b.u16(0); // reservedPad
+    for (start, _, _) in &segments {
+        b.u16(*start as u16);
+    }
+    for (start, _, glyph) in &segments {
+        b.i16(glyph.wrapping_sub(*start as u16) as i16);
+    }
+    for _ in &segments {
+        b.u16(0); // idRangeOffset: idDelta math only
+    }
+    b.0
+}
+
+/// The per-glyph outline lengths and the glyf table bytes (T27b):
+/// every inked glyph gets one rectangle contour - the header bbox
+/// IS the ink box and the four on-curve corners are its edges - and
+/// blank glyphs stay empty. Each glyph is padded to an even length
+/// (the short loca stores offsets divided by two).
+fn outline_tables(spec: &FontSpec) -> (Vec<usize>, Vec<u8>) {
+    let mut lengths = vec![0usize]; // .notdef
+    let mut glyf = Buf::new();
+    for glyph in mapped(spec) {
+        let Some((x0, x1, y0, y1)) = glyph.ink else {
+            lengths.push(0);
+            continue;
+        };
+        let start = glyf.0.len();
+        // Simple glyph: one contour, no instructions.
+        glyf.i16(1); // numberOfContours
+        glyf.i16(x0); // xMin
+        glyf.i16(y0); // yMin
+        glyf.i16(x1); // xMax
+        glyf.i16(y1); // yMax
+        glyf.u16(3); // endPtsOfContours: the last point index
+        glyf.u16(0); // instructionLength
+        for _ in 0..4 {
+            glyf.u16(0x0001); // on-curve, int16 deltas
+        }
+        let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        // Simple-glyph points: the x deltas first, then the y deltas
+        // (two separate arrays, each relative to the previous point).
+        let mut prev = (0, 0);
+        let deltas: Vec<(i16, i16)> = corners
+            .iter()
+            .map(|(x, y)| {
+                let delta = (x - prev.0, y - prev.1);
+                prev = (*x, *y);
+                delta
+            })
+            .collect();
+        for (dx, _) in &deltas {
+            glyf.i16(*dx);
+        }
+        for (_, dy) in &deltas {
+            glyf.i16(*dy);
+        }
+        let mut len = glyf.0.len() - start;
+        if len % 2 != 0 {
+            glyf.u16(0); // pad to even, part of the glyph's extent
+            len += 1;
+        }
+        lengths.push(len);
+    }
+    (lengths, glyf.0)
+}
+
+/// Short loca format: `lengths.len() + 1` offsets (glyph starts
+/// plus the final end), stored divided by two.
+fn loca_table(lengths: &[usize]) -> Vec<u8> {
+    let mut b = Buf::new();
+    let mut offset = 0usize;
+    for len in lengths {
+        b.u16((offset / 2) as u16);
+        offset += len;
+    }
+    b.u16((offset / 2) as u16);
     b.0
 }
 

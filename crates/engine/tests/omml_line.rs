@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the OMML math line box end to end (task T27b, the
+//! composition half of R-16; ratifica differita alla revisione di
+//! serie T27). Laws under test, all from `GIT\docs\regole\R-16-omml.md`
+//! with the errate of the passo 0:
+//!
+//! - L2: the math size is 12.00 pt, fixed;
+//! - L8: the line box is the ink union floored at the hhea LSI
+//!   pavement (asc 1825/2048 em, desc 443/2048 em), padded ~1 pt per
+//!   side, blended with the pilcrow exactly like an image line (the
+//!   T19 pattern: `ascent = max(pilcrow 176, box)`, `descent =
+//!   max(pilcrow 44, box D)`, `single = 0`, boundary extra 0);
+//! - the probe faces carry the L1 map with every glyph coordinate a
+//!   multiple of 128 units, so each em x size lands on an integer
+//!   twip at 12 and 7.2 pt and the expectations below are exact.
+//!
+//! Expected baselines (first line = 720 + round_twips(ascent)):
+//!
+//! - flat zone `x`: ascent = 10.693359375 + 1 pt = 234 tw -> **954**
+//!   (at RED the zone composes the pilcrow-only line, baseline 896);
+//! - fraction: the `√` ink tops at num baseline -6.835303125 -
+//!   0.875 x 12 -> ascent 17.335303125 + 1 = 367 tw -> **1087**;
+//! - superscript `c²`: the `2` at 7.2 pt on baseline -6.0 tops at
+//!   -12.3 -> ascent 12.3 + 1 = 266 tw -> **986**;
+//! - two math paragraphs (spacing 0 after, no line rule): pitch =
+//!   D 72 + A 234 + extra 0 -> second baseline **1260**.
+//!
+//! RED stage: runtime - only the existing `Composed` surface is
+//! touched (baselines and the decision); the math geometry itself
+//! lands with the I-07 amendment in `omml_box.rs`. The two pins
+//! (the honest `Math` reason stays whether the zone composes or
+//! not, and a zone without the math faces keeps the pilcrow line)
+//! already pass and must keep passing: T27b does not discharge the
+//! walk reason, T27c will with the render.
+
+mod support;
+
+use engine::{Engine, EngineOptions, FallbackDecision};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+/// The fixture styles: docDefaults give the default run the probe
+/// face at 11 pt and zero the paragraph spacing (the omml_walk
+/// shape - no line rule, so a math boundary carries no extra).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// One paragraph of raw run-level XML.
+fn paragraph(content: &str) -> String {
+    format!("<w:p>{content}</w:p>")
+}
+
+/// The flat zone of the L1 map probes: one italic letter.
+const ZONE_FLAT: &str = "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>";
+
+/// The merge probes: consecutive letters, then consecutive digits
+/// (L7 regime a - one run each, advance walks without gap).
+const ZONE_LETTERS: &str = "<m:oMath><m:r><m:t>ab</m:t></m:r></m:oMath>";
+const ZONE_DIGITS: &str = "<m:oMath><m:r><m:t>22</m:t></m:r></m:oMath>";
+
+/// The sci-10 fraction shape plus a trailing `+a` (the fraction as
+/// an atom: the next pen is its bar end plus G).
+const ZONE_FRACTION: &str = concat!(
+    r#"<m:oMath>"#,
+    r#"<m:r><m:t>x=</m:t></m:r>"#,
+    r#"<m:f>"#,
+    r#"<m:num><m:r><m:t>-b&#177;&#8730;&#916;</m:t></m:r></m:num>"#,
+    r#"<m:den><m:r><m:t>2a</m:t></m:r></m:den>"#,
+    r#"</m:f>"#,
+    r#"<m:r><m:t>+a</m:t></m:r>"#,
+    r#"</m:oMath>"#,
+);
+
+/// One superscript structure: base `c`, script `2` at 0.60 x 12.
+const ZONE_SUP: &str = concat!(
+    r#"<m:oMath>"#,
+    r#"<m:sSup>"#,
+    r#"<m:e><m:r><m:t>c</m:t></m:r></m:e>"#,
+    r#"<m:sup><m:r><m:t>2</m:t></m:r></m:sup>"#,
+    r#"</m:sSup>"#,
+    r#"</m:oMath>"#,
+);
+
+/// Writes the fixture faces: the two Liberation Serif probes of the
+/// L1 map (italic and regular) plus the paragraph's Probe face.
+fn math_dir(dir: &TempDir) {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write("LiberationSerif-Italic.ttf", &ttf(&FaceSpec::math_italic()));
+    dir.write("LiberationSerif.ttf", &ttf(&FaceSpec::math_regular()));
+}
+
+/// Composes a document with the given extra body XML. `math_faces`
+/// selects whether the Liberation probes sit next to Probe.ttf (the
+/// guard probe denies them).
+fn compose(dir: &TempDir, body: &str, math_faces: bool) -> engine::Composed {
+    if math_faces {
+        math_dir(dir);
+    } else {
+        dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    }
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles());
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The baselines of one page's lines, in twips.
+fn baselines(composed: &engine::Composed, page: usize) -> Vec<i32> {
+    composed.document.pages[page]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect()
+}
+
+/// The decision reasons as "Debug-of-feature@location" strings.
+fn reasons(composed: &engine::Composed) -> Vec<String> {
+    match &composed.decision {
+        FallbackDecision::Convert => Vec::new(),
+        FallbackDecision::Fallback(list) => list
+            .iter()
+            .map(|reason| format!("{:?}@{}", reason.feature, reason.location))
+            .collect(),
+    }
+}
+
+#[test]
+fn flat_zone_sits_on_the_pavement_box() {
+    let dir = TempDir::new("omml-line-flat");
+    let composed = compose(&dir, &paragraph(ZONE_FLAT), true);
+    assert_eq!(composed.document.pages.len(), 1, "one page");
+    assert_eq!(baselines(&composed, 0), vec![954]);
+}
+
+#[test]
+fn fraction_zone_grows_the_box_upward() {
+    let dir = TempDir::new("omml-line-fraction");
+    let composed = compose(&dir, &paragraph(ZONE_FRACTION), true);
+    assert_eq!(baselines(&composed, 0), vec![1087]);
+}
+
+#[test]
+fn superscript_zone_grows_the_box_upward() {
+    let dir = TempDir::new("omml-line-sup");
+    let composed = compose(&dir, &paragraph(ZONE_SUP), true);
+    assert_eq!(baselines(&composed, 0), vec![986]);
+}
+
+#[test]
+fn two_math_paragraphs_pitch_on_the_box_metrics() {
+    let dir = TempDir::new("omml-line-pitch");
+    let body = format!("{}{}", paragraph(ZONE_LETTERS), paragraph(ZONE_DIGITS));
+    let composed = compose(&dir, &body, true);
+    assert_eq!(baselines(&composed, 0), vec![954, 1260]);
+}
+
+#[test]
+fn zone_without_math_faces_keeps_the_pilcrow_line() {
+    let dir = TempDir::new("omml-line-guard");
+    let composed = compose(&dir, &paragraph(ZONE_FRACTION), false);
+    // The guard: the store resolves no Liberation face, so the zone
+    // does not compose and the pilcrow line of T27a stays.
+    assert_eq!(baselines(&composed, 0), vec![896]);
+    assert_eq!(
+        reasons(&composed),
+        vec!["Math(\"m:oMath\")@body[0]".to_owned()]
+    );
+}
+
+#[test]
+fn composed_zone_keeps_the_honest_math_reason() {
+    let dir = TempDir::new("omml-line-reason");
+    let composed = compose(&dir, &paragraph(ZONE_FRACTION), true);
+    // T27b composes the box but does not render it: the honest
+    // reason stands until T27c discharges it (the census gate).
+    assert_eq!(
+        reasons(&composed),
+        vec!["Math(\"m:oMath\")@body[0]".to_owned()]
+    );
+}
