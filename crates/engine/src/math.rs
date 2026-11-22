@@ -51,9 +51,6 @@ const MATH_SIZE_PT: f64 = 12.0;
 /// The inter-atom ink-to-ink gap (R-16 L7): G = 5/24 em.
 const GAP_EM: f64 = 5.0 / 24.0;
 
-/// The line-box pad (R-16 L8): ~1 pt per side.
-const BOX_PAD_PT: f64 = 1.0;
-
 /// The fraction bar (R-16 L3): the bottom sits 0.2533 em above the
 /// main baseline, the thickness is 0.05 em.
 const BAR_BOTTOM_EM: f64 = 0.2533;
@@ -97,9 +94,9 @@ pub(crate) struct MathFaces {
 /// font's ToUnicode/widths maps, exactly like the text walk.
 pub(crate) struct ComposedMath {
     pub render: RenderMath,
-    /// The ink top above the main baseline, pad included, in pt.
+    /// The ink top above the main baseline, in pt.
     pub box_ascent_pt: f64,
-    /// The ink bottom below the main baseline, pad included, in pt.
+    /// The ink bottom below the main baseline, in pt.
     pub box_descent_pt: f64,
     /// `(font index, glyph id, text, advance in em)` per atom, in
     /// document order.
@@ -184,7 +181,11 @@ struct BarDraft {
 
 /// The zone composer: accumulates atoms, bars and unmapped
 /// characters in one pen frame while tracking the ink span and the
-/// vertical ink box (relative to the zone's main baseline).
+/// vertical boxes (relative to the zone's main baseline): the ink
+/// union AND every row's flat-equivalent hhea box taken at that
+/// row's own baseline and size (the T27c errata of L8 - the sci-10
+/// page-5 pitch: the den row reserves its hhea descent, the script
+/// rows their hhea ascent, exactly like a flat row would).
 struct Composer<'a> {
     faces: &'a MathFaces,
     atoms: Vec<AtomDraft>,
@@ -194,6 +195,8 @@ struct Composer<'a> {
     ink_x1: f64,
     top_pt: f64,
     bottom_pt: f64,
+    row_top_pt: f64,
+    row_bottom_pt: f64,
 }
 
 impl<'a> Composer<'a> {
@@ -207,6 +210,8 @@ impl<'a> Composer<'a> {
             ink_x1: f64::NEG_INFINITY,
             top_pt: f64::NEG_INFINITY,
             bottom_pt: f64::NEG_INFINITY,
+            row_top_pt: f64::NEG_INFINITY,
+            row_bottom_pt: f64::NEG_INFINITY,
         }
     }
 
@@ -237,6 +242,15 @@ impl<'a> Composer<'a> {
         self.ink_x1 = self.ink_x1.max(ink_x1);
         self.top_pt = self.top_pt.max(-baseline_pt + ink.ink_y1_em * size_pt);
         self.bottom_pt = self.bottom_pt.max(baseline_pt - ink.ink_y0_em * size_pt);
+        // The T27c errata of L8: every row reserves its flat hhea box
+        // at its own baseline and size, ink or not - the den row's
+        // descent and the script rows' ascent are hhea rooms.
+        self.row_top_pt = self
+            .row_top_pt
+            .max(-baseline_pt + self.faces.ascent_em * size_pt);
+        self.row_bottom_pt = self
+            .row_bottom_pt
+            .max(baseline_pt + self.faces.descent_em * size_pt);
     }
 
     /// Composes one node sequence (R-16 L7): the first node starts
@@ -438,11 +452,18 @@ impl<'a> Composer<'a> {
         }
         self.top_pt = self.top_pt.max(sub.top_pt);
         self.bottom_pt = self.bottom_pt.max(sub.bottom_pt);
+        self.row_top_pt = self.row_top_pt.max(sub.row_top_pt);
+        self.row_bottom_pt = self.row_bottom_pt.max(sub.row_bottom_pt);
     }
 
     /// Normalizes the pen frame to the ink origin and builds the
-    /// render zone plus the line box (L8: the ink union floored at
-    /// the italic hhea pavement, padded ~1 pt per side).
+    /// render zone plus the line box (L8 with the T27c errata and
+    /// its probe2 correction: the union of the ink box, every row's
+    /// flat hhea box at its own baseline and size, and the
+    /// main-baseline hhea pavement - NO pad: the single-rule
+    /// departure of the probe measures the flat descent at exactly
+    /// `desc x 12`, and every clean transition closes within one
+    /// twip).
     fn finish(self) -> ComposedMath {
         let empty = self.atoms.is_empty() && self.bars.is_empty();
         let shift = if empty { 0.0 } else { self.ink_x0 };
@@ -481,8 +502,14 @@ impl<'a> Composer<'a> {
                 unmapped: self.unmapped,
                 width_tw: Twips::new(twips(width)),
             },
-            box_ascent_pt: self.top_pt.max(self.faces.ascent_em * MATH_SIZE_PT) + BOX_PAD_PT,
-            box_descent_pt: self.bottom_pt.max(self.faces.descent_em * MATH_SIZE_PT) + BOX_PAD_PT,
+            box_ascent_pt: self
+                .top_pt
+                .max(self.row_top_pt)
+                .max(self.faces.ascent_em * MATH_SIZE_PT),
+            box_descent_pt: self
+                .bottom_pt
+                .max(self.row_bottom_pt)
+                .max(self.faces.descent_em * MATH_SIZE_PT),
             notes,
         }
     }

@@ -1171,17 +1171,13 @@ pub(crate) fn compose_document(
                     location: format!("body[{block_index}]"),
                 });
             }
-            // T27a: the zone is model vocabulary but the formula
-            // renders nothing until T27c - the honest `Feature::Math`
-            // reasons at the host paragraph's body location, once per
-            // name (the zone element plus the out-of-perimeter kinds
-            // of R-16 Q1, pattern T21a).
-            for name in paragraph_math(paragraph) {
-                fallback_reasons.push(FallbackReason {
-                    feature: Feature::Math(name),
-                    location: format!("body[{block_index}]"),
-                });
-            }
+            // T27c (R-16 Q5): the zone-element reason is no longer
+            // pushed statically here - the segment walk below knows
+            // whether the zone composed, and only a zone that does
+            // not compose (the guard probe) or an out-of-perimeter
+            // construct keeps its honest reason. Zones in cells,
+            // notes and parts never compose: their own sites keep
+            // the static push.
             let resolved = styles.resolve_paragraph(paragraph);
             let (wrap_tw, wrap_pt) = wrap_widths[section_index];
             let thread = thread(&resolved, wrap_tw, wrap_pt);
@@ -1279,6 +1275,11 @@ pub(crate) fn compose_document(
 
             let mut flow_lines: Vec<LineFlow> = Vec::new();
             let mut placed_lines: Vec<ComposedLine> = Vec::new();
+            // T27c (R-16 Q5): the math reason names already pushed
+            // for this paragraph - the once-per-name dedup of T27a,
+            // now owned by the segment walk (a zone that composes
+            // discharges its zone-element reason).
+            let mut math_reason_names: Vec<String> = Vec::new();
             // T18c: the honored stop vocabulary of the paragraph -
             // its direct right stops (the corpus shape; every other
             // val keeps the space mirror, a declared lacuna).
@@ -1412,23 +1413,47 @@ pub(crate) fn compose_document(
                 // T27b (R-16 Q2): a math zone composes its own line -
                 // the unbreakable inline box, alone like an image
                 // (mixed text+zone is a declared lacuna, L10 is T27c
-                // territory). The honest `Feature::Math` reason of
-                // T27a stays whether the zone composes or not: T27c
-                // discharges it with the render.
+                // territory). T27c (Q5): a zone that composes renders
+                // - its atoms and bars draw - so the zone-element
+                // reason discharges; only the out-of-perimeter
+                // constructs keep theirs. A zone the guard probe
+                // rejects keeps the full T27a list.
                 if let Some(zone) = &segment.math {
                     let first = if number == 0 { first_box } else { None };
                     if let Some((flow, placed)) = walk.math_line(zone, first, &mut table)? {
                         flow_lines.push(flow);
                         placed_lines.push(placed);
+                        for name in &zone.unsupported {
+                            push_math_reason(
+                                &mut fallback_reasons,
+                                &mut math_reason_names,
+                                name,
+                                block_index,
+                            );
+                        }
                     } else {
                         // The guard probe failed: the store resolves
                         // no real Liberation face, so the zone does
                         // not compose - the pilcrow line of T27a
                         // stays (the hermetic fixtures without the
-                        // math faces).
+                        // math faces), and so does the honest reason.
                         let (flow, placed) = walk.pilcrow(&mut table)?;
                         flow_lines.push(flow);
                         placed_lines.push(placed);
+                        push_math_reason(
+                            &mut fallback_reasons,
+                            &mut math_reason_names,
+                            "m:oMath",
+                            block_index,
+                        );
+                        for name in &zone.unsupported {
+                            push_math_reason(
+                                &mut fallback_reasons,
+                                &mut math_reason_names,
+                                name,
+                                block_index,
+                            );
+                        }
                     }
                     continue;
                 }
@@ -1948,12 +1973,35 @@ fn merge_math_names(names: &mut Vec<String>, more: &[String]) {
     }
 }
 
-/// The math reason names of one paragraph (T27a, pattern T21a): the
-/// zone element name once when the paragraph carries any zone - the
-/// formulas render at T27c, until then the honest reason stands -
+/// Pushes one math reason of the body walk (T27c, R-16 Q5): the
+/// once-per-name dedup of T27a now lives at the segment level - a
+/// zone that composes discharges its zone-element name, so only
+/// the out-of-perimeter constructs (and the guard-probe rejections)
+/// reach the decision, at the host paragraph's body location.
+fn push_math_reason(
+    reasons: &mut Vec<FallbackReason>,
+    names: &mut Vec<String>,
+    name: &str,
+    block_index: usize,
+) {
+    if names.iter().any(|found| found == name) {
+        return;
+    }
+    names.push(name.to_owned());
+    reasons.push(FallbackReason {
+        feature: Feature::Math(name.to_owned()),
+        location: format!("body[{block_index}]"),
+    });
+}
+
+/// The math reason names of one paragraph (T27a, pattern T21a):
+/// the zone element name once when the paragraph carries any zone,
 /// plus every out-of-perimeter construct name recorded on the zones
 /// (R-16 Q1), deduplicated, first-encounter order. Hyperlink runs
-/// included.
+/// included. T27c: only the never-composing sites use this walk -
+/// tables (cells and nested tables) and the header/footer parts -
+/// while the body walk owns the discharge law at the segment level
+/// (`push_math_reason`).
 fn paragraph_math(paragraph: &Paragraph) -> Vec<String> {
     fn collect(run: &Run, names: &mut Vec<String>) {
         for content in &run.content {
@@ -3506,12 +3554,19 @@ impl Walk<'_> {
     }
 
     /// The flow/placement pair of one math zone line (T27b, R-16
-    /// Q2/L8): the zone is an unbreakable inline box blended with
-    /// the pilcrow exactly like an image line - the ascent grows to
-    /// `max(pilcrow ascent, zone ink top + ~1 pt pad)`, the descent
-    /// to `max(pilcrow descent, zone ink bottom + pad)` (the ink
-    /// union floored at the italic hhea pavement), the single step
-    /// is zero. `None` = the guard probe failed (the store resolves
+    /// Q2/L8 with the T27c errata and its probe2 correction): the
+    /// zone is an unbreakable inline box blended with the pilcrow
+    /// exactly like an image line - the ascent grows to
+    /// `max(pilcrow ascent, zone box ascent)`, the descent to
+    /// `max(pilcrow descent, zone box descent)` (the union of the
+    /// ink box, every row's flat hhea box at its own baseline, and
+    /// the main-baseline pavement, NO pad) - but the paragraph's
+    /// line rule keeps its boundary extra: the line carries the
+    /// pilcrow's `single_tw`, so a 276-auto paragraph adds
+    /// `trunc(0.15 x single)` at the boundary exactly like a text
+    /// line (probe2 on the golden master: 1.90 pt on Cambria 11 -
+    /// the sci-10 departures were 0.90 pt short with the extra
+    /// missing). `None` = the guard probe failed (the store resolves
     /// no real Liberation face): the caller keeps the pilcrow line
     /// of T27a.
     fn math_line(
@@ -3527,7 +3582,7 @@ impl Walk<'_> {
         let metrics = LineMetrics {
             ascent_pt: pilcrow.ascent_pt.max(composed.box_ascent_pt),
             descent_pt: pilcrow.descent_pt.max(composed.box_descent_pt),
-            single_tw: 0,
+            single_tw: pilcrow.single_tw,
         };
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),

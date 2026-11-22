@@ -19,25 +19,51 @@
 //! with the errate of the passo 0:
 //!
 //! - L2: the math size is 12.00 pt, fixed;
-//! - L8: the line box is the ink union floored at the hhea LSI
-//!   pavement (asc 1825/2048 em, desc 443/2048 em), padded ~1 pt per
-//!   side, blended with the pilcrow exactly like an image line (the
-//!   T19 pattern: `ascent = max(pilcrow 176, box)`, `descent =
-//!   max(pilcrow 44, box D)`, `single = 0`, boundary extra 0);
+//! - L8 (T27c errata, the sci-10 page-5 streams; second errata from
+//!   the probe2 golden measurement, TMP\t27\t27c\loprobe2): the line
+//!   box is the union of EVERY row's flat-equivalent hhea box taken
+//!   at that row's own baseline and size - the den row extends to
+//!   `den_baseline + desc x S_den`, the num and script rows to
+//!   `row_baseline + asc x S_row`, the ink union and the main-baseline
+//!   hhea pavement (asc 1825/2048 em, desc 443/2048 em) still floor
+//!   it - with NO pad: the single-rule departure of the probe
+//!   measures the flat descent at exactly `desc x 12` (2.596 pt,
+//!   2.598 measured) and every clean transition closes within one
+//!   twip. The line blends with the pilcrow like an image line
+//!   (`ascent = max(pilcrow 176, box)`, `descent = max(pilcrow 44,
+//!   box D)`) EXCEPT the paragraph's line rule keeps its boundary
+//!   extra: the math line carries the pilcrow's `single_tw`, so a
+//!   276-auto paragraph adds `trunc(0.15 x single)` at the boundary
+//!   exactly like a text line (the probe measures 1.90 pt on
+//!   Cambria 11 - the sci-10 departures were 0.90 pt short). The
+//!   ink-only reading of T27b is falsified by the golden pitch
+//!   between the two formula paragraphs (35.209 pt measured; the
+//!   row-hhea law predicts 35.228, the ink reading 31.04 -
+//!   TMP\t27\t27c\sci10-mcp-baselines.txt);
 //! - the probe faces carry the L1 map with every glyph coordinate a
 //!   multiple of 128 units, so each em x size lands on an integer
 //!   twip at 12 and 7.2 pt and the expectations below are exact.
 //!
 //! Expected baselines (first line = 720 + round_twips(ascent)):
 //!
-//! - flat zone `x`: ascent = 10.693359375 + 1 pt = 234 tw -> **954**
+//! - flat zone `x`: ascent = 10.693359375 = 213.87 tw -> **934**
 //!   (at RED the zone composes the pilcrow-only line, baseline 896);
-//! - fraction: the `√` ink tops at num baseline -6.835303125 -
-//!   0.875 x 12 -> ascent 17.335303125 + 1 = 367 tw -> **1087**;
+//! - fraction: the num row tops at its hhea flat box, 6.835303125 +
+//!   10.693359375 = 17.5286625 -> 350.57 tw -> **1071**;
 //! - superscript `c²`: the `2` at 7.2 pt on baseline -6.0 tops at
-//!   -12.3 -> ascent 12.3 + 1 = 266 tw -> **986**;
-//! - two math paragraphs (spacing 0 after, no line rule): pitch =
-//!   D 72 + A 234 + extra 0 -> second baseline **1260**.
+//!   its hhea flat box 6.0 + 6.416015625 = 12.416015625 -> 248.32
+//!   tw -> **968**;
+//! - two flat math paragraphs (spacing 0 after, no line rule): pitch
+//!   = round(D 51.91 + A 213.87) = 266 -> second baseline **1200**;
+//! - fraction then flat (T27c): the den row sinks the descent to its
+//!   hhea flat box 8.253759375 + 2.595703125 = 10.8494625 ->
+//!   pitch = round(D 216.99 + A 213.87) = 431 -> second baseline
+//!   **1502** (the measured sci-10 defect: the den row's hhea room);
+//! - two flat math paragraphs under a 276-auto rule: the boundary
+//!   extra of the departing math line is `trunc(0.15 x 220) = 33`
+//!   tw (the pilcrow single, Probe 11 pt) -> pitch 266 + 33 = 299
+//!   -> second baseline **1233** (the sci-10 departures: the rule
+//!   extra was missing entirely).
 //!
 //! RED stage: runtime - only the existing `Composed` surface is
 //! touched (baselines and the decision); the math geometry itself
@@ -165,21 +191,21 @@ fn flat_zone_sits_on_the_pavement_box() {
     let dir = TempDir::new("omml-line-flat");
     let composed = compose(&dir, &paragraph(ZONE_FLAT), true);
     assert_eq!(composed.document.pages.len(), 1, "one page");
-    assert_eq!(baselines(&composed, 0), vec![954]);
+    assert_eq!(baselines(&composed, 0), vec![934]);
 }
 
 #[test]
 fn fraction_zone_grows_the_box_upward() {
     let dir = TempDir::new("omml-line-fraction");
     let composed = compose(&dir, &paragraph(ZONE_FRACTION), true);
-    assert_eq!(baselines(&composed, 0), vec![1087]);
+    assert_eq!(baselines(&composed, 0), vec![1071]);
 }
 
 #[test]
 fn superscript_zone_grows_the_box_upward() {
     let dir = TempDir::new("omml-line-sup");
     let composed = compose(&dir, &paragraph(ZONE_SUP), true);
-    assert_eq!(baselines(&composed, 0), vec![986]);
+    assert_eq!(baselines(&composed, 0), vec![968]);
 }
 
 #[test]
@@ -187,7 +213,36 @@ fn two_math_paragraphs_pitch_on_the_box_metrics() {
     let dir = TempDir::new("omml-line-pitch");
     let body = format!("{}{}", paragraph(ZONE_LETTERS), paragraph(ZONE_DIGITS));
     let composed = compose(&dir, &body, true);
-    assert_eq!(baselines(&composed, 0), vec![954, 1260]);
+    assert_eq!(baselines(&composed, 0), vec![934, 1200]);
+}
+
+#[test]
+fn fraction_paragraph_pitches_on_the_den_row_hhea_box() {
+    let dir = TempDir::new("omml-line-fraction-pitch");
+    let body = format!("{}{}", paragraph(ZONE_FRACTION), paragraph(ZONE_FLAT));
+    let composed = compose(&dir, &body, true);
+    // T27c errata (the sci-10 page-5 defect): the descent of a
+    // fraction line is the den row's hhea flat box, not the den ink
+    // - `10.8494625` against the flat ascent `10.693359375`, pitch
+    // 431 tw.
+    assert_eq!(baselines(&composed, 0), vec![1071, 1502]);
+}
+
+#[test]
+fn math_boundary_carries_the_paragraph_rule_extra() {
+    let dir = TempDir::new("omml-line-rule-extra");
+    // The second errata of L8 (probe2): the math line keeps the
+    // paragraph's line rule at the boundary - a 276-auto rule adds
+    // `trunc(0.15 x single)` exactly like a text line, measured
+    // 1.90 pt on the sci-10 golden (the departures were 0.90 pt
+    // short with the extra missing).
+    let rule = r#"<w:pPr><w:spacing w:line="276" w:lineRule="auto"/></w:pPr>"#;
+    let body = format!(
+        "<w:p>{}{}</w:p><w:p>{}{}</w:p>",
+        rule, ZONE_LETTERS, rule, ZONE_DIGITS
+    );
+    let composed = compose(&dir, &body, true);
+    assert_eq!(baselines(&composed, 0), vec![934, 1233]);
 }
 
 #[test]

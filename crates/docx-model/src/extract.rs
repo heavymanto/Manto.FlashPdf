@@ -21,6 +21,7 @@
 //! (Sacra 2.5).
 
 use crate::document::{Block, Document};
+use crate::math::{MathNode, MathZone};
 use crate::paragraph::Paragraph;
 use crate::run::{Run, RunContent};
 
@@ -84,10 +85,39 @@ fn run_text(run: &Run, text: &mut String) {
             | RunContent::EndnoteRef(_)
             | RunContent::Image(_)
             | RunContent::Textbox(_) => {}
-            // T27a: the math zone text stays out of the R-13 channel
-            // until T27c (Q5: the mirror golden extension and the
-            // deliberate re-freeze belong to that stage).
-            RunContent::Math(_) => {}
+            // T27c (R-16 Q5): every `m:t` of the zone flows in the
+            // R-13 channel in document order - num before den, base
+            // before script - the same walk the golden mirror
+            // extends (pattern T22c). The renderer draws the same
+            // text through its ToUnicode voices.
+            RunContent::Math(zone) => math_text(zone, text),
         }
     }
+}
+
+/// The zone text in document order (T27c, R-16 Q5): every text run
+/// of the typed tree, numerator before denominator, base before
+/// script - the reading order the reference's own extraction
+/// channel produces on the stacked fragments.
+fn math_text(zone: &MathZone, text: &mut String) {
+    fn node_text(nodes: &[MathNode], text: &mut String) {
+        for node in nodes {
+            match node {
+                MathNode::TextRun(value) => text.push_str(value),
+                MathNode::Fraction { num, den } => {
+                    node_text(num, text);
+                    node_text(den, text);
+                }
+                MathNode::Sup { base, sup } => {
+                    node_text(base, text);
+                    node_text(sup, text);
+                }
+                MathNode::Sub { base, sub } => {
+                    node_text(base, text);
+                    node_text(sub, text);
+                }
+            }
+        }
+    }
+    node_text(&zone.nodes, text);
 }

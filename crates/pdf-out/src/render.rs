@@ -26,7 +26,8 @@ use subsetter::GlyphRemapper;
 
 use crate::numbers::{color4, mm100_roundtrip, round4, trunc3};
 use crate::types::{
-    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImageXObject, RenderPage,
+    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImageXObject, RenderMath,
+    RenderPage,
 };
 use crate::underline::underline_geometry;
 
@@ -164,6 +165,13 @@ fn used_glyphs(document: &RenderDocument) -> Result<Vec<BTreeSet<u16>>, PdfOutEr
             for run in &line.runs {
                 note_used_run(run, document, page_index, "body", &mut used)?;
             }
+            // T27c (R-16): the math atoms subset like the body
+            // glyphs (pattern T22f) - every atom glyph must carry
+            // its ToUnicode entry and /W width before a single PDF
+            // byte is written.
+            for math in &line.math {
+                note_used_math(math, document, page_index, &mut used)?;
+            }
         }
         // T22f: the textbox lines subset like the body ones - a
         // glyph shown inside a box must be in the subset too.
@@ -229,6 +237,40 @@ fn note_used_run(
             )));
         }
         used[run.font].insert(glyph.id);
+    }
+    Ok(())
+}
+
+/// The math-zone law of pass 1 (T27c, R-16): the referenced face
+/// exists and every atom glyph carries ToUnicode and /W - the
+/// textbox pattern of T22f, with the zone named in the diagnostics.
+fn note_used_math(
+    math: &RenderMath,
+    document: &RenderDocument,
+    page_index: usize,
+    used: &mut [BTreeSet<u16>],
+) -> Result<(), PdfOutError> {
+    for atom in &math.atoms {
+        let Some(font) = document.fonts.get(atom.font) else {
+            return Err(PdfOutError::InvalidDocument(format!(
+                "page {page_index} (math): atom references font {} but the document has {}",
+                atom.font,
+                document.fonts.len()
+            )));
+        };
+        if !font.to_unicode.contains_key(&atom.glyph) {
+            return Err(PdfOutError::InvalidDocument(format!(
+                "page {page_index} (math): font {} ({}): math atom glyph {} is used but has no ToUnicode entry",
+                atom.font, font.name, atom.glyph
+            )));
+        }
+        if !font.widths.contains_key(&atom.glyph) {
+            return Err(PdfOutError::InvalidDocument(format!(
+                "page {page_index} (math): font {} ({}): math atom glyph {} is used but has no /W width entry",
+                atom.font, font.name, atom.glyph
+            )));
+        }
+        used[atom.font].insert(atom.glyph);
     }
     Ok(())
 }
@@ -673,8 +715,62 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 });
             }
         }
+
+        // T27c (R-16 L11): the math atoms draw like body glyphs -
+        // one Tf/Tm/show per atom, the subset cid on the atom's own
+        // baseline. The `baseline_pt` is down-positive from the line
+        // baseline, the page-space y goes through the T22h law like
+        // every operand. The ink is black: R-16 does not model the
+        // zone color and the only carrier's ink is black (declared
+        // lacuna, like the pBdr filetto default of T12c). The
+        // unmapped characters emit nothing - they are composition
+        // transparency, not ink.
+        for math in &line.math {
+            if !math.atoms.is_empty() {
+                content.set_fill_rgb(0.0, 0.0, 0.0);
+            }
+            for atom in &math.atoms {
+                let font_name = format!("F{}", atom.font);
+                content.set_font(Name(font_name.as_bytes()), round4(atom.size_pt) as f32);
+                let x = round4(atom.x_tw.to_points());
+                let y = ylaw.y(round4(height - baseline - atom.baseline_pt));
+                content.set_text_matrix([1.0, 0.0, 0.0, 1.0, x as f32, y as f32]);
+                let cid = context.subsets[atom.font]
+                    .remapper
+                    .get(atom.glyph)
+                    .expect("pass 1 validated every math atom");
+                content.show(Str(&cid.to_be_bytes()));
+            }
+        }
     }
     content.end_text();
+
+    // T27c (R-16 L3): every fraction bar is one black `f*` filled
+    // rectangle - the golden master's own channel (`re` ... `f*`,
+    // `TMP\t27\passo0\sci10-golden-stream-report.txt`: w=39.550
+    // h=0.598). The `top_pt` is down-positive from the line
+    // baseline; the rect's bottom-left sits `top + thickness` below
+    // the top, through the T22h y law like every page-space operand.
+    for line in &page.lines {
+        let baseline = round4(line.baseline_tw.to_points());
+        for math in &line.math {
+            for bar in &math.bars {
+                let x = round4(bar.x0_tw.to_points());
+                let y = ylaw.y(round4(height - baseline - bar.top_pt - bar.thickness_pt));
+                let width = round4(bar.x1_tw.to_points() - bar.x0_tw.to_points());
+                content.save_state();
+                content.set_fill_rgb(0.0, 0.0, 0.0);
+                content.rect(
+                    x as f32,
+                    y as f32,
+                    width as f32,
+                    round4(bar.thickness_pt) as f32,
+                );
+                content.fill_nonzero();
+                content.restore_state();
+            }
+        }
+    }
 
     // The floating (anchored) images with behind_doc=true:
     // drawn BEFORE the text (Z-order: behind document).

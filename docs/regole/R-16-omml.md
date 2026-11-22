@@ -185,6 +185,36 @@ Verificato su 11 transizioni delle sonde F01–F11 + oMathPara + inline, residui
 ≤ ±0,05 pt (es. F01→F02: 2,596 + 10 + 10,69 + 2 = 25,29 vs 25,274 misurati;
 F10→inline con frazioni: 40,36 vs 40,377).
 
+> **Errata T27c (prima, 22 nov 2026 — ratifica differita alla revisione di
+> serie T27).** La lettura «box d'inchiostro» è falsificata dal pitch fra le
+> due ¶ formula di sci-10 p.5 (golden 35,209 pt; la lettura ink predice
+> 31,04, la legge righe 35,23 — `TMP\t27\t27c\`). Il box è l'**unione di:
+> inchiostro, hhea-flat di OGNI riga della zona alla propria baseline e al
+> proprio corpo** (num/sup in su: `row_baseline + asc × S_riga`; den/sub in
+> giù: `row_baseline + desc × S_riga`) **e pavimento hhea main** (asc
+> 0,891 / desc 0,216 em a 12 pt).
+>
+> **Errata T27c (seconda, 22 nov 2026 — ratifica differita alla revisione di
+> serie T27).** Sonda deliberata sul golden master (`TMP\t27\t27c\loprobe2\`:
+> DOCX dal template sci-10, zone di ogni forma incorniciate da ¶ body, tutte
+> prime istanze, conversione LO 26.2.6.3, 10 transizioni pulite chiuse entro
+> ±0,08 pt):
+>
+> 1. **Nessun pad**: l'uscita della zona flat da ¶ a regola `single` misura
+>    D = desc × 12 = 2,596 pt esatto al twip (2,598 misurati); ogni
+>    transizione chiude entro 1–2 twip senza alcun termine aggiuntivo.
+> 2. **Il confine di uscita si misura dalla baseline MAIN della zona** (non
+>    dalla riga den): frac→body = D_zone(10,849) + A_body + extra + after.
+> 3. **La ¶ math eredita la regola di riga del documento**: l'extra al
+>    confine R-04 (276-auto → `trunc(0,15 × single)`) si applica in arrivo e
+>    in uscita con il single del ¶ ospite (Cambria 11 → 1,90 pt misurati).
+>    La riga math porta quindi il `single_tw` del pilcrow, non zero.
+>
+> Diagnosi dei difetti MCP che le due errate chiudono (sci-10 p.5): arrivo
+> +0,96 pt = pad sull'ascesa; uscita −0,90 pt = pad sulla discesa meno extra
+> di regola mancante; il pitch intra-formule tornava per compensazione
+> quasi esatta dei due errori (+2 pad − 1,9 extra).
+
 ### L9 — oMathPara
 
 `m:oMathPara` è un **wrapper trasparente**: nessuna spaziatura verticale
