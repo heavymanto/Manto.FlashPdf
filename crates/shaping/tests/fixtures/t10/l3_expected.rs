@@ -237,7 +237,7 @@ pub const EXPECTED: &[ExpectedDoc] = &[
     ExpectedDoc {
         tier: "synthetic",
         id: "sci-10",
-        not_comparable: &[],
+        not_comparable: &[48, 49],
         divergent: &[(17, R_BR_PAGE)],
     },
     ExpectedDoc {

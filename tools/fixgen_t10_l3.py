@@ -1,6 +1,19 @@
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 heavymanto
+#
+# This program is free software: you can redistribute it and/or modify it
+# under the terms of the GNU Affero General Public License, version 3,
+# as published by the Free Software Foundation.
+#
+# This program is distributed in the hope that it will be useful, but
+# WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+# Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public
+# License along with this program. If not, see
+# <https://www.gnu.org/licenses/>.
 """Freeze the T10 L3 expected classes into the Rust fixture (I-05, R-14).
 
 Reads the measured report the L3 gate writes
@@ -134,7 +147,12 @@ EXPECTED_TOTALS = {
     # equal-width column grid is modeled end to end; one vert-align
     # paragraph inside a two-column section closed with it (3 -> 2).
 }
-EXPECTED_NOT_COMPARABLE = 16
+EXPECTED_NOT_COMPARABLE = 18
+# 16 + 2 (T27c, 22 Nov 2026): the mirror golden now reads the OMML
+# zones (R-16 Q5, pattern T22c), so the two math paragraphs of
+# synthetic/sci-10 (48, 49) leave the aligned-with-zero-lines class
+# and become honestly not-comparable - the stacked fragments of the
+# reference's fraction never reconstruct the concatenated zone text.
 
 # ---------------------------------------------------------------- read report
 divergent = collections.defaultdict(dict)  # label -> {para: flags}
@@ -251,9 +269,21 @@ const_names = {
 
 out = []
 out.append(
-    """// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+    """// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
 
 //! The frozen expected classes of the T10 L3 corpus gate (R-14):
 //! which paragraphs of each document the channel cannot compare,
