@@ -31,12 +31,22 @@ use crate::types::{
 /// metric-compatible OFL substitutes. It fires only when the family
 /// is absent from every source (D4) — on the bench it never fires,
 /// every family the corpus requests is installed.
-const SUBSTITUTIONS: [(&str, &str); 5] = [
+///
+/// T28b, errata ratified with the T28 series (23 Nov 2026): the
+/// three legacy-name rows are ALIASES of installed families, not OFL
+/// substitutes — "Arial MT"/"ArialMT" are the PostScript-era
+/// spellings of Arial, "Courier" the GDI map to Courier New. They
+/// exist because real documents (DOCK-ADV) steer whole styles
+/// through them and LibreOffice resolves them to the real families.
+const SUBSTITUTIONS: [(&str, &str); 8] = [
     ("Calibri", "Carlito"),
     ("Cambria", "Caladea"),
     ("Arial", "Liberation Sans"),
     ("Times New Roman", "Liberation Serif"),
     ("Courier New", "Liberation Mono"),
+    ("Arial MT", "Arial"),
+    ("ArialMT", "Arial"),
+    ("Courier", "Courier New"),
 ];
 
 /// The family of the deterministic LastResort fallback (R-10 4.5).
