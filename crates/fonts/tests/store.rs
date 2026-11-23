@@ -449,6 +449,68 @@ fn both_nameid_1_and_nameid_16_index_the_face() {
     assert!(!selected.approximated);
 }
 
+/// T28a, errata R-10 par. 4.4 (ratified 23 Nov 2026): in a bucket
+/// merged by a nameID 16 collision, the face whose nameID 1 IS the
+/// requested family wins — the typographic alias only makes the
+/// family findable, it never outranks the primary registration. Bench
+/// evidence: ARIALN.TTF (nameID 1 "Arial Narrow", nameID 16 "Arial")
+/// sorts before arial.ttf in byte-lexicographic order and stole every
+/// "Arial" selection with `approximated = false`.
+#[test]
+fn nameid_1_face_wins_the_merged_bucket_over_the_nameid_16_alias() {
+    let dir = TempDir::new("t28a-precedence");
+    // The colliding file sorts FIRST: the bench condition (ARIALN.TTF
+    // precedes arial.ttf in the deterministic scan order).
+    let mut narrow = FontSpec::new("Arial Narrow", "Regular");
+    narrow.typographic_family = Some("Arial".to_string());
+    dir.write("a-colliding-narrow.ttf", &ttf(&narrow));
+    dir.write("b-real-arial.ttf", &ttf(&FontSpec::new("Arial", "Regular")));
+    let store = open_store(vec![dir.path().to_path_buf()], None);
+
+    let selected = store.select("Arial", FontStyle::default());
+    assert_eq!(
+        selected.path.file_name().and_then(|n| n.to_str()),
+        Some("b-real-arial.ttf"),
+        "the nameID 1 face must win the merged bucket"
+    );
+    assert!(!selected.approximated);
+
+    // The narrow family keeps its own bucket and still resolves.
+    let narrow_sel = store.select("Arial Narrow", FontStyle::default());
+    assert_eq!(
+        narrow_sel.path.file_name().and_then(|n| n.to_str()),
+        Some("a-colliding-narrow.ttf")
+    );
+}
+
+/// T28a, errata R-10 par. 4.4: the alias never competes on style
+/// either — when the bucket holds primary faces, the selection runs
+/// on them alone (approximating a missing style) before any alias
+/// face is considered.
+#[test]
+fn merged_bucket_selection_runs_on_primary_faces_only() {
+    let dir = TempDir::new("t28a-style");
+    let mut narrow_bold = FontSpec::new("Arial Narrow", "Bold");
+    narrow_bold.typographic_family = Some("Arial".to_string());
+    dir.write("a-colliding-narrow-bold.ttf", &ttf(&narrow_bold));
+    dir.write("b-real-arial.ttf", &ttf(&FontSpec::new("Arial", "Regular")));
+    let store = open_store(vec![dir.path().to_path_buf()], None);
+
+    let selected = store.select(
+        "Arial",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
+    assert_eq!(
+        selected.path.file_name().and_then(|n| n.to_str()),
+        Some("b-real-arial.ttf"),
+        "a missing style is approximated on the primary face, not borrowed from the alias"
+    );
+    assert!(selected.approximated);
+}
+
 /// R-10 par. 4.6: every family of vertical metrics is exposed in font
 /// units straight from the file (which one governs the line height is
 /// deferred to R-11/T11, D7).
