@@ -166,18 +166,21 @@ impl FontStore {
     fn last_resort(&self, requested: &str) -> ResolvedFamily {
         for source in &self.sources {
             if let Some(entry) = source.lookup(LAST_RESORT_FAMILY) {
-                let face = entry
-                    .face_indices
+                // T28a: primary faces first (the entry helper applies
+                // the errata precedence); the fallback Regular face
+                // comes from the eligible list, never a shadowed alias.
+                let faces = entry.faces(source);
+                let face = faces
                     .iter()
-                    .map(|&index| &source.faces[index])
                     .find(|face| !face.style.bold && !face.style.italic)
-                    .unwrap_or_else(|| &source.faces[entry.face_indices[0]]);
+                    .unwrap_or(&faces[0])
+                    .clone();
                 return ResolvedFamily {
                     requested: requested.to_string(),
                     family: entry.canonical.clone(),
                     origin: FontOrigin::LastResort,
                     substituted: None,
-                    faces: vec![face_info(face)],
+                    faces: vec![face],
                 };
             }
         }

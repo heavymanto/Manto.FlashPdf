@@ -52,18 +52,40 @@ impl IndexedFace {
 
 /// One family key inside a source: the canonical spelling that
 /// produced the key plus the faces answering to it, in scan order.
+///
+/// T28a, errata R-10 par. 4.4: `face_indices` holds the PRIMARY
+/// registrations — faces whose nameID 1 folds to this key. The
+/// typographic aliases (nameID 16) live in `alias_indices`: they make
+/// the family findable but never outrank a primary face, so a bucket
+/// merged by a collision (ARIALN.TTF answering to "Arial") selects
+/// its primary faces whenever it has any.
 #[derive(Debug, Clone)]
 pub(crate) struct FamilyEntry {
     pub canonical: String,
     pub face_indices: Vec<usize>,
+    /// Faces registered only through nameID 16.
+    pub alias_indices: Vec<usize>,
 }
 
 impl FamilyEntry {
     pub fn faces(&self, source: &Source) -> Vec<FaceInfo> {
-        self.face_indices
+        let indices = self.indices();
+        indices
             .iter()
             .map(|&index| source.faces[index].info())
             .collect()
+    }
+
+    /// The faces eligible for selection: the primary ones when the
+    /// bucket has any, else the aliases (an alias-only bucket — the
+    /// R-10 par. 5 "Carlito Display"/"Carlito" case — resolves on its
+    /// aliases alone).
+    pub fn indices(&self) -> &Vec<usize> {
+        if self.face_indices.is_empty() {
+            &self.alias_indices
+        } else {
+            &self.face_indices
+        }
     }
 }
 
@@ -182,9 +204,9 @@ fn index_file(path: &Path, source: &mut Source, notes: &mut Vec<FontNote>) {
         };
         if let Some(indexed) = extract_face(&face, path, face_index) {
             let index = source.faces.len();
-            register(source, &indexed.family, index);
+            register(source, &indexed.family, index, true);
             if let Some(typographic) = &indexed.typographic_family {
-                register(source, typographic, index);
+                register(source, typographic, index, false);
             }
             source.faces.push(indexed.face);
             indexed_any = true;
@@ -306,19 +328,38 @@ fn name_string(face: &ttf_parser::Face, id: u16) -> Option<String> {
 }
 
 /// Registers one face under a family key (folded), keeping the
-/// canonical spelling that first produced the key.
-fn register(source: &mut Source, family: &str, face_index: usize) {
+/// canonical spelling that first produced the key. A primary
+/// registration (nameID 1) outranks an alias one (nameID 16, T28a
+/// errata R-10 par. 4.4): a face already filed as primary ignores a
+/// later alias re-registration under the same folded key, and a
+/// primary registration promotes the face out of the alias list.
+fn register(source: &mut Source, family: &str, face_index: usize, primary: bool) {
     let key = fold(family);
     source
         .families
         .entry(key)
         .and_modify(|entry| {
-            if !entry.face_indices.contains(&face_index) {
+            if entry.face_indices.contains(&face_index) {
+                return;
+            }
+            if primary {
                 entry.face_indices.push(face_index);
+                entry.alias_indices.retain(|&index| index != face_index);
+            } else if !entry.alias_indices.contains(&face_index) {
+                entry.alias_indices.push(face_index);
             }
         })
         .or_insert_with(|| FamilyEntry {
             canonical: family.to_string(),
-            face_indices: vec![face_index],
+            face_indices: if primary {
+                vec![face_index]
+            } else {
+                Vec::new()
+            },
+            alias_indices: if primary {
+                Vec::new()
+            } else {
+                vec![face_index]
+            },
         });
 }
