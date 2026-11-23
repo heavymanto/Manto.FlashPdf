@@ -53,7 +53,7 @@
 
 mod support;
 
-use docx_model::{Border, BorderStyle, Color, VMerge};
+use docx_model::{Border, BorderStyle, Color, HeightRule, TrHeight, VMerge};
 use docx_styles::CellMargins;
 use engine::compose::{ComposedTable, ComposedTableCell};
 use engine::{Composed, Engine, EngineOptions, FallbackDecision};
@@ -633,4 +633,73 @@ fn a_table_without_a_grid_is_not_composed() {
     let composed = fixture(&dir, &body);
     assert!(composed.tables.is_empty());
     assert!(matches!(composed.decision, FallbackDecision::Fallback(_)));
+}
+
+#[test]
+fn compose_feeds_the_row_height_declaration() {
+    // T28c: the parser's `w:trHeight`/`w:tblHeader` travel through
+    // the composition into the paginator's input; the natural
+    // `height_tw` stays content-only (the declared height inflates
+    // the layout, not the T17c composition).
+    let dir = TempDir::new("trheight-feed");
+    let body = table(
+        &[4000],
+        &format!(
+            concat!(
+                r#"<w:tr><w:trPr><w:trHeight w:val="284" w:hRule="exact"/>"#,
+                r#"<w:tblHeader/></w:trPr>{}</w:tr><w:tr>{}</w:tr>"#,
+            ),
+            cell(4000, "", &para("alpha")),
+            cell(4000, "", &para("beta")),
+        ),
+    );
+    let composed = fixture(&dir, &body);
+    let rows = &the_table(&composed).rows;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0].tr_height,
+        Some(TrHeight {
+            val: Twips::new(284),
+            rule: HeightRule::Exact,
+        })
+    );
+    assert!(rows[0].tbl_header, "the header flag travels");
+    assert_eq!(rows[1].tr_height, None);
+    assert!(!rows[1].tbl_header);
+    assert_eq!(rows[0].height_tw, 220, "the natural height is content-only");
+}
+
+#[test]
+fn declared_row_height_reaches_the_page_strokes() {
+    // T28c law L3, end to end: `exact 284` makes the row-0/row-1
+    // boundary sit 284 tw below the table top (the natural row is
+    // 220 + the 10 tw border stroke band reads the layout boundary);
+    // row 1 keeps its natural height.
+    let dir = TempDir::new("trheight-strokes");
+    let body = table(
+        &[4000],
+        &format!(
+            concat!(
+                r#"<w:tr><w:trPr><w:trHeight w:val="284" w:hRule="exact"/>"#,
+                r#"<w:tblHeader/></w:trPr>{}</w:tr><w:tr>{}</w:tr>"#,
+            ),
+            cell(4000, "", &para("alpha")),
+            cell(4000, "", &para("beta")),
+        ),
+    );
+    let composed = fixture(&dir, &body);
+    assert_eq!(composed.document.pages.len(), 1);
+    let strokes: Vec<i32> = composed.document.pages[0]
+        .tables
+        .iter()
+        .flat_map(|table| &table.horizontals)
+        .map(|stroke| stroke.top_tw.get())
+        .collect();
+    assert_eq!(strokes.len(), 3, "top, row boundary, bottom");
+    assert_eq!(strokes[1] - strokes[0], 284, "law L3: the box is exactly H");
+    assert_eq!(
+        strokes[2] - strokes[1],
+        230,
+        "the undeclared row keeps the natural 220 + 10 border geometry"
+    );
 }

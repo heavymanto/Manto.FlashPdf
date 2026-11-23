@@ -248,6 +248,8 @@ fn table_in_multicolumn_section_resets_to_column_one() {
                 paragraphs: vec![cell_para],
                 blocks: Vec::new(),
             }],
+            tr_height: None,
+            tbl_header: false,
         }],
         nested: None,
     };

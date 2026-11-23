@@ -217,6 +217,8 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                     width: TableWidth::Auto,
                     content: vec![Block::Paragraph(Paragraph::default())],
                 }],
+                tr_height: None,
+                tbl_header: false,
             },
             TableRow {
                 cells: vec![
@@ -246,6 +248,8 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                         })],
                     },
                 ],
+                tr_height: None,
+                tbl_header: false,
             },
         ],
         style_id: Some("Grigliatabella".to_owned()),

@@ -459,6 +459,8 @@ fn table(count: usize) -> TableFlow {
                     }],
                     blocks: Vec::new(),
                 }],
+                tr_height: None,
+                tbl_header: false,
             })
             .collect(),
         nested: None,

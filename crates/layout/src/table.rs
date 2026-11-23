@@ -84,11 +84,19 @@ pub struct NestedGeometry {
 /// One table row (I-06 amendment, T17d): its cells. The row height is
 /// not carried - the paginator recomputes it from the placed lines
 /// (the engine's `height_tw` stays with the T17c composition, a
-/// declared duplication like `round_twips`).
+/// declared duplication like `round_twips`). T28c: the declared row
+/// height (`w:trHeight`) and the header flag (`w:tblHeader`) travel
+/// here for the vertical laws L1-L6.
 #[derive(Debug, Clone)]
 pub struct TableRowFlow {
     /// Cells, left to right.
     pub cells: Vec<TableCellFlow>,
+    /// Declared row height (T28c laws L1-L4); `None` = content
+    /// height only.
+    pub tr_height: Option<docx_model::TrHeight>,
+    /// Header-row flag (T28c laws L5/L6): the leading run from row 0
+    /// repeats at the top of every continuation page.
+    pub tbl_header: bool,
 }
 
 /// One table cell (I-06 amendment, T17d): its composed paragraphs. A

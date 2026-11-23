@@ -29,6 +29,10 @@ docx-model = { path = "../docx-model" }
 shaping = { path = "../shaping" }
 
 [dev-dependencies]
+# T28c: the row-height tests build `Twips` values for the
+# `docx_model::TrHeight` fixture - the unit crate, test side only
+# (the layout core stays on plain `i32` twips).
+mantoconvert-units = { path = "../mantoconvert-units" }
 # Test side only, L3 corpus gate behind `bench` (I-06 verify plan):
 # the package layer, the style resolution and the font store that
 # compose the corpus documents into `layout::Document`. The gate is

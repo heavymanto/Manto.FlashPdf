@@ -526,9 +526,11 @@ fn legacy_name_rows_substitute_to_the_real_family() {
     write_regular(&dir, "courier-new.ttf", "Courier New");
     let store = open_store(vec![dir.path().to_path_buf()], None);
 
-    for (requested, substitute) in
-        [("Arial MT", "Arial"), ("ArialMT", "Arial"), ("Courier", "Courier New")]
-    {
+    for (requested, substitute) in [
+        ("Arial MT", "Arial"),
+        ("ArialMT", "Arial"),
+        ("Courier", "Courier New"),
+    ] {
         let resolved = store.resolve(requested);
         assert!(
             !matches!(resolved.origin, FontOrigin::LastResort),

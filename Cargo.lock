@@ -1547,6 +1547,7 @@ dependencies = [
  "docx-model",
  "docx-styles",
  "fonts",
+ "mantoconvert-units",
  "ooxml-pkg",
  "shaping",
 ]

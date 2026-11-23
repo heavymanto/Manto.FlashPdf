@@ -140,6 +140,8 @@ fn nested_cell(count: usize) -> TableCellFlow {
 fn nested_row(count: usize) -> TableRowFlow {
     TableRowFlow {
         cells: vec![nested_cell(count)],
+        tr_height: None,
+        tbl_header: false,
     }
 }
 
@@ -180,7 +182,11 @@ fn host_cell_table_only() -> TableCellFlow {
 
 /// One host row of the given cells.
 fn host_row(cells: Vec<TableCellFlow>) -> TableRowFlow {
-    TableRowFlow { cells }
+    TableRowFlow {
+        cells,
+        tr_height: None,
+        tbl_header: false,
+    }
 }
 
 /// The host table: border 10 tw, left offset -108, grid
@@ -508,6 +514,8 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
         grid: vec![1500, 1500],
         rows: vec![TableRowFlow {
             cells: vec![middle_cell],
+            tr_height: None,
+            tbl_header: false,
         }],
         nested: Some(NestedGeometry {
             left_rel_tw: 108,

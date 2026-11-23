@@ -918,6 +918,12 @@ pub struct ComposedTableRow {
     pub height_tw: i32,
     /// Cells, left to right.
     pub cells: Vec<ComposedTableCell>,
+    /// Declared row height (`w:trHeight`, T28c laws L1-L4): travels
+    /// to the paginator's flow; the natural `height_tw` above stays
+    /// content-only.
+    pub tr_height: Option<docx_model::TrHeight>,
+    /// Header-row flag (`w:tblHeader`, T28c laws L5/L6).
+    pub tbl_header: bool,
 }
 
 /// One composed table cell (T17c): the merged geometry and the
@@ -2915,7 +2921,12 @@ fn compose_table(
             cells.push(composed);
             column = end;
         }
-        rows.push(ComposedTableRow { height_tw, cells });
+        rows.push(ComposedTableRow {
+            height_tw,
+            cells,
+            tr_height: row.tr_height,
+            tbl_header: row.tbl_header,
+        });
     }
     // T22b: the host-cell geometry of a nested table, in the
     // HOST's border-edge coordinates (the host's grid origin):
@@ -2972,6 +2983,8 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
             .rows
             .iter()
             .map(|row| TableRowFlow {
+                tr_height: row.tr_height,
+                tbl_header: row.tbl_header,
                 cells: row
                     .cells
                     .iter()

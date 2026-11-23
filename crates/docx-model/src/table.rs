@@ -41,6 +41,41 @@ pub struct Table {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TableRow {
     pub cells: Vec<TableCell>,
+    /// Row height declaration (`w:trHeight`, T28c laws L1-L4);
+    /// `None` = the row is content-height only.
+    pub tr_height: Option<TrHeight>,
+    /// Header-row flag (`w:tblHeader`, T28c laws L5/L6): the rows of
+    /// the leading run that starts at row 0 repeat at the top of
+    /// every continuation page of the table.
+    pub tbl_header: bool,
+}
+
+/// A declared row height (`w:trHeight`, I-02 amendment T28c).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrHeight {
+    /// Declared height in twips (`w:val`).
+    pub val: Twips,
+    /// How the value applies (`w:hRule`); absent means `AtLeast`
+    /// (law L7).
+    pub rule: HeightRule,
+}
+
+/// How a declared row height applies (T28c passo 0, laws L1-L3/L7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HeightRule {
+    /// Minimum height of the row's content area: the content bottom
+    /// is `b + bt + max(stack, H)` (law L1); below the stack it is a
+    /// no-op (law L2). The ECMA-376 default when `w:hRule` is
+    /// absent (law L7).
+    #[default]
+    AtLeast,
+    /// Exact row box: the content bottom is `b + H` regardless of
+    /// the content, which anchors naturally and may overflow below
+    /// (law L3).
+    Exact,
+    /// The value is ignored, the height is content-driven
+    /// (ECMA-376; declared gap, verbale lacuna 1).
+    Auto,
 }
 
 /// One table cell (I-02 decision 3): nested blocks live in the

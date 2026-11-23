@@ -350,7 +350,11 @@ fn compose_table(
             });
             column = end;
         }
-        rows.push(TableRowFlow { cells });
+        rows.push(TableRowFlow {
+            cells,
+            tr_height: None,
+            tbl_header: false,
+        });
     }
     Some(TableFlow {
         section,

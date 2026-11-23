@@ -160,7 +160,11 @@ fn continue_cell() -> TableCellFlow {
 
 /// One row of cells.
 fn row(cells: Vec<TableCellFlow>) -> TableRowFlow {
-    TableRowFlow { cells }
+    TableRowFlow {
+        cells,
+        tr_height: None,
+        tbl_header: false,
+    }
 }
 
 /// One single-column row of `count` lines.
