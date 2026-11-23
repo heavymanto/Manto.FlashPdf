@@ -511,6 +511,53 @@ fn merged_bucket_selection_runs_on_primary_faces_only() {
     assert!(selected.approximated);
 }
 
+/// T28b, errata R-10 par. 4.3 (ratified with the T28 series, 23 Nov
+/// 2026): legacy name rows — "Arial MT"/"ArialMT" are the PostScript
+/// era spellings of Arial, "Courier" the GDI map to Courier New.
+/// LibreOffice resolves them to the real families on the bench
+/// (golden DDS1 embeds ArialMT); the store must resolve them through
+/// the substitution table instead of falling back to LastResort
+/// Carlito (bench evidence: TMP/dock-adv/fontprobe-after.txt).
+#[test]
+fn legacy_name_rows_substitute_to_the_real_family() {
+    let dir = TempDir::new("t28b-alias");
+    write_regular(&dir, "arial.ttf", "Arial");
+    dir.write("arial-bold.ttf", &ttf(&FontSpec::new("Arial", "Bold")));
+    write_regular(&dir, "courier-new.ttf", "Courier New");
+    let store = open_store(vec![dir.path().to_path_buf()], None);
+
+    for (requested, substitute) in
+        [("Arial MT", "Arial"), ("ArialMT", "Arial"), ("Courier", "Courier New")]
+    {
+        let resolved = store.resolve(requested);
+        assert!(
+            !matches!(resolved.origin, FontOrigin::LastResort),
+            "{requested} must not fall back to LastResort"
+        );
+        assert_eq!(resolved.family, substitute);
+        let substitution = resolved
+            .substituted
+            .as_ref()
+            .unwrap_or_else(|| panic!("{requested} must record the substitution"));
+        assert_eq!(substitution.original, requested);
+        assert_eq!(substitution.replacement, substitute);
+    }
+
+    // The style request travels through the alias row.
+    let selected = store.select(
+        "Arial MT",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
+    assert_eq!(selected.subfamily, "Bold");
+    assert!(!selected.approximated);
+
+    // The strict API sees the legacy names as resolved.
+    assert!(store.require(["Arial MT", "ArialMT", "Courier"]).is_ok());
+}
+
 /// R-10 par. 4.6: every family of vertical metrics is exposed in font
 /// units straight from the file (which one governs the line height is
 /// deferred to R-11/T11, D7).
