@@ -89,11 +89,25 @@ norma vive nel bundle; sul banco anche nel sistema). Tabella ratificata (D3):
 | Arial | Liberation Sans | metriche-compatibile (garanzia di risoluzione dei font) |
 | Times New Roman | Liberation Serif | metriche-compatibile (riga aggiuntiva, D3) |
 | Courier New | Liberation Mono | metriche-compatibile (riga aggiuntiva, D3) |
+| Arial MT | Arial | alias di nome legacy (T28b) |
+| ArialMT | Arial | alias di nome legacy (T28b) |
+| Courier | Courier New | alias di nome legacy (T28b) |
 
 Ogni sostituzione applicata è una voce tipizzata del report. Nota di onestà: **sul banco
 la sostituzione non scatta mai** (tutte le famiglie richieste dal corpus sono installate,
 §7.2) — la tabella è esercitata solo dalle fixture L1, che costruiscono store senza le
 famiglie originali.
+
+> **Errata ratificata · 23 nov 2026 (T28b)**: aggiunte tre righe di **alias di nome
+> legacy** alla tabella: «Arial MT»/«ArialMT» → Arial (grafie dell'era PostScript dello
+> stesso font: il golden master LibreOffice risolve «Arial MT» incorporando l'Ariale
+> reale, evidenza DOCK-ADV `TMP\dock-adv\fontprobe-after.txt`) e «Courier» → Courier New
+> (la mappa GDI). Diversamente dalle righe OFL, il sostituto è una famiglia che tipicamente
+> esiste **di sistema**: la riga esiste perché i documenti reali pilotano interi stili con
+> questi nomi. La condizione di scatto non cambia (D4: solo se il nome richiesto è assente
+> da ogni sorgente — una macchina che installi davvero «Arial MT» come famiglia vince in
+> diretto). La nota di onestà qui sopra va letta aggiornata: le righe alias **scattano sul
+> banco** sui documenti reali (DOCK-ADV), non sul corpus certificato.
 
 ### 4.4 Selezione della faccia dentro la famiglia
 
