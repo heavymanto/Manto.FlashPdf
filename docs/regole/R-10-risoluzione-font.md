@@ -111,6 +111,19 @@ indicizzate della famiglia usando `OS/2::fsSelection` + `head::macStyle`:
 - faccia mancante → la **faccia reale più vicina** (regular per un run bold su famiglia
   solo-regular, ecc.) + nota tipizzata `FaceApproximated` nel report.
 
+> **Errata ratificata · 23 nov 2026 (T28a)**: la selezione di cui sopra corre su un bucket
+> che può essere **fuso** dall'indicizzazione doppia di §4.2: una faccia il cui nameID 1 è
+> «Arial Narrow» ma il cui nameID 16 è «Arial» finisce anche nel bucket «arial». Senza
+> precedenza, l'ordinamento deterministico dei percorsi (byte-lessicografico:
+> `ARIALN.TTF` < `arial.ttf`) faceva vincere la faccia sbagliata **con match creduto
+> esatto** — sul banco ogni richiesta «Arial» restituiva Arial Narrow (evidenza
+> DOCK-ADV: `TMP\dock-adv\fontprobe-output.txt`, `nametables.txt`). Legge: le facce
+> registrate sotto il **proprio nameID 1** (primarie) hanno precedenza assoluta nella
+> selezione del bucket; le alias nameID 16 lo rendono solo **trovabile** e non competono
+> mai — né per la famiglia né per lo stile (uno stile mancante si approssima sulle facce
+> primarie, non si prende in prestito dall'alias). Un bucket **solo-alias** (nessuna
+> faccia primaria: il caso «Carlito Display»/«Carlito» di §5) risolve sulle sue alias.
+
 In MVP **nessuna sintesi** di grassetto/corsivo (niente embolden/oblique artificiali): si
 usa una faccia vera e la divergenza è dichiarata (§9-D6).
 
@@ -162,7 +175,7 @@ in ordine di indice): stesso `FontStoreConfig` → stesso indice → stesso repo
 |---|---|
 | Faccia richiesta mancante (bold su famiglia solo-regular) | Faccia più vicina + nota `FaceApproximated` (§4.4) |
 | `.ttc` con più facce | Una voce d'indice per faccia, col proprio indice (§4.2) |
-| nameID 16 ≠ nameID 1 | Si indicizzano entrambi; «Cambria» e «Cambria Math» coesistono |
+| nameID 16 ≠ nameID 1 | Si indicizzano entrambi; «Cambria» e «Cambria Math» coesistono. Nel bucket fuso vince la faccia col nameID 1 esatto (errata §4.4, T28a) |
 | Stessa famiglia in configured e system | Vince la cartella configurata (ordine della cascata) |
 | File non-font o font corrotto in una sorgente | Saltato e contato (`SkippedInvalidFont`), mai errore |
 | Cartella configurata assente o vuota | La cascata prosegue + nota |
