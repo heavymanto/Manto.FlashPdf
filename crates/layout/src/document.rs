@@ -19,7 +19,7 @@
 //! properties, broken lines, tables as flow blocks (T17d) - and
 //! `paginate`, the pure function that turns it into pages.
 
-use docx_model::{BorderBottom, BorderStyle};
+use docx_model::{BorderBottom, BorderStyle, HeightRule};
 use shaping::LineMetrics;
 
 use crate::error::LayoutError;
@@ -952,6 +952,55 @@ fn departing_unit(
     best
 }
 
+/// The maximal leading run of `tblHeader` rows starting at row 0
+/// (T28c laws L5/L6): only that run repeats at the top of every
+/// continuation page - a `tblHeader` flag outside the run never
+/// repeats (probe hdrmid/hdrrun). A run covering the WHOLE table
+/// is inert (probe allhdr: the golden master continues plainly
+/// with the pending row, nothing repeats) - a table made only of
+/// header rows has no body to carry below a repeated run.
+fn header_run_len(table: &TableFlow) -> usize {
+    let run = table.rows.iter().take_while(|row| row.tbl_header).count();
+    if run == table.rows.len() { 0 } else { run }
+}
+
+/// The inflated box height of a declared row (T28c laws L1-L4):
+/// `bt + max(stack, H)` under atLeast (law L1; below the stack the
+/// box degenerates to the natural one, law L2), exactly `H` under
+/// exact (law L3). `None` without a declaration and under `auto`
+/// (the value is ignored, ECMA-376 - verbale lacuna 1). The
+/// atLeast stack comes from a dry run of the placement at an
+/// unlimited bottom, from the same cursor start and content top
+/// the real placement uses.
+fn declared_box_tw(
+    tables: &[TableFlow],
+    ti: usize,
+    ri: usize,
+    left_tw: i32,
+    content_top: i32,
+    bt: i32,
+) -> Option<i32> {
+    let tr = tables[ti].rows[ri].tr_height?;
+    match tr.rule {
+        HeightRule::Auto => None,
+        HeightRule::Exact => Some(tr.val.get()),
+        HeightRule::AtLeast => {
+            let h = tr.val.get();
+            let dry = place_row_lines(
+                tables,
+                ti,
+                ri,
+                left_tw,
+                content_top,
+                i32::MAX,
+                true,
+                (0, 0, 0),
+            );
+            Some(bt + (dry.content_bottom - content_top).max(h))
+        }
+    }
+}
+
 /// Places as many lines of one row as fit below `content_top`
 /// (I-06 amendment, T17d): the cells walk left to right, each
 /// cell's blocks in document order (T22b - the pre-T22b convention
@@ -966,7 +1015,8 @@ fn departing_unit(
 /// split. A nested table that does not fit defers whole (atomic
 /// for the row split): the placed fragments before it survive in
 /// the split fragment, the failing table's rows are discarded.
-#[allow(clippy::too_many_arguments)] // T22b: the slice+index pair
+#[allow(clippy::too_many_arguments)]
+// T22b: the slice+index pair
 // replaces the borrowed table so the nested recursion can reach
 // the sibling tables; the signature grows by exactly that pair
 // (the engine precedent on `assemble_document`).
@@ -2140,8 +2190,53 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // The remaining cursor of a split row: (cell,
                 // paragraph, line).
                 let mut resume: Option<(usize, usize, usize)> = None;
+                // T28c law L5: the leading header run of a
+                // top-level table repeats at the top of every
+                // continuation page (nested tables never repeat -
+                // verbale lacuna 6). The queue holds the rows still
+                // to repeat on the open page.
+                let header_run = if table.nested.is_none() {
+                    header_run_len(table)
+                } else {
+                    0
+                };
+                let mut header_queue: std::collections::VecDeque<usize> = Default::default();
+                // Whether everything placed on the open page
+                // belongs to the repeated header run: the pending
+                // row must then place regardless of its fit (the
+                // progress rule governs, verbale lacuna 4).
+                let mut page_only_header = false;
 
                 while ri < table.rows.len() {
+                    // T28c law L5: a continuation page of the table
+                    // re-opens with the leading header run before
+                    // the pending row; law L6 keeps every other
+                    // `tblHeader` row out of the repetition. The
+                    // queue fills once per page opening - a
+                    // whole-moved header row re-fills it on the
+                    // next page, the full run repeating anew.
+                    if table_started
+                        && e_prev.is_none()
+                        && header_run > 0
+                        && header_queue.is_empty()
+                    {
+                        header_queue.extend(0..header_run);
+                        page_only_header = current.is_empty();
+                    }
+                    // The row this iteration places: a repeated
+                    // header row (a fresh copy - identical internal
+                    // geometry, never a fragment) or the walk
+                    // cursor with its resume.
+                    let (active, header_copy, cursor) = match header_queue.pop_front() {
+                        Some(h) => (h, true, (0, 0, 0)),
+                        None => (ri, false, resume.unwrap_or((0, 0, 0))),
+                    };
+                    // The continuation flag of the row this
+                    // iteration places (I-06): a re-opened
+                    // fragment follows the same table on a
+                    // previous page; a repeated header copy is row
+                    // 0 placed anew.
+                    let reopened = table_started && e_prev.is_none() && !header_copy;
                     // The row's top boundary and the continuation
                     // flag (I-06 amendment, T17d): a row following
                     // another on the page starts at the previous
@@ -2195,12 +2290,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     baseline_tw + descent_tw(&dep_eff)
                                 }
                             };
-                            (top, table_started)
+                            (top, reopened)
                         }
                     };
                     let content_top = b + bt;
 
-                    let cursor = resume.unwrap_or((0, 0, 0));
                     let (_, area_bottom) = effective_area(frame, first_page_of_section);
                     // T21b (lacuna 1): the notes the page's body
                     // lines bring pull the row fit bottom up to
@@ -2225,14 +2319,49 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             fit_bottom = fit_bottom.min(floor);
                         }
                     }
+                    // T28c law L4: the fit test of a declared row
+                    // height reads the inflated box - a row whose
+                    // box does not fit moves WHOLE to the next
+                    // page, no line-granular split (probes atlfit,
+                    // atl4split, exact4split). A resumed fragment
+                    // keeps the line-granular law (the split
+                    // predates the declaration, verbale lacuna 3);
+                    // a fresh page places the box regardless (the
+                    // progress rule).
+                    let declared_box = if resume.is_none() || header_copy {
+                        declared_box_tw(&doc.tables, ti, active, left_tw, content_top, bt)
+                    } else {
+                        None
+                    };
+                    if let Some(box_h) = declared_box
+                        && b + box_h > fit_bottom
+                        && !current.is_empty()
+                        && !page_only_header
+                    {
+                        close_page(
+                            &mut pages,
+                            &mut current,
+                            current_section,
+                            doc,
+                            &mut first_page_of_section,
+                            &mut column,
+                        );
+                        last = None;
+                        e_prev = None;
+                        resume = None;
+                        continue;
+                    }
                     let placement = place_row_lines(
                         &doc.tables,
                         ti,
-                        ri,
+                        active,
                         left_tw,
                         content_top,
-                        fit_bottom,
-                        current.is_empty(),
+                        // A repeated header copy places at an
+                        // unlimited bottom: identical internal
+                        // geometry, never a fragment (law L5).
+                        if header_copy { i32::MAX } else { fit_bottom },
+                        current.is_empty() || page_only_header,
                         cursor,
                     );
 
@@ -2244,16 +2373,23 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let dep = departing_unit(
                                 &doc.tables,
                                 ti,
-                                ri,
+                                active,
                                 &placement.lines,
                                 &placement.nested,
                             );
-                            let RowPlacement {
-                                lines,
-                                nested,
-                                content_bottom,
-                                ..
-                            } = placement;
+                            // T28c laws L1/L3: a declared height
+                            // inflates the completed row's box -
+                            // the content bottom the next row
+                            // anchors below (`b + bt + max(stack,
+                            // H)` under atLeast, `b + H` under
+                            // exact); the placed lines keep their
+                            // natural anchors (top-anchored, law
+                            // L1; overflow painted, law L3).
+                            let content_bottom = match declared_box {
+                                Some(box_h) => b + box_h,
+                                None => placement.content_bottom,
+                            };
+                            let RowPlacement { lines, nested, .. } = placement;
                             let height = content_bottom - b;
                             // An all-continue row places no line and
                             // never materializes a page: it is
@@ -2270,7 +2406,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     left_tw,
                                     None,
                                     PageTableRow {
-                                        row: ri,
+                                        row: active,
                                         top_tw: b,
                                         height_tw: height,
                                         lines,
@@ -2299,7 +2435,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             }
                             e_prev = Some(content_bottom);
                             resume = None;
-                            ri += 1;
+                            // T28c: a repeated header copy never
+                            // advances the walk cursor, and the
+                            // page stops being header-only once the
+                            // pending row places.
+                            if !header_copy {
+                                page_only_header = false;
+                                ri += 1;
+                            }
                         }
                         Some(remaining) => {
                             if placement.lines.is_empty() {
@@ -2339,7 +2482,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     left_tw,
                                     None,
                                     PageTableRow {
-                                        row: ri,
+                                        row: active,
                                         top_tw: b,
                                         height_tw: height,
                                         lines: placement.lines,
@@ -2357,6 +2500,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     );
                                 }
                                 table_started = true;
+                                page_only_header = false;
                                 close_page(
                                     &mut pages,
                                     &mut current,

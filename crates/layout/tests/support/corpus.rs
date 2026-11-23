@@ -352,8 +352,11 @@ fn compose_table(
         }
         rows.push(TableRowFlow {
             cells,
-            tr_height: None,
-            tbl_header: false,
+            // T28c: the declared row height and the header flag
+            // travel from the model (zero instances in the frozen
+            // corpus - the census; the mirror stays faithful).
+            tr_height: row.tr_height,
+            tbl_header: row.tbl_header,
         });
     }
     Some(TableFlow {

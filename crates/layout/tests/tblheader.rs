@@ -216,6 +216,37 @@ fn interrupted_run_repeats_only_the_leading_part() {
 }
 
 #[test]
+fn all_header_rows_run_is_inert() {
+    // Law L5 edge (probe allhdr): when the leading run covers the
+    // WHOLE table, the repetition never fires - a table made only
+    // of header rows continues plainly on the next page (the
+    // golden master starts page 2 with R49, no repeated row). The
+    // REN3 shape: the 14-row table carries 14/14 header flags.
+    let rows: Vec<TableRowFlow> = (0..25).map(|_| row(true)).collect();
+    let pages = run(&doc(vec![table(rows)]));
+    assert_eq!(pages.len(), 3);
+    let second = &pages[1].tables[0];
+    assert_eq!(
+        second.rows[0].row, 12,
+        "the continuation page starts with the pending row, nothing repeats"
+    );
+    assert_eq!(second.rows[0].top_tw, 1000);
+    let placed: Vec<usize> = second.rows.iter().map(|r| r.row).collect();
+    let mut distinct = placed.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(placed, distinct, "no row may appear twice on the same page");
+    assert!(
+        (12..24).all(|r| placed.contains(&r)),
+        "the page carries the pending body rows 12..23: {placed:?}"
+    );
+    assert!(
+        !placed.contains(&0),
+        "row 0 belongs to page 1 only - the whole-table run is inert"
+    );
+}
+
+#[test]
 fn repeated_header_carries_its_declared_height() {
     // Laws L5 + L3: the REN3 shape - a header row with `exact 284`
     // (284 tw box, e 1284): page 2 repeats it with the same height

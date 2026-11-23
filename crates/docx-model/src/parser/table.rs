@@ -22,20 +22,24 @@
 //!
 //! The vocabulary gate keeps `Feature::Table` for everything
 //! outside the measured subset (autofit, missing grid, direct
-//! tblInd/tblCellMar/tblBorders, trPr, cell properties like
+//! tblInd/tblCellMar/tblBorders, the unmodeled `w:trPr` children
+//! like cantSplit, cell properties like
 //! vAlign/tcBorders, nesting, a sectPr inside a cell): the
 //! structure is still parsed - the note marks the fallback, it
-//! never drops content.
+//! never drops content. Since T28c the measured row properties
+//! (`w:trHeight`, `w:tblHeader`) are in the vocabulary.
 
 use quick_xml::events::{BytesStart, Event};
 
+use mantoconvert_units::Twips;
+
 use crate::error::ModelError;
-use crate::table::{Table, TableCell, TableRow, TableWidth, VMerge};
+use crate::table::{HeightRule, Table, TableCell, TableRow, TableWidth, TrHeight, VMerge};
 use crate::unsupported::Feature;
 
 use super::paragraph::parse_paragraph;
 use super::run::rgb;
-use super::{ParseContext, Scanner, feature_other, is_allowlisted};
+use super::{ParseContext, Scanner, feature_other, is_allowlisted, on_off};
 
 /// Parse a `w:tbl` whose start tag was just read into the typed
 /// table structure. The caller owns the resulting `Block::Table`.
@@ -220,9 +224,9 @@ fn parse_tblgrid(
     Ok(())
 }
 
-/// One `w:tr`: its cells, in order. The whole `w:trPr` (row height,
-/// header repetition, split control) is outside the measured
-/// subset: noted, skipped.
+/// One `w:tr`: its cells, in order. The `w:trPr` children of the
+/// measured vocabulary (T28c, I-02 amendment) enter the row:
+/// `w:trHeight` (laws L1-L4/L7) and `w:tblHeader` (laws L5/L6).
 fn parse_tr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -240,8 +244,7 @@ fn parse_tr(
                         row.cells.push(cell);
                     }
                     "w:trPr" => {
-                        context.note_unsupported(Feature::Table);
-                        scanner.skip_content(element_empty)?;
+                        parse_trpr(scanner, context, element_empty, &mut row)?;
                     }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
@@ -259,6 +262,84 @@ fn parse_tr(
         }
     }
     Ok(row)
+}
+
+/// One `w:trPr` (T28c): the measured children fill the row, every
+/// other child (cantSplit, hidden, ...) keeps the honest
+/// `Feature::Table` reason - the note marks the fallback, it never
+/// drops the row.
+fn parse_trpr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    row: &mut TableRow,
+) -> Result<(), ModelError> {
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let element_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => {
+                    match child.name().as_ref() {
+                        "w:trHeight" => {
+                            // The value saturates at the i32 bounds
+                            // (the sz/space precedent: an absurd
+                            // declaration is clamped, never a parse
+                            // error). A missing `w:val` is a zero
+                            // declaration - inert for atLeast (law
+                            // L2), typed for exact.
+                            let val = match scanner.attribute(&child, "w:val")? {
+                                Some(value) => value
+                                    .parse::<i64>()
+                                    .map(|n| n.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+                                    .map_err(|_| scanner.xml_error())?,
+                                None => 0,
+                            };
+                            // Law L7: an absent `w:hRule` is
+                            // atLeast (the ECMA-376 default).
+                            let rule = match scanner.attribute(&child, "w:hRule")?.as_deref() {
+                                None | Some("atLeast") => HeightRule::AtLeast,
+                                Some("exact") => HeightRule::Exact,
+                                Some("auto") => HeightRule::Auto,
+                                Some(_) => {
+                                    // An unknown rule is unmodeled
+                                    // behavior: honest reason, the
+                                    // height stays undeclared.
+                                    context.note_unsupported(Feature::Table);
+                                    scanner.skip_content(element_empty)?;
+                                    continue;
+                                }
+                            };
+                            row.tr_height = Some(TrHeight {
+                                val: Twips::new(val),
+                                rule,
+                            });
+                            scanner.skip_content(element_empty)?;
+                        }
+                        "w:tblHeader" => {
+                            // ST_OnOff (R-01 par. 4.5): a bare
+                            // element means on, `w:val="0"` is an
+                            // explicit off.
+                            row.tbl_header = on_off(scanner, &child)?;
+                            scanner.skip_content(element_empty)?;
+                        }
+                        name if is_allowlisted(name) => {
+                            context.note_skipped(name);
+                            scanner.skip_content(element_empty)?;
+                        }
+                        _ => {
+                            context.note_unsupported(Feature::Table);
+                            scanner.skip_content(element_empty)?;
+                        }
+                    }
+                }
+                Event::End(end) if end.name().as_ref() == "w:trPr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One `w:tc`: its properties and its content - paragraphs reusing
