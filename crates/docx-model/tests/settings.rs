@@ -28,9 +28,8 @@ use ooxml_pkg::Package;
 
 /// A document rels XML whose `rId10` points at the settings part.
 fn rels_with_settings() -> String {
-    format!(
-        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>"#
-    )
+    r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>"#
+        .to_owned()
 }
 
 /// An empty rels XML (no settings relationship at all).

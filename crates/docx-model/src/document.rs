@@ -58,6 +58,14 @@ pub struct Document {
     /// The endnote entries of the `word/endnotes.xml` part (T21a):
     /// the endnote twin of [`footnotes`](Self::footnotes).
     pub endnotes: Vec<NoteEntry>,
+    /// Whether `w:evenAndOddHeaders` is switched on in
+    /// `word/settings.xml` (T28d, law HF-L2): with the flag on, the
+    /// even pages use the `even` header/footer references; without
+    /// it the references stay inert (ECMA-376 - the DOCK-ADV shape,
+    /// where Word writes even references the settings never
+    /// activate). `from_parts` defaults the flag off; the parser
+    /// sets it after reading the settings part.
+    pub even_and_odd_headers: bool,
 }
 
 impl Document {
@@ -80,6 +88,7 @@ impl Document {
             header_footer_parts,
             footnotes,
             endnotes,
+            even_and_odd_headers: false,
         }
     }
 

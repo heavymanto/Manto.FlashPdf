@@ -40,6 +40,7 @@ mod paragraph;
 mod part;
 mod run;
 mod section;
+mod settings;
 mod table;
 
 use std::collections::BTreeMap;
@@ -246,7 +247,7 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
         parsed_note_parts.push(name);
     }
 
-    Ok(Document::from_parts(
+    let mut document = Document::from_parts(
         sections,
         DocProperties::default(),
         context.unsupported,
@@ -254,7 +255,12 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
         header_footer_parts,
         footnotes,
         endnotes,
-    ))
+    );
+    // T28d, law HF-L2: the even/odd switch of the settings part -
+    // set after `from_parts`, which defaults it off (the field is
+    // public vocabulary: direct callers build the default).
+    document.even_and_odd_headers = settings::even_and_odd_headers(package);
+    Ok(document)
 }
 
 /// Shared parse state: the relationships of the part being parsed
