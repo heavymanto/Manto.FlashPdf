@@ -38,6 +38,7 @@
 //! x = 1000 + 2800 + 400 = 4200. The body line: A=200, D=100,
 //! single=300 twips.
 
+use docx_model::VAlign;
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, Page, ParagraphFlow, SectionFrame,
     TableCellFlow, TableFlow, TableRowFlow, paginate,
@@ -249,6 +250,7 @@ fn table_in_multicolumn_section_resets_to_column_one() {
             cells: vec![TableCellFlow {
                 paragraphs: vec![cell_para],
                 blocks: Vec::new(),
+                v_align: VAlign::Top,
             }],
             tr_height: None,
             tbl_header: false,

@@ -26,7 +26,7 @@ use docx_model::{
     HeadersFooters, Hyperlink, ImageRef, Indent, LineSpacing, Margins, NumberingRef, Orientation,
     PageSetup, Paragraph, ParagraphProps, Run, RunContent, RunProps, Section, SkippedElement,
     Stage, TabAlignment, TabLeader, TabStop, Table, TableBorders, TableCell, TableProps, TableRow,
-    TableWidth, UnderlineStyle, UnsupportedFeature, VMerge, VertAlign, WrapKind,
+    TableWidth, UnderlineStyle, UnsupportedFeature, VAlign, VMerge, VertAlign, WrapKind,
 };
 use mantoconvert_units::{Emu, HalfPoints, Twips};
 
@@ -217,6 +217,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                     width: TableWidth::Auto,
                     borders: CellBorderDecls::default(),
                     cell_margins: CellMarginDecls::default(),
+                    v_align: VAlign::Top,
                     content: vec![Block::Paragraph(Paragraph::default())],
                 }],
                 tr_height: None,
@@ -231,6 +232,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                         width: TableWidth::Auto,
                         borders: CellBorderDecls::default(),
                         cell_margins: CellMarginDecls::default(),
+                        v_align: VAlign::Top,
                         content: Vec::new(),
                     },
                     TableCell {
@@ -244,6 +246,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                         width: TableWidth::Fixed(Twips::new(4675)),
                         borders: CellBorderDecls::default(),
                         cell_margins: CellMarginDecls::default(),
+                        v_align: VAlign::Top,
                         // Nested tables live in the structure
                         // (I-02 decision 3); rendering decides later.
                         content: vec![Block::Table(Table {

@@ -37,7 +37,8 @@ use mantoconvert_units::Twips;
 use crate::error::ModelError;
 use crate::table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
-    HorzAnchor, Table, TableBorders, TableCell, TableRow, TableWidth, TrHeight, VMerge, VertAnchor,
+    HorzAnchor, Table, TableBorders, TableCell, TableRow, TableWidth, TrHeight, VAlign, VMerge,
+    VertAnchor,
 };
 use crate::unsupported::Feature;
 
@@ -577,6 +578,7 @@ fn parse_tc(
         width: TableWidth::Auto,
         borders: CellBorderDecls::default(),
         cell_margins: CellMarginDecls::default(),
+        v_align: VAlign::Top,
         content: Vec::new(),
     };
     if !empty {
@@ -697,10 +699,26 @@ fn parse_tcpr(
                             context.note_skipped(name);
                             scanner.skip_content(element_empty)?;
                         }
+                        // T28f law VF4: the cell's vertical
+                        // alignment enters the vocabulary - `top`
+                        // is the default no-op, an unknown value
+                        // keeps the honest reason and reads Top.
+                        "w:vAlign" => {
+                            cell.v_align = match scanner.attribute(&child, "w:val")?.as_deref() {
+                                Some("center") => VAlign::Center,
+                                Some("bottom") => VAlign::Bottom,
+                                Some("top") => VAlign::Top,
+                                _ => {
+                                    context.note_unsupported(Feature::Table);
+                                    VAlign::Top
+                                }
+                            };
+                        }
                         // vAlign, textDirection...: outside the
                         // measured vocabulary (T28k: tcBorders and
                         // tcMar moved in, the diagonal/inside sides
-                        // of tcBorders stay out).
+                        // of tcBorders stay out; T28f: vAlign moved
+                        // in).
                         _ => {
                             context.note_unsupported(Feature::Table);
                             scanner.skip_content(element_empty)?;

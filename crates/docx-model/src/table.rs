@@ -101,6 +101,9 @@ pub struct TableCell {
     /// Cell-level margins (`w:tcMar`, T28k law L5): per side, the
     /// declared value replaces the table margin for this cell.
     pub cell_margins: CellMarginDecls,
+    /// The cell's vertical alignment (`w:vAlign`, T28f law VF4):
+    /// how the content stack sits in the row's content box.
+    pub v_align: VAlign,
     /// Cell content: paragraphs and nested tables.
     pub content: Vec<Block>,
 }
@@ -252,4 +255,19 @@ pub enum VMerge {
     Restart,
     /// The cell continues the merge of the one above.
     Continue,
+}
+
+/// The cell's vertical alignment (I-02 amendment, T28f law VF4):
+/// how the cell's content stack sits inside the row's content box
+/// when the row is taller than the stack. `Top` is the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VAlign {
+    /// The stack anchors at the content top (the default).
+    #[default]
+    Top,
+    /// The stack centers continuously:
+    /// `floor((box - stack) / 2)` below the content top (VF1).
+    Center,
+    /// The stack attests at the content-box floor (VF2).
+    Bottom,
 }

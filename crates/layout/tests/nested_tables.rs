@@ -51,6 +51,7 @@
 //! cell's content-box left) and clip 3010 (the host cell's right
 //! border edge).
 
+use docx_model::VAlign;
 use layout::{
     CellBlock, CellParagraphFlow, Document, FlowBlock, LayoutError, LineFlow, NestedGeometry,
     Notes, Page, ParagraphFlow, SectionFrame, TableCellFlow, TableFlow, TableRowFlow, paginate,
@@ -134,6 +135,7 @@ fn nested_cell(count: usize) -> TableCellFlow {
     TableCellFlow {
         paragraphs: vec![cell_para((0..count).map(|_| nested_line()).collect())],
         blocks: Vec::new(),
+        v_align: VAlign::Top,
     }
 }
 
@@ -173,6 +175,7 @@ fn host_cell(count: usize) -> TableCellFlow {
     TableCellFlow {
         paragraphs: vec![cell_para((0..count).map(|_| host_line()).collect())],
         blocks: vec![CellBlock::Paragraph(0), CellBlock::Table(1)],
+        v_align: VAlign::Top,
     }
 }
 
@@ -182,6 +185,7 @@ fn host_cell_table_only() -> TableCellFlow {
     TableCellFlow {
         paragraphs: Vec::new(),
         blocks: vec![CellBlock::Table(1)],
+        v_align: VAlign::Top,
     }
 }
 
@@ -515,6 +519,7 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
     let middle_cell = TableCellFlow {
         paragraphs: Vec::new(),
         blocks: vec![CellBlock::Table(2)],
+        v_align: VAlign::Top,
     };
     let middle = TableFlow {
         floating_y_tw: None,
@@ -615,6 +620,7 @@ fn validation_rejects_incoherent_nested_blocks() {
                 TableCellFlow {
                     paragraphs: Vec::new(),
                     blocks: vec![CellBlock::Table(1)],
+                    v_align: VAlign::Top,
                 },
             ])]),
             nested_table(vec![nested_row(1)]),

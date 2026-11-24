@@ -39,6 +39,7 @@
 //! - lacuna 1 of the verbale (never exercised by the corpus): the
 //!   note area pulls the body fit floor up to its separator top.
 
+use docx_model::VAlign;
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LayoutError, LineFlow, LineNoteRef, NoteFlow, Notes,
     Page, PageRule, ParagraphFlow, SectionFrame, TableCellFlow, TableFlow, TableRowFlow, paginate,
@@ -460,6 +461,7 @@ fn table(count: usize) -> TableFlow {
                         lines: cell_lines(1),
                     }],
                     blocks: Vec::new(),
+                    v_align: VAlign::Top,
                 }],
                 tr_height: None,
                 tbl_header: false,

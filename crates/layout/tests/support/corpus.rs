@@ -358,6 +358,10 @@ fn compose_table(
             cells.push(TableCellFlow {
                 paragraphs,
                 blocks: Vec::new(),
+                // T28f: the vertical alignment travels from the
+                // model (zero instances in the frozen corpus - the
+                // census; the mirror stays faithful).
+                v_align: cell.v_align,
             });
             column = end;
         }

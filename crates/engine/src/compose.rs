@@ -1224,6 +1224,9 @@ pub struct ComposedTableCell {
     /// edges, `insideH`/`insideV` on the inner ones). A `nil`-style
     /// or absent resolution draws nothing.
     pub borders: ResolvedCellBorders,
+    /// The cell's vertical alignment (T28f law VF4), verbatim from
+    /// the model.
+    pub v_align: docx_model::VAlign,
     /// The cell's composed paragraphs, top to bottom.
     pub paragraphs: Vec<ComposedCellParagraph>,
     /// The cell's blocks in document order (T22b): paragraphs and
@@ -3461,6 +3464,7 @@ fn compose_table(
                     v_merge: cell.v_merge,
                     shd: cell.shd,
                     borders,
+                    v_align: cell.v_align,
                     paragraphs: Vec::new(),
                     blocks: Vec::new(),
                 }
@@ -3488,6 +3492,7 @@ fn compose_table(
                     v_merge: cell.v_merge,
                     shd: cell.shd,
                     borders,
+                    v_align: cell.v_align,
                     paragraphs,
                     blocks,
                 };
@@ -3664,6 +3669,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                             })
                             .collect(),
                         blocks: cell.blocks.clone(),
+                        v_align: cell.v_align,
                     })
                     .collect(),
             })

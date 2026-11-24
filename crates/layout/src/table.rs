@@ -124,6 +124,11 @@ pub struct TableCellFlow {
     /// paragraphs and nested tables, interleaved. Empty reads the
     /// paragraphs in vector order - the pre-T22b convention.
     pub blocks: Vec<CellBlock>,
+    /// The cell's vertical alignment (I-06 amendment, T28f): how
+    /// the content stack sits in the row's content box when the
+    /// completed row is taller (laws VF1/VF2; a cell hosting a
+    /// table never centers, VF3).
+    pub v_align: docx_model::VAlign,
 }
 
 /// One block of a cell's content (I-06 amendment, T22b): a

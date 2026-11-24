@@ -242,7 +242,10 @@ fn bottom_attests_to_the_stack_box_floor() {
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2910]);
-    assert_eq!(placed.lines[0].box_tw.y0_tw + placed.lines[0].box_tw.height_tw, 3010);
+    assert_eq!(
+        placed.lines[0].box_tw.y0_tw + placed.lines[0].box_tw.height_tw,
+        3010
+    );
 }
 
 #[test]

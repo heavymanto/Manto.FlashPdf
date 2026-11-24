@@ -19,7 +19,7 @@
 //! properties, broken lines, tables as flow blocks (T17d) - and
 //! `paginate`, the pure function that turns it into pages.
 
-use docx_model::{BorderBottom, BorderStyle, HeightRule};
+use docx_model::{BorderBottom, BorderStyle, HeightRule, VAlign};
 use shaping::LineMetrics;
 
 use crate::error::LayoutError;
@@ -1277,6 +1277,64 @@ fn place_row_lines(
     }
 }
 
+/// The vAlign shift of a COMPLETED row's cell lines (T28f, laws
+/// VF1-VF3): each centered/bottom cell's stack moves inside the
+/// row's content box - `floor((box - stack) / 2)` under center
+/// (continuous, not line-quantized), `box - stack` under bottom.
+/// A cell hosting a nested table never centers (VF3, the measured
+/// float-host quirk); a cell whose stack fills or overflows the
+/// box keeps its natural anchors (the T28c exact-overflow law).
+/// Split fragments never shift (VF4, lacuna 1 - the pinned
+/// convention).
+fn apply_valign(
+    tables: &[TableFlow],
+    ti: usize,
+    ri: usize,
+    content_top: i32,
+    box_tw: i32,
+    lines: &mut [PageCellLine],
+) {
+    let row = &tables[ti].rows[ri];
+    for (ci, cell) in row.cells.iter().enumerate() {
+        if cell.v_align == VAlign::Top {
+            continue;
+        }
+        // VF3: the host cell of a nested table keeps its natural
+        // anchors (probe1: float_center == float_top).
+        if cell
+            .blocks
+            .iter()
+            .any(|block| matches!(block, CellBlock::Table(_)))
+        {
+            continue;
+        }
+        // The cell's stack: its deepest placed line bottom.
+        let mut stack_bottom: Option<i32> = None;
+        for line in lines.iter().filter(|line| line.cell == ci) {
+            let para = &cell.paragraphs[line.paragraph];
+            let l = &para.lines[line.line];
+            let eff = effective_metrics(&para.line_rule, l);
+            stack_bottom = stack_bottom.max(Some(line.baseline_tw + descent_tw(&eff)));
+        }
+        let Some(bottom) = stack_bottom else {
+            continue;
+        };
+        let stack = bottom - content_top;
+        if stack >= box_tw {
+            continue;
+        }
+        let offset = if cell.v_align == VAlign::Bottom {
+            box_tw - stack
+        } else {
+            (box_tw - stack) / 2
+        };
+        for line in lines.iter_mut().filter(|line| line.cell == ci) {
+            line.baseline_tw += offset;
+            line.box_tw.y0_tw += offset;
+        }
+    }
+}
+
 /// Whether a floating nested table pushes the cell's trailing
 /// paragraph below its footprint (T28h law L4): the float's top
 /// must be above the natural baseline of the next paragraph's
@@ -1357,11 +1415,17 @@ fn place_nested_rows(
         );
         // The unlimited bottom leaves nothing remaining.
         let RowPlacement {
-            lines,
+            mut lines,
             nested: deeper,
             content_bottom,
             ..
         } = placement;
+        // T28f laws VF1/VF2: the vAlign shift reads the nested
+        // row's natural content box (the declared `trHeight` does
+        // not apply here - the T28c nested lacuna; the bottom
+        // margin never enters, probe4).
+        let centering_box = content_bottom - content_top;
+        apply_valign(tables, ti, ri, content_top, centering_box, &mut lines);
         // T28j law L5: the row's content bottom includes its
         // bottom margin.
         let content_bottom = content_bottom + table.rows[ri].margin_bottom_tw;
@@ -2535,7 +2599,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         resume = None;
                         continue;
                     }
-                    let placement = place_row_lines(
+                    let mut placement = place_row_lines(
                         &doc.tables,
                         ti,
                         active,
@@ -2551,16 +2615,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                     match placement.remaining {
                         None => {
-                            // The row (fragment) is complete. LN5:
-                            // the departing unit is the deepest
-                            // line, nested fragments included.
-                            let dep = departing_unit(
-                                &doc.tables,
-                                ti,
-                                active,
-                                &placement.lines,
-                                &placement.nested,
-                            );
                             // T28c laws L1/L3: a declared height
                             // inflates the completed row's box -
                             // the content bottom the next row
@@ -2580,6 +2634,40 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     placement.content_bottom + table.rows[active].margin_bottom_tw
                                 }
                             };
+                            // T28f laws VF1/VF2: the vAlign shift
+                            // reads the completed row's CONTENT box -
+                            // the declared area without the filetto
+                            // and the margins, the natural stack
+                            // height without the bottom margin (the
+                            // margins never enter the centering
+                            // arithmetic, probe4).
+                            let centering_box = match declared_box {
+                                Some(box_h) => {
+                                    box_h
+                                        - bt
+                                        - table.rows[active].margin_top_tw
+                                        - table.rows[active].margin_bottom_tw
+                                }
+                                None => placement.content_bottom - content_top,
+                            };
+                            apply_valign(
+                                &doc.tables,
+                                ti,
+                                active,
+                                content_top,
+                                centering_box,
+                                &mut placement.lines,
+                            );
+                            // The row (fragment) is complete. LN5:
+                            // the departing unit is the deepest
+                            // line, nested fragments included.
+                            let dep = departing_unit(
+                                &doc.tables,
+                                ti,
+                                active,
+                                &placement.lines,
+                                &placement.nested,
+                            );
                             let RowPlacement { lines, nested, .. } = placement;
                             let height = content_bottom - b;
                             // An all-continue row places no line and

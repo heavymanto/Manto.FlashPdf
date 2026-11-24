@@ -51,7 +51,7 @@
 //! - split at line granularity, whole-row move when no line placed,
 //!   no widow/keep inside cells, tables are keepNext barriers.
 
-use docx_model::{BorderBottom, BorderStyle};
+use docx_model::{BorderBottom, BorderStyle, VAlign};
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LayoutError, LineFlow, Notes, Page, ParagraphFlow,
     SectionFrame, TableCellFlow, TableFlow, TableRowFlow, paginate,
@@ -148,6 +148,7 @@ fn cell(lines: Vec<LineFlow>) -> TableCellFlow {
     TableCellFlow {
         paragraphs: vec![cell_para(lines)],
         blocks: Vec::new(),
+        v_align: VAlign::Top,
     }
 }
 
@@ -156,6 +157,7 @@ fn continue_cell() -> TableCellFlow {
     TableCellFlow {
         paragraphs: Vec::new(),
         blocks: Vec::new(),
+        v_align: VAlign::Top,
     }
 }
 
@@ -388,6 +390,7 @@ fn exact_rule_in_a_cell_uses_the_t12a_box() {
         row(vec![TableCellFlow {
             paragraphs: vec![exact_cell],
             blocks: Vec::new(),
+            v_align: VAlign::Top,
         }]),
         text_row(1),
     ];
@@ -618,6 +621,7 @@ fn validation_rejects_incoherent_tables() {
             ..cell_para(Vec::new())
         }],
         blocks: Vec::new(),
+        v_align: VAlign::Top,
     }]);
     let error = err(&doc(
         Vec::new(),

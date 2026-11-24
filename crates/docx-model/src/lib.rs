@@ -63,7 +63,7 @@ pub use run::{
 };
 pub use table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
-    HorzAnchor, Table, TableBorders, TableCell, TableProps, TableRow, TableWidth, TrHeight, VMerge,
-    VertAnchor,
+    HorzAnchor, Table, TableBorders, TableCell, TableProps, TableRow, TableWidth, TrHeight, VAlign,
+    VMerge, VertAnchor,
 };
 pub use unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};

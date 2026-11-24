@@ -37,7 +37,7 @@
 //! RED stage: runtime - the `TableRowFlow.tr_height` vocabulary
 //! exists but the paginator ignores it.
 
-use docx_model::{HeightRule, TrHeight};
+use docx_model::{HeightRule, TrHeight, VAlign};
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, SectionFrame, TableCellFlow,
     TableFlow, TableRowFlow, paginate,
@@ -100,6 +100,7 @@ fn row(lines: usize, tr_height: Option<TrHeight>) -> TableRowFlow {
         cells: vec![TableCellFlow {
             paragraphs: vec![cell_para(lines)],
             blocks: Vec::new(),
+            v_align: VAlign::Top,
         }],
         tr_height,
         tbl_header: false,

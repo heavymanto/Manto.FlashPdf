@@ -33,7 +33,7 @@
 //! RED stage: runtime - the `TableRowFlow.tbl_header` vocabulary
 //! exists but the paginator ignores it.
 
-use docx_model::{HeightRule, TrHeight};
+use docx_model::{HeightRule, TrHeight, VAlign};
 use layout::{
     CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, SectionFrame, TableCellFlow,
     TableFlow, TableRowFlow, paginate,
@@ -89,6 +89,7 @@ fn row(header: bool) -> TableRowFlow {
                 lines: vec![cell_line()],
             }],
             blocks: Vec::new(),
+            v_align: VAlign::Top,
         }],
         tr_height: None,
         tbl_header: header,
