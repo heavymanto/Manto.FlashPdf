@@ -311,9 +311,13 @@ fn the_row_box_reads_the_bt_of_its_own_top_filetto() {
     // Law L2 (the p_top12/pitchdisc probes): top sz=12, insideH
     // sz=6, bottom sz=4 direct. Row 0 (trHeight atLeast 2000) reads
     // the top border (30 tw): e0 = 1173 + 30 + 2000 = 3203; row 1
-    // reads insideH (15 tw): e1 = 3203 + 15 + 220 = 3438. The
+    // reads insideH (15 tw): e1 = 3203 + 15 + 220 = 3438, its
+    // baseline one full 2015 tw (H + insideH) below row 0's. The
     // interior boundary is 15 tw thick, the closing 10, the
     // verticals span [1173, 3438 + 10].
+    // (Fixture correction, documented: the first RED expectation
+    // said 3409 - a row-delta arithmetic slip that kept row 0's bt
+    // in the pitch; the law is the departing row's own filetto.)
     let dir = TempDir::new("direct-perrow");
     let body = table_with_pr(
         &[4000],
@@ -339,5 +343,5 @@ fn the_row_box_reads_the_bt_of_its_own_top_filetto() {
         verticals(&composed),
         vec![(612, 1173, 3448, 10), (4612, 1173, 3448, 10)]
     );
-    assert_eq!(baselines(&composed), vec![896, 1379, 3409]);
+    assert_eq!(baselines(&composed), vec![896, 1379, 3394]);
 }

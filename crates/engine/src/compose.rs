@@ -622,8 +622,24 @@ fn merge_fonts(
 /// text and the fills survive. Stroke colors stay `None`: the Word
 /// default (black) is decided at drawing time, like the rules.
 fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
-    let bt = table_border_tw(composed);
-    let hb = bt / 2;
+    // T28j law L3: every stroke carries the thickness of its own
+    // resolved side - the exterior top from `top`, the interior
+    // boundaries from `insideH`, the closing from `bottom`, the
+    // verticals from `left`/`right`/`insideV`. A uniform border set
+    // degenerates to the T17e single-bt law with identical bytes
+    // (the corpus invariant). The stroke colors stay `None` (the
+    // Word black): carrying the declared border colors is a
+    // declared lacuna - every measured border is `auto` or
+    // `000000`.
+    let bt_top = side_border_tw(&composed.resolution.borders.top);
+    let bt_bottom = side_border_tw(&composed.resolution.borders.bottom);
+    let bt_left = side_border_tw(&composed.resolution.borders.left);
+    let bt_right = side_border_tw(&composed.resolution.borders.right);
+    let bt_inside_h = side_border_tw(&composed.resolution.borders.inside_h);
+    let bt_inside_v = side_border_tw(&composed.resolution.borders.inside_v);
+    let hb_left = bt_left / 2;
+    let hb_right = bt_right / 2;
+    let hb_inside_v = bt_inside_v / 2;
     let n = composed.grid.len();
     // The absolute column edges: X[0] = L (the border's left
     // edge), X[n] = R.
@@ -690,17 +706,19 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         }
     }
 
-    if bt > 0 {
-        // The top exterior (also at a re-opening).
+    // The top exterior (also at a re-opening).
+    if bt_top > 0 {
         horizontals.push(RenderTableStroke {
-            x0_tw: Twips::new(left - hb),
-            x1_tw: Twips::new(right + hb),
+            x0_tw: Twips::new(left - hb_left),
+            x1_tw: Twips::new(right + hb_right),
             top_tw: Twips::new(b_first),
-            thickness_tw: Twips::new(bt),
+            thickness_tw: Twips::new(bt_top),
             color: None,
         });
-        // The interior boundaries: per-column suppression, one
-        // stroke per contiguous surviving run.
+    }
+    // The interior boundaries: per-column suppression, one stroke
+    // per contiguous surviving run.
+    if bt_inside_h > 0 {
         for row in fragment.rows.iter().skip(1) {
             let mut suppressed = vec![false; n];
             for &(start, span, is_continue) in &coverage[row.row] {
@@ -724,42 +742,56 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                 let last_column = column - 1;
                 horizontals.push(RenderTableStroke {
                     x0_tw: Twips::new(if first_column == 0 {
-                        left + hb
+                        left + hb_left
                     } else {
-                        x_edges[first_column] - hb
+                        x_edges[first_column] - hb_inside_v
                     }),
                     x1_tw: Twips::new(if last_column == n - 1 {
-                        right - hb
+                        right - hb_right
                     } else {
-                        x_edges[last_column + 1] + hb
+                        x_edges[last_column + 1] + hb_inside_v
                     }),
                     top_tw: Twips::new(row.top_tw),
-                    thickness_tw: Twips::new(bt),
+                    thickness_tw: Twips::new(bt_inside_h),
                     color: None,
                 });
             }
         }
-        // The fragment end: closing, cut and bottom are one law.
+    }
+    // The fragment end: closing, cut and bottom are one law.
+    if bt_bottom > 0 {
         horizontals.push(RenderTableStroke {
-            x0_tw: Twips::new(left - hb),
-            x1_tw: Twips::new(right + hb),
+            x0_tw: Twips::new(left - hb_left),
+            x1_tw: Twips::new(right + hb_right),
             top_tw: Twips::new(e_last),
-            thickness_tw: Twips::new(bt),
+            thickness_tw: Twips::new(bt_bottom),
             color: None,
         });
+    }
 
-        // The outer verticals span the whole fragment.
-        for &x in &[left, right] {
-            verticals.push(RenderTableVertical {
-                x_tw: Twips::new(x),
-                y0_tw: Twips::new(b_first),
-                y1_tw: Twips::new(e_last + bt),
-                thickness_tw: Twips::new(bt),
-                color: None,
-            });
-        }
-        // The interior verticals: present in the bands where a
-        // cell ends at the edge and one starts at it.
+    // The outer verticals span the whole fragment, each at its own
+    // side's thickness.
+    if bt_left > 0 {
+        verticals.push(RenderTableVertical {
+            x_tw: Twips::new(left),
+            y0_tw: Twips::new(b_first),
+            y1_tw: Twips::new(e_last + bt_bottom),
+            thickness_tw: Twips::new(bt_left),
+            color: None,
+        });
+    }
+    if bt_right > 0 {
+        verticals.push(RenderTableVertical {
+            x_tw: Twips::new(right),
+            y0_tw: Twips::new(b_first),
+            y1_tw: Twips::new(e_last + bt_bottom),
+            thickness_tw: Twips::new(bt_right),
+            color: None,
+        });
+    }
+    // The interior verticals: present in the bands where a cell
+    // ends at the edge and one starts at it.
+    if bt_inside_v > 0 {
         for (j, &x_edge) in x_edges.iter().enumerate().take(n).skip(1) {
             let present: Vec<bool> = fragment
                 .rows
@@ -781,23 +813,23 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
             verticals.push(RenderTableVertical {
                 x_tw: Twips::new(x_edge),
                 y0_tw: Twips::new(if present[0] {
-                    b_first + bt
+                    b_first + bt_top
                 } else {
                     fragment.rows[first_band].top_tw
                 }),
                 y1_tw: Twips::new(if last_band == present.len() - 1 {
                     e_last
                 } else {
-                    fragment.rows[last_band + 1].top_tw + bt
+                    fragment.rows[last_band + 1].top_tw + bt_inside_h
                 }),
-                thickness_tw: Twips::new(bt),
+                thickness_tw: Twips::new(bt_inside_v),
                 color: None,
             });
         }
-        // The render law emits the verticals left to right: the
-        // outer edges and the interior boundaries interleaved by x.
-        verticals.sort_by_key(|vertical| vertical.x_tw.get());
     }
+    // The render law emits the verticals left to right: the
+    // outer edges and the interior boundaries interleaved by x.
+    verticals.sort_by_key(|vertical| vertical.x_tw.get());
 
     // T22b (law LN2): a nested fragment renders clipped at the
     // host cell's right border edge - strokes and fills cut at the
@@ -829,7 +861,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
 /// duplication of `table_flow` (the T11a precedent: the consumers
 /// pin the rule independently).
 fn table_border_tw(composed: &ComposedTable) -> i32 {
-    match &composed.resolution.borders.top {
+    side_border_tw(&composed.resolution.borders.top)
+}
+
+/// One border side's thickness in twips (T28j law L3): a `single`
+/// sz=4 is 10 tw, `nil` and absence nothing.
+fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
+    match border {
         Some(border) if border.style != docx_model::BorderStyle::Nil => {
             round_twips(border.size_eighths as f64 / 8.0)
         }
@@ -3073,7 +3111,7 @@ fn compose_table(
     store: &FontStore,
     shaper: &Shaper,
     fonts: &mut FontTable,
-    host: Option<(i32, i32, i32)>,
+    host: Option<(i32, i32, i32, i32)>,
     tables: &mut Vec<ComposedTable>,
 ) -> Result<Option<usize>, EngineError> {
     if table.grid.is_empty() {
@@ -3091,6 +3129,9 @@ fn compose_table(
         }
         _ => 0,
     };
+    // T28j law L5: the cell content margins of THIS table - the
+    // cell box and the nested-host geometry read them.
+    let margins = resolution.cell_margins;
     let mut rows = Vec::with_capacity(table.rows.len());
     for row in &table.rows {
         let mut cells = Vec::with_capacity(row.cells.len());
@@ -3126,6 +3167,7 @@ fn compose_table(
                     start_tw,
                     width_tw,
                     bt,
+                    margins,
                 )?;
                 let composed = ComposedTableCell {
                     span: cell.grid_span,
@@ -3140,6 +3182,12 @@ fn compose_table(
             cells.push(composed);
             column = end;
         }
+        // T28j law L5: the margins wrap the content box - a row
+        // with content carries them, an all-continue row stays at
+        // zero (the region belongs to its restart row).
+        if height_tw > 0 {
+            height_tw += margins.top.get() + margins.bottom.get();
+        }
         rows.push(ComposedTableRow {
             height_tw,
             cells,
@@ -3149,12 +3197,13 @@ fn compose_table(
     }
     // T22b: the host-cell geometry of a nested table, in the
     // HOST's border-edge coordinates (the host's grid origin):
-    // the content-box left (`start + 108`, law L1) and the right
-    // border edge of the cell (`start + width + bt`, law LN2).
-    // `table_flow` folds the nested table's own indent into the
-    // LN1 left edge.
-    let host_cell_rel =
-        host.map(|(start_tw, width_tw, host_bt)| (start_tw + 108, start_tw + width_tw + host_bt));
+    // the content-box left (`start + cellMar_left`, law L1) and
+    // the right border edge of the cell (`start + width + bt`,
+    // law LN2). `table_flow` folds the nested table's own indent
+    // into the LN1 left edge.
+    let host_cell_rel = host.map(|(start_tw, width_tw, host_bt, host_left)| {
+        (start_tw + host_left, start_tw + width_tw + host_bt)
+    });
     let composed = ComposedTable {
         section,
         grid: table.grid.clone(),
@@ -3177,7 +3226,22 @@ fn compose_table(
 /// their flow lines only - the placement lines stay with
 /// `ComposedTable` for the render (T17e).
 fn table_flow(composed: &ComposedTable) -> TableFlow {
-    let border_tw = match &composed.resolution.borders.top {
+    // T28j law L2: the rows' top filetto - `insideH` for the rows
+    // below the first, the `top` border for row 0; law L3: the
+    // bottom band reads the `bottom` border.
+    let border_tw = match &composed.resolution.borders.inside_h {
+        Some(border) if border.style != docx_model::BorderStyle::Nil => {
+            round_twips(border.size_eighths as f64 / 8.0)
+        }
+        _ => 0,
+    };
+    let border_first_tw = match &composed.resolution.borders.top {
+        Some(border) if border.style != docx_model::BorderStyle::Nil => {
+            round_twips(border.size_eighths as f64 / 8.0)
+        }
+        _ => 0,
+    };
+    let border_bottom_tw = match &composed.resolution.borders.bottom {
         Some(border) if border.style != docx_model::BorderStyle::Nil => {
             round_twips(border.size_eighths as f64 / 8.0)
         }
@@ -3193,10 +3257,19 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
             left_rel_tw: content_left + composed.resolution.indent.map(|tw| tw.get()).unwrap_or(0),
             clip_rel_tw: right_edge,
         });
+    // T28j law L4: the border edge sits at `tblInd` minus the
+    // resolved left cell margin (the measured quirk - the cell
+    // text aligns back to the column).
+    let margins = composed.resolution.cell_margins;
     TableFlow {
         section: composed.section,
         border_tw,
-        left_offset_tw: composed.resolution.indent.map(|tw| tw.get()).unwrap_or(0) - 108,
+        border_first_tw,
+        border_bottom_tw,
+        margin_top_tw: margins.top.get(),
+        margin_bottom_tw: margins.bottom.get(),
+        left_offset_tw: composed.resolution.indent.map(|tw| tw.get()).unwrap_or(0)
+            - margins.left.get(),
         grid: composed.grid.iter().map(|tw| tw.get()).collect(),
         rows: composed
             .rows
@@ -3236,6 +3309,10 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
 /// behavior on leg-10 - the discriminator is the interned table
 /// block, so a grid-less nested keeps the following paragraph).
 /// A `gridSpan` cell composes at the spanned width.
+// T28j: the resolved cell margins join the signature (law L5) -
+// the `place_row_lines` precedent: the bundle would hide the
+// geometry laws the tests pin one by one.
+#[allow(clippy::too_many_arguments)]
 fn compose_cell_blocks(
     table: &Table,
     cell: &TableCell,
@@ -3244,9 +3321,14 @@ fn compose_cell_blocks(
     start_tw: i32,
     width_tw: i32,
     host_bt: i32,
+    margins: docx_styles::CellMargins,
 ) -> Result<(Vec<ComposedCellParagraph>, Vec<layout::CellBlock>), EngineError> {
-    let box_left_tw = start_tw + 108;
-    let box_width_tw = (width_tw - 216).max(0);
+    // T28j law L5: the cell content box reads the resolved margins
+    // (the old hardcoded 108/216 was the corpus-specialized case -
+    // the corpus chain carries exactly 0/108/0/108, so the bytes
+    // there do not move).
+    let box_left_tw = start_tw + margins.left.get();
+    let box_width_tw = (width_tw - margins.left.get() - margins.right.get()).max(0);
     let width_pt = box_width_tw as f64 / 20.0;
     let mut paragraphs = Vec::new();
     let mut blocks = Vec::new();
@@ -3272,8 +3354,10 @@ fn compose_cell_blocks(
             // reserves its own index only after the
             // composition returns. A grid-less nested composes
             // nothing (the parser's honest reason stays) and
-            // the paragraph that follows does not collapse.
-            let host = Some((start_tw, width_tw, host_bt));
+            // the paragraph that follows does not collapse. T28j:
+            // the host tuple carries this table's own left margin
+            // (law L1: the LN1 content-box left).
+            let host = Some((start_tw, width_tw, host_bt, margins.left.get()));
             match compose_table(
                 nested,
                 section,

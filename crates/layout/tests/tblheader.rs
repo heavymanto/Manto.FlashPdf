@@ -111,6 +111,10 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         section: 0,
         border_tw: 10,
+        border_first_tw: 10,
+        border_bottom_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
         left_offset_tw: -108,
         grid: vec![6000],
         rows,

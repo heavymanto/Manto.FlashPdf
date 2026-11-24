@@ -205,7 +205,7 @@ fn chain_borders_from_child_margins_and_indent_from_parent() {
     assert_eq!(resolution.borders.right, Some(grid_side()));
     assert_eq!(resolution.borders.inside_h, Some(grid_side()));
     assert_eq!(resolution.borders.inside_v, Some(grid_side()));
-    assert_eq!(resolution.cell_margins, Some(normal_margins()));
+    assert_eq!(resolution.cell_margins, normal_margins());
     assert_eq!(resolution.indent, Some(Twips::new(0)));
 }
 
@@ -216,7 +216,7 @@ fn table_without_style_resolves_the_default_table_style() {
     let (document, styles) = open(&table_document("", PLAIN_CELL), "");
     let resolution = styles.resolve_table(table_of(&document));
     assert_eq!(resolution.borders, TableBorders::default());
-    assert_eq!(resolution.cell_margins, Some(normal_margins()));
+    assert_eq!(resolution.cell_margins, normal_margins());
     assert_eq!(resolution.indent, Some(Twips::new(0)));
 }
 
@@ -229,7 +229,7 @@ fn unknown_table_style_notes_and_uses_the_default() {
         "",
     );
     let resolution = styles.resolve_table(table_of(&document));
-    assert_eq!(resolution.cell_margins, Some(normal_margins()));
+    assert_eq!(resolution.cell_margins, normal_margins());
     assert!(styles.report().notes.contains(&StyleNote::UnknownStyleRef {
         style_id: "Missing".to_owned()
     }));
@@ -244,7 +244,7 @@ fn table_style_reference_of_wrong_type_notes() {
         "",
     );
     let resolution = styles.resolve_table(table_of(&document));
-    assert_eq!(resolution.cell_margins, Some(normal_margins()));
+    assert_eq!(resolution.cell_margins, normal_margins());
     assert!(styles.report().notes.contains(&StyleNote::WrongStyleType {
         style_id: "Normal".to_owned()
     }));
@@ -368,7 +368,10 @@ fn missing_table_style_parent_ends_the_chain() {
     );
     let resolution = styles.resolve_table(table_of(&document));
     assert_eq!(resolution.borders.top, Some(grid_side()));
-    assert_eq!(resolution.cell_margins, None);
+    // T28j law L5/L8: the chain declares no margins, so the ECMA
+    // defaults fill the four sides (the values Tabellanormale
+    // carries too - the old `None` gap closed).
+    assert_eq!(resolution.cell_margins, normal_margins());
     assert_eq!(resolution.indent, None);
     assert!(styles.report().notes.contains(&StyleNote::BasedOnMissing {
         style_id: "Orfana".to_owned(),
@@ -390,7 +393,7 @@ fn duplicate_table_default_notes_first_wins() {
     );
     let (document, styles) = open(&table_document("", PLAIN_CELL), duplicate);
     let resolution = styles.resolve_table(table_of(&document));
-    assert_eq!(resolution.cell_margins, Some(normal_margins()));
+    assert_eq!(resolution.cell_margins, normal_margins());
     assert!(
         styles
             .report()
@@ -402,7 +405,8 @@ fn duplicate_table_default_notes_first_wins() {
 }
 
 /// The resolution of a package without table styles carries no
-/// table formatting at all: the honest empty result, not an error.
+/// chain formatting: the honest empty result (T28j: "empty" now
+/// includes the ECMA-376 default margins), never an error.
 #[test]
 fn package_without_table_styles_resolves_empty() {
     let bytes = styled_docx_with(

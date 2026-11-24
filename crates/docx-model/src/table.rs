@@ -96,13 +96,32 @@ pub struct TableCell {
     pub content: Vec<Block>,
 }
 
-/// Table-level formatting (I-02, R-08 shape).
+/// Table-level formatting (I-02, R-08 shape; T28j: the direct
+/// `w:tblInd` and `w:tblCellMar` of the DOCK-ADV documents join
+/// the vocabulary).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TableProps {
     /// Overall table width.
     pub width: TableWidth,
     /// Borders of the table and of its inner grid lines.
     pub borders: TableBorders,
+    /// Direct table indent (`w:tblInd`, dxa, T28j law L4):
+    /// `None` = not declared directly (the style chain rules).
+    pub indent: Option<Twips>,
+    /// Direct cell margins (`w:tblCellMar`, T28j law L5), per
+    /// side: a declared side wins over the style chain, an absent
+    /// side falls back to it.
+    pub cell_margins: CellMarginDecls,
+}
+
+/// The per-side cell-margin declarations of a `w:tblCellMar`
+/// (I-02, T28j): each side is independently optional.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CellMarginDecls {
+    pub top: Option<Twips>,
+    pub bottom: Option<Twips>,
+    pub left: Option<Twips>,
+    pub right: Option<Twips>,
 }
 
 /// Table width mode (I-02 minor enum, decision 6).

@@ -97,25 +97,43 @@ struct StyleEntry {
     table: CascadeTable,
 }
 
-/// The resolved formatting of one table's style chain (T17b, I-03
-/// amendment): what [`Styles::resolve_table`] returns. The borders
-/// reuse the I-02 vocabulary; the cell margins carry only when the
-/// chain declares all four sides, the indent when it declares one.
+/// The resolved formatting of one table (T17b, I-03 amendment;
+/// T28j: the direct declarations fuse over the chain): what
+/// [`Styles::resolve_table`] returns. The borders reuse the I-02
+/// vocabulary - a side declared in the table's `w:tblPr` wins over
+/// the chain, per side, `none` included (law L1); the cell margins
+/// always carry four sides (law L5: a direct side wins, the chain
+/// fills when it declares all four, the ECMA-376 defaults
+/// 0/108/0/08 fill the rest); the indent is wholesale (law L4: a
+/// direct declaration wins).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TableResolution {
     pub borders: TableBorders,
-    pub cell_margins: Option<CellMargins>,
+    pub cell_margins: CellMargins,
     pub indent: Option<Twips>,
 }
 
-/// The resolved cell margins of a table (T17b): the four sides, in
-/// twips.
+/// The resolved cell margins of a table (T17b/T28j): the four
+/// sides, in twips. The default is the ECMA-376 table default
+/// (law L8 of the T28j passo 0: top 0, left 108, bottom 0, right
+/// 108) - what nothing declares resolves to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CellMargins {
     pub top: Twips,
     pub bottom: Twips,
     pub left: Twips,
     pub right: Twips,
+}
+
+impl Default for CellMargins {
+    fn default() -> Self {
+        CellMargins {
+            top: Twips::new(0),
+            bottom: Twips::new(0),
+            left: Twips::new(108),
+            right: Twips::new(108),
+        }
+    }
 }
 
 /// How the document part references a style.
@@ -382,38 +400,71 @@ impl Styles {
     }
 
     /// The effective table formatting of one table (T17b, I-03
-    /// amendment, law L7): the `w:tblPr` merge of its style chain
-    /// (borders from the leaf, cell margins and indent surviving
-    /// from the parents). The style is the table's `w:tblStyle`
-    /// when known, else the default of the type (D2 mirrored); a
-    /// package without table styles resolves empty. The cell
-    /// margins carry only when the chain declares all four sides:
-    /// partial margin declarations are outside the measured
-    /// vocabulary (zero cases in the corpus and the campaign) and
-    /// resolve as absent - declared gap.
+    /// amendment, law L7; T28j: the direct `w:tblPr` declarations
+    /// fuse over the chain): the `w:tblPr` merge of its style
+    /// chain (borders from the leaf, cell margins and indent
+    /// surviving from the parents) overlaid with the table's own
+    /// declarations - border sides per side with `none` included
+    /// (law L1), cell-margin sides per side over the chain-or-ECMA
+    /// base (law L5), the indent wholesale (law L4). The style is
+    /// the table's `w:tblStyle` when known, else the default of the
+    /// type (D2 mirrored); a package without table styles resolves
+    /// on the direct declarations and the ECMA defaults alone.
     pub fn resolve_table(&self, table: &Table) -> TableResolution {
-        let Some(entry) = self.table_entry(table.style_id.as_deref()) else {
-            return TableResolution::default();
+        let entry = self.table_entry(table.style_id.as_deref());
+        let chain = entry.map(|entry| &entry.table);
+        // The chain margins keep the ratified T17b law: they carry
+        // only when the chain declares all four sides.
+        let chain_margins = chain.and_then(|chain| {
+            match (
+                chain.margin_top,
+                chain.margin_bottom,
+                chain.margin_left,
+                chain.margin_right,
+            ) {
+                (Some(top), Some(bottom), Some(left), Some(right)) => Some(CellMargins {
+                    top,
+                    bottom,
+                    left,
+                    right,
+                }),
+                _ => None,
+            }
+        });
+        let base = chain_margins.unwrap_or_default();
+        let direct = &table.props.cell_margins;
+        let cell_margins = CellMargins {
+            top: direct.top.unwrap_or(base.top),
+            bottom: direct.bottom.unwrap_or(base.bottom),
+            left: direct.left.unwrap_or(base.left),
+            right: direct.right.unwrap_or(base.right),
         };
-        let chain = &entry.table;
-        let cell_margins = match (
-            chain.margin_top,
-            chain.margin_bottom,
-            chain.margin_left,
-            chain.margin_right,
-        ) {
-            (Some(top), Some(bottom), Some(left), Some(right)) => Some(CellMargins {
-                top,
-                bottom,
-                left,
-                right,
-            }),
-            _ => None,
-        };
+        // Law L1: the declared border sides win per side, `none`
+        // included.
+        let mut borders = chain.map(|chain| chain.borders.clone()).unwrap_or_default();
+        let declared = &table.props.borders;
+        if declared.top.is_some() {
+            borders.top = declared.top.clone();
+        }
+        if declared.bottom.is_some() {
+            borders.bottom = declared.bottom.clone();
+        }
+        if declared.left.is_some() {
+            borders.left = declared.left.clone();
+        }
+        if declared.right.is_some() {
+            borders.right = declared.right.clone();
+        }
+        if declared.inside_h.is_some() {
+            borders.inside_h = declared.inside_h.clone();
+        }
+        if declared.inside_v.is_some() {
+            borders.inside_v = declared.inside_v.clone();
+        }
         TableResolution {
-            borders: chain.borders.clone(),
+            borders,
             cell_margins,
-            indent: chain.indent,
+            indent: table.props.indent.or(chain.and_then(|chain| chain.indent)),
         }
     }
 

@@ -45,15 +45,31 @@ pub enum FlowBlock {
 pub struct TableFlow {
     /// Section the table belongs to (R-12 D1).
     pub section: usize,
-    /// The border thickness in twips the vertical laws read (the
-    /// ratified vocabulary: single sz=4 -> 10 tw on every side; a
-    /// differentiated border set is a declared gap).
+    /// The border thickness in twips of the rows' top filetto
+    /// (T28j law L2): the `insideH` border for every row but the
+    /// first - the ratified uniform vocabulary `single sz=4` -> 10
+    /// tw degenerates to one value for all rows and sides.
     pub border_tw: i32,
+    /// The border thickness of row 0's top filetto (T28j law L2):
+    /// the `top` border - the departing row owns the step, so the
+    /// first row reads its own exterior border.
+    pub border_first_tw: i32,
+    /// The border thickness of the table's bottom band (T28j law
+    /// L3): the `bottom` border - the footprint end and the exit
+    /// pile read it.
+    pub border_bottom_tw: i32,
+    /// The cell content margins (T28j law L5): the content anchor
+    /// adds the top below the filetto, the row bottom adds the
+    /// bottom below the last line. The left/right margins live in
+    /// the engine's cell composition (the box geometry), not here.
+    pub margin_top_tw: i32,
+    pub margin_bottom_tw: i32,
     /// The table's left edge relative to the section's text left
-    /// (the production law L1: `tblInd` minus the 108 tw cell
-    /// margin, so the border sits left of the text while the cell
-    /// text aligns back to the column). A nested table reads its
-    /// `NestedGeometry` instead - this field is not consulted.
+    /// (the production law L1: `tblInd` minus the resolved
+    /// `cellMar` left, so the border sits left of the text while
+    /// the cell text aligns back to the column; T28j law L4
+    /// generalizes the old hardcoded -108). A nested table reads
+    /// its `NestedGeometry` instead - this field is not consulted.
     pub left_offset_tw: i32,
     /// The declared column grid (`w:gridCol`), verbatim, in twips.
     pub grid: Vec<i32>,

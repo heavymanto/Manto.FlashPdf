@@ -359,14 +359,16 @@ fn the_table_style_resolution_travels() {
     assert_eq!(resolution.borders.right, Some(side.clone()));
     assert_eq!(resolution.borders.inside_h, Some(side.clone()));
     assert_eq!(resolution.borders.inside_v, Some(side));
+    // T28j law L5: the margins always resolve - the chain-declared
+    // set lands as the four sides (the old `Option` gap closed).
     assert_eq!(
         resolution.cell_margins,
-        Some(CellMargins {
+        CellMargins {
             top: Twips::new(0),
             bottom: Twips::new(0),
             left: Twips::new(108),
             right: Twips::new(108),
-        })
+        }
     );
     assert_eq!(resolution.indent, Some(Twips::new(0)));
     assert_eq!(the_table(&composed).grid, vec![Twips::new(4000)]);

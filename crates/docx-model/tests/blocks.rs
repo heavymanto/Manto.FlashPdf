@@ -21,12 +21,12 @@
 use std::collections::BTreeMap;
 
 use docx_model::{
-    Alignment, Block, Border, BorderStyle, BreakKind, Color, ColumnLayout, Dimensions,
-    DocProperties, Document, Feature, FieldRef, FootnoteId, HeadersFooters, Hyperlink, ImageRef,
-    Indent, LineSpacing, Margins, NumberingRef, Orientation, PageSetup, Paragraph, ParagraphProps,
-    Run, RunContent, RunProps, Section, SkippedElement, Stage, TabAlignment, TabLeader, TabStop,
-    Table, TableBorders, TableCell, TableProps, TableRow, TableWidth, UnderlineStyle,
-    UnsupportedFeature, VMerge, VertAlign, WrapKind,
+    Alignment, Block, Border, BorderStyle, BreakKind, CellMarginDecls, Color, ColumnLayout,
+    Dimensions, DocProperties, Document, Feature, FieldRef, FootnoteId, HeadersFooters, Hyperlink,
+    ImageRef, Indent, LineSpacing, Margins, NumberingRef, Orientation, PageSetup, Paragraph,
+    ParagraphProps, Run, RunContent, RunProps, Section, SkippedElement, Stage, TabAlignment,
+    TabLeader, TabStop, Table, TableBorders, TableCell, TableProps, TableRow, TableWidth,
+    UnderlineStyle, UnsupportedFeature, VMerge, VertAlign, WrapKind,
 };
 use mantoconvert_units::{Emu, HalfPoints, Twips};
 
@@ -267,6 +267,8 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                 }),
                 ..TableBorders::default()
             },
+            indent: None,
+            cell_margins: CellMarginDecls::default(),
         },
     };
     assert_eq!(table.grid.len(), 2);

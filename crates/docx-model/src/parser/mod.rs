@@ -84,12 +84,18 @@ const MAX_ELEMENT_DEPTH: usize = 256;
 /// the only carrier of 128 documents - so the markers are
 /// zero-width and benign. The `word/comments.xml` part stays
 /// unread (declared lacuna L3: neither side renders the comment).
+///
+/// `w:tblCaption` joined in T28j (law L6): the caption string is
+/// inert for the layout - the golden master emits byte-identical
+/// content streams with and without it - so it is skipped and
+/// counted, never a fallback reason.
 const ALLOWLISTED_ELEMENTS: &[&str] = &[
     "w:proofErr",
     "w:bookmarkStart",
     "w:bookmarkEnd",
     "w:lastRenderedPageBreak",
     "w:tblLook",
+    "w:tblCaption",
     "w:separator",
     "w:continuationSeparator",
     "w:commentRangeStart",

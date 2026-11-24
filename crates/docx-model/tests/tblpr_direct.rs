@@ -195,14 +195,12 @@ fn direct_tbl_ind_parses() {
 fn direct_tbl_cellmar_parses_per_side() {
     // Law L5: the declared cell margins land per side - partial
     // declarations survive (the REN3 shape: left 28, right 57).
-    let document = parse_body(&tbl(
-        concat!(
-            r#"<w:tblCellMar>"#,
-            r#"<w:left w:w="28" w:type="dxa"/>"#,
-            r#"<w:right w:w="57" w:type="dxa"/>"#,
-            r#"</w:tblCellMar>"#,
-        ),
-    ));
+    let document = parse_body(&tbl(concat!(
+        r#"<w:tblCellMar>"#,
+        r#"<w:left w:w="28" w:type="dxa"/>"#,
+        r#"<w:right w:w="57" w:type="dxa"/>"#,
+        r#"</w:tblCellMar>"#,
+    )));
     assert!(
         !features(&document).contains(&&Feature::Table),
         "a direct tblCellMar is inside the vocabulary, got {:?}",

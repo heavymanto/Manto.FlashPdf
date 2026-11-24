@@ -278,10 +278,7 @@ fn cellmar_resolves_the_ecma_defaults_without_declarations() {
     // resolution still carries four sides - the ECMA-376 defaults
     // (top 0, left 108, bottom 0, right 108). The `Option` gap of
     // T17b closes: the consumers read a full box.
-    let (document, styles) = open(
-        &tbl_document(r#""#),
-        &bare_styles_xml(),
-    );
+    let (document, styles) = open(&tbl_document(r#""#), &bare_styles_xml());
     let resolved = resolve(&document, &styles);
     assert_eq!(
         resolved.cell_margins,

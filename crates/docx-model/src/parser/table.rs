@@ -21,20 +21,24 @@
 //! reusing the paragraph parser.
 //!
 //! The vocabulary gate keeps `Feature::Table` for everything
-//! outside the measured subset (autofit, missing grid, direct
-//! tblInd/tblCellMar/tblBorders, the unmodeled `w:trPr` children
-//! like cantSplit, cell properties like
-//! vAlign/tcBorders, nesting, a sectPr inside a cell): the
+//! outside the measured subset (autofit, missing grid, the
+//! unmodeled `w:trPr` children like cantSplit, cell properties
+//! like vAlign/tcBorders, nesting, a sectPr inside a cell): the
 //! structure is still parsed - the note marks the fallback, it
 //! never drops content. Since T28c the measured row properties
-//! (`w:trHeight`, `w:tblHeader`) are in the vocabulary.
+//! (`w:trHeight`, `w:tblHeader`) are in the vocabulary; since T28j
+//! so are the direct table properties (`w:tblBorders`, `w:tblInd`,
+//! `w:tblCellMar`; `w:tblCaption` is benign).
 
 use quick_xml::events::{BytesStart, Event};
 
 use mantoconvert_units::Twips;
 
 use crate::error::ModelError;
-use crate::table::{HeightRule, Table, TableCell, TableRow, TableWidth, TrHeight, VMerge};
+use crate::table::{
+    Border, BorderStyle, CellMarginDecls, HeightRule, Table, TableBorders, TableCell, TableRow,
+    TableWidth, TrHeight, VMerge,
+};
 use crate::unsupported::Feature;
 
 use super::paragraph::parse_paragraph;
@@ -108,10 +112,10 @@ pub(crate) fn parse_table(
     Ok(table)
 }
 
-/// The `w:tblPr` children: style reference, width, layout flag.
-/// Everything else is outside the measured subset and notes
-/// `Feature::Table` (the direct tblInd/tblCellMar/tblBorders of
-/// real documents live in the style chain, T17b).
+/// The `w:tblPr` children: style reference, width, layout flag
+/// and - since T28j - the direct borders, indent and cell margins
+/// of the DOCK-ADV documents. Everything else is outside the
+/// measured subset and notes `Feature::Table`.
 fn parse_tblpr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -137,6 +141,32 @@ fn parse_tblpr(
                                 *fixed_layout = true;
                             }
                         }
+                        // T28j law L1: the direct border sides fill
+                        // the props verbatim; the resolver fuses
+                        // them over the style chain, per side, `none`
+                        // included.
+                        "w:tblBorders" => {
+                            parse_tblborders(
+                                scanner,
+                                context,
+                                element_empty,
+                                &mut table.props.borders,
+                            )?;
+                        }
+                        // T28j law L4: the direct indent, dxa.
+                        "w:tblInd" => {
+                            table.props.indent = parse_dxa_value(scanner, context, &child)?;
+                        }
+                        // T28j law L5: the direct cell margins, per
+                        // side.
+                        "w:tblCellMar" => {
+                            parse_tblcellmar(
+                                scanner,
+                                context,
+                                element_empty,
+                                &mut table.props.cell_margins,
+                            )?;
+                        }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
                             scanner.skip_content(element_empty)?;
@@ -156,6 +186,147 @@ fn parse_tblpr(
         }
     }
     Ok(())
+}
+
+/// One `w:tblBorders` (T28j): the six sides, each optional. The
+/// parse laws mirror the style-side parser of T17b
+/// (`docx-styles`, `parse_tblborders`) so a direct declaration and
+/// a style declaration of the same XML carry the same value.
+fn parse_tblborders(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    borders: &mut TableBorders,
+) -> Result<(), ModelError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(child) | Event::Empty(child) => {
+                let side = parse_table_border(scanner, context, &child)?;
+                match child.name().as_ref() {
+                    "w:top" => borders.top = side,
+                    "w:left" => borders.left = side,
+                    "w:bottom" => borders.bottom = side,
+                    "w:right" => borders.right = side,
+                    "w:insideH" => borders.inside_h = side,
+                    "w:insideV" => borders.inside_v = side,
+                    _ => {
+                        context.note_unsupported(Feature::Table);
+                    }
+                }
+                scanner.skip_content(element_empty)?;
+            }
+            Event::End(end) if end.name().as_ref() == "w:tblBorders" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// One side of a `w:tblBorders` (T28j): the style value, size and
+/// color carry (the T17b law mirrored); a nonzero `w:space` (gap
+/// 6) and a bare `w:themeColor` (D7 mirrored) note the honest
+/// `Feature::Table`. A side without `w:val` declares nothing. The
+/// ECMA default of a missing `w:sz` is 4 eighths (0.5pt).
+fn parse_table_border(
+    scanner: &Scanner<'_>,
+    context: &mut ParseContext,
+    element: &BytesStart<'_>,
+) -> Result<Option<Border>, ModelError> {
+    let Some(value) = scanner.attribute(element, "w:val")? else {
+        return Ok(None);
+    };
+    let style = match value.as_str() {
+        "nil" | "none" => BorderStyle::Nil,
+        "single" => BorderStyle::Single,
+        "double" => BorderStyle::Double,
+        "dashed" => BorderStyle::Dashed,
+        "dotted" => BorderStyle::Dotted,
+        other => BorderStyle::Other(other.to_owned()),
+    };
+    let size_eighths = scanner.attribute_u32(element, "w:sz")?.unwrap_or(4);
+    // D7 mirrored: an explicit non-`auto` `w:color` wins; a bare
+    // themeColor notes, the color stays undeclared.
+    let color = match scanner.attribute(element, "w:color")? {
+        Some(value) if value != "auto" => match rgb(&value) {
+            Some(color) => Some(color),
+            None => {
+                context.note_unsupported(Feature::Table);
+                None
+            }
+        },
+        _ => {
+            if scanner.attribute(element, "w:themeColor")?.is_some() {
+                context.note_unsupported(Feature::Table);
+            }
+            None
+        }
+    };
+    // Gap 6: the measured vocabulary carries `w:space` = 0 only.
+    if scanner.attribute_u32(element, "w:space")?.unwrap_or(0) != 0 {
+        context.note_unsupported(Feature::Table);
+    }
+    Ok(Some(Border {
+        style,
+        size_eighths,
+        color,
+    }))
+}
+
+/// One `w:tblCellMar` (T28j): the four sides, each optional.
+fn parse_tblcellmar(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    margins: &mut CellMarginDecls,
+) -> Result<(), ModelError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(child) | Event::Empty(child) => {
+                let margin = parse_dxa_value(scanner, context, &child)?;
+                match child.name().as_ref() {
+                    "w:top" => margins.top = margin,
+                    "w:left" => margins.left = margin,
+                    "w:bottom" => margins.bottom = margin,
+                    "w:right" => margins.right = margin,
+                    _ => {
+                        context.note_unsupported(Feature::Table);
+                    }
+                }
+                scanner.skip_content(element_empty)?;
+            }
+            Event::End(end) if end.name().as_ref() == "w:tblCellMar" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// One `w:tblInd` or cell-margin side: a dxa (or untyped, the
+/// ECMA default) width carries; a percentage notes the honest
+/// `Feature::Table` and declares nothing. A side without `w:w`
+/// declares nothing.
+fn parse_dxa_value(
+    scanner: &Scanner<'_>,
+    context: &mut ParseContext,
+    element: &BytesStart<'_>,
+) -> Result<Option<mantoconvert_units::Twips>, ModelError> {
+    match scanner.attribute(element, "w:type")?.as_deref() {
+        Some("pct") => {
+            context.note_unsupported(Feature::Table);
+            Ok(None)
+        }
+        _ => Ok(scanner.attribute_twips(element, "w:w")?),
+    }
 }
 
 /// A `w:tblW`/`w:tcW` value: auto (or missing type), dxa or a

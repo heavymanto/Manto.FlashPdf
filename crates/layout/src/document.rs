@@ -953,13 +953,24 @@ fn departing_line<'a>(
 /// `host_of` is the parenthood map derived from the cell blocks
 /// (see `paginate`).
 fn exit_border_pile_tw(doc: &Document, host_of: &[Option<usize>], table: usize) -> i32 {
-    let mut pile = doc.tables[table].border_tw;
+    let mut pile = doc.tables[table].border_bottom_tw;
     let mut current = table;
     while let Some(host) = host_of[current] {
-        pile += doc.tables[host].border_tw;
+        pile += doc.tables[host].border_bottom_tw;
         current = host;
     }
     pile
+}
+
+/// The border thickness of one row's top filetto (T28j law L2):
+/// row 0 reads the `top` border, the rows below read `insideH` -
+/// the departing row owns the step (the pitchdisc probe).
+fn row_bt(table: &TableFlow, ri: usize) -> i32 {
+    if ri == 0 {
+        table.border_first_tw
+    } else {
+        table.border_tw
+    }
 }
 
 /// The departing unit of a placed row fragment (T22b, law LN5):
@@ -1051,6 +1062,9 @@ fn declared_box_tw(
     let tr = tables[ti].rows[ri].tr_height?;
     match tr.rule {
         HeightRule::Auto => None,
+        // T28j lacuna: under `exact` the declared box is the whole
+        // row (the T28c law L3 verbatim) - the cell margins do not
+        // inflate it (zero measured instances of the combination).
         HeightRule::Exact => Some(tr.val.get()),
         HeightRule::AtLeast => {
             let h = tr.val.get();
@@ -1064,7 +1078,13 @@ fn declared_box_tw(
                 true,
                 (0, 0, 0),
             );
-            Some(bt + (dry.content_bottom - content_top).max(h))
+            // T28j law L5: the margins wrap the content box - the
+            // top below the filetto, the bottom below the stack.
+            Some(
+                bt + tables[ti].margin_top_tw
+                    + (dry.content_bottom - content_top).max(h)
+                    + tables[ti].margin_bottom_tw,
+            )
         }
     }
 }
@@ -1103,7 +1123,7 @@ fn place_row_lines(
     let mut lines = Vec::new();
     let mut nested: Vec<NestedRow> = Vec::new();
     // The running content bottom starts at the row boundary.
-    let mut content_bottom = content_top - table.border_tw;
+    let mut content_bottom = content_top - row_bt(table, ri);
     let (mut ci, mut cb, mut cl) = cursor;
     while ci < row.cells.len() {
         let cell = &row.cells[ci];
@@ -1254,18 +1274,20 @@ fn place_nested_rows(
     // host's left border edge is the nested left minus the LN1
     // relative.
     let clip_right_tw = left_tw - geometry.left_rel_tw + geometry.clip_rel_tw;
-    let bt = table.border_tw;
     let mut out: Vec<NestedRow> = Vec::new();
     let mut deepest = boundary;
     // The content bottom of the previous row (None: the table
     // opens at the boundary).
     let mut e_prev: Option<i32> = None;
     for (ri, _) in table.rows.iter().enumerate() {
+        // T28j law L2: the row's own top filetto; law L5: the
+        // content anchor sits one top margin below it.
+        let bt = row_bt(table, ri);
         let b = match e_prev {
             Some(e) => e,
             None => boundary,
         };
-        let content_top = b + bt;
+        let content_top = b + bt + table.margin_top_tw;
         let placement = place_row_lines(
             tables,
             ti,
@@ -1283,6 +1305,9 @@ fn place_nested_rows(
             content_bottom,
             ..
         } = placement;
+        // T28j law L5: the row's content bottom includes its
+        // bottom margin.
+        let content_bottom = content_bottom + table.margin_bottom_tw;
         let height = content_bottom - b;
         out.push(NestedRow {
             table: ti,
@@ -1301,7 +1326,8 @@ fn place_nested_rows(
         deepest = deepest.max(content_bottom);
         e_prev = Some(content_bottom);
     }
-    let footprint_end = e_prev.map_or(boundary, |e| e + bt);
+    // T28j law L3: the bottom band reads the `bottom` border.
+    let footprint_end = e_prev.map_or(boundary, |e| e + table.border_bottom_tw);
     (out, deepest, footprint_end)
 }
 
@@ -1984,7 +2010,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // departing table's border plus every
                             // ancestor's. The cell paragraph's own
                             // bottom border does not concur
-                            // (declared gap).
+                            // (declared gap). T28j law L5: the
+                            // departing row's bottom margin rides
+                            // along (a nested departing table's host
+                            // margins are a declared lacuna - zero
+                            // instances).
                             let cell_para =
                                 &doc.tables[table].rows[row].cells[cell].paragraphs[paragraph];
                             let dep_line = &cell_para.lines[prev_line];
@@ -1992,7 +2022,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let step =
                                 shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule)
                                     + para.spacing_before_tw.max(0)
-                                    + exit_border_pile_tw(doc, &host_of, table);
+                                    + exit_border_pile_tw(doc, &host_of, table)
+                                    + doc.tables[table].margin_bottom_tw;
                             baseline_tw + step
                         }
                     };
@@ -2255,7 +2286,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     column.start = current.len();
                 }
 
-                let bt = table.border_tw;
                 let left_tw = frame.text_left_tw + table.left_offset_tw;
                 let mut ri = 0usize;
                 // The content bottom of the previous row placed on
@@ -2367,18 +2397,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     // Adjacent tables: one shared
                                     // stroke - the arrival boundary
                                     // is the departure's content
-                                    // bottom.
+                                    // bottom (T28j law L5: the
+                                    // departing row's bottom margin
+                                    // included; a nested departing
+                                    // table's host margins are a
+                                    // declared lacuna - zero
+                                    // instances).
                                     let dep_cell =
                                         &doc.tables[dt].rows[dr].cells[dc].paragraphs[dp];
                                     let dep_line = &dep_cell.lines[dl];
                                     let dep_eff = effective_metrics(&dep_cell.line_rule, dep_line);
-                                    baseline_tw + descent_tw(&dep_eff)
+                                    baseline_tw
+                                        + descent_tw(&dep_eff)
+                                        + doc.tables[dt].margin_bottom_tw
                                 }
                             };
                             (top, reopened)
                         }
                     };
-                    let content_top = b + bt;
+                    // T28j law L2: the row's own top filetto (row 0
+                    // reads the `top` border, a repeated header
+                    // copy keeps its model row's value).
+                    let bt = row_bt(table, active);
+                    let content_top = b + bt + table.margin_top_tw;
 
                     let (_, area_bottom) =
                         effective_area(frame, first_page_of_section, page_number(&pages));
@@ -2473,7 +2514,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // L1; overflow painted, law L3).
                             let content_bottom = match declared_box {
                                 Some(box_h) => b + box_h,
-                                None => placement.content_bottom,
+                                // T28j law L5: the completed row's
+                                // content bottom includes its bottom
+                                // margin (a split fragment does not -
+                                // the margin belongs to the row's
+                                // end).
+                                None => placement.content_bottom + table.margin_bottom_tw,
                             };
                             let RowPlacement { lines, nested, .. } = placement;
                             let height = content_bottom - b;
