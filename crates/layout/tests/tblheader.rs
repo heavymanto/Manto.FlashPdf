@@ -112,6 +112,7 @@ fn exact_header(val: i32) -> TableRowFlow {
 
 fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
+        floating_y_tw: None,
         section: 0,
         border_bottom_tw: 10,
         left_offset_tw: -108,

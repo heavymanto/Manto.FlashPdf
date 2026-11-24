@@ -1170,6 +1170,11 @@ pub struct ComposedTable {
     /// (T28k law L7): `tblInd` minus the FIRST cell's left margin
     /// - the quirk the golden master measures.
     pub left_offset_tw: i32,
+    /// The NESTED FLOATING geometry (T28h laws L1-L3), in the
+    /// HOST's border-edge coordinates: the clamped cell-box left
+    /// (relative to the host's grid origin) and the `tblpY`
+    /// offset. `None` on every in-flow table.
+    pub floating: Option<(i32, i32)>,
 }
 
 /// One composed table row (T17c; T28k: the per-row aggregates):
@@ -1400,6 +1405,22 @@ pub(crate) fn compose_document(
                             location: format!("body[{block_index}]"),
                         });
                     }
+                    // T28h: the measured floating laws are
+                    // NESTED-only - a top-level `w:tblpPr` stays
+                    // outside and the engine owns the honest reason
+                    // at the table's body location (the parser is
+                    // silent on the in-vocabulary shape).
+                    if docx_table.props.floating.is_some() {
+                        fallback_reasons.push(FallbackReason {
+                            feature: Feature::Table,
+                            location: format!("body[{block_index}]"),
+                        });
+                    }
+                    // T28h law L3: the page's right edge in
+                    // text-relative coordinates (the clamp frame
+                    // of a nested floating table).
+                    let page = &document.sections[section_index].page;
+                    let page_right_rel = page.width.get() - page.margins.left.get();
                     if let Some(index) = compose_table(
                         docx_table,
                         section_index,
@@ -1407,6 +1428,8 @@ pub(crate) fn compose_document(
                         store,
                         shaper,
                         &mut cell_fonts,
+                        None,
+                        page_right_rel,
                         None,
                         &mut tables,
                     )? {
@@ -3334,7 +3357,8 @@ struct CellContext<'a> {
 // gains the host cell box and the intern table - the host box is
 // what the LN1/LN2 geometry derives from, the vector is what the
 // intern-before-host law writes into (the T19 precedent on
-// `assemble_document`).
+// `assemble_document`). T28h: the clamp frame and the floating
+// pair join (laws L1-L3).
 fn compose_table(
     table: &Table,
     section: usize,
@@ -3343,6 +3367,8 @@ fn compose_table(
     shaper: &Shaper,
     fonts: &mut FontTable,
     host: Option<(i32, i32, i32, i32)>,
+    page_right_rel: i32,
+    floating: Option<(i32, i32)>,
     tables: &mut Vec<ComposedTable>,
 ) -> Result<Option<usize>, EngineError> {
     if table.grid.is_empty() {
@@ -3358,6 +3384,17 @@ fn compose_table(
     // T28j law L5: the cell content margins of THIS table - each
     // cell overlays its own `w:tcMar` on them (T28k law L5).
     let margins = resolution.cell_margins;
+    // T28k law L7 / T28h law L3: the left offset (computed before
+    // the rows so the nested floating clamp reads it): `tblInd`
+    // minus the FIRST cell's left margin.
+    let first_left = table
+        .rows
+        .first()
+        .and_then(|row| row.cells.first())
+        .and_then(|cell| cell.cell_margins.left)
+        .unwrap_or(margins.left)
+        .get();
+    let left_offset_tw = resolution.indent.map(|tw| tw.get()).unwrap_or(0) - first_left;
     let row_count = table.rows.len();
     let mut rows = Vec::with_capacity(row_count);
     for (ri, row) in table.rows.iter().enumerate() {
@@ -3443,6 +3480,8 @@ fn compose_table(
                     width_tw,
                     bt,
                     cell_margins,
+                    left_offset_tw,
+                    page_right_rel,
                 )?;
                 let composed = ComposedTableCell {
                     span: cell.grid_span,
@@ -3531,27 +3570,21 @@ fn compose_table(
             row.height_tw += margin_top + margin_bottom;
         }
     }
-    // T28k law L7: the border edge reads the FIRST cell's left
-    // margin (`filo + ind - lmar(row 0, cell 0)`) - the T28j law
-    // generalized (the hardcoded -108 was the case where nobody
-    // declares).
-    let first_left = table
-        .rows
-        .first()
-        .and_then(|row| row.cells.first())
-        .and_then(|cell| cell.cell_margins.left)
-        .unwrap_or(margins.left)
-        .get();
-    let left_offset_tw = resolution.indent.map(|tw| tw.get()).unwrap_or(0) - first_left;
     // T22b: the host-cell geometry of a nested table, in the
     // HOST's border-edge coordinates (the host's grid origin):
     // the content-box left (`start + the cell's own left margin`,
     // law L1) and the right border edge of the cell (`start +
     // width + bt`, law LN2). `table_flow` folds the nested
-    // table's own indent into the LN1 left edge.
-    let host_cell_rel = host.map(|(start_tw, width_tw, host_bt, host_left)| {
-        (start_tw + host_left, start_tw + width_tw + host_bt)
-    });
+    // table's own indent into the LN1 left edge. T28h: a FLOATING
+    // nested table carries no host clip - its geometry is the
+    // `floating` pair (the clamped cell-box left and `tblpY`).
+    let host_cell_rel = if floating.is_some() {
+        None
+    } else {
+        host.map(|(start_tw, width_tw, host_bt, host_left)| {
+            (start_tw + host_left, start_tw + width_tw + host_bt)
+        })
+    };
     let composed = ComposedTable {
         section,
         grid: table.grid.clone(),
@@ -3559,6 +3592,7 @@ fn compose_table(
         rows,
         host_cell_rel,
         left_offset_tw,
+        floating,
     };
     let index = tables.len();
     tables.push(composed);
@@ -3580,13 +3614,22 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
     // T22b (laws LN1/LN2): the nested geometry travels host-edge
     // relative - the LN1 left edge is the host cell's content-box
     // left shifted by the nested table's own indent, the LN2 clip
-    // is the host cell's right border edge as composed.
-    let nested = composed
-        .host_cell_rel
-        .map(|(content_left, right_edge)| NestedGeometry {
+    // is the host cell's right border edge as composed. T28h: a
+    // floating nested table carries the CLAMPED cell-box left
+    // (law L3) - its clip is a placeholder the placement branch
+    // never reads (law L3b: unclipped).
+    let nested = match (composed.host_cell_rel, composed.floating) {
+        (_, Some((left_rel, _))) => Some(NestedGeometry {
+            left_rel_tw: left_rel,
+            clip_rel_tw: 0,
+        }),
+        (Some((content_left, right_edge)), None) => Some(NestedGeometry {
             left_rel_tw: content_left + composed.resolution.indent.map(|tw| tw.get()).unwrap_or(0),
             clip_rel_tw: right_edge,
-        });
+        }),
+        (None, None) => None,
+    };
+    let floating_y_tw = composed.floating.map(|(_, tblp_y)| tblp_y);
     // T28k law L6: the row margins aggregate per row (filled by
     // `compose_table`, which sees the model-side declarations).
     let _margins = composed.resolution.cell_margins;
@@ -3595,6 +3638,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         border_bottom_tw,
         left_offset_tw: composed.left_offset_tw,
         grid: composed.grid.iter().map(|tw| tw.get()).collect(),
+        floating_y_tw,
         rows: composed
             .rows
             .iter()
@@ -3649,6 +3693,8 @@ fn compose_cell_blocks(
     width_tw: i32,
     host_bt: i32,
     margins: docx_styles::CellMargins,
+    host_left_offset: i32,
+    page_right_rel: i32,
 ) -> Result<(Vec<ComposedCellParagraph>, Vec<layout::CellBlock>), EngineError> {
     // T28j law L5: the cell content box reads the resolved margins
     // (the old hardcoded 108/216 was the corpus-specialized case -
@@ -3676,30 +3722,66 @@ fn compose_cell_blocks(
             blocks.push(layout::CellBlock::Paragraph(paragraphs.len()));
             paragraphs.push(composed);
         } else if let Block::Table(nested) = block {
-            // T22b: the nested table composes on the declared
-            // grid and interns before this table - the host
-            // reserves its own index only after the
-            // composition returns. A grid-less nested composes
-            // nothing (the parser's honest reason stays) and
-            // the paragraph that follows does not collapse. T28j:
-            // the host tuple carries this table's own left margin
-            // (law L1: the LN1 content-box left).
-            let host = Some((start_tw, width_tw, host_bt, margins.left.get()));
-            match compose_table(
-                nested,
-                section,
-                ctx.styles,
-                ctx.store,
-                ctx.shaper,
-                &mut *ctx.fonts,
-                host,
-                &mut *ctx.tables,
-            )? {
-                Some(index) => {
-                    blocks.push(layout::CellBlock::Table(index));
-                    after_table = true;
+            // T28h: a nested table with an in-vocabulary `w:tblpPr`
+            // FLOATS - it composes without the host clip, at the
+            // host cell's BOX left clamped to the page's right edge
+            // (law L3), and the trailing paragraph does NOT collapse
+            // (law L4: the push predicate is the layout's).
+            if let Some(floating_props) = &nested.props.floating {
+                let tblp_y = floating_props.tblp_y.get();
+                let width: i32 = nested.grid.iter().map(|g| g.get()).sum();
+                // Law L3: the cell's grid-column start (the box
+                // left); a table that would pass the page's right
+                // edge shifts left to touch it.
+                let mut left_rel = start_tw;
+                if host_left_offset + left_rel + width > page_right_rel {
+                    left_rel = page_right_rel - width - host_left_offset;
                 }
-                None => after_table = false,
+                if let Some(index) = compose_table(
+                    nested,
+                    section,
+                    ctx.styles,
+                    ctx.store,
+                    ctx.shaper,
+                    &mut *ctx.fonts,
+                    None,
+                    page_right_rel,
+                    Some((left_rel, tblp_y)),
+                    &mut *ctx.tables,
+                )? {
+                    blocks.push(layout::CellBlock::Table(index));
+                }
+                // Law L4: no LN4 collapse after a floating table -
+                // the trailing paragraph reserves its line.
+                after_table = false;
+            } else {
+                // T22b: the nested table composes on the declared
+                // grid and interns before this table - the host
+                // reserves its own index only after the
+                // composition returns. A grid-less nested composes
+                // nothing (the parser's honest reason stays) and
+                // the paragraph that follows does not collapse. T28j:
+                // the host tuple carries this table's own left margin
+                // (law L1: the LN1 content-box left).
+                let host = Some((start_tw, width_tw, host_bt, margins.left.get()));
+                match compose_table(
+                    nested,
+                    section,
+                    ctx.styles,
+                    ctx.store,
+                    ctx.shaper,
+                    &mut *ctx.fonts,
+                    host,
+                    page_right_rel,
+                    None,
+                    &mut *ctx.tables,
+                )? {
+                    Some(index) => {
+                        blocks.push(layout::CellBlock::Table(index));
+                        after_table = true;
+                    }
+                    None => after_table = false,
+                }
             }
         }
     }

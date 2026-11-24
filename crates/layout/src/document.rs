@@ -1189,17 +1189,24 @@ fn place_row_lines(
                 }
                 CellBlock::Table(t) => {
                     // T22b (laws LN1-LN5): the nested table places
-                    // all its rows atomically.
+                    // all its rows atomically. T28h: a FLOATING
+                    // nested table anchors at the host row's
+                    // content top plus `tblpY` (laws L1/L2) - the
+                    // in-flow LN3 boundary does not apply.
                     let geometry = tables[t]
                         .nested
                         .as_ref()
                         .expect("validated: a cell table carries its geometry");
                     let nested_left = left_tw + geometry.left_rel_tw;
-                    let boundary = match prev {
+                    let floating_y = tables[t].floating_y_tw;
+                    let boundary = match (floating_y, prev) {
+                        // T28h laws L1/L2: the row content top is
+                        // the anchor, `tblpY` shifts down.
+                        (Some(tblp_y), _) => content_top + tblp_y,
                         // LN3, the opening law: the cell content
                         // top (declared, zero measured instances).
-                        None => content_top,
-                        Some(CellAnchor::Line((pp, pl, pb))) => {
+                        (None, None) => content_top,
+                        (None, Some(CellAnchor::Line((pp, pl, pb)))) => {
                             let prev_para = &cell.paragraphs[pp];
                             let prev_line = &prev_para.lines[pl];
                             let prev_eff = effective_metrics(&prev_para.line_rule, prev_line);
@@ -1213,7 +1220,7 @@ fn place_row_lines(
                                 + border_bottom_tw(prev_para.border_bottom.as_ref())
                         }
                         // Adjacent tables share one stroke.
-                        Some(CellAnchor::TableFootprint(fp)) => fp,
+                        (None, Some(CellAnchor::TableFootprint(fp))) => fp,
                     };
                     let (rows, deepest, footprint_end) =
                         place_nested_rows(tables, t, nested_left, boundary);
@@ -1231,7 +1238,28 @@ fn place_row_lines(
                     }
                     nested.extend(rows);
                     content_bottom = content_bottom.max(footprint_end);
-                    prev = Some(CellAnchor::TableFootprint(footprint_end));
+                    // T28h law L4: a floating table pushes the
+                    // trailing paragraph below its footprint only
+                    // when the float's top is above the paragraph's
+                    // natural baseline - otherwise the paragraph
+                    // re-anchors at the row content top. The
+                    // in-flow LN3 anchor always carries the
+                    // footprint.
+                    prev = if floating_y.is_some_and(|tblp_y| {
+                        floating_pushes_trailing(
+                            &block_list,
+                            cb,
+                            cell,
+                            content_top,
+                            content_top + tblp_y,
+                        )
+                    }) {
+                        Some(CellAnchor::TableFootprint(footprint_end))
+                    } else if floating_y.is_some() {
+                        None
+                    } else {
+                        Some(CellAnchor::TableFootprint(footprint_end))
+                    };
                     cb += 1;
                     cl = 0;
                 }
@@ -1247,6 +1275,30 @@ fn place_row_lines(
         content_bottom,
         remaining: None,
     }
+}
+
+/// Whether a floating nested table pushes the cell's trailing
+/// paragraph below its footprint (T28h law L4): the float's top
+/// must be above the natural baseline of the next paragraph's
+/// first line (`content_top + ascent`). A cell without a
+/// following paragraph block reserves the float alone.
+fn floating_pushes_trailing(
+    block_list: &[CellBlock],
+    after: usize,
+    cell: &TableCellFlow,
+    content_top: i32,
+    float_top: i32,
+) -> bool {
+    for &block in block_list.iter().skip(after + 1) {
+        if let CellBlock::Paragraph(pp) = block {
+            let para = &cell.paragraphs[pp];
+            if let Some(line) = para.lines.first() {
+                let eff = effective_metrics(&para.line_rule, line);
+                return float_top < content_top + ascent_tw(&eff);
+            }
+        }
+    }
+    false
 }
 
 /// Places ALL the rows of one nested table (T22b, laws LN1-LN3):
@@ -1268,10 +1320,17 @@ fn place_nested_rows(
         .nested
         .as_ref()
         .expect("validated: a cell table carries its geometry");
-    // LN2: the clip is the HOST cell's right border edge - the
-    // host's left border edge is the nested left minus the LN1
-    // relative.
-    let clip_right_tw = left_tw - geometry.left_rel_tw + geometry.clip_rel_tw;
+    // T28h law L3b: a floating table renders unclipped - the LN2
+    // host-cell clip is for in-flow nesting only. The sentinel is
+    // far beyond any page coordinate.
+    let clip_right_tw = if table.floating_y_tw.is_some() {
+        i32::MAX / 2
+    } else {
+        // LN2: the clip is the HOST cell's right border edge - the
+        // host's left border edge is the nested left minus the LN1
+        // relative.
+        left_tw - geometry.left_rel_tw + geometry.clip_rel_tw
+    };
     let mut out: Vec<NestedRow> = Vec::new();
     let mut deepest = boundary;
     // The content bottom of the previous row (None: the table

@@ -444,6 +444,7 @@ fn table_placement_respects_the_note_floor() {
 /// offset -108, `count` single-line rows in one column.
 fn table(count: usize) -> TableFlow {
     TableFlow {
+        floating_y_tw: None,
         section: 0,
         border_bottom_tw: 10,
         left_offset_tw: -108,

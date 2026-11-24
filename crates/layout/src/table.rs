@@ -61,6 +61,12 @@ pub struct TableFlow {
     /// The host geometry when this table is nested inside a cell
     /// (I-06 amendment, T22b): `None` on a top-level table.
     pub nested: Option<NestedGeometry>,
+    /// The vertical offset of a NESTED FLOATING table (I-06
+    /// amendment, T28h laws L1/L2): `Some(tblpY)` anchors the box
+    /// top at the host row's content top plus the offset - the
+    /// in-flow LN3 boundary does not apply. `None` on every other
+    /// table (the placement branch reads it).
+    pub floating_y_tw: Option<i32>,
 }
 
 /// The host geometry of a nested table (I-06 amendment, T22b, laws

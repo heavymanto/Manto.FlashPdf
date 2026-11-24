@@ -111,7 +111,13 @@ fn floating_nested(tblp_y: i32, width: i32) -> String {
             r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
             r#"</w:tbl>"#,
         ),
-        tblp_y, width, width, width, para("F1"), width, para("F2")
+        tblp_y,
+        width,
+        width,
+        width,
+        para("F1"),
+        width,
+        para("F2")
     )
 }
 
@@ -189,8 +195,10 @@ fn floating_anchor_is_the_row_content_top_plus_tblp_y() {
     );
     // The reservation rows: F1 = 1236 + 10 + 176 = 1422,
     // F2 = 1422 + 44 + 10 + 176 = 1652, CTRL = 1183 + 176 = 1359,
-    // TAIL (pushed, law L4: 53 < 176) = 1696 + 176 = 1872.
-    assert_eq!(baselines(&composed), vec![896, 1359, 1422, 1652, 1872]);
+    // TAIL (pushed, law L4: 53 < 176) anchors on the LN3 footprint
+    // end - the float's content bottom 1696 plus the bottom border
+    // band 10 - one ascent below: 1706 + 176 = 1882.
+    assert_eq!(baselines(&composed), vec![896, 1359, 1422, 1652, 1882]);
 }
 
 #[test]
@@ -207,10 +215,7 @@ fn trailing_paragraph_stays_at_the_top_below_a_high_float() {
         "the high float top filetto: {strokes:?}"
     );
     // F1 = 1583 + 10 + 176 = 1769, F2 = 1769 + 44 + 10 + 176 = 1999.
-    assert_eq!(
-        baselines(&composed),
-        vec![896, 1359, 1359, 1769, 1999]
-    );
+    assert_eq!(baselines(&composed), vec![896, 1359, 1359, 1769, 1999]);
 }
 
 #[test]

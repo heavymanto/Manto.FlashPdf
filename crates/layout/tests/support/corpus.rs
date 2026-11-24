@@ -405,6 +405,7 @@ fn compose_table(
         .unwrap_or(margins.left)
         .get();
     Some(TableFlow {
+        floating_y_tw: None,
         section,
         border_bottom_tw,
         left_offset_tw: resolution.indent.map(|tw| tw.get()).unwrap_or(0) - first_left,
