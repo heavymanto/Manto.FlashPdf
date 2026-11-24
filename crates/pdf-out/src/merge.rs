@@ -78,14 +78,15 @@ pub fn merge(documents: &[RenderDocument]) -> Result<RenderDocument, PdfOutError
             remap.push(merged);
         }
         // Old image index -> merged index: an identical XObject
-        // (same dimensions and payload) dedups, mirroring the font
-        // law.
+        // (same dimensions and pixel payload) dedups, mirroring the
+        // font law - the T28e split planes included (the whole
+        // `pixels` enum compares).
         let mut image_remap = Vec::with_capacity(document.images.len());
         for image in &document.images {
             let merged = match images.iter().position(|existing| {
                 existing.width_px == image.width_px
                     && existing.height_px == image.height_px
-                    && existing.idat == image.idat
+                    && existing.pixels == image.pixels
             }) {
                 Some(index) => index,
                 None => {

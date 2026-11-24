@@ -196,7 +196,7 @@ fn the_image_xobject_is_a_verbatim_idat_passthrough() {
         vec![RenderImageXObject {
             width_px: 2,
             height_px: 1,
-            idat: idat(),
+            pixels: RenderImagePixels::PassthroughIdat(idat()),
         }],
     );
     let bytes = render(&doc).expect("render succeeds");
@@ -253,7 +253,7 @@ fn two_pages_share_one_xobject() {
         vec![RenderImageXObject {
             width_px: 2,
             height_px: 1,
-            idat: idat(),
+            pixels: RenderImagePixels::PassthroughIdat(idat()),
         }],
     );
     let bytes = render(&doc).expect("render succeeds");
@@ -277,7 +277,7 @@ fn a_dangling_image_index_is_a_typed_error() {
         vec![RenderImageXObject {
             width_px: 2,
             height_px: 1,
-            idat: idat(),
+            pixels: RenderImagePixels::PassthroughIdat(idat()),
         }],
     );
     let error = render(&doc).expect_err("a dangling image index does not render");
@@ -296,7 +296,7 @@ fn inflated(stream: &[u8]) -> Option<Vec<u8>> {
     use std::io::Read;
     let mut out = Vec::new();
     match flate2::read::ZlibDecoder::new(stream).read_to_end(&mut out) {
-        Ok(()) => Some(out),
+        Ok(_) => Some(out),
         Err(_) => None,
     }
 }
@@ -319,10 +319,7 @@ fn split_planes_image_emits_an_smask_xobject() {
     // re-encodes DCT instead: declared difference).
     let doc = document(
         vec![page(vec![image_line(0, 4453, 3000, 1500), text_line(3061)])],
-        vec![split_image(
-            vec![1, 2, 3, 4, 5, 6],
-            Some(vec![200, 150]),
-        )],
+        vec![split_image(vec![1, 2, 3, 4, 5, 6], Some(vec![200, 150]))],
     );
     let bytes = render(&doc).expect("render succeeds");
     let emitted = Emitted::new(bytes);
@@ -382,10 +379,7 @@ fn split_planes_emission_is_deterministic() {
     // (fixed deflate level, miniz_oxide backend).
     let doc = document(
         vec![page(vec![image_line(0, 4453, 3000, 1500), text_line(3061)])],
-        vec![split_image(
-            vec![1, 2, 3, 4, 5, 6],
-            Some(vec![200, 150]),
-        )],
+        vec![split_image(vec![1, 2, 3, 4, 5, 6], Some(vec![200, 150]))],
     );
     let first = render(&doc).expect("render succeeds");
     let second = render(&doc).expect("render succeeds");
@@ -402,7 +396,7 @@ fn merge_dedups_identical_xobjects_and_remaps_distinct() {
         vec![RenderImageXObject {
             width_px: 2,
             height_px: 1,
-            idat: idat(),
+            pixels: RenderImagePixels::PassthroughIdat(idat()),
         }],
     );
     let mut b = document(
@@ -411,12 +405,12 @@ fn merge_dedups_identical_xobjects_and_remaps_distinct() {
             RenderImageXObject {
                 width_px: 2,
                 height_px: 1,
-                idat: idat(),
+                pixels: RenderImagePixels::PassthroughIdat(idat()),
             },
             RenderImageXObject {
                 width_px: 4,
                 height_px: 4,
-                idat: vec![9; 11],
+                pixels: RenderImagePixels::PassthroughIdat(vec![9; 11]),
             },
         ],
     );
@@ -470,13 +464,11 @@ fn merge_dedups_identical_split_planes_images() {
     );
     assert_eq!(merged.pages[0].lines[0].images[0].image, 0);
     assert_eq!(
-        merged.pages[1].lines[0].images[0].image,
-        0,
+        merged.pages[1].lines[0].images[0].image, 0,
         "remapped onto the deduped entry"
     );
     assert_eq!(
-        merged.pages[1].lines[2].images[0].image,
-        1,
+        merged.pages[1].lines[2].images[0].image, 1,
         "the distinct alpha keeps its own index"
     );
 

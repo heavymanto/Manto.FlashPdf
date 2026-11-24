@@ -52,8 +52,9 @@ use layout::{
 use mantoconvert_units::Twips;
 use ooxml_pkg::Package;
 use pdf_out::{
-    Metadata, PostUnderline, RenderDocument, RenderFill, RenderFont, RenderImageXObject,
-    RenderLine, RenderPage, RenderRule, RenderTable, RenderTableStroke, RenderTableVertical,
+    Metadata, PostUnderline, RenderDocument, RenderFill, RenderFont, RenderImagePixels,
+    RenderImageXObject, RenderLine, RenderPage, RenderRule, RenderTable, RenderTableStroke,
+    RenderTableVertical,
 };
 use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper, line_advance_tw};
 
@@ -3001,7 +3002,14 @@ impl ImageTable {
                 self.images.push(RenderImageXObject {
                     width_px: png.width_px,
                     height_px: png.height_px,
-                    idat: png.idat,
+                    pixels: match png.pixels {
+                        crate::image::PngPixels::PassthroughIdat(idat) => {
+                            RenderImagePixels::PassthroughIdat(idat)
+                        }
+                        crate::image::PngPixels::SplitPlanes { rgb, alpha } => {
+                            RenderImagePixels::SplitPlanes { rgb, alpha }
+                        }
+                    },
                 });
                 Some(index)
             }

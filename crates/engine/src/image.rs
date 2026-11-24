@@ -20,28 +20,59 @@
 //! 8-bit non-interlaced PNGs, and an IDAT stream is exactly the
 //! zlib RFC-1950 payload a PDF `/FlateDecode` stream with the PNG
 //! predictors consumes - so the renderer needs the IHDR facts and
-//! the raw IDAT bytes, nothing more. Zero new dependencies.
+//! the raw IDAT bytes, nothing more.
 //!
-//! Everything outside the passthrough vocabulary - alpha
-//! (colortype 4/6), palette (3), grayscale (0), 16-bit depth,
-//! Adam7 interlacing, a `tRNS` chunk - is an honest rejection: the
-//! caller reports a `Feature::Other` reason, never a panic.
+//! Task T28e (DOCK-ADV series) extends the vocabulary to the RGBA
+//! PNGs (color type 6): the IDAT is inflated, the PNG row filters
+//! unfiltered (all five, per row) and the planes split into the raw
+//! RGB rows and the alpha plane - the I-07 amendment carries them
+//! raw and `pdf-out` compresses them. A uniformly 255 alpha drops
+//! the SMask (law L4).
+//!
+//! Everything still outside the vocabulary - alpha on grayscale
+//! (colortype 4), palette (3), grayscale (0), 16-bit depth, Adam7
+//! interlacing, a `tRNS` chunk, a lying IHDR beyond the size guard -
+//! is an honest rejection: the caller reports a `Feature::Other`
+//! reason, never a panic.
 
-/// The IHDR facts and the IDAT payload of one PNG (T19).
+/// The IHDR facts and the pixel payload of one PNG (T19; T28e adds
+/// the split planes).
 pub(crate) struct PngImage {
     pub(crate) width_px: u32,
     pub(crate) height_px: u32,
-    /// The IDAT chunk payloads concatenated, verbatim (the
-    /// passthrough law: one stream, however many chunks Word
-    /// split it into).
-    pub(crate) idat: Vec<u8>,
+    /// The pixel payload, in one of the two embedding vocabularies
+    /// of the I-07 amendment.
+    pub(crate) pixels: crate::image::PngPixels,
 }
 
-/// Reads one PNG (T19 law 5.6): the signature, then the chunk
-/// walk - IHDR carries the dimensions and the channel facts, IDAT
-/// accumulates verbatim, `PLTE`/`tRNS` reject, everything else is
-/// skipped. The error string starts with `png` and names the
-/// channel: it becomes the `Feature::Other` payload.
+/// The pixel payload of one parsed PNG (the engine-side mirror of
+/// the I-07 amendment, T28e).
+pub(crate) enum PngPixels {
+    /// Color type 2: the IDAT chunks concatenated, verbatim (the
+    /// T19 passthrough law).
+    PassthroughIdat(Vec<u8>),
+    /// Color type 6: the decoded raw RGB rows and the alpha plane
+    /// (`None` when uniformly 255).
+    SplitPlanes {
+        rgb: Vec<u8>,
+        alpha: Option<Vec<u8>>,
+    },
+}
+
+/// The decoded size guard of the RGBA channel (T28e law L2): the
+/// expected raw scanline stream of the biggest sane image in the
+/// perimeter is ~3 MB; a lying IHDR claiming 65535 x 65535 would
+/// ask for 17 GB. Anything beyond half a gigabyte is not a document,
+/// it is a bomb.
+const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Reads one PNG (T19 law 5.6, T28e laws L1/L2): the signature,
+/// then the chunk walk - IHDR carries the dimensions and the channel
+/// facts, IDAT accumulates verbatim, `PLTE`/`tRNS` reject,
+/// everything else is skipped. Color type 2 passes through (T19);
+/// color type 6 decodes into split planes (T28e). The error string
+/// starts with `png` and names the channel: it becomes the
+/// `Feature::Other` payload.
 pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
     if bytes.len() < SIGNATURE.len() || &bytes[..SIGNATURE.len()] != SIGNATURE {
@@ -92,7 +123,7 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     if !saw_ihdr {
         return Err("png: no IHDR".to_string());
     }
-    if color_type != 2 {
+    if !matches!(color_type, 2 | 6) {
         return Err(format!("png: color type {color_type}"));
     }
     if depth != 8 {
@@ -104,9 +135,114 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     if idat.is_empty() {
         return Err("png: no IDAT".to_string());
     }
+    let pixels = if color_type == 2 {
+        PngPixels::PassthroughIdat(idat)
+    } else {
+        decode_rgba(width, height, &idat)?
+    };
     Ok(PngImage {
         width_px: width,
         height_px: height,
-        idat,
+        pixels,
     })
+}
+
+/// The RGBA decode (T28e law L2): inflate the IDAT, unfilter the
+/// five PNG row filters (bpp = 4), split the planes. The expected
+/// raw size is checked against the guard BEFORE the inflate: a
+/// lying IHDR must reject, never allocate.
+fn decode_rgba(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, String> {
+    let stride = u64::from(width) * 4;
+    let expected = u64::from(height) * (1 + stride);
+    if expected > MAX_DECODED_BYTES {
+        return Err("png: image data too large".to_string());
+    }
+    let stride = stride as usize;
+    let expected = expected as usize;
+    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    let mut raw = Vec::with_capacity(expected);
+    use std::io::Read;
+    inflater
+        .read_to_end(&mut raw)
+        .map_err(|_| "png: corrupt IDAT".to_string())?;
+    if raw.len() != expected {
+        return Err("png: truncated image data".to_string());
+    }
+    let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+    let mut alpha = Vec::with_capacity(width as usize * height as usize);
+    let mut opaque = true;
+    let mut prev = vec![0u8; stride];
+    let mut cursor = 0usize;
+    for _ in 0..height {
+        let filter = raw[cursor];
+        if filter > 4 {
+            // RFC 2083 admits row filters 0-4 only; anything else is
+            // a corrupt stream, an honest rejection (never a panic).
+            return Err("png: unknown row filter".to_string());
+        }
+        cursor += 1;
+        let row = &mut raw[cursor..cursor + stride];
+        cursor += stride;
+        unfilter_row(filter, row, &prev);
+        let mut x = 0usize;
+        while x < stride {
+            rgb.extend_from_slice(&row[x..x + 3]);
+            let a = row[x + 3];
+            opaque = opaque && a == 0xFF;
+            alpha.push(a);
+            x += 4;
+        }
+        prev.copy_from_slice(row);
+    }
+    Ok(PngPixels::SplitPlanes {
+        rgb,
+        alpha: if opaque { None } else { Some(alpha) },
+    })
+}
+
+/// Unfilters one PNG scanline IN PLACE (T28e): the five filters of
+/// RFC 2083, `bpp` = 4 for the RGBA channel. `prev` is the already
+/// unfiltered previous row (zeros before the first).
+fn unfilter_row(filter: u8, row: &mut [u8], prev: &[u8]) {
+    const BPP: usize = 4;
+    match filter {
+        0 => {}
+        1 => {
+            for i in BPP..row.len() {
+                row[i] = row[i].wrapping_add(row[i - BPP]);
+            }
+        }
+        2 => {
+            for i in 0..row.len() {
+                row[i] = row[i].wrapping_add(prev[i]);
+            }
+        }
+        3 => {
+            for i in 0..row.len() {
+                let a = if i >= BPP { u16::from(row[i - BPP]) } else { 0 };
+                let b = u16::from(prev[i]);
+                row[i] = row[i].wrapping_add(((a + b) / 2) as u8);
+            }
+        }
+        4 => {
+            for i in 0..row.len() {
+                let a = i32::from(if i >= BPP { row[i - BPP] } else { 0 });
+                let b = i32::from(prev[i]);
+                let c = i32::from(if i >= BPP { prev[i - BPP] } else { 0 });
+                let p = a + b - c;
+                let pa = (p - a).abs();
+                let pb = (p - b).abs();
+                let pc = (p - c).abs();
+                let predicted = if pa <= pb && pa <= pc {
+                    a
+                } else if pb <= pc {
+                    b
+                } else {
+                    c
+                };
+                row[i] = row[i].wrapping_add(predicted as u8);
+            }
+        }
+        _ => unreachable!("the filter was validated against 0-4 above"),
+    }
 }

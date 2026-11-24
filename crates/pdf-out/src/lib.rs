@@ -43,8 +43,8 @@ pub use merge::merge;
 pub use render::render;
 pub use types::{
     ActualTextSpan, Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, PostUnderline,
-    RenderDocument, RenderFill, RenderFont, RenderImage, RenderImageXObject, RenderLine,
-    RenderMath, RenderMathAtom, RenderMathBar, RenderPage, RenderRule, RenderTable,
+    RenderDocument, RenderFill, RenderFont, RenderImage, RenderImagePixels, RenderImageXObject,
+    RenderLine, RenderMath, RenderMathAtom, RenderMathBar, RenderPage, RenderRule, RenderTable,
     RenderTableStroke, RenderTableVertical, RenderTextbox, UnderlineGeometry, WinBox,
 };
 pub use underline::underline_geometry;

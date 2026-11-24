@@ -28,6 +28,10 @@ fonts = { path = "../fonts" }
 shaping = { path = "../shaping" }
 layout = { path = "../layout" }
 pdf-out = { path = "../pdf-out" }
+# ADR-0017 (T28e, ratifica differita): the inflate of the RGBA PNG
+# IDAT (the decode law L2 of TMP\t28\t28e\passo0\). Rust backend
+# (miniz_oxide), already in the workspace lock via zip (ooxml-pkg).
+flate2 = "1.1"
 
 [dev-dependencies]
 # Test side only (ADR-0003 pattern): builds the tiny in-memory ZIP

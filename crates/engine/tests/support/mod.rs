@@ -881,7 +881,11 @@ pub fn png_filtered(
     let mut raw = Vec::with_capacity(height as usize * (1 + stride));
     let mut prev = vec![0u8; stride];
     for (row, filter) in rows.iter().zip(filters) {
-        assert_eq!(row.len(), stride, "the row must carry exactly one pixel line");
+        assert_eq!(
+            row.len(),
+            stride,
+            "the row must carry exactly one pixel line"
+        );
         raw.push(*filter);
         for i in 0..stride {
             let a = if i >= bpp { row[i - bpp] } else { 0 };

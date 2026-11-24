@@ -284,19 +284,42 @@ pub struct RenderImage {
 }
 
 /// One interned PNG ready for embedding (I-07 amendment, T19): the
-/// pixel dimensions and the concatenated IDAT payload. The
-/// passthrough law: the PNG's own deflate stream is copied verbatim
-/// as a `/FlateDecode` stream with the PNG predictors declared in
+/// pixel dimensions and the pixel payload. The T19 passthrough law:
+/// the PNG's own deflate stream is copied verbatim as a
+/// `/FlateDecode` stream with the PNG predictors declared in
 /// `/DecodeParms` - zero re-encoding, pixel-identical output (the
-/// reference re-encodes instead: declared difference).
+/// reference re-encodes instead: declared difference). The T28e
+/// amendment: an RGBA PNG carries its decoded planes raw, and the
+/// emission compresses them itself.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderImageXObject {
     /// Pixel width from IHDR.
     pub width_px: u32,
     /// Pixel height from IHDR.
     pub height_px: u32,
-    /// The IDAT chunks concatenated, verbatim.
-    pub idat: Vec<u8>,
+    /// The pixel payload, in one of the two embedding vocabularies.
+    pub pixels: RenderImagePixels,
+}
+
+/// The pixel payload of one interned PNG (I-07 amendment, T28e):
+/// either the T19 passthrough stream or the decoded split planes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RenderImagePixels {
+    /// The IDAT chunks concatenated, verbatim (an RGB PNG, color
+    /// type 2): the renderer consumes it with the PNG predictors.
+    PassthroughIdat(Vec<u8>),
+    /// The decoded planes of an RGBA PNG (color type 6, T28e): the
+    /// raw RGB rows (row-major, no filter bytes) and the alpha
+    /// plane, both UNCOMPRESSED - the FlateDecode compression is an
+    /// emission concern of `pdf-out`. `alpha` is `None` when the
+    /// alpha is uniformly 255 (fully opaque: no SMask at all).
+    SplitPlanes {
+        /// The RGB rows, `width * height * 3` bytes.
+        rgb: Vec<u8>,
+        /// The alpha plane, `width * height` bytes, or `None` when
+        /// opaque.
+        alpha: Option<Vec<u8>>,
+    },
 }
 
 /// One placed run (I-07): face, body size, origin, color, underline

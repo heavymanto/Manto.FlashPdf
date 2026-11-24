@@ -26,8 +26,8 @@ use subsetter::GlyphRemapper;
 
 use crate::numbers::{color4, mm100_roundtrip, round4, trunc3};
 use crate::types::{
-    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImageXObject, RenderMath,
-    RenderPage,
+    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImagePixels,
+    RenderImageXObject, RenderMath, RenderPage,
 };
 use crate::underline::underline_geometry;
 
@@ -63,7 +63,20 @@ pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
             cmap: refs.next(),
         })
         .collect();
-    let image_ids: Vec<Ref> = (0..document.images.len()).map(|_| refs.next()).collect();
+    let image_ids: Vec<(Ref, Option<Ref>)> = document
+        .images
+        .iter()
+        .map(|image| {
+            let main = refs.next();
+            // T28e: the split planes with a real alpha carry one
+            // extra object - the SMask XObject.
+            let smask = match &image.pixels {
+                RenderImagePixels::SplitPlanes { alpha: Some(_), .. } => Some(refs.next()),
+                _ => None,
+            };
+            (main, smask)
+        })
+        .collect();
     let page_ids: Vec<(Ref, Ref)> = (0..document.pages.len())
         .map(|_| (refs.next(), refs.next()))
         .collect();
@@ -78,13 +91,15 @@ pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
         write_font(&mut pdf, &font_ids[index], font, &subsets[index]);
     }
     for (index, image) in document.images.iter().enumerate() {
-        write_image_xobject(&mut pdf, image_ids[index], image);
+        let (main, smask) = image_ids[index];
+        write_image_xobject(&mut pdf, main, smask, image);
     }
 
+    let main_image_ids: Vec<Ref> = image_ids.iter().map(|&(main, _)| main).collect();
     let context = PageContext {
         document,
         font_ids: &font_ids,
-        image_ids: &image_ids,
+        image_ids: &main_image_ids,
         subsets: &subsets,
     };
     for ((page_id, content_id), page) in page_ids.iter().zip(&document.pages) {
@@ -443,20 +458,67 @@ struct PageContext<'a> {
 /// declared in `/DecodeParms` - the passthrough law, no re-encoding
 /// (the reference re-encodes: pixel-identical output, declared
 /// difference).
-fn write_image_xobject(pdf: &mut Pdf, id: Ref, image: &RenderImageXObject) {
-    let mut xobject = pdf.image_xobject(id, &image.idat);
-    xobject
-        .width(image.width_px as i32)
-        .height(image.height_px as i32)
-        .color_space_name(Name(b"DeviceRGB"))
-        .bits_per_component(8)
-        .filter(Filter::FlateDecode);
-    let mut parms = xobject.decode_parms();
-    parms
-        .predictor(Predictor::PngOptimum)
-        .colors(3)
-        .columns(image.width_px as i32)
-        .bits_per_component(8);
+///
+/// The T28e amendment: a split-planes image writes its raw RGB rows
+/// deflated (no predictors - our own stream) plus a DeviceGray
+/// `/SMask` XObject of the alpha plane when the alpha is real, both
+/// at a fixed deflate level so the emission stays byte-deterministic
+/// (the reference re-encodes DCT instead: declared difference).
+fn write_image_xobject(pdf: &mut Pdf, id: Ref, smask: Option<Ref>, image: &RenderImageXObject) {
+    match &image.pixels {
+        RenderImagePixels::PassthroughIdat(idat) => {
+            let mut xobject = pdf.image_xobject(id, idat);
+            xobject
+                .width(image.width_px as i32)
+                .height(image.height_px as i32)
+                .color_space_name(Name(b"DeviceRGB"))
+                .bits_per_component(8)
+                .filter(Filter::FlateDecode);
+            let mut parms = xobject.decode_parms();
+            parms
+                .predictor(Predictor::PngOptimum)
+                .colors(3)
+                .columns(image.width_px as i32)
+                .bits_per_component(8);
+        }
+        RenderImagePixels::SplitPlanes { rgb, alpha } => {
+            let deflated = deflate(rgb);
+            {
+                let mut xobject = pdf.image_xobject(id, &deflated);
+                xobject
+                    .width(image.width_px as i32)
+                    .height(image.height_px as i32)
+                    .color_space_name(Name(b"DeviceRGB"))
+                    .bits_per_component(8);
+                if let Some(smask) = smask {
+                    xobject.s_mask(smask);
+                }
+                xobject.filter(Filter::FlateDecode);
+            }
+            if let (Some(smask), Some(alpha)) = (smask, alpha) {
+                let deflated_alpha = deflate(alpha);
+                let mut mask = pdf.image_xobject(smask, &deflated_alpha);
+                mask.width(image.width_px as i32)
+                    .height(image.height_px as i32)
+                    .color_space_name(Name(b"DeviceGray"))
+                    .bits_per_component(8)
+                    .filter(Filter::FlateDecode);
+            }
+        }
+    }
+}
+
+/// The deterministic deflate of one raw plane (T28e, ADR-0017):
+/// zlib at the fixed default level, rust backend - the same input
+/// always yields the same bytes (the merge parity of the batch pins
+/// it).
+fn deflate(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder
+        .write_all(data)
+        .expect("an in-memory deflate cannot fail");
+    encoder.finish().expect("an in-memory deflate cannot fail")
 }
 
 /// The T22h y law of one page (ratifica differita): LibreOffice

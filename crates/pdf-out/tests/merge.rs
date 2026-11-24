@@ -28,7 +28,7 @@ mod support;
 use mantoconvert_units::Twips;
 use pdf_out::{
     Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, RenderDocument, RenderFont,
-    RenderImageXObject, RenderLine, RenderPage, RenderTextbox, merge, render,
+    RenderImagePixels, RenderImageXObject, RenderLine, RenderPage, RenderTextbox, merge, render,
 };
 
 use support::{FaceSpec, face_bytes, to_unicode, widths};
@@ -193,7 +193,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
     first.images.push(RenderImageXObject {
         width_px: 2,
         height_px: 1,
-        idat: vec![1, 2, 3],
+        pixels: RenderImagePixels::PassthroughIdat(vec![1, 2, 3]),
     });
     let mut second = one_page_document(11906, &face_b(), 0);
     // One image in the textbox line, referencing the document's
@@ -201,7 +201,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
     second.images.push(RenderImageXObject {
         width_px: 4,
         height_px: 4,
-        idat: vec![9; 11],
+        pixels: RenderImagePixels::PassthroughIdat(vec![9; 11]),
     });
     second.pages[0].textboxes.push(RenderTextbox {
         x_tw: Twips::new(1000),

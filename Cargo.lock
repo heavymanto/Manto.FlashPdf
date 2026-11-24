@@ -880,6 +880,7 @@ version = "0.1.0"
 dependencies = [
  "docx-model",
  "docx-styles",
+ "flate2",
  "fonts",
  "layout",
  "mantoconvert-units",
@@ -2263,6 +2264,7 @@ dependencies = [
 name = "pdf-out"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "mantoconvert-units",
  "pdf-writer",
  "subsetter",

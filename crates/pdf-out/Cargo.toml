@@ -22,3 +22,7 @@ mantoconvert-units = { path = "../mantoconvert-units" }
 # the MVP does not need (variable fonts are out of scope, I-04).
 pdf-writer = "0.15.0"
 subsetter = { version = "0.2.6", default-features = false }
+# ADR-0017 (T28e, ratifica differita): the deflate of the split-plane
+# image streams (the RGBA SMask law). Rust backend (miniz_oxide),
+# both crates already in the workspace lock via zip (ooxml-pkg).
+flate2 = "1.1"

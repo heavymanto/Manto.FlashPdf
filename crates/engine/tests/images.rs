@@ -45,7 +45,7 @@ mod support;
 use docx_model::Feature;
 use engine::{Composed, Engine, EngineOptions, FallbackDecision};
 use mantoconvert_units::Twips;
-use pdf_out::{RenderImage, RenderImageXObject};
+use pdf_out::{RenderImage, RenderImagePixels, RenderImageXObject};
 
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, png_idat, ttf};
 
@@ -216,7 +216,7 @@ fn an_inline_image_composes_its_own_centered_line() {
         vec![RenderImageXObject {
             width_px: 6,
             height_px: 3,
-            idat: png_idat(&media),
+            pixels: RenderImagePixels::PassthroughIdat(png_idat(&media)),
         }],
         "the PNG bytes intern as one XObject"
     );
@@ -251,12 +251,14 @@ fn the_same_part_interns_one_xobject_and_pins_the_boundary() {
 }
 
 #[test]
-fn a_non_rgb_png_is_an_honest_fallback() {
-    // Color type 6 (truecolor + alpha): outside the passthrough
-    // vocabulary, so the walk reports a typed reason naming the PNG
-    // channel and no image travels to the document.
+fn a_gray_alpha_png_is_an_honest_fallback() {
+    // Color type 4 (grayscale + alpha): outside the vocabulary even
+    // after T28e (only 2 and 6 decode), so the walk reports a typed
+    // reason naming the PNG channel and no image travels to the
+    // document. The T19 pin used color type 6, which T28e moved
+    // into the vocabulary (flip documented in the RED).
     let dir = TempDir::new("image-alpha");
-    let media = flat_png(4, 2, 6, 0x42);
+    let media = flat_png(4, 2, 4, 0x42);
     let body = image_paragraph("rIdMedia1") + &caption_paragraph();
     let composed = fixture(
         &dir,
@@ -264,12 +266,12 @@ fn a_non_rgb_png_is_an_honest_fallback() {
         &body,
     );
     let FallbackDecision::Fallback(reasons) = composed.decision else {
-        panic!("an RGBA image must report a fallback reason");
+        panic!("a grayscale+alpha image must report a fallback reason");
     };
     assert!(
         reasons.iter().any(|reason| matches!(
             &reason.feature,
-            Feature::Other(text) if text.starts_with("png")
+            Feature::Other(text) if text == "png: color type 4"
         )),
         "the reason names the PNG channel, got {reasons:?}"
     );

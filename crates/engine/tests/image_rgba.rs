@@ -114,7 +114,14 @@ fn rgba_rows() -> Vec<Vec<u8>> {
     (0..5)
         .map(|y| {
             (0..2)
-                .flat_map(|x| vec![(10 * y + x * 4 + 1) as u8, (10 * y + x * 4 + 2) as u8, (10 * y + x * 4 + 3) as u8, (200 + 10 * y + x) as u8])
+                .flat_map(|x| {
+                    vec![
+                        (10 * y + x * 4 + 1) as u8,
+                        (10 * y + x * 4 + 2) as u8,
+                        (10 * y + x * 4 + 3) as u8,
+                        (200 + 10 * y + x) as u8,
+                    ]
+                })
                 .collect()
         })
         .collect()
@@ -128,10 +135,7 @@ fn an_rgba_image_decodes_into_split_planes_through_all_filters() {
     let dir = TempDir::new("rgba-planes");
     let rows = rgba_rows();
     let media = png_filtered(2, 5, 6, &rows, &[0, 1, 2, 3, 4]);
-    let composed = fixture(
-        &dir,
-        vec![("word/media/image1.png".to_string(), media)],
-    );
+    let composed = fixture(&dir, vec![("word/media/image1.png".to_string(), media)]);
     assert_eq!(
         composed.decision,
         FallbackDecision::Convert,
@@ -139,9 +143,14 @@ fn an_rgba_image_decodes_into_split_planes_through_all_filters() {
     );
     let mut rgb = Vec::new();
     let mut alpha = Vec::new();
+    // Fixture fix (GREEN, documented): the RGBA scanline is
+    // interleaved - the alpha byte sits at 4k+3, not in a tail - so
+    // the expected planes de-interleave the clean rows.
     for row in &rows {
-        rgb.extend_from_slice(&row[..6]);
-        alpha.extend_from_slice(&row[6..]);
+        rgb.extend_from_slice(&row[0..3]);
+        rgb.extend_from_slice(&row[4..7]);
+        alpha.push(row[3]);
+        alpha.push(row[7]);
     }
     assert_eq!(
         composed.document.images,
@@ -213,7 +222,10 @@ fn a_lying_ihdr_rejects_on_the_size_guard() {
     let dir = TempDir::new("rgba-bomb");
     let composed = fixture(
         &dir,
-        vec![("word/media/image1.png".to_string(), lying_png(65535, 65535, 6))],
+        vec![(
+            "word/media/image1.png".to_string(),
+            lying_png(65535, 65535, 6),
+        )],
     );
     let FallbackDecision::Fallback(reasons) = composed.decision else {
         panic!("a lying IHDR is an honest rejection, not a conversion");

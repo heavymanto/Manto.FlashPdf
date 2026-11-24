@@ -471,5 +471,8 @@ fn rgba_image_in_a_part_composes_with_transparency() {
         "the image extent (clamp 1860) pushes the body down"
     );
     assert!(!has_line_at(page, 536), "no collapsed pilcrow line remains");
-    assert!(!has_line_at(page, 896), "the body moved off the clamp-free spot");
+    assert!(
+        !has_line_at(page, 896),
+        "the body moved off the clamp-free spot"
+    );
 }
