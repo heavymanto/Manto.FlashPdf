@@ -47,6 +47,7 @@ fn frame() -> SectionFrame {
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
+        hf_variants: Default::default(),
     }
 }
 
@@ -583,6 +584,7 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
         header_extent_bottom_tw: None,
         footer_extent_top_tw: None,
         title_page: false,
+        hf_variants: Default::default(),
     };
     let paragraphs = vec![
         para(lines(body(), 1)),

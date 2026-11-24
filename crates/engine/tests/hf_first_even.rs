@@ -140,9 +140,7 @@ fn paged_body(pages: &[&str]) -> String {
             r#"<w:r><w:br w:type="page"/></w:r>"#
         };
         body.push_str(&format!(
-            concat!(
-                r#"<w:p><w:r>{}<w:t xml:space="preserve">{}</w:t></w:r>{}</w:p>"#,
-            ),
+            concat!(r#"<w:p><w:r>{}<w:t xml:space="preserve">{}</w:t></w:r>{}</w:p>"#,),
             RPR, text, br
         ));
     }
@@ -383,10 +381,7 @@ fn first_variant_wins_over_even_on_the_first_page() {
     // carries the default.
     let dir = TempDir::new("hf-first-vs-even");
     let body = format!(
-        concat!(
-            r#"<w:p><w:pPr>{}</w:pPr></w:p>"#,
-            r#"{}"#,
-        ),
+        concat!(r#"<w:p><w:pPr>{}</w:pPr></w:p>"#, r#"{}"#,),
         default_sectpr(),
         paged_body(&["due", "tre"]),
     );

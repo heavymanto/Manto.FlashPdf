@@ -117,6 +117,7 @@ pub fn compose_document(
                 header_extent_bottom_tw: None,
                 footer_extent_top_tw: None,
                 title_page: false,
+                hf_variants: Default::default(),
             }
         })
         .collect();

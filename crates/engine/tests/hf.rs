@@ -418,8 +418,14 @@ fn two_paragraph_footer_places_both_lines() {
     let composed = compose(&dir, &spec);
     assert_eq!(composed.decision, FallbackDecision::Convert);
     let page = &composed.document.pages[0];
-    assert!(has_line_at(page, 16214), "the first line sits a boundary step above");
-    assert!(has_line_at(page, 16434), "the last line bottom-anchors on the anchor");
+    assert!(
+        has_line_at(page, 16214),
+        "the first line sits a boundary step above"
+    );
+    assert!(
+        has_line_at(page, 16434),
+        "the last line bottom-anchors on the anchor"
+    );
     assert!(has_line_at(page, 896));
 }
 
@@ -435,8 +441,14 @@ fn wrapping_footer_places_both_lines() {
     let composed = compose(&dir, &spec);
     assert_eq!(composed.decision, FallbackDecision::Convert);
     let page = &composed.document.pages[0];
-    assert!(has_line_at(page, 16214), "the first wrapped line sits above");
-    assert!(has_line_at(page, 16434), "the last wrapped line bottom-anchors");
+    assert!(
+        has_line_at(page, 16214),
+        "the first wrapped line sits above"
+    );
+    assert!(
+        has_line_at(page, 16434),
+        "the last wrapped line bottom-anchors"
+    );
 }
 
 #[test]

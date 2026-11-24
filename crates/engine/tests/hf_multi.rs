@@ -123,9 +123,7 @@ fn paged_body(pages: &[&str]) -> String {
             r#"<w:r><w:br w:type="page"/></w:r>"#
         };
         body.push_str(&format!(
-            concat!(
-                r#"<w:p><w:r>{}<w:t xml:space="preserve">{}</w:t></w:r>{}</w:p>"#,
-            ),
+            concat!(r#"<w:p><w:r>{}<w:t xml:space="preserve">{}</w:t></w:r>{}</w:p>"#,),
             RPR, text, br
         ));
     }
@@ -156,7 +154,13 @@ fn image_part(root: &str) -> String {
             r#"</pic:pic></a:graphicData></a:graphic>"#,
             r#"</wp:inline></w:drawing></w:r></w:p></w:{}>"#,
         ),
-        root, support::W_NS, R_NS, WP_NS, A_NS, PIC_NS, root
+        root,
+        support::W_NS,
+        R_NS,
+        WP_NS,
+        A_NS,
+        PIC_NS,
+        root
     )
 }
 
@@ -219,8 +223,14 @@ fn two_paragraph_header_places_both_lines() {
     let composed = compose(&dir, &spec);
     assert_eq!(composed.decision, FallbackDecision::Convert);
     let page = &composed.document.pages[0];
-    assert!(has_line_at(page, 536), "the first line anchors at the header anchor");
-    assert!(has_line_at(page, 756), "the second line follows at the boundary step");
+    assert!(
+        has_line_at(page, 536),
+        "the first line anchors at the header anchor"
+    );
+    assert!(
+        has_line_at(page, 756),
+        "the second line follows at the boundary step"
+    );
     assert!(
         has_line_at(page, 976),
         "the two-line extent pushes the body down"
@@ -243,8 +253,14 @@ fn two_paragraph_footer_bottom_anchors_the_last_line() {
     let composed = compose(&dir, &spec);
     assert_eq!(composed.decision, FallbackDecision::Convert);
     let page = &composed.document.pages[0];
-    assert!(has_line_at(page, 16214), "the first line sits a boundary step above");
-    assert!(has_line_at(page, 16434), "the last line bottom-anchors on the anchor");
+    assert!(
+        has_line_at(page, 16214),
+        "the first line sits a boundary step above"
+    );
+    assert!(
+        has_line_at(page, 16434),
+        "the last line bottom-anchors on the anchor"
+    );
     assert!(has_line_at(page, 896), "the body is unaffected");
 }
 
@@ -279,8 +295,14 @@ fn wrapping_footer_places_both_lines() {
     let composed = compose(&dir, &spec);
     assert_eq!(composed.decision, FallbackDecision::Convert);
     let page = &composed.document.pages[0];
-    assert!(has_line_at(page, 16214), "the first wrapped line sits above");
-    assert!(has_line_at(page, 16434), "the last wrapped line bottom-anchors");
+    assert!(
+        has_line_at(page, 16214),
+        "the first wrapped line sits above"
+    );
+    assert!(
+        has_line_at(page, 16434),
+        "the last wrapped line bottom-anchors"
+    );
 }
 
 #[test]
@@ -393,11 +415,7 @@ fn image_in_footer_bottom_anchors_the_image_bottom_on_the_anchor() {
         .iter()
         .find(|line| line.baseline_tw.get() == 16478)
         .expect("the image bottom sits on the footer anchor");
-    assert_eq!(
-        line.images.len(),
-        1,
-        "the banner composes on its own line"
-    );
+    assert_eq!(line.images.len(), 1, "the banner composes on its own line");
     assert_eq!(line.images[0].y_tw.get(), 0);
     assert!(
         !has_line_at(page, 16434),
@@ -424,8 +442,7 @@ fn rgba_image_in_a_part_keeps_the_channel_reason() {
         .push(("word/media/logo.png".to_string(), flat_png(6, 3, 6, 0x80)));
     let composed = compose(&dir, &spec);
     assert!(
-        reasons(&composed)
-            .contains(&"Other(\"png: color type 6\")@word/header1.xml".to_string()),
+        reasons(&composed).contains(&"Other(\"png: color type 6\")@word/header1.xml".to_string()),
         "expected the channel reason, got {:?}",
         reasons(&composed)
     );

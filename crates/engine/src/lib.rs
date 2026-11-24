@@ -133,6 +133,7 @@ impl Engine {
             &styles,
             &self.store,
             &self.shaper,
+            &package,
             &pages,
             &mut walked,
         )?;
@@ -145,7 +146,7 @@ impl Engine {
             &walked.hf,
             walked.fonts.finish(),
             walked.table_fonts.finish(),
-            walked.images,
+            walked.images.finish(),
             metadata(&model.properties, &producer()),
             &walked.layout.textboxes,
             &walked.textbox_lines,

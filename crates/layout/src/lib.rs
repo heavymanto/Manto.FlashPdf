@@ -32,8 +32,8 @@ mod page;
 mod table;
 
 pub use document::{
-    AnchoredImage, Document, LineFlow, LineNoteRef, NoteFlow, Notes, ParagraphFlow, SectionFrame,
-    Textbox, paginate,
+    AnchoredImage, Document, HfVariantClamps, LineFlow, LineNoteRef, NoteFlow, Notes,
+    ParagraphFlow, SectionFrame, Textbox, paginate,
 };
 pub use error::LayoutError;
 pub use page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTableRow};

@@ -63,6 +63,36 @@ pub struct SectionFrame {
     /// header/footer - and with them BOTH clamps - on the
     /// section's first page only.
     pub title_page: bool,
+    /// The variant clamps (T28d, laws HF-L1/HF-L2): the first-page
+    /// clamp pair a `w:titlePg` section applies instead of lifting,
+    /// the even-page pair the `w:evenAndOddHeaders` flag activates -
+    /// and the flag itself. All `None`/`false` (the pre-T28d
+    /// document) keeps the default clamps everywhere except the
+    /// lifted title page: byte-identical arithmetic.
+    pub hf_variants: HfVariantClamps,
+}
+
+/// The per-page-variant header/footer clamps of one section (T28d,
+/// laws HF-L1/HF-L2): which clamp pair a page uses when the
+/// first/even reference variants replace the default one. A missing
+/// variant clamp means the blank slot - the raw margin, never the
+/// default fallback (the suppression law, ECMA-376 title page).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HfVariantClamps {
+    /// The content bottom of the FIRST header variant (the clamp a
+    /// `w:titlePg` first page applies; `None` = blank, lifted).
+    pub first_header_bottom_tw: Option<i32>,
+    /// The content top of the FIRST footer variant.
+    pub first_footer_top_tw: Option<i32>,
+    /// The content bottom of the EVEN header variant (physical even
+    /// pages under the settings flag; `None` = blank, lifted).
+    pub even_header_bottom_tw: Option<i32>,
+    /// The content top of the EVEN footer variant.
+    pub even_footer_top_tw: Option<i32>,
+    /// `w:evenAndOddHeaders` from the document settings: without
+    /// the flag the even references stay inert (ECMA-376) and every
+    /// page uses the default (or first) clamps.
+    pub even_active: bool,
 }
 
 impl SectionFrame {
@@ -85,21 +115,41 @@ struct ColumnCursor {
 }
 
 /// The effective text area of one page of the section (T20a, law
-/// L5): the header extent pushes the top down, the footer extent
-/// pulls the bottom up - `max` and `min`, never a sum. Both
-/// clamps lift on the section's first page when `title_page` is
-/// set (law L2: the default header/footer is suppressed there),
-/// and a degenerate clamp (an extent beyond the opposite margin)
-/// is the progress rule's business, not an error.
-fn effective_area(frame: &SectionFrame, first_page_of_section: bool) -> (i32, i32) {
-    let lift = first_page_of_section && frame.title_page;
-    let top = match (lift, frame.header_extent_bottom_tw) {
-        (false, Some(bottom)) => frame.text_top_tw.max(bottom),
-        _ => frame.text_top_tw,
+/// L5; the variant selection T28d, laws HF-L1/HF-L2): the header
+/// extent pushes the top down, the footer extent pulls the bottom
+/// up - `max` and `min`, never a sum. The clamp pair comes from the
+/// page's variant: the FIRST pair on the section's first page under
+/// `title_page` (a missing first pair stays lifted - the blank
+/// slot, never the default fallback), the EVEN pair on a physical
+/// even page under the settings flag (blank when absent), the
+/// default pair everywhere else. A degenerate clamp (an extent
+/// beyond the opposite margin) is the progress rule's business, not
+/// an error. `page_number` is 1-based, physical, whole-document.
+fn effective_area(
+    frame: &SectionFrame,
+    first_page_of_section: bool,
+    page_number: u32,
+) -> (i32, i32) {
+    let (header_bottom, footer_top) = if first_page_of_section && frame.title_page {
+        (
+            frame.hf_variants.first_header_bottom_tw,
+            frame.hf_variants.first_footer_top_tw,
+        )
+    } else if frame.hf_variants.even_active && page_number.is_multiple_of(2) {
+        (
+            frame.hf_variants.even_header_bottom_tw,
+            frame.hf_variants.even_footer_top_tw,
+        )
+    } else {
+        (frame.header_extent_bottom_tw, frame.footer_extent_top_tw)
     };
-    let bottom = match (lift, frame.footer_extent_top_tw) {
-        (false, Some(top)) => frame.text_bottom_tw.min(top),
-        _ => frame.text_bottom_tw,
+    let top = match header_bottom {
+        Some(bottom) => frame.text_top_tw.max(bottom),
+        None => frame.text_top_tw,
+    };
+    let bottom = match footer_top {
+        Some(top) => frame.text_bottom_tw.min(top),
+        None => frame.text_bottom_tw,
     };
     (top, bottom)
 }
@@ -668,6 +718,21 @@ fn footnote_area(
     (lines, Some(note_separator(first_top, text_left)))
 }
 
+/// The physical number of the fresh page a retreated block lands
+/// on (T28d): the page under construction is `pages.len() + 1`; a
+/// partial retreat keeps it alive (the moved block starts the one
+/// after), a whole-page move empties it (`close_page` materializes
+/// nothing) and the block takes its number.
+fn fresh_page_number(pages: &[Page], split: usize) -> u32 {
+    pages.len() as u32 + 1 + u32::from(split > 0)
+}
+
+/// The physical 1-based number of the page under construction
+/// (T28d): the pages already materialized plus one.
+fn page_number(pages: &[Page]) -> u32 {
+    pages.len() as u32 + 1
+}
+
 /// Whether the moved block - the lines already placed at `placed`
 /// plus the pending and remaining lines of paragraph `pi` from
 /// `li` on - fits a fresh page of its section (the whole-move and
@@ -684,10 +749,11 @@ fn block_fits_fresh_page(
     pi: usize,
     li: usize,
     fresh_first: bool,
+    page_number: u32,
 ) -> bool {
     let para = &doc.paragraphs[pi];
     let frame = &doc.sections[para.section];
-    let (top, bottom) = effective_area(frame, fresh_first);
+    let (top, bottom) = effective_area(frame, fresh_first, page_number);
 
     let mut run: Vec<(usize, usize)> = placed.to_vec();
     run.extend((li..para.lines.len()).map(|j| (pi, j)));
@@ -789,8 +855,10 @@ fn close_page(
         return;
     }
     // The clamp state of the page being closed, read before the
-    // flag clears.
+    // flag clears. T28d: the physical number of the page being
+    // closed - `pages` does not carry it yet.
     let page_first = *first_page_of_section;
+    let page_number = pages.len() as u32 + 1;
     let placed = std::mem::take(current);
     let mut lines = Vec::new();
     let mut endnotes = Vec::new();
@@ -814,7 +882,7 @@ fn close_page(
     }
     let rules = page_rules(doc, &lines);
     let frame = &doc.sections[section];
-    let (_, area_bottom) = effective_area(frame, page_first);
+    let (_, area_bottom) = effective_area(frame, page_first, page_number);
     let body_pairs: Vec<(usize, usize)> = lines
         .iter()
         .map(|placed| (placed.paragraph, placed.line))
@@ -1863,8 +1931,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     let eff = effective_metrics(&para.line_rule, line);
 
                     // The effective text area of the page under
-                    // construction (T20a, law L5).
-                    let (area_top, area_bottom) = effective_area(frame, first_page_of_section);
+                    // construction (T20a, law L5; the variant
+                    // selection T28d).
+                    let (area_top, area_bottom) =
+                        effective_area(frame, first_page_of_section, page_number(&pages));
 
                     // Candidate baseline (R-12 D3 for a page top,
                     // R-02 within the paragraph, R-04 section 4.1
@@ -2069,6 +2139,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 pi,
                                 li,
                                 first_page_of_section && prev_first == 0,
+                                // T28d: the moved block lands on the
+                                // page after the current one when the
+                                // current page keeps content (the
+                                // column retreat keeps the same page -
+                                // a parity lacuna, zero instances,
+                                // hermetic choice declared).
+                                fresh_page_number(&pages, prev_first),
                             ) {
                                 break;
                             }
@@ -2087,6 +2164,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             pi,
                             li,
                             first_page_of_section && split == 0,
+                            fresh_page_number(&pages, split),
                         )
                     {
                         split = current.len();
@@ -2250,7 +2328,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         Some(e) => (e, false),
                         None => {
                             let top = match last {
-                                None => effective_area(frame, first_page_of_section).0,
+                                None => {
+                                    effective_area(
+                                        frame,
+                                        first_page_of_section,
+                                        page_number(&pages),
+                                    )
+                                    .0
+                                }
                                 Some(LastUnit::Para {
                                     paragraph,
                                     line,
@@ -2295,7 +2380,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     };
                     let content_top = b + bt;
 
-                    let (_, area_bottom) = effective_area(frame, first_page_of_section);
+                    let (_, area_bottom) =
+                        effective_area(frame, first_page_of_section, page_number(&pages));
                     // T21b (lacuna 1): the notes the page's body
                     // lines bring pull the row fit bottom up to
                     // the note-area separator (a table cell line
@@ -2568,7 +2654,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
         let line = &para.lines[li];
         let eff = effective_metrics(&para.line_rule, line);
-        let (area_top, area_bottom) = effective_area(frame, first_page_of_section);
+        let (area_top, area_bottom) =
+            effective_area(frame, first_page_of_section, page_number(&pages));
 
         // Candidate baseline: the L7 anchor after the body, the
         // note rhythm afterwards, the page-top anchor on a fresh
