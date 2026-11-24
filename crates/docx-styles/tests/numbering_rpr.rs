@@ -40,12 +40,7 @@ use ooxml_pkg::Package;
 
 /// Resolve a numbering part against the minimal probe document.
 fn styles_with(numbering: &str) -> Styles {
-    let bytes = numbered_docx_with(
-        &wrap_body("<w:p/>"),
-        None,
-        Some(THEME),
-        Some(numbering),
-    );
+    let bytes = numbered_docx_with(&wrap_body("<w:p/>"), None, Some(THEME), Some(numbering));
     let package = Package::from_bytes(&bytes).expect("package opens");
     parse(&package).expect("parse succeeds");
     Styles::from_package(&package).expect("styles open")

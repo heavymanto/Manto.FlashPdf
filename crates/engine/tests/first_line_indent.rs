@@ -246,14 +246,20 @@ fn effective_numbering_keeps_the_marker_zone_law() {
 
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 3, "4 + 4 + 2 words on three lines");
-    for line in lines {
+    // T28i (law B1): the bullet marker now renders - a run of its
+    // own in the hanging zone (720 + 720 - 360 + the T22g bias)
+    // riding the first line, the text staying at the level left.
+    assert_eq!(lines[0].runs.len(), 2, "the marker rides the first line");
+    assert_eq!(lines[0].runs[0].x_tw.get(), 1082, "the marker sits in the zone");
+    assert_eq!(lines[0].runs[1].x_tw.get(), 1442, "the first-line text stays at left");
+    assert_eq!(lines[0].runs[1].glyphs.len(), 27);
+    for line in &lines[1..] {
         assert_eq!(
             line.runs[0].x_tw.get(),
             1442,
-            "every line sits at the level left (plus the bias), the first line is not pulled into the zone"
+            "every wrapped line sits at the level left (plus the bias)"
         );
     }
-    assert_eq!(lines[0].runs[0].glyphs.len(), 27);
 }
 
 #[test]

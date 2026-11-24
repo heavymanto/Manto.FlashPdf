@@ -1534,22 +1534,28 @@ pub(crate) fn compose_document(
                 width_pt: thread.width_pt,
             };
 
-            // T16c: the numbering of this paragraph - the counter
-            // update and the marker of its first line, or the
-            // honest fallback reason when the level does not count
-            // in decimal (a bullet, any other format, a level the
-            // abstract does not define). A dangling numId (T12f)
-            // touches nothing here.
+            // T16c/T28i: the numbering of this paragraph - the
+            // counter update and the marker of its first line. A
+            // DECIMAL level counts; a BULLET level renders its
+            // literal lvlText through the same marker machinery
+            // (T28i law B1: no counter, the level's rPr carries
+            // the marker's font and size); everything else - any
+            // other format, an empty bullet lvlText, a level the
+            // abstract does not define - keeps the honest fallback
+            // reason. A dangling numId (T12f) touches nothing here.
             let mut marker: Option<MarkerRun> = None;
             if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
                 && let Some(instance) = styles.numbering_instance(numbering.num_id)
             {
                 let ilvl = numbering.level;
-                let counts = matches!(
-                    instance.levels.get(&ilvl).map(|level| &level.num_fmt),
-                    Some(NumberingFormat::Decimal)
-                );
-                if counts {
+                let format = instance.levels.get(&ilvl).map(|level| &level.num_fmt);
+                let counts = matches!(format, Some(NumberingFormat::Decimal));
+                let bullet = matches!(format, Some(NumberingFormat::Bullet))
+                    && instance
+                        .levels
+                        .get(&ilvl)
+                        .is_some_and(|level| !level.lvl_text.is_empty());
+                if counts || bullet {
                     let level = &instance.levels[&ilvl];
                     let counters = numbering_counters.entry(numbering.num_id).or_default();
                     let value = match counters.get(&ilvl) {
@@ -1557,14 +1563,25 @@ pub(crate) fn compose_document(
                         None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
                     };
                     marker = walk.marker(instance, ilvl, value, counters, &mut table)?;
-                    // Use-then-increment: the marker just shaped
-                    // read `value`; the next paragraph of this level
-                    // sees `value + 1`. A shallower paragraph resets
-                    // the deeper levels (law L2).
-                    counters.insert(ilvl, value + 1);
-                    counters.retain(|&lvl, _| lvl <= ilvl);
+                    if counts {
+                        // Use-then-increment: the marker just shaped
+                        // read `value`; the next paragraph of this level
+                        // sees `value + 1`. A shallower paragraph resets
+                        // the deeper levels (law L2).
+                        counters.insert(ilvl, value + 1);
+                        counters.retain(|&lvl, _| lvl <= ilvl);
+                    }
+                    if marker.is_none() {
+                        // The level text references a level the
+                        // instance does not define (or shapes to
+                        // nothing): not representable, honest.
+                        fallback_reasons.push(FallbackReason {
+                            feature: Feature::Other("numbering: marker".to_string()),
+                            location: format!("body[{block_index}]"),
+                        });
+                    }
                 } else {
-                    let name = match instance.levels.get(&ilvl).map(|level| &level.num_fmt) {
+                    let name = match format {
                         Some(NumberingFormat::Bullet) => "bullet".to_string(),
                         Some(NumberingFormat::Other(raw)) => raw.clone(),
                         // A level the abstract does not define: no
@@ -4486,19 +4503,29 @@ impl Walk<'_> {
             return Ok(None);
         };
         let props = self.styles.resolve_run(self.paragraph, &Run::default());
-        let family = props.font_family.clone().ok_or_else(|| {
-            EngineError::Incoherent(
-                "a resolved run carries no font family (docDefaults, R-01)".to_string(),
-            )
-        })?;
-        let size_pt = props
-            .font_size
-            .map(|size| size.to_points())
+        // T28i laws B2/B3: the level's rPr overrides the marker's
+        // family and size; the paragraph default chain answers
+        // whatever it leaves open (the runs never count - probe3).
+        let family = level
+            .marker_font
+            .clone()
+            .or_else(|| props.font_family.clone())
             .ok_or_else(|| {
                 EngineError::Incoherent(
-                    "a resolved run carries no font size (docDefaults, R-01)".to_string(),
+                    "a resolved run carries no font family (docDefaults, R-01)".to_string(),
                 )
             })?;
+        let size_pt = match level.marker_size {
+            Some(size) => size.to_points(),
+            None => props
+                .font_size
+                .map(|size| size.to_points())
+                .ok_or_else(|| {
+                    EngineError::Incoherent(
+                        "a resolved run carries no font size (docDefaults, R-01)".to_string(),
+                    )
+                })?,
+        };
         let (face, font_index) = table.select(
             self.store,
             &family,

@@ -31,7 +31,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use mantoconvert_units::Twips;
+use mantoconvert_units::{HalfPoints, Twips};
 use quick_xml::events::Event;
 
 use crate::error::StylesError;
@@ -68,6 +68,8 @@ impl NumberingFormat {
 /// the geometry and the start value, all defaulted - a level read
 /// without `w:ind` carries the 360/360 default, `w:start` defaults
 /// to 1 and an absent `w:numFmt` classifies as `Other("none")`.
+/// T28i (laws B2/B3): the level's `w:rPr` carries the marker's
+/// font family and size when it declares them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NumberingLevel {
     /// The `w:numFmt` classification.
@@ -81,6 +83,14 @@ pub struct NumberingLevel {
     pub hanging_tw: Twips,
     /// The `w:start` counter value.
     pub start: u32,
+    /// The marker's font family from the level `w:rPr`
+    /// (`w:rFonts w:ascii`, T28i law B2); `None` = the paragraph
+    /// default (the T16 pilcrow calibration).
+    pub marker_font: Option<String>,
+    /// The marker's size from the level `w:rPr` (`w:sz`, T28i law
+    /// B3: level > paragraph mark > resolved default); `None` =
+    /// the default chain.
+    pub marker_size: Option<HalfPoints>,
 }
 
 /// One `w:num` instance (T16b): the levels of its abstractNum, by
@@ -212,6 +222,8 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
         left_tw: Twips::new(DEFAULT_LEFT_TW),
         hanging_tw: Twips::new(DEFAULT_HANGING_TW),
         start: 1,
+        marker_font: None,
+        marker_size: None,
     };
     if empty {
         return Ok(level);
@@ -246,8 +258,48 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
                 scanner.skip_content(self_empty)?;
             }
             "w:pPr" => parse_level_ind(scanner, self_empty, &mut level)?,
-            // The marker rPr (dedicated font or size) is a declared
-            // lacuna of the measured vocabulary (T16 passo 0, n. 6).
+            // T28i laws B2/B3: the marker's dedicated font and size.
+            "w:rPr" => parse_level_rpr(scanner, self_empty, &mut level)?,
+            _ => scanner.skip_content(self_empty)?,
+        }
+    }
+}
+
+/// The `w:rPr` of one level (T28i, laws B2/B3): only the marker's
+/// font family (`w:rFonts w:ascii`) and size (`w:sz`) enter - the
+/// bold/italic/color the DOCK-ADV levels declare as no-ops stay
+/// out (declared lacuna, zero real carriers).
+fn parse_level_rpr(
+    scanner: &mut Scanner<'_>,
+    empty: bool,
+    level: &mut NumberingLevel,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    let depth = scanner.depth;
+    loop {
+        let event = scanner.next()?;
+        let (self_empty, element) = match &event {
+            Event::Start(element) => (false, element),
+            Event::Empty(element) => (true, element),
+            Event::End(_) if scanner.depth < depth => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => continue,
+        };
+        match element.name().as_ref() {
+            "w:rFonts" => {
+                if let Some(family) = attribute(scanner, element, "w:ascii")? {
+                    level.marker_font = Some(family);
+                }
+                scanner.skip_content(self_empty)?;
+            }
+            "w:sz" => {
+                if let Some(size) = attribute_u32(scanner, element, "w:val")? {
+                    level.marker_size = Some(HalfPoints::new(size));
+                }
+                scanner.skip_content(self_empty)?;
+            }
             _ => scanner.skip_content(self_empty)?,
         }
     }
