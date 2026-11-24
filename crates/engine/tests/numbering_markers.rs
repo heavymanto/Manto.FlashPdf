@@ -50,10 +50,24 @@ fn marker_face() -> FaceSpec {
     face.with_glyph('.', 250)
 }
 
+/// The dedicated marker face of the level rPr (T28i law B2): a
+/// distinct family carrying the literal bullet glyph.
+fn level_face() -> FaceSpec {
+    let mut face = FaceSpec {
+        family: "MarkerFace".to_string(),
+        ..FaceSpec::probe()
+    };
+    face = face.with_glyph('o', 500);
+    face.with_glyph('\u{2022}', 400)
+}
+
 /// The fixture numbering: abstractNum 9 counts in decimal on two
 /// levels (left 720/1440, hanging 720, "%N." markers), numId 11 is
 /// the restart instance (startOverride 5 on level 0), abstractNum 8
 /// is a bullet, numId 999 is nowhere to be found (dangling).
+/// T28i: abstractNum 7 counts in lowerLetter (the honest gate that
+/// survives), abstractNum 6 is the DDS1-shaped bullet (a literal
+/// marker with the level's rPr font and size).
 fn numbering() -> String {
     format!(
         concat!(
@@ -72,11 +86,26 @@ fn numbering() -> String {
             r#"<w:lvlText w:val="o"/>"#,
             r#"<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>"#,
             r#"</w:abstractNum>"#,
+            r#"<w:abstractNum w:abstractNumId="7">"#,
+            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/>"#,
+            r#"<w:lvlText w:val="%1)"/>"#,
+            r#"<w:pPr><w:ind w:left="720" w:hanging="720"/></w:pPr></w:lvl>"#,
+            r#"</w:abstractNum>"#,
+            r#"<w:abstractNum w:abstractNumId="6">"#,
+            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/>"#,
+            r#"<w:lvlText w:val="•"/>"#,
+            r#"<w:lvlJc w:val="left"/>"#,
+            r#"<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>"#,
+            r#"<w:rPr><w:rFonts w:ascii="MarkerFace" w:hAnsi="MarkerFace"/>"#,
+            r#"<w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>"#,
+            r#"</w:lvl></w:abstractNum>"#,
             r#"<w:num w:numId="10"><w:abstractNumId w:val="9"/></w:num>"#,
             r#"<w:num w:numId="11"><w:abstractNumId w:val="9"/>"#,
             r#"<w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride>"#,
             r#"</w:num>"#,
             r#"<w:num w:numId="12"><w:abstractNumId w:val="8"/></w:num>"#,
+            r#"<w:num w:numId="13"><w:abstractNumId w:val="7"/></w:num>"#,
+            r#"<w:num w:numId="14"><w:abstractNumId w:val="6"/></w:num>"#,
             r#"</w:numbering>"#,
         ),
         support::W_NS
@@ -117,9 +146,10 @@ fn numbered(num_id: u32, ilvl: u32, text: &str) -> String {
     )
 }
 
-/// Composes `body` with the fixture face, styles and numbering.
+/// Composes `body` with the fixture faces, styles and numbering.
 fn compose(dir: &TempDir, body: String) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&marker_face()));
+    dir.write("Marker.ttf", &ttf(&level_face()));
     let docx = dir.write(
         "input.docx",
         &docx_bytes(
@@ -253,13 +283,62 @@ fn shallow_paragraph_resets_the_deeper_counters() {
 }
 
 #[test]
-fn bullet_level_reports_feature_other_without_marker() {
-    // A bullet level does not count: no marker renders and the
-    // decision carries one honest Feature::Other reason naming the
-    // bullet format. The level geometry still applies (T16b): the
-    // text boxes at 1442 (T22g bias) with a single run.
+fn bullet_level_renders_the_literal_marker() {
+    // T28i laws B1/B4: a bullet level does not count but its
+    // literal lvlText renders like a decimal marker - a real run
+    // on the first line at x0 - hanging, riding the line baseline,
+    // shaped on the paragraph default face (this level declares no
+    // rPr, the ATT2 shape). The decision carries NO reason.
     let dir = TempDir::new("marker-bullet");
     let composed = compose(&dir, numbered(12, 0, "Alpha"));
+    let line = &composed.document.pages[0].lines[0];
+    assert_eq!(line.runs.len(), 2);
+    let (marker, text) = (&line.runs[0], &line.runs[1]);
+    // Level 0 of abstract 8: left 720, hanging 360 - the box at
+    // 1440, the marker at 1080 + the T22g bias.
+    assert_eq!(marker.x_tw.get(), 1082);
+    assert_eq!(text.x_tw.get(), 1442);
+    assert_eq!(marker.size_pt, 11.0);
+    assert_eq!(marker.font, text.font, "no rPr: the default face");
+    let o = glyph_id(&marker_face(), 'o').expect("the face maps 'o'");
+    assert_eq!(first_run_ids(line), vec![o]);
+    assert!(
+        matches!(composed.decision, FallbackDecision::Convert),
+        "a bullet level is inside the vocabulary: {:?}",
+        composed.decision
+    );
+}
+
+#[test]
+fn bullet_marker_reads_the_level_font_and_size() {
+    // T28i laws B2/B3, the DDS1 shape: the level's rPr carries the
+    // marker family and size - the marker run shapes on the
+    // dedicated face at 9 pt while the text stays on the default
+    // face at 11 pt.
+    let dir = TempDir::new("marker-bullet-rpr");
+    let composed = compose(&dir, numbered(14, 0, "Alpha"));
+    let line = &composed.document.pages[0].lines[0];
+    assert_eq!(line.runs.len(), 2);
+    let (marker, text) = (&line.runs[0], &line.runs[1]);
+    assert_eq!(marker.x_tw.get(), 1082);
+    assert_eq!(text.x_tw.get(), 1442);
+    assert_eq!(marker.size_pt, 9.0, "the level sz 18 = 9 pt");
+    assert_ne!(
+        marker.font, text.font,
+        "the level rFonts select the dedicated face"
+    );
+    let bullet = glyph_id(&level_face(), '\u{2022}').expect("the face maps the bullet");
+    assert_eq!(first_run_ids(line), vec![bullet]);
+}
+
+#[test]
+fn non_decimal_non_bullet_level_stays_honest() {
+    // A level that neither counts in decimal nor is a bullet - here
+    // lowerLetter - keeps the honest Feature::Other reason naming
+    // its format. The level geometry still applies (T16b): the text
+    // boxes at 1442 (T22g bias) with a single run.
+    let dir = TempDir::new("marker-lowerletter");
+    let composed = compose(&dir, numbered(13, 0, "Alpha"));
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.runs.len(), 1);
     assert_eq!(line.runs[0].x_tw.get(), 1442);
@@ -268,11 +347,11 @@ fn bullet_level_reports_feature_other_without_marker() {
             assert_eq!(reasons.len(), 1);
             let feature = format!("{:?}", reasons[0].feature).to_lowercase();
             assert!(
-                feature.contains("bullet"),
-                "the reason names the bullet, got {feature}"
+                feature.contains("lowerletter"),
+                "the reason names the format, got {feature}"
             );
         }
-        FallbackDecision::Convert => panic!("a bullet level must report a fallback reason"),
+        FallbackDecision::Convert => panic!("a lowerLetter level must report a fallback reason"),
     }
 }
 
