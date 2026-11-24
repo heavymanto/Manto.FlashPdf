@@ -264,22 +264,47 @@ fn cell_properties_out_of_vocabulary_keep_the_feature() {
 
 #[test]
 fn table_properties_out_of_vocabulary_keep_the_feature() {
-    // Direct `tblInd`, `tblCellMar` and `tblBorders` never appear
-    // in the 50 (they live in the style chain, T17b).
+    // T28j flip: the direct `tblInd`, `tblCellMar` and `tblBorders`
+    // of the DOCK-ADV documents are inside the vocabulary now (the
+    // I-02 amendment) - no reason stands for them. The honest gate
+    // stays for what the vocabulary still cannot carry: here a
+    // percentage `tblInd` and a `w:tblCellSpacing`.
     let document = parse_body(&format!(
         r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblLayout w:type="fixed"/><w:tblInd w:w="200" w:type="dxa"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
-    assert!(features(&document).contains(&&Feature::Table));
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "a direct dxa tblInd is inside the vocabulary, got {:?}",
+        features(&document)
+    );
 
     let cellmar = parse_body(&format!(
         r#"<w:tbl><w:tblPr><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="200" w:type="dxa"/></w:tblCellMar></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
-    assert!(features(&cellmar).contains(&&Feature::Table));
+    assert!(
+        !features(&cellmar).contains(&&Feature::Table),
+        "a direct tblCellMar is inside the vocabulary, got {:?}",
+        features(&cellmar)
+    );
 
     let borders = parse_body(&format!(
         r#"<w:tbl><w:tblPr><w:tblLayout w:type="fixed"/><w:tblBorders><w:top w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
-    assert!(features(&borders).contains(&&Feature::Table));
+    assert!(
+        !features(&borders).contains(&&Feature::Table),
+        "a direct tblBorders set is inside the vocabulary, got {:?}",
+        features(&borders)
+    );
+
+    let pct_ind = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblLayout w:type="fixed"/><w:tblInd w:w="10" w:type="pct"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&pct_ind).contains(&&Feature::Table));
+
+    let spacing = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblLayout w:type="fixed"/><w:tblCellSpacing w:w="20" w:type="dxa"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(features(&spacing).contains(&&Feature::Table));
 }
 
 #[test]
