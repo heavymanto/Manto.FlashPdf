@@ -21,12 +21,12 @@
 use std::collections::BTreeMap;
 
 use docx_model::{
-    Alignment, Block, Border, BorderStyle, BreakKind, CellMarginDecls, Color, ColumnLayout,
-    Dimensions, DocProperties, Document, Feature, FieldRef, FootnoteId, HeadersFooters, Hyperlink,
-    ImageRef, Indent, LineSpacing, Margins, NumberingRef, Orientation, PageSetup, Paragraph,
-    ParagraphProps, Run, RunContent, RunProps, Section, SkippedElement, Stage, TabAlignment,
-    TabLeader, TabStop, Table, TableBorders, TableCell, TableProps, TableRow, TableWidth,
-    UnderlineStyle, UnsupportedFeature, VMerge, VertAlign, WrapKind,
+    Alignment, Block, Border, BorderStyle, BreakKind, CellBorderDecls, CellMarginDecls, Color,
+    ColumnLayout, Dimensions, DocProperties, Document, Feature, FieldRef, FootnoteId,
+    HeadersFooters, Hyperlink, ImageRef, Indent, LineSpacing, Margins, NumberingRef, Orientation,
+    PageSetup, Paragraph, ParagraphProps, Run, RunContent, RunProps, Section, SkippedElement,
+    Stage, TabAlignment, TabLeader, TabStop, Table, TableBorders, TableCell, TableProps, TableRow,
+    TableWidth, UnderlineStyle, UnsupportedFeature, VMerge, VertAlign, WrapKind,
 };
 use mantoconvert_units::{Emu, HalfPoints, Twips};
 
@@ -215,6 +215,8 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                     v_merge: VMerge::Restart,
                     shd: None,
                     width: TableWidth::Auto,
+                    borders: CellBorderDecls::default(),
+                    cell_margins: CellMarginDecls::default(),
                     content: vec![Block::Paragraph(Paragraph::default())],
                 }],
                 tr_height: None,
@@ -227,6 +229,8 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                         v_merge: VMerge::Continue,
                         shd: None,
                         width: TableWidth::Auto,
+                        borders: CellBorderDecls::default(),
+                        cell_margins: CellMarginDecls::default(),
                         content: Vec::new(),
                     },
                     TableCell {
@@ -238,6 +242,8 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                             b: 0xDB,
                         }),
                         width: TableWidth::Fixed(Twips::new(4675)),
+                        borders: CellBorderDecls::default(),
+                        cell_margins: CellMarginDecls::default(),
                         // Nested tables live in the structure
                         // (I-02 decision 3); rendering decides later.
                         content: vec![Block::Table(Table {

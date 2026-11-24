@@ -143,6 +143,9 @@ fn nested_row(count: usize) -> TableRowFlow {
         cells: vec![nested_cell(count)],
         tr_height: None,
         tbl_header: false,
+        border_top_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
     }
 }
 
@@ -152,11 +155,7 @@ fn nested_row(count: usize) -> TableRowFlow {
 fn nested_table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         section: 0,
-        border_tw: 10,
-        border_first_tw: 10,
         border_bottom_tw: 10,
-        margin_top_tw: 0,
-        margin_bottom_tw: 0,
         left_offset_tw: -108,
         grid: vec![1500, 1500],
         rows,
@@ -191,6 +190,9 @@ fn host_row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         cells,
         tr_height: None,
         tbl_header: false,
+        border_top_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
     }
 }
 
@@ -199,11 +201,7 @@ fn host_row(cells: Vec<TableCellFlow>) -> TableRowFlow {
 fn host_table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         section: 0,
-        border_tw: 10,
-        border_first_tw: 10,
         border_bottom_tw: 10,
-        margin_top_tw: 0,
-        margin_bottom_tw: 0,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
         rows,
@@ -518,17 +516,16 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
     };
     let middle = TableFlow {
         section: 0,
-        border_tw: 10,
-        border_first_tw: 10,
         border_bottom_tw: 10,
-        margin_top_tw: 0,
-        margin_bottom_tw: 0,
         left_offset_tw: -108,
         grid: vec![1500, 1500],
         rows: vec![TableRowFlow {
             cells: vec![middle_cell],
             tr_height: None,
             tbl_header: false,
+            border_top_tw: 10,
+            margin_top_tw: 0,
+            margin_bottom_tw: 0,
         }],
         nested: Some(NestedGeometry {
             left_rel_tw: 108,

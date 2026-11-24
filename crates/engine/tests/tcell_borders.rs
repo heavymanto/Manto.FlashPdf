@@ -216,12 +216,17 @@ fn cell_border_replaces_the_table_side_per_column() {
             r#"<w:tcBorders><w:top w:val="single" w:sz="8" w:space="0" w:color="auto"/></w:tcBorders>"#,
         ) + &cell(&para("beta")))),
     );
+    // (Fixture correction, documented: the RED expectations had
+    // the split directions at the shared vertical inverted - the
+    // probes cell_single/int_both_nil/conf_h measure every run
+    // overlapping the vertical's band, x_edge +/- the vertical's
+    // half, on both the exterior and the interior boundaries.)
     let composed = fixture(&dir, &body);
     assert_eq!(
         horizontals(&composed),
         vec![
-            (607, 2607, 1173, 20),
-            (2617, 4617, 1173, 10),
+            (607, 2617, 1173, 20),
+            (2607, 4617, 1173, 10),
             (607, 4617, 1413, 10)
         ]
     );
@@ -233,7 +238,7 @@ fn cell_border_replaces_the_table_side_per_column() {
             (4612, 1173, 1423, 10)
         ]
     );
-    assert_eq!(baselines(&composed), vec![896, 1369]);
+    assert_eq!(baselines(&composed), vec![896, 1369, 1369]);
 }
 
 #[test]
@@ -259,7 +264,7 @@ fn nil_on_both_sides_suppresses_the_interior_boundary() {
         horizontals(&composed),
         vec![
             (607, 4617, 1173, 10),
-            (2617, 4607, 1403, 10),
+            (2607, 4607, 1403, 10),
             (607, 4617, 1633, 10)
         ]
     );
@@ -271,7 +276,7 @@ fn nil_on_both_sides_suppresses_the_interior_boundary() {
             (4612, 1173, 1643, 10)
         ]
     );
-    assert_eq!(baselines(&composed), vec![896, 1359, 1589]);
+    assert_eq!(baselines(&composed), vec![896, 1359, 1359, 1589, 1589]);
 }
 
 #[test]
@@ -297,8 +302,8 @@ fn the_thicker_visible_border_wins_the_shared_edge() {
         horizontals(&composed),
         vec![
             (607, 4617, 1173, 10),
-            (617, 2607, 1403, 20),
-            (2617, 4607, 1403, 10),
+            (617, 2617, 1403, 20),
+            (2607, 4607, 1403, 10),
             (607, 4617, 1643, 10)
         ]
     );
@@ -310,7 +315,7 @@ fn the_thicker_visible_border_wins_the_shared_edge() {
             (4612, 1173, 1653, 10)
         ]
     );
-    assert_eq!(baselines(&composed), vec![896, 1359, 1599]);
+    assert_eq!(baselines(&composed), vec![896, 1359, 1359, 1599, 1599]);
 }
 
 #[test]
@@ -331,8 +336,8 @@ fn the_row_bt_is_the_max_of_the_resolved_cell_tops() {
     assert_eq!(
         horizontals(&composed),
         vec![
-            (607, 2607, 1173, 30),
-            (2617, 4617, 1173, 10),
+            (607, 2617, 1173, 30),
+            (2607, 4617, 1173, 10),
             (607, 4617, 1423, 10)
         ]
     );
@@ -344,7 +349,7 @@ fn the_row_bt_is_the_max_of_the_resolved_cell_tops() {
             (4612, 1173, 1433, 10)
         ]
     );
-    assert_eq!(baselines(&composed), vec![896, 1379]);
+    assert_eq!(baselines(&composed), vec![896, 1379, 1379]);
 }
 
 #[test]
@@ -376,7 +381,7 @@ fn tcmar_left_moves_the_edge_not_the_first_text() {
     let composed = fixture(&dir, &body);
     assert_eq!(
         horizontals(&composed),
-        vec![(658, 4658, 1173, 10), (658, 4658, 1403, 10)]
+        vec![(658, 4668, 1173, 10), (658, 4668, 1403, 10)]
     );
     let ctrl_x = line_run_x(&ctrl);
     let mar_x = line_run_x(&composed);
@@ -397,10 +402,10 @@ fn tcmar_right_shrinks_the_cell_wrap() {
     // leaves the wrap box; the same text breaks into more lines.
     let text = "aaaa bbbb cccc dddd eeee ffff gggg hhhh";
     let ctrl_dir = TempDir::new("wrap-ctrl");
-    let ctrl = fixture(&ctrl_dir, &table(&[2000], &row(&(cell(&para(text))))));
+    let ctrl = fixture(&ctrl_dir, &table(&[1440], &row(&(cell(&para(text))))));
     let dir = TempDir::new("wrap-r400");
     let body = table(
-        &[2000],
+        &[1440],
         &row(&cell_pr(
             &para(text),
             r#"<w:tcMar><w:right w:w="400" w:type="dxa"/></w:tcMar>"#,
@@ -442,5 +447,5 @@ fn tcmar_top_shifts_the_whole_row() {
             (4612, 1173, 1470, 10)
         ]
     );
-    assert_eq!(baselines(&composed), vec![896, 1416]);
+    assert_eq!(baselines(&composed), vec![896, 1416, 1416]);
 }

@@ -36,8 +36,8 @@ use mantoconvert_units::Twips;
 
 use crate::error::ModelError;
 use crate::table::{
-    Border, BorderStyle, CellMarginDecls, HeightRule, Table, TableBorders, TableCell, TableRow,
-    TableWidth, TrHeight, VMerge,
+    Border, BorderStyle, CellBorderDecls, CellMarginDecls, HeightRule, Table, TableBorders,
+    TableCell, TableRow, TableWidth, TrHeight, VMerge,
 };
 use crate::unsupported::Feature;
 
@@ -525,6 +525,8 @@ fn parse_tc(
         v_merge: VMerge::None,
         shd: None,
         width: TableWidth::Auto,
+        borders: CellBorderDecls::default(),
+        cell_margins: CellMarginDecls::default(),
         content: Vec::new(),
     };
     if !empty {
@@ -579,8 +581,8 @@ fn parse_tc(
 }
 
 /// The `w:tcPr` children in the measured vocabulary: width, span,
-/// vertical merge and shading. Everything else notes
-/// `Feature::Table`.
+/// vertical merge, shading and - since T28k - the cell-level
+/// borders and margins. Everything else notes `Feature::Table`.
 fn parse_tcpr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -610,6 +612,17 @@ fn parse_tcpr(
                                 _ => VMerge::Continue,
                             };
                         }
+                        // T28k law L1: the cell-level border sides
+                        // fill the cell verbatim; the engine fuses
+                        // them with the table sides per position.
+                        "w:tcBorders" => {
+                            parse_tcborders(scanner, context, element_empty, &mut cell.borders)?;
+                        }
+                        // T28k law L5: the cell-level margins, per
+                        // side.
+                        "w:tcMar" => {
+                            parse_tcmar(scanner, context, element_empty, &mut cell.cell_margins)?;
+                        }
                         "w:shd" => {
                             // `clear` + a hex fill is the measured
                             // shading (law L6); the val default is
@@ -634,8 +647,10 @@ fn parse_tcpr(
                             context.note_skipped(name);
                             scanner.skip_content(element_empty)?;
                         }
-                        // vAlign, tcBorders, tcMar, textDirection...:
-                        // outside the measured vocabulary.
+                        // vAlign, textDirection...: outside the
+                        // measured vocabulary (T28k: tcBorders and
+                        // tcMar moved in, the diagonal/inside sides
+                        // of tcBorders stay out).
                         _ => {
                             context.note_unsupported(Feature::Table);
                             scanner.skip_content(element_empty)?;
@@ -649,4 +664,77 @@ fn parse_tcpr(
         }
     }
     Ok(())
+}
+
+/// One `w:tcBorders` (T28k): the four orthogonal sides, each
+/// optional. The side parse reuses the T28j table-border law
+/// (`parse_table_border`); the `insideH`/`insideV`/diagonal sides
+/// are outside the measured vocabulary (census: zero instances)
+/// and keep the honest reason.
+fn parse_tcborders(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    borders: &mut CellBorderDecls,
+) -> Result<(), ModelError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(child) | Event::Empty(child) => {
+                let side = parse_table_border(scanner, context, &child)?;
+                match child.name().as_ref() {
+                    "w:top" => borders.top = side,
+                    "w:left" => borders.left = side,
+                    "w:bottom" => borders.bottom = side,
+                    "w:right" => borders.right = side,
+                    _ => {
+                        context.note_unsupported(Feature::Table);
+                    }
+                }
+                scanner.skip_content(element_empty)?;
+            }
+            Event::End(end) if end.name().as_ref() == "w:tcBorders" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// One `w:tcMar` (T28k): the four sides, each optional, dxa (the
+/// `parse_dxa_value` law of the table margins).
+fn parse_tcmar(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    margins: &mut CellMarginDecls,
+) -> Result<(), ModelError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(child) | Event::Empty(child) => {
+                let margin = parse_dxa_value(scanner, context, &child)?;
+                match child.name().as_ref() {
+                    "w:top" => margins.top = margin,
+                    "w:left" => margins.left = margin,
+                    "w:bottom" => margins.bottom = margin,
+                    "w:right" => margins.right = margin,
+                    _ => {
+                        context.note_unsupported(Feature::Table);
+                    }
+                }
+                scanner.skip_content(element_empty)?;
+            }
+            Event::End(end) if end.name().as_ref() == "w:tcMar" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
 }

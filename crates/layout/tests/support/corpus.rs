@@ -322,14 +322,12 @@ fn compose_table(
             _ => 0,
         }
     };
-    let border_tw = side_tw(&resolution.borders.inside_h);
-    let border_first_tw = side_tw(&resolution.borders.top);
     let border_bottom_tw = side_tw(&resolution.borders.bottom);
     // T28j law L5: the resolved cell margins (the corpus chain
     // carries 0/108/0/108 - the values the hardcoded boxes had).
     let margins = resolution.cell_margins;
     let mut rows = Vec::with_capacity(table.rows.len());
-    for row in &table.rows {
+    for (ri, row) in table.rows.iter().enumerate() {
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut column = 0usize;
         for cell in &row.cells {
@@ -370,19 +368,46 @@ fn compose_table(
             // corpus - the census; the mirror stays faithful).
             tr_height: row.tr_height,
             tbl_header: row.tbl_header,
+            // T28k laws L3/L4/L6: the per-row aggregates. The
+            // mirror resolves the TABLE side only - the frozen
+            // corpus carries no `w:tcBorders` (the census), so the
+            // cell overlay is identity there.
+            border_top_tw: side_tw(if ri == 0 {
+                &resolution.borders.top
+            } else {
+                &resolution.borders.inside_h
+            }),
+            margin_top_tw: row
+                .cells
+                .iter()
+                .filter_map(|cell| cell.cell_margins.top)
+                .map(|tw| tw.get())
+                .chain(std::iter::once(margins.top.get()))
+                .max()
+                .unwrap_or(0),
+            margin_bottom_tw: row
+                .cells
+                .iter()
+                .filter_map(|cell| cell.cell_margins.bottom)
+                .map(|tw| tw.get())
+                .chain(std::iter::once(margins.bottom.get()))
+                .max()
+                .unwrap_or(0),
         });
     }
+    // T28k law L7: the border edge at `tblInd` minus the FIRST
+    // cell's left margin.
+    let first_left = table
+        .rows
+        .first()
+        .and_then(|row| row.cells.first())
+        .and_then(|cell| cell.cell_margins.left)
+        .unwrap_or(margins.left)
+        .get();
     Some(TableFlow {
         section,
-        border_tw,
-        border_first_tw,
         border_bottom_tw,
-        margin_top_tw: margins.top.get(),
-        margin_bottom_tw: margins.bottom.get(),
-        // T28j law L4: the border edge at `tblInd` minus the
-        // resolved left cell margin.
-        left_offset_tw: resolution.indent.map(|tw| tw.get()).unwrap_or(0)
-            - margins.left.get(),
+        left_offset_tw: resolution.indent.map(|tw| tw.get()).unwrap_or(0) - first_left,
         grid: table.grid.iter().map(|tw| tw.get()).collect(),
         rows,
         nested: None,

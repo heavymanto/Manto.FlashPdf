@@ -79,7 +79,9 @@ pub enum HeightRule {
 }
 
 /// One table cell (I-02 decision 3): nested blocks live in the
-/// structure; the layout stage enforces the depth limit.
+/// structure; the layout stage enforces the depth limit. T28k:
+/// the cell-level borders (`w:tcBorders`, four sides) and margins
+/// (`w:tcMar`, per side) join the vocabulary.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableCell {
     /// Horizontal merge: this cell spans N grid columns.
@@ -92,8 +94,26 @@ pub struct TableCell {
     /// Declared cell width (`w:tcW`): dxa or auto. The measured
     /// geometry honors the grid cumsum, not this value (law L1).
     pub width: TableWidth,
+    /// Cell-level borders (`w:tcBorders`, T28k law L1): the four
+    /// orthogonal sides, each independently optional; a declared
+    /// `nil` is a value (it suppresses at resolution time).
+    pub borders: CellBorderDecls,
+    /// Cell-level margins (`w:tcMar`, T28k law L5): per side, the
+    /// declared value replaces the table margin for this cell.
+    pub cell_margins: CellMarginDecls,
     /// Cell content: paragraphs and nested tables.
     pub content: Vec<Block>,
+}
+
+/// The per-side cell border declarations of a `w:tcBorders`
+/// (I-02, T28k): the four orthogonal sides (the diagonal and
+/// inside sides are outside the measured vocabulary).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CellBorderDecls {
+    pub top: Option<Border>,
+    pub bottom: Option<Border>,
+    pub left: Option<Border>,
+    pub right: Option<Border>,
 }
 
 /// Table-level formatting (I-02, R-08 shape; T28j: the direct

@@ -165,6 +165,9 @@ fn row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         cells,
         tr_height: None,
         tbl_header: false,
+        border_top_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
     }
 }
 
@@ -178,11 +181,7 @@ fn text_row(count: usize) -> TableRowFlow {
 fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         section: 0,
-        border_tw: 10,
-        border_first_tw: 10,
         border_bottom_tw: 10,
-        margin_top_tw: 0,
-        margin_bottom_tw: 0,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
         rows,

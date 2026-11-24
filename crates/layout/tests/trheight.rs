@@ -103,6 +103,9 @@ fn row(lines: usize, tr_height: Option<TrHeight>) -> TableRowFlow {
         }],
         tr_height,
         tbl_header: false,
+        border_top_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
     }
 }
 
@@ -123,11 +126,7 @@ fn exact(val: i32) -> Option<TrHeight> {
 fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         section: 0,
-        border_tw: 10,
-        border_first_tw: 10,
         border_bottom_tw: 10,
-        margin_top_tw: 0,
-        margin_bottom_tw: 0,
         left_offset_tw: -108,
         grid: vec![6000],
         rows,

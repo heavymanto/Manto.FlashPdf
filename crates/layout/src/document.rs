@@ -962,15 +962,12 @@ fn exit_border_pile_tw(doc: &Document, host_of: &[Option<usize>], table: usize) 
     pile
 }
 
-/// The border thickness of one row's top filetto (T28j law L2):
-/// row 0 reads the `top` border, the rows below read `insideH` -
-/// the departing row owns the step (the pitchdisc probe).
+/// The border thickness of one row's top filetto (T28k laws
+/// L3/L4): the row's own aggregate - the max of the table side it
+/// faces and its resolved cell tops. The departing row owns the
+/// step (the pitchdisc probe).
 fn row_bt(table: &TableFlow, ri: usize) -> i32 {
-    if ri == 0 {
-        table.border_first_tw
-    } else {
-        table.border_tw
-    }
+    table.rows[ri].border_top_tw
 }
 
 /// The departing unit of a placed row fragment (T22b, law LN5):
@@ -1078,12 +1075,13 @@ fn declared_box_tw(
                 true,
                 (0, 0, 0),
             );
-            // T28j law L5: the margins wrap the content box - the
-            // top below the filetto, the bottom below the stack.
+            // T28k law L6: the margins wrap the content box - the
+            // top below the filetto, the bottom below the stack
+            // (per row now, the aggregate of the cells).
             Some(
-                bt + tables[ti].margin_top_tw
+                bt + tables[ti].rows[ri].margin_top_tw
                     + (dry.content_bottom - content_top).max(h)
-                    + tables[ti].margin_bottom_tw,
+                    + tables[ti].rows[ri].margin_bottom_tw,
             )
         }
     }
@@ -1287,7 +1285,7 @@ fn place_nested_rows(
             Some(e) => e,
             None => boundary,
         };
-        let content_top = b + bt + table.margin_top_tw;
+        let content_top = b + bt + table.rows[ri].margin_top_tw;
         let placement = place_row_lines(
             tables,
             ti,
@@ -1307,7 +1305,7 @@ fn place_nested_rows(
         } = placement;
         // T28j law L5: the row's content bottom includes its
         // bottom margin.
-        let content_bottom = content_bottom + table.margin_bottom_tw;
+        let content_bottom = content_bottom + table.rows[ri].margin_bottom_tw;
         let height = content_bottom - b;
         out.push(NestedRow {
             table: ti,
@@ -2023,7 +2021,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule)
                                     + para.spacing_before_tw.max(0)
                                     + exit_border_pile_tw(doc, &host_of, table)
-                                    + doc.tables[table].margin_bottom_tw;
+                                    + doc.tables[table].rows[row].margin_bottom_tw;
                             baseline_tw + step
                         }
                     };
@@ -2409,7 +2407,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     let dep_eff = effective_metrics(&dep_cell.line_rule, dep_line);
                                     baseline_tw
                                         + descent_tw(&dep_eff)
-                                        + doc.tables[dt].margin_bottom_tw
+                                        + doc.tables[dt].rows[dr].margin_bottom_tw
                                 }
                             };
                             (top, reopened)
@@ -2419,7 +2417,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // reads the `top` border, a repeated header
                     // copy keeps its model row's value).
                     let bt = row_bt(table, active);
-                    let content_top = b + bt + table.margin_top_tw;
+                    let content_top = b + bt + table.rows[active].margin_top_tw;
 
                     let (_, area_bottom) =
                         effective_area(frame, first_page_of_section, page_number(&pages));
@@ -2519,7 +2517,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // margin (a split fragment does not -
                                 // the margin belongs to the row's
                                 // end).
-                                None => placement.content_bottom + table.margin_bottom_tw,
+                                None => {
+                                    placement.content_bottom + table.rows[active].margin_bottom_tw
+                                }
                             };
                             let RowPlacement { lines, nested, .. } = placement;
                             let height = content_bottom - b;
