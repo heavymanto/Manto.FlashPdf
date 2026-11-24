@@ -311,12 +311,23 @@ fn compose_table(
         return None;
     }
     let resolution = styles.resolve_table(table);
-    let border_tw = match &resolution.borders.top {
-        Some(border) if border.style != docx_model::BorderStyle::Nil => {
-            round_twips(border.size_eighths as f64 / 8.0)
+    // T28j laws L2/L3 (the production mirror): the rows' top
+    // filetto from `insideH`, row 0's from `top`, the bottom band
+    // from `bottom`.
+    let side_tw = |border: &Option<docx_model::Border>| -> i32 {
+        match border {
+            Some(border) if border.style != docx_model::BorderStyle::Nil => {
+                round_twips(border.size_eighths as f64 / 8.0)
+            }
+            _ => 0,
         }
-        _ => 0,
     };
+    let border_tw = side_tw(&resolution.borders.inside_h);
+    let border_first_tw = side_tw(&resolution.borders.top);
+    let border_bottom_tw = side_tw(&resolution.borders.bottom);
+    // T28j law L5: the resolved cell margins (the corpus chain
+    // carries 0/108/0/108 - the values the hardcoded boxes had).
+    let margins = resolution.cell_margins;
     let mut rows = Vec::with_capacity(table.rows.len());
     for row in &table.rows {
         let mut cells = Vec::with_capacity(row.cells.len());
@@ -343,6 +354,7 @@ fn compose_table(
                     face_for,
                     start_tw,
                     width_tw,
+                    margins,
                 )
             };
             cells.push(TableCellFlow {
@@ -363,7 +375,14 @@ fn compose_table(
     Some(TableFlow {
         section,
         border_tw,
-        left_offset_tw: resolution.indent.map(|tw| tw.get()).unwrap_or(0) - 108,
+        border_first_tw,
+        border_bottom_tw,
+        margin_top_tw: margins.top.get(),
+        margin_bottom_tw: margins.bottom.get(),
+        // T28j law L4: the border edge at `tblInd` minus the
+        // resolved left cell margin.
+        left_offset_tw: resolution.indent.map(|tw| tw.get()).unwrap_or(0)
+            - margins.left.get(),
         grid: table.grid.iter().map(|tw| tw.get()).collect(),
         rows,
         nested: None,
@@ -381,18 +400,20 @@ struct CellContext<'a> {
 }
 
 /// Composes the paragraphs of one cell on the cell box (T17c law
-/// L1: `left = column start + 108`, `width = column - 216`): each
-/// resolves on the L7 underlay (`resolve_cell_paragraph`) and shapes
-/// through the same segment walk the body text uses.
+/// L1, T28j law L5: `left = column start + cellMar_left`, `width =
+/// column - cellMar_left - cellMar_right`): each resolves on the
+/// L7 underlay (`resolve_cell_paragraph`) and shapes through the
+/// same segment walk the body text uses.
 fn compose_cell_paragraphs(
     ctx: &CellContext<'_>,
     cell: &TableCell,
     face_for: &mut impl FnMut(&str, bool, bool) -> FontFace,
     start_tw: i32,
     width_tw: i32,
+    margins: docx_styles::CellMargins,
 ) -> Vec<CellParagraphFlow> {
-    let box_left_tw = start_tw + 108;
-    let box_width_tw = (width_tw - 216).max(0);
+    let box_left_tw = start_tw + margins.left.get();
+    let box_width_tw = (width_tw - margins.left.get() - margins.right.get()).max(0);
     let width_pt = box_width_tw as f64 / 20.0;
     let mut out = Vec::new();
     for block in &cell.content {
