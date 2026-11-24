@@ -3839,15 +3839,40 @@ fn compose_cell_paragraph(
     width_pt: f64,
 ) -> Result<ComposedCellParagraph, EngineError> {
     let resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
+    // T28l (laws CI1-CI4): a cell paragraph threads through the SAME
+    // indent law as the body - the content box minus the left/right
+    // indents, the first line in its own firstLine/hanging box (the
+    // cellind probes; the T18a point 4 amendment "the corpus carries
+    // no w:ind inside a cell" held only for the corpus). The box left
+    // is absolute here (start_tw + margins), so the first-line box
+    // re-anchors onto it. The numbering discriminator mirrors the
+    // body (I-08 T18a): an effective numbering owns the first line -
+    // cell markers do not render at all, a declared pre-existing
+    // lacuna with zero instances on the real acts.
+    let thread = thread(&resolved, box_width_tw, width_pt);
+    let numbered = resolved
+        .numbering
+        .filter(|numbering| numbering.num_id != 0)
+        .and_then(|numbering| ctx.styles.numbering_instance(numbering.num_id))
+        .is_some();
+    let first_box = if numbered {
+        None
+    } else {
+        thread.first.as_ref().map(|first| FirstLineBox {
+            left_tw: box_left_tw + first.left_tw,
+            width_tw: first.width_tw,
+            width_pt: first.width_pt,
+        })
+    };
     let walk = Walk {
         paragraph,
         styles: ctx.styles,
         shaper: ctx.shaper,
         store: ctx.store,
         alignment: resolved.alignment.unwrap_or_default(),
-        box_left_tw,
-        box_width_tw,
-        width_pt,
+        box_left_tw: box_left_tw + thread.left_tw,
+        box_width_tw: thread.width_tw,
+        width_pt: thread.width_pt,
     };
     let fonts = &mut *ctx.fonts;
     let mut flow_lines: Vec<LineFlow> = Vec::new();
@@ -3862,7 +3887,7 @@ fn compose_cell_paragraph(
         flow_lines.push(flow);
         placed_lines.push(placed);
     }
-    for segment in kept {
+    for (number, segment) in kept.iter().enumerate() {
         // T19: cell composition places no image - the
         // table-level reason already says so, the segment
         // contributes no line of its own.
@@ -3885,18 +3910,30 @@ fn compose_cell_paragraph(
                 placed_lines.push(placed);
             }
             Some(shaped) => {
-                let broken = shaped.break_lines(width_pt);
+                // T28l: the first line of the FIRST segment breaks
+                // against its own width when the paragraph owns a
+                // first-line box (the body law, mirrored).
+                let broken = if number == 0
+                    && let Some(first) = first_box.as_ref()
+                {
+                    shaped.break_lines_with(first.width_pt, walk.width_pt)
+                } else {
+                    shaped.break_lines(walk.width_pt)
+                };
                 if broken.is_empty() {
                     let (flow, placed) = walk.pilcrow(fonts)?;
                     flow_lines.push(flow);
                     placed_lines.push(placed);
                 } else {
-                    for line in &broken {
-                        // Cells do not apply first-line geometry
-                        // (I-08 amendment T18a point 4: the
-                        // corpus vocabulary carries no `w:ind`
-                        // inside a cell).
-                        let (flow, placed) = walk.line(shaped, line, &line_runs, None, fonts)?;
+                    for (index, line) in broken.iter().enumerate() {
+                        // T28l: the first-line box belongs to the
+                        // paragraph's first line only.
+                        let first = if number == 0 && index == 0 {
+                            first_box.as_ref()
+                        } else {
+                            None
+                        };
+                        let (flow, placed) = walk.line(shaped, line, &line_runs, first, fonts)?;
                         flow_lines.push(flow);
                         placed_lines.push(placed);
                     }

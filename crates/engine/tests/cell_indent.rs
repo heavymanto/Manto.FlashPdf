@@ -147,7 +147,11 @@ fn left_indent_narrows_the_cell_wrap() {
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 3, "4 + 4 + 2 words on three lines");
     for line in lines {
-        assert_eq!(line.runs[0].x_tw.get(), 1522, "the pen sits at box + 800 + bias");
+        assert_eq!(
+            line.runs[0].x_tw.get(),
+            1522,
+            "the pen sits at box + 800 + bias"
+        );
     }
     assert_eq!(lines[0].runs[0].glyphs.len(), 27, "4 words + 3 spaces");
 }
@@ -162,7 +166,11 @@ fn right_indent_narrows_the_cell_wrap_from_the_right() {
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 3, "4 + 4 + 2 words on three lines");
     for line in lines {
-        assert_eq!(line.runs[0].x_tw.get(), 722, "the pen stays at the box left");
+        assert_eq!(
+            line.runs[0].x_tw.get(),
+            722,
+            "the pen stays at the box left"
+        );
     }
     assert_eq!(lines[0].runs[0].glyphs.len(), 27, "4 words + 3 spaces");
 }
@@ -184,27 +192,42 @@ fn first_line_indents_only_the_first_cell_line() {
     );
     assert_eq!(lines[0].runs[0].glyphs.len(), 27, "4 words + 3 spaces");
     for line in &lines[1..] {
-        assert_eq!(line.runs[0].x_tw.get(), 722, "the wrapped lines sit at the box left");
+        assert_eq!(
+            line.runs[0].x_tw.get(),
+            722,
+            "the wrapped lines sit at the box left"
+        );
     }
     assert_eq!(lines[1].runs[0].glyphs.len(), 34, "5 words + 4 spaces");
 }
 
 #[test]
 fn hanging_extends_the_first_cell_line_into_the_zone() {
-    // CI4 (the cellind probe): left=800 hanging=800 - the first line
-    // boxes at the content-box left (plus the bias) on a 4584 tw
-    // thread (6 words + 5 spaces = 4235), the wrapped lines at 1520
-    // (plus the bias) on 2984 tw (4 words) - 10 words break 6/4.
+    // CI4 (the cellind probe): left=400 hanging=1000 - the first line
+    // boxes at 720 + 400 - 1000 = 120 (plus the bias) on a 4384 tw
+    // thread (6 words + 5 spaces = 4235), the wrapped lines at 1120
+    // (plus the bias) on 3384 tw (4 words) - 10 words break 6/4.
+    // (Fixture correction: the first-line width is
+    // box - left + hanging - the zone is the indent area, the frozen
+    // body law of `first_line_indent.rs` - so `left == hanging` can
+    // never push the first line past the content box.)
     let dir = TempDir::new("cell-hanging");
-    let composed = compose(&dir, &para(r#"<w:ind w:left="800" w:hanging="800"/>"#, &words(10)));
+    let composed = compose(
+        &dir,
+        &para(r#"<w:ind w:left="400" w:hanging="1000"/>"#, &words(10)),
+    );
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 2, "6 + 4 words on two lines");
     assert_eq!(
         lines[0].runs[0].x_tw.get(),
-        722,
-        "the first line reaches into the zone up to the box left"
+        122,
+        "the first line reaches into the zone up to box + left - hanging + bias"
     );
     assert_eq!(lines[0].runs[0].glyphs.len(), 41, "6 words + 5 spaces");
-    assert_eq!(lines[1].runs[0].x_tw.get(), 1522, "the wrapped line sits at box + left + bias");
+    assert_eq!(
+        lines[1].runs[0].x_tw.get(),
+        1122,
+        "the wrapped line sits at box + left + bias"
+    );
     assert_eq!(lines[1].runs[0].glyphs.len(), 27, "4 words + 3 spaces");
 }

@@ -250,8 +250,16 @@ fn effective_numbering_keeps_the_marker_zone_law() {
     // own in the hanging zone (720 + 720 - 360 + the T22g bias)
     // riding the first line, the text staying at the level left.
     assert_eq!(lines[0].runs.len(), 2, "the marker rides the first line");
-    assert_eq!(lines[0].runs[0].x_tw.get(), 1082, "the marker sits in the zone");
-    assert_eq!(lines[0].runs[1].x_tw.get(), 1442, "the first-line text stays at left");
+    assert_eq!(
+        lines[0].runs[0].x_tw.get(),
+        1082,
+        "the marker sits in the zone"
+    );
+    assert_eq!(
+        lines[0].runs[1].x_tw.get(),
+        1442,
+        "the first-line text stays at left"
+    );
     assert_eq!(lines[0].runs[1].glyphs.len(), 27);
     for line in &lines[1..] {
         assert_eq!(
