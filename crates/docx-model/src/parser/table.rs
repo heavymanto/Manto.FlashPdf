@@ -36,8 +36,8 @@ use mantoconvert_units::Twips;
 
 use crate::error::ModelError;
 use crate::table::{
-    Border, BorderStyle, CellBorderDecls, CellMarginDecls, HeightRule, Table, TableBorders,
-    TableCell, TableRow, TableWidth, TrHeight, VMerge,
+    Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
+    HorzAnchor, Table, TableBorders, TableCell, TableRow, TableWidth, TrHeight, VMerge, VertAnchor,
 };
 use crate::unsupported::Feature;
 
@@ -167,6 +167,14 @@ fn parse_tblpr(
                                 &mut table.props.cell_margins,
                             )?;
                         }
+                        // T28h law L1: the nested floating placement.
+                        // The measured vocabulary parses; anything
+                        // else (page anchors, an explicit tblpX, an
+                        // active textWrapping) keeps the honest
+                        // Feature::Table reason.
+                        "w:tblpPr" => {
+                            parse_tblppr(scanner, context, &child, table)?;
+                        }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
                             scanner.skip_content(element_empty)?;
@@ -185,6 +193,48 @@ fn parse_tblpr(
             }
         }
     }
+    Ok(())
+}
+
+/// One `w:tblpPr` (T28h law L1): the measured vocabulary of the
+/// nested floating tables parses into `TableProps.floating`;
+/// everything outside (a page anchor on either axis, an explicit
+/// `w:tblpX`, an active `w:textWrapping`) keeps the honest
+/// `Feature::Table` reason and leaves the table in flow.
+fn parse_tblppr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    element: &BytesStart<'_>,
+    table: &mut Table,
+) -> Result<(), ModelError> {
+    let vert = match scanner.attribute(element, "w:vertAnchor")?.as_deref() {
+        Some("text") => Some(VertAnchor::Text),
+        Some("paragraph") => Some(VertAnchor::Paragraph),
+        Some("margin") => Some(VertAnchor::Margin),
+        _ => None,
+    };
+    let horz = match scanner.attribute(element, "w:horzAnchor")?.as_deref() {
+        Some("margin") => Some(HorzAnchor::Margin),
+        _ => None,
+    };
+    let tblp_x = scanner.attribute_twips(element, "w:tblpX")?;
+    let wrapping = scanner
+        .attribute(element, "w:textWrapping")?
+        .is_some_and(|w| w != "none");
+    if vert.is_none() || horz.is_none() || tblp_x.is_some() || wrapping {
+        context.note_unsupported(Feature::Table);
+        return Ok(());
+    }
+    table.props.floating = Some(FloatingTableProps {
+        vert_anchor: vert.expect("checked above"),
+        horz_anchor: horz.expect("checked above"),
+        tblp_x: None,
+        tblp_y: scanner
+            .attribute_twips(element, "w:tblpY")?
+            .unwrap_or_default(),
+        left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
+        right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+    });
     Ok(())
 }
 

@@ -62,7 +62,8 @@ pub use run::{
     TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign,
 };
 pub use table::{
-    Border, BorderStyle, CellBorderDecls, CellMarginDecls, HeightRule, Table, TableBorders,
-    TableCell, TableProps, TableRow, TableWidth, TrHeight, VMerge,
+    Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
+    HorzAnchor, Table, TableBorders, TableCell, TableProps, TableRow, TableWidth, TrHeight, VMerge,
+    VertAnchor,
 };
 pub use unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};

@@ -118,7 +118,7 @@ pub struct CellBorderDecls {
 
 /// Table-level formatting (I-02, R-08 shape; T28j: the direct
 /// `w:tblInd` and `w:tblCellMar` of the DOCK-ADV documents join
-/// the vocabulary).
+/// the vocabulary; T28h: the nested floating `w:tblpPr`).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TableProps {
     /// Overall table width.
@@ -132,6 +132,54 @@ pub struct TableProps {
     /// side: a declared side wins over the style chain, an absent
     /// side falls back to it.
     pub cell_margins: CellMarginDecls,
+    /// The nested floating placement (`w:tblpPr`, T28h law L1):
+    /// `None` = an ordinary in-flow table.
+    pub floating: Option<FloatingTableProps>,
+}
+
+/// The nested floating placement of a `w:tblpPr` (I-02, T28h):
+/// the measured vocabulary of the DOCK-ADV documents. Page
+/// anchors, an explicit `tblpX` and an active `textWrapping`
+/// stay outside (the honest `Feature::Table`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FloatingTableProps {
+    /// The vertical anchor frame (`w:vertAnchor`): `text`,
+    /// `paragraph` and `margin` measure equivalent on the real
+    /// documents (the host row's content top).
+    pub vert_anchor: VertAnchor,
+    /// The horizontal anchor frame (`w:horzAnchor`): `margin` =
+    /// the host cell's left border edge.
+    pub horz_anchor: HorzAnchor,
+    /// The horizontal offset (`w:tblpX`): outside the vocabulary
+    /// when declared, kept for the shape.
+    pub tblp_x: Option<Twips>,
+    /// The vertical offset (`w:tblpY`, dxa): shifts the table
+    /// DOWN from the anchor, linearly.
+    pub tblp_y: Twips,
+    /// The left text clearance (`w:leftFromText`).
+    pub left_from_text: Option<Twips>,
+    /// The right text clearance (`w:rightFromText`).
+    pub right_from_text: Option<Twips>,
+}
+
+/// The vertical anchor frame of a floating table (T28h law L1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VertAnchor {
+    /// Relative to the anchor text (the host row's content top).
+    #[default]
+    Text,
+    /// Relative to the anchor paragraph (measured equivalent).
+    Paragraph,
+    /// Relative to the anchor margin (measured equivalent).
+    Margin,
+}
+
+/// The horizontal anchor frame of a floating table (T28h law L3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HorzAnchor {
+    /// The host cell's left border edge (the measured case).
+    #[default]
+    Margin,
 }
 
 /// The per-side cell-margin declarations of a `w:tblCellMar`

@@ -260,6 +260,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
         ],
         style_id: Some("Grigliatabella".to_owned()),
         props: TableProps {
+            floating: None,
             width: TableWidth::Fixed(Twips::new(9350)),
             borders: TableBorders {
                 top: Some(Border {
