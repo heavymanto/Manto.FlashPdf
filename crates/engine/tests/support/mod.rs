@@ -915,6 +915,10 @@ pub struct DocxSpec {
     /// Optional `word/endnotes.xml` part (T21b): the endnote twin of
     /// [`footnotes_xml`](Self::footnotes_xml).
     pub endnotes_xml: Option<String>,
+    /// Optional `word/settings.xml` part (T28d): the document
+    /// settings, wired with their relationship from the document
+    /// part - the `w:evenAndOddHeaders` switch of the variant laws.
+    pub settings_xml: Option<String>,
     /// Header relationship targets, relative to `word/`: the n-th
     /// entry becomes `rIdH<n>` of the document part (T20a).
     pub header_refs: Vec<String>,
@@ -942,6 +946,7 @@ impl DocxSpec {
             hf_parts: Vec::new(),
             footnotes_xml: None,
             endnotes_xml: None,
+            settings_xml: None,
             header_refs: Vec::new(),
             footer_refs: Vec::new(),
             part_rels: Vec::new(),
@@ -997,6 +1002,13 @@ impl DocxSpec {
         self
     }
 
+    /// Adds a `word/settings.xml` part (T28d): the document settings
+    /// (the `w:evenAndOddHeaders` switch of the even/odd variants).
+    pub fn with_settings(mut self, xml: &str) -> Self {
+        self.settings_xml = Some(xml.to_string());
+        self
+    }
+
     /// Adds a `word/styles.xml` part (T12e).
     pub fn with_styles(mut self, styles: &str) -> Self {
         self.styles_xml = Some(styles.to_string());
@@ -1035,6 +1047,8 @@ const FOOTNOTES_REL_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
 const ENDNOTES_REL_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes";
+const SETTINGS_REL_TYPE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings";
 
 /// The relationships of the document part when it carries any media,
 /// header/footer or notes reference: one image relationship per media
@@ -1048,6 +1062,7 @@ fn document_rels(spec: &DocxSpec) -> Option<String> {
         && spec.footer_refs.is_empty()
         && spec.footnotes_xml.is_none()
         && spec.endnotes_xml.is_none()
+        && spec.settings_xml.is_none()
     {
         return None;
     }
@@ -1079,6 +1094,11 @@ fn document_rels(spec: &DocxSpec) -> Option<String> {
     if spec.endnotes_xml.is_some() {
         rels.push_str(&format!(
             r#"<Relationship Id="rIdEn" Type="{ENDNOTES_REL_TYPE}" Target="endnotes.xml"/>"#
+        ));
+    }
+    if spec.settings_xml.is_some() {
+        rels.push_str(&format!(
+            r#"<Relationship Id="rIdSettings" Type="{SETTINGS_REL_TYPE}" Target="settings.xml"/>"#
         ));
     }
     Some(format!(
@@ -1212,6 +1232,12 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
             r#"<Override PartName="/word/endnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/></Types>"#,
         );
     }
+    if spec.settings_xml.is_some() {
+        types_xml = types_xml.replace(
+            "</Types>",
+            r#"<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>"#,
+        );
+    }
     // One content-type default per distinct media extension.
     for (part, _) in &spec.media {
         let extension = part.rsplit('.').next().unwrap_or("bin");
@@ -1254,6 +1280,9 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         }
         if let Some(endnotes) = &spec.endnotes_xml {
             entries.push(("word/endnotes.xml", endnotes.as_bytes()));
+        }
+        if let Some(settings) = &spec.settings_xml {
+            entries.push(("word/settings.xml", settings.as_bytes()));
         }
         for (file, rels_xml) in &part_rels_files {
             entries.push((file.as_str(), rels_xml.as_bytes()));

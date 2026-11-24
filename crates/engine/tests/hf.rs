@@ -43,7 +43,7 @@ mod support;
 
 use engine::{Engine, EngineOptions, FallbackDecision};
 use pdf_out::RenderPage;
-use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, glyph_id, ttf};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, glyph_id, ttf};
 
 /// The shared run properties of the probe face at 11 pt.
 const RPR: &str = concat!(
@@ -407,48 +407,45 @@ fn field_in_footer_keeps_the_part_unrendered() {
 }
 
 #[test]
-fn multi_paragraph_footer_is_an_honest_reason() {
-    // Two paragraphs in a footer are outside the perimeter (zero
-    // instances in the campaign corpus): the honest reason, nothing
-    // rendered.
+fn two_paragraph_footer_places_both_lines() {
+    // T28d (law HF-L3) abrogates the T20a single-line law this test
+    // used to pin: a two-paragraph footer now composes - the last
+    // line bottom-anchored on the footer anchor (16434), the first
+    // a boundary step above (16214).
     let dir = TempDir::new("hf-multi");
     let footer = ftr(&format!("{}{}", hf_para("riga uno"), hf_para("riga due")));
     let spec = base(&["Corpo"]).with_footer(&footer);
     let composed = compose(&dir, &spec);
-    assert!(
-        reasons(&composed)
-            .contains(&"Other(\"multi-line header/footer\")@word/footer1.xml".to_string()),
-        "expected the multi-line reason, got {:?}",
-        reasons(&composed)
-    );
+    assert_eq!(composed.decision, FallbackDecision::Convert);
     let page = &composed.document.pages[0];
-    assert!(!has_line_at(page, 16434));
+    assert!(has_line_at(page, 16214), "the first line sits a boundary step above");
+    assert!(has_line_at(page, 16434), "the last line bottom-anchors on the anchor");
     assert!(has_line_at(page, 896));
 }
 
 #[test]
-fn wrapping_footer_is_an_honest_reason() {
+fn wrapping_footer_places_both_lines() {
     // One paragraph, but 16 six-letter words measure 569.25 pt
-    // against the 523.3 pt column: two broken lines, the same
-    // multi-line reason.
+    // against the 523.3 pt column: two broken lines - the same
+    // stacking law as the two-paragraph footer (HF-L3): the wrapped
+    // pair places at 16214/16434, no honest reason.
     let dir = TempDir::new("hf-wrap");
     let footer = ftr(&hf_para(&words(16)));
     let spec = base(&["Corpo"]).with_footer(&footer);
     let composed = compose(&dir, &spec);
-    assert!(
-        reasons(&composed)
-            .contains(&"Other(\"multi-line header/footer\")@word/footer1.xml".to_string()),
-        "expected the multi-line reason, got {:?}",
-        reasons(&composed)
-    );
-    assert!(!has_line_at(&composed.document.pages[0], 16434));
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let page = &composed.document.pages[0];
+    assert!(has_line_at(page, 16214), "the first wrapped line sits above");
+    assert!(has_line_at(page, 16434), "the last wrapped line bottom-anchors");
 }
 
 #[test]
-fn first_or_even_reference_is_an_honest_reason() {
-    // A `w:type="first"` reference (zero in the campaign corpus):
-    // nothing renders anywhere - the section has no default header
-    // and nothing to inherit - and the reason is honest.
+fn first_reference_without_title_pg_is_inert() {
+    // A `w:type="first"` reference without `w:titlePg` is inert
+    // (ECMA-376; the DDS1/REN3 shape, LO-verified on the DOCK-ADV
+    // probe): no header anywhere - the section has no default
+    // reference and nothing to inherit - and NO honest reason (T28d
+    // law HF-L1 abrogates the T20a reason this test used to pin).
     let dir = TempDir::new("hf-first-ref");
     let spec = base(&["Corpo"])
         .with_sectpr(&sectpr(
@@ -458,76 +455,21 @@ fn first_or_even_reference_is_an_honest_reason() {
         ))
         .with_header(&hdr(&hf_para("H")));
     let composed = compose(&dir, &spec);
-    assert!(
-        reasons(&composed)
-            .contains(&"Other(\"first/even header reference\")@section 0".to_string()),
-        "expected the first/even reason, got {:?}",
-        reasons(&composed)
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "an inert first reference reports nothing"
     );
     let page = &composed.document.pages[0];
     assert!(!has_line_at(page, 536));
     assert!(has_line_at(page, 896));
 }
 
-#[test]
-fn image_in_header_is_an_honest_reason() {
-    // An inline drawing inside a header part (the anchored logos of
-    // com-10/mkt-10, T19 lacuna 1): the part renders nothing and the
-    // reason names it. The image relationship lives in the part's
-    // own rels.
-    let dir = TempDir::new("hf-image");
-    let header = format!(
-        concat!(
-            r#"<?xml version="1.0"?><w:hdr"#,
-            r#" xmlns:w="{}" xmlns:r="{}""#,
-            r#" xmlns:wp="{}" xmlns:a="{}" xmlns:pic="{}">"#,
-            r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
-            r#"<w:r><w:drawing>"#,
-            r#"<wp:inline distT="0" distB="0" distL="0" distR="0">"#,
-            r#"<wp:extent cx="630936" cy="190500"/>"#,
-            r#"<wp:docPr id="1" name="Logo 1"/>"#,
-            r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
-            r#"<pic:pic>"#,
-            r#"<pic:nvPicPr><pic:cNvPr id="1" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
-            r#"<pic:blipFill><a:blip r:embed="rIdImg1"/>"#,
-            r#"<a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
-            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="630936" cy="190500"/></a:xfrm>"#,
-            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
-            r#"</pic:pic></a:graphicData></a:graphic>"#,
-            r#"</wp:inline></w:drawing></w:r></w:p></w:hdr>"#,
-        ),
-        support::W_NS,
-        "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
-        "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
-        "http://schemas.openxmlformats.org/drawingml/2006/main",
-        "http://schemas.openxmlformats.org/drawingml/2006/picture",
-    );
-    let part_rels = concat!(
-        r#"<?xml version="1.0"?><Relationships"#,
-        r#" xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
-        r#"<Relationship Id="rIdImg1""#,
-        r#" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image""#,
-        r#" Target="media/logo.png"/></Relationships>"#,
-    )
-    .to_string();
-    let mut spec = base(&["Corpo"]);
-    spec.hf_parts.push(("word/header1.xml".to_string(), header));
-    spec.header_refs.push("header1.xml".to_string());
-    spec.part_rels
-        .push(("word/header1.xml".to_string(), part_rels));
-    spec.media
-        .push(("word/media/logo.png".to_string(), flat_png(4, 4, 2, 0x80)));
-    let composed = compose(&dir, &spec);
-    assert!(
-        reasons(&composed)
-            .contains(&"Other(\"image in header/footer\")@word/header1.xml".to_string()),
-        "expected the image-in-header reason, got {:?}",
-        reasons(&composed)
-    );
-    let page = &composed.document.pages[0];
-    assert!(!has_line_at(page, 536));
-    assert!(has_line_at(page, 896));
-}
+// T28d (law HF-L4): the image-in-header test that used to live
+// here moved to `hf_multi.rs::image_in_header_composes_on_its_own_line`
+// (with its RGBA twin `rgba_image_in_a_part_keeps_the_channel_reason`)
+// - a part now composes its inline drawings instead of reporting
+// `image in header/footer`.
 
 // --- L7: the styles ------------------------------------------------------------
 
