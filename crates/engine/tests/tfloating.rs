@@ -182,15 +182,20 @@ fn baselines(composed: &Composed) -> Vec<i32> {
 #[test]
 fn floating_anchor_is_the_row_content_top_plus_tblp_y() {
     let dir = TempDir::new("float-pos");
-    let body = outer(&format!("{}{}", floating_nested(53, 3000), para("TAIL")));
+    // The float FILLS the cell (3800 over a 3784 content box): the
+    // real-documents geometry, where the trailing paragraph has no
+    // room beside the float and moves below it (the T28f probe 1
+    // errata: with room beside, LO wraps the paragraph at the
+    // float's side instead - outside the measured perimeter).
+    let body = outer(&format!("{}{}", floating_nested(53, 3800), para("TAIL")));
     let composed = fixture(&dir, &body);
     // L1/L2/L3: the box top filetto reads b0 + bt + tblpY = 1236
     // at the cell BOX left (the stroke spans the border halves,
-    // 607..3617 like the outer's 607..8617; the in-flow nested
-    // sits at 715..3725 with top 1183).
+    // 607..4417 like the outer's 607..8617; the in-flow nested
+    // sits at 715..4525 with top 1183).
     let strokes = horizontals(&composed);
     assert!(
-        strokes.contains(&(607, 3617, 1236)),
+        strokes.contains(&(607, 4417, 1236)),
         "the floating top filetto: {strokes:?}"
     );
     // The reservation rows: F1 = 1236 + 10 + 176 = 1422,
@@ -204,14 +209,16 @@ fn floating_anchor_is_the_row_content_top_plus_tblp_y() {
 #[test]
 fn trailing_paragraph_stays_at_the_top_below_a_high_float() {
     let dir = TempDir::new("float-nopush");
-    let body = outer(&format!("{}{}", floating_nested(400, 3000), para("TAIL")));
+    // The float fills the cell (the real-documents geometry - see
+    // the first test's note).
+    let body = outer(&format!("{}{}", floating_nested(400, 3800), para("TAIL")));
     let composed = fixture(&dir, &body);
     // L4: tblpY 400 >= ascent 176 -> TAIL anchors at the row
     // content top like CTRL (1359). The float still places: its
     // box top is 1183 + 400 = 1583.
     let strokes = horizontals(&composed);
     assert!(
-        strokes.contains(&(607, 3617, 1583)),
+        strokes.contains(&(607, 4417, 1583)),
         "the high float top filetto: {strokes:?}"
     );
     // F1 = 1583 + 10 + 176 = 1769, F2 = 1769 + 44 + 10 + 176 = 1999.
