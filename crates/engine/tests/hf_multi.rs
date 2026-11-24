@@ -44,7 +44,7 @@ mod support;
 
 use engine::{Engine, EngineOptions, FallbackDecision};
 use mantoconvert_units::Twips;
-use pdf_out::{RenderImage, RenderPage};
+use pdf_out::{RenderImage, RenderImagePixels, RenderPage};
 
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, ttf};
 
@@ -425,12 +425,11 @@ fn image_in_footer_bottom_anchors_the_image_bottom_on_the_anchor() {
 }
 
 #[test]
-fn rgba_image_in_a_part_keeps_the_channel_reason() {
-    // A rejected channel (color type 6, the DOCK-ADV logos until
-    // T28e) keeps the T19 body shape: the figure paragraph
-    // collapses to its pilcrow line (536) and the honest reason
-    // names the channel at the part - the old part-wide
-    // "image in header/footer" reason is gone.
+fn rgba_image_in_a_part_composes_with_transparency() {
+    // T28e flips this suite's own T28d pin: the color-6 logo no
+    // longer rejects - it decodes into split planes and composes on
+    // its own line exactly like the RGB one (the DOCK-ADV header
+    // law), and no fallback reason remains in the whole document.
     let dir = TempDir::new("hf-image-rgba");
     let mut spec = base(&["Corpo"]);
     spec.hf_parts
@@ -441,22 +440,36 @@ fn rgba_image_in_a_part_keeps_the_channel_reason() {
     spec.media
         .push(("word/media/logo.png".to_string(), flat_png(6, 3, 6, 0x80)));
     let composed = compose(&dir, &spec);
-    assert!(
-        reasons(&composed).contains(&"Other(\"png: color type 6\")@word/header1.xml".to_string()),
-        "expected the channel reason, got {:?}",
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the RGBA channel is in vocabulary: {:?}",
         reasons(&composed)
     );
+    assert_eq!(
+        composed.document.images.len(),
+        1,
+        "the RGBA PNG interns as one XObject"
+    );
     assert!(
-        !reasons(&composed)
-            .iter()
-            .any(|reason| reason.contains("image in header/footer")),
-        "the part-wide image reason is gone: {}",
-        reasons(&composed).join(", ")
+        matches!(
+            &composed.document.images[0].pixels,
+            RenderImagePixels::SplitPlanes { alpha: Some(alpha), .. } if alpha == &vec![0x80u8; 18]
+        ),
+        "a uniform partial alpha keeps the SMask: {:?}",
+        composed.document.images[0].pixels
     );
     let page = &composed.document.pages[0];
+    let line = page
+        .lines
+        .iter()
+        .find(|line| line.baseline_tw.get() == 1860)
+        .expect("the image line anchors at 360 + 1500 like the RGB one");
+    assert_eq!(line.images.len(), 1);
     assert!(
-        has_line_at(page, 536),
-        "the rejected figure collapses to its pilcrow line"
+        has_line_at(page, 2036),
+        "the image extent (clamp 1860) pushes the body down"
     );
-    assert!(has_line_at(page, 896), "the body is unaffected");
+    assert!(!has_line_at(page, 536), "no collapsed pilcrow line remains");
+    assert!(!has_line_at(page, 896), "the body moved off the clamp-free spot");
 }

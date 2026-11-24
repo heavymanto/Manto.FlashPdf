@@ -32,7 +32,7 @@ mod support;
 use mantoconvert_units::Twips;
 use pdf_out::{
     Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, RenderDocument, RenderFont, RenderImage,
-    RenderImageXObject, RenderLine, RenderPage, merge, render,
+    RenderImagePixels, RenderImageXObject, RenderLine, RenderPage, merge, render,
 };
 
 use support::{Emitted, FaceSpec, face_bytes, glyph_id, to_unicode, widths};
@@ -287,6 +287,111 @@ fn a_dangling_image_index_is_a_typed_error() {
     );
 }
 
+// --- T28e: the split-planes SMask emission ------------------------------------
+
+/// The zlib-inflated payload of a stream, `None` when the stream is
+/// not a zlib one (the content streams are not compressed: only the
+/// T28e image streams are).
+fn inflated(stream: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    match flate2::read::ZlibDecoder::new(stream).read_to_end(&mut out) {
+        Ok(()) => Some(out),
+        Err(_) => None,
+    }
+}
+
+/// One 2 x 1 RGBA split-planes XObject: raw RGB rows and a partial
+/// alpha plane.
+fn split_image(rgb: Vec<u8>, alpha: Option<Vec<u8>>) -> RenderImageXObject {
+    RenderImageXObject {
+        width_px: 2,
+        height_px: 1,
+        pixels: RenderImagePixels::SplitPlanes { rgb, alpha },
+    }
+}
+
+#[test]
+fn split_planes_image_emits_an_smask_xobject() {
+    // T28e L3: an RGBA image renders as a DeviceRGB XObject plus a
+    // DeviceGray /SMask of the same dimensions, both FlateDecode of
+    // the RAW planes (no predictors - our own streams; the reference
+    // re-encodes DCT instead: declared difference).
+    let doc = document(
+        vec![page(vec![image_line(0, 4453, 3000, 1500), text_line(3061)])],
+        vec![split_image(
+            vec![1, 2, 3, 4, 5, 6],
+            Some(vec![200, 150]),
+        )],
+    );
+    let bytes = render(&doc).expect("render succeeds");
+    let emitted = Emitted::new(bytes);
+
+    // The dicts: two image XObjects (the RGB main and the gray
+    // SMask), both flate, no predictors anywhere.
+    assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 1);
+    assert_eq!(count(&emitted.bytes, b"/DeviceGray"), 1);
+    assert_eq!(count(&emitted.bytes, b"/SMask"), 1);
+    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 2);
+    assert_eq!(
+        count(&emitted.bytes, b"/Predictor"),
+        0,
+        "the split planes are our own streams: no PNG predictors"
+    );
+    assert_eq!(emitted.numbers_after(b"/Width", 1), vec![2.0, 2.0]);
+    assert_eq!(emitted.numbers_after(b"/Height", 1), vec![1.0, 1.0]);
+
+    // The streams are the deflated planes: inflate them back.
+    let streams = emitted.streams();
+    assert!(
+        streams
+            .iter()
+            .any(|stream| inflated(stream).as_deref() == Some(&[1, 2, 3, 4, 5, 6][..])),
+        "the main stream is the deflated RGB plane"
+    );
+    assert!(
+        streams
+            .iter()
+            .any(|stream| inflated(stream).as_deref() == Some(&[200, 150][..])),
+        "the SMask stream is the deflated alpha plane"
+    );
+}
+
+#[test]
+fn a_uniformly_opaque_split_planes_image_emits_no_smask() {
+    // T28e L4: a `None` alpha (uniform 255 upstream) carries no SMask
+    // at all - a plain RGB image XObject (the reference keeps one:
+    // declared difference, zero visual impact).
+    let doc = document(
+        vec![page(vec![image_line(0, 4453, 3000, 1500), text_line(3061)])],
+        vec![split_image(vec![1, 2, 3, 4, 5, 6], None)],
+    );
+    let bytes = render(&doc).expect("render succeeds");
+    let emitted = Emitted::new(bytes);
+    assert_eq!(count(&emitted.bytes, b"/SMask"), 0);
+    assert_eq!(count(&emitted.bytes, b"/DeviceGray"), 0);
+    assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 1);
+    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 1);
+    assert_eq!(count(&emitted.bytes, b"/Predictor"), 0);
+}
+
+#[test]
+fn split_planes_emission_is_deterministic() {
+    // The merge parity of the batch pins byte-determinism: the same
+    // split-planes document rendered twice must be byte-identical
+    // (fixed deflate level, miniz_oxide backend).
+    let doc = document(
+        vec![page(vec![image_line(0, 4453, 3000, 1500), text_line(3061)])],
+        vec![split_image(
+            vec![1, 2, 3, 4, 5, 6],
+            Some(vec![200, 150]),
+        )],
+    );
+    let first = render(&doc).expect("render succeeds");
+    let second = render(&doc).expect("render succeeds");
+    assert_eq!(first, second, "the emission is byte-deterministic");
+}
+
 #[test]
 fn merge_dedups_identical_xobjects_and_remaps_distinct() {
     // The font law, mirrored: an identical XObject (same bytes and
@@ -337,4 +442,45 @@ fn merge_dedups_identical_xobjects_and_remaps_distinct() {
     let bytes = render(&merged).expect("render succeeds");
     let emitted = Emitted::new(bytes);
     assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 2);
+}
+
+#[test]
+fn merge_dedups_identical_split_planes_images() {
+    // The font law mirrored onto the T28e variant: identical split
+    // planes (same raw planes and dimensions) dedup across documents,
+    // a distinct alpha survives with its references remapped.
+    let a = document(
+        vec![page(vec![image_line(0, 720, 3000, 1500), text_line(3061)])],
+        vec![split_image(vec![1, 2, 3, 4, 5, 6], Some(vec![9, 9]))],
+    );
+    let mut b = document(
+        vec![page(vec![image_line(0, 720, 3000, 1500), text_line(3061)])],
+        vec![
+            split_image(vec![1, 2, 3, 4, 5, 6], Some(vec![9, 9])),
+            split_image(vec![1, 2, 3, 4, 5, 6], Some(vec![1, 2])),
+        ],
+    );
+    b.pages[0].lines.push(image_line(1, 720, 1000, 1000));
+
+    let merged = merge(&[a, b]).expect("merge succeeds");
+    assert_eq!(
+        merged.images.len(),
+        2,
+        "the identical split-planes image dedups, the distinct alpha survives"
+    );
+    assert_eq!(merged.pages[0].lines[0].images[0].image, 0);
+    assert_eq!(
+        merged.pages[1].lines[0].images[0].image,
+        0,
+        "remapped onto the deduped entry"
+    );
+    assert_eq!(
+        merged.pages[1].lines[2].images[0].image,
+        1,
+        "the distinct alpha keeps its own index"
+    );
+
+    let bytes = render(&merged).expect("render succeeds");
+    let emitted = Emitted::new(bytes);
+    assert_eq!(count(&emitted.bytes, b"/SMask"), 2);
 }

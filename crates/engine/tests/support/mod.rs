@@ -823,6 +823,13 @@ pub fn png(width: u32, height: u32, color_type: u8, row: &[u8]) -> Vec<u8> {
         raw.push(0); // filter: none
         raw.extend_from_slice(row);
     }
+    png_from_raw(width, height, color_type, &raw)
+}
+
+/// The chunk assembly shared by the PNG builders: signature, IHDR
+/// (8-bit depth, no interlace, the given color type), one IDAT of
+/// the (already filtered) raw scanline stream, IEND.
+fn png_from_raw(width: u32, height: u32, color_type: u8, raw: &[u8]) -> Vec<u8> {
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
@@ -834,9 +841,72 @@ pub fn png(width: u32, height: u32, color_type: u8, row: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
     out.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
-    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(raw)));
     out.extend_from_slice(&png_chunk(b"IEND", &[]));
     out
+}
+
+/// The Paeth predictor of the PNG filters (the fixture side of the
+/// T28e unfiltering: forward and reverse must agree byte for byte).
+fn paeth_predictor(a: u8, b: u8, c: u8) -> u8 {
+    let p = i32::from(a) + i32::from(b) - i32::from(c);
+    let pa = (p - i32::from(a)).abs();
+    let pb = (p - i32::from(b)).abs();
+    let pc = (p - i32::from(c)).abs();
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
+}
+
+/// A PNG whose scanlines carry the given per-row filters (T28e): the
+/// clean `rows` (pixel bytes only, one entry per scanline) are
+/// filtered FORWARD with each row's filter, so the production decode
+/// must unfilter them back to the clean pixels. The exact inverse of
+/// the decode, one fixture for all five filters.
+pub fn png_filtered(
+    width: u32,
+    height: u32,
+    color_type: u8,
+    rows: &[Vec<u8>],
+    filters: &[u8],
+) -> Vec<u8> {
+    let bpp = png_bytes_per_pixel(color_type);
+    assert_eq!(rows.len(), height as usize, "one row per scanline");
+    assert_eq!(filters.len(), height as usize, "one filter per scanline");
+    let stride = width as usize * bpp;
+    let mut raw = Vec::with_capacity(height as usize * (1 + stride));
+    let mut prev = vec![0u8; stride];
+    for (row, filter) in rows.iter().zip(filters) {
+        assert_eq!(row.len(), stride, "the row must carry exactly one pixel line");
+        raw.push(*filter);
+        for i in 0..stride {
+            let a = if i >= bpp { row[i - bpp] } else { 0 };
+            let b = prev[i];
+            let c = if i >= bpp { prev[i - bpp] } else { 0 };
+            let predicted = match filter {
+                0 => 0,
+                1 => a,
+                2 => b,
+                3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
+                4 => paeth_predictor(a, b, c),
+                other => panic!("unknown PNG filter {other}"),
+            };
+            raw.push(row[i].wrapping_sub(predicted));
+        }
+        prev = row.clone();
+    }
+    png_from_raw(width, height, color_type, &raw)
+}
+
+/// A PNG whose IHDR claims `width` x `height` but whose IDAT is a
+/// tiny stored stream (T28e anti-bomb law): the decode must reject
+/// on the expected-size guard before any allocation.
+pub fn lying_png(width: u32, height: u32, color_type: u8) -> Vec<u8> {
+    png_from_raw(width, height, color_type, b"tiny")
 }
 
 /// A PNG of one flat color: every pixel byte is `byte`.
