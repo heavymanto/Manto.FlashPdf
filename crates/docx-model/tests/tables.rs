@@ -255,14 +255,15 @@ fn row_properties_out_of_vocabulary_keep_the_feature() {
 fn cell_properties_out_of_vocabulary_keep_the_feature() {
     // T28k flip: the direct `w:tcBorders` of the DOCK-ADV cells
     // are inside the vocabulary now (the I-02 amendment) - no
-    // reason stands for them. The honest gate stays for what the
-    // vocabulary still cannot carry: `vAlign`, a percentage
-    // `tcW` and the diagonal/inside sides of tcBorders.
+    // reason stands for them. T28f flip: `w:vAlign` moved in too
+    // (its own suite is `tvalign.rs`). The honest gate stays for
+    // what the vocabulary still cannot carry: a percentage `tcW`
+    // and the diagonal/inside sides of tcBorders.
     let document = parse_body(&format!(
-        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:vAlign w:val="center"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="5000" w:type="pct"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcBorders><w:tl2br w:val="single" w:sz="4"/></w:tcBorders></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="pct"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcBorders><w:tl2br w:val="single" w:sz="4"/></w:tcBorders></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(features(&document).contains(&&Feature::Table));
-    assert_eq!(first_table(&document).rows[0].cells.len(), 3);
+    assert_eq!(first_table(&document).rows[0].cells.len(), 2);
 
     let borders = parse_body(&format!(
         r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:tcBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tcBorders></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
