@@ -381,6 +381,15 @@ fn compose_table(
             } else {
                 &resolution.borders.inside_h
             }),
+            // T28s-bis stadio 2b: the row's effective bottom band.
+            // The mirror resolves the TABLE side only - the frozen
+            // corpus carries no `w:tcBorders` (the census), so the
+            // cell overlay is identity there.
+            border_bottom_tw: side_tw(if ri + 1 == table.rows.len() {
+                &resolution.borders.bottom
+            } else {
+                &resolution.borders.inside_h
+            }),
             margin_top_tw: row
                 .cells
                 .iter()

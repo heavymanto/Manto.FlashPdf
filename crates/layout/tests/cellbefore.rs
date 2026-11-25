@@ -126,6 +126,7 @@ fn row(cells: Vec<TableCellFlow>, tr_height: Option<TrHeight>) -> TableRowFlow {
         tr_height,
         tbl_header: false,
         border_top_tw: 10,
+        border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
     }
@@ -182,10 +183,7 @@ fn before_applies_at_the_cell_content_top() {
     // L-BEFORE 1: the first line anchors at content_top (1010) +
     // before (50) + A (200) = 1260, not the bare 1210 (the hermetic
     // probe: LO delta -50 exact; our engine measured delta 0).
-    let pages = run(&doc(vec![table(vec![row(
-        vec![before_cell(1, 50)],
-        None,
-    )])]));
+    let pages = run(&doc(vec![table(vec![row(vec![before_cell(1, 50)], None)])]));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(baselines(placed), vec![1260]);

@@ -121,6 +121,7 @@ fn row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         tr_height: None,
         tbl_header: false,
         border_top_tw: 10,
+        border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
     }
@@ -200,6 +201,7 @@ fn center_under_atleast_reads_the_declared_box() {
         tr_height: atleast(2000),
         tbl_header: false,
         border_top_tw: 10,
+        border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
     }])]));
@@ -219,6 +221,7 @@ fn center_rounds_the_offset_down() {
         tr_height: atleast(2001),
         tbl_header: false,
         border_top_tw: 10,
+        border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
     }])]));
@@ -237,6 +240,7 @@ fn bottom_attests_to_the_stack_box_floor() {
         tr_height: atleast(2000),
         tbl_header: false,
         border_top_tw: 10,
+        border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
     }])]));
@@ -261,6 +265,7 @@ fn margins_do_not_enter_the_centering_box() {
         tr_height: atleast(2000),
         tbl_header: false,
         border_top_tw: 10,
+        border_bottom_tw: 10,
         margin_top_tw: 200,
         margin_bottom_tw: 200,
     }])]));
@@ -291,6 +296,7 @@ fn the_cell_hosting_a_table_does_not_center() {
             tr_height: None,
             tbl_header: false,
             border_top_tw: 10,
+            border_bottom_tw: 10,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
         }],

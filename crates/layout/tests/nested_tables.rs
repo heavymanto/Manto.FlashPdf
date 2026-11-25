@@ -146,6 +146,7 @@ fn nested_row(count: usize) -> TableRowFlow {
         tr_height: None,
         tbl_header: false,
         border_top_tw: 10,
+        border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
     }
@@ -196,6 +197,7 @@ fn host_row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         tr_height: None,
         tbl_header: false,
         border_top_tw: 10,
+        border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
     }
@@ -532,6 +534,7 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
             tr_height: None,
             tbl_header: false,
             border_top_tw: 10,
+            border_bottom_tw: 10,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
         }],
