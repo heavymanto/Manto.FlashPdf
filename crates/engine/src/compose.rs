@@ -3821,17 +3821,26 @@ fn compose_cell_blocks(
                     &mut *ctx.tables,
                 )? {
                     blocks.push(layout::CellBlock::Table(index));
-                    // T28m law M3c (errata of the T28h law L4): the
-                    // EMPTY trailing paragraph after a floating
-                    // table collapses - the LN4 pattern of the
-                    // in-flow nesting. The row's exit reserves the
-                    // float's FOOTPRINT alone (the reserve probe:
-                    // LO anchors the next content at the footprint
-                    // end, identically with an empty or a text
-                    // tail). A trailing paragraph WITH TEXT keeps
-                    // the L4 push-below (M3a, the beside-wrap, is a
-                    // declared lacuna - zero real instances).
-                    after_table = true;
+                    // T28o law O1 (errata of the T28m M3c): the
+                    // EMPTY trailing paragraph collapses only when
+                    // the BESIDE LANE is positive - the cell content
+                    // width past the float and its fromText band
+                    // (`cell - right margin - float - rightFromText`).
+                    // Without a lane (the acts: float 5666 +
+                    // fromText 180 in a 5781 cell) the paragraph
+                    // pushes below the footprint and reserves its
+                    // stack - the T28h L4 push of the layout. A
+                    // trailing paragraph WITH TEXT always pushes
+                    // (M3a beside-wrap stays a declared lacuna).
+                    let float_width: i32 = nested.grid.iter().map(|g| g.get()).sum();
+                    let lane = width_tw
+                        - margins.right.get()
+                        - float_width
+                        - floating_props
+                            .right_from_text
+                            .map(|tw| tw.get())
+                            .unwrap_or(0);
+                    after_table = lane > 0;
                 } else {
                     // A float that did not intern (the honest
                     // reason stays) collapses nothing after it.

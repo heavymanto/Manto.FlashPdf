@@ -1156,8 +1156,15 @@ fn place_row_lines(
                             // LN3: the paragraph follows a nested
                             // table - one ascent below the
                             // footprint end, like a normal cell
-                            // paragraph.
-                            Some(CellAnchor::TableFootprint(fp)) => fp + ascent_tw(&eff),
+                            // paragraph. T28o law O1b: the arriving
+                            // paragraph's `w:spacing w:before`
+                            // joins the anchor (the pushed tail of
+                            // the acts carries before 68; the bare
+                            // formula was measured on before-less
+                            // fixtures).
+                            Some(CellAnchor::TableFootprint(fp)) => {
+                                fp + para.spacing_before_tw.max(0) + ascent_tw(&eff)
+                            }
                         };
                         if baseline + descent_tw(&eff) > bottom && !(page_empty && lines.is_empty())
                         {

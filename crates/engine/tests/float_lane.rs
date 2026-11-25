@@ -13,8 +13,9 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! L1 tests of the floating table's BESIDE LANE (task T28o, law O1
-//! - DOCK-ADV series, ratifica differita alla revisione di serie).
+//! L1 tests of the floating table's BESIDE LANE (task T28o, law
+//! O1, DOCK-ADV series - ratifica differita alla revisione di
+//! serie).
 //! The law comes from the T28o passo 0 probes
 //! (`TMP\t28\t28o-passo0\verbale-passo0.md`, the DDS1 replica and
 //! the room bisection): the trailing paragraph after a nested
@@ -222,14 +223,13 @@ fn a_pushed_text_tail_carries_its_before() {
     // `w:spacing w:before` - TAILW anchors at 1706 + 68 + 176 =
     // 1950 (not the bare 1882 of the RED stage), row 1 at 2180.
     let dir = TempDir::new("lane-text-before");
-    let tail = format!(
-        concat!(
-            r#"<w:p><w:pPr><w:spacing w:before="68"/></w:pPr>"#,
-            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
-            r#"<w:t xml:space="preserve">TAILW</w:t></w:r></w:p>"#,
-        ),
-    );
+    let tail = concat!(
+        r#"<w:p><w:pPr><w:spacing w:before="68"/></w:pPr>"#,
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+        r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+        r#"<w:t xml:space="preserve">TAILW</w:t></w:r></w:p>"#,
+    )
+    .to_string();
     let composed = fixture(&dir, &outer(3800, &tail));
     assert_eq!(
         baselines(&composed),
