@@ -48,7 +48,20 @@ use super::{ParseContext, Scanner, feature_other, is_allowlisted, on_off};
 
 /// Parse a `w:tbl` whose start tag was just read into the typed
 /// table structure. The caller owns the resulting `Block::Table`.
+/// The wrapper tracks the nesting depth (T28n): the pct width law
+/// is top-level only.
 pub(crate) fn parse_table(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+) -> Result<Table, ModelError> {
+    context.table_depth += 1;
+    let result = parse_table_inner(scanner, context, empty);
+    context.table_depth -= 1;
+    result
+}
+
+fn parse_table_inner(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
@@ -135,7 +148,7 @@ fn parse_tblpr(
                             table.style_id = scanner.attribute(&child, "w:val")?;
                         }
                         "w:tblW" => {
-                            table.props.width = parse_width(scanner, context, &child)?;
+                            table.props.width = parse_width(scanner, context, &child, true)?;
                         }
                         "w:tblLayout" => {
                             if scanner.attribute(&child, "w:type")?.as_deref() == Some("fixed") {
@@ -380,12 +393,18 @@ fn parse_dxa_value(
     }
 }
 
-/// A `w:tblW`/`w:tcW` value: auto (or missing type), dxa or a
-/// percentage (outside the subset: noted, carried as auto).
+/// A `w:tblW`/`w:tcW` value: auto (or missing type), dxa, or a
+/// percentage (T28n: vocabulary - the raw 50ths value crosses
+/// verbatim, the quantization belongs to the engine geometry). A
+/// percentage `w:tblW` on a NESTED table keeps the honest
+/// `Feature::Table` (the measured law W1-W3 is top-level); a
+/// percentage `w:tcW` is inert under fixed layout (law W4) and
+/// never notes. A value-less percentage declares nothing.
 fn parse_width(
     scanner: &Scanner<'_>,
     context: &mut ParseContext,
     element: &BytesStart<'_>,
+    table_level: bool,
 ) -> Result<TableWidth, ModelError> {
     let kind = scanner.attribute(element, "w:type")?;
     match kind.as_deref() {
@@ -394,8 +413,12 @@ fn parse_width(
             Ok(TableWidth::Fixed(value.unwrap_or_default()))
         }
         Some("pct") => {
-            context.note_unsupported(Feature::Table);
-            Ok(TableWidth::Auto)
+            if table_level && context.table_depth > 1 {
+                context.note_unsupported(Feature::Table);
+            }
+            Ok(scanner
+                .attribute_u32(element, "w:w")?
+                .map_or(TableWidth::Auto, TableWidth::Percent))
         }
         _ => Ok(TableWidth::Auto),
     }
@@ -649,7 +672,7 @@ fn parse_tcpr(
                 Event::Start(child) | Event::Empty(child) => {
                     match child.name().as_ref() {
                         "w:tcW" => {
-                            cell.width = parse_width(scanner, context, &child)?;
+                            cell.width = parse_width(scanner, context, &child, false)?;
                         }
                         "w:gridSpan" => {
                             if let Some(span) = scanner.attribute_u32(&child, "w:val")? {

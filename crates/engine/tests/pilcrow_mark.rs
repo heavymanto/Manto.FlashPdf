@@ -19,11 +19,12 @@
 //! (`TMP\t28\t28m\passo0\both-renderers.txt`, LO vs our CLI on a
 //! shared font): the single line of an EMPTY paragraph takes the
 //! metrics of the paragraph MARK - the `w:pPr/w:rPr` direct run
-//! formatting, resolved through the same cascade as any run (mark
-//! > style > docDefaults). Measured: LO moves the empty
-//! paragraph's line (and everything anchored below it) by the full
-//! 9 pt vs 12 pt difference when the mark declares sz 18; our
-//! pilcrow probe resolved `Run::default()` and did not move.
+//! formatting, resolved through the same cascade as any run, with
+//! the mark winning over the style and the docDefaults. Measured:
+//! LO moves the empty paragraph's line (and everything anchored
+//! below it) by the full 9 pt vs 12 pt difference when the mark
+//! declares sz 18; our pilcrow probe resolved `Run::default()` and
+//! did not move.
 //!
 //! Fixture arithmetic (the tfloating probe-face numbers): 11 pt
 //! gives ascent 176 / descent 44, 9 pt (mark sz 18) gives 144/36;

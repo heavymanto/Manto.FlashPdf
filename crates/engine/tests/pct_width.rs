@@ -19,12 +19,12 @@
 //! (`TMP\t28\t28n-passo0\verbale-passo0.md`, black-box on the golden
 //! master), on the tfloating fixture numbers: A4 margins 720 ->
 //! filo 10466, text left 720, outer left 612 (tblInd 0 minus the
-//! first cell margin 108), cell content + 108, every placed origin
-//! + 2 (the T22g bias), filetti span the border halves (bt 10 ->
-//! +/- 5):
+//! first cell margin 108), cell content at plus 108, every placed
+//! origin at plus 2 (the T22g bias), filetti spanning the border
+//! halves (bt 10 gives plus/minus 5):
 //!
 //! - W1 (quantization): LO floors the 50ths value to whole percent
-//!   - 4929 and 4900 render IDENTICALLY (both 98%), 4875 == 4850;
+//!   (4929 and 4900 render IDENTICALLY, both 98%; 4875 == 4850);
 //! - W2 (width): W = eff% x filo, rounded to the twip;
 //! - W3 (columns): the grid scales proportionally - boundary_1 =
 //!   round(grid_0 x W / sum), the last column absorbs the rest;
@@ -177,7 +177,11 @@ fn a_top_level_pct_table_scales_the_grid_to_the_filo() {
     );
     let composed = fixture(&dir, &body);
     assert_eq!(line_xs(&composed), vec![722, 4908], "the scaled columns");
-    assert_eq!(first_horizontal(&composed), (607, 11083), "the filo-wide table");
+    assert_eq!(
+        first_horizontal(&composed),
+        (607, 11083),
+        "the filo-wide table"
+    );
     assert_eq!(
         composed.decision,
         FallbackDecision::Convert,
@@ -203,8 +207,16 @@ fn the_pct_floors_to_whole_percent() {
             r#"w:w="6000" w:type="dxa""#,
         );
         let composed = fixture(&dir, &body);
-        assert_eq!(line_xs(&composed), vec![722, 4825], "pct {raw}: the 98% columns");
-        assert_eq!(first_horizontal(&composed), (607, 10874), "pct {raw}: the 98% width");
+        assert_eq!(
+            line_xs(&composed),
+            vec![722, 4825],
+            "pct {raw}: the 98% columns"
+        );
+        assert_eq!(
+            first_horizontal(&composed),
+            (607, 10874),
+            "pct {raw}: the 98% width"
+        );
         seen.push(composed.decision);
     }
     assert_eq!(
@@ -243,7 +255,9 @@ fn tblind_shifts_a_pct_table_without_shrinking_its_base() {
     // W5 (the DDS1 geometry, pct 98% + tblInd 150): the border edge
     // moves to 720 + 150 - 108 = 762, the width stays 98% of the
     // FULL filo (10257): AAAA at 762 + 110 = 872, BBBB at 762 +
-    // 4103 + 110 = 4875, the filetto ends at 762 + 10257 + 5 = 11024.
+    // 4103 + 110 = 4975, the filetto ends at 762 + 10257 + 5 = 11024.
+    // (Fixture correction: the first draft expected 4875 - an
+    // arithmetic slip, 762 + 4103 is 4865, plus 110 is 4975.)
     let dir = TempDir::new("pct-ind");
     let body = table(
         r#"w:w="4900" w:type="pct""#,
@@ -252,8 +266,16 @@ fn tblind_shifts_a_pct_table_without_shrinking_its_base() {
         r#"w:w="6000" w:type="dxa""#,
     );
     let composed = fixture(&dir, &body);
-    assert_eq!(line_xs(&composed), vec![872, 4875], "the shifted 98% columns");
-    assert_eq!(first_horizontal(&composed), (757, 11024), "the shifted width");
+    assert_eq!(
+        line_xs(&composed),
+        vec![872, 4975],
+        "the shifted 98% columns"
+    );
+    assert_eq!(
+        first_horizontal(&composed),
+        (757, 11024),
+        "the shifted width"
+    );
     assert_eq!(composed.decision, FallbackDecision::Convert);
 }
 

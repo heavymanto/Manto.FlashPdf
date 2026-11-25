@@ -50,15 +50,13 @@ fn has_table_feature(document: &Document) -> bool {
         .any(|feature| matches!(feature.feature, Feature::Table))
 }
 
-const GRID: &str = r#"<w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="6000"/></w:tblGrid>"#;
-
 #[test]
 fn a_top_level_pct_tblw_parses_without_reason() {
     // W1/W2 feed off the raw 50ths value: 4929 crosses the parser
     // verbatim (the quantization belongs to the engine's geometry).
     // The shape is vocabulary at the top level: no honest reason.
     let document = parse_body(
-        r#"<w:tbl><w:tblPr><w:tblW w:w="4929" w:type="pct"/><w:tblLayout w:type="fixed"/><w:tblInd w:w="150" w:type="dxa"/></w:tblPr>{GRID}<w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
+        r#"<w:tbl><w:tblPr><w:tblW w:w="4929" w:type="pct"/><w:tblLayout w:type="fixed"/><w:tblInd w:w="150" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
     );
     assert_eq!(
         first_table(&document).props.width,
@@ -76,7 +74,7 @@ fn a_pct_tcw_is_inert_vocabulary() {
     // W4: under fixed layout the grid distributes - a percentage
     // cell width crosses like a dxa one (parsed, never a reason).
     let document = parse_body(
-        r#"<w:tbl><w:tblPr><w:tblW w:w="10000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>{GRID}<w:tr><w:tc><w:tcPr><w:tcW w:w="2500" w:type="pct"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="2500" w:type="pct"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#,
+        r#"<w:tbl><w:tblPr><w:tblW w:w="10000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="2500" w:type="pct"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="2500" w:type="pct"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#,
     );
     let cells = &first_table(&document).rows[0].cells;
     assert_eq!(cells[0].width, TableWidth::Percent(2500));
@@ -94,7 +92,7 @@ fn a_nested_pct_tblw_keeps_the_honest_reason() {
     // nested inside a cell keeps the honest `Feature::Table` (the
     // nested table composes on its declared grid).
     let document = parse_body(
-        r#"<w:tbl><w:tblPr><w:tblW w:w="10000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>{GRID}<w:tr><w:tc><w:tbl><w:tblPr><w:tblW w:w="2500" w:type="pct"/><w:tblLayout w:type="fixed"/></w:tblPr>{GRID}<w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
+        r#"<w:tbl><w:tblPr><w:tblW w:w="10000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:tbl><w:tblPr><w:tblW w:w="2500" w:type="pct"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
     );
     let outer = first_table(&document);
     assert_eq!(
@@ -112,7 +110,7 @@ fn a_pct_tblw_without_value_declares_nothing() {
     // A `w:tblW w:type="pct"` without `w:w` declares nothing: Auto,
     // no reason (the value-less shape is inert).
     let document = parse_body(
-        r#"<w:tbl><w:tblPr><w:tblW w:type="pct"/><w:tblLayout w:type="fixed"/></w:tblPr>{GRID}<w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
+        r#"<w:tbl><w:tblPr><w:tblW w:type="pct"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
     );
     assert_eq!(first_table(&document).props.width, TableWidth::Auto);
     assert!(!has_table_feature(&document));

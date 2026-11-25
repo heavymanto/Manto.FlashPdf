@@ -39,8 +39,8 @@ use std::collections::{BTreeMap, HashMap};
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color, ColumnLayout, DocProperties,
     Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, MathZone, NoteKind, Paragraph,
-    ParagraphProps, Run, RunContent, Section, TabAlignment, TabStop, Table, TableCell, VMerge,
-    VertAlign, WrapKind,
+    ParagraphProps, Run, RunContent, Section, TabAlignment, TabStop, Table, TableCell, TableWidth,
+    VMerge, VertAlign, WrapKind,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontOrigin, FontStore, FontStyle, VMetrics};
@@ -1424,6 +1424,10 @@ pub(crate) fn compose_document(
                     // of a nested floating table).
                     let page = &document.sections[section_index].page;
                     let page_right_rel = page.width.get() - page.margins.left.get();
+                    // T28n law W2: the pct base is the section's
+                    // text column (the full filo, margins removed).
+                    let filo =
+                        page.width.get() - page.margins.left.get() - page.margins.right.get();
                     if let Some(index) = compose_table(
                         docx_table,
                         section_index,
@@ -1434,6 +1438,7 @@ pub(crate) fn compose_document(
                         None,
                         page_right_rel,
                         None,
+                        Some(filo),
                         &mut tables,
                     )? {
                         blocks.push(FlowBlock::Table(index));
@@ -3373,12 +3378,14 @@ struct CellContext<'a> {
 /// from it. Numbering inside cells renders no marker (gap 5 of the
 /// passo 0 verbale); the `exact` line rule keeps its font metrics
 /// (the T12a box law is T17d territory, declared gap).
-#[allow(clippy::too_many_arguments)] // T22b: the nesting signature
+#[allow(clippy::too_many_arguments)]
+// T22b: the nesting signature
 // gains the host cell box and the intern table - the host box is
 // what the LN1/LN2 geometry derives from, the vector is what the
 // intern-before-host law writes into (the T19 precedent on
 // `assemble_document`). T28h: the clamp frame and the floating
-// pair join (laws L1-L3).
+// pair join (laws L1-L3). T28n: the pct base (the section's text
+// column) joins - the scaling law is top-level only.
 fn compose_table(
     table: &Table,
     section: usize,
@@ -3389,12 +3396,24 @@ fn compose_table(
     host: Option<(i32, i32, i32, i32)>,
     page_right_rel: i32,
     floating: Option<(i32, i32)>,
+    available_tw: Option<i32>,
     tables: &mut Vec<ComposedTable>,
 ) -> Result<Option<usize>, EngineError> {
     if table.grid.is_empty() {
         return Ok(None);
     }
     let resolution = styles.resolve_table(table);
+    // T28n laws W1-W3: a top-level percentage width quantizes down
+    // to whole percent (floor), takes that share of the text
+    // column, and the grid scales proportionally (the last column
+    // absorbs the rounding). A nested percentage keeps its honest
+    // parser reason and composes on the declared grid.
+    let grid: Vec<Twips> = match (&table.props.width, available_tw) {
+        (TableWidth::Percent(raw), Some(available)) if host.is_none() => {
+            scale_grid(&table.grid, *raw, available)
+        }
+        _ => table.grid.clone(),
+    };
     // The border thickness the vertical and nested-geometry laws
     // read (the ratified vocabulary: single sz=4 -> 10 tw on every
     // side; a differentiated border set is a declared gap).
@@ -3469,8 +3488,8 @@ fn compose_table(
                 left: cell.cell_margins.left.unwrap_or(margins.left),
                 right: cell.cell_margins.right.unwrap_or(margins.right),
             };
-            let start_tw: i32 = table.grid[..start].iter().map(|tw| tw.get()).sum();
-            let width_tw: i32 = table.grid[start..end].iter().map(|tw| tw.get()).sum();
+            let start_tw: i32 = grid[..start].iter().map(|tw| tw.get()).sum();
+            let width_tw: i32 = grid[start..end].iter().map(|tw| tw.get()).sum();
             let composed = if cell.v_merge == VMerge::Continue {
                 // Law L5: the continued region belongs to its
                 // restart row - no text, no height contribution.
@@ -3609,7 +3628,7 @@ fn compose_table(
     };
     let composed = ComposedTable {
         section,
-        grid: table.grid.clone(),
+        grid,
         resolution,
         rows,
         host_cell_rel,
@@ -3619,6 +3638,34 @@ fn compose_table(
     let index = tables.len();
     tables.push(composed);
     Ok(Some(index))
+}
+
+/// Scales a declared grid to a percentage of the text column (T28n,
+/// laws W1-W3 measured on the golden master): the 50ths value
+/// FLOORS to whole percent (LO quantizes: 4929 == 4900, 4875 ==
+/// 4850), the width is that share of `available` rounded to the
+/// twip, and the columns scale proportionally with rounded
+/// cumulative boundaries - the last column absorbs the remainder.
+fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
+    let sum: i64 = grid.iter().map(|g| i64::from(g.get())).sum();
+    if sum <= 0 {
+        return grid.to_vec();
+    }
+    // W1: whole percent, floor.
+    let eff = i64::from(raw / 50);
+    // W2: eff% of the text column, rounded.
+    let width = (eff * i64::from(available) + 50) / 100;
+    // W3: proportional boundaries.
+    let mut out = Vec::with_capacity(grid.len());
+    let mut cum: i64 = 0;
+    let mut prev: i64 = 0;
+    for g in grid {
+        cum += i64::from(g.get());
+        let bound = (cum * width + sum / 2) / sum;
+        out.push(Twips::new((bound - prev) as i32));
+        prev = bound;
+    }
+    out
 }
 
 /// Reshapes one composed table into the paginator's flow input
@@ -3770,6 +3817,7 @@ fn compose_cell_blocks(
                     None,
                     page_right_rel,
                     Some((left_rel, tblp_y)),
+                    None,
                     &mut *ctx.tables,
                 )? {
                     blocks.push(layout::CellBlock::Table(index));
@@ -3808,6 +3856,7 @@ fn compose_cell_blocks(
                     &mut *ctx.fonts,
                     host,
                     page_right_rel,
+                    None,
                     None,
                     &mut *ctx.tables,
                 )? {

@@ -195,7 +195,8 @@ pub struct CellMarginDecls {
     pub right: Option<Twips>,
 }
 
-/// Table width mode (I-02 minor enum, decision 6).
+/// Table width mode (I-02 minor enum, decision 6; T28n: the
+/// percentage joins the vocabulary).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TableWidth {
     /// Size to the content / the available width.
@@ -203,6 +204,14 @@ pub enum TableWidth {
     Auto,
     /// Fixed width in twips.
     Fixed(Twips),
+    /// Percentage width in 50ths of a percent (`w:type="pct"`,
+    /// T28n laws W1-W3): the engine quantizes it down to whole
+    /// percent and scales the grid to that share of the text
+    /// column. A percentage on a NESTED table keeps the honest
+    /// `Feature::Table` (the measured law is top-level only); a
+    /// percentage `w:tcW` is inert under fixed layout (law W4: the
+    /// grid distributes).
+    Percent(u32),
 }
 
 /// Border set of a table (I-02): outer edges and inner grid lines.

@@ -280,6 +280,11 @@ pub(crate) struct ParseContext {
     location: String,
     unsupported: Vec<UnsupportedFeature>,
     skipped: Vec<SkippedElement>,
+    /// The table nesting depth (T28n): 0 outside tables, 1 inside a
+    /// top-level `w:tbl`, deeper for nesting. The pct `w:tblW` is
+    /// vocabulary at the top level only - a nested percentage keeps
+    /// the honest `Feature::Table` (law W1 is top-level).
+    table_depth: usize,
 }
 
 impl ParseContext {
@@ -290,6 +295,7 @@ impl ParseContext {
             location: "body".to_owned(),
             unsupported: Vec::new(),
             skipped: Vec::new(),
+            table_depth: 0,
         }
     }
 
@@ -301,6 +307,7 @@ impl ParseContext {
             location,
             unsupported: Vec::new(),
             skipped: Vec::new(),
+            table_depth: 0,
         }
     }
 
