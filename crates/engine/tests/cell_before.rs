@@ -140,10 +140,7 @@ fn leading_before_joins_the_row_natural_height() {
     // includes the leading before (the hermetic probe: the
     // paragraph after the auto-height table moves by B).
     let dir = TempDir::new("cellbefore-flat");
-    let body = table(&format!(
-        "<w:tr>{}</w:tr>",
-        cell(&para_before("beta", 50))
-    ));
+    let body = table(&format!("<w:tr>{}</w:tr>", cell(&para_before("beta", 50))));
     let composed = fixture(&dir, &body);
     assert_eq!(composed.tables.len(), 1);
     assert_eq!(composed.tables[0].rows[0].height_tw, 270);
