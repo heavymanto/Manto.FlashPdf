@@ -34,6 +34,7 @@ use mantoconvert_units::{Emu, HalfPoints, Twips};
 fn paragraph_carries_style_props_and_tabs() {
     let paragraph = Paragraph {
         style_id: Some("Heading1".to_owned()),
+        mark: None,
         props: ParagraphProps {
             alignment: Some(Alignment::Justify),
             line_spacing: Some(LineSpacing::Multiple(1.15)),
@@ -352,6 +353,7 @@ fn full_document_assembles() {
             body: vec![
                 Block::Paragraph(Paragraph {
                     style_id: None,
+                    mark: None,
                     props: ParagraphProps::default(),
                     runs: vec![Run {
                         style_id: None,

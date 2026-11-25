@@ -61,6 +61,7 @@ pub(crate) fn parse_paragraph(
                             paragraph.style_id = props.style_id;
                             paragraph.props = props.props;
                             paragraph.props.tabs = props.tabs;
+                            paragraph.mark = props.mark;
                             section_props = props.section;
                         }
                         "w:r" => {
@@ -192,6 +193,7 @@ fn parse_ppr(
         tabs: Vec::new(),
         section: None,
         props: ParagraphProps::default(),
+        mark: None,
     };
 
     loop {
@@ -290,13 +292,21 @@ fn parse_ppr(
                     "w:pBdr" => {
                         props.props.border_bottom = parse_pbdr(scanner, context, empty)?;
                     }
-                    // R-01 D10: the paragraph-mark rPr is not
-                    // representable in I-02 today (a dedicated field
-                    // lands in T11); the subtree is skipped and
-                    // counted under a qualified name.
+                    // I-02 amendment (T28m, law M1): the
+                    // paragraph-mark rPr parses with the run parser
+                    // into the paragraph's mark run - the metrics of
+                    // an empty paragraph's line. The R-01 D10
+                    // deferral is closed (the `w:keepLines` T11b
+                    // precedent). An EMPTY `<w:rPr/>` element
+                    // declares nothing.
                     "w:rPr" => {
-                        context.note_skipped("w:pPr/w:rPr");
-                        scanner.skip_content(empty)?;
+                        if empty {
+                            scanner.skip_content(empty)?;
+                        } else {
+                            let mut mark = Run::default();
+                            super::run::parse_rpr(scanner, context, &mut mark, empty)?;
+                            props.mark = Some(mark);
+                        }
                     }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
@@ -327,6 +337,9 @@ struct ParagraphProperties {
     tabs: Vec<TabStop>,
     section: Option<SectionProps>,
     props: ParagraphProps,
+    /// The paragraph-mark run (T28m law M1): `w:pPr/w:rPr` parsed
+    /// with the run parser.
+    mark: Option<Run>,
 }
 
 /// Parse `w:pBdr` (I-02 amendment, 11 Nov 2026): only the bottom

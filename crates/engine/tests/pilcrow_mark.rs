@@ -79,8 +79,7 @@ fn styles() -> String {
 
 /// An empty paragraph declaring a paragraph mark at 9 pt.
 fn mark_paragraph() -> String {
-    r#"<w:p><w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:pPr></w:p>"#
-        .to_string()
+    r#"<w:p><w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:pPr></w:p>"#.to_string()
 }
 
 fn para(text: &str) -> String {
@@ -101,8 +100,7 @@ fn two_cell_row(cell0: &str, cell1: &str) -> String {
             r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>{}</w:tc>"#,
             r#"<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
         ),
-        cell0,
-        cell1
+        cell0, cell1
     )
 }
 

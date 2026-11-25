@@ -713,7 +713,8 @@ fn extent_of(
 /// `docx-styles` (I-03). What the vocabulary does not carry is
 /// counted, never silent (R-01 D6/D9); the theme reference of the
 /// ascii slot crosses the parser as `font_theme` (R-01 par. 4.4).
-fn parse_rpr(
+/// The paragraph-mark rPr reuses this parser (T28m law M1).
+pub(crate) fn parse_rpr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     run: &mut Run,

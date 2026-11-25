@@ -29,6 +29,14 @@ pub struct Paragraph {
     pub style_id: Option<String>,
     /// Direct formatting (merged with the style later).
     pub props: ParagraphProps,
+    /// The paragraph-MARK run (`w:pPr/w:rPr`, I-02 amendment T28m,
+    /// law M1): the direct character formatting of the pilcrow.
+    /// The single line of an EMPTY paragraph resolves it through
+    /// the ordinary run cascade (mark > style > docDefaults); a
+    /// nonempty paragraph never reads it. Direct-only: a
+    /// style-declared mark does not join the cascade (declared
+    /// lacuna - the acts declare it in the document part).
+    pub mark: Option<Run>,
     /// Run sequence.
     pub runs: Vec<Run>,
 }

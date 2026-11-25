@@ -3773,10 +3773,22 @@ fn compose_cell_blocks(
                     &mut *ctx.tables,
                 )? {
                     blocks.push(layout::CellBlock::Table(index));
+                    // T28m law M3c (errata of the T28h law L4): the
+                    // EMPTY trailing paragraph after a floating
+                    // table collapses - the LN4 pattern of the
+                    // in-flow nesting. The row's exit reserves the
+                    // float's FOOTPRINT alone (the reserve probe:
+                    // LO anchors the next content at the footprint
+                    // end, identically with an empty or a text
+                    // tail). A trailing paragraph WITH TEXT keeps
+                    // the L4 push-below (M3a, the beside-wrap, is a
+                    // declared lacuna - zero real instances).
+                    after_table = true;
+                } else {
+                    // A float that did not intern (the honest
+                    // reason stays) collapses nothing after it.
+                    after_table = false;
                 }
-                // Law L4: no LN4 collapse after a floating table -
-                // the trailing paragraph reserves its line.
-                after_table = false;
             } else {
                 // T22b: the nested table composes on the declared
                 // grid and interns before this table - the host
@@ -4474,11 +4486,14 @@ impl Walk<'_> {
     }
 
     /// The vertical metrics of an empty paragraph's single line
-    /// (R-04 D3): the paragraph's default run - `Run::default()`
-    /// resolved through the style cascade - shaped on a probe
-    /// glyph.
+    /// (R-04 D3): the paragraph's default run - the paragraph MARK
+    /// when its `w:pPr/w:rPr` declares one (T28m law M1: the mark
+    /// wins over docDefaults and the style chain, like any direct
+    /// run formatting), else `Run::default()` - resolved through
+    /// the style cascade and shaped on a probe glyph.
     fn pilcrow_metrics(&self, table: &mut FontTable) -> Result<LineMetrics, EngineError> {
-        let props = self.styles.resolve_run(self.paragraph, &Run::default());
+        let probe = self.paragraph.mark.clone().unwrap_or_default();
+        let props = self.styles.resolve_run(self.paragraph, &probe);
         let family = props.font_family.clone().ok_or_else(|| {
             EngineError::Incoherent(
                 "a resolved run carries no font family (docDefaults, R-01)".to_string(),
