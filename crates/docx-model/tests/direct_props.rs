@@ -178,13 +178,19 @@ fn paragraph_numbering_reference() {
 }
 
 #[test]
-fn paragraph_mark_rpr_is_skipped_and_counted() {
-    // R-01 D10: the paragraph-mark rPr is not representable in
-    // I-02 today; the parser skips it and counts it (field for
-    // T11, where empty-paragraph height needs it).
+fn paragraph_mark_rpr_is_parsed() {
+    // I-02 amendment (T28m, law M1): the paragraph-mark rPr enters
+    // the vocabulary as the paragraph's mark run - the metrics of
+    // an empty paragraph's line. No longer counted as skipped (the
+    // R-01 D10 deferral is closed; `mark_rpr.rs` owns the field).
     let document =
         parse_body(r#"<w:p><w:pPr><w:rPr><w:b/></w:rPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#);
-    assert_eq!(skipped_count(&document, "w:pPr/w:rPr"), Some(1));
+    let mark = paragraph(&document, 0)
+        .mark
+        .as_ref()
+        .expect("the paragraph-mark rPr parses");
+    assert_eq!(mark.props.bold, Some(true));
+    assert_eq!(skipped_count(&document, "w:pPr/w:rPr"), None);
 }
 
 #[test]
