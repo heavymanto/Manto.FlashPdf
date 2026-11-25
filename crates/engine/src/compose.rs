@@ -4058,7 +4058,13 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
         let Some((_, first)) = lines.first() else {
             return 0;
         };
-        let mut total = ascent_tw(&first.metrics);
+        // T28s-bis law L-BEFORE 2: the leading before of the cell's
+        // first paragraph joins the natural stack (the hermetic
+        // probe: the paragraph after an auto-height table moves by
+        // B; the atLeast floor then sits above the before-inclusive
+        // stack).
+        let mut total =
+            ascent_tw(&first.metrics) + cell.paragraphs[lines[0].0].spacing_before_tw.max(0);
         for pair in lines.windows(2) {
             let (prev_index, prev_line) = pair[0];
             let (next_index, next_line) = pair[1];
@@ -4092,8 +4098,11 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
             CellBlock::Paragraph(pp) => {
                 let para = &cell.paragraphs[pp];
                 let first = &para.flow_lines[0];
+                // T28s-bis law L-BEFORE 2: the leading before of
+                // the cell's first paragraph joins the natural
+                // stack (the flat-branch twin above).
                 let mut baseline = match prev {
-                    None => ascent_tw(&first.metrics),
+                    None => para.spacing_before_tw.max(0) + ascent_tw(&first.metrics),
                     Some(CellBlock::Paragraph(prev_pp)) => {
                         let prev_para = &cell.paragraphs[prev_pp];
                         let prev_line = prev_para

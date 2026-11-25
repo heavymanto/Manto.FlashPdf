@@ -1160,7 +1160,34 @@ fn place_row_lines(
                         let line = &para.lines[cl];
                         let eff = effective_metrics(&para.line_rule, line);
                         let baseline = match prev {
-                            None => content_top + ascent_tw(&eff),
+                            // T28s-bis law L-BEFORE 1: the cell's
+                            // first paragraph carries its
+                            // `w:spacing w:before` at the content
+                            // top (the hermetic matrix
+                            // `TMP\t28\t28s-bis\before-law.txt`:
+                            // the LO delta is exactly -B under
+                            // every trHeight rule and both vAlign
+                            // readings; the real DDS1 p1 attributes
+                            // -32 tw of its -40 tw table-top
+                            // deficit to the dropped before). The
+                            // before joins the anchor only when the
+                            // line is the cell's own first one
+                            // placed for the first time - a resumed
+                            // fragment re-anchors bare (L-BEFORE 5,
+                            // the conservative reading of the
+                            // per-cell re-anchor, declared lacuna).
+                            None => {
+                                let leads = cb == 0
+                                    && cl == 0
+                                    && (ci > cursor.0
+                                        || (ci == cursor.0 && cursor.1 == 0 && cursor.2 == 0));
+                                let before = if leads {
+                                    para.spacing_before_tw.max(0)
+                                } else {
+                                    0
+                                };
+                                content_top + before + ascent_tw(&eff)
+                            }
                             Some(CellAnchor::Line((pp2, pl2, pb))) => {
                                 pb + cell_step(cell, (pp2, pl2), (pp, cl), &eff)
                             }
@@ -1339,13 +1366,34 @@ fn apply_valign(
             continue;
         };
         let stack = bottom - content_top;
+        // T28s-bis law L-BEFORE 4: the leading before of the cell's
+        // first paragraph leaves the CENTERING stack - the offset
+        // reads the lines-only stack, the before then applies
+        // inside it (the hermetic matrix: the delta stays -B under
+        // center, not -B/2 - the inclusion reading is rejected).
+        // BOTTOM keeps the before-inclusive stack: the VF2 floor
+        // attestation is preserved (unmeasured corner, declared
+        // gap).
+        let lead = cell
+            .blocks
+            .first()
+            .and_then(|block| match block {
+                CellBlock::Paragraph(pp) => Some(cell.paragraphs[*pp].spacing_before_tw.max(0)),
+                _ => None,
+            })
+            .or_else(|| {
+                cell.paragraphs
+                    .first()
+                    .map(|para| para.spacing_before_tw.max(0))
+            })
+            .unwrap_or(0);
         if stack >= box_tw {
             continue;
         }
         let offset = if cell.v_align == VAlign::Bottom {
             box_tw - stack
         } else {
-            (box_tw - stack) / 2
+            (box_tw - (stack - lead)) / 2
         };
         for line in lines.iter_mut().filter(|line| line.cell == ci) {
             line.baseline_tw += offset;
