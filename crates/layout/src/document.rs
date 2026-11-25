@@ -372,6 +372,14 @@ enum LastUnit {
         paragraph: usize,
         line: usize,
         baseline_tw: i32,
+        /// The declared-row box's slack at the exit (T28p): how far
+        /// the row's box bottom sits below the departing line's
+        /// bottom BEYOND the row's bottom margin - the atLeast
+        /// floor above the stack, the exact box below the lines.
+        /// The outgoing paragraph boundary adds it (the measured
+        /// law); the adjacent-table arrival does not (unmeasured,
+        /// declared lacuna).
+        slack_tw: i32,
     },
 }
 
@@ -984,6 +992,7 @@ fn departing_unit(
     ri: usize,
     lines: &[PageCellLine],
     nested: &[NestedRow],
+    slack_tw: i32,
 ) -> Option<(i32, LastUnit)> {
     let mut best: Option<(i32, LastUnit)> = None;
     if let Some(line) = departing_line(&tables[ti], ri, lines) {
@@ -999,6 +1008,7 @@ fn departing_unit(
                 paragraph: line.paragraph,
                 line: line.line,
                 baseline_tw: line.baseline_tw,
+                slack_tw,
             },
         ));
     }
@@ -1021,6 +1031,7 @@ fn departing_unit(
                     paragraph: line.paragraph,
                     line: line.line,
                     baseline_tw: line.baseline_tw,
+                    slack_tw,
                 },
             ));
         }
@@ -2129,6 +2140,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             paragraph,
                             line: prev_line,
                             baseline_tw,
+                            slack_tw,
                         }) => {
                             // Outgoing table boundary (I-06
                             // amendment, T17d; T22i law LN6): the
@@ -2142,7 +2154,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // departing row's bottom margin rides
                             // along (a nested departing table's host
                             // margins are a declared lacuna - zero
-                            // instances).
+                            // instances). T28p: the departing row's
+                            // DECLARED box slack joins (the atLeast
+                            // floor above the stack, the exact box
+                            // below the lines - the measured exit
+                            // reserves the full box).
                             let cell_para =
                                 &doc.tables[table].rows[row].cells[cell].paragraphs[paragraph];
                             let dep_line = &cell_para.lines[prev_line];
@@ -2151,7 +2167,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule)
                                     + para.spacing_before_tw.max(0)
                                     + exit_border_pile_tw(doc, &host_of, table)
-                                    + doc.tables[table].rows[row].margin_bottom_tw;
+                                    + doc.tables[table].rows[row].margin_bottom_tw
+                                    + slack_tw;
                             baseline_tw + step
                         }
                     };
@@ -2521,6 +2538,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     paragraph: dp,
                                     line: dl,
                                     baseline_tw,
+                                    slack_tw: _,
                                 }) => {
                                     // Adjacent tables: one shared
                                     // stroke - the arrival boundary
@@ -2674,7 +2692,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 active,
                                 &placement.lines,
                                 &placement.nested,
+                                0,
                             );
+                            // T28p: the declared-row box's slack
+                            // rides along - how far the row's box
+                            // bottom sits below the departing line's
+                            // bottom beyond the row's bottom margin
+                            // (the atLeast floor, the exact box).
+                            // Zero without a declaration (the
+                            // content bottom is the line bottom).
+                            let row_slack = if declared_box.is_some() {
+                                (content_bottom
+                                    - table.rows[active].margin_bottom_tw
+                                    - dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
+                                .max(0)
+                            } else {
+                                0
+                            };
+                            let dep = dep.map(|(bottom, mut unit)| {
+                                if let LastUnit::Cell { slack_tw, .. } = &mut unit {
+                                    *slack_tw = row_slack;
+                                }
+                                (bottom, unit)
+                            });
                             let RowPlacement { lines, nested, .. } = placement;
                             let height = content_bottom - b;
                             // An all-continue row places no line and
@@ -2887,6 +2927,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 paragraph,
                 line: prev_line,
                 baseline_tw,
+                slack_tw: _,
             }) => {
                 // A table can only precede the FIRST endnote line
                 // (the endnote lines follow endnote lines): the L7
