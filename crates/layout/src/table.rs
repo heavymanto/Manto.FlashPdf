@@ -106,6 +106,13 @@ pub struct TableRowFlow {
     /// table side the row faces and the row's resolved cell tops -
     /// the box, the anchors and the fit all read it.
     pub border_top_tw: i32,
+    /// The row's effective bottom band (T28s-bis stadio 2b): the
+    /// max of the table side the row faces and the cells' direct
+    /// `w:tcBorders` bottoms. The table-exit step of a following
+    /// paragraph reserves THIS band for the departing table (the
+    /// ancestors of a nested departure keep the table-level pile -
+    /// declared, zero measured instances).
+    pub border_bottom_tw: i32,
     /// The row's aggregated top margin (T28k law L6): the content
     /// anchor sits one margin below the filetto.
     pub margin_top_tw: i32,

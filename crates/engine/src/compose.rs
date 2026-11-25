@@ -1197,6 +1197,15 @@ pub struct ComposedTableRow {
     /// table side its position faces and the row's resolved cell
     /// tops - the box, the anchors and the fit all read it.
     pub border_top_tw: i32,
+    /// The row's effective bottom band (T28s-bis stadio 2b): the
+    /// max of the table side the row faces (`bottom` for the last
+    /// row, `insideH` otherwise) and the cells' direct
+    /// `w:tcBorders` bottoms. The table-exit step of a following
+    /// paragraph reserves it INSTEAD of the departing table's
+    /// table-level band (the REN3 outer: table `none` + cell sz-4
+    /// filets, measured -9.7 tw short; the sz 4 -> 8 probe moves
+    /// the tail by the full width).
+    pub border_bottom_tw: i32,
     /// The row's aggregated top margin (T28k law L6): the max of
     /// the table value and the cells' declared `w:tcMar` tops.
     pub margin_top_tw: i32,
@@ -3544,6 +3553,7 @@ fn compose_table(
             tr_height: row.tr_height,
             tbl_header: row.tbl_header,
             border_top_tw: 0,
+            border_bottom_tw: 0,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
         });
@@ -3554,7 +3564,7 @@ fn compose_table(
     // conflict with the row above's bottoms - the int_above_single
     // probe); the margins are the max of the table values and the
     // cells' declared `w:tcMar` sides.
-    let mut aggregates: Vec<(i32, i32, i32)> = Vec::with_capacity(rows.len());
+    let mut aggregates: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
     for (ri, row) in rows.iter().enumerate() {
         let side_top = if ri == 0 {
             &resolution.borders.top
@@ -3562,6 +3572,18 @@ fn compose_table(
             &resolution.borders.inside_h
         };
         let mut border_top_tw = side_border_tw(side_top);
+        // T28s-bis stadio 2b: the row's effective bottom band - the
+        // table side the row faces (`bottom` for the last row,
+        // `insideH` otherwise) max the cells' direct bottoms. The
+        // table-exit step of a following paragraph reserves this
+        // band instead of the table-level pile (the REN3 outer
+        // shape: table `none` + cell sz-4 filets).
+        let side_bottom = if ri + 1 == rows.len() {
+            &resolution.borders.bottom
+        } else {
+            &resolution.borders.inside_h
+        };
+        let mut border_bottom_tw = side_border_tw(side_bottom);
         let mut column = 0usize;
         for cell in &row.cells {
             let end = (column + cell.span.max(1) as usize).min(table.grid.len());
@@ -3585,6 +3607,7 @@ fn compose_table(
                 stronger(&above, &cell.borders.top)
             };
             border_top_tw = border_top_tw.max(side_border_tw(&top));
+            border_bottom_tw = border_bottom_tw.max(side_border_tw(&cell.borders.bottom));
             column = end;
         }
         let model = &table.rows[ri];
@@ -3598,13 +3621,14 @@ fn compose_table(
                 margin_bottom = margin_bottom.max(bottom.get());
             }
         }
-        aggregates.push((border_top_tw, margin_top, margin_bottom));
+        aggregates.push((border_top_tw, border_bottom_tw, margin_top, margin_bottom));
     }
     // A row with content carries the margins, an all-continue row
     // stays at zero (the region belongs to its restart row).
     for (ri, row) in rows.iter_mut().enumerate() {
-        let (border_top_tw, margin_top, margin_bottom) = aggregates[ri];
+        let (border_top_tw, border_bottom_tw, margin_top, margin_bottom) = aggregates[ri];
         row.border_top_tw = border_top_tw;
+        row.border_bottom_tw = border_bottom_tw;
         row.margin_top_tw = margin_top;
         row.margin_bottom_tw = margin_bottom;
         if row.height_tw > 0 {
@@ -3715,6 +3739,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 tr_height: row.tr_height,
                 tbl_header: row.tbl_header,
                 border_top_tw: row.border_top_tw,
+                border_bottom_tw: row.border_bottom_tw,
                 margin_top_tw: row.margin_top_tw,
                 margin_bottom_tw: row.margin_bottom_tw,
                 cells: row

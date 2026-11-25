@@ -951,17 +951,36 @@ fn departing_line<'a>(
     })
 }
 
-/// The exit border pile (T22i, law LN6): the outgoing
-/// table->paragraph step stacks the border of the departing table
-/// plus every ancestor's, up to the top-level table - LibreOffice
-/// draws each level's bottom border below the departing line (the
-/// leg-10 p6 measurement: natural 258 + nested 10 + host 10 vs
-/// the former single 10, the post-table body 11 tw high). A flat
-/// departing table degenerates to the T17d single border.
-/// `host_of` is the parenthood map derived from the cell blocks
-/// (see `paginate`).
-fn exit_border_pile_tw(doc: &Document, host_of: &[Option<usize>], table: usize) -> i32 {
-    let mut pile = doc.tables[table].border_bottom_tw;
+/// The exit border pile (T22i law LN6, T28s-bis stadio 2b): the
+/// outgoing table->paragraph step stacks the border of the
+/// departing table plus every ancestor's, up to the top-level
+/// table - LibreOffice draws each level's bottom border below the
+/// departing line (the leg-10 p6 measurement: natural 258 + nested
+/// 10 + host 10 vs the former single 10, the post-table body 11 tw
+/// high). A flat departing table degenerates to the T17d single
+/// border. T28s-bis: the DEPARTING table contributes its row's
+/// effective bottom band (`TableRowFlow.border_bottom_tw` - the
+/// max of the table side and the cells' direct bottoms; the REN3
+/// outer shape measured -9.7 tw short on the table-level reading)
+/// plus the last-row bands of the IN-FLOW nested tables its
+/// departing row hosts; the ancestors keep their table-level bands
+/// (declared, zero measured instances). A FLOATING hosted table
+/// never joins the pile (T28h law L3b: its geometry escapes the
+/// row's flow - the blanket reading regressed DDS1 p1 by 0.058
+/// while gaining REN3/ATT2, the T28s-bis probes). `host_of` is the
+/// parenthood map derived from the cell blocks (see `paginate`).
+fn exit_border_pile_tw(doc: &Document, host_of: &[Option<usize>], table: usize, row: usize) -> i32 {
+    let mut pile = doc.tables[table].rows[row].border_bottom_tw;
+    for cell in &doc.tables[table].rows[row].cells {
+        for block in &cell.blocks {
+            if let CellBlock::Table(nested) = block
+                && doc.tables[*nested].floating_y_tw.is_none()
+                && let Some(last) = doc.tables[*nested].rows.last()
+            {
+                pile += last.border_bottom_tw;
+            }
+        }
+    }
     let mut current = table;
     while let Some(host) = host_of[current] {
         pile += doc.tables[host].border_bottom_tw;
@@ -2222,7 +2241,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let step =
                                 shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule)
                                     + para.spacing_before_tw.max(0)
-                                    + exit_border_pile_tw(doc, &host_of, table)
+                                    + exit_border_pile_tw(doc, &host_of, table, row)
                                     + doc.tables[table].rows[row].margin_bottom_tw
                                     + slack_tw;
                             baseline_tw + step
