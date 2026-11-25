@@ -3958,6 +3958,17 @@ fn compose_cell_paragraph(
         placed_lines.push(placed);
     }
     for (number, segment) in kept.iter().enumerate() {
+        // T28r law L-A: the empty segment a LEADING hard page break
+        // opens costs no line - when the row lands whole on the page
+        // the break opens (the real DDS1 INTERESSI shape, the fit
+        // moving it there) a phantom pilcrow would ride along and
+        // push the text one full line down (LibreOffice anchors the
+        // row identically with and without the break). The break
+        // itself still closes no page in a cell - a declared gap:
+        // the fit coincided on the only real instance.
+        if number == 0 && segment.chunks.is_empty() && segment.closes_page && kept.len() > 1 {
+            continue;
+        }
         // T19: cell composition places no image - the
         // table-level reason already says so, the segment
         // contributes no line of its own.
