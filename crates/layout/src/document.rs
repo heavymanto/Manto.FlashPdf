@@ -1256,13 +1256,14 @@ fn place_row_lines(
                     }
                     nested.extend(rows);
                     content_bottom = content_bottom.max(footprint_end);
-                    // T28h law L4: a floating table pushes the
-                    // trailing paragraph below its footprint only
-                    // when the float's top is above the paragraph's
-                    // natural baseline - otherwise the paragraph
-                    // re-anchors at the row content top. The
-                    // in-flow LN3 anchor always carries the
-                    // footprint.
+                    // T28h law L4 (errata Q1 of T28q): a floating
+                    // table pushes the trailing paragraph below its
+                    // footprint only while the float's top is above
+                    // the paragraph's natural block bottom (its
+                    // `before` plus the first line's full advance) -
+                    // otherwise the paragraph re-anchors at the row
+                    // content top. The in-flow LN3 anchor always
+                    // carries the footprint.
                     prev = if floating_y.is_some_and(|tblp_y| {
                         floating_pushes_trailing(
                             &block_list,
@@ -1354,10 +1355,14 @@ fn apply_valign(
 }
 
 /// Whether a floating nested table pushes the cell's trailing
-/// paragraph below its footprint (T28h law L4): the float's top
-/// must be above the natural baseline of the next paragraph's
-/// first line (`content_top + ascent`). A cell without a
-/// following paragraph block reserves the float alone.
+/// paragraph below its footprint (T28h law L4, errata Q1 of T28q):
+/// the float's top must be above the natural block bottom of the
+/// next paragraph's first line - its `w:spacing w:before` plus the
+/// line's FULL advance (the measured flip on the real DDS1 c2 sits
+/// at before 68 + line 207 = 275, not at the bare ascent 169: a
+/// float anchored between the two still overlaps the tail's natural
+/// block and pushes it). A cell without a following paragraph block
+/// reserves the float alone.
 fn floating_pushes_trailing(
     block_list: &[CellBlock],
     after: usize,
@@ -1370,7 +1375,10 @@ fn floating_pushes_trailing(
             let para = &cell.paragraphs[pp];
             if let Some(line) = para.lines.first() {
                 let eff = effective_metrics(&para.line_rule, line);
-                return float_top < content_top + ascent_tw(&eff);
+                return float_top
+                    < content_top
+                        + para.spacing_before_tw.max(0)
+                        + shaping::line_advance_tw(&eff, &eff, &para.line_rule);
             }
         }
     }

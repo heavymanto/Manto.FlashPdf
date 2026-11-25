@@ -28,11 +28,12 @@
 //!
 //! Fixture arithmetic (the tfloating probe-face numbers): ascent
 //! 176 / descent 44, text top 720, b0 = 1173, bt = 10, host content
-//! top 1183. The float at tblpY Y: filetto top 1183 + Y, F1 = 1183
-//! + Y + 186, F2 = F1 + 230, footprint end 1183 + Y + 470. The
-//! docDefaults tail line (276 auto) advances 276: the flip sits at
-//! `before + 276` above the content top (344 with before 68), not
-//! at the ascent (176).
+//! top 1183. The float at tblpY Y: filetto top 1183 + Y, F1 = 1183 +
+//! Y + 186, F2 = F1 + 230, footprint end 1183 + Y + 470. The cell
+//! paragraphs inherit the Grigliatabella line 240 auto (the table
+//! style's pPr wins over docDefaults, T17b), so the tail's first
+//! line advances 220 and the flip sits at `before + 220` above the
+//! content top (288 with before 68), not at the ascent (176).
 //!
 //! RED stage: runtime - the L4 ascent predicate stops pushing at
 //! tblpY 176, so every float anchored between the ascent and the
@@ -94,7 +95,10 @@ fn para(text: &str) -> String {
 
 /// An empty paragraph declaring the given `w:spacing w:before`.
 fn before_tail(before: i32) -> String {
-    format!(r#"<w:p><w:pPr><w:spacing w:before="{}"/></w:pPr></w:p>"#, before)
+    format!(
+        r#"<w:p><w:pPr><w:spacing w:before="{}"/></w:pPr></w:p>"#,
+        before
+    )
 }
 
 /// The nested floating table anchored at the given tblpY: one
@@ -215,15 +219,20 @@ fn the_line_advance_alone_carries_the_flip() {
 
 #[test]
 fn the_flip_includes_the_trailing_before() {
-    // Q1: `before` widens the natural block - at tblpY 300 the bare
-    // line advance (276) would not push, but before 68 lifts the
-    // flip to 344 and the tail pushes: pilcrow at footprint 1953 +
-    // 68 + 176 = 2197, row 1 at 2197 + 44 + 10 + 176 = 2427.
-    let dir = TempDir::new("flip-push-300");
-    let composed = fixture(&dir, &outer_at(300, &before_tail(68)));
+    // Q1: `before` widens the natural block - the cell paragraphs
+    // inherit the Grigliatabella line 240 auto, so the bare line
+    // advance is 220 and before 68 lifts the flip to 288: a float
+    // at tblpY 250 pushes WITH the before (250 < 288) - pilcrow at
+    // footprint 1903 + 68 + 176 = 2147, row 1 at 2147 + 44 + 10 +
+    // 176 = 2377. (Fixture erratum: the RED draft used tblpY 300
+    // with the docDefaults line 276 - the table style's pPr wins
+    // over docDefaults for cell paragraphs, T17b - and expected a
+    // push the law does not make: the flip is 288, not 344.)
+    let dir = TempDir::new("flip-push-250");
+    let composed = fixture(&dir, &outer_at(250, &before_tail(68)));
     assert_eq!(
         baselines(&composed),
-        vec![896, 1359, 1669, 1899, 2197, 2427, 2427],
+        vec![896, 1359, 1619, 1849, 2147, 2377, 2377],
         "the before joins the flip: {:?}",
         baselines(&composed)
     );
@@ -250,9 +259,10 @@ fn a_tail_stops_pushing_once_the_float_passes_its_natural_block() {
 #[test]
 fn without_before_the_flip_stops_at_the_line_advance() {
     // Q1 pin: at tblpY 300 with before 0 the flip is the bare line
-    // advance (276) - the float passes it, the tail re-anchors at
-    // the content top and row 1 anchors at the footprint: 1953 +
-    // 10 + 176 = 2139.
+    // advance (220, the Grigliatabella line 240 auto on the probe
+    // face) - the float passes it, the tail re-anchors at the
+    // content top and row 1 anchors at the footprint: 1953 + 10 +
+    // 176 = 2139.
     let dir = TempDir::new("flip-nopush-300");
     let composed = fixture(&dir, &outer_at(300, &before_tail(0)));
     assert_eq!(
