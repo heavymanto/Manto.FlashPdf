@@ -357,6 +357,20 @@ fn law_advance(size_pt: f64, w_pm: i64, t_layout: i64) -> i64 {
     w_pm + adj
 }
 
+/// The space-floor tracking law (T28t, measured black-box
+/// `TMP\t28\t28t\o2-tracking.txt`): a negative `w:spacing` never
+/// reaches the pen step of a plain space glyph - the space keeps its
+/// natural advance - while a positive one applies and letters take
+/// both signs. Every consumer of `tracking_tw` in this file reads
+/// the pen through this guard.
+fn glyph_tracking(glyph: &LineGlyph, tracking_tw: i32) -> i32 {
+    if glyph.stretchable && tracking_tw < 0 {
+        0
+    } else {
+        tracking_tw
+    }
+}
+
 /// The per-glyph justify stretch of one line (T22g, verbale section
 /// 9): the integer e-rule. `e = floor((box_width + 1 - N)/ng)` with
 /// `N` the sum over runs of the floored natural pen over the
@@ -411,7 +425,8 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         let run = &line.runs[glyph.run];
         let upem = i64::from(run.units_per_em);
         let t = t_multiplier(run.size_pt);
-        let num = i64::from(glyph.advance_units) * 2 * t + i64::from(run.tracking_tw) * upem;
+        let num = i64::from(glyph.advance_units) * 2 * t
+            + i64::from(glyph_tracking(glyph, run.tracking_tw)) * upem;
         let entry = run_sums[glyph.run].get_or_insert((0, upem));
         entry.0 += num;
     }
@@ -440,8 +455,8 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         if !is_mark(glyph) {
             let run = &line.runs[glyph.run];
             let t = t_multiplier(run.size_pt);
-            pen_num +=
-                i64::from(glyph.advance_units) * 2 * t + i64::from(run.tracking_tw) * pen_den;
+            pen_num += i64::from(glyph.advance_units) * 2 * t
+                + i64::from(glyph_tracking(glyph, run.tracking_tw)) * pen_den;
         }
         phi_after[i] = pen_num.rem_euclid(pen_den);
     }
@@ -561,7 +576,6 @@ fn place_line_law(
         let upem = i64::from(run.units_per_em);
         let size = run.size_pt;
         let t = t_multiplier(size);
-        let tracking = i64::from(run.tracking_tw);
         let run_origin = origin_cursor;
         let mut pen_num: i64 = 0;
         let mut stretch_run: i64 = 0;
@@ -615,6 +629,7 @@ fn place_line_law(
                 i += 1;
                 continue;
             }
+            let tracking = i64::from(glyph_tracking(glyph, run.tracking_tw));
             let contrib_num = i64::from(glyph.advance_units) * 2 * t + tracking * upem;
             let a = contrib_num.div_euclid(upem);
             let alpha = contrib_num.rem_euclid(upem);

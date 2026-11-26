@@ -242,14 +242,32 @@ impl Shaper {
                 }
             }
 
-            // T1/T2 (T12e): the tracking adds to every glyph of the
-            // run, spaces included; additively with the kern (K5).
-            // The R-03 breaks see the tracked widths (T4); the
+            // T1/T2 (T12e) + the T28t space floor: the tracking adds
+            // to every glyph of the run, EXCEPT that a negative
+            // tracking never reaches a plain space glyph (U+0020) -
+            // the reference keeps the space at its natural advance
+            // (measured black-box, `TMP\t28\t28t\o2-tracking.txt`:
+            // gaps unchanged at -3/-30/-60/-100 twentieths, +3
+            // applied). Spaces included stays true for the positive
+            // sign only; additively with the kern (K5). The R-03
+            // breaks see the tracked widths (T4); the
             // trailing-glyph exclusion of the alignment width is a
             // declared lacuna (L1, left-aligned corpus).
             if run.tracking_pt != 0.0 {
-                for advance in &mut advances {
-                    *advance += run.tracking_pt;
+                for (index, advance) in advances.iter_mut().enumerate() {
+                    let cluster = glyph_infos[index].cluster as usize;
+                    let next = if index + 1 < count {
+                        glyph_infos[index + 1].cluster as usize
+                    } else {
+                        run.text.len()
+                    };
+                    let space = next > cluster
+                        && run.text.as_bytes()[cluster..next]
+                            .iter()
+                            .all(|&b| b == b' ');
+                    if !(space && run.tracking_pt < 0.0) {
+                        *advance += run.tracking_pt;
+                    }
                 }
             }
 
