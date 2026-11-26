@@ -463,6 +463,15 @@ fn border_bottom_tw(border: Option<&BorderBottom>) -> i32 {
 /// font-based: the exact rule reads no single. The T17d cell
 /// paragraphs read the same law (I-06 amendment, gap 3 of T17c
 /// closed).
+/// Under `auto { line: N }` with N < 240 the line reads the
+/// T28s/T28s-bis percent box (`shaping::auto_box_tw`): the golden
+/// master quantizes the proportion to an integer percent, truncates
+/// the height and places the baseline at 80% of the box - the same
+/// substitution pattern as `exact`, measured on the DDS1 nota
+/// (verbale T28s) with the T28s-bis refinement that the INTRA step
+/// rounds the fractional parts (the real wobble, the regression of
+/// the trunc-only reading). N >= 240, `single` and `atLeast` keep
+/// the font parts (the extra law lives in `shaping`).
 fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
     match *rule {
         shaping::LineRule::Exact { twips } => {
@@ -470,6 +479,14 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
             LineMetrics {
                 ascent_pt: ascent_tw as f64 / 20.0,
                 descent_pt: (twips - ascent_tw) as f64 / 20.0,
+                single_tw: line.metrics.single_tw,
+            }
+        }
+        shaping::LineRule::Auto { line: n } if n < 240 => {
+            let (ascent_tw, descent_tw) = shaping::auto_box_tw(line.metrics.single_tw, n);
+            LineMetrics {
+                ascent_pt: ascent_tw as f64 / 20.0,
+                descent_pt: descent_tw as f64 / 20.0,
                 single_tw: line.metrics.single_tw,
             }
         }
@@ -484,6 +501,10 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
 /// boundary_advance_tw` - the crates pin it independently.
 fn departing_extra(rule: &shaping::LineRule, single_tw: i32) -> i32 {
     match *rule {
+        // T28s-bis: the percent box carries the rule - an
+        // auto-below-single departing line contributes no extra
+        // (the font law's negative extra was the measured defect).
+        shaping::LineRule::Auto { line } if line < 240 => 0,
         shaping::LineRule::Auto { line } => {
             (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
         }

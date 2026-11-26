@@ -208,7 +208,11 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
     let dir = TempDir::new("floatink-push4");
     let composed = fixture(
         &dir,
-        &format!("{}{}", outer2(&floating_nested(2, Some("4"), true)), para("AFTER")),
+        &format!(
+            "{}{}",
+            outer2(&floating_nested(2, Some("4"), true)),
+            para("AFTER")
+        ),
     );
     assert_eq!(
         baselines(&composed),
@@ -225,7 +229,11 @@ fn the_float_ink_band_scales_with_the_width() {
     let dir = TempDir::new("floatink-push8");
     let composed = fixture(
         &dir,
-        &format!("{}{}", outer2(&floating_nested(2, Some("8"), true)), para("AFTER")),
+        &format!(
+            "{}{}",
+            outer2(&floating_nested(2, Some("8"), true)),
+            para("AFTER")
+        ),
     );
     assert_eq!(
         baselines(&composed),
@@ -289,7 +297,11 @@ fn collapsed_trailing_keeps_the_pile_path() {
     let dir = TempDir::new("floatink-collapse");
     let composed = fixture(
         &dir,
-        &format!("{}{}", outer2(&floating_nested(2, Some("4"), false)), para("AFTER")),
+        &format!(
+            "{}{}",
+            outer2(&floating_nested(2, Some("4"), false)),
+            para("AFTER")
+        ),
     );
     assert_eq!(
         baselines(&composed),
