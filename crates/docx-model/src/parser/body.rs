@@ -30,10 +30,13 @@ use super::{ParseContext, Scanner, feature_other, is_allowlisted};
 /// Parse the `w:body` of the document part into sections.
 ///
 /// Section boundaries: a `w:sectPr` inside a paragraph's `pPr`
-/// closes the section that paragraph belongs to; the body-level
-/// trailing `w:sectPr` closes the last section. Without any
-/// `sectPr` the document is one section with default properties
-/// (I-02: `sections` is never empty).
+/// closes the section that paragraph belongs to. A `w:sectPr` that
+/// is a direct child of the body does NOT close anything (T28x law
+/// L1, measured on the LO golden master): the top-level sectPrs
+/// merge, per element with the last carrier winning, into the
+/// properties of the FINAL section. Without any `sectPr` the
+/// document is one section with the fallback properties (I-02:
+/// `sections` is never empty).
 pub(crate) fn parse_body(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -43,6 +46,8 @@ pub(crate) fn parse_body(
 
     let mut sections: Vec<Section> = Vec::new();
     let mut open = OpenSection::default();
+    // T28x L1: the merged properties of the final section.
+    let mut body_props = SectionProps::default();
 
     loop {
         let event = scanner.next()?;
@@ -50,7 +55,15 @@ pub(crate) fn parse_body(
         match event {
             Event::Start(element) | Event::Empty(element) => {
                 context.count_rsid_attributes(&element);
-                handle_body_element(scanner, context, &element, &mut sections, &mut open, empty)?;
+                handle_body_element(
+                    scanner,
+                    context,
+                    &element,
+                    &mut sections,
+                    &mut open,
+                    &mut body_props,
+                    empty,
+                )?;
             }
             Event::End(element) if element.name().as_ref() == "w:body" => break,
             Event::Eof => return Err(scanner.xml_error()),
@@ -61,10 +74,11 @@ pub(crate) fn parse_body(
 
     expect_document_close(scanner)?;
 
-    // The last section: still open when no trailing `sectPr`
-    // closed it. A phantom empty one is never appended.
+    // The last section: closed by the merged top-level sectPrs (or
+    // by the fallback properties when the body carries none). A
+    // phantom empty one is never appended.
     if !open.body.is_empty() || sections.is_empty() {
-        sections.push(open.finalize(SectionProps::default()));
+        sections.push(open.finalize(body_props));
     }
     Ok(sections)
 }
@@ -75,6 +89,7 @@ fn handle_body_element(
     element: &BytesStart<'_>,
     sections: &mut Vec<Section>,
     open: &mut OpenSection,
+    body_props: &mut SectionProps,
     empty: bool,
 ) -> Result<(), ModelError> {
     match element.name().as_ref() {
@@ -93,12 +108,15 @@ fn handle_body_element(
             open.body.push(Block::Table(table));
         }
         "w:sectPr" => {
+            // T28x law L1: a top-level sectPr is not a section
+            // break - it merges into the final section's
+            // properties, per element, the last carrier winning.
             let props = if empty {
                 SectionProps::default()
             } else {
                 parse_section(scanner, context)?
             };
-            sections.push(open.finalize(props));
+            body_props.merge_later(props);
         }
         name if is_allowlisted(name) => {
             context.note_skipped(name);
@@ -121,8 +139,11 @@ struct OpenSection {
 
 impl OpenSection {
     /// Close the open section with the given properties and reset
-    /// for the next one.
+    /// for the next one. The properties are normalized to their
+    /// effective values first (T28x law L2: no `w:pgSz` means the
+    /// fallback Letter page).
     fn finalize(&mut self, props: SectionProps) -> Section {
+        let props = props.effective();
         Section {
             page: props.page,
             headers_footers: props.headers_footers,

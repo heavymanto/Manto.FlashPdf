@@ -28,9 +28,10 @@ use super::{ParseContext, Scanner, feature_other, is_allowlisted, on_off};
 
 /// The section-level properties carried by one `w:sectPr`.
 /// `Default` is what a document without `sectPr` gets (I-02: the
-/// model represents what the document declares): a zeroed page
-/// setup. Built by hand because `PageSetup` (vocabulary, T06)
-/// does not implement `Default`.
+/// model represents what the document declares): the ECMA-376
+/// fallback page - Letter, all text margins 1440 twips (T28x laws
+/// L2/L3, measured on the LO golden master). Built by hand because
+/// `PageSetup` (vocabulary, T06) does not implement `Default`.
 pub(crate) struct SectionProps {
     pub(crate) page: PageSetup,
     pub(crate) headers_footers: HeadersFooters,
@@ -40,7 +41,16 @@ pub(crate) struct SectionProps {
     /// R-15: a `w:cols` was already read in this sectPr - the
     /// first wins, the duplicates are ignored.
     pub(crate) seen_cols: bool,
+    /// T28x L1: this sectPr carries a `w:pgSz` (merge presence).
+    pub(crate) has_pgsz: bool,
+    /// T28x L1: this sectPr carries a `w:pgMar` (merge presence).
+    pub(crate) has_pgmar: bool,
 }
+
+/// The fallback text margin of a missing `w:pgMar` attribute
+/// (T28x law L3: LO defaults every missing side to 1440 twips,
+/// including left/right - not the ECMA 1800).
+const DEFAULT_MARGIN: Twips = Twips::new(1440);
 
 impl Default for SectionProps {
     fn default() -> Self {
@@ -49,13 +59,89 @@ impl Default for SectionProps {
                 width: Twips::default(),
                 height: Twips::default(),
                 orientation: Orientation::default(),
-                margins: Margins::default(),
+                margins: Margins {
+                    top: DEFAULT_MARGIN,
+                    right: DEFAULT_MARGIN,
+                    bottom: DEFAULT_MARGIN,
+                    left: DEFAULT_MARGIN,
+                    header: Twips::default(),
+                    footer: Twips::default(),
+                    gutter: Twips::default(),
+                },
             },
             headers_footers: HeadersFooters::default(),
             columns: ColumnLayout::default(),
             title_page: false,
             seen_cols: false,
+            has_pgsz: false,
+            has_pgmar: false,
         }
+    }
+}
+
+impl SectionProps {
+    /// T28x law L1: merge a later top-level `w:sectPr` into this
+    /// one - per element, the last carrier wins; elements the later
+    /// sectPr does not carry keep the earlier value.
+    pub(crate) fn merge_later(&mut self, later: SectionProps) {
+        if later.has_pgsz {
+            self.page.width = later.page.width;
+            self.page.height = later.page.height;
+            self.page.orientation = later.page.orientation;
+            self.has_pgsz = true;
+        }
+        if later.has_pgmar {
+            self.page.margins = later.page.margins;
+            self.has_pgmar = true;
+        }
+        merge_slot(
+            &mut self.headers_footers.default_header,
+            later.headers_footers.default_header,
+        );
+        merge_slot(
+            &mut self.headers_footers.default_footer,
+            later.headers_footers.default_footer,
+        );
+        merge_slot(
+            &mut self.headers_footers.even_header,
+            later.headers_footers.even_header,
+        );
+        merge_slot(
+            &mut self.headers_footers.even_footer,
+            later.headers_footers.even_footer,
+        );
+        merge_slot(
+            &mut self.headers_footers.first_header,
+            later.headers_footers.first_header,
+        );
+        merge_slot(
+            &mut self.headers_footers.first_footer,
+            later.headers_footers.first_footer,
+        );
+        if later.seen_cols {
+            self.columns = later.columns;
+            self.seen_cols = true;
+        }
+        self.title_page |= later.title_page;
+    }
+
+    /// T28x law L2: a section whose (merged) sectPr carries no
+    /// `w:pgSz` gets the fallback page - Letter 12240x15840
+    /// portrait. No inheritance across sections (probe P3: the
+    /// page after an A4 section without pgSz is Letter).
+    pub(crate) fn effective(mut self) -> Self {
+        if !self.has_pgsz {
+            self.page.width = Twips::new(12240);
+            self.page.height = Twips::new(15840);
+            self.page.orientation = Orientation::Portrait;
+        }
+        self
+    }
+}
+
+fn merge_slot(slot: &mut Option<String>, later: Option<String>) {
+    if later.is_some() {
+        *slot = later;
     }
 }
 
@@ -99,22 +185,27 @@ fn handle_section_element(
                 Some("landscape") => Orientation::Landscape,
                 _ => Orientation::Portrait,
             };
+            props.has_pgsz = true;
             scanner.skip_content(empty)?;
         }
         "w:pgMar" => {
+            // T28x law L3: a missing text-side attribute defaults
+            // to 1440 twips (measured on the LO golden master; the
+            // header/footer/gutter defaults are unmeasured and
+            // stay at zero - declared lacuna).
             props.page.margins = Margins {
                 top: scanner
                     .attribute_twips(element, "w:top")?
-                    .unwrap_or_default(),
+                    .unwrap_or(DEFAULT_MARGIN),
                 right: scanner
                     .attribute_twips(element, "w:right")?
-                    .unwrap_or_default(),
+                    .unwrap_or(DEFAULT_MARGIN),
                 bottom: scanner
                     .attribute_twips(element, "w:bottom")?
-                    .unwrap_or_default(),
+                    .unwrap_or(DEFAULT_MARGIN),
                 left: scanner
                     .attribute_twips(element, "w:left")?
-                    .unwrap_or_default(),
+                    .unwrap_or(DEFAULT_MARGIN),
                 header: scanner
                     .attribute_twips(element, "w:header")?
                     .unwrap_or_default(),
@@ -125,6 +216,7 @@ fn handle_section_element(
                     .attribute_twips(element, "w:gutter")?
                     .unwrap_or_default(),
             };
+            props.has_pgmar = true;
             scanner.skip_content(empty)?;
         }
         "w:headerReference" | "w:footerReference" => {
