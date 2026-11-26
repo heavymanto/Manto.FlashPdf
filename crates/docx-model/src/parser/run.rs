@@ -62,6 +62,13 @@ pub(crate) struct FieldState {
 struct OpenField {
     separated: bool,
     produced: bool,
+    /// T28x-c: whether the accumulating instruction classifies the
+    /// field as evaluable (PAGE/NUMPAGES) - decided when the
+    /// `separate` arrives, from the instruction accumulated so far.
+    /// An evaluable part field suppresses its cached result (the
+    /// engine's fresh value replaces it); a non-evaluable one flows
+    /// the cache like the T22c body law.
+    evaluable: bool,
 }
 
 impl FieldState {
@@ -72,12 +79,23 @@ impl FieldState {
         }
     }
 
-    /// The body law (T22c, law C1): text flows when no field is
-    /// open, or when every open field has seen its `separate` -
-    /// the instruction region of an outer field hides the cached
-    /// result of a nested one.
-    fn text_flows(&self) -> bool {
-        self.open.iter().all(|field| field.separated)
+    /// The flow law (T22c law C1 for the body; T28x-c for the
+    /// parts): text flows when every open field has seen its
+    /// `separate` - the instruction region of an outer field hides
+    /// the cached result of a nested one. In a part, the cached
+    /// result of an EVALUABLE field (PAGE/NUMPAGES, decided at the
+    /// `separate`) stays suppressed too: the engine's fresh
+    /// per-page value replaces it, while everything else flows the
+    /// cache (measured on the LO golden master - a lying
+    /// SECTIONPAGES cache of "9" renders 9 on every page).
+    fn text_flows(&self, context: &ParseContext) -> bool {
+        if context.is_part() {
+            self.open
+                .iter()
+                .all(|field| field.separated && !field.evaluable)
+        } else {
+            self.open.iter().all(|field| field.separated)
+        }
     }
 
     /// One visible run content was pushed: it belongs to the cached
@@ -99,16 +117,14 @@ fn is_evaluable(instruction: &str) -> bool {
     })
 }
 
-/// Whether one visible run content may render (T22c): a part hides
-/// everything inside an open field (T20b - the cached value is
-/// replaced by the evaluated placeholder), the body flows the cached
-/// region of every fully separated field (law C1).
+/// Whether one visible run content may render (T22c body, T28x-c
+/// parts): a part hides everything inside an open evaluable field
+/// (T20b - the cached value is replaced by the evaluated
+/// placeholder) and flows the cached region of every fully
+/// separated non-evaluable one; the body flows the cached region of
+/// every fully separated field (law C1).
 fn content_flows(fields: &FieldState, context: &ParseContext) -> bool {
-    if context.is_part() {
-        fields.open.is_empty()
-    } else {
-        fields.text_flows()
-    }
+    fields.text_flows(context)
 }
 
 /// Parse one `w:r` whose `Start` was just read.
@@ -188,23 +204,23 @@ pub(crate) fn parse_run(
                                 fields.open.push(OpenField {
                                     separated: false,
                                     produced: false,
+                                    evaluable: false,
                                 });
                             }
                             Some("end") => {
-                                // T22c (law C1): in the body the
-                                // field with a cached result has
-                                // already flowed it - the honest
-                                // reason stands only when the
+                                // T22c (law C1) + T28x-c (the part
+                                // cache law): in the body, and in a
+                                // part for a field whose cached
+                                // result has already flowed, the
+                                // honest reason stands only when the
                                 // cached result is missing. A part
-                                // keeps the T20b law: a field that
-                                // closes at depth zero is classified
-                                // by its instruction - PAGE/NUMPAGES
-                                // become a placeholder the engine
-                                // evaluates per page, anything else
-                                // keeps the honest reason - and the
-                                // placeholder lands in this run, the
-                                // one that carries the closing
-                                // `fldChar end`.
+                                // still classifies evaluable
+                                // instructions at depth zero -
+                                // PAGE/NUMPAGES become a placeholder
+                                // the engine evaluates per page -
+                                // and the placeholder lands in this
+                                // run, the one that carries the
+                                // closing `fldChar end`.
                                 if let Some(field) = fields.open.pop() {
                                     if context.is_part() {
                                         if fields.open.is_empty() {
@@ -213,7 +229,7 @@ pub(crate) fn parse_run(
                                                 run.content.push(RunContent::Field(FieldRef {
                                                     instruction,
                                                 }));
-                                            } else {
+                                            } else if !field.separated || !field.produced {
                                                 context.note_unsupported(Feature::Field);
                                             }
                                             fields.instruction.clear();
@@ -224,10 +240,18 @@ pub(crate) fn parse_run(
                                 }
                             }
                             // "separate": the cached result starts
-                            // here (T22c, law C1).
+                            // here (T22c, law C1); in a part this is
+                            // also where the field's evaluability is
+                            // decided (T28x-c) - the instruction's
+                            // first token has arrived by now, and it
+                            // decides whether the cache flows or the
+                            // fresh value replaces it.
                             Some("separate") => {
                                 if let Some(field) = fields.open.last_mut() {
                                     field.separated = true;
+                                    if context.is_part() {
+                                        field.evaluable = is_evaluable(fields.instruction.trim());
+                                    }
                                 }
                             }
                             // Other markers are markers only.

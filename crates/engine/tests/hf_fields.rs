@@ -365,22 +365,32 @@ fn page_number_is_document_wide_across_sections() {
     }
 }
 
-// --- every other instruction stays honest ---------------------------------------
+// --- every other instruction renders its cached result (T28x-c) ------------------
 
 #[test]
-fn date_field_footer_stays_unrendered() {
-    // Control (green today, must stay green): only PAGE and NUMPAGES
-    // are evaluable - a DATE footer keeps the honest `Feature::Field`
-    // at the part location and renders nothing (T20a behavior).
+fn date_field_footer_flows_its_cached_result() {
+    // T28x-c (flip of the old T20a pin, documented in the GREEN):
+    // a DATE footer with a cached result renders it - LO renders
+    // the cache of everything it does not evaluate per page, and
+    // the parity gap on DATE (LO evaluates the date itself) is the
+    // declared T24 channel lacuna, not a fallback reason.
     let dir = TempDir::new("hf-fields-date");
-    let spec = base(&["Corpo"]).with_footer(&field_footer(RPR, "del ", "DATE", "10/11/2026"));
+    // The cache text sticks to the fixture face's glyphs (the probe
+    // letters plus 1-3): the law under test is the flow, not the
+    // date format.
+    let spec = base(&["Corpo"]).with_footer(&field_footer(RPR, "del ", "DATE", "3"));
     let composed = compose(&dir, &spec);
-    assert!(
-        reasons(&composed).contains(&"Field@word/footer1.xml".to_string()),
-        "expected Field@word/footer1.xml, got {:?}",
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a cached DATE field is no reason, got {:?}",
         reasons(&composed)
     );
     let page = &composed.document.pages[0];
-    assert!(!has_line_at(page, 16434));
+    assert_eq!(
+        line_glyphs(page, 16434),
+        glyph_ids("del 3"),
+        "the cached result renders in the footer line"
+    );
     assert!(has_line_at(page, 896));
 }
