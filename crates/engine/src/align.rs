@@ -23,6 +23,7 @@
 use docx_model::Alignment;
 use mantoconvert_units::Twips;
 use pdf_out::{ActualTextSpan, PlacedGlyph, PlacedRun, RenderImage, RenderMath};
+use shaping::LineMetrics;
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
 /// from zero. Declared duplication of `shaping`/`layout`: the
@@ -100,6 +101,10 @@ pub struct MarkerRun {
     /// precomposed letters (a custom `lvlText` is free text), so the
     /// marker walks the decomposition law like every line.
     pub actual: Vec<LineActualSpan>,
+    /// The shaped marker's own line metrics (T28v, ratifica
+    /// differita): the marker is a real run on the line it leads,
+    /// so these join the R-02 metrics of that line (field-wise max).
+    pub marker_metrics: LineMetrics,
     /// X offset from the box left, in twips: `-hanging` of the
     /// level (golden law L1, `TMP\t16\passo0\word-level-report.txt`).
     pub x_offset_tw: i32,

@@ -1855,9 +1855,14 @@ pub(crate) fn compose_document(
                 // The marker belongs to the paragraph's first line,
                 // whatever segment produced it (T16c): `take` hands
                 // it to the first segment that composes lines.
+                // T28v: the marker's own metrics join that line's
+                // R-02 metrics - the field-wise max of the two (a
+                // marker on the default face is a no-op, the corpus
+                // pilcrow pattern).
                 if let Some(marker) = marker.take()
-                    && let Some((_, composed)) = pairs.first_mut()
+                    && let Some((flow, composed)) = pairs.first_mut()
                 {
+                    flow.metrics = merge_metrics(flow.metrics, marker.marker_metrics);
                     composed.marker = Some(marker);
                 }
                 // T21b (law L1): the line-level footnote references -
@@ -4702,6 +4707,13 @@ impl Walk<'_> {
         let Some(broken) = shaped.break_lines(f64::INFINITY).into_iter().next() else {
             return Ok(None);
         };
+        // T28v (measured black-box, ATT2 bullets): the marker is a
+        // real run on the line it leads, so its face's metrics join
+        // the R-02 line metrics of that first line - the caller
+        // merges them field-wise into the line the marker attaches
+        // to. The corpus decimal markers shape on the default face:
+        // identical metrics, the merge is a no-op there.
+        let marker_metrics = broken.metrics;
         let marker_upem = table.face_metrics(font_index).units_per_em;
         let marker_run = LineRun {
             font: font_index,
@@ -4735,6 +4747,7 @@ impl Walk<'_> {
             glyphs,
             actual,
             x_offset_tw: -level.hanging_tw.get(),
+            marker_metrics,
         }))
     }
 }

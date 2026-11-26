@@ -501,6 +501,13 @@ fn the_numbering_marker_keeps_natural_advances() {
     // the biased origin.
     let marker = MarkerRun {
         run: run(0),
+        // The placement law never reads the marker metrics (the
+        // T28v field feeds the composition merge, not the pen).
+        marker_metrics: shaping::LineMetrics {
+            ascent_pt: 0.0,
+            descent_pt: 0.0,
+            single_tw: 0,
+        },
         glyphs: vec![
             LineGlyph {
                 id: 7,
