@@ -827,9 +827,15 @@ pub fn png(width: u32, height: u32, color_type: u8, row: &[u8]) -> Vec<u8> {
 }
 
 /// The chunk assembly shared by the PNG builders: signature, IHDR
-/// (8-bit depth, no interlace, the given color type), one IDAT of
-/// the (already filtered) raw scanline stream, IEND.
-fn png_from_raw(width: u32, height: u32, color_type: u8, raw: &[u8]) -> Vec<u8> {
+/// (8-bit depth, the given color type and interlace flag), one IDAT
+/// of the (already filtered) raw scanline stream, IEND.
+fn png_from_raw_interlaced(
+    width: u32,
+    height: u32,
+    color_type: u8,
+    raw: &[u8],
+    interlace: u8,
+) -> Vec<u8> {
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
@@ -837,13 +843,20 @@ fn png_from_raw(width: u32, height: u32, color_type: u8, raw: &[u8]) -> Vec<u8> 
     ihdr.push(color_type);
     ihdr.push(0); // compression: deflate
     ihdr.push(0); // filter: adaptive
-    ihdr.push(0); // interlace: none
+    ihdr.push(interlace);
     let mut out = Vec::new();
     out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
     out.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
     out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(raw)));
     out.extend_from_slice(&png_chunk(b"IEND", &[]));
     out
+}
+
+/// The non-interlaced assembly (T19/T28e): signature, IHDR (8-bit
+/// depth, no interlace, the given color type), one IDAT of the
+/// (already filtered) raw scanline stream, IEND.
+fn png_from_raw(width: u32, height: u32, color_type: u8, raw: &[u8]) -> Vec<u8> {
+    png_from_raw_interlaced(width, height, color_type, raw, 0)
 }
 
 /// The Paeth predictor of the PNG filters (the fixture side of the
@@ -911,6 +924,79 @@ pub fn png_filtered(
 /// on the expected-size guard before any allocation.
 pub fn lying_png(width: u32, height: u32, color_type: u8) -> Vec<u8> {
     png_from_raw(width, height, color_type, b"tiny")
+}
+
+/// The lying IHDR of `lying_png`, interlaced (T28x-b): the guard
+/// must fire before any Adam7 pass is read.
+pub fn lying_png_interlaced(width: u32, height: u32, color_type: u8) -> Vec<u8> {
+    png_from_raw_interlaced(width, height, color_type, b"tiny", 1)
+}
+
+/// The Adam7 pass geometry: (x offset, y offset, x stride, y
+/// stride), per RFC 2083.
+const ADAM7: [(usize, usize, usize, usize); 7] = [
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+];
+
+/// An interlaced (Adam7) PNG (T28x-b): the clean `rows` (pixel
+/// bytes only, one entry per scanline) are re-ordered into the
+/// seven passes; every row of pass `p` is forward-filtered with
+/// `pass_filters[p]` (one uniform filter per pass). The exact
+/// inverse of the production de-interlacing decode.
+pub fn png_interlaced(
+    width: u32,
+    height: u32,
+    color_type: u8,
+    rows: &[Vec<u8>],
+    pass_filters: &[u8; 7],
+) -> Vec<u8> {
+    let bpp = png_bytes_per_pixel(color_type);
+    assert_eq!(rows.len(), height as usize, "one row per scanline");
+    let w = width as usize;
+    let h = height as usize;
+    let mut raw = Vec::new();
+    for (p, &(x0, y0, dx, dy)) in ADAM7.iter().enumerate() {
+        let pw = if w > x0 { (w - x0 + dx - 1) / dx } else { 0 };
+        let ph = if h > y0 { (h - y0 + dy - 1) / dy } else { 0 };
+        if pw == 0 || ph == 0 {
+            continue;
+        }
+        let stride = pw * bpp;
+        let mut prev = vec![0u8; stride];
+        for j in 0..ph {
+            let y = y0 + j * dy;
+            let clean: Vec<u8> = (0..pw)
+                .flat_map(|i| {
+                    let x = x0 + i * dx;
+                    rows[y][x * bpp..x * bpp + bpp].to_vec()
+                })
+                .collect();
+            let filter = pass_filters[p];
+            raw.push(filter);
+            for i in 0..stride {
+                let a = if i >= bpp { clean[i - bpp] } else { 0 };
+                let b = prev[i];
+                let c = if i >= bpp { prev[i - bpp] } else { 0 };
+                let predicted = match filter {
+                    0 => 0,
+                    1 => a,
+                    2 => b,
+                    3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
+                    4 => paeth_predictor(a, b, c),
+                    other => panic!("unknown PNG filter {other}"),
+                };
+                raw.push(clean[i].wrapping_sub(predicted));
+            }
+            prev = clean;
+        }
+    }
+    png_from_raw_interlaced(width, height, color_type, &raw, 1)
 }
 
 /// A PNG of one flat color: every pixel byte is `byte`.
