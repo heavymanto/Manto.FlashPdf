@@ -464,7 +464,17 @@ impl Styles {
         TableResolution {
             borders,
             cell_margins,
-            indent: table.props.indent.or(chain.and_then(|chain| chain.indent)),
+            // T28x-d (the letters' OGGETTO tables, clean-pair probe
+            // on the LO golden master): a table WITHOUT a
+            // `w:tblStyle` reference does not read the default
+            // table style's `tblInd` - the border edge sits at the
+            // margin. The cell margins still resolve through the
+            // default style; an explicit reference (even toward the
+            // default style itself) restores the chain indent.
+            indent: match table.style_id {
+                Some(_) => table.props.indent.or(chain.and_then(|chain| chain.indent)),
+                None => table.props.indent,
+            },
         }
     }
 

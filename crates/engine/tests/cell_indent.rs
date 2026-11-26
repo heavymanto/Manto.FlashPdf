@@ -120,7 +120,8 @@ fn compose(dir: &TempDir, paragraph: &str) -> engine::Composed {
 #[test]
 fn left_indent_shifts_the_cell_pen_and_thread() {
     // CI1 (the ATT2 root cause, `w:ind left="142"`): the pen moves to
-    // 720 + 142 = 862 (plus the bias) and the thread narrows to 3642
+    // 828 + 142 = 970 (plus the bias; the T28x-d styleless edge law
+    // moved the content box from 720 to margin + cellMar = 828) and the thread narrows to 3642
     // tw - still 5 words + 4 spaces (3520), so 10 words break 5/5 on
     // two lines, every line at the same pen.
     let dir = TempDir::new("cell-left142");
@@ -130,7 +131,7 @@ fn left_indent_shifts_the_cell_pen_and_thread() {
     for line in lines {
         assert_eq!(
             line.runs[0].x_tw.get(),
-            864,
+            972,
             "the pen sits at the content box plus the indent (plus the bias)"
         );
     }
@@ -139,8 +140,8 @@ fn left_indent_shifts_the_cell_pen_and_thread() {
 
 #[test]
 fn left_indent_narrows_the_cell_wrap() {
-    // CI1 with a wide indent: left=800 moves the pen to 1520 (plus
-    // the bias) and narrows the thread to 2984 tw - 4 words + 3
+    // CI1 with a wide indent: left=800 moves the pen to 1628 (plus
+    // the bias, the T28x-d box at 828) and narrows the thread to 2984 tw - 4 words + 3
     // spaces (2805) fit, 5 (3520) do not - so 10 words break 4/4/2.
     let dir = TempDir::new("cell-left800");
     let composed = compose(&dir, &para(r#"<w:ind w:left="800"/>"#, &words(10)));
@@ -149,7 +150,7 @@ fn left_indent_narrows_the_cell_wrap() {
     for line in lines {
         assert_eq!(
             line.runs[0].x_tw.get(),
-            1522,
+            1630,
             "the pen sits at box + 800 + bias"
         );
     }
@@ -168,7 +169,7 @@ fn right_indent_narrows_the_cell_wrap_from_the_right() {
     for line in lines {
         assert_eq!(
             line.runs[0].x_tw.get(),
-            722,
+            830,
             "the pen stays at the box left"
         );
     }
@@ -178,7 +179,7 @@ fn right_indent_narrows_the_cell_wrap_from_the_right() {
 #[test]
 fn first_line_indents_only_the_first_cell_line() {
     // CI3 (the cellind probe): firstLine=800 shifts ONLY the first
-    // line to 1520 (plus the bias) inside its own 2984 tw box (4
+    // line to 1628 (plus the bias, the T28x-d box at 828) inside its own 2984 tw box (4
     // words); the wrapped lines sit at the box left (plus the bias)
     // on the full 3784 tw thread (5 words) - 10 words break 4/5/1.
     let dir = TempDir::new("cell-firstline");
@@ -187,14 +188,14 @@ fn first_line_indents_only_the_first_cell_line() {
     assert_eq!(lines.len(), 3, "4 + 5 + 1 words on three lines");
     assert_eq!(
         lines[0].runs[0].x_tw.get(),
-        1522,
+        1630,
         "the first line sits at box + firstLine + bias"
     );
     assert_eq!(lines[0].runs[0].glyphs.len(), 27, "4 words + 3 spaces");
     for line in &lines[1..] {
         assert_eq!(
             line.runs[0].x_tw.get(),
-            722,
+            830,
             "the wrapped lines sit at the box left"
         );
     }
@@ -204,8 +205,8 @@ fn first_line_indents_only_the_first_cell_line() {
 #[test]
 fn hanging_extends_the_first_cell_line_into_the_zone() {
     // CI4 (the cellind probe): left=400 hanging=1000 - the first line
-    // boxes at 720 + 400 - 1000 = 120 (plus the bias) on a 4384 tw
-    // thread (6 words + 5 spaces = 4235), the wrapped lines at 1120
+    // boxes at 828 + 400 - 1000 = 228 (plus the bias, the T28x-d box) on a 4384 tw
+    // thread (6 words + 5 spaces = 4235), the wrapped lines at 1228
     // (plus the bias) on 3384 tw (4 words) - 10 words break 6/4.
     // (Fixture correction: the first-line width is
     // box - left + hanging - the zone is the indent area, the frozen
@@ -220,13 +221,13 @@ fn hanging_extends_the_first_cell_line_into_the_zone() {
     assert_eq!(lines.len(), 2, "6 + 4 words on two lines");
     assert_eq!(
         lines[0].runs[0].x_tw.get(),
-        122,
+        230,
         "the first line reaches into the zone up to box + left - hanging + bias"
     );
     assert_eq!(lines[0].runs[0].glyphs.len(), 41, "6 words + 5 spaces");
     assert_eq!(
         lines[1].runs[0].x_tw.get(),
-        1122,
+        1230,
         "the wrapped line sits at box + left + bias"
     );
     assert_eq!(lines[1].runs[0].glyphs.len(), 27, "4 words + 3 spaces");

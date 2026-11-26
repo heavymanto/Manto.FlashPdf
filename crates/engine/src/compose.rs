@@ -3439,7 +3439,9 @@ fn compose_table(
     let margins = resolution.cell_margins;
     // T28k law L7 / T28h law L3: the left offset (computed before
     // the rows so the nested floating clamp reads it): `tblInd`
-    // minus the FIRST cell's left margin.
+    // minus the FIRST cell's left margin. T28x-d: a resolution with
+    // no indent at all (a styleless table - the default style's
+    // tblInd is inert there) places the border edge AT the margin.
     let first_left = table
         .rows
         .first()
@@ -3447,7 +3449,10 @@ fn compose_table(
         .and_then(|cell| cell.cell_margins.left)
         .unwrap_or(margins.left)
         .get();
-    let left_offset_tw = resolution.indent.map(|tw| tw.get()).unwrap_or(0) - first_left;
+    let left_offset_tw = match resolution.indent {
+        Some(ind) => ind.get() - first_left,
+        None => 0,
+    };
     let row_count = table.rows.len();
     let mut rows = Vec::with_capacity(row_count);
     for (ri, row) in table.rows.iter().enumerate() {
