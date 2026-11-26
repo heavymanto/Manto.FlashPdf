@@ -864,6 +864,21 @@ fn push_row(
     }));
 }
 
+/// T28u law L-B: remove the opening table's placed rows from the
+/// page under construction - the header chain moves the whole table
+/// start to the next page. The table places contiguously at the end
+/// of the page, so its single `PageTable` entry goes whole; the
+/// caller only asks after verifying every placed row sits inside
+/// the leading `tblHeader` run.
+fn retract_table_rows(current: &mut Vec<Placed>, table: usize) {
+    if let Some(pos) = current
+        .iter()
+        .rposition(|item| matches!(item, Placed::Table(entry) if entry.table == table))
+    {
+        current.remove(pos);
+    }
+}
+
 /// Close the page under construction (I-06): pages only
 /// materialize with content - a paragraph line, an endnote line
 /// or a placed table row. `first_page_of_section` (T20a): a page
@@ -2568,6 +2583,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 } else {
                     0
                 };
+                // T28u law L-B: the RAW leading `tblHeader` run (no
+                // inertness cap - the TASSI shape is all-header and
+                // still keeps together) chains every header row to
+                // the row after it; when the rows placed on the page
+                // all sit inside the run and the table opened BELOW
+                // the page top, the failing row drags them along.
+                let keep_run = if table.nested.is_none() {
+                    table.rows.iter().take_while(|row| row.tbl_header).count()
+                } else {
+                    0
+                };
+                // The boundary at which the table's first ORIGINAL
+                // row opened on the open page (None until then): the
+                // L-B move needs it strictly below the page's area
+                // top, else it would place the same rows again (the
+                // plain split of the T28c allhdr probe and of the
+                // 14-row all-header RIEPILOGO).
+                let mut open_b: Option<i32> = None;
                 let mut header_queue: std::collections::VecDeque<usize> = Default::default();
                 // Whether everything placed on the open page
                 // belongs to the repeated header run: the pending
@@ -2676,6 +2709,21 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             (top, reopened)
                         }
                     };
+                    // T28u law L-B: remember the boundary of the
+                    // table's genuine opening on this page (row 0,
+                    // no fragment, the table's first row ever) - the
+                    // header-keep move needs it strictly below the
+                    // page's area top, else the move would place the
+                    // same rows again (progress rule).
+                    if e_prev.is_none()
+                        && !header_copy
+                        && ri == 0
+                        && resume.is_none()
+                        && !table_started
+                        && open_b.is_none()
+                    {
+                        open_b = Some(b);
+                    }
                     // T28j law L2: the row's own top filetto (row 0
                     // reads the `top` border, a repeated header
                     // copy keeps its model row's value).
@@ -2726,6 +2774,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         && !current.is_empty()
                         && !page_only_header
                     {
+                        // T28u law L-B: when only the leading
+                        // `tblHeader` run placed (the walk cursor
+                        // still inside the run) and the table opened
+                        // below the page top, the failing row drags
+                        // the whole table start to the next page -
+                        // the header rows never stay alone at a page
+                        // bottom (REN3 TASSI). A table that opened
+                        // AT the page top splits plainly: the move
+                        // would place the same rows (the T28c allhdr
+                        // probe, the 14-row RIEPILOGO).
+                        let area_top =
+                            effective_area(frame, first_page_of_section, page_number(&pages)).0;
+                        let keep_move = keep_run > 0
+                            && ri <= keep_run
+                            && open_b.is_some_and(|b0| b0 > area_top);
+                        if keep_move {
+                            retract_table_rows(&mut current, ti);
+                        }
                         close_page(
                             &mut pages,
                             &mut current,
@@ -2737,6 +2803,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         last = None;
                         e_prev = None;
                         resume = None;
+                        open_b = None;
+                        if keep_move {
+                            ri = 0;
+                            table_started = false;
+                            header_queue.clear();
+                            page_only_header = false;
+                        }
                         continue;
                     }
                     let mut placement = place_row_lines(
@@ -2892,6 +2965,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // (the progress rule would have
                                 // placed the first line otherwise);
                                 // the row re-opens on the next page.
+                                // T28u law L-B: the header-keep move
+                                // (see the declared-box branch).
+                                let area_top = effective_area(
+                                    frame,
+                                    first_page_of_section,
+                                    page_number(&pages),
+                                )
+                                .0;
+                                let keep_move = keep_run > 0
+                                    && ri <= keep_run
+                                    && open_b.is_some_and(|b0| b0 > area_top);
+                                if keep_move {
+                                    retract_table_rows(&mut current, ti);
+                                }
                                 close_page(
                                     &mut pages,
                                     &mut current,
@@ -2903,9 +2990,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 last = None;
                                 e_prev = None;
                                 resume = None;
-                                // `ri` unchanged: the row restarts
-                                // from its top at the page-top
-                                // anchor.
+                                open_b = None;
+                                if keep_move {
+                                    ri = 0;
+                                    table_started = false;
+                                    header_queue.clear();
+                                    page_only_header = false;
+                                }
+                                // `ri` unchanged (no keep move): the
+                                // row restarts from its top at the
+                                // page-top anchor.
                             } else {
                                 // Line-granular split (L4): the
                                 // placed lines stay as a split
@@ -2952,6 +3046,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 );
                                 last = None;
                                 e_prev = None;
+                                open_b = None;
                                 resume = Some(remaining);
                             }
                         }
