@@ -209,15 +209,40 @@ fn chain_borders_from_child_margins_and_indent_from_parent() {
     assert_eq!(resolution.indent, Some(Twips::new(0)));
 }
 
-/// A table without `w:tblStyle` resolves through the default table
-/// style: margins and indent from Tabellanormale, no borders.
+/// A table without `w:tblStyle` does not read the default table
+/// style's `tblInd` (T28x-d, the letters' OGGETTO tables, measured
+/// black-box with the clean-pair probe on the LO golden master: the
+/// styleless table's text sits at margin + cellMar while the
+/// tblStyle-referenced one sits at the margin - the implicit
+/// default-style resolution carries the cell margins but NOT the
+/// indent, whose absent value leaves the border edge AT the margin).
+/// The cell margins still resolve through the default style; an
+/// explicit `w:tblStyle` - even toward the default style itself -
+/// restores the chain indent.
 #[test]
-fn table_without_style_resolves_the_default_table_style() {
+fn styleless_table_ignores_the_default_style_indent() {
     let (document, styles) = open(&table_document("", PLAIN_CELL), "");
     let resolution = styles.resolve_table(table_of(&document));
+    assert_eq!(
+        resolution.indent, None,
+        "the default style's tblInd is inert without a tblStyle reference"
+    );
+    assert_eq!(
+        resolution.cell_margins,
+        normal_margins(),
+        "the default style's cell margins still apply"
+    );
     assert_eq!(resolution.borders, TableBorders::default());
-    assert_eq!(resolution.cell_margins, normal_margins());
+
+    // The explicit reference restores the chain indent - even when
+    // it points at the default style itself.
+    let (document, styles) = open(
+        &table_document(r#"<w:tblStyle w:val="Tabellanormale"/>"#, PLAIN_CELL),
+        "",
+    );
+    let resolution = styles.resolve_table(table_of(&document));
     assert_eq!(resolution.indent, Some(Twips::new(0)));
+    assert_eq!(resolution.cell_margins, normal_margins());
 }
 
 /// An unknown `w:tblStyle` notes and resolves as if absent: the

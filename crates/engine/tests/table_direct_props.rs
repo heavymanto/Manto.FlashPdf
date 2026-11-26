@@ -249,6 +249,38 @@ fn direct_none_suppresses_the_grid() {
 }
 
 #[test]
+fn styleless_table_places_the_edge_at_the_margin() {
+    // T28x-d (the letters' OGGETTO tables, clean-pair probe on the
+    // LO golden master): a table WITHOUT `w:tblStyle` does not read
+    // the default table style's `tblInd` - the border edge sits at
+    // the margin, so the first cell's text lands at 720 + 108
+    // (cellMar) = 828. The Grigliatabella-referenced twin (chain
+    // ind=0) keeps the old edge at 720 - 108 = 612, its text at 720.
+    let dir = TempDir::new("styleless-edge");
+    let styleless = concat!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>"#,
+        r#"<w:tblLayout w:type="fixed"/></w:tblPr>"#,
+        r#"<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
+        r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>"#,
+        r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+        r#"<w:sz w:val="22"/></w:rPr><w:t>alpha</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
+    );
+    let composed = fixture(&dir, styleless);
+    // The cell text line: the one below the body line (baseline
+    // 896). Its run origin carries the law.
+    let cell_line = composed.document.pages[0]
+        .lines
+        .iter()
+        .find(|line| line.baseline_tw.get() != 896 && !line.runs.is_empty())
+        .expect("the cell text line exists");
+    assert_eq!(
+        cell_line.runs[0].x_tw.get(),
+        830,
+        "the styleless edge sits at the margin: text at margin + cellMar + 2 (the T22g pen origin)"
+    );
+}
+
+#[test]
 fn direct_ind_and_cellmar_place_the_border_edge() {
     // Laws L4/L5 (the ind170cm0 probe): tblInd 170 with a direct
     // left margin of 28 places the border edge at 720 + 170 - 28 =
