@@ -1541,7 +1541,26 @@ fn place_nested_rows(
         e_prev = Some(content_bottom);
     }
     // T28j law L3: the bottom band reads the `bottom` border.
-    let footprint_end = e_prev.map_or(boundary, |e| e + table.border_bottom_tw);
+    // T28s-ter law L-INK: a FLOATING table's footprint reads its
+    // own LAST-ROW band - the 2b effective aggregate, the table
+    // side max the cells' direct `w:tcBorders` bottoms - because
+    // the float's ink extends through those filets even under
+    // `none` table borders, and the pushed trailing paragraph of
+    // the host cell (T28o law O1: no beside lane) anchors the
+    // table exit at that ink (the REN3/ATT2 outer-exit fixtures
+    // measured the table-level reading 10 tw short; DDS1's lowest
+    // float is filet-less and stays exact - the max over the
+    // hosted floats is per float, never additive). The IN-FLOW
+    // footprint keeps the table-level band: its exit reads the
+    // row band through the 2b pile instead (a changed in-flow
+    // footprint would double the band under a pushed trailing
+    // paragraph - declared lacuna, zero measured instances).
+    let band_tw = if table.floating_y_tw.is_some() {
+        table.rows.last().map_or(0, |row| row.border_bottom_tw)
+    } else {
+        table.border_bottom_tw
+    };
+    let footprint_end = e_prev.map_or(boundary, |e| e + band_tw);
     (out, deepest, footprint_end)
 }
 
