@@ -962,8 +962,8 @@ pub fn png_interlaced(
     let h = height as usize;
     let mut raw = Vec::new();
     for (p, &(x0, y0, dx, dy)) in ADAM7.iter().enumerate() {
-        let pw = if w > x0 { (w - x0 + dx - 1) / dx } else { 0 };
-        let ph = if h > y0 { (h - y0 + dy - 1) / dy } else { 0 };
+        let pw = if w > x0 { (w - x0).div_ceil(dx) } else { 0 };
+        let ph = if h > y0 { (h - y0).div_ceil(dy) } else { 0 };
         if pw == 0 || ph == 0 {
             continue;
         }

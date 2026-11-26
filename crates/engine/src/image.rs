@@ -129,7 +129,9 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     if depth != 8 {
         return Err(format!("png: bit depth {depth}"));
     }
-    if interlace != 0 {
+    if interlace != 0 && color_type != 6 {
+        // The passthrough channel cannot carry interlaced data
+        // (declared lacuna, T28x-b): only the RGBA decode does.
         return Err("png: interlaced".to_string());
     }
     if idat.is_empty() {
@@ -137,8 +139,10 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     }
     let pixels = if color_type == 2 {
         PngPixels::PassthroughIdat(idat)
-    } else {
+    } else if interlace == 0 {
         decode_rgba(width, height, &idat)?
+    } else {
+        decode_rgba_adam7(width, height, &idat)?
     };
     Ok(PngImage {
         width_px: width,
@@ -198,6 +202,92 @@ fn decode_rgba(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, String
         rgb,
         alpha: if opaque { None } else { Some(alpha) },
     })
+}
+
+/// The Adam7 pass geometry: (x offset, y offset, x stride, y
+/// stride), per RFC 2083.
+const ADAM7: [(usize, usize, usize, usize); 7] = [
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+];
+
+/// The interlaced RGBA decode (T28x-b, the letter logos): the IDAT
+/// inflates ONCE, each Adam7 pass unfilters on its own reduced
+/// scanlines, and the pixels scatter into the full-resolution
+/// planes. The expected size (summed over the seven passes) is
+/// checked against the guard BEFORE the inflate - a lying IHDR must
+/// reject, never allocate.
+fn decode_rgba_adam7(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, String> {
+    let w = width as usize;
+    let h = height as usize;
+    let mut expected = 0u64;
+    for &(x0, y0, dx, dy) in &ADAM7 {
+        let (pw, ph) = pass_size(w, h, x0, y0, dx, dy);
+        if pw > 0 && ph > 0 {
+            expected += (ph * (1 + pw * 4)) as u64;
+        }
+    }
+    if expected > MAX_DECODED_BYTES {
+        return Err("png: image data too large".to_string());
+    }
+    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    let mut raw = Vec::with_capacity(expected as usize);
+    use std::io::Read;
+    inflater
+        .read_to_end(&mut raw)
+        .map_err(|_| "png: corrupt IDAT".to_string())?;
+    if raw.len() != expected as usize {
+        return Err("png: truncated image data".to_string());
+    }
+    let mut rgb = vec![0u8; w * h * 3];
+    let mut alpha = vec![0u8; w * h];
+    let mut opaque = true;
+    let mut cursor = 0usize;
+    for &(x0, y0, dx, dy) in &ADAM7 {
+        let (pw, ph) = pass_size(w, h, x0, y0, dx, dy);
+        if pw == 0 || ph == 0 {
+            continue;
+        }
+        let stride = pw * 4;
+        let mut prev = vec![0u8; stride];
+        for j in 0..ph {
+            let filter = raw[cursor];
+            if filter > 4 {
+                return Err("png: unknown row filter".to_string());
+            }
+            cursor += 1;
+            let row = &mut raw[cursor..cursor + stride];
+            cursor += stride;
+            unfilter_row(filter, row, &prev);
+            let y = y0 + j * dy;
+            let base = y * w;
+            for i in 0..pw {
+                let x = x0 + i * dx;
+                rgb[base * 3 + x * 3..base * 3 + x * 3 + 3].copy_from_slice(&row[i * 4..i * 4 + 3]);
+                let a = row[i * 4 + 3];
+                opaque = opaque && a == 0xFF;
+                alpha[base + x] = a;
+            }
+            prev.copy_from_slice(row);
+        }
+    }
+    Ok(PngPixels::SplitPlanes {
+        rgb,
+        alpha: if opaque { None } else { Some(alpha) },
+    })
+}
+
+/// The reduced dimensions of one Adam7 pass (zero when the pass
+/// falls entirely outside the image).
+fn pass_size(w: usize, h: usize, x0: usize, y0: usize, dx: usize, dy: usize) -> (usize, usize) {
+    let pw = if w > x0 { (w - x0).div_ceil(dx) } else { 0 };
+    let ph = if h > y0 { (h - y0).div_ceil(dy) } else { 0 };
+    (pw, ph)
 }
 
 /// Unfilters one PNG scanline IN PLACE (T28e): the five filters of
