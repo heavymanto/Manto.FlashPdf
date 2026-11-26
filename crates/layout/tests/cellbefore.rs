@@ -236,19 +236,24 @@ fn exact_box_keeps_the_before_anchor() {
 }
 
 #[test]
-fn center_excludes_the_leading_before() {
-    // L-BEFORE 4: the centering offset reads the lines-only stack
-    // (300), not the before-inclusive one (350): offset =
-    // floor((2000 - 300)/2) = 850, baseline = 1010 + 850 + 50 + 200
-    // = 2110. The inclusion reading would give floor(1650/2) = 825
-    // -> 2085; the bare reading (no before at all) 2060 (probe
-    // atl500_center: the LO delta stays -B, not -B/2).
+fn center_includes_the_leading_before() {
+    // T28w law (real-face replica of the REN3 boundary, 20+ points
+    // over H in 239..400 and 2000, before 0..100:
+    // `TMP\t28\t28w\arrival*.txt`): the centering stack INCLUDES
+    // the leading before - offset = floor((box - before - lines)/2),
+    // clamped at zero by the stack-fills-box guard. The T28s-bis
+    // "excluded" reading is REFUTED: its probe wrote
+    // `w:vAlign w:val="cen"` - not a valid ST_VerticalJc value, LO
+    // dropped it and every "center" variant rendered as top (the
+    // raw `before-law.txt`: cen == top at every before). Here:
+    // offset = floor((2000 - 350)/2) = 825, baseline = 1010 + 825 +
+    // 50 + 200 = 2085.
     let pages = run(&doc(vec![table(vec![row(
         vec![valign_before_cell(1, 50, VAlign::Center)],
         atleast(2000),
     )])]));
     let placed = &pages[0].tables[0].rows[0];
-    assert_eq!(baselines(placed), vec![2110]);
+    assert_eq!(baselines(placed), vec![2085]);
 }
 
 #[test]
