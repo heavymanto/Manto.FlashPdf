@@ -39,8 +39,8 @@ use std::collections::{BTreeMap, HashMap};
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color, ColumnLayout, DocProperties,
     Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, MathZone, NoteKind, Paragraph,
-    ParagraphProps, Run, RunContent, Section, TabAlignment, TabStop, Table, TableCell, TableWidth,
-    VMerge, VertAlign, WrapKind,
+    ParagraphProps, PosOrAlign, RelativeFrom, Run, RunContent, Section, TabAlignment, TabStop,
+    Table, TableCell, TableWidth, VMerge, VertAlign, WrapKind,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontOrigin, FontStore, FontStyle, VMetrics};
@@ -471,6 +471,22 @@ pub fn assemble_document(
                         floating: true,
                         behind_doc: img.position.behind_doc,
                     })
+                    // T28x-g: the section's header floats render on
+                    // every page of the section, page-absolute.
+                    .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
+                        section_hf
+                            .floating_images
+                            .iter()
+                            .map(|img| pdf_out::RenderImage {
+                                image: img.image_index,
+                                x_tw: mantoconvert_units::Twips::new(img.x_tw),
+                                y_tw: mantoconvert_units::Twips::new(img.y_tw),
+                                width_tw: mantoconvert_units::Twips::new(img.width_tw),
+                                height_tw: mantoconvert_units::Twips::new(img.height_tw),
+                                floating: true,
+                                behind_doc: img.behind_doc,
+                            })
+                    }))
                     .collect(),
                 textboxes: page
                     .textboxes
@@ -2025,6 +2041,7 @@ pub(crate) fn compose_document(
         } else {
             (None, None)
         };
+        let mut section_floats: Vec<HfFloatingImage> = Vec::new();
         let header = hf_slot(
             HfKind::Header,
             header_name,
@@ -2037,6 +2054,7 @@ pub(crate) fn compose_document(
             &mut fallback_reasons,
             package,
             &mut images,
+            &mut section_floats,
         )?;
         let footer = hf_slot(
             HfKind::Footer,
@@ -2050,6 +2068,7 @@ pub(crate) fn compose_document(
             &mut fallback_reasons,
             package,
             &mut images,
+            &mut section_floats,
         )?;
         let first_header = hf_slot(
             HfKind::Header,
@@ -2063,6 +2082,7 @@ pub(crate) fn compose_document(
             &mut fallback_reasons,
             package,
             &mut images,
+            &mut section_floats,
         )?;
         let first_footer = hf_slot(
             HfKind::Footer,
@@ -2076,6 +2096,7 @@ pub(crate) fn compose_document(
             &mut fallback_reasons,
             package,
             &mut images,
+            &mut section_floats,
         )?;
         let even_header = hf_slot(
             HfKind::Header,
@@ -2089,6 +2110,7 @@ pub(crate) fn compose_document(
             &mut fallback_reasons,
             package,
             &mut images,
+            &mut section_floats,
         )?;
         let even_footer = hf_slot(
             HfKind::Footer,
@@ -2102,6 +2124,7 @@ pub(crate) fn compose_document(
             &mut fallback_reasons,
             package,
             &mut images,
+            &mut section_floats,
         )?;
         // Law L5: the extents clamp the section's text area - the
         // DEFAULT pair on regular pages, the FIRST pair on the
@@ -2119,6 +2142,21 @@ pub(crate) fn compose_document(
             even_footer_top_tw: slot_clamp(&even_footer),
             even_active: document.even_and_odd_headers,
         };
+        // T28x-g: the section's floating images - the merged,
+        // deduplicated union of the six slots (a part composed for
+        // two slots lands twice; the same coordinates mean the same
+        // image).
+        let mut seen = std::collections::HashSet::new();
+        section_floats.retain(|image| {
+            seen.insert((
+                image.image_index,
+                image.x_tw,
+                image.y_tw,
+                image.width_tw,
+                image.height_tw,
+                image.behind_doc,
+            ))
+        });
         hf.push(SectionHf {
             title_page: section.title_page,
             even_headers: document.even_and_odd_headers,
@@ -2128,6 +2166,7 @@ pub(crate) fn compose_document(
             first_footer,
             even_header,
             even_footer,
+            floating_images: section_floats,
         });
     }
 
@@ -2177,7 +2216,7 @@ fn emu_to_twips(emu: i64) -> i32 {
 
 /// Which anchor a header/footer line belongs to (T20a): the header
 /// hangs from the top of the page, the footer sits on the bottom.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HfKind {
     Header,
     Footer,
@@ -2213,6 +2252,28 @@ impl FieldValues {
     }
 }
 
+/// One anchored (wrapNone) image placed by a header part (T28x-g,
+/// the letters' letterhead logos; laws measured black-box on the LO
+/// golden master, `TMP\t28\t28x\anchorlaw*_probe`): H is the page
+/// left margin plus the offset, V is the anchor paragraph's top
+/// plus the offset (the first paragraph's top sits at the `w:header`
+/// anchor, every preceding paragraph contributes its line step).
+#[derive(Debug, Clone)]
+pub struct HfFloatingImage {
+    /// Index into the interned image table.
+    pub image_index: usize,
+    /// Absolute page x, in twips.
+    pub x_tw: i32,
+    /// Absolute page y (top-down), in twips.
+    pub y_tw: i32,
+    /// Drawn width, in twips.
+    pub width_tw: i32,
+    /// Drawn height, in twips.
+    pub height_tw: i32,
+    /// Whether the anchor is behind the document text (Z-order).
+    pub behind_doc: bool,
+}
+
 /// The static header/footer of one section (T20a, I-08 amendment -
 /// ratifica differita alla chiusura campagna): the default header
 /// and footer slots that place on every page of the section, plus
@@ -2237,6 +2298,14 @@ pub struct SectionHf {
     /// The default footer slot, when the section effectively has
     /// one.
     pub footer: HfSlot,
+    /// The anchored (wrapNone) images of the section's header parts
+    /// (T28x-g, measured law): page-absolute coordinates, rendered
+    /// on every page of the section. The list is the merged,
+    /// deduplicated union of the slots - a first/even variant
+    /// carrying a DIFFERENT floating logo than its default twin
+    /// would over-render (declared lacuna, zero instances in the
+    /// measured documents).
+    pub floating_images: Vec<HfFloatingImage>,
     /// The first-page header slot (T28d): the section's own
     /// reference or the inherited one, per type like the default.
     pub first_header: HfSlot,
@@ -2860,6 +2929,7 @@ fn hf_slot(
     fallback_reasons: &mut Vec<FallbackReason>,
     package: &Package,
     images: &mut ImageTable,
+    floats: &mut Vec<HfFloatingImage>,
 ) -> Result<HfSlot, EngineError> {
     let Some(name) = part_name else {
         return Ok(HfSlot::Static(Vec::new()));
@@ -2873,7 +2943,7 @@ fn hf_slot(
             .iter()
             .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
     {
-        return Ok(HfSlot::Static(compose_hf_lines(
+        let (lines, part_floats) = compose_hf_lines(
             kind,
             Some(name),
             section,
@@ -2886,7 +2956,9 @@ fn hf_slot(
             None,
             package,
             images,
-        )?));
+        )?;
+        floats.extend(part_floats);
+        return Ok(HfSlot::Static(lines));
     }
     // T20b: the representative composition fixes the clamp (law L5
     // - the line metrics are value-independent, per-run font
@@ -2898,7 +2970,7 @@ fn hf_slot(
         page: 1,
         total_pages: 1,
     };
-    let lines = compose_hf_lines(
+    let (lines, part_floats) = compose_hf_lines(
         kind,
         Some(name),
         section,
@@ -2912,6 +2984,10 @@ fn hf_slot(
         package,
         images,
     )?;
+    // T28x-g: the floats are page-independent (absolute
+    // coordinates) - the representative's copy is the one that
+    // renders on every page.
+    floats.extend(part_floats);
     Ok(HfSlot::PerPage(PerPageHf {
         part: name.to_owned(),
         kind,
@@ -2966,7 +3042,10 @@ pub(crate) fn resolve_hf_pages(
             };
             for &page in &section_pages[section_index] {
                 let values = FieldValues { page, total_pages };
-                let lines = compose_hf_lines(
+                // T28x-g: the per-page recomposition carries the
+                // same page-independent floats as the representative
+                // - already collected there, dropped here.
+                let (lines, _) = compose_hf_lines(
                     per_page.kind,
                     Some(&per_page.part),
                     section,
@@ -3026,12 +3105,12 @@ fn compose_hf_lines(
     values: Option<&FieldValues>,
     package: &Package,
     images: &mut ImageTable,
-) -> Result<Vec<HfLine>, EngineError> {
+) -> Result<(Vec<HfLine>, Vec<HfFloatingImage>), EngineError> {
     let Some(name) = part_name else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     let Some(part) = document.header_footer_parts.get(name) else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     // T20b perimeter: a field in the part keeps it unrendered - the
     // parser already reported `Feature::Field` at this location, so
@@ -3041,7 +3120,7 @@ fn compose_hf_lines(
         .iter()
         .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
     {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     // T21a: a fn/en reference inside a header/footer part renders
     // nothing and says so - but the rest of the lines still compose
@@ -3074,6 +3153,10 @@ fn compose_hf_lines(
     // The lines of the whole part, in document order, with the
     // paragraph each belongs to.
     let mut stack: Vec<(usize, LineFlow, ComposedLine)> = Vec::new();
+    // T28x-g: the anchored (wrapNone) images collected during the
+    // walk, one (rhythm, image, v-offset) per anchor - the y resolves
+    // after the stack placement knows every paragraph's top.
+    let mut floats_pending: Vec<(usize, HfFloatingImage, i32)> = Vec::new();
     for paragraph in &part.paragraphs {
         // Each paragraph composes on the section's column box - the
         // same walk the cell composition follows (the cell twin of
@@ -3117,12 +3200,81 @@ fn compose_hf_lines(
             // own line, like a body figure (T19 law 5.2). An
             // anchored or textbox wrap inside a part keeps the
             // honest pre-T28d shape - zero instances, declared
-            // lacuna.
+            // lacuna. T28x-g narrows the anchored half: a wrapNone
+            // anchor in a HEADER part with the measured origins (H
+            // margin, V paragraph) places as a page-absolute
+            // floating image - everything else keeps the reason.
             if let Some(image_ref) = &segment.image {
+                if let WrapKind::Floating(position) = &image_ref.wrap {
+                    // The measured law (header only): H = left
+                    // margin + offset (align left reads as zero),
+                    // V = anchor paragraph top + offset.
+                    let measured = kind == HfKind::Header
+                        && matches!(position.horizontal.relative_from, RelativeFrom::Margin)
+                        && matches!(position.vertical.relative_from, RelativeFrom::Paragraph);
+                    let h_offset = match &position.horizontal.pos_or_align {
+                        PosOrAlign::Offset(tw) => Some(*tw),
+                        PosOrAlign::Align(keyword) if keyword == "left" => Some(0),
+                        _ => None,
+                    };
+                    let v_offset = match &position.vertical.pos_or_align {
+                        PosOrAlign::Offset(tw) => Some(*tw),
+                        _ => None,
+                    };
+                    // The measured placement, when every condition
+                    // of the law holds.
+                    let placement = match (measured, h_offset, v_offset) {
+                        (true, Some(h_off), Some(v_off)) => Some((h_off, v_off)),
+                        _ => None,
+                    };
+                    if let Some((h_off, v_off)) = placement {
+                        match images.intern(package, &image_ref.part, name, fallback_reasons)? {
+                            Some(index) => {
+                                floats_pending.push((
+                                    rhythm_index,
+                                    HfFloatingImage {
+                                        image_index: index,
+                                        x_tw: page.margins.left.get() + h_off,
+                                        y_tw: 0,
+                                        width_tw: emu_to_twips(position.extent_cx),
+                                        height_tw: emu_to_twips(position.extent_cy),
+                                        behind_doc: position.behind_doc,
+                                    },
+                                    v_off,
+                                ));
+                                // The anchor does not consume a
+                                // line; a paragraph whose only
+                                // content is anchors still needs
+                                // its pilcrow so the paragraph
+                                // exists (and its top is
+                                // measurable). The walk opens an
+                                // empty unit after every image,
+                                // so "only the anchor" reads as
+                                // "no chunk anywhere".
+                                let only_anchor =
+                                    kept.iter().all(|segment| segment.chunks.is_empty());
+                                if only_anchor {
+                                    let (flow, placed) = walk.pilcrow(table)?;
+                                    stack.push((rhythm_index, flow, placed));
+                                }
+                                continue;
+                            }
+                            // A rejected channel keeps the
+                            // pre-T19 shape: the figure paragraph
+                            // collapses to its pilcrow line and
+                            // the reason stays honest.
+                            None => {
+                                let (flow, placed) = walk.pilcrow(table)?;
+                                stack.push((rhythm_index, flow, placed));
+                                continue;
+                            }
+                        }
+                    }
+                }
+                let width_tw = emu_to_twips(image_ref.dimensions.width.get());
+                let height_tw = emu_to_twips(image_ref.dimensions.height.get());
                 match &image_ref.wrap {
                     WrapKind::Inline => {
-                        let width_tw = emu_to_twips(image_ref.dimensions.width.get());
-                        let height_tw = emu_to_twips(image_ref.dimensions.height.get());
                         match images.intern(package, &image_ref.part, name, fallback_reasons)? {
                             Some(index) => {
                                 let (flow, placed) =
@@ -3192,7 +3344,7 @@ fn compose_hf_lines(
         }
     }
     if stack.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     // The R-04 rhythm across the stack (the cell law of
     // `cell_height`): within a paragraph `line_advance_tw`, across
@@ -3242,17 +3394,37 @@ fn compose_hf_lines(
         }
         HfKind::Footer => baselines[0] - ascent_tw(&stack[0].1.metrics),
     };
-    Ok(stack
-        .into_iter()
-        .zip(baselines)
-        .map(|((_, flow, line), baseline_tw)| HfLine {
-            line,
-            baseline_tw,
-            box_left_tw: page.margins.left.get() + flow.box_left_tw,
-            box_width_tw: flow.box_width_tw,
-            clamp_tw,
-        })
-        .collect())
+    // T28x-g: the top of each paragraph's first line (its baseline
+    // minus the line's ascent), by rhythm index - the V reference of
+    // the measured anchor law. The first paragraph's top is the
+    // header anchor by construction (law L3), every preceding one a
+    // stack step below.
+    let mut rhythm_top: Vec<Option<i32>> = vec![None; rhythms.len()];
+    for (j, (rhythm, flow, _)) in stack.iter().enumerate() {
+        if rhythm_top[*rhythm].is_none() {
+            rhythm_top[*rhythm] = Some(baselines[j] - ascent_tw(&flow.metrics));
+        }
+    }
+    Ok((
+        stack
+            .into_iter()
+            .zip(baselines)
+            .map(|((_, flow, line), baseline_tw)| HfLine {
+                line,
+                baseline_tw,
+                box_left_tw: page.margins.left.get() + flow.box_left_tw,
+                box_width_tw: flow.box_width_tw,
+                clamp_tw,
+            })
+            .collect(),
+        floats_pending
+            .into_iter()
+            .filter_map(|(rhythm, mut image, v_off)| {
+                image.y_tw = rhythm_top[rhythm]? + v_off;
+                Some(image)
+            })
+            .collect(),
+    ))
 }
 
 /// Whether a block's tables carry an inline image (T19): the cell

@@ -60,8 +60,8 @@ fn styles() -> String {
 /// One `wp:anchor` + `wrapNone` drawing run: H margin + `off_h` tw,
 /// V paragraph + `off_v` tw, extent 720 x 360 tw.
 fn anchor_run(off_h: i32, off_v: i32) -> String {
-    const CX: i64 = 952500; // 720 tw
-    const CY: i64 = 476250; // 360 tw
+    const CX: i64 = 457200; // 720 tw
+    const CY: i64 = 228600; // 360 tw
     format!(
         concat!(
             r#"<w:r><w:drawing>"#,
@@ -278,8 +278,8 @@ fn the_anchor_paragraph_top_moves_with_the_preceding_lines() {
     );
     assert_eq!(
         y2 - y1,
-        276,
-        "one default line step (11 pt, line 276 auto) between the paragraphs"
+        220,
+        "the R-04 boundary step between the paragraphs (D_HH + A_pilcrow, after=before=0)"
     );
 }
 
