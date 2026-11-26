@@ -1421,34 +1421,23 @@ fn apply_valign(
             continue;
         };
         let stack = bottom - content_top;
-        // T28s-bis law L-BEFORE 4: the leading before of the cell's
-        // first paragraph leaves the CENTERING stack - the offset
-        // reads the lines-only stack, the before then applies
-        // inside it (the hermetic matrix: the delta stays -B under
-        // center, not -B/2 - the inclusion reading is rejected).
-        // BOTTOM keeps the before-inclusive stack: the VF2 floor
-        // attestation is preserved (unmeasured corner, declared
-        // gap).
-        let lead = cell
-            .blocks
-            .first()
-            .and_then(|block| match block {
-                CellBlock::Paragraph(pp) => Some(cell.paragraphs[*pp].spacing_before_tw.max(0)),
-                _ => None,
-            })
-            .or_else(|| {
-                cell.paragraphs
-                    .first()
-                    .map(|para| para.spacing_before_tw.max(0))
-            })
-            .unwrap_or(0);
+        // T28w errata of the T28s-bis L-BEFORE point 4: the
+        // CENTERING stack INCLUDES the leading before - offset =
+        // floor((box - before - lines)/2), the stack-fills-box guard
+        // clamping at zero. Measured on the real REN3 boundary
+        // replica (20+ points, H 239..400 and 2000, before 0..100,
+        // `TMP\t28\t28w\arrival*.txt`); the T28s-bis "excluded"
+        // reading came from a probe typo (`w:val="cen"`, not a
+        // valid ST_VerticalJc value - LO dropped it, every "center"
+        // variant rendered as top). BOTTOM keeps the same
+        // before-inclusive stack (the VF2 floor attestation).
         if stack >= box_tw {
             continue;
         }
         let offset = if cell.v_align == VAlign::Bottom {
             box_tw - stack
         } else {
-            (box_tw - (stack - lead)) / 2
+            (box_tw - stack) / 2
         };
         for line in lines.iter_mut().filter(|line| line.cell == ci) {
             line.baseline_tw += offset;
