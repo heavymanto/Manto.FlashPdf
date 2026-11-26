@@ -216,6 +216,55 @@ fn three_page_body() -> Vec<String> {
 // --- L6: PAGE renders the fresh value per page --------------------------------
 
 #[test]
+fn page_plus_sectionpages_footer_renders_value_and_cache() {
+    // T28x-c (the letters' footer): "Pagina " + PAGE (evaluated per
+    // page) + " di " + SECTIONPAGES (NOT evaluated by LO - the
+    // cached "2" renders, measured black-box with a lying cache).
+    // A 2-page document carries "Pagina 1 di 2" / "Pagina 2 di 2",
+    // and the document converts: the cached field is no reason.
+    let dir = TempDir::new("hf-fields-sectionpages");
+    let paragraphs: Vec<String> = (0..100).map(|_| "corpo".to_string()).collect();
+    let refs: Vec<&str> = paragraphs.iter().map(String::as_str).collect();
+    let footer = ftr(&format!(
+        concat!(
+            r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
+            r#"<w:r>{}<w:t xml:space="preserve">Pagina </w:t></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+            r#"<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+            r#"<w:r><w:t xml:space="preserve">9</w:t></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+            r#"<w:r>{}<w:t xml:space="preserve"> di </w:t></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+            r#"<w:r><w:instrText xml:space="preserve"> SECTIONPAGES </w:instrText></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+            r#"<w:r><w:t xml:space="preserve">2</w:t></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+            r#"</w:p>"#,
+        ),
+        RPR, RPR
+    ));
+    let spec = base(&refs).with_footer(&footer);
+    let composed = compose(&dir, &spec);
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the cached SECTIONPAGES field is no reason, got {:?}",
+        reasons(&composed)
+    );
+    assert_eq!(composed.document.pages.len(), 2);
+    for (index, expected) in ["Pagina 1 di 2", "Pagina 2 di 2"].into_iter().enumerate() {
+        let page = &composed.document.pages[index];
+        assert_eq!(
+            line_glyphs(page, 16434),
+            glyph_ids(expected),
+            "page {} footer",
+            index + 1
+        );
+    }
+}
+
+#[test]
 fn page_field_renders_the_fresh_value_on_every_page() {
     // PAGE evaluates per page: page 1 carries "Pagina 1", page 2
     // "Pagina 2", page 3 "Pagina 3" - never the cached "9" - and

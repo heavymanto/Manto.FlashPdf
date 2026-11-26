@@ -245,19 +245,67 @@ fn cached_result_runs_do_not_render_and_the_placeholder_sits_in_the_end_run() {
     );
 }
 
-// --- every other instruction stays honest ------------------------------------
+// --- every other instruction renders its cached result (T28x-c) --------------
 
 #[test]
-fn date_field_in_footer_stays_an_honest_reason() {
-    // Control (green today, must stay green): only PAGE and NUMPAGES
-    // are evaluable - a DATE field keeps the honest `Feature::Field`
-    // at the part location and produces no placeholder.
+fn non_evaluable_part_field_flows_its_cached_result() {
+    // T28x-c (the 7 commercial letters, measured black-box: LO
+    // renders the CACHED result of a SECTIONPAGES footer field - a
+    // lying cache "9" renders 9 on every page; only PAGE/NUMPAGES
+    // are evaluated per page): a part field whose instruction is
+    // not PAGE/NUMPAGES flows its cached result like the T22c body
+    // law, and no placeholder exists. A DATE field follows the same
+    // law here - LO evaluates DATE itself, so the parity gap is the
+    // declared T24 channel lacuna, not a fallback reason.
     let document = parse_footer(&field_paragraph("del ", &instr(" DATE "), "10/11/2026", ""));
     let paragraph = footer_paragraph(&document);
     assert!(
         placeholders(paragraph).is_empty(),
         "a DATE field must not become a placeholder"
     );
+    assert_eq!(
+        para_text(paragraph),
+        "del 10/11/2026",
+        "the cached result flows as text"
+    );
+    assert!(
+        features(&document).is_empty(),
+        "a cached non-evaluable field reports nothing, got {:?}",
+        features(&document)
+    );
+}
+
+#[test]
+fn sectionpages_part_field_flows_its_cached_result() {
+    // The letters' footer shape: "di " + SECTIONPAGES with cached
+    // "2" renders "di 2" (LO measured: SECTIONPAGES is not
+    // evaluated, the cache renders).
+    let document = parse_footer(&field_paragraph("di ", &instr(" SECTIONPAGES "), "2", ""));
+    let paragraph = footer_paragraph(&document);
+    assert!(placeholders(paragraph).is_empty());
+    assert_eq!(para_text(paragraph), "di 2");
+    assert!(features(&document).is_empty());
+}
+
+#[test]
+fn part_field_without_a_cached_result_keeps_the_honest_reason() {
+    // The T22c law C1 honesty half, extended to parts: a field that
+    // closes without a cached result (no separate, or a separate
+    // with no visible run) keeps the honest `Feature::Field` at the
+    // part location.
+    let empty_cache = concat!(
+        r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
+        r#"<w:r><w:t xml:space="preserve">del </w:t></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+        r#"<w:r><w:instrText xml:space="preserve"> DATE </w:instrText></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r#"</w:p>"#,
+    );
+    let document = parse_footer(empty_cache);
+    let paragraph = footer_paragraph(&document);
+    assert!(placeholders(paragraph).is_empty());
+    assert_eq!(para_text(paragraph), "del ");
     assert_eq!(
         document
             .unsupported_features()
@@ -266,7 +314,7 @@ fn date_field_in_footer_stays_an_honest_reason() {
             .map(|found| found.location.as_str())
             .collect::<Vec<_>>(),
         vec!["word/footer1.xml"],
-        "the DATE field must report Feature::Field at the part location"
+        "a field without a cached result keeps the honest reason"
     );
 }
 
