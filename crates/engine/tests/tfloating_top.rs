@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the TOP-LEVEL floating table (T28x-f, night
+//! campaign, letter 013749590 - the only top-level `w:tblpPr` of
+//! the whole park). The laws come from the black-box probes on the
+//! golden master (`TMP\t28\t28x\t28f_probe2.txt` on the real letter,
+//! `t28f_law_probe.txt` on the synthetic minimal):
+//!
+//! - law TF1 (X): the float's border left sits at the ordinary
+//!   in-flow left PLUS `tblpX` - linear, no clamp (the letter:
+//!   tblpX -176/0/+300 move the border 24.4/33.2/48.2 pt, the
+//!   deltas exactly 176/300 tw);
+//! - law TF2 (Y): the float's top filetto sits at the ordinary
+//!   in-flow top PLUS `tblpY` (the probe: tblpY 0/94/200/300 move
+//!   the box linearly);
+//! - law TF3 (the flow): the float does not reserve its footprint -
+//!   the paragraph after it anchors where it would anchor WITHOUT
+//!   the table (the letter: the five empty marks flow under the
+//!   invisible overlap and the following table lands at their
+//!   natural bottom); when the float's own placement moved the flow
+//!   to a fresh page top, the following flow restarts at that page
+//!   top;
+//! - the vocabulary: an explicit `w:tblpX` is IN (the T28h
+//!   nested-only scoping is superseded at the top level); a page
+//!   anchor keeps the honest `Feature::Table` reason.
+//!
+//! RED stage: the top-level float composes in flow with the honest
+//! reason (the T28h law), so the offset and flow expectations below
+//! observe the in-flow values instead.
+
+mod support;
+
+use docx_model::Feature;
+use engine::{Composed, Engine, EngineOptions, FallbackDecision};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+/// The corpus styles of the T17e fixture, verbatim (tfloating.rs).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr>"#,
+            r#"<w:spacing w:after="200" w:line="276" w:lineRule="auto"/>"#,
+            r#"</w:pPr></w:pPrDefault></w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="table" w:default="1" w:styleId="Tabellanormale">"#,
+            r#"<w:name w:val="Normal Table"/>"#,
+            r#"<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar>"#,
+            r#"<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>"#,
+            r#"<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>"#,
+            r#"</w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="Grigliatabella">"#,
+            r#"<w:name w:val="Table Grid"/><w:basedOn w:val="Tabellanormale"/>"#,
+            r#"<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#,
+            r#"<w:tblPr><w:tblBorders>"#,
+            r#"<w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"</w:tblBorders></w:tblPr></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+fn para(text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
+        text
+    )
+}
+
+/// One top-level table: one column, two rows, with or without the
+/// `w:tblpPr` floating declaration.
+fn table(tblppr: Option<(&str, &str)>, width: i32) -> String {
+    let float = tblppr
+        .map(|(x, y)| {
+            format!(r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpX="{x}" w:tblpY="{y}"/>"#)
+        })
+        .unwrap_or_default();
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
+            r#"{}"#,
+            r#"<w:tblW w:w="{}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="{}"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
+            r#"</w:tbl>"#,
+        ),
+        float,
+        width,
+        width,
+        width,
+        para("F1"),
+        width,
+        para("F2")
+    )
+}
+
+fn fixture(dir: &TempDir, body: &str) -> Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(&DocxSpec {
+            page: (11906, 16838),
+            paragraphs: vec!["Body text".to_string()],
+            extra_body: body.to_string(),
+            styles_xml: Some(styles()),
+            numbering_xml: None,
+            media: Vec::new(),
+            ..DocxSpec::a4(&[])
+        }),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The first page's horizontal filetti: (x0, x1, top).
+fn horizontals(composed: &Composed) -> Vec<(i32, i32, i32)> {
+    composed.document.pages[0]
+        .tables
+        .iter()
+        .flat_map(|table| &table.horizontals)
+        .map(|stroke| (stroke.x0_tw.get(), stroke.x1_tw.get(), stroke.top_tw.get()))
+        .collect()
+}
+
+/// The first page's text-line baselines, sorted.
+fn baselines(composed: &Composed) -> Vec<i32> {
+    let mut v: Vec<i32> = composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect();
+    v.sort();
+    v
+}
+
+/// The float's top-left filetto: the stroke with the smallest top.
+fn top_left_stroke(composed: &Composed) -> (i32, i32, i32) {
+    let mut strokes = horizontals(composed);
+    assert!(!strokes.is_empty(), "the table draws its filetti");
+    strokes.sort_by_key(|s| (s.2, s.0));
+    strokes[0]
+}
+
+#[test]
+fn the_declared_offsets_shift_the_float_linearly() {
+    // TF1/TF2: the float renders at the ordinary in-flow position
+    // PLUS the declared offsets - the same document with and without
+    // the tblpPr must differ by exactly (tblpX, tblpY) on the top
+    // filetto.
+    let plain = {
+        let dir = TempDir::new("float-top-plain");
+        let body = format!("{}{}", table(None, 3000), para("TAIL"));
+        fixture(&dir, &body)
+    };
+    let shifted = {
+        let dir = TempDir::new("float-top-shift");
+        let body = format!("{}{}", table(Some(("-176", "94")), 3000), para("TAIL"));
+        fixture(&dir, &body)
+    };
+    let (px0, px1, ptop) = top_left_stroke(&plain);
+    let (sx0, sx1, stop) = top_left_stroke(&shifted);
+    assert_eq!(
+        (sx0 - px0, sx1 - px1, stop - ptop),
+        (-176, -176, 94),
+        "the float shifts by the declared offsets: plain ({px0},{px1},{ptop}) shifted ({sx0},{sx1},{stop})"
+    );
+}
+
+#[test]
+fn zero_offsets_match_the_in_flow_rendering() {
+    // TF1/TF2 at the origin: tblpX 0 and tblpY 0 leave the strokes
+    // exactly where the ordinary table draws them.
+    let plain = {
+        let dir = TempDir::new("float-top-zero-plain");
+        let body = format!("{}{}", table(None, 3000), para("TAIL"));
+        fixture(&dir, &body)
+    };
+    let zero = {
+        let dir = TempDir::new("float-top-zero");
+        let body = format!("{}{}", table(Some(("0", "0")), 3000), para("TAIL"));
+        fixture(&dir, &body)
+    };
+    assert_eq!(
+        top_left_stroke(&plain),
+        top_left_stroke(&zero),
+        "the zero-offset float matches the in-flow rendering"
+    );
+}
+
+#[test]
+fn the_flow_after_the_float_ignores_its_footprint() {
+    // TF3 (the letter's measured shape): a FULL-WIDTH float (no
+    // beside lane) with an EMPTY trailing paragraph and a content
+    // paragraph after it - the trailing flow must land exactly where
+    // it lands WITHOUT the table (the empty marks flow under the
+    // invisible overlap, the letter's five marks under its float).
+    let empty = r#"<w:p><w:pPr><w:rPr><w:sz w:val="16"/></w:rPr></w:pPr></w:p>"#;
+    let with_float = {
+        let dir = TempDir::new("float-top-flow");
+        let body = format!(
+            "{}{}{}",
+            table(Some(("-176", "94")), 9026),
+            empty,
+            para("TAIL")
+        );
+        fixture(&dir, &body)
+    };
+    let without = {
+        let dir = TempDir::new("float-top-nofloat");
+        let body = format!("{}{}", empty, para("TAIL"));
+        fixture(&dir, &body)
+    };
+    // Every baseline of the no-table document must survive with the
+    // float (the table's own cell lines add on top).
+    let with = baselines(&with_float);
+    for expected in baselines(&without) {
+        assert!(
+            with.contains(&expected),
+            "the natural baseline {expected} survives the float: with {with:?}"
+        );
+    }
+}
+
+#[test]
+fn the_top_level_float_leaves_no_honest_reason() {
+    // The vocabulary: an explicit tblpX is IN at the top level - no
+    // Feature::Table reason for the in-vocabulary float.
+    let dir = TempDir::new("float-top-honest");
+    let body = format!("{}{}", table(Some(("-176", "94")), 3000), para("TAIL"));
+    let composed = fixture(&dir, &body);
+    if let FallbackDecision::Fallback(reasons) = &composed.decision {
+        assert!(
+            !reasons.iter().any(|r| r.feature == Feature::Table),
+            "no Table reason for the in-vocabulary float: {reasons:?}"
+        );
+    }
+}
+
+#[test]
+fn a_page_anchor_keeps_the_honest_reason() {
+    // The vocabulary boundary: vertAnchor="page" stays outside the
+    // measured laws - the honest reason and the in-flow rendering.
+    let dir = TempDir::new("float-top-page");
+    let body = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
+            r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="margin" w:tblpX="-176" w:tblpY="94"/>"#,
+            r#"<w:tblW w:w="3000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
+            r#"</w:tbl>"#,
+        ),
+        para("F1")
+    );
+    let composed = fixture(&dir, &body);
+    let FallbackDecision::Fallback(reasons) = &composed.decision else {
+        panic!("a page anchor stays honest: {:?}", composed.decision);
+    };
+    assert!(
+        reasons.iter().any(|r| r.feature == Feature::Table),
+        "the Table reason: {reasons:?}"
+    );
+}
