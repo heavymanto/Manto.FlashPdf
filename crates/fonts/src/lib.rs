@@ -40,7 +40,7 @@ mod index;
 mod store;
 mod types;
 
-pub use config::FontStoreConfig;
+pub use config::{FontStoreConfig, bundle_dir_under, default_bundle_dir};
 pub use store::FontStore;
 pub use types::{
     FaceInfo, FontError, FontFace, FontMetrics, FontNote, FontOrigin, FontReport, FontResolution,

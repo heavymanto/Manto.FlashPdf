@@ -21,6 +21,10 @@
 //! law; the end-to-end wiring lives in the `cli` suite
 //! (`product_bundle.rs`).
 
+// The support module carries builders the other fonts suites use;
+// this suite only needs the temp-dir guard (the lint allowance is
+// scoped to this binary, not the shared module).
+#[allow(dead_code)]
 mod support;
 
 use fonts::{bundle_dir_under, default_bundle_dir};

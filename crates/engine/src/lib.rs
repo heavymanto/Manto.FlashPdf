@@ -61,13 +61,16 @@ pub struct EngineOptions {
 }
 
 impl Default for EngineOptions {
-    /// The production default: the system fonts are in the cascade.
-    /// The hermetic tests build their own configuration with
-    /// `include_system: false` (I-04 Q4 precedent).
+    /// The production default: the system fonts are in the cascade,
+    /// plus the product bundle next to the executable when the
+    /// layout carries one (ADR-0018 — OpenSymbol, lowest
+    /// precedence). The hermetic tests build their own configuration
+    /// with `include_system: false` (I-04 Q4 precedent).
     fn default() -> Self {
         Self {
             fonts: FontStoreConfig {
                 include_system: true,
+                bundle_dir: fonts::default_bundle_dir(),
                 ..FontStoreConfig::default()
             },
         }
