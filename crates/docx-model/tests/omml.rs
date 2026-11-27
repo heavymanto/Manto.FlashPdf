@@ -185,6 +185,31 @@ fn subscript_zone_parses_into_the_typed_tree() {
 }
 
 #[test]
+fn subsup_zone_parses_into_the_typed_tree() {
+    // T29 (papers of 26-27 Nov): `m:sSubSup` is perimeter - the
+    // census counts 233 instances on the scientific papers and the
+    // measured law is the Sup/Sub pair on one base (probe
+    // `TMP\t29-omml\passo0\laws-v2.txt`: both scripts 0.60x, the
+    // sub below and the sup above the base's ink end).
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:r><m:t>XX</m:t></m:r><m:sSubSup><m:e><m:r><m:t>X</m:t></m:r></m:e><m:sub><m:r><m:t>i</m:t></m:r></m:sub><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSubSup></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![
+            MathNode::TextRun("XX".to_owned()),
+            MathNode::SubSup {
+                base: vec![MathNode::TextRun("X".to_owned())],
+                sub: vec![MathNode::TextRun("i".to_owned())],
+                sup: vec![MathNode::TextRun("2".to_owned())],
+            },
+        ],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
 fn omathpara_wrapper_is_transparent_with_noop_properties() {
     // The laundered campaign form of formula 1: the `m:oMathPara`
     // wrapper (transparent, R-16 L9) with the Word re-normalization
