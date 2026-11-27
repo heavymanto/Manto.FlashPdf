@@ -128,8 +128,9 @@ fn fallback_renders_from_open_symbol() {
 #[test]
 fn fallback_off_both_faces_stays_transparent() {
     // `↦` is off the Liberation faces AND off the probe OpenSymbol:
-    // the honest transparent gap (LO itself needs a system fallback
-    // for it).
+    // the honest transparent gap. (T31b: with a Lucida Sans Unicode
+    // face in the cascade it would render from it — the chain suite
+    // pins that law; this fixture carries no Lucida.)
     let dir = TempDir::new("fallback-none");
     let body = "<m:oMath><m:r><m:t>a\u{21a6}c</m:t></m:r></m:oMath>";
     let composed = compose(&dir, body, true);
