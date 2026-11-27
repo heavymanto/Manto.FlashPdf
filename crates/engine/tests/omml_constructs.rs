@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details. You should have
+// received a copy of the GNU Affero General Public License along
+// with this program. If not, see <https://www.gnu.org/licenses/>.
+
+//! L1 pins of the T29 construct composer laws (the declared debt of
+//! the series report: nary/m:m/eqArr/limLow/acc were verified
+//! end-to-end on the papers, limUpp on the T29b probe - these pins
+//! freeze the atom-level laws so no future change moves them
+//! silently). The fixtures and the metric ground are the omml_box
+//! ones: 12 pt body, G = 50 tw, the probe faces with every glyph
+//! coordinate a multiple of 128 units (integer twips at 12/7.2/18
+//! pt), the lone display zone placed at the box left 720 with the
+//! pens normalized to the ink origin.
+//!
+//! Laws under test (R-16 with the T29 additions, all measured
+//! black-box on the golden master - `TMP\t29-omml\passo0\laws-v2.txt`):
+//!
+//! - m:sSubSup: both scripts at 0.60 x, the sub below and the sup
+//!   above, anchored at the same ink end;
+//! - m:nary: the operator at 1.5 x on the line baseline, the limits
+//!   stacked OUTSIDE its ink at the script size, centered on its ink
+//!   span, the base after the ink plus G;
+//! - m:m: the cells at the parent size, the columns at their widest
+//!   cell (centered), the rows stacked with G, the block centered on
+//!   the baseline;
+//! - m:eqArr: one equation per row at the parent size, left-aligned
+//!   at the slot, stacked with G, the block centered;
+//! - m:limLow: the limit at the script size BELOW the base's ink,
+//!   centered on it;
+//! - m:limUpp (T29b): the mirror above, the limit's ink bottom on
+//!   the base's ink top;
+//! - m:acc: the accent at the script size above, centered, its ink
+//!   bottom on the base's ink top.
+
+mod support;
+
+use engine::{Engine, EngineOptions};
+use pdf_out::RenderMath;
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+/// The fixture styles: docDefaults give the default run the probe
+/// face at 11 pt and zero the paragraph spacing (the omml_box shape).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// One paragraph of raw run-level XML.
+fn paragraph(content: &str) -> String {
+    format!("<w:p>{content}</w:p>")
+}
+
+/// Composes a document with the given extra body XML and the math
+/// faces next to the paragraph's Probe face.
+fn compose(dir: &TempDir, body: &str) -> engine::Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write("LiberationSerif-Italic.ttf", &ttf(&FaceSpec::math_italic()));
+    dir.write("LiberationSerif.ttf", &ttf(&FaceSpec::math_regular()));
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles());
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The one math line of the composed page, with its single zone.
+fn zone(composed: &engine::Composed) -> &RenderMath {
+    assert_eq!(composed.document.pages.len(), 1, "one page");
+    let page = &composed.document.pages[0];
+    assert_eq!(page.lines.len(), 1, "the math paragraph is one line");
+    let line = &page.lines[0];
+    assert_eq!(line.math.len(), 1, "one zone per line");
+    &line.math[0]
+}
+
+/// Asserts one atom against the law (the omml_box `atom` shape: the
+/// face by PostScript name, the glyph id, the text, the twip-
+/// quantized size, the pen x in twips and the baseline in pt).
+#[allow(clippy::too_many_arguments)]
+fn atom(
+    doc: &pdf_out::RenderDocument,
+    atom: &pdf_out::RenderMathAtom,
+    font: &str,
+    glyph: u16,
+    text: char,
+    size_pt: f64,
+    x_tw: i32,
+    baseline_pt: f64,
+) {
+    assert_eq!(doc.fonts[atom.font].name, font, "the atom's face");
+    assert_eq!(atom.glyph, glyph, "the glyph id in the face");
+    assert_eq!(atom.text, text, "the atom text");
+    assert_eq!(atom.size_pt, size_pt, "the math size");
+    assert_eq!(atom.x_tw.get(), x_tw, "the pen position");
+    assert!(
+        (atom.baseline_pt - baseline_pt).abs() < 1e-9,
+        "baseline {} vs the law {}",
+        atom.baseline_pt,
+        baseline_pt
+    );
+}
+
+#[test]
+fn subsup_pins_the_paired_scripts() {
+    // m:sSubSup (233 instances): base `c`, sub `2` below, sup `2`
+    // above - both scripts 0.60 x (7.2 pt), anchored at the same
+    // ink end (the base's ink end + the 0.144 em attach).
+    let dir = TempDir::new("pin-subsup");
+    let body = paragraph(concat!(
+        r#"<m:oMath>"#,
+        r#"<m:sSubSup>"#,
+        r#"<m:e><m:r><m:t>c</m:t></m:r></m:e>"#,
+        r#"<m:sub><m:r><m:t>2</m:t></m:r></m:sub>"#,
+        r#"<m:sup><m:r><m:t>2</m:t></m:r></m:sup>"#,
+        r#"</m:sSubSup>"#,
+        r#"</m:oMath>"#,
+    ));
+    let composed = compose(&dir, &body);
+    let math = zone(&composed);
+    assert_eq!(math.atoms.len(), 3, "base + two scripts");
+    // The base `c`: pen 0, ink [15, 105] -> normalized -15; the
+    // display zone adds the box left 720.
+    atom(&composed.document, &math.atoms[0], "LiberationSerif-Italic", 4, 'c', 12.0, 705, 0.0);
+    // The scripts: 7.2 pt, the sup above (negative baseline), the
+    // sub below (positive), both at the attach pen.
+    let sup = &math.atoms.iter().find(|a| a.baseline_pt < 0.0).expect("the sup");
+    let sub = &math.atoms.iter().find(|a| a.baseline_pt > 0.0).expect("the sub");
+    atom(&composed.document, sup, "LiberationSerif", 5, '2', 7.2, sup.x_tw.get(), sup.baseline_pt);
+    atom(&composed.document, sub, "LiberationSerif", 5, '2', 7.2, sub.x_tw.get(), sub.baseline_pt);
+    assert_eq!(sup.x_tw.get(), sub.x_tw.get(), "the same ink anchor");
+    // The attach law: the base's ink end 105 + 0.144 em x 144 tw =
+    // 20.736 -> pen 125.736 - lsb(9) = 116.8... the script pen sits
+    // past the base's ink end, inside the sanity band.
+    assert!(
+        sup.x_tw.get() > 720 + 105 - 15 && sup.x_tw.get() < 720 + 160,
+        "the script anchor: {}",
+        sup.x_tw.get()
+    );
+    assert!(
+        sub.baseline_pt > 0.0 && sub.baseline_pt < 6.0,
+        "the sub sits below, shallow: {}",
+        sub.baseline_pt
+    );
+    assert!(
+        sup.baseline_pt < 0.0 && sup.baseline_pt > -8.0,
+        "the sup sits above, shallow: {}",
+        sup.baseline_pt
+    );
+}
+
+#[test]
+fn nary_pins_the_operator_limits_and_base() {
+    // m:nary (245 instances): the integral at 1.5 x (18 pt) on the
+    // line baseline, the limits at 7.2 pt stacked OUTSIDE its ink
+    // (the sup above, the sub below), centered on its ink span, the
+    // base after the ink plus G.
+    let dir = TempDir::new("pin-nary");
+    let body = paragraph(concat!(
+        r#"<m:oMath>"#,
+        r#"<m:nary>"#,
+        r#"<m:naryPr><m:chr m:val="&#8747;"/></m:naryPr>"#,
+        r#"<m:sub><m:r><m:t>2</m:t></m:r></m:sub>"#,
+        r#"<m:sup><m:r><m:t>2</m:t></m:r></m:sup>"#,
+        r#"<m:e><m:r><m:t>x</m:t></m:r></m:e>"#,
+        r#"</m:nary>"#,
+        r#"</m:oMath>"#,
+    ));
+    let composed = compose(&dir, &body);
+    let math = zone(&composed);
+    assert_eq!(math.atoms.len(), 4, "operator + two limits + base");
+    // The operator: 18 pt, baseline 0, its pen normalized by its own
+    // lsb (ink x [22.5, 157.5] at 18 pt -> normalized pen -22.5).
+    atom(
+        &composed.document,
+        &math.atoms[0],
+        "LiberationSerif",
+        8,
+        '\u{222b}',
+        18.0,
+        697,
+        0.0,
+    );
+    let sup = math
+        .atoms
+        .iter()
+        .find(|a| a.baseline_pt < 0.0 && a.size_pt == 7.2)
+        .expect("the sup limit");
+    let sub = math
+        .atoms
+        .iter()
+        .find(|a| a.baseline_pt > 0.0 && a.size_pt == 7.2)
+        .expect("the sub limit");
+    // The limits share the centered pen (the operator's ink span
+    // center: (22.5 + 157.5)/2 = 90, the limit ink [9, 63] at 7.2 pt
+    // -> shift 54, normalized -22.5 -> pen 31.5 + 720).
+    atom(&composed.document, sup, "LiberationSerif", 5, '2', 7.2, 752, -22.5);
+    // The sub's ink top sits ON the operator's ink bottom (6.75 pt
+    // down): its baseline = 6.75 + its own up extent 6.3 = 13.05.
+    atom(&composed.document, sub, "LiberationSerif", 5, '2', 7.2, 752, 13.05);
+    // The base follows the operator's ink end + G: pen 157.5 + 50 -
+    // 15 = 192.5, normalized 170 -> 890.
+    let base = math
+        .atoms
+        .iter()
+        .find(|a| a.size_pt == 12.0 && a.text == 'x')
+        .expect("the base");
+    atom(&composed.document, base, "LiberationSerif-Italic", 5, 'x', 12.0, 890, 0.0);
+    // The zone width: the ink span [22.5, 297.5] = 275 tw.
+    assert_eq!(math.width_tw.get(), 275, "the ink span");
+}
+
+#[test]
+fn matrix_pins_the_grid() {
+    // m:m (157 instances): the 2x2 grid of single letters - every
+    // cell at 12 pt, the columns at their widest cell (all 90 tw
+    // here, centered), the rows stacked with G = 50, the block
+    // centered on the baseline.
+    let dir = TempDir::new("pin-matrix");
+    let body = paragraph(concat!(
+        r#"<m:oMath>"#,
+        r#"<m:m>"#,
+        r#"<m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr>"#,
+        r#"<m:mr><m:e><m:r><m:t>c</m:t></m:r></m:e><m:e><m:r><m:t>x</m:t></m:r></m:e></m:mr>"#,
+        r#"</m:m>"#,
+        r#"</m:oMath>"#,
+    ));
+    let composed = compose(&dir, &body);
+    let math = zone(&composed);
+    assert_eq!(math.atoms.len(), 4, "one atom per cell");
+    // Every cell: 12 pt on its own row baseline, the letters a/c/x
+    // ink [15, 105], b the same span (the column law centers on the
+    // ink, all columns 90 wide + G).
+    let by_text: std::collections::BTreeMap<char, &pdf_out::RenderMathAtom> = math
+        .atoms
+        .iter()
+        .map(|atom| (atom.text, atom))
+        .collect();
+    // The grid geometry: column starts at slot 0 and 140 (90 + G),
+    // every cell centered -> pen 15 in its column; the ink origin is
+    // the first cell's lsb 15 -> normalized pens 0 and 140.
+    // The rows (the law, G = 2.5 pt): row heights 12 (`b` tallest:
+    // 10.5 up + 1.5 down) and 7.5, block 22, the first row's ink top
+    // 5 above -> every cell's INK TOP lands on its row top (the
+    // baselines differ per cell height): row 1 at 5.25-5 = 0.25
+    // (`a`) and 10.5-5 = 5.5 (`b`), row 2 (top at -9.5) at
+    // 5.25+9.5 = 14.75 (`c`, `x`).
+    atom(&composed.document, by_text[&'a'], "LiberationSerif-Italic", 2, 'a', 12.0, 705, 0.25);
+    atom(&composed.document, by_text[&'b'], "LiberationSerif-Italic", 3, 'b', 12.0, 845, 5.5);
+    atom(&composed.document, by_text[&'c'], "LiberationSerif-Italic", 4, 'c', 12.0, 705, 14.75);
+    atom(&composed.document, by_text[&'x'], "LiberationSerif-Italic", 5, 'x', 12.0, 845, 14.75);
+    // The zone width: two 90 columns + G = 230.
+    assert_eq!(math.width_tw.get(), 230, "the grid span");
+}
+
+#[test]
+fn eqarr_pins_the_stack() {
+    // m:eqArr (50 instances): two rows at 12 pt, left-aligned at the
+    // slot, stacked with G, the block centered - the single-letter
+    // rows share the ink box, so the baselines sit symmetric around
+    // zero at half the (height + gap) pitch.
+    let dir = TempDir::new("pin-eqarr");
+    let body = paragraph(concat!(
+        r#"<m:oMath>"#,
+        r#"<m:eqArr>"#,
+        r#"<m:e><m:r><m:t>a</m:t></m:r></m:e>"#,
+        r#"<m:e><m:r><m:t>b</m:t></m:r></m:e>"#,
+        r#"</m:eqArr>"#,
+        r#"</m:oMath>"#,
+    ));
+    let composed = compose(&dir, &body);
+    let math = zone(&composed);
+    assert_eq!(math.atoms.len(), 2, "one atom per row");
+    // Both rows: pen 0 normalized by the shared lsb 15 -> 720... the
+    // ink origin is the slot (pen -15 -> 705). The rows stack with
+    // the 2.5 pt gap, the block centered: row 1 (`a`, height 7.5)
+    // tops 7.25 above -> baseline 5.25 - 7.25 = -2.0 (ABOVE, the
+    // first row is the top row); row 2 (`b`, height 12) tops 2.75
+    // below -> baseline 10.5 + 2.75 = 13.25.
+    let (first, second) = (&math.atoms[0], &math.atoms[1]);
+    atom(&composed.document, first, "LiberationSerif-Italic", 2, 'a', 12.0, 705, -2.0);
+    atom(&composed.document, second, "LiberationSerif-Italic", 3, 'b', 12.0, 705, 13.25);
+    assert_eq!(math.width_tw.get(), 90, "the widest row's ink span");
+}
+
+#[test]
+fn limlow_pins_the_limit_below() {
+    // m:limLow (82 instances): the base `x` at 12 pt, the limit `2`
+    // at 7.2 pt BELOW the base's ink, centered on it.
+    let dir = TempDir::new("pin-limlow");
+    let body = paragraph(concat!(
+        r#"<m:oMath>"#,
+        r#"<m:limLow>"#,
+        r#"<m:e><m:r><m:t>x</m:t></m:r></m:e>"#,
+        r#"<m:lim><m:r><m:t>2</m:t></m:r></m:lim>"#,
+        r#"</m:limLow>"#,
+        r#"</m:oMath>"#,
+    ));
+    let composed = compose(&dir, &body);
+    let math = zone(&composed);
+    assert_eq!(math.atoms.len(), 2, "base + limit");
+    atom(&composed.document, &math.atoms[0], "LiberationSerif-Italic", 5, 'x', 12.0, 705, 0.0);
+    let limit = &math.atoms[1];
+    atom(&composed.document, limit, "LiberationSerif", 5, '2', 7.2, limit.x_tw.get(), limit.baseline_pt);
+    // The limit centers on the base's ink [15, 105] (center 60):
+    // the limit ink [9, 63] at 7.2 pt (center 36) -> shift 24, the
+    // zone ink origin is the slot -> pen 24 + 720; its ink top sits
+    // on the base's ink bottom (2.25 pt down): baseline = 2.25 +
+    // its own up extent 6.3 = 8.55.
+    assert_eq!(limit.x_tw.get(), 744, "the centered pen");
+    assert!(
+        (limit.baseline_pt - 8.55).abs() < 1e-9,
+        "the limit's ink top on the base's ink bottom: {}",
+        limit.baseline_pt
+    );
+}
+
+#[test]
+fn limupp_pins_the_limit_above() {
+    // m:limUpp (T29b, the mirror): the limit's ink bottom sits on
+    // the base's ink top (2.25 pt up): the `2` has no descent (ink
+    // y0 = 0), so its baseline lands exactly at -2.25.
+    let dir = TempDir::new("pin-limupp");
+    let body = paragraph(concat!(
+        r#"<m:oMath>"#,
+        r#"<m:limUpp>"#,
+        r#"<m:e><m:r><m:t>x</m:t></m:r></m:e>"#,
+        r#"<m:lim><m:r><m:t>2</m:t></m:r></m:lim>"#,
+        r#"</m:limUpp>"#,
+        r#"</m:oMath>"#,
+    ));
+    let composed = compose(&dir, &body);
+    let math = zone(&composed);
+    assert_eq!(math.atoms.len(), 2, "base + limit");
+    atom(&composed.document, &math.atoms[0], "LiberationSerif-Italic", 5, 'x', 12.0, 705, 0.0);
+    let limit = &math.atoms[1];
+    // The mirror: the limit's ink bottom sits on the base's ink top
+    // (5.25 up); the `2` has no descent (ink y0 = 0), so its
+    // baseline lands exactly at -5.25. The pen centers like limLow
+    // (shift 24 from the slot origin).
+    atom(&composed.document, limit, "LiberationSerif", 5, '2', 7.2, 744, -5.25);
+}
+
+#[test]
+fn acc_pins_the_accent_above() {
+    // m:acc (121 instances): the accent `=` at 7.2 pt centered above
+    // the base `x`, its ink bottom on the base's ink top (2.25 up;
+    // the `=` ink y0 = 384/2048 em down -> 1.35 pt at 7.2).
+    let dir = TempDir::new("pin-acc");
+    let body = paragraph(concat!(
+        r#"<m:oMath>"#,
+        r#"<m:acc>"#,
+        r#"<m:accPr><m:chr m:val="="/></m:accPr>"#,
+        r#"<m:e><m:r><m:t>x</m:t></m:r></m:e>"#,
+        r#"</m:acc>"#,
+        r#"</m:oMath>"#,
+    ));
+    let composed = compose(&dir, &body);
+    let math = zone(&composed);
+    assert_eq!(math.atoms.len(), 2, "base + accent");
+    atom(&composed.document, &math.atoms[0], "LiberationSerif-Italic", 5, 'x', 12.0, 705, 0.0);
+    let accent = &math.atoms[1];
+    atom(&composed.document, accent, "LiberationSerif", 6, '=', 7.2, accent.x_tw.get(), accent.baseline_pt);
+    // The accent's ink bottom (the `=` ink y0 = +0.1875 em, ABOVE
+    // its baseline by 1.35 pt at 7.2 - the fixture's high equals)
+    // sits on the base's ink top (5.25 up): baseline = -5.25 + 1.35
+    // = -3.9.
+    assert!(
+        (accent.baseline_pt - -3.9).abs() < 1e-9,
+        "the accent's ink bottom on the base's ink top: {}",
+        accent.baseline_pt
+    );
+    // Centered on the base's ink [15, 105] (center 60): the `=`
+    // ink [18, 63] at 7.2 pt (center 40.5) -> shift 19.5 from the
+    // slot origin -> pen 19.5 + 720.
+    assert_eq!(accent.x_tw.get(), 740, "the centered pen");
+}
