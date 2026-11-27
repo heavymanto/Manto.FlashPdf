@@ -706,6 +706,43 @@ impl<'a> Composer<'a> {
                     self.ink_x1 = self.ink_x1.max(after);
                     prev_end = Some(after);
                 }
+                MathNode::LimUpp { base, lim } => {
+                    // T29b (1 instance): the mirror of LimLow - the
+                    // limit composes at the script size ABOVE the
+                    // base's ink, centered on it, its ink bottom on
+                    // the base's ink top (the LO probe: 78.91 on
+                    // 78.96).
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let base_composer = self.sub(base, size_pt, baseline_pt);
+                    let (base_x0, base_x1) = (base_composer.ink_x0, base_composer.ink_x1);
+                    let base_top = base_composer.top_pt;
+                    let base_shift = slot - base_x0;
+                    self.merge_sub(base_composer, base_shift);
+                    if !lim.is_empty() {
+                        let script_size_pt =
+                            f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
+                        let limit = self.sub(lim, script_size_pt, baseline_pt);
+                        if limit.ink_x0.is_finite() {
+                            // Centered on the base, the ink bottom
+                            // moved up onto the base's ink top.
+                            let shift_x =
+                                (base_x0 + base_x1) / 2.0 - (limit.ink_x0 + limit.ink_x1) / 2.0;
+                            let baseline_shift = -base_top - limit.bottom_pt;
+                            self.merge_shifted(limit, shift_x, baseline_shift);
+                        } else {
+                            self.merge_shifted(limit, 0.0, 0.0);
+                        }
+                    }
+                    let after = base_shift + base_x1;
+                    self.ink_x1 = self.ink_x1.max(after);
+                    prev_end = Some(after);
+                }
                 MathNode::Acc { base, chr } => {
                     // T29 (papers, 121 instances): the accent glyph
                     // at the script size, centered above the base's

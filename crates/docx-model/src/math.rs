@@ -104,6 +104,13 @@ pub enum MathNode {
         base: Vec<MathNode>,
         lim: Vec<MathNode>,
     },
+    /// One upper limit (`m:limUpp`, T29b): the base with its `m:lim`
+    /// above - the exact mirror of `LimLow`. One instance on the
+    /// heaviest paper.
+    LimUpp {
+        base: Vec<MathNode>,
+        lim: Vec<MathNode>,
+    },
     /// One accent (`m:acc`, T29): the base with its `m:chr` accent
     /// above (the combining circumflex by default). The census
     /// counts 121 instances on the papers.

@@ -46,6 +46,7 @@ const MATH_PROPS_CONTAINERS: &[&str] = &[
     "m:sSubPr",
     "m:ctrlPr",
     "m:oMathParaPr",
+    "m:boxPr",
 ];
 
 /// Whether one element is a math property container.
@@ -147,8 +148,27 @@ fn parse_math_nodes(
                     "m:limLow" => {
                         // T29: the lower limit - the `m:e` base with
                         // its `m:lim` below.
-                        let (base, lim) = parse_math_limlow(scanner, context, empty, zone)?;
+                        let (base, lim) =
+                            parse_math_limlow(scanner, context, empty, zone, "m:limLow")?;
                         nodes.push(MathNode::LimLow { base, lim });
+                    }
+                    "m:limUpp" => {
+                        // T29b: the upper limit - the `m:e` base
+                        // with its `m:lim` above (the mirror of
+                        // `m:limLow`).
+                        let (base, lim) =
+                            parse_math_limlow(scanner, context, empty, zone, "m:limUpp")?;
+                        nodes.push(MathNode::LimUpp { base, lim });
+                    }
+                    "m:box" => {
+                        // T29b: the grouping box is TRANSPARENT (the
+                        // LO probe renders the wrapped content at
+                        // byte-identical positions with and without
+                        // it): its `m:e` children join the tree in
+                        // document order, the `m:boxPr` properties
+                        // (m:opEmu) count as benign.
+                        let boxed = parse_math_box(scanner, context, empty, zone)?;
+                        nodes.extend(boxed);
                     }
                     "m:acc" => {
                         // T29: the accent - the `m:e` base with its
@@ -757,13 +777,15 @@ fn parse_math_eqarr(
     Ok(rows)
 }
 
-/// Parse one `m:limLow` (T29): the `m:e` base with its `m:lim`
-/// below; the `m:limLowPr` properties are benign.
+/// Parse one `m:limLow` (T29) or `m:limUpp` (T29b): the `m:e` base
+/// with its `m:lim` on the opposite side; the `m:limLowPr` /
+/// `m:limUppPr` properties are benign.
 fn parse_math_limlow(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
     zone: &mut MathZone,
+    closing: &str,
 ) -> Result<(Vec<MathNode>, Vec<MathNode>), ModelError> {
     let mut base = Vec::new();
     let mut lim = Vec::new();
@@ -785,8 +807,8 @@ fn parse_math_limlow(
                                 lim = parse_math_nodes(scanner, context, "m:lim", zone)?;
                             }
                         }
-                        "m:limLowPr" => {
-                            context.note_skipped("m:limLowPr");
+                        "m:limLowPr" | "m:limUppPr" => {
+                            context.note_skipped(element.name().as_ref());
                             scanner.skip_content(empty)?;
                         }
                         name if is_math_props(name) => {
@@ -799,13 +821,59 @@ fn parse_math_limlow(
                         }
                     }
                 }
-                Event::End(element) if element.name().as_ref() == "m:limLow" => break,
+                Event::End(element) if element.name().as_ref() == closing => break,
                 Event::Eof => return Err(scanner.xml_error()),
                 _ => {}
             }
         }
     }
     Ok((base, lim))
+}
+
+/// Parse one `m:box` (T29b): the transparent grouping wrapper. Its
+/// `m:e` children join the caller's list in document order; the
+/// `m:boxPr` properties (m:opEmu and friends) count as benign.
+fn parse_math_box(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<Vec<MathNode>, ModelError> {
+    let mut nodes = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:e" => {
+                            if !empty {
+                                nodes.extend(parse_math_nodes(scanner, context, "m:e", zone)?);
+                            }
+                        }
+                        "m:boxPr" => {
+                            context.note_skipped("m:boxPr");
+                            parse_math_props(scanner, context, empty, "m:boxPr")?;
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:box" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(nodes)
 }
 
 /// Parse one `m:acc` (T29): the `m:accPr/m:chr` accent glyph (the
