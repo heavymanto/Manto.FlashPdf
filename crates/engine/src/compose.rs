@@ -1850,12 +1850,14 @@ pub(crate) fn compose_document(
                                 });
                                 placed_lines[index].math.push(render);
                                 placed_lines[index].width_pt += zone_w_pt;
-                                // The grafted line is justify-exempt
-                                // (v1: the stretch would move the
-                                // pre text under the fixed zone
-                                // origin - a declared lacuna,
-                                // LibreOffice justifies it).
-                                placed_lines[index].last_line = true;
+                                // T29c v2: the grafted line keeps its
+                                // own last-line state (the pre's
+                                // segment-end line IS the paragraph's
+                                // end when nothing follows; the post
+                                // text below overrides it when it
+                                // merges or pushes lines after it) -
+                                // a mid-paragraph line justifies
+                                // around the zone.
                                 flow_lines[index].metrics = merge_metrics(
                                     flow_lines[index].metrics,
                                     LineMetrics {
@@ -1993,7 +1995,13 @@ pub(crate) fn compose_document(
                                 placed_lines[index].uses.push(used);
                             }
                             placed_lines[index].width_pt += add.width_pt;
-                            placed_lines[index].last_line = true;
+                            // T29c v2: the merged line's exemption
+                            // follows the post's first line - the
+                            // paragraph's end only when the post fit
+                            // entirely (a wrapped post leaves the
+                            // merged line mid-paragraph: it
+                            // justifies).
+                            placed_lines[index].last_line = add.last_line;
                             flow_lines[index].metrics =
                                 merge_metrics(flow_lines[index].metrics, add_flow.metrics);
                             // The paragraph's trailing hard break on a
@@ -2008,6 +2016,12 @@ pub(crate) fn compose_document(
                             // width, the post starts its own line.
                             grafted =
                                 compose_segment(&walk, &mirrored, number, first_box, &mut table)?;
+                            // T29c v2: the post's lines follow the
+                            // graft line - it is mid-paragraph and
+                            // justifies around the zone.
+                            if !grafted.is_empty() {
+                                placed_lines[index].last_line = false;
+                            }
                         }
                         grafted
                     } else {

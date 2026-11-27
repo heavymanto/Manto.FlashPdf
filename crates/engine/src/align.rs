@@ -390,6 +390,16 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         return stretch;
     }
 
+    // T29c v2: the inline zones are not glyphs - the stretch budget
+    // is the box minus their widths (the text fills the box AROUND
+    // the zones, the LibreOffice law).
+    let zone_width_tw: i32 = line
+        .math
+        .iter()
+        .filter_map(|zone| zone.graft.as_ref().map(|graft| graft.width_tw))
+        .sum();
+    let box_width_tw = box_width_tw - zone_width_tw;
+
     // The content range: everything but a trailing stretchable
     // glyph (its stretch could not move any ink).
     let content = glyphs.len() - usize::from(glyphs[glyphs.len() - 1].stretchable);
@@ -848,6 +858,10 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
 /// placement adds the box origin to every pen and bar. Empty on
 /// every line without a zone.
 pub fn place_math(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<RenderMath> {
+    // T29c v2: an inline zone's origin rides the justify stretch of
+    // the text before it (the same per-glyph vector the placement
+    // walks).
+    let stretch = justify_stretch(line, box_width_tw);
     line.math
         .iter()
         .map(|zone| {
@@ -857,7 +871,13 @@ pub fn place_math(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
             // adds the box left alone. The `w:jc` law owns the
             // line-owning display zones.
             let origin_tw = match &zone.graft {
-                Some(_) => box_left_tw,
+                Some(graft) => {
+                    let before = stretch
+                        .iter()
+                        .take(graft.after.min(stretch.len()))
+                        .sum::<i32>();
+                    box_left_tw + before
+                }
                 None => {
                     let slack_tw = box_width_tw - zone.width_tw.get();
                     let shift_tw = match line.alignment {

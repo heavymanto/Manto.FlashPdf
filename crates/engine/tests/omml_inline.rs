@@ -154,6 +154,43 @@ fn inline_zone_flows_on_the_text_line() {
 }
 
 #[test]
+fn grafted_line_justifies_around_the_zone() {
+    // T29c v2: a justified paragraph's line that carries the zone
+    // stretches like LibreOffice - the text glyphs fill the box
+    // AROUND the zone (the v1 exemption left the line short). The
+    // stretch is baked into the placed advances, so the sum of the
+    // line's glyph advances plus the zone's width reaches the box.
+    let dir = TempDir::new("omml-inline-justify");
+    let pre = "ab ".repeat(30);
+    let post = "cd ".repeat(30);
+    let body = format!(
+        r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>{}{ZONE_FRAC}{}</w:p>"#,
+        run(&pre),
+        run(&post)
+    );
+    let composed = compose(&dir, &body);
+    let page = &composed.document.pages[0];
+    assert_eq!(page.lines.len(), 2, "the paragraph wraps to two lines");
+    let line = &page.lines[0];
+    assert_eq!(line.math.len(), 1, "the zone rides the first line");
+    let advance: f64 = line
+        .runs
+        .iter()
+        .flat_map(|run| &run.glyphs)
+        .map(|glyph| glyph.advance_pt)
+        .sum();
+    let zone_w_pt = f64::from(line.math[0].width_tw.get()) / 20.0;
+    // The A4 column box: 11906 - 2 x 720 = 10466 tw = 523.3 pt. The
+    // integer e-rule leaves a remainder under one twip per gap (the
+    // frozen T22g law, LibreOffice's own), so the filled line sits
+    // within ~2 pt of the box - the exempt v1 line sat 10 pt short.
+    assert!(
+        advance + zone_w_pt >= 520.0,
+        "the justified line fills the box around the zone: {advance} + {zone_w_pt}"
+    );
+}
+
+#[test]
 fn lone_zone_keeps_its_own_line() {
     // The gate-immunity pin (the sci-10 shape): a zone ALONE in
     // its paragraph composes one math-only line exactly as before
