@@ -290,6 +290,32 @@ fn nary_zone_honors_the_chr_override() {
 }
 
 #[test]
+fn matrix_zone_parses_into_the_typed_tree() {
+    // T29 (m:m, 157 instances on the papers): the `m:mr` rows of
+    // `m:e` cells; the `m:mPr` alignment properties are benign.
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:m><m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr><m:mr><m:e><m:r><m:t>c</m:t></m:r></m:e><m:e><m:r><m:t>d</m:t></m:r></m:e></m:mr></m:m></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Matrix {
+            rows: vec![
+                vec![
+                    vec![MathNode::TextRun("a".to_owned())],
+                    vec![MathNode::TextRun("b".to_owned())],
+                ],
+                vec![
+                    vec![MathNode::TextRun("c".to_owned())],
+                    vec![MathNode::TextRun("d".to_owned())],
+                ],
+            ],
+        }],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
 fn omathpara_wrapper_is_transparent_with_noop_properties() {
     // The laundered campaign form of formula 1: the `m:oMathPara`
     // wrapper (transparent, R-16 L9) with the Word re-normalization
