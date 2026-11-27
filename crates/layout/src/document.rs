@@ -762,21 +762,31 @@ fn page_number(pages: &[Page]) -> u32 {
     pages.len() as u32 + 1
 }
 
-/// Whether the moved block - the lines already placed at `placed`
-/// plus the pending and remaining lines of paragraph `pi` from
-/// `li` on - fits a fresh page of its section (the whole-move and
-/// keepNext guard of R-12 D6/D7: a block that fits no page would
-/// stall the paginator, so the move reverts to the geometric
-/// break). `fresh_first` (T20a): the fresh page is the section's
-/// first page - the clamp lifts under `title_page` - only when
-/// the page under construction is the section's first AND the
-/// whole of it moves; otherwise the moved block lands on a later
-/// page, where the clamp applies.
+/// Whether the moved block fits a fresh page of its section (the
+/// whole-move and keepNext guard of R-12 D6/D7: a block that cannot
+/// make progress on a fresh page would stall the paginator, so the
+/// move reverts to the geometric break). `fresh_first` (T20a): the
+/// fresh page is the section's first page - the clamp lifts under
+/// `title_page` - only when the page under construction is the
+/// section's first AND the whole of it moves; otherwise the moved
+/// block lands on a later page, where the clamp applies.
+///
+/// ADV1-C (errata, papers of 26-27 Nov 2026): the check is
+/// PROGRESS-bounded - the run extends through `through` (exclusive)
+/// lines of paragraph `pi`; the callers pass `li + 1`, so the block
+/// is its already-placed lines plus THE FAILING LINE. The
+/// pre-ADV1 conservative run (the whole remaining paragraph) stopped
+/// the keepNext chain whenever the trailing paragraph was taller
+/// than a column; LibreOffice moves the block anyway (the paper
+/// title stays alone in column 1 while the whole author block with
+/// the abstract moves to column 2) and the failing line placing on
+/// the fresh column IS the progress the guard needs.
 fn block_fits_fresh_page(
     doc: &Document,
     placed: &[(usize, usize)],
     pi: usize,
     li: usize,
+    through: usize,
     fresh_first: bool,
     page_number: u32,
 ) -> bool {
@@ -785,7 +795,7 @@ fn block_fits_fresh_page(
     let (top, bottom) = effective_area(frame, fresh_first, page_number);
 
     let mut run: Vec<(usize, usize)> = placed.to_vec();
-    run.extend((li..para.lines.len()).map(|j| (pi, j)));
+    run.extend((li..through).map(|j| (pi, j)));
 
     let first = &doc.paragraphs[run[0].0].lines[run[0].1];
     let first_eff = effective_metrics(&doc.paragraphs[run[0].0].line_rule, first);
@@ -2452,6 +2462,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &line_pairs(&current[prev_first..]),
                                 pi,
                                 li,
+                                li + 1,
                                 first_page_of_section && prev_first == 0,
                                 // T28d: the moved block lands on the
                                 // page after the current one when the
@@ -2470,13 +2481,21 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // Progress guard: a whole move that cannot fit a
                     // fresh page reverts to the geometric break
                     // (nothing placed moves) - the paginator must
-                    // never stall.
+                    // never stall. ADV1-C: the guard only fires for
+                    // k > 0 (a paragraph with placed lines of its
+                    // own in the block) and stays CONSERVATIVE - the
+                    // whole remaining paragraph must fit, else the
+                    // keepLines/widow honor is impossible and the
+                    // geometric split applies; a k = 0 failure (the
+                    // chain alone moves, the paragraph follows) never
+                    // reaches this check.
                     if keep < k
                         && !block_fits_fresh_page(
                             doc,
                             &line_pairs(&current[split..]),
                             pi,
                             li,
+                            doc.paragraphs[pi].lines.len(),
                             first_page_of_section && split == 0,
                             fresh_page_number(&pages, split),
                         )
