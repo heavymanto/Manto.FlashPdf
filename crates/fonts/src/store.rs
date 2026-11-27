@@ -38,7 +38,7 @@ use crate::types::{
 /// spellings of Arial, "Courier" the GDI map to Courier New. They
 /// exist because real documents (DOCK-ADV) steer whole styles
 /// through them and LibreOffice resolves them to the real families.
-const SUBSTITUTIONS: [(&str, &str); 8] = [
+const SUBSTITUTIONS: [(&str, &str); 11] = [
     ("Calibri", "Carlito"),
     ("Cambria", "Caladea"),
     ("Arial", "Liberation Sans"),
@@ -47,7 +47,33 @@ const SUBSTITUTIONS: [(&str, &str); 8] = [
     ("Arial MT", "Arial"),
     ("ArialMT", "Arial"),
     ("Courier", "Courier New"),
+    // ADV1 (papers of 26-27 Nov 2026, probes `TMP\adv1\passo0`):
+    // the new Office theme fonts are absent from the bench and
+    // LibreOffice maps them to installed families - the theme minor
+    // (the body) and the REGULAR display usage (the Title style)
+    // read as Liberation Serif, the Helvetica of the arXiv stamp as
+    // Liberation Sans.
+    ("Aptos", "Liberation Serif"),
+    ("Aptos Display", "Liberation Serif"),
+    ("Helvetica", "Liberation Sans"),
 ];
+
+/// Style-qualified substitution rows (ADV1, R-10 par. 4.3 errata):
+/// LibreOffice's substitution of the absent display family is
+/// style-aware - the BOLD usage (the Heading styles of the papers)
+/// embeds Bodoni MT Black, the regular one Liberation Serif. The row
+/// fires in `select` only when the requested family is absent from
+/// every source AND the requested style matches exactly; the plain
+/// family row covers everything else (a declared approximation for
+/// bold display text outside the papers' heading shape).
+const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 1] = [(
+    "Aptos Display",
+    FontStyle {
+        bold: true,
+        italic: false,
+    },
+    "Bodoni MT Black",
+)];
 
 /// The family of the deterministic LastResort fallback (R-10 4.5).
 const LAST_RESORT_FAMILY: &str = "Carlito";
@@ -213,7 +239,53 @@ impl FontStore {
     /// 4.4): exact bold/italic match, else the nearest real face with
     /// `approximated` set and a note. No synthetic styles in the MVP.
     pub fn select(&self, family: &str, style: FontStyle) -> SelectedFont {
-        let resolved = self.resolve(family);
+        let mut resolved = self.resolve_inner(family);
+        // ADV1: the style-qualified rows take precedence over the
+        // plain family substitution when the requested family is
+        // absent from every source (a plain-table or LastResort
+        // resolution) and the style matches - LibreOffice's mapping
+        // of the display family is style-aware. The row carries its
+        // own substitution record and note (the plain note of the
+        // overridden row never fires).
+        if matches!(resolved.origin, FontOrigin::LastResort) || resolved.substituted.is_some() {
+            let requested = fold(family);
+            for (original, row_style, substitute) in STYLE_SUBSTITUTIONS {
+                if fold(original) != requested || row_style != style {
+                    continue;
+                }
+                let sub_resolved = self.resolve_inner(substitute);
+                if matches!(sub_resolved.origin, FontOrigin::LastResort) {
+                    continue;
+                }
+                resolved = ResolvedFamily {
+                    requested: family.to_string(),
+                    family: sub_resolved.family.clone(),
+                    origin: sub_resolved.origin,
+                    faces: sub_resolved.faces,
+                    substituted: Some(Substitution {
+                        original: family.to_string(),
+                        replacement: sub_resolved.family.clone(),
+                    }),
+                };
+                break;
+            }
+        }
+        // The notes of the final resolution (the `resolve`
+        // semantics, replayed on the possibly overridden family).
+        match (&resolved.origin, &resolved.substituted) {
+            (FontOrigin::LastResort, _) => {
+                self.push_note(FontNote::MissingFont {
+                    family: family.to_string(),
+                });
+            }
+            (_, Some(substitution)) => {
+                self.push_note(FontNote::Substituted {
+                    original: substitution.original.clone(),
+                    replacement: substitution.replacement.clone(),
+                });
+            }
+            _ => {}
+        }
         let face = nearest_face(&resolved.faces, style);
         let approximated = face.style != style;
         if approximated {

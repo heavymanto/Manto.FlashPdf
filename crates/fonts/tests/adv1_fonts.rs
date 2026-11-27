@@ -41,11 +41,14 @@
 //! approximation for any other bold display text).
 
 use fonts::{FontNote, FontOrigin, FontStore, FontStoreConfig, FontStyle, Substitution};
-use support::{ttf, FontSpec, TempDir};
+use support::{FontSpec, TempDir, ttf};
 
 mod support;
 
-fn open_store(extra_dirs: Vec<std::path::PathBuf>, bundle_dir: Option<std::path::PathBuf>) -> FontStore {
+fn open_store(
+    extra_dirs: Vec<std::path::PathBuf>,
+    bundle_dir: Option<std::path::PathBuf>,
+) -> FontStore {
     FontStore::open(&FontStoreConfig {
         extra_dirs,
         bundle_dir,
@@ -78,7 +81,11 @@ fn adv1_theme_families_substitute_like_libreoffice() {
             matches!(resolved.origin, FontOrigin::Bundle),
             "the substitute must come from the cascade, not LastResort"
         );
-        let Some(Substitution { original, replacement }) = &resolved.substituted else {
+        let Some(Substitution {
+            original,
+            replacement,
+        }) = &resolved.substituted
+        else {
             panic!("the ADV1 substitution must fire for {requested}");
         };
         assert_eq!(original, requested);
@@ -113,12 +120,25 @@ fn adv1_bold_display_headings_read_bodoni_mt_black() {
     // Bold heading: the style-qualified row wins.
     let bold = store.select(
         "Aptos Display",
-        FontStyle { bold: true, italic: false },
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
     );
     assert_eq!(bold.family, "Bodoni MT Black");
-    assert_eq!(bold.style, FontStyle { bold: true, italic: false });
+    assert_eq!(
+        bold.style,
+        FontStyle {
+            bold: true,
+            italic: false
+        }
+    );
     assert!(!bold.approximated, "the bold face is exact");
-    let Some(Substitution { original, replacement }) = &bold.substituted else {
+    let Some(Substitution {
+        original,
+        replacement,
+    }) = &bold.substituted
+    else {
         panic!("the style-qualified substitution must fire");
     };
     assert_eq!(original, "Aptos Display");
@@ -127,7 +147,10 @@ fn adv1_bold_display_headings_read_bodoni_mt_black() {
     // Regular title: the plain family row (Liberation Serif).
     let regular = store.select(
         "Aptos Display",
-        FontStyle { bold: false, italic: false },
+        FontStyle {
+            bold: false,
+            italic: false,
+        },
     );
     assert_eq!(regular.family, "Liberation Serif");
 }
