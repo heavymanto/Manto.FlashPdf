@@ -214,11 +214,21 @@ impl FaceSpec {
             spec = spec.with_glyph(c, 1024);
         }
         spec = spec.with_glyph('-', 512);
+        // T29 (m:d): the ASCII delimiters - advance 512, ink
+        // [128, 384] x [-512, 1792] (height 1.125 em, center
+        // 0.3125 em above the baseline) so the scale-to-fit law
+        // lands on whole twips at 12 pt.
+        for c in ['(', ')'] {
+            spec = spec.with_glyph(c, 512);
+        }
         spec = spec.with_ink('2', 128, 896, 0, 1792);
         for c in ['=', '+'] {
             spec = spec.with_ink(c, 256, 896, 384, 768);
         }
         spec = spec.with_ink('-', 128, 384, 512, 640);
+        for c in ['(', ')'] {
+            spec = spec.with_ink(c, 128, 384, -512, 1792);
+        }
         spec
     }
 }

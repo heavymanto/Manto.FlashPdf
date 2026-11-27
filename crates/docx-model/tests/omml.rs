@@ -210,6 +210,47 @@ fn subsup_zone_parses_into_the_typed_tree() {
 }
 
 #[test]
+fn delimiter_zone_parses_into_the_typed_tree() {
+    // T29 (m:d, 226 instances on the papers): the default
+    // delimiters are the ASCII parentheses; `m:dPr` carries
+    // `begChr`/`endChr` overrides (an empty value suppresses the
+    // side, ECMA-376).
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:r><m:t>ab</m:t></m:r><m:d><m:e><m:r><m:t>cd</m:t></m:r></m:e></m:d></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![
+            MathNode::TextRun("ab".to_owned()),
+            MathNode::Delim {
+                base: vec![MathNode::TextRun("cd".to_owned())],
+                beg: "(".to_owned(),
+                end: ")".to_owned(),
+            },
+        ],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn delimiter_zone_honors_the_begchr_endchr_overrides() {
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:d><m:dPr><m:begChr m:val="["/><m:endChr m:val=""/></m:dPr><m:e><m:r><m:t>cd</m:t></m:r></m:e></m:d></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Delim {
+            base: vec![MathNode::TextRun("cd".to_owned())],
+            beg: "[".to_owned(),
+            end: String::new(),
+        }],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
 fn omathpara_wrapper_is_transparent_with_noop_properties() {
     // The laundered campaign form of formula 1: the `m:oMathPara`
     // wrapper (transparent, R-16 L9) with the Word re-normalization
