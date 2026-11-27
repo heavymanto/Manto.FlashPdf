@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 suite of the justified-compression break (T28x-e, letters of
+//! the DOCK-ADV campaign, 27 Nov 2026). The measured LibreOffice law
+//! (black-box, `TMP\t28\t28x\t28e`): a JUSTIFIED paragraph under
+//! `w:compatSetting compatibilityMode >= 15` breaks its lines as if
+//! the wrap width were wider by a compression budget - each space of
+//! the piece may shrink to (1 - K) of its natural advance. The
+//! letters' critical line keeps one more word through a 4.3 pt
+//! compression (the rendered gaps measure 91.3% of natural); the
+//! ragged lines and the pre-15 compatibility modes break exactly at
+//! the natural width (probes `ragged_modes.py`, `bisect_compat.py`).
+//!
+//! The constant is a declared approximation of LibreOffice's own
+//! floor (the synthetic probes bracket it between 77% and 83% of the
+//! natural space; the real letters never need more than 91.3%).
+
+mod support;
+
+use shaping::{K_JUSTIFY_COMPRESSION, ShapeRun, Shaper};
+use support::{face, FaceSpec};
+
+const SIZE_PT: f64 = 10.0;
+
+/// Letters at 500 units, space at 250, upem 1000 - every letter
+/// advances 5 pt, the space 2.5 pt.
+fn plain_face() -> FaceSpec {
+    FaceSpec::new()
+        .with_glyph('A', 500)
+        .with_glyph('B', 500)
+        .with_glyph('C', 500)
+        .with_glyph('D', 500)
+        .with_glyph(' ', 250)
+}
+
+fn shape_one(spec: &FaceSpec, text: &str) -> shaping::ShapedText {
+    Shaper::new()
+        .shape(&[ShapeRun {
+            text: text.to_string(),
+            face: face(spec),
+            size_pt: SIZE_PT,
+            kern: false,
+            tracking_pt: 0.0,
+        }])
+        .expect("the fixture face shapes")
+}
+
+#[test]
+fn justified_compression_keeps_the_marginal_word() {
+    // "AA B C D" at a 24.5 pt thread: the piece "AA B C" measures
+    // 25 pt - over the thread by 0.5 pt, within the compression
+    // budget of two spaces (2 x 2.5 x 0.15 = 0.75 pt). The plain
+    // break retreats to "AA B" (17.5 pt); the justified compression
+    // keeps "AA B C" and moves only "D" to the second line.
+    let shaped = shape_one(&plain_face(), "AA B C D");
+    let plain = shaped.break_lines(24.5);
+    assert_eq!(plain.len(), 2);
+    assert_eq!(plain[0].text(), "AA B");
+    assert_eq!(plain[1].text(), "C D");
+
+    let compressed = shaped.break_lines_justify_with(24.5, 24.5, K_JUSTIFY_COMPRESSION);
+    assert_eq!(compressed.len(), 2);
+    assert_eq!(compressed[0].text(), "AA B C");
+    assert_eq!(compressed[1].text(), "D");
+}
+
+#[test]
+fn justified_compression_stops_at_the_budget() {
+    // The same shape at a 24.0 pt thread: "AA B C" (25 pt) is over
+    // by a full point - beyond the 0.75 pt budget. Both breaks
+    // retreat to "AA B".
+    let shaped = shape_one(&plain_face(), "AA B C D");
+    let compressed = shaped.break_lines_justify_with(24.0, 24.0, K_JUSTIFY_COMPRESSION);
+    assert_eq!(compressed.len(), 2);
+    assert_eq!(compressed[0].text(), "AA B");
+    assert_eq!(compressed[1].text(), "C D");
+}
+
+#[test]
+fn zero_compression_is_the_plain_break() {
+    // The off flag (ragged lines, compatibility modes before 15)
+    // must reproduce the plain break byte for byte.
+    let shaped = shape_one(&plain_face(), "AA B C D AA B C D AA B C");
+    let plain = shaped.break_lines(31.0);
+    let off = shaped.break_lines_justify_with(31.0, 31.0, 0.0);
+    assert_eq!(plain.len(), off.len());
+    for (a, b) in plain.iter().zip(off.iter()) {
+        assert_eq!(a.text(), b.text());
+    }
+}
