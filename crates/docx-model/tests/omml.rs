@@ -373,6 +373,59 @@ fn acc_zone_parses_into_the_typed_tree() {
 }
 
 #[test]
+fn box_is_a_transparent_wrapper() {
+    // T29b (m:box, 39 instances on the heaviest paper): the grouping
+    // box is TRANSPARENT - the LO probe renders the wrapped content
+    // at byte-identical positions with and without the box (and its
+    // `m:boxPr/m:opEmu`). The children join the tree in document
+    // order; the property container counts as skipped, never a
+    // reason.
+    let document = parse_body(concat!(
+        r#"<w:p><m:oMath>"#,
+        r#"<m:r><m:t>ab</m:t></m:r>"#,
+        r#"<m:box><m:boxPr><m:opEmu/></m:boxPr><m:e><m:r><m:t>cd</m:t></m:r></m:e></m:box>"#,
+        r#"<m:r><m:t>ef</m:t></m:r>"#,
+        r#"</m:oMath></w:p>"#,
+    ));
+    let expected = MathZone {
+        nodes: vec![
+            MathNode::TextRun("ab".to_owned()),
+            MathNode::TextRun("cd".to_owned()),
+            MathNode::TextRun("ef".to_owned()),
+        ],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+    assert_eq!(skipped_count(&document, "m:boxPr"), 1);
+    assert_eq!(skipped_count(&document, "m:opEmu"), 1);
+    assert!(
+        document.unsupported_features().is_empty(),
+        "the transparent box carries no reason: {:?}",
+        document.unsupported_features()
+    );
+}
+
+#[test]
+fn limupp_zone_parses_into_the_typed_tree() {
+    // T29b (m:limUpp, 1 instance): the base with its UPPER limit
+    // (`m:lim`) - the exact mirror of `m:limLow`; the `m:limUppPr`
+    // properties are benign.
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:limUpp><m:e><m:r><m:t>P</m:t></m:r></m:e><m:lim><m:r><m:t>0</m:t></m:r></m:lim></m:limUpp></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::LimUpp {
+            base: vec![MathNode::TextRun("P".to_owned())],
+            lim: vec![MathNode::TextRun("0".to_owned())],
+        }],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
 fn omathpara_wrapper_is_transparent_with_noop_properties() {
     // The laundered campaign form of formula 1: the `m:oMathPara`
     // wrapper (transparent, R-16 L9) with the Word re-normalization
@@ -414,17 +467,18 @@ fn omathpara_wrapper_is_transparent_with_noop_properties() {
 
 #[test]
 fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
-    // `m:rad` and `m:eqArr` are outside the minimum perimeter (Q1;
-    // T29 moved `m:d` and `m:m` IN): their subtrees are not modeled,
-    // the names are recorded on the zone - deduplicated,
-    // first-encounter order - for the engine walk reasons. The
-    // in-perimeter siblings keep their tree.
+    // `m:rad` and `m:sPre` are outside the minimum perimeter (Q1;
+    // T29 moved `m:d`, `m:m`, `m:eqArr`, `m:limLow` and `m:acc` IN,
+    // T29b moved `m:box` IN as a transparent wrapper): their
+    // subtrees are not modeled, the names are recorded on the zone -
+    // deduplicated, first-encounter order - for the engine walk
+    // reasons. The in-perimeter siblings keep their tree.
     let document = parse_body(concat!(
         r#"<w:p><m:oMath>"#,
         r#"<m:r><m:t>a</m:t></m:r>"#,
         r#"<m:rad><m:deg><m:r><m:t>n</m:t></m:r></m:deg><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
-        r#"<m:box><m:e><m:r><m:t>c</m:t></m:r></m:e></m:box>"#,
-        r#"<m:rad><m:e><m:r><m:t>d</m:t></m:r></m:e></m:rad>"#,
+        r#"<m:sPre><m:sub><m:r><m:t>c</m:t></m:r></m:sub><m:e><m:r><m:t>d</m:t></m:r></m:e></m:sPre>"#,
+        r#"<m:rad><m:e><m:r><m:t>e</m:t></m:r></m:e></m:rad>"#,
         r#"</m:oMath></w:p>"#,
     ));
     let zones = body_zones(&document);
@@ -434,7 +488,7 @@ fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
         vec![MathNode::TextRun("a".to_owned())],
         "only the in-perimeter constructs build the tree"
     );
-    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:box"]);
+    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:sPre"]);
     // The parser is silent (pattern T21a): no reason at parse time,
     // the engine walk owns them at the host paragraph.
     assert!(

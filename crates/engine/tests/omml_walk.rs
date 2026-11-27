@@ -135,14 +135,15 @@ fn zone_keeps_the_honest_math_reason_at_the_host_paragraph() {
 
 #[test]
 fn out_of_perimeter_constructs_reason_once_per_kind() {
-    // Two `m:rad` and one `m:limLow` inside one zone (T29 moved
-    // `m:d`, `m:m` and `m:eqArr` into the perimeter): the zone
+    // Two `m:rad` and one `m:sPre` inside one zone (T29 moved `m:d`,
+    // `m:m`, `m:eqArr`, `m:limLow` and `m:acc` into the perimeter,
+    // T29b moved `m:box` in as a transparent wrapper): the zone
     // reason plus one reason per construct kind, deduplicated.
     let dir = TempDir::new("math-kinds");
     let zone = zone_with(concat!(
         r#"<m:rad><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
-        r#"<m:box><m:e><m:r><m:t>c</m:t></m:r></m:e></m:box>"#,
-        r#"<m:rad><m:e><m:r><m:t>d</m:t></m:r></m:e></m:rad>"#,
+        r#"<m:sPre><m:sub><m:r><m:t>c</m:t></m:r></m:sub><m:e><m:r><m:t>d</m:t></m:r></m:e></m:sPre>"#,
+        r#"<m:rad><m:e><m:r><m:t>e</m:t></m:r></m:e></m:rad>"#,
     ));
     let body = paragraph(&zone);
     let composed = compose(&dir, &body, None, None);
@@ -151,9 +152,35 @@ fn out_of_perimeter_constructs_reason_once_per_kind() {
         vec![
             "Math(\"m:oMath\")@body[0]".to_owned(),
             "Math(\"m:rad\")@body[0]".to_owned(),
-            "Math(\"m:box\")@body[0]".to_owned(),
+            "Math(\"m:sPre\")@body[0]".to_owned(),
         ],
         "the zone reason first, then one per construct kind in first-encounter order"
+    );
+}
+
+#[test]
+fn box_and_limupp_do_not_add_their_own_reasons() {
+    // T29b: the transparent `m:box` and the `m:limUpp` are perimeter
+    // vocabulary - whatever the zone's own state, neither construct
+    // adds a reason under its own name (before T29b the box carried
+    // `Math("m:box")` and the upper limit `Math("m:limUpp")`).
+    let dir = TempDir::new("math-t29b");
+    let zone = concat!(
+        r#"<m:oMath><m:r><m:t>a</m:t></m:r>"#,
+        r#"<m:box><m:boxPr><m:opEmu/></m:boxPr><m:e><m:r><m:t>b</m:t></m:r></m:e></m:box>"#,
+        r#"<m:limUpp><m:e><m:r><m:t>P</m:t></m:r></m:e><m:lim><m:r><m:t>0</m:t></m:r></m:lim></m:limUpp>"#,
+        r#"</m:oMath>"#,
+    );
+    let body = paragraph(zone);
+    let composed = compose(&dir, &body, None, None);
+    let found = reasons(&composed);
+    assert!(
+        !found.iter().any(|r| r.contains("m:box")),
+        "the transparent box adds no reason: {found:?}"
+    );
+    assert!(
+        !found.iter().any(|r| r.contains("m:limUpp")),
+        "the upper limit adds no reason: {found:?}"
     );
 }
 
