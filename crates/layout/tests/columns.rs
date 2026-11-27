@@ -223,16 +223,18 @@ fn widow_retreat_moves_into_the_next_column() {
     );
 }
 
-// --- the table degradation ---------------------------------------------------
+// --- the table threading (ADV1 errata of the T22a degradation) ----------------
 
 #[test]
-fn table_in_multicolumn_section_resets_to_column_one() {
+fn table_in_multicolumn_section_threads_in_the_current_column() {
     // Paragraph A carries 14 lines (widow control off: the plain
     // geometric break): 13 in column 1, the 14th opens column 2 (the
-    // paginator is in column 2). A table then arrives: the
-    // degradation places it at the column-one origin (x = 892, the
-    // table's -108 offset from text_left) and the flow after it
-    // continues in column 1 - B's line sits at x=1000, not 4200.
+    // paginator is in column 2). A table then arrives: the ADV1
+    // threading (errata of the T22a degradation, measured on the
+    // LibreOffice render of the papers - `TMP\adv1\passo0`) places
+    // it in the CURRENT column (x = 4092, the table's -108 offset
+    // from the column-2 origin 4200) and the flow after it
+    // continues in column 2 - B's line sits at x=4200.
     let cell_para = CellParagraphFlow {
         line_rule: single(),
         spacing_before_tw: 0,
@@ -272,18 +274,18 @@ fn table_in_multicolumn_section_resets_to_column_one() {
     ];
     let pages = run(&doc);
     assert_eq!(pages.len(), 1);
-    // The table places at the column-one origin.
+    // The table places in the current column (column 2).
     assert_eq!(pages[0].tables.len(), 1);
-    assert_eq!(pages[0].tables[0].left_tw, 892);
-    // B continues in column 1: A's 14th line is in column 2 at 1200,
+    assert_eq!(pages[0].tables[0].left_tw, 4092);
+    // B continues in column 2: A's 14th line is in column 2 at 1200,
     // the table's departing cell line anchors at 1510, and B steps to
-    // 1510 + round(100+200) + 10 = 1820 - all at x=1000.
+    // 1510 + round(100+200) + 10 = 1820 - all at x=4200.
     let placed = placed(&pages[0]);
     assert_eq!(placed[13], (4200, 1200), "A's 14th line opens column 2");
     assert_eq!(
         placed[14],
-        (1000, 1820),
-        "B must flow in column 1 after the table"
+        (4200, 1820),
+        "B must flow in column 2 after the table"
     );
 }
 

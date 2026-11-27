@@ -125,13 +125,14 @@ fn para(lines: usize) -> ParagraphFlow {
         style_key: None,
         widow_control: false,
         border_bottom: None,
-        lines: (0..lines).map(|_| LineFlow {
-            metrics: body(),
-            box_left_tw: 0,
-            box_width_tw: 2940,
-            page_break_after: false,
-        })
-        .collect(),
+        lines: (0..lines)
+            .map(|_| LineFlow {
+                metrics: body(),
+                box_left_tw: 0,
+                box_width_tw: 2940,
+                page_break_after: false,
+            })
+            .collect(),
     }
 }
 
@@ -162,10 +163,7 @@ fn table_threads_through_the_columns() {
     let pages = run(&doc(
         vec![para(1)],
         vec![table(15)],
-        vec![
-            FlowBlock::Table(0),
-            FlowBlock::Paragraph(0),
-        ],
+        vec![FlowBlock::Table(0), FlowBlock::Paragraph(0)],
     ));
     assert_eq!(pages.len(), 1, "the table threads: no second page");
     let page = &pages[0];
@@ -180,17 +178,21 @@ fn table_threads_through_the_columns() {
     assert_eq!(col2.left_tw, 3952, "column-2 left: 1000 + 2940 + 120 - 108");
     assert_eq!(col2.rows.len(), 3);
     assert_eq!(col2.rows[0].row, 12, "row 12 re-opens in column 2");
-    assert_eq!(col2.rows[0].top_tw, 1000, "the continuation anchors at the column top");
+    assert_eq!(
+        col2.rows[0].top_tw, 1000,
+        "the continuation anchors at the column top"
+    );
     assert!(col2.rows[0].continuation);
     assert_eq!(col2.rows[2].row, 14);
     // The cell line boxes sit inside their own column.
     assert_eq!(col1.rows[0].lines[0].box_tw.x0_tw, 1000);
     assert_eq!(col2.rows[0].lines[0].box_tw.x0_tw, 4060);
     // The paragraph after the table continues in column 2: the
-    // table stint ends at 1000 + 310*3 = 1930, the boundary adds
-    // round(D + A) = 300, the line anchors 200 below 2230.
+    // departing line of row 14 sits at baseline 1830 (1620 + bt 10
+    // + A 200); the exit step adds D 100 + A 200 + extra 0 + the
+    // border pile 10 - 1830 + 310 = 2140.
     let after = &page.lines[0];
     assert_eq!(after.paragraph, 0);
-    assert_eq!(after.baseline_tw, 2430);
+    assert_eq!(after.baseline_tw, 2140);
     assert_eq!(after.box_tw.x0_tw, 4060, "the flow continues in column 2");
 }

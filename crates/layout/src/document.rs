@@ -841,6 +841,9 @@ fn page_rules(doc: &Document, lines: &[PageLine]) -> Vec<PageRule> {
 /// T22b: the search scans from the END - a nested table's entry
 /// intervenes between two host-row pushes, and the host rows must
 /// still land in one entry.
+/// ADV1: the merge also requires the same LEFT - a table stint
+/// that continues in another column opens its own entry (the
+/// column fragments draw their strokes at their own origin).
 fn push_row(
     current: &mut Vec<Placed>,
     table: usize,
@@ -851,7 +854,9 @@ fn push_row(
     if let Some(Placed::Table(entry)) = current
         .iter_mut()
         .rev()
-        .find(|item| matches!(item, Placed::Table(entry) if entry.table == table))
+        .find(|item| {
+            matches!(item, Placed::Table(entry) if entry.table == table && entry.left_tw == left_tw)
+        })
     {
         entry.rows.push(row);
         return;
@@ -917,7 +922,9 @@ fn close_page(
                 }
             }
             Placed::Table(mut table) => match tables.last_mut() {
-                Some(entry) if entry.table == table.table => {
+                // ADV1: the same table's column stints stay separate
+                // entries (a different left draws its own strokes).
+                Some(entry) if entry.table == table.table && entry.left_tw == table.left_tw => {
                     entry.rows.append(&mut table.rows);
                 }
                 _ => tables.push(table),
@@ -2551,18 +2558,22 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     last = None;
                 }
 
-                // T22a (the declared degradation): a table in a
-                // multi-column section flows at the COLUMN-ONE
-                // origin - the column cursor resets, so the table
-                // and everything after it continue in column 1 (the
-                // engine owns the honest reason; tables never thread
-                // through columns in this perimeter).
-                if frame.column_count > 1 {
-                    column.current = 0;
-                    column.start = current.len();
-                }
+                // ADV1 (errata of the T22a degradation, papers of
+                // 26-27 Nov 2026): the table THREADS through the
+                // section's columns like the paragraphs - a row that
+                // does not fit the current column continues at the
+                // top of the next one, the last column closes the
+                // page. The measured law is the LibreOffice render of
+                // the real papers (`lo_thread_law.py`: the TikZ cell
+                // text flows from column 1 straight into column 2 on
+                // the same page); the pre-ADV1 degradation pinned
+                // every table to the column-1 origin and emptied the
+                // right column of the page.
 
-                let left_tw = frame.text_left_tw + table.left_offset_tw;
+                // ADV1: the stint left is computed inside the row
+                // loop - the threading advances the column cursor
+                // mid-table.
+                let mut left_tw: i32;
                 let mut ri = 0usize;
                 // The content bottom of the previous row placed on
                 // this page (None: the table opens on this page).
@@ -2610,6 +2621,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 let mut page_only_header = false;
 
                 while ri < table.rows.len() {
+                    // ADV1: the stint's left tracks the column
+                    // cursor - the threading advances it mid-table,
+                    // and every stint opens its own page entry.
+                    left_tw = frame.column_left_tw(column.current) + table.left_offset_tw;
                     // T28c law L5: a continuation page of the table
                     // re-opens with the leading header run before
                     // the pending row; law L6 keeps every other
@@ -2623,7 +2638,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         && header_queue.is_empty()
                     {
                         header_queue.extend(0..header_run);
-                        page_only_header = current.is_empty();
+                        // ADV1: the flag reads the COLUMN (a
+                        // mid-page column continuation opens empty
+                        // even when the page carries column 1).
+                        page_only_header = current.len() == column.start;
                     }
                     // The row this iteration places: a repeated
                     // header row (a fresh copy - identical internal
@@ -2772,7 +2790,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     };
                     if let Some(box_h) = declared_box
                         && b + box_h > fit_bottom
-                        && !current.is_empty()
+                        && current.len() > column.start
                         && !page_only_header
                     {
                         // T28u law L-B: when only the leading
@@ -2793,14 +2811,21 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         if keep_move {
                             retract_table_rows(&mut current, ti);
                         }
-                        close_page(
-                            &mut pages,
-                            &mut current,
-                            current_section,
-                            doc,
-                            &mut first_page_of_section,
-                            &mut column,
-                        );
+                        // ADV1: the column threads before the page
+                        // closes (see the degradation errata above).
+                        if column.current + 1 < frame.column_count {
+                            column.current += 1;
+                            column.start = current.len();
+                        } else {
+                            close_page(
+                                &mut pages,
+                                &mut current,
+                                current_section,
+                                doc,
+                                &mut first_page_of_section,
+                                &mut column,
+                            );
+                        }
                         last = None;
                         e_prev = None;
                         resume = None;
@@ -2823,7 +2848,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // unlimited bottom: identical internal
                         // geometry, never a fragment (law L5).
                         if header_copy { i32::MAX } else { fit_bottom },
-                        current.is_empty() || page_only_header,
+                        current.len() == column.start || page_only_header,
                         cursor,
                     );
 
@@ -2980,14 +3005,21 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 if keep_move {
                                     retract_table_rows(&mut current, ti);
                                 }
-                                close_page(
-                                    &mut pages,
-                                    &mut current,
-                                    current_section,
-                                    doc,
-                                    &mut first_page_of_section,
-                                    &mut column,
-                                );
+                                // ADV1: the column threads before the
+                                // page closes.
+                                if column.current + 1 < frame.column_count {
+                                    column.current += 1;
+                                    column.start = current.len();
+                                } else {
+                                    close_page(
+                                        &mut pages,
+                                        &mut current,
+                                        current_section,
+                                        doc,
+                                        &mut first_page_of_section,
+                                        &mut column,
+                                    );
+                                }
                                 last = None;
                                 e_prev = None;
                                 resume = None;
@@ -3037,14 +3069,21 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 }
                                 table_started = true;
                                 page_only_header = false;
-                                close_page(
-                                    &mut pages,
-                                    &mut current,
-                                    current_section,
-                                    doc,
-                                    &mut first_page_of_section,
-                                    &mut column,
-                                );
+                                // ADV1: the column threads before the
+                                // page closes.
+                                if column.current + 1 < frame.column_count {
+                                    column.current += 1;
+                                    column.start = current.len();
+                                } else {
+                                    close_page(
+                                        &mut pages,
+                                        &mut current,
+                                        current_section,
+                                        doc,
+                                        &mut first_page_of_section,
+                                        &mut column,
+                                    );
+                                }
                                 last = None;
                                 e_prev = None;
                                 open_b = None;

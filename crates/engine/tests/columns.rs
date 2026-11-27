@@ -120,17 +120,6 @@ fn run_origins(composed: &engine::Composed) -> Vec<(i32, i32)> {
     origins
 }
 
-/// The decision reasons as "Debug-of-feature@location" strings.
-fn reasons(composed: &engine::Composed) -> Vec<String> {
-    match &composed.decision {
-        FallbackDecision::Convert => Vec::new(),
-        FallbackDecision::Fallback(list) => list
-            .iter()
-            .map(|reason| format!("{:?}@{}", reason.feature, reason.location))
-            .collect(),
-    }
-}
-
 #[test]
 fn two_columns_fill_one_page_side_by_side() {
     // 100 one-line paragraphs: a single column paginates them onto
@@ -179,17 +168,18 @@ fn two_column_section_without_tables_converts() {
 }
 
 #[test]
-fn table_in_multicolumn_section_reports_the_reason() {
-    // The declared degradation: a table in a multi-column section
-    // flows at the column-one origin, and the engine owns the honest
-    // reason at the table's body location (the parser is silent on
-    // the equal grid now).
+fn table_in_multicolumn_section_threads_and_converts() {
+    // ADV1 (errata of the T22a degradation, measured on the
+    // LibreOffice render of the papers): a table in a multi-column
+    // section THREADS through the columns - the layout places its
+    // rows in the current column and continues in the next one on
+    // overflow. No reason stands: the decision is a plain Convert.
     let dir = TempDir::new("cols-table");
     let body = paragraph("Alpha beta") + support::GRID_TABLE_BODY;
     let composed = compose_two_column(&dir, &body);
     assert_eq!(
-        reasons(&composed),
-        vec!["MultiColumn@body[1]".to_string()],
-        "the table in a multi-column section must report its degradation"
+        composed.decision,
+        FallbackDecision::Convert,
+        "the threading table converts without reasons"
     );
 }

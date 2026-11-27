@@ -1422,17 +1422,6 @@ pub(crate) fn compose_document(
                 // reason. The parser's reasons stay honest for the
                 // out-of-vocabulary shapes (no grid, nesting).
                 if let Block::Table(docx_table) = block {
-                    // T22a (the declared degradation): a table in a
-                    // multi-column section flows at the column-one
-                    // origin - the engine owns the honest reason at
-                    // the table's body location (the parser is
-                    // silent on the equal grid now).
-                    if matches!(section.columns, ColumnLayout::Multiple { .. }) {
-                        fallback_reasons.push(FallbackReason {
-                            feature: Feature::MultiColumn,
-                            location: format!("body[{block_index}]"),
-                        });
-                    }
                     // T28h: the measured floating laws are
                     // NESTED-only - a top-level `w:tblpPr` stays
                     // outside and the engine owns the honest reason
