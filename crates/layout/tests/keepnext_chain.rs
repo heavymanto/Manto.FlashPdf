@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 suite of the keepNext chain limits (ADV1 passo 0, first defect
+//! of 2608.30231v1-GOLDEN: `index out of bounds: len 46, index
+//! usize::MAX` at the chain walk). The panic repro: a keepNext chain
+//! that starts at the very top of the column (a paper title block -
+//! title, abstract, heading, all keepNext styles) whose next
+//! paragraph fails the fit against the NOTE FLOOR. The whole-move
+//! retreat walks the chain back; when the last step would set
+//! `split = 0` the loop indexes `current[split - 1]` and underflows.
+//!
+//! The laws pinned here (R-12 D6 refinement, column-scoped like the
+//! T22a widow/keep law):
+//!
+//! - the chain never empties the column: the retreat stops when the
+//!   next chain step would start at the column's first item (the
+//!   column keeps its first paragraph; a broken keepNext beats an
+//!   empty page);
+//! - the chain never crosses into a previous column of the same
+//!   page (T22a: keep decisions are per-column).
+//!
+//! Frame: text area 1000..5000, A=200, D=100, single=300, first
+//! baseline 1200, boundary step 300. One-line footnote: the floor
+//! sits at 5000 - 300 - 104 - 200 = 4396.
+
+use layout::{
+    Document, FlowBlock, LineFlow, LineNoteRef, NoteFlow, Notes, Page, ParagraphFlow, SectionFrame,
+    paginate,
+};
+use shaping::{LineMetrics, LineRule};
+
+/// The standard frame: text top 1000, bottom 5000, one column from
+/// x=1000, 6000 twips wide.
+fn frame() -> SectionFrame {
+    SectionFrame {
+        text_top_tw: 1000,
+        text_bottom_tw: 5000,
+        text_left_tw: 1000,
+        column_width_tw: 6000,
+        column_count: 1,
+        column_gap_tw: 0,
+        header_extent_bottom_tw: None,
+        footer_extent_top_tw: None,
+        title_page: false,
+        hf_variants: Default::default(),
+    }
+}
+
+/// The same frame with two columns of 2940 tw (gap 120).
+fn two_column_frame() -> SectionFrame {
+    SectionFrame {
+        column_count: 2,
+        column_width_tw: 2940,
+        column_gap_tw: 120,
+        ..frame()
+    }
+}
+
+fn body() -> LineMetrics {
+    LineMetrics {
+        ascent_pt: 10.0,
+        descent_pt: 5.0,
+        single_tw: 300,
+    }
+}
+
+fn single() -> LineRule {
+    LineRule::Auto { line: 240 }
+}
+
+fn line() -> LineFlow {
+    LineFlow {
+        metrics: body(),
+        box_left_tw: 0,
+        box_width_tw: 6000,
+        page_break_after: false,
+    }
+}
+
+fn lines(count: usize) -> Vec<LineFlow> {
+    (0..count).map(|_| line()).collect()
+}
+
+fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
+    ParagraphFlow {
+        section: 0,
+        spacing_before_tw: 0,
+        spacing_after_tw: 0,
+        line_rule: single(),
+        keep_with_next: false,
+        keep_lines: false,
+        contextual_spacing: false,
+        style_key: None,
+        widow_control: true,
+        border_bottom: None,
+        lines,
+    }
+}
+
+fn keep_next(lines: Vec<LineFlow>) -> ParagraphFlow {
+    ParagraphFlow {
+        keep_with_next: true,
+        ..para(lines)
+    }
+}
+
+/// A document whose note paragraph lives at the tail of the
+/// paragraph vector.
+fn note_document(
+    body: Vec<ParagraphFlow>,
+    tail: Vec<ParagraphFlow>,
+    refs: Vec<LineNoteRef>,
+    sections: Vec<SectionFrame>,
+) -> Document {
+    let start = body.len();
+    let mut paragraphs = body;
+    paragraphs.extend(tail);
+    Document {
+        textboxes: Vec::new(),
+        anchored_images: Vec::new(),
+        sections,
+        notes: Notes {
+            start,
+            footnotes: vec![NoteFlow {
+                paragraphs: vec![start],
+            }],
+            endnotes: Vec::new(),
+            refs,
+        },
+        paragraphs,
+        tables: Vec::new(),
+        blocks: Vec::new(),
+    }
+}
+
+fn run(doc: &Document) -> Vec<Page> {
+    paginate(doc).expect("a valid document must paginate")
+}
+
+// --- the panic repro --------------------------------------------------------
+
+#[test]
+fn keepnext_chain_never_empties_the_page() {
+    // The title block of a scientific paper: P0 title (keepNext),
+    // P1 abstract (keepNext, 9 lines at 1500..3900), P2 heading
+    // (keepNext, at 4200); the footnote reference sits on the title
+    // line, so the note floor is 4396. P3's only line would sit at
+    // 4500: 4600 > 4396 does not fit, the whole-move retreat fires
+    // and the chain walks back through P2, P1 and P0. The last step
+    // would set split = 0 - today the loop underflows `current[-1]`
+    // (the ADV1 panic). The law: the chain stops at the column's
+    // first paragraph - P0 stays on page 1 with its footnote, the
+    // rest moves to page 2.
+    let doc = note_document(
+        vec![
+            keep_next(lines(1)),  // P0: title, baseline 1200
+            keep_next(lines(9)),  // P1: abstract, 1500..3900
+            keep_next(lines(1)),  // P2: heading, 4200
+            para(lines(1)),       // P3: first body line, 4500 - over the floor
+        ],
+        vec![para(lines(1))], // the footnote (one line)
+        vec![LineNoteRef {
+            paragraph: 0,
+            line: 0,
+            footnote: 0,
+        }],
+        vec![frame()],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2, "the block after the title moves");
+    // Page 1 keeps the title with its footnote area.
+    assert_eq!(pages[0].lines.len(), 1, "the title stays on page 1");
+    assert_eq!(pages[0].lines[0].paragraph, 0);
+    assert_eq!(pages[0].lines[0].baseline_tw, 1200);
+    assert_eq!(pages[0].footnotes.len(), 1, "the footnote follows its reference");
+    // Page 2 restarts the moved block at the page top: abstract,
+    // heading, body.
+    assert_eq!(pages[1].lines.len(), 11);
+    assert_eq!(pages[1].lines[0].paragraph, 1);
+    assert_eq!(pages[1].lines[0].baseline_tw, 1200);
+    assert_eq!(pages[1].lines.last().unwrap().paragraph, 3);
+    assert_eq!(pages[1].lines.last().unwrap().baseline_tw, 4200);
+}
+
+#[test]
+fn keepnext_follows_across_the_column_boundary() {
+    // The legitimate half of the law (a pin: this must NOT change
+    // with the fix). Two columns; the note reference rides the
+    // filler's line 5, so the fit floor is 4396 from there on.
+    // Column 0: the widow-off filler places 11 lines (line 10 at
+    // 4200; line 11 at 4500 goes over the floor) and the geometric
+    // break opens column 1. A (keepNext heading) re-anchors at the
+    // column-1 top (1200), B (keepLines, 11 lines) walks down until
+    // line 10 fails the floor again - the whole-move retreat fires
+    // and the chain pulls A out of column 0: the heading FOLLOWS
+    // its paragraph across the column boundary, and the block lands
+    // whole on page 2. Column 0 ends short with the filler; the
+    // page never empties.
+    let doc = note_document(
+        vec![
+            para_widow_off(lines(12)), // P1: filler, 11 lines fit
+            keep_next(lines(1)),        // A: heading
+            ParagraphFlow {
+                keep_lines: true,
+                ..para(lines(11))
+            }, // B: never splits
+        ],
+        vec![para(lines(1))], // the footnote (one line)
+        vec![LineNoteRef {
+            paragraph: 0,
+            line: 5,
+            footnote: 0,
+        }],
+        vec![two_column_frame()],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    // Page 1: the filler only - eleven lines in column 0 (last at
+    // 4200; line 11 goes over the note floor at 4396) plus line 11
+    // re-anchored at the column-1 top (1200) - and the footnote
+    // area of its reference.
+    let first = &pages[0];
+    assert_eq!(first.lines.len(), 12);
+    assert!(first.lines.iter().all(|l| l.paragraph == 0));
+    assert_eq!(first.lines[10].baseline_tw, 4200);
+    assert_eq!(first.lines[11].baseline_tw, 1200, "line 11 re-anchors at the column-1 top");
+    assert_eq!(first.footnotes.len(), 1);
+    // Page 2: A followed the retreat - the heading tops the page
+    // and B is whole.
+    assert_eq!(pages[1].lines.len(), 12);
+    assert_eq!(pages[1].lines[0].paragraph, 1);
+    assert_eq!(pages[1].lines[0].baseline_tw, 1200);
+    assert!(pages[1].lines[1..].iter().all(|l| l.paragraph == 2));
+    assert_eq!(pages[1].lines.last().unwrap().baseline_tw, 4500);
+}
+
+/// The widow-off variant of the plain paragraph (clean geometric
+/// splits, no retreats - the paginate.rs fixture).
+fn para_widow_off(lines: Vec<LineFlow>) -> ParagraphFlow {
+    ParagraphFlow {
+        widow_control: false,
+        ..para(lines)
+    }
+}
