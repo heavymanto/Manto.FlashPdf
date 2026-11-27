@@ -1649,10 +1649,20 @@ pub(crate) fn compose_document(
             // T18c: the honored stop vocabulary of the paragraph -
             // its direct right stops (the corpus shape; every other
             // val keeps the space mirror, a declared lacuna).
+            // T28x-e: the LEFT stops join the vocabulary - a left
+            // stop advances the pen to the stop (the letters'
+            // Oggetto shape; census: tab-runs with left stops on
+            // 014036635 only, the corpus never carries them).
             let right_stops: Vec<TabStop> = resolved
                 .tabs
                 .iter()
                 .filter(|stop| stop.alignment == TabAlignment::Right)
+                .copied()
+                .collect();
+            let left_stops: Vec<TabStop> = resolved
+                .tabs
+                .iter()
+                .filter(|stop| stop.alignment == TabAlignment::Left)
                 .copied()
                 .collect();
             for (number, segment) in segment_list.iter().enumerate() {
@@ -1830,7 +1840,7 @@ pub(crate) fn compose_document(
                 // tab path (a declared lacuna, zero instances - the
                 // mirror path composes the number like any text).
                 let takes_tab_path = segment.chunks.iter().any(|chunk| chunk.tab)
-                    && !right_stops.is_empty()
+                    && (!right_stops.is_empty() || !left_stops.is_empty())
                     && segment.chunks.iter().all(|chunk| chunk.note.is_none());
                 let base_line = flow_lines.len();
                 // The note chunks of this segment by shape-run index
@@ -1842,6 +1852,7 @@ pub(crate) fn compose_document(
                         &walk,
                         section.page.margins.left.get(),
                         &right_stops,
+                        &left_stops,
                         &segment.chunks,
                         number,
                         first_box,
@@ -5682,10 +5693,15 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
 /// leaders other than dots, a post that would itself wrap, an empty
 /// post (aligned as width zero), tabs inside table cells (the cell
 /// path mirrors).
+/// T28x-e note: the left_stops parameter joins the right ones; the
+/// eight-argument shape mirrors the frozen tab pipeline (the T28h
+/// `place_row_lines` precedent - a justified exception).
+#[allow(clippy::too_many_arguments)]
 fn tab_segment(
     walk: &Walk<'_>,
     margin_left_tw: i32,
     right_stops: &[TabStop],
+    left_stops: &[TabStop],
     chunks: &[Chunk<'_>],
     number: usize,
     first_box: Option<&FirstLineBox>,
@@ -5783,6 +5799,33 @@ fn tab_segment(
         // The stop: the next right stop right of the pen, at the
         // paragraph's own section margin plus its position.
         let pen_tw = box_left_tw + round_twips(pen_pt);
+        // T28x-e: a LEFT stop takes precedence - the pen advances to
+        // the stop and the post BEGINS there (the letters' Oggetto
+        // shape: `w:tab w:val="left"` with a hanging indent; the
+        // stop measures from the TEXT MARGIN like the right ones).
+        // No leader ink: a left leader is a declared lacuna (zero
+        // instances - the letters' tabs declare none). A mixed
+        // paragraph (left and right stops) reads left-first, a
+        // declared approximation (zero instances).
+        let left_stop = left_stops
+            .iter()
+            .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
+            .min_by_key(|stop| stop.position.get())
+            .copied();
+        if let Some(stop) = left_stop {
+            let stop_x_tw = margin_left_tw + stop.position.get();
+            if let Some((shaped, line)) = &post {
+                let start = push_post(composed, table, shaped, line, &post_line_runs)?;
+                composed.anchors.push(LineAnchor {
+                    glyph_index: start,
+                    x_offset_tw: stop_x_tw - box_left_tw,
+                });
+                metrics = merge_metrics(metrics, line.metrics);
+            }
+            // The pen resumes at the stop.
+            pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
+            continue;
+        }
         let stop = right_stops
             .iter()
             .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
