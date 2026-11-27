@@ -44,6 +44,17 @@ use pdf_out::{RenderMath, RenderMathAtom, RenderMathBar};
 /// perimeter, resolved through the normal R-10 cascade.
 pub(crate) const FAMILY: &str = "Liberation Serif";
 
+/// The OpenSymbol fallback family (T30b, the R-16 L1-bis): the
+/// golden master's own carrier for the math characters the two L1
+/// faces lack.
+pub(crate) const FALLBACK_FAMILY: &str = "OpenSymbol";
+
+/// The sentinel render-font index of the fallback atoms (T30b):
+/// `usize::MAX` while composing, rewritten to the real index when -
+/// and only when - the font actually registers (a document without
+/// fallback characters stays byte-identical).
+pub(crate) const FALLBACK_FONT: usize = usize::MAX;
+
 /// The math body size (R-16 L2): 12.00 pt fixed, blind to the host
 /// paragraph's size.
 const MATH_SIZE_PT: f64 = 12.0;

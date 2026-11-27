@@ -5208,6 +5208,12 @@ pub(crate) struct FontTable {
     /// Per-glyph widths in the 1000-unit glyph space (I-07
     /// amendment), accumulated per face.
     widths: Vec<BTreeMap<u16, u16>>,
+    /// The parsed OpenSymbol face of the math fallback (T30b),
+    /// loaded once on the first math zone. The render font registers
+    /// ONLY when a fallback atom actually occurs (the determinism
+    /// law: documents without the fallback characters stay
+    /// byte-identical). `None` until the first zone resolves it.
+    symbol_face: Option<(FontFace, bool)>,
 }
 
 impl FontTable {
@@ -5220,6 +5226,7 @@ impl FontTable {
             fonts: Vec::new(),
             builders: Vec::new(),
             widths: Vec::new(),
+            symbol_face: None,
         }
     }
 
@@ -5302,26 +5309,67 @@ impl FontTable {
         let metrics = self.face_metrics(italic_font);
         // T30b (L1-bis): the OpenSymbol fallback face - the golden
         // master's carrier for the characters off the two L1 faces
-        // (`∈`/`∥`/`⋅`). Without it in the cascade the regular face
-        // stands in: its lookups miss and the characters stay
-        // transparent (the pre-fallback behavior).
-        let (symbol, symbol_font) =
-            if matches!(store.resolve("OpenSymbol").origin, FontOrigin::LastResort) {
-                (regular.clone(), regular_font)
-            } else {
-                self.select(store, "OpenSymbol", false, false)?
-            };
+        // (`∈`/`∥`/`⋅`). It loads once and caches; the render font
+        // registers ONLY when a fallback atom actually occurs (the
+        // determinism law: a document without the fallback
+        // characters stays byte-identical).
+        let (symbol, symbol_available) = match self.symbol_face.clone() {
+            Some(cached) => cached,
+            None => {
+                let cached = if matches!(
+                    store.resolve(crate::math::FALLBACK_FAMILY).origin,
+                    FontOrigin::LastResort
+                ) {
+                    // No OpenSymbol in the cascade: the regular face
+                    // stands in - its lookups miss and the characters
+                    // stay transparent (the pre-fallback behavior).
+                    (regular.clone(), false)
+                } else {
+                    let selected = store.select(
+                        crate::math::FALLBACK_FAMILY,
+                        fonts::FontStyle {
+                            bold: false,
+                            italic: false,
+                        },
+                    );
+                    (store.load(&selected)?, true)
+                };
+                self.symbol_face = Some(cached.clone());
+                cached
+            }
+        };
         let faces = crate::math::MathFaces {
             italic,
             italic_font,
             regular,
             regular_font,
             symbol,
-            symbol_font,
+            symbol_font: crate::math::FALLBACK_FONT,
             ascent_em: f64::from(metrics.hhea.ascender) / f64::from(metrics.units_per_em),
             descent_em: f64::from(-metrics.hhea.descender) / f64::from(metrics.units_per_em),
         };
-        let composed = crate::math::compose_zone(zone, &faces);
+        let mut composed = crate::math::compose_zone(zone, &faces);
+        if symbol_available
+            && composed
+                .notes
+                .iter()
+                .any(|note| note.0 == crate::math::FALLBACK_FONT)
+        {
+            // A fallback atom occurred: register the render font and
+            // rewrite the sentinel indices.
+            let (_, symbol_font) =
+                self.select(store, crate::math::FALLBACK_FAMILY, false, false)?;
+            for atom in &mut composed.render.atoms {
+                if atom.font == crate::math::FALLBACK_FONT {
+                    atom.font = symbol_font;
+                }
+            }
+            for note in &mut composed.notes {
+                if note.0 == crate::math::FALLBACK_FONT {
+                    note.0 = symbol_font;
+                }
+            }
+        }
         for (font, glyph, text, advance_em) in &composed.notes {
             let upem = self.face_metrics(*font).units_per_em;
             let advance_units = (advance_em * f64::from(upem)).round() as i32;
