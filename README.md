@@ -5,12 +5,12 @@
       <h3>DOCX → PDF conversion at native speed, with LibreOffice-comparable output</h3>
       <p>
         <img src="https://img.shields.io/badge/115%C3%97-FASTER%20THAN%20LIBREOFFICE-e3b341?style=for-the-badge" alt="115x faster than LibreOffice" />
-        <img src="https://img.shields.io/badge/49%20OF%2050-RASTER%20COMPARABLE-e3b341?style=for-the-badge" alt="49 of 50 documents raster-comparable" />
+        <img src="https://img.shields.io/badge/50%20OF%2050-RASTER%20COMPARABLE-e3b341?style=for-the-badge" alt="50 of 50 documents raster-comparable" />
         <img src="https://img.shields.io/badge/OUTPUT-BYTE%20DETERMINISTIC-e3b341?style=for-the-badge" alt="byte-deterministic output" />
         <img src="https://img.shields.io/badge/UNSAFE-ZERO-brightgreen?style=for-the-badge" alt="zero unsafe" />
       </p>
       <p>
-        <a href="https://github.com/heavymanto/Manto.RustPdf/actions/workflows/ci.yml"><img src="https://github.com/heavymanto/Manto.RustPdf/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+        <a href="https://github.com/heavymanto/Manto.ConvertPdf/actions/workflows/ci.yml"><img src="https://github.com/heavymanto/Manto.ConvertPdf/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
         <img src="https://img.shields.io/badge/license-AGPL--3.0-brightgreen" alt="AGPL-3.0" />
         <img src="https://img.shields.io/badge/status-core%20%E2%89%8896%25-orange" alt="core about 96%" />
       </p>
@@ -58,19 +58,19 @@ Current release: **v0.1.0 — early access** (November 2026). Nothing to install
   <i>Stars make dreams — and for a young project they are the proof<br/>
   it matters. They fuel what comes next.</i>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.RustPdf"><img src="https://img.shields.io/badge/%E2%AD%90-GIVE%20US%20A%20STAR-e3b341?style=for-the-badge" alt="Give us a star" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf"><img src="https://img.shields.io/badge/%E2%AD%90-GIVE%20US%20A%20STAR-e3b341?style=for-the-badge" alt="Give us a star" /></a>
   <br/>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.RustPdf?style=flat-square&label=stars" alt="stars" /></a>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.RustPdf/total?style=flat-square&label=downloads" alt="downloads" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.ConvertPdf?style=flat-square&label=stars" alt="stars" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.ConvertPdf/total?style=flat-square&label=downloads" alt="downloads" /></a>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-CLI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-CLI-2ea44f?style=for-the-badge" alt="CLI" /></a>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-GUI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-GUI-2ea44f?style=for-the-badge" alt="GUI" /></a>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/mantoconvert.dll"><img src="https://img.shields.io/badge/%E2%AC%87-DLL-2ea44f?style=for-the-badge" alt="DLL" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/releases/download/v0.1.0/MantoConvertPdf-CLI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-CLI-2ea44f?style=for-the-badge" alt="CLI" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/releases/download/v0.1.0/MantoConvertPdf-GUI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-GUI-2ea44f?style=for-the-badge" alt="GUI" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/releases/download/v0.1.0/mantoconvert.dll"><img src="https://img.shields.io/badge/%E2%AC%87-DLL-2ea44f?style=for-the-badge" alt="DLL" /></a>
 </p>
 </details>
 </div>
 
-The CLI turns one document or a whole folder into PDFs (`--recursive`, `--merge`, `--report`, `--jobs`); the GUI is the same engine with a window, in English and Italian; the DLL speaks C to whatever language you embed it in. Release notes and every build live in [Releases](https://github.com/heavymanto/Manto.RustPdf/releases).
+The CLI turns one document or a whole folder into PDFs (`--recursive`, `--merge`, `--report`, `--jobs`); the GUI is the same engine with a window, in English and Italian; the DLL speaks C to whatever language you embed it in. Release notes and every build live in [Releases](https://github.com/heavymanto/Manto.ConvertPdf/releases).
 
 ## Why it exists
 
@@ -89,7 +89,7 @@ One bench machine, a corpus of documents, LibreOffice 26.2 as the golden master:
 |---|---|---|
 | LibreOffice, batch mode | ~3 seconds per document | the reference |
 | The quick converters | fast | line breaks, pagination and look drift away from the reference |
-| **MantoConvertPdf** | **~20 milliseconds per document** | page by page comparable to the reference — every document of the campaign but one, and that one is full of equations |
+| **MantoConvertPdf** | **~20 milliseconds per document** | page by page comparable to the reference - every document of the campaign, equations included |
 
 None of this is an impression: every claim is a row of a report generated by a script, the baselines are frozen, and a change that worsens any single document does not get merged. Same input, byte-identical PDF — no timestamps, no hidden dates, no `unsafe` in the shipped product.
 
@@ -112,7 +112,7 @@ Text with the full style cascade (docDefaults, basedOn chains, themes), font sub
 
 Honesty first — the converter reports every unsupported feature it meets instead of silently degrading:
 
-- **OMML equations** (the one campaign outlier; post-MVP)
+- **OMML equations beyond the minimum perimeter** (fractions, superscripts and subscripts render; matrices, delimiters, limits and the like are post-MVP)
 - Floating images with `square`/`tight` text wrap (`wrapNone` anchors are supported)
 - Some field types render from the document's cached value (e.g. `DATE`) rather than being re-evaluated
 - Form fields, comments rendering, table autofit

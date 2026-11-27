@@ -5,12 +5,12 @@
       <h3>Conversione DOCX → PDF a velocità nativa, con output comparabile a LibreOffice</h3>
       <p>
         <img src="https://img.shields.io/badge/115%C3%97-PI%C3%99%20VELOCE%20DI%20LIBREOFFICE-e3b341?style=for-the-badge" alt="115x più veloce di LibreOffice" />
-        <img src="https://img.shields.io/badge/49%20SU%2050-COMPARABILI%20RASTER-e3b341?style=for-the-badge" alt="49 documenti su 50 raster-comparabili" />
+        <img src="https://img.shields.io/badge/50%20SU%2050-COMPARABILI%20RASTER-e3b341?style=for-the-badge" alt="50 documenti su 50 raster-comparabili" />
         <img src="https://img.shields.io/badge/OUTPUT-DETERMINISTICO%20AL%20BYTE-e3b341?style=for-the-badge" alt="output deterministico al byte" />
         <img src="https://img.shields.io/badge/UNSAFE-ZERO-brightgreen?style=for-the-badge" alt="zero unsafe" />
       </p>
       <p>
-        <a href="https://github.com/heavymanto/Manto.RustPdf/actions/workflows/ci.yml"><img src="https://github.com/heavymanto/Manto.RustPdf/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+        <a href="https://github.com/heavymanto/Manto.ConvertPdf/actions/workflows/ci.yml"><img src="https://github.com/heavymanto/Manto.ConvertPdf/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
         <img src="https://img.shields.io/badge/licenza-AGPL--3.0-brightgreen" alt="AGPL-3.0" />
         <img src="https://img.shields.io/badge/status-core%20%E2%89%8896%25-orange" alt="core circa 96%" />
       </p>
@@ -58,19 +58,19 @@ Versione attuale: **v0.1.0 — early access** (novembre 2026). Niente da install
   <i>Le stelle fanno sognare — e per un progetto giovane sono la prova<br/>
   che serve. Sono il carburante di ciò che verrà.</i>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.RustPdf"><img src="https://img.shields.io/badge/%E2%AD%90-LASCIA%20UNA%20STELLA-e3b341?style=for-the-badge" alt="Lascia una stella" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf"><img src="https://img.shields.io/badge/%E2%AD%90-LASCIA%20UNA%20STELLA-e3b341?style=for-the-badge" alt="Lascia una stella" /></a>
   <br/>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.RustPdf?style=flat-square&label=stelle" alt="stelle" /></a>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.RustPdf/total?style=flat-square&label=download" alt="download" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.ConvertPdf?style=flat-square&label=stelle" alt="stelle" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.ConvertPdf/total?style=flat-square&label=download" alt="download" /></a>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-CLI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-CLI-2ea44f?style=for-the-badge" alt="CLI" /></a>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/MantoConvertPdf-GUI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-GUI-2ea44f?style=for-the-badge" alt="GUI" /></a>
-  <a href="https://github.com/heavymanto/Manto.RustPdf/releases/download/v0.1.0/mantoconvert.dll"><img src="https://img.shields.io/badge/%E2%AC%87-DLL-2ea44f?style=for-the-badge" alt="DLL" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/releases/download/v0.1.0/MantoConvertPdf-CLI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-CLI-2ea44f?style=for-the-badge" alt="CLI" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/releases/download/v0.1.0/MantoConvertPdf-GUI.exe"><img src="https://img.shields.io/badge/%E2%AC%87-GUI-2ea44f?style=for-the-badge" alt="GUI" /></a>
+  <a href="https://github.com/heavymanto/Manto.ConvertPdf/releases/download/v0.1.0/mantoconvert.dll"><img src="https://img.shields.io/badge/%E2%AC%87-DLL-2ea44f?style=for-the-badge" alt="DLL" /></a>
 </p>
 </details>
 </div>
 
-La CLI trasforma un documento o un'intera cartella in PDF (`--recursive`, `--merge`, `--report`, `--jobs`); la GUI è lo stesso motore con una finestra, in italiano e inglese; la DLL parla C con qualunque linguaggio la incorpori. Note di release e ogni build vivono in [Releases](https://github.com/heavymanto/Manto.RustPdf/releases).
+La CLI trasforma un documento o un'intera cartella in PDF (`--recursive`, `--merge`, `--report`, `--jobs`); la GUI è lo stesso motore con una finestra, in italiano e inglese; la DLL parla C con qualunque linguaggio la incorpori. Note di release e ogni build vivono in [Releases](https://github.com/heavymanto/Manto.ConvertPdf/releases).
 
 ## Perché esiste
 
@@ -89,7 +89,7 @@ Una macchina di banco, un corpus di documenti, LibreOffice 26.2 come golden mast
 |---|---|---|
 | LibreOffice, in batch | ~3 secondi per documento | il riferimento |
 | I convertitori veloci | rapidi | a-capo, impaginazione e aspetto se ne vanno per conto loro |
-| **MantoConvertPdf** | **~20 millisecondi per documento** | comparabile al riferimento pagina per pagina — tutti i documenti della campagna tranne uno, e quello è pieno di equazioni |
+| **MantoConvertPdf** | **~20 millisecondi per documento** | comparabile al riferimento pagina per pagina - tutti i documenti della campagna, equazioni comprese |
 
 Nulla di tutto questo è un'impressione: ogni affermazione è una riga di report generata da uno script, le baseline sono congelate, e una modifica che peggiora anche un solo documento non viene integrata. Stesso input, PDF byte-identico — nessun timestamp, nessuna data nascosta, nessun `unsafe` nel prodotto.
 
@@ -112,7 +112,7 @@ Testo con la cascata completa degli stili (docDefaults, catene basedOn, temi), s
 
 Prima l'onestà — il convertitore **dichiara** ogni funzione non supportata che incontra invece di degradare in silenzio:
 
-- **Equazioni OMML** (l'unico fuori saglia della campagna; post-MVP)
+- **Equazioni OMML oltre il perimetro minimo** (frazioni, apici e pedici rendono; matrici, delimitatori, limiti e simili sono post-MVP)
 - Immagini flottanti con wrap del testo `square`/`tight` (le ancore `wrapNone` sono supportate)
 - Alcuni tipi di campo rendono dal valore in cache nel documento (es. `DATE`) invece di essere rivalutati
 - Campi modulo, resa dei commenti, autofit delle tabelle
