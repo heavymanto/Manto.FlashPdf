@@ -87,7 +87,12 @@ fn lucida(with_element: bool) -> FaceSpec {
 }
 
 /// Composes a one-zone document with the given fallback faces.
-fn compose(dir: &TempDir, zone_body: &str, with_open_symbol: bool, with_lucida: bool) -> engine::Composed {
+fn compose(
+    dir: &TempDir,
+    zone_body: &str,
+    with_open_symbol: bool,
+    with_lucida: bool,
+) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     dir.write("LiberationSerif-Italic.ttf", &ttf(&FaceSpec::math_italic()));
     dir.write("LiberationSerif.ttf", &ttf(&FaceSpec::math_regular()));
@@ -131,8 +136,8 @@ fn lucida_renders_the_codepoints_open_symbol_lacks() {
     let middle = &math.atoms[1];
     assert_eq!(middle.text, '\u{21a6}', "the second-fallback character");
     assert_eq!(
-        composed.document.fonts[middle.font].name, "Lucida Sans Unicode",
-        "the second fallback face"
+        composed.document.fonts[middle.font].name, "LucidaSansUnicode",
+        "the second fallback face (the PostScript name of the real face)"
     );
     assert_eq!(middle.size_pt, 12.0, "the math size");
     // The pen law (the T30b twin): `a` pen 0, ink [15, 105] at 12 pt,

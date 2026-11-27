@@ -49,11 +49,20 @@ pub(crate) const FAMILY: &str = "Liberation Serif";
 /// faces lack.
 pub(crate) const FALLBACK_FAMILY: &str = "OpenSymbol";
 
+/// The second fallback family (T31b): the golden master's carrier
+/// for the four codepoints OpenSymbol lacks (`↦` U+21A6, `⋃`
+/// U+22C3, `⋄` U+22C4, `⋆` U+22C6 — the T31 passo-0 census). A
+/// proprietary Windows system font: resolved from the cascade,
+/// never bundled (ADR-0018 covers OpenSymbol alone).
+pub(crate) const FALLBACK2_FAMILY: &str = "Lucida Sans Unicode";
+
 /// The sentinel render-font index of the fallback atoms (T30b):
 /// `usize::MAX` while composing, rewritten to the real index when -
 /// and only when - the font actually registers (a document without
 /// fallback characters stays byte-identical).
 pub(crate) const FALLBACK_FONT: usize = usize::MAX;
+/// The sentinel of the second fallback atoms (T31b), the twin law.
+pub(crate) const FALLBACK2_FONT: usize = usize::MAX - 1;
 
 /// The math body size (R-16 L2): 12.00 pt fixed, blind to the host
 /// paragraph's size.
@@ -124,6 +133,15 @@ pub(crate) struct MathFaces {
     pub symbol: FontFace,
     /// Its render font index.
     pub symbol_font: usize,
+    /// The second fallback (T31b): the golden master's Lucida Sans
+    /// Unicode carrier for the four codepoints OpenSymbol lacks
+    /// (`↦`/`⋃`/`⋄`/`⋆`). The chain order mirrors the golden: a
+    /// character both faces carry renders from `symbol`. Without
+    /// the face in the cascade this is the regular face (the
+    /// characters stay transparent).
+    pub lucida: FontFace,
+    /// Its render font index.
+    pub lucida_font: usize,
     /// The italic hhea ascent in em (1825/2048 on the real face).
     pub ascent_em: f64,
     /// The italic hhea descent in em, positive down (443/2048).
@@ -316,22 +334,34 @@ impl<'a> Composer<'a> {
                     let mut prev_pen = 0.0;
                     let mut prev_advance_tw = 0.0;
                     for character in text.chars() {
-                        // T30b (L1-bis): the face chain - the L1 map
-                        // class first, then the OpenSymbol fallback
-                        // for the characters off the map (the golden
-                        // master's carrier for `∈`/`∥`/`⋅`). The
+                        // T30b (L1-bis) + T31b: the face chain - the
+                        // L1 map class first, then the OpenSymbol
+                        // fallback for the characters off the map
+                        // (the golden master's carrier for
+                        // `∈`/`∥`/`⋅`), then Lucida Sans Unicode for
+                        // the four codepoints OpenSymbol lacks. The
                         // fallback atoms are upright and never merge.
                         let class = classify(character);
-                        let (face, font) = match class {
+                        let (face, mut font) = match class {
                             Some(class) if class.italic() => {
                                 (&self.faces.italic, self.faces.italic_font)
                             }
                             Some(_) => (&self.faces.regular, self.faces.regular_font),
                             None => (&self.faces.symbol, self.faces.symbol_font),
                         };
-                        let Some(ink) = face.glyph_ink(character) else {
-                            // Off both faces: the honest transparent
-                            // gap (L1).
+                        let mut ink = face.glyph_ink(character);
+                        if ink.is_none() && class.is_none() {
+                            // T31b: the second fallback - tried only
+                            // when the first missed, so it never
+                            // shadows OpenSymbol (the golden order).
+                            if let Some(second) = self.faces.lucida.glyph_ink(character) {
+                                ink = Some(second);
+                                font = self.faces.lucida_font;
+                            }
+                        }
+                        let Some(ink) = ink else {
+                            // Off every face of the chain: the honest
+                            // transparent gap (L1).
                             self.push_unmapped(character);
                             merge = None;
                             continue;

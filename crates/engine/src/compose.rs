@@ -5291,6 +5291,9 @@ pub(crate) struct FontTable {
     /// law: documents without the fallback characters stay
     /// byte-identical). `None` until the first zone resolves it.
     symbol_face: Option<(FontFace, bool)>,
+    /// The parsed Lucida Sans Unicode face of the second math
+    /// fallback (T31b), the twin law of `symbol_face`.
+    lucida_face: Option<(FontFace, bool)>,
 }
 
 impl FontTable {
@@ -5304,6 +5307,7 @@ impl FontTable {
             builders: Vec::new(),
             widths: Vec::new(),
             symbol_face: None,
+            lucida_face: None,
         }
     }
 
@@ -5363,6 +5367,37 @@ impl FontTable {
         Ok((self.faces[index].clone(), index))
     }
 
+    /// Resolves and caches a math fallback face (T30b, T31b): the
+    /// real face of `family` through the cascade, or the `regular`
+    /// stand-in when the family is absent (LastResort — its lookups
+    /// then miss and the characters stay transparent, the
+    /// pre-fallback behavior). Returns the face and whether the real
+    /// family was found.
+    fn resolve_fallback(
+        store: &FontStore,
+        cache: &mut Option<(FontFace, bool)>,
+        family: &str,
+        regular: &FontFace,
+    ) -> Result<(FontFace, bool), EngineError> {
+        if let Some(cached) = cache {
+            return Ok(cached.clone());
+        }
+        let cached = if matches!(store.resolve(family).origin, FontOrigin::LastResort) {
+            (regular.clone(), false)
+        } else {
+            let selected = store.select(
+                family,
+                fonts::FontStyle {
+                    bold: false,
+                    italic: false,
+                },
+            );
+            (store.load(&selected)?, true)
+        };
+        *cache = Some(cached.clone());
+        Ok(cached)
+    }
+
     /// Composes one math zone (T27b, R-16): the guard probe first -
     /// the store must resolve a real `Liberation Serif` through the
     /// R-10 cascade (LastResort means the hermetic fixtures without
@@ -5384,37 +5419,25 @@ impl FontTable {
         let (italic, italic_font) = self.select(store, crate::math::FAMILY, false, true)?;
         let (regular, regular_font) = self.select(store, crate::math::FAMILY, false, false)?;
         let metrics = self.face_metrics(italic_font);
-        // T30b (L1-bis): the OpenSymbol fallback face - the golden
-        // master's carrier for the characters off the two L1 faces
-        // (`∈`/`∥`/`⋅`). It loads once and caches; the render font
-        // registers ONLY when a fallback atom actually occurs (the
-        // determinism law: a document without the fallback
-        // characters stays byte-identical).
-        let (symbol, symbol_available) = match self.symbol_face.clone() {
-            Some(cached) => cached,
-            None => {
-                let cached = if matches!(
-                    store.resolve(crate::math::FALLBACK_FAMILY).origin,
-                    FontOrigin::LastResort
-                ) {
-                    // No OpenSymbol in the cascade: the regular face
-                    // stands in - its lookups miss and the characters
-                    // stay transparent (the pre-fallback behavior).
-                    (regular.clone(), false)
-                } else {
-                    let selected = store.select(
-                        crate::math::FALLBACK_FAMILY,
-                        fonts::FontStyle {
-                            bold: false,
-                            italic: false,
-                        },
-                    );
-                    (store.load(&selected)?, true)
-                };
-                self.symbol_face = Some(cached.clone());
-                cached
-            }
-        };
+        // T30b (L1-bis) + T31b: the fallback faces - the golden
+        // master's carriers for the characters off the two L1 faces
+        // (`∈`/`∥`/`⋅` from OpenSymbol, then `↦`/`⋃`/`⋄`/`⋆` from
+        // Lucida Sans Unicode). Each loads once and caches; the
+        // render fonts register ONLY when a fallback atom of that
+        // face actually occurs (the determinism law: a document
+        // without the fallback characters stays byte-identical).
+        let (symbol, symbol_available) = Self::resolve_fallback(
+            store,
+            &mut self.symbol_face,
+            crate::math::FALLBACK_FAMILY,
+            &regular,
+        )?;
+        let (lucida, lucida_available) = Self::resolve_fallback(
+            store,
+            &mut self.lucida_face,
+            crate::math::FALLBACK2_FAMILY,
+            &regular,
+        )?;
         let faces = crate::math::MathFaces {
             italic,
             italic_font,
@@ -5422,6 +5445,8 @@ impl FontTable {
             regular_font,
             symbol,
             symbol_font: crate::math::FALLBACK_FONT,
+            lucida,
+            lucida_font: crate::math::FALLBACK2_FONT,
             ascent_em: f64::from(metrics.hhea.ascender) / f64::from(metrics.units_per_em),
             descent_em: f64::from(-metrics.hhea.descender) / f64::from(metrics.units_per_em),
         };
@@ -5444,6 +5469,26 @@ impl FontTable {
             for note in &mut composed.notes {
                 if note.0 == crate::math::FALLBACK_FONT {
                     note.0 = symbol_font;
+                }
+            }
+        }
+        if lucida_available
+            && composed
+                .notes
+                .iter()
+                .any(|note| note.0 == crate::math::FALLBACK2_FONT)
+        {
+            // The T31b twin: a second-fallback atom occurred.
+            let (_, lucida_font) =
+                self.select(store, crate::math::FALLBACK2_FAMILY, false, false)?;
+            for atom in &mut composed.render.atoms {
+                if atom.font == crate::math::FALLBACK2_FONT {
+                    atom.font = lucida_font;
+                }
+            }
+            for note in &mut composed.notes {
+                if note.0 == crate::math::FALLBACK2_FONT {
+                    note.0 = lucida_font;
                 }
             }
         }
