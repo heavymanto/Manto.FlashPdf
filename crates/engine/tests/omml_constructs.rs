@@ -146,13 +146,48 @@ fn subsup_pins_the_paired_scripts() {
     assert_eq!(math.atoms.len(), 3, "base + two scripts");
     // The base `c`: pen 0, ink [15, 105] -> normalized -15; the
     // display zone adds the box left 720.
-    atom(&composed.document, &math.atoms[0], "LiberationSerif-Italic", 4, 'c', 12.0, 705, 0.0);
+    atom(
+        &composed.document,
+        &math.atoms[0],
+        "LiberationSerif-Italic",
+        4,
+        'c',
+        12.0,
+        705,
+        0.0,
+    );
     // The scripts: 7.2 pt, the sup above (negative baseline), the
     // sub below (positive), both at the attach pen.
-    let sup = &math.atoms.iter().find(|a| a.baseline_pt < 0.0).expect("the sup");
-    let sub = &math.atoms.iter().find(|a| a.baseline_pt > 0.0).expect("the sub");
-    atom(&composed.document, sup, "LiberationSerif", 5, '2', 7.2, sup.x_tw.get(), sup.baseline_pt);
-    atom(&composed.document, sub, "LiberationSerif", 5, '2', 7.2, sub.x_tw.get(), sub.baseline_pt);
+    let sup = &math
+        .atoms
+        .iter()
+        .find(|a| a.baseline_pt < 0.0)
+        .expect("the sup");
+    let sub = &math
+        .atoms
+        .iter()
+        .find(|a| a.baseline_pt > 0.0)
+        .expect("the sub");
+    atom(
+        &composed.document,
+        sup,
+        "LiberationSerif",
+        5,
+        '2',
+        7.2,
+        sup.x_tw.get(),
+        sup.baseline_pt,
+    );
+    atom(
+        &composed.document,
+        sub,
+        "LiberationSerif",
+        5,
+        '2',
+        7.2,
+        sub.x_tw.get(),
+        sub.baseline_pt,
+    );
     assert_eq!(sup.x_tw.get(), sub.x_tw.get(), "the same ink anchor");
     // The attach law: the base's ink end 105 + 0.144 em x 144 tw =
     // 20.736 -> pen 125.736 - lsb(9) = 116.8... the script pen sits
@@ -219,10 +254,28 @@ fn nary_pins_the_operator_limits_and_base() {
     // The limits share the centered pen (the operator's ink span
     // center: (22.5 + 157.5)/2 = 90, the limit ink [9, 63] at 7.2 pt
     // -> shift 54, normalized -22.5 -> pen 31.5 + 720).
-    atom(&composed.document, sup, "LiberationSerif", 5, '2', 7.2, 752, -22.5);
+    atom(
+        &composed.document,
+        sup,
+        "LiberationSerif",
+        5,
+        '2',
+        7.2,
+        752,
+        -22.5,
+    );
     // The sub's ink top sits ON the operator's ink bottom (6.75 pt
     // down): its baseline = 6.75 + its own up extent 6.3 = 13.05.
-    atom(&composed.document, sub, "LiberationSerif", 5, '2', 7.2, 752, 13.05);
+    atom(
+        &composed.document,
+        sub,
+        "LiberationSerif",
+        5,
+        '2',
+        7.2,
+        752,
+        13.05,
+    );
     // The base follows the operator's ink end + G: pen 157.5 + 50 -
     // 15 = 192.5, normalized 170 -> 890.
     let base = math
@@ -230,7 +283,16 @@ fn nary_pins_the_operator_limits_and_base() {
         .iter()
         .find(|a| a.size_pt == 12.0 && a.text == 'x')
         .expect("the base");
-    atom(&composed.document, base, "LiberationSerif-Italic", 5, 'x', 12.0, 890, 0.0);
+    atom(
+        &composed.document,
+        base,
+        "LiberationSerif-Italic",
+        5,
+        'x',
+        12.0,
+        890,
+        0.0,
+    );
     // The zone width: the ink span [22.5, 297.5] = 275 tw.
     assert_eq!(math.width_tw.get(), 275, "the ink span");
 }
@@ -256,24 +318,58 @@ fn matrix_pins_the_grid() {
     // Every cell: 12 pt on its own row baseline, the letters a/c/x
     // ink [15, 105], b the same span (the column law centers on the
     // ink, all columns 90 wide + G).
-    let by_text: std::collections::BTreeMap<char, &pdf_out::RenderMathAtom> = math
-        .atoms
-        .iter()
-        .map(|atom| (atom.text, atom))
-        .collect();
+    let by_text: std::collections::BTreeMap<char, &pdf_out::RenderMathAtom> =
+        math.atoms.iter().map(|atom| (atom.text, atom)).collect();
     // The grid geometry: column starts at slot 0 and 140 (90 + G),
     // every cell centered -> pen 15 in its column; the ink origin is
     // the first cell's lsb 15 -> normalized pens 0 and 140.
-    // The rows (the law, G = 2.5 pt): row heights 12 (`b` tallest:
-    // 10.5 up + 1.5 down) and 7.5, block 22, the first row's ink top
-    // 5 above -> every cell's INK TOP lands on its row top (the
-    // baselines differ per cell height): row 1 at 5.25-5 = 0.25
-    // (`a`) and 10.5-5 = 5.5 (`b`), row 2 (top at -9.5) at
-    // 5.25+9.5 = 14.75 (`c`, `x`).
-    atom(&composed.document, by_text[&'a'], "LiberationSerif-Italic", 2, 'a', 12.0, 705, 0.25);
-    atom(&composed.document, by_text[&'b'], "LiberationSerif-Italic", 3, 'b', 12.0, 845, 5.5);
-    atom(&composed.document, by_text[&'c'], "LiberationSerif-Italic", 4, 'c', 12.0, 705, 14.75);
-    atom(&composed.document, by_text[&'x'], "LiberationSerif-Italic", 5, 'x', 12.0, 845, 14.75);
+    // The rows (T29d, probe matrix-pitch): the row height is the
+    // FLAT HHEA box (13.2890625 pt at 12 pt), the gap the measured
+    // 1.05 pt -> pitch 14.3390625; every cell's INK TOP lands on
+    // its row top; the block centers so the MEAN cell baseline
+    // sits on the line baseline: mean of (5.25, 10.5, 19.5890625,
+    // 19.5890625) = 13.73203125 -> a -8.48203125, b -3.23203125,
+    // c/x 5.85703125.
+    atom(
+        &composed.document,
+        by_text[&'a'],
+        "LiberationSerif-Italic",
+        2,
+        'a',
+        12.0,
+        705,
+        -8.48203125,
+    );
+    atom(
+        &composed.document,
+        by_text[&'b'],
+        "LiberationSerif-Italic",
+        3,
+        'b',
+        12.0,
+        845,
+        -3.23203125,
+    );
+    atom(
+        &composed.document,
+        by_text[&'c'],
+        "LiberationSerif-Italic",
+        4,
+        'c',
+        12.0,
+        705,
+        5.85703125,
+    );
+    atom(
+        &composed.document,
+        by_text[&'x'],
+        "LiberationSerif-Italic",
+        5,
+        'x',
+        12.0,
+        845,
+        5.85703125,
+    );
     // The zone width: two 90 columns + G = 230.
     assert_eq!(math.width_tw.get(), 230, "the grid span");
 }
@@ -297,14 +393,32 @@ fn eqarr_pins_the_stack() {
     let math = zone(&composed);
     assert_eq!(math.atoms.len(), 2, "one atom per row");
     // Both rows: pen 0 normalized by the shared lsb 15 -> 720... the
-    // ink origin is the slot (pen -15 -> 705). The rows stack with
-    // the 2.5 pt gap, the block centered: row 1 (`a`, height 7.5)
-    // tops 7.25 above -> baseline 5.25 - 7.25 = -2.0 (ABOVE, the
-    // first row is the top row); row 2 (`b`, height 12) tops 2.75
-    // below -> baseline 10.5 + 2.75 = 13.25.
+    // ink origin is the slot (pen -15 -> 705). The rows (T29d): the
+    // hhea-flat heights 13.2890625 + the measured 0.6 pt gap ->
+    // pitch 13.8890625; the block centers on the MEAN row baseline
+    // -> the baselines ride symmetric: a -9.56953125, b
+    // +9.56953125.
     let (first, second) = (&math.atoms[0], &math.atoms[1]);
-    atom(&composed.document, first, "LiberationSerif-Italic", 2, 'a', 12.0, 705, -2.0);
-    atom(&composed.document, second, "LiberationSerif-Italic", 3, 'b', 12.0, 705, 13.25);
+    atom(
+        &composed.document,
+        first,
+        "LiberationSerif-Italic",
+        2,
+        'a',
+        12.0,
+        705,
+        -9.56953125,
+    );
+    atom(
+        &composed.document,
+        second,
+        "LiberationSerif-Italic",
+        3,
+        'b',
+        12.0,
+        705,
+        9.56953125,
+    );
     assert_eq!(math.width_tw.get(), 90, "the widest row's ink span");
 }
 
@@ -324,9 +438,27 @@ fn limlow_pins_the_limit_below() {
     let composed = compose(&dir, &body);
     let math = zone(&composed);
     assert_eq!(math.atoms.len(), 2, "base + limit");
-    atom(&composed.document, &math.atoms[0], "LiberationSerif-Italic", 5, 'x', 12.0, 705, 0.0);
+    atom(
+        &composed.document,
+        &math.atoms[0],
+        "LiberationSerif-Italic",
+        5,
+        'x',
+        12.0,
+        705,
+        0.0,
+    );
     let limit = &math.atoms[1];
-    atom(&composed.document, limit, "LiberationSerif", 5, '2', 7.2, limit.x_tw.get(), limit.baseline_pt);
+    atom(
+        &composed.document,
+        limit,
+        "LiberationSerif",
+        5,
+        '2',
+        7.2,
+        limit.x_tw.get(),
+        limit.baseline_pt,
+    );
     // The limit centers on the base's ink [15, 105] (center 60):
     // the limit ink [9, 63] at 7.2 pt (center 36) -> shift 24, the
     // zone ink origin is the slot -> pen 24 + 720; its ink top sits
@@ -357,13 +489,31 @@ fn limupp_pins_the_limit_above() {
     let composed = compose(&dir, &body);
     let math = zone(&composed);
     assert_eq!(math.atoms.len(), 2, "base + limit");
-    atom(&composed.document, &math.atoms[0], "LiberationSerif-Italic", 5, 'x', 12.0, 705, 0.0);
+    atom(
+        &composed.document,
+        &math.atoms[0],
+        "LiberationSerif-Italic",
+        5,
+        'x',
+        12.0,
+        705,
+        0.0,
+    );
     let limit = &math.atoms[1];
     // The mirror: the limit's ink bottom sits on the base's ink top
     // (5.25 up); the `2` has no descent (ink y0 = 0), so its
     // baseline lands exactly at -5.25. The pen centers like limLow
     // (shift 24 from the slot origin).
-    atom(&composed.document, limit, "LiberationSerif", 5, '2', 7.2, 744, -5.25);
+    atom(
+        &composed.document,
+        limit,
+        "LiberationSerif",
+        5,
+        '2',
+        7.2,
+        744,
+        -5.25,
+    );
 }
 
 #[test]
@@ -383,9 +533,27 @@ fn acc_pins_the_accent_above() {
     let composed = compose(&dir, &body);
     let math = zone(&composed);
     assert_eq!(math.atoms.len(), 2, "base + accent");
-    atom(&composed.document, &math.atoms[0], "LiberationSerif-Italic", 5, 'x', 12.0, 705, 0.0);
+    atom(
+        &composed.document,
+        &math.atoms[0],
+        "LiberationSerif-Italic",
+        5,
+        'x',
+        12.0,
+        705,
+        0.0,
+    );
     let accent = &math.atoms[1];
-    atom(&composed.document, accent, "LiberationSerif", 6, '=', 7.2, accent.x_tw.get(), accent.baseline_pt);
+    atom(
+        &composed.document,
+        accent,
+        "LiberationSerif",
+        6,
+        '=',
+        7.2,
+        accent.x_tw.get(),
+        accent.baseline_pt,
+    );
     // The accent's ink bottom (the `=` ink y0 = +0.1875 em, ABOVE
     // its baseline by 1.35 pt at 7.2 - the fixture's high equals)
     // sits on the base's ink top (5.25 up): baseline = -5.25 + 1.35

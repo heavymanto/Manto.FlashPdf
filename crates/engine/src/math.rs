@@ -80,6 +80,13 @@ const DELIM_MARGIN_EM: f64 = 0.1;
 /// integral's ink at 1.63x the body box - 1.5 with the fixture's
 /// taller glyph lands the whole-twip arithmetic).
 const NARY_SCALE: f64 = 1.5;
+/// The m:m row gap (T29d, probe `TMP\t29d\matrix-pitch.txt`): the
+/// measured 1.06 pt at the 12 pt math size - LibreOffice keeps the
+/// rows' flat font room plus this sliver, never the pen gap G.
+const MATRIX_ROW_GAP_EM: f64 = 0.0875;
+/// The m:eqArr row gap (T29d, same probe): the measured 0.61 pt at
+/// the 12 pt math size.
+const EQARR_ROW_GAP_EM: f64 = 0.05;
 const SCRIPT_ATTACH_EM: f64 = 0.144;
 const SUP_BASELINE_EM: f64 = 0.5;
 const SUB_BASELINE_EM: f64 = 0.2333;
@@ -479,8 +486,6 @@ impl<'a> Composer<'a> {
                     if let Some(ink) = face.glyph_ink(character) {
                         let nary_size_pt = f64::from(round_twips(NARY_SCALE * size_pt)) / 20.0;
                         let nary_size_tw = nary_size_pt * 20.0;
-                        let glyph_top = ink.ink_y1_em * nary_size_pt;
-                        let glyph_bottom = ink.ink_y0_em * nary_size_pt;
                         let ink_x0 = slot + ink.ink_x0_em * nary_size_tw;
                         let ink_x1 = slot + ink.ink_x1_em * nary_size_tw;
                         self.atoms.push(AtomDraft {
@@ -496,7 +501,11 @@ impl<'a> Composer<'a> {
                         // The limits: the script size, the sup's ink
                         // bottom on the glyph's ink top, the sub's
                         // ink top on the glyph's ink bottom, both
-                        // centered on the glyph's ink span.
+                        // centered on the glyph's ink span. T29d: the
+                        // limit composes at the zone baseline FIRST -
+                        // its OWN ink extents decide the attach (the
+                        // operator's were a proxy that collapsed both
+                        // limits above it), the merge shifts it.
                         let script_size_pt =
                             f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
                         let glyph_center = (ink_x0 + ink_x1) / 2.0;
@@ -505,20 +514,25 @@ impl<'a> Composer<'a> {
                                 continue;
                             }
                             let mut limit = Composer::new(self.faces);
-                            let baseline = if below {
-                                // The sub's ink top sits on the
-                                // glyph's ink bottom: its ink y1
-                                // above its own baseline.
-                                glyph_bottom - ink.ink_y1_em * script_size_pt
+                            limit.nodes(nodes, script_size_pt, 0.0, Start::Pen(0.0));
+                            if limit.ink_x0.is_finite() {
+                                let shift = glyph_center - limit.ink_x1 / 2.0 - limit.ink_x0 / 2.0;
+                                let baseline_shift = if below {
+                                    // The sub's ink top (top_pt above
+                                    // its baseline) moves onto the
+                                    // glyph's ink bottom (the ink y0
+                                    // at the nary size, below).
+                                    -ink.ink_y0_em * nary_size_pt + limit.top_pt
+                                } else {
+                                    // The sup's ink bottom (bottom_pt
+                                    // below its baseline) moves onto
+                                    // the glyph's ink top.
+                                    -ink.ink_y1_em * nary_size_pt - limit.bottom_pt
+                                };
+                                self.merge_shifted(limit, shift, baseline_shift);
                             } else {
-                                // The sup's ink bottom (its ink y0,
-                                // below its baseline) sits on the
-                                // glyph's ink top.
-                                -glyph_top - ink.ink_y0_em * script_size_pt
-                            };
-                            limit.nodes(nodes, script_size_pt, baseline, Start::Pen(0.0));
-                            let shift = glyph_center - limit.ink_x1 / 2.0 - limit.ink_x0 / 2.0;
-                            self.merge_sub(limit, shift);
+                                self.merge_shifted(limit, 0.0, 0.0);
+                            }
                         }
                         // The base follows the operator's ink.
                         let base_composer = self.sub(base, size_pt, baseline_pt);
@@ -574,36 +588,64 @@ impl<'a> Composer<'a> {
                             }
                         }
                     }
-                    // The row heights and the total block height.
-                    let gap = gap_tw(size_tw);
+                    // The row heights and the total block height
+                    // (T29d, probe `TMP\t29d\matrix-pitch.txt`): the
+                    // row height is the FLAT HHEA box (LibreOffice
+                    // keeps the rows' font room, 13.29 pt at 12 pt on
+                    // the probe), the row gap is the measured
+                    // MATRIX_ROW_GAP_EM - the COLUMN advance keeps
+                    // the twip G.
+                    let gap_tw_value = gap_tw(size_tw);
+                    let gap = MATRIX_ROW_GAP_EM * size_pt;
                     let mut row_heights: Vec<f64> = Vec::new();
                     for row in &cells {
                         let height = row
                             .iter()
-                            .map(|cell| cell.top_pt + cell.bottom_pt)
+                            .map(|cell| {
+                                if cell.row_top_pt.is_finite() {
+                                    cell.row_top_pt + cell.row_bottom_pt
+                                } else {
+                                    cell.top_pt + cell.bottom_pt
+                                }
+                            })
                             .fold(0.0, f64::max);
-                        row_heights.push(height);
+                        row_heights.push(height.max(0.0));
                     }
-                    let block_height: f64 =
-                        row_heights.iter().sum::<f64>() + gap * (cells.len() as f64 - 1.0);
-                    // The block centers on the line baseline: the
-                    // first row's ink top sits
-                    // `(block_height - first_row_height) / 2` above.
-                    let mut top_above = (block_height - row_heights[0]) / 2.0;
+                    // The rows stack from the top (the first row is
+                    // the TOP row); the block then centers so the
+                    // MEAN cell baseline sits on the line baseline
+                    // (the 2-row probe: the row baselines ride
+                    // symmetric around the text baseline).
+                    let mut top = 0.0;
                     let mut row_shifts: Vec<f64> = Vec::new();
                     for height in &row_heights {
-                        row_shifts.push(top_above);
-                        top_above -= height + gap;
+                        row_shifts.push(top);
+                        top += height + gap;
                     }
+                    let mut baseline_sum = 0.0;
+                    let mut baseline_count = 0.0;
+                    for (row, row_top) in cells.iter().zip(&row_shifts) {
+                        for cell in row {
+                            if cell.ink_x0.is_finite() {
+                                baseline_sum += row_top + cell.top_pt;
+                                baseline_count += 1.0;
+                            }
+                        }
+                    }
+                    let centering = if baseline_count > 0.0 {
+                        -baseline_sum / baseline_count
+                    } else {
+                        0.0
+                    };
                     // Place every cell: centered in its column, its
                     // ink top at the row's top.
                     let mut column_starts: Vec<f64> = Vec::new();
                     let mut x = slot;
                     for width in &column_tw {
                         column_starts.push(x);
-                        x += width + gap;
+                        x += width + gap_tw_value;
                     }
-                    let after = x - gap;
+                    let after = x - gap_tw_value;
                     for (row_index, row) in cells.into_iter().enumerate() {
                         let top = row_shifts[row_index];
                         for (column_index, cell) in row.into_iter().enumerate() {
@@ -615,10 +657,10 @@ impl<'a> Composer<'a> {
                                 + (column_tw[column_index] - width) / 2.0
                                 - cell.ink_x0;
                             // The cell's ink top lands on the row's
-                            // top: the baseline moves down by
-                            // `cell.top - top` (a negative shift moves
-                            // it up).
-                            let baseline_shift = top - cell.top_pt;
+                            // top: the baseline sits `top` BELOW the
+                            // block origin (down-positive), plus the
+                            // centering.
+                            let baseline_shift = top + cell.top_pt + centering;
                             self.merge_shifted(cell, shift_x, baseline_shift);
                         }
                     }
@@ -645,29 +687,50 @@ impl<'a> Composer<'a> {
                     for row in rows {
                         row_composers.push(self.sub(row, size_pt, baseline_pt));
                     }
-                    let gap = gap_tw(size_tw);
-                    let mut row_heights: Vec<f64> = row_composers
+                    // T29d (probe `TMP\t29d\matrix-pitch.txt`): the
+                    // row height is the FLAT HHEA box, the gap the
+                    // measured EQARR_ROW_GAP_EM, the centering puts
+                    // the MEAN row baseline on the line baseline.
+                    let gap = EQARR_ROW_GAP_EM * size_pt;
+                    let row_heights: Vec<f64> = row_composers
                         .iter()
-                        .map(|row| row.top_pt + row.bottom_pt)
+                        .map(|row| {
+                            if row.row_top_pt.is_finite() {
+                                row.row_top_pt + row.row_bottom_pt
+                            } else {
+                                row.top_pt + row.bottom_pt
+                            }
+                        })
+                        .map(|height| height.max(0.0))
                         .collect();
-                    let block_height: f64 =
-                        row_heights.iter().sum::<f64>() + gap * (row_composers.len() as f64 - 1.0);
-                    let mut top_above = (block_height - row_heights[0]) / 2.0;
+                    let mut top = 0.0;
                     let mut row_shifts: Vec<f64> = Vec::new();
                     for height in &row_heights {
-                        row_shifts.push(top_above);
-                        top_above -= height + gap;
+                        row_shifts.push(top);
+                        top += height + gap;
                     }
+                    let mut baseline_sum = 0.0;
+                    let mut baseline_count = 0.0;
+                    for (row, row_top) in row_composers.iter().zip(&row_shifts) {
+                        if row.ink_x0.is_finite() {
+                            baseline_sum += row_top + row.top_pt;
+                            baseline_count += 1.0;
+                        }
+                    }
+                    let centering = if baseline_count > 0.0 {
+                        -baseline_sum / baseline_count
+                    } else {
+                        0.0
+                    };
                     let mut after = slot;
-                    for (row, row_index) in row_composers.into_iter().zip(row_shifts) {
+                    for (row, row_top) in row_composers.into_iter().zip(row_shifts) {
                         if row.ink_x0.is_finite() {
                             let shift_x = slot - row.ink_x0;
                             after = after.max(shift_x + row.ink_x1);
-                            let baseline_shift = row_index - row.top_pt;
+                            let baseline_shift = row_top + row.top_pt + centering;
                             self.merge_shifted(row, shift_x, baseline_shift);
                         }
                     }
-                    let _ = row_heights.pop();
                     self.ink_x1 = self.ink_x1.max(after);
                     prev_end = Some(after);
                 }
