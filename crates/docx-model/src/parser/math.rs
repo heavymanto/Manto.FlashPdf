@@ -144,6 +144,18 @@ fn parse_math_nodes(
                         let rows = parse_math_eqarr(scanner, context, empty, zone)?;
                         nodes.push(MathNode::EqArr { rows });
                     }
+                    "m:limLow" => {
+                        // T29: the lower limit - the `m:e` base with
+                        // its `m:lim` below.
+                        let (base, lim) = parse_math_limlow(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::LimLow { base, lim });
+                    }
+                    "m:acc" => {
+                        // T29: the accent - the `m:e` base with its
+                        // `m:accPr/m:chr` glyph above.
+                        let (base, chr) = parse_math_acc(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::Acc { base, chr });
+                    }
                     name if is_math_props(name) => {
                         context.note_skipped(name);
                         parse_math_props(scanner, context, empty, name)?;
@@ -736,6 +748,148 @@ fn parse_math_eqarr(
         }
     }
     Ok(rows)
+}
+
+/// Parse one `m:limLow` (T29): the `m:e` base with its `m:lim`
+/// below; the `m:limLowPr` properties are benign.
+fn parse_math_limlow(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<(Vec<MathNode>, Vec<MathNode>), ModelError> {
+    let mut base = Vec::new();
+    let mut lim = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:e" => {
+                            if !empty {
+                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                            }
+                        }
+                        "m:lim" => {
+                            if !empty {
+                                lim = parse_math_nodes(scanner, context, "m:lim", zone)?;
+                            }
+                        }
+                        "m:limLowPr" => {
+                            context.note_skipped("m:limLowPr");
+                            scanner.skip_content(empty)?;
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:limLow" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok((base, lim))
+}
+
+/// Parse one `m:acc` (T29): the `m:accPr/m:chr` accent glyph (the
+/// combining circumflex by default) and the `m:e` base.
+fn parse_math_acc(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<(Vec<MathNode>, String), ModelError> {
+    let mut base = Vec::new();
+    let mut chr = "\u{302}".to_owned();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:e" => {
+                            if !empty {
+                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                            }
+                        }
+                        "m:accPr" => {
+                            if !empty {
+                                chr = parse_math_acc_props(scanner, context, zone)?;
+                            }
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:acc" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok((base, chr))
+}
+
+/// The `m:accPr` children: `m:chr` carries the accent character.
+fn parse_math_acc_props(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    zone: &mut MathZone,
+) -> Result<String, ModelError> {
+    let mut chr = None;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.count_rsid_attributes(&element);
+                match element.name().as_ref() {
+                    "m:chr" => {
+                        chr = Some(
+                            scanner
+                                .attribute(&element, "m:val")
+                                .ok()
+                                .flatten()
+                                .unwrap_or_default(),
+                        );
+                        if !empty {
+                            scanner.skip_content(false)?;
+                        }
+                    }
+                    name if is_math_props(name) => {
+                        context.note_skipped(name);
+                        parse_math_props(scanner, context, empty, name)?;
+                    }
+                    name => {
+                        record_out_of_perimeter(zone, name);
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "m:accPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(chr.unwrap_or_else(|| "\u{302}".to_owned()))
 }
 
 /// Parse the children of one benign property container (R-16 L12):

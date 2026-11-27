@@ -671,6 +671,80 @@ impl<'a> Composer<'a> {
                     self.ink_x1 = self.ink_x1.max(after);
                     prev_end = Some(after);
                 }
+                MathNode::LimLow { base, lim } => {
+                    // T29 (papers, 82 instances): the limit composes
+                    // at the script size BELOW the base's ink,
+                    // centered on it (the m:nary sub law).
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let base_composer = self.sub(base, size_pt, baseline_pt);
+                    let (base_x0, base_x1) = (base_composer.ink_x0, base_composer.ink_x1);
+                    let base_bottom = base_composer.bottom_pt;
+                    let base_shift = slot - base_x0;
+                    self.merge_sub(base_composer, base_shift);
+                    if !lim.is_empty() {
+                        let script_size_pt =
+                            f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
+                        let limit = self.sub(lim, script_size_pt, baseline_pt);
+                        if limit.ink_x0.is_finite() {
+                            // Centered on the base, the ink top moved
+                            // down onto the base's ink bottom.
+                            let shift_x =
+                                (base_x0 + base_x1) / 2.0 - (limit.ink_x0 + limit.ink_x1) / 2.0;
+                            let baseline_shift = limit.top_pt + base_bottom;
+                            self.merge_shifted(limit, shift_x, baseline_shift);
+                        } else {
+                            self.merge_shifted(limit, 0.0, 0.0);
+                        }
+                    }
+                    let after = base_shift + base_x1;
+                    self.ink_x1 = self.ink_x1.max(after);
+                    prev_end = Some(after);
+                }
+                MathNode::Acc { base, chr } => {
+                    // T29 (papers, 121 instances): the accent glyph
+                    // at the script size, centered above the base's
+                    // ink with its own ink bottom on the base's ink
+                    // top. An accent off the face degrades
+                    // transparently (the base still composes).
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let base_composer = self.sub(base, size_pt, baseline_pt);
+                    let (base_x0, base_x1) = (base_composer.ink_x0, base_composer.ink_x1);
+                    let base_top = base_composer.top_pt;
+                    let base_shift = slot - base_x0;
+                    self.merge_sub(base_composer, base_shift);
+                    let script_size_pt =
+                        f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
+                    let accent = self.sub(
+                        &[MathNode::TextRun(chr.clone())],
+                        script_size_pt,
+                        baseline_pt,
+                    );
+                    if accent.ink_x0.is_finite() {
+                        // Centered on the base, the ink bottom moved
+                        // up onto the base's ink top.
+                        let shift_x =
+                            (base_x0 + base_x1) / 2.0 - (accent.ink_x0 + accent.ink_x1) / 2.0;
+                        let baseline_shift = -base_top - accent.bottom_pt;
+                        self.merge_shifted(accent, shift_x, baseline_shift);
+                    } else {
+                        self.merge_shifted(accent, 0.0, 0.0);
+                    }
+                    let after = base_shift + base_x1;
+                    self.ink_x1 = self.ink_x1.max(after);
+                    prev_end = Some(after);
+                }
                 // The enum is non-exhaustive (I-02 style): the
                 // parser only builds the four perimeter variants -
                 // everything else lands in `zone.unsupported` with

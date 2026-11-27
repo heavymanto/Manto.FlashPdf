@@ -98,4 +98,14 @@ pub enum MathNode {
     /// row, stacked vertically. The census counts 50 instances on
     /// the papers.
     EqArr { rows: Vec<Vec<MathNode>> },
+    /// One lower limit (`m:limLow`, T29): the base with its `m:lim`
+    /// below. The census counts 82 instances on the papers.
+    LimLow {
+        base: Vec<MathNode>,
+        lim: Vec<MathNode>,
+    },
+    /// One accent (`m:acc`, T29): the base with its `m:chr` accent
+    /// above (the combining circumflex by default). The census
+    /// counts 121 instances on the papers.
+    Acc { base: Vec<MathNode>, chr: String },
 }

@@ -336,6 +336,43 @@ fn eqarr_zone_parses_into_the_typed_tree() {
 }
 
 #[test]
+fn limlow_zone_parses_into_the_typed_tree() {
+    // T29 (m:limLow, 82 instances): the base with its lower limit
+    // (`m:lim`); the `m:limLowPr` properties are benign.
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:limLow><m:e><m:r><m:t>lim</m:t></m:r></m:e><m:lim><m:r><m:t>n&#8594;&#8734;</m:t></m:r></m:lim></m:limLow></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::LimLow {
+            base: vec![MathNode::TextRun("lim".to_owned())],
+            lim: vec![MathNode::TextRun("n\u{2192}\u{221e}".to_owned())],
+        }],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn acc_zone_parses_into_the_typed_tree() {
+    // T29 (m:acc, 121 instances): the base with its accent
+    // (`m:chr`, the combining circumflex by default); the
+    // `m:accPr` properties are benign.
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:acc><m:accPr><m:chr m:val="&#770;"/></m:accPr><m:e><m:r><m:t>a</m:t></m:r></m:e></m:acc></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Acc {
+            base: vec![MathNode::TextRun("a".to_owned())],
+            chr: "\u{302}".to_owned(),
+        }],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
 fn omathpara_wrapper_is_transparent_with_noop_properties() {
     // The laundered campaign form of formula 1: the `m:oMathPara`
     // wrapper (transparent, R-16 L9) with the Word re-normalization
@@ -386,7 +423,7 @@ fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
         r#"<w:p><m:oMath>"#,
         r#"<m:r><m:t>a</m:t></m:r>"#,
         r#"<m:rad><m:deg><m:r><m:t>n</m:t></m:r></m:deg><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
-        r#"<m:limLow><m:e><m:r><m:t>c</m:t></m:r></m:e><m:lim><m:r><m:t>0</m:t></m:r></m:lim></m:limLow>"#,
+        r#"<m:box><m:e><m:r><m:t>c</m:t></m:r></m:e></m:box>"#,
         r#"<m:rad><m:e><m:r><m:t>d</m:t></m:r></m:e></m:rad>"#,
         r#"</m:oMath></w:p>"#,
     ));
@@ -397,7 +434,7 @@ fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
         vec![MathNode::TextRun("a".to_owned())],
         "only the in-perimeter constructs build the tree"
     );
-    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:limLow"]);
+    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:box"]);
     // The parser is silent (pattern T21a): no reason at parse time,
     // the engine walk owns them at the host paragraph.
     assert!(

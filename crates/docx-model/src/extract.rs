@@ -144,6 +144,14 @@ fn math_text(zone: &MathZone, text: &mut String) {
                         node_text(row, text);
                     }
                 }
+                MathNode::LimLow { base, lim } => {
+                    node_text(base, text);
+                    node_text(lim, text);
+                }
+                MathNode::Acc { base, chr } => {
+                    node_text(base, text);
+                    text.push_str(chr);
+                }
             }
         }
     }
