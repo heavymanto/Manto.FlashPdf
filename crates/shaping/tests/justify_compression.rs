@@ -78,6 +78,36 @@ fn justified_compression_keeps_the_marginal_word() {
 }
 
 #[test]
+fn the_whole_paragraph_leans_on_the_compression_budget() {
+    // T30d (the letter 013749590's razor, probe `TMP\t30\piece_width.py`):
+    // the golden master renders the paragraph's LAST line compressed
+    // when it only fits through the budget - the 541.8 pt natural
+    // piece squeezes to the 539.2 pt filo at 13% per space, inside
+    // the 15% budget. The whole-remainder check reads the budget
+    // and closes the paragraph as ONE compressed line; without the
+    // budget (or a ragged paragraph) the ordinary two-line break.
+    let shaped = shape_one(&plain_face(), "AA B C");
+    let compressed =
+        shaped.break_lines_justify_with(24.5, 24.5, K_JUSTIFY_COMPRESSION);
+    assert_eq!(compressed.len(), 1, "one line closes the paragraph");
+    assert_eq!(compressed[0].text.as_str(), "AA B C");
+    assert_eq!(
+        compressed[0].break_kind,
+        shaping::BreakKind::ParagraphEndCompressed,
+        "the compressed close"
+    );
+    assert!(
+        compressed[0].width_pt > 24.5,
+        "the natural width exceeds the thread: {}",
+        compressed[0].width_pt
+    );
+
+    let ragged = shaped.break_lines_justify_with(24.5, 24.5, 0.0);
+    assert_eq!(ragged.len(), 2);
+    assert_eq!(ragged[1].break_kind, shaping::BreakKind::ParagraphEnd);
+}
+
+#[test]
 fn justified_compression_stops_at_the_budget() {
     // The same shape at a 24.0 pt thread: "AA B C" (25 pt) is over
     // by a full point - beyond the 0.75 pt budget. Both breaks
