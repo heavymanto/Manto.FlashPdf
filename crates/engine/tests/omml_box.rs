@@ -128,9 +128,17 @@ const ZONE_SUP: &str = concat!(
     r#"</m:oMath>"#,
 );
 
-/// The transparent-parenthesis probe: `(` is unmapped, so the
-/// letters close with a single G as if it were not there.
-const ZONE_UNMAPPED: &str = "<m:oMath><m:r><m:t>a(b</m:t></m:r></m:oMath>";
+/// The transparent-parenthesis probe (T29 errata: '(' joined the L1
+/// map as a delimiter, so the probe moved to '§', still off-map):
+/// the letters close with a single G as if it were not there.
+const ZONE_UNMAPPED: &str = "<m:oMath><m:r><m:t>a&#167;b</m:t></m:r></m:oMath>";
+
+/// The T29 delimiter probe: `m:d` around the content `ac`.
+const ZONE_DELIM: &str = concat!(
+    r#"<m:oMath>"#,
+    r#"<m:d><m:e><m:r><m:t>ac</m:t></m:r></m:e></m:d>"#,
+    r#"</m:oMath>"#,
+);
 
 /// The blank-glyph probe: the space is an atom whose ink is the
 /// [lsb, advance] span, never merged.
@@ -278,7 +286,7 @@ fn merged_digits_walk_the_advance() {
         &composed.document,
         &math.atoms[0],
         "LiberationSerif",
-        3,
+        5,
         '2',
         12.0,
         705,
@@ -288,7 +296,7 @@ fn merged_digits_walk_the_advance() {
         &composed.document,
         &math.atoms[1],
         "LiberationSerif",
-        3,
+        5,
         '2',
         12.0,
         825,
@@ -325,7 +333,7 @@ fn fraction_zone_composes_the_full_law() {
         &composed.document,
         &math.atoms[1],
         "LiberationSerif",
-        4,
+        6,
         '=',
         12.0,
         830,
@@ -336,7 +344,7 @@ fn fraction_zone_composes_the_full_law() {
         &composed.document,
         &math.atoms[2],
         "LiberationSerif",
-        2,
+        4,
         '-',
         12.0,
         970,
@@ -387,7 +395,7 @@ fn fraction_zone_composes_the_full_law() {
         &composed.document,
         &math.atoms[7],
         "LiberationSerif",
-        3,
+        5,
         '2',
         12.0,
         1175,
@@ -408,7 +416,7 @@ fn fraction_zone_composes_the_full_law() {
         &composed.document,
         &math.atoms[9],
         "LiberationSerif",
-        1,
+        3,
         '+',
         12.0,
         1645,
@@ -455,7 +463,7 @@ fn superscript_zone_attaches_ink_to_ink() {
         &composed.document,
         &math.atoms[1],
         "LiberationSerif",
-        3,
+        5,
         '2',
         7.2,
         822,
@@ -488,7 +496,7 @@ fn centered_zone_splits_the_slack() {
         &composed.document,
         &math.atoms[2],
         "LiberationSerif",
-        2,
+        4,
         '-',
         12.0,
         5618,
@@ -527,8 +535,69 @@ fn unmapped_characters_are_transparent() {
         845,
         0.0,
     );
-    assert_eq!(math.unmapped, vec!['('], "the off-map character is listed");
+    assert_eq!(math.unmapped, vec!['\u{a7}'], "the off-map character is listed");
     assert_eq!(math.width_tw.get(), 230);
+}
+
+#[test]
+fn delimiter_zone_scales_the_parens_around_the_content() {
+    // T29 (m:d, 226 instances on the papers): the content `ac`
+    // (ink y [-384, 896] units = [-2.25, 5.25] pt, height 7.5,
+    // center 1.5 above the baseline) composes at the parent size;
+    // each paren scales to cover the content ink plus 2 x 0.1 em of
+    // margin - target 9.9 pt over the 1.125 em glyph = 8.8 pt
+    // (176 tw exactly), the glyph center 0.3125 em above its
+    // baseline puts the paren baseline 1.25 pt ABOVE the line.
+    // Pen: '(' 0 (ink [11, 33]), the content shifted to 33 + 50 -
+    // 15 = 68 ('a' 0 -> 68, 'c' +120 -> 188, ink end 293), ')' at
+    // 293 + 50 - 11 = 332 (ink [343, 365]). Width 365 - 11 = 354.
+    let dir = TempDir::new("omml-box-delim");
+    let composed = compose(&dir, &paragraph(ZONE_DELIM));
+    let math = &math_line(&composed).math[0];
+    assert_eq!(math.atoms.len(), 4, "two parens, two letters");
+    atom(
+        &composed.document,
+        &math.atoms[0],
+        "LiberationSerif",
+        1,
+        '(',
+        8.8,
+        709,
+        -1.25,
+    );
+    atom(
+        &composed.document,
+        &math.atoms[1],
+        "LiberationSerif-Italic",
+        2,
+        'a',
+        12.0,
+        777,
+        0.0,
+    );
+    atom(
+        &composed.document,
+        &math.atoms[2],
+        "LiberationSerif-Italic",
+        4,
+        'c',
+        12.0,
+        897,
+        0.0,
+    );
+    atom(
+        &composed.document,
+        &math.atoms[3],
+        "LiberationSerif",
+        2,
+        ')',
+        8.8,
+        1041,
+        -1.25,
+    );
+    assert!(math.bars.is_empty());
+    assert!(math.unmapped.is_empty());
+    assert_eq!(math.width_tw.get(), 354);
 }
 
 #[test]
