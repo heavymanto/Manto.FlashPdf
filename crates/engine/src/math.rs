@@ -425,7 +425,22 @@ impl<'a> Composer<'a> {
                         },
                     };
                     let content = self.sub(base, size_pt, baseline_pt);
-                    let (content_top, content_bottom) = (content.top_pt, content.bottom_pt);
+                    // T30: an empty-ink content (unmapped glyphs,
+                    // R-16 L1) is transparent - the delimiters
+                    // degenerate to the parent-size pair around the
+                    // slot, never to an infinite content box (which
+                    // drove the delimiter scale to the absurd).
+                    let content_anchored = content.ink_x0.is_finite();
+                    let content_top = if content_anchored {
+                        content.top_pt
+                    } else {
+                        0.0
+                    };
+                    let content_bottom = if content_anchored {
+                        content.bottom_pt
+                    } else {
+                        0.0
+                    };
                     let (content_x0, content_x1) = (content.ink_x0, content.ink_x1);
                     let (content_shift, after_content) = if !beg.is_empty() {
                         let (beg_end, _) = self.delim_placement(
@@ -436,11 +451,17 @@ impl<'a> Composer<'a> {
                             slot,
                             false,
                         );
-                        let shift = beg_end + gap_tw(size_tw) - content_x0;
-                        (shift, shift + content_x1)
-                    } else {
+                        if content_anchored {
+                            let shift = beg_end + gap_tw(size_tw) - content_x0;
+                            (shift, shift + content_x1)
+                        } else {
+                            (0.0, beg_end)
+                        }
+                    } else if content_anchored {
                         let shift = slot - content_x0;
                         (shift, shift + content_x1)
+                    } else {
+                        (0.0, slot)
                     };
                     self.merge_sub(content, content_shift);
                     // The closing delimiter places after the content
@@ -534,20 +555,33 @@ impl<'a> Composer<'a> {
                                 self.merge_shifted(limit, 0.0, 0.0);
                             }
                         }
-                        // The base follows the operator's ink.
+                        // The base follows the operator's ink. T30:
+                        // an empty-ink base is transparent - the
+                        // sequence just ends at the operator's ink.
                         let base_composer = self.sub(base, size_pt, baseline_pt);
-                        let base_shift = ink_x1 + gap_tw(size_tw) - base_composer.ink_x0;
-                        let after = base_shift + base_composer.ink_x1;
-                        self.merge_sub(base_composer, base_shift);
+                        let after = if base_composer.ink_x0.is_finite() {
+                            let base_shift = ink_x1 + gap_tw(size_tw) - base_composer.ink_x0;
+                            let after = base_shift + base_composer.ink_x1;
+                            self.merge_sub(base_composer, base_shift);
+                            after
+                        } else {
+                            ink_x1 + gap_tw(size_tw)
+                        };
                         self.ink_x1 = self.ink_x1.max(after);
                         prev_end = Some(after);
                     } else {
                         // Off the face: transparent, the base
-                        // composes at the slot.
+                        // composes at the slot. T30: an empty base
+                        // leaves the pen at the slot.
                         let base_composer = self.sub(base, size_pt, baseline_pt);
-                        let base_shift = slot - base_composer.ink_x0;
-                        let after = base_shift + base_composer.ink_x1;
-                        self.merge_sub(base_composer, base_shift);
+                        let after = if base_composer.ink_x0.is_finite() {
+                            let base_shift = slot - base_composer.ink_x0;
+                            let after = base_shift + base_composer.ink_x1;
+                            self.merge_sub(base_composer, base_shift);
+                            after
+                        } else {
+                            slot
+                        };
                         self.ink_x1 = self.ink_x1.max(after);
                         prev_end = Some(after);
                     }
@@ -747,9 +781,30 @@ impl<'a> Composer<'a> {
                     };
                     let base_composer = self.sub(base, size_pt, baseline_pt);
                     let (base_x0, base_x1) = (base_composer.ink_x0, base_composer.ink_x1);
-                    let base_bottom = base_composer.bottom_pt;
+                    // T30 (the 06399 truncation): an empty-ink base
+                    // (unmapped glyphs, R-16 L1) is TRANSPARENT - the
+                    // anchor falls back to the slot and the law
+                    // baseline to the main one, never to the base's
+                    // infinite extents (which poisoned the pen frame
+                    // and truncated whole documents).
+                    let base_anchored = base_x0.is_finite();
+                    let base_bottom = if base_anchored {
+                        base_composer.bottom_pt
+                    } else {
+                        0.0
+                    };
+                    let base_center = if base_anchored {
+                        (base_x0 + base_x1) / 2.0
+                    } else {
+                        slot
+                    };
                     let base_shift = slot - base_x0;
                     self.merge_sub(base_composer, base_shift);
+                    let mut after = if base_anchored {
+                        base_shift + base_x1
+                    } else {
+                        slot
+                    };
                     if !lim.is_empty() {
                         let script_size_pt =
                             f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
@@ -757,15 +812,17 @@ impl<'a> Composer<'a> {
                         if limit.ink_x0.is_finite() {
                             // Centered on the base, the ink top moved
                             // down onto the base's ink bottom.
-                            let shift_x =
-                                (base_x0 + base_x1) / 2.0 - (limit.ink_x0 + limit.ink_x1) / 2.0;
+                            let shift_x = base_center - (limit.ink_x0 + limit.ink_x1) / 2.0;
                             let baseline_shift = limit.top_pt + base_bottom;
+                            let limit_end = shift_x + limit.ink_x1;
                             self.merge_shifted(limit, shift_x, baseline_shift);
+                            if !base_anchored {
+                                after = after.max(limit_end);
+                            }
                         } else {
                             self.merge_shifted(limit, 0.0, 0.0);
                         }
                     }
-                    let after = base_shift + base_x1;
                     self.ink_x1 = self.ink_x1.max(after);
                     prev_end = Some(after);
                 }
@@ -784,9 +841,27 @@ impl<'a> Composer<'a> {
                     };
                     let base_composer = self.sub(base, size_pt, baseline_pt);
                     let (base_x0, base_x1) = (base_composer.ink_x0, base_composer.ink_x1);
-                    let base_top = base_composer.top_pt;
+                    // T30: the empty-ink base is transparent (the
+                    // LimLow law) - the slot anchors, the law
+                    // baseline degenerates to the main one.
+                    let base_anchored = base_x0.is_finite();
+                    let base_top = if base_anchored {
+                        base_composer.top_pt
+                    } else {
+                        0.0
+                    };
+                    let base_center = if base_anchored {
+                        (base_x0 + base_x1) / 2.0
+                    } else {
+                        slot
+                    };
                     let base_shift = slot - base_x0;
                     self.merge_sub(base_composer, base_shift);
+                    let mut after = if base_anchored {
+                        base_shift + base_x1
+                    } else {
+                        slot
+                    };
                     if !lim.is_empty() {
                         let script_size_pt =
                             f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
@@ -794,15 +869,17 @@ impl<'a> Composer<'a> {
                         if limit.ink_x0.is_finite() {
                             // Centered on the base, the ink bottom
                             // moved up onto the base's ink top.
-                            let shift_x =
-                                (base_x0 + base_x1) / 2.0 - (limit.ink_x0 + limit.ink_x1) / 2.0;
+                            let shift_x = base_center - (limit.ink_x0 + limit.ink_x1) / 2.0;
                             let baseline_shift = -base_top - limit.bottom_pt;
+                            let limit_end = shift_x + limit.ink_x1;
                             self.merge_shifted(limit, shift_x, baseline_shift);
+                            if !base_anchored {
+                                after = after.max(limit_end);
+                            }
                         } else {
                             self.merge_shifted(limit, 0.0, 0.0);
                         }
                     }
-                    let after = base_shift + base_x1;
                     self.ink_x1 = self.ink_x1.max(after);
                     prev_end = Some(after);
                 }
@@ -821,9 +898,26 @@ impl<'a> Composer<'a> {
                     };
                     let base_composer = self.sub(base, size_pt, baseline_pt);
                     let (base_x0, base_x1) = (base_composer.ink_x0, base_composer.ink_x1);
-                    let base_top = base_composer.top_pt;
+                    // T30: the empty-ink base is transparent (the
+                    // LimLow law) - the accent anchors at the slot.
+                    let base_anchored = base_x0.is_finite();
+                    let base_top = if base_anchored {
+                        base_composer.top_pt
+                    } else {
+                        0.0
+                    };
+                    let base_center = if base_anchored {
+                        (base_x0 + base_x1) / 2.0
+                    } else {
+                        slot
+                    };
                     let base_shift = slot - base_x0;
                     self.merge_sub(base_composer, base_shift);
+                    let mut after = if base_anchored {
+                        base_shift + base_x1
+                    } else {
+                        slot
+                    };
                     let script_size_pt =
                         f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
                     let accent = self.sub(
@@ -834,14 +928,16 @@ impl<'a> Composer<'a> {
                     if accent.ink_x0.is_finite() {
                         // Centered on the base, the ink bottom moved
                         // up onto the base's ink top.
-                        let shift_x =
-                            (base_x0 + base_x1) / 2.0 - (accent.ink_x0 + accent.ink_x1) / 2.0;
+                        let shift_x = base_center - (accent.ink_x0 + accent.ink_x1) / 2.0;
                         let baseline_shift = -base_top - accent.bottom_pt;
+                        let accent_end = shift_x + accent.ink_x1;
                         self.merge_shifted(accent, shift_x, baseline_shift);
+                        if !base_anchored {
+                            after = after.max(accent_end);
+                        }
                     } else {
                         self.merge_shifted(accent, 0.0, 0.0);
                     }
-                    let after = base_shift + base_x1;
                     self.ink_x1 = self.ink_x1.max(after);
                     prev_end = Some(after);
                 }
@@ -883,7 +979,17 @@ impl<'a> Composer<'a> {
         let mut base_composer = Composer::new(self.faces);
         base_composer.nodes(base, size_pt, baseline_pt, base_start);
         let attach_tw = f64::from(round_twips(SCRIPT_ATTACH_EM * script_size_pt));
-        let script_anchor = base_composer.ink_x1 + attach_tw;
+        // T30: an empty-ink base (unmapped glyphs, R-16 L1) is
+        // transparent - the script anchors at the base's start pen,
+        // never at the base's infinite ink end.
+        let script_anchor = if base_composer.ink_x1.is_finite() {
+            base_composer.ink_x1 + attach_tw
+        } else {
+            match base_start {
+                Start::Pen(pen) => pen,
+                Start::Ink(x) => x,
+            }
+        };
         let script_baseline = if sup {
             baseline_pt - SUP_BASELINE_EM * size_pt
         } else {
@@ -928,7 +1034,17 @@ impl<'a> Composer<'a> {
         let mut base_composer = Composer::new(self.faces);
         base_composer.nodes(base, size_pt, baseline_pt, base_start);
         let attach_tw = f64::from(round_twips(SCRIPT_ATTACH_EM * script_size_pt));
-        let script_anchor = base_composer.ink_x1 + attach_tw;
+        // T30: an empty-ink base (unmapped glyphs, R-16 L1) is
+        // transparent - the script anchors at the base's start pen,
+        // never at the base's infinite ink end.
+        let script_anchor = if base_composer.ink_x1.is_finite() {
+            base_composer.ink_x1 + attach_tw
+        } else {
+            match base_start {
+                Start::Pen(pen) => pen,
+                Start::Ink(x) => x,
+            }
+        };
         let mut sub_composer = Composer::new(self.faces);
         sub_composer.nodes(
             sub_nodes,
