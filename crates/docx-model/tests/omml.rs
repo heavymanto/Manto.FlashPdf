@@ -292,15 +292,16 @@ fn omathpara_wrapper_is_transparent_with_noop_properties() {
 
 #[test]
 fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
-    // `m:rad` and `m:d` are outside the minimum perimeter (Q1):
-    // their subtrees are not modeled, the names are recorded on the
-    // zone - deduplicated, first-encounter order - for the engine
-    // walk reasons. The in-perimeter siblings keep their tree.
+    // `m:rad` and `m:m` are outside the minimum perimeter (Q1; T29
+    // moved `m:d` IN): their subtrees are not modeled, the names are
+    // recorded on the zone - deduplicated, first-encounter order -
+    // for the engine walk reasons. The in-perimeter siblings keep
+    // their tree.
     let document = parse_body(concat!(
         r#"<w:p><m:oMath>"#,
         r#"<m:r><m:t>a</m:t></m:r>"#,
         r#"<m:rad><m:deg><m:r><m:t>n</m:t></m:r></m:deg><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
-        r#"<m:d><m:e><m:r><m:t>c</m:t></m:r></m:e></m:d>"#,
+        r#"<m:m><m:mr><m:e><m:r><m:t>c</m:t></m:r></m:e></m:mr></m:m>"#,
         r#"<m:rad><m:e><m:r><m:t>d</m:t></m:r></m:e></m:rad>"#,
         r#"</m:oMath></w:p>"#,
     ));
@@ -311,7 +312,7 @@ fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
         vec![MathNode::TextRun("a".to_owned())],
         "only the in-perimeter constructs build the tree"
     );
-    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:d"]);
+    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:m"]);
     // The parser is silent (pattern T21a): no reason at parse time,
     // the engine walk owns them at the host paragraph.
     assert!(

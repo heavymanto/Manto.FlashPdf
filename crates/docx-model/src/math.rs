@@ -63,4 +63,22 @@ pub enum MathNode {
         base: Vec<MathNode>,
         sub: Vec<MathNode>,
     },
+    /// One combined script (`m:sSubSup`, T29): base, subscript and
+    /// superscript on the same base - the census counts 233
+    /// instances on the scientific papers and the measured law is
+    /// the Sup/Sub pair sharing the base's ink end.
+    SubSup {
+        base: Vec<MathNode>,
+        sub: Vec<MathNode>,
+        sup: Vec<MathNode>,
+    },
+    /// One delimiter pair (`m:d`, T29): the base with its `begChr`
+    /// and `endChr` (the ASCII parentheses by default; an empty
+    /// value suppresses the side, ECMA-376). The census counts 226
+    /// instances on the scientific papers.
+    Delim {
+        base: Vec<MathNode>,
+        beg: String,
+        end: String,
+    },
 }

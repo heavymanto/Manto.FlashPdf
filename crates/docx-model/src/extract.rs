@@ -116,6 +116,16 @@ fn math_text(zone: &MathZone, text: &mut String) {
                     node_text(base, text);
                     node_text(sub, text);
                 }
+                MathNode::SubSup { base, sub, sup } => {
+                    node_text(base, text);
+                    node_text(sub, text);
+                    node_text(sup, text);
+                }
+                MathNode::Delim { base, beg, end } => {
+                    text.push_str(beg);
+                    node_text(base, text);
+                    text.push_str(end);
+                }
             }
         }
     }

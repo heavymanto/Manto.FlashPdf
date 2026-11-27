@@ -65,6 +65,15 @@ const BAR_GAP_EM: f64 = 0.05;
 /// em` below (the sub attach mirrors the sup law - lacuna par.
 /// 5.3).
 const SCRIPT_SIZE_FACTOR: f64 = 0.60;
+
+/// The delimiter margin of `m:d` (T29): each side of the content ink
+/// gets this much of the parent size before the glyph scales to
+/// cover it. A declared approximation of LibreOffice's quantized
+/// stretched delimiters (the simple-content probe measures 0.975 pt
+/// per side at 12 pt, the fraction-content one 2.77 pt - the mean
+/// law keeps the papers readable without chasing OpenSymbol's size
+/// ladder).
+const DELIM_MARGIN_EM: f64 = 0.1;
 const SCRIPT_ATTACH_EM: f64 = 0.144;
 const SUP_BASELINE_EM: f64 = 0.5;
 const SUB_BASELINE_EM: f64 = 0.2333;
@@ -139,6 +148,10 @@ fn classify(character: char) -> Option<Class> {
     match character {
         ' ' => Some(Class::Space),
         '=' | '+' | '-' => Some(Class::Sign),
+        // T29 (m:d): the delimiter characters join the map as
+        // upright symbols - census: zero instances outside the
+        // papers.
+        '(' | ')' | '[' | ']' | '{' | '}' | '|' => Some(Class::Symbol),
         '\u{b1}' | '\u{221a}' | '\u{d7}' | '\u{2264}' => Some(Class::Symbol),
         _ if is_letter(character) => Some(Class::Letter),
         _ if character.is_ascii_digit() => Some(Class::Digit),
@@ -368,6 +381,75 @@ impl<'a> Composer<'a> {
                         prev_end = Some(base_end);
                     }
                 }
+                MathNode::SubSup { base, sub, sup } => {
+                    // T29 (papers, 233 instances): the measured law
+                    // is the Sup/Sub pair on one base (`laws-v2.txt`:
+                    // both scripts 0.60x, the sub below and the sup
+                    // above, anchored at the same ink end).
+                    let (base_end, scripts) =
+                        self.script_pair(base, sub, sup, size_pt, baseline_pt, prev_end, start);
+                    self.merge_sub(scripts.0, 0.0);
+                    self.merge_sub(scripts.1, 0.0);
+                    if base_end.is_finite() {
+                        prev_end = Some(base_end);
+                    }
+                }
+                MathNode::Delim { base, beg, end } => {
+                    // T29 (papers, 226 instances): the content
+                    // composes at the parent size, each delimiter
+                    // scales to cover the content ink plus the
+                    // margin and centers on it. LibreOffice draws
+                    // quantized stretched delimiters (OpenSymbol);
+                    // this scale-to-fit law is a declared
+                    // approximation (the papers' readability first).
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let content = self.sub(base, size_pt, baseline_pt);
+                    let (content_top, content_bottom) = (content.top_pt, content.bottom_pt);
+                    let (content_x0, content_x1) = (content.ink_x0, content.ink_x1);
+                    let (content_shift, after_content) = if !beg.is_empty() {
+                        let (beg_end, _) = self.delim_placement(
+                            beg,
+                            content_top,
+                            content_bottom,
+                            size_pt,
+                            slot,
+                            false,
+                        );
+                        let shift = beg_end + gap_tw(size_tw) - content_x0;
+                        (shift, shift + content_x1)
+                    } else {
+                        let shift = slot - content_x0;
+                        (shift, shift + content_x1)
+                    };
+                    self.merge_sub(content, content_shift);
+                    // The closing delimiter places after the content
+                    // merge (document atom order), on the same law
+                    // and the standard pen step (ink end + G - lsb).
+                    let pen = if !end.is_empty() {
+                        let (end_x, _) = self.delim_placement(
+                            end,
+                            content_top,
+                            content_bottom,
+                            size_pt,
+                            after_content,
+                            true,
+                        );
+                        end_x
+                    } else {
+                        after_content
+                    };
+                    // The zone ink comes from the atoms (the opening
+                    // delimiter's lsb is the left edge - never the
+                    // slot, which sits left of it).
+                    self.ink_x1 = self.ink_x1.max(pen);
+                    prev_end = Some(pen);
+                }
                 // The enum is non-exhaustive (I-02 style): the
                 // parser only builds the four perimeter variants -
                 // everything else lands in `zone.unsupported` with
@@ -424,11 +506,123 @@ impl<'a> Composer<'a> {
         (end, script_composer)
     }
 
+    /// The combined script structure (T29, `m:sSubSup`): the base
+    /// composes like any sequence, then BOTH scripts attach at the
+    /// same anchor - the base's ink end plus the attach gap - each
+    /// on its own baseline (the single-side `script` law: `0.5 em`
+    /// above for the sup, `0.2333 em` below for the sub, of the
+    /// base size). Returns the structure's ink end and the two
+    /// composed scripts.
+    #[allow(clippy::too_many_arguments)]
+    fn script_pair(
+        &mut self,
+        base: &[MathNode],
+        sub_nodes: &[MathNode],
+        sup_nodes: &[MathNode],
+        size_pt: f64,
+        baseline_pt: f64,
+        prev_end: Option<f64>,
+        start: Start,
+    ) -> (f64, (Composer<'a>, Composer<'a>)) {
+        let size_tw = size_pt * 20.0;
+        let script_size_pt = f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
+        let base_start = match prev_end {
+            Some(end) => Start::Ink(end + gap_tw(size_tw)),
+            None => start,
+        };
+        let mut base_composer = Composer::new(self.faces);
+        base_composer.nodes(base, size_pt, baseline_pt, base_start);
+        let attach_tw = f64::from(round_twips(SCRIPT_ATTACH_EM * script_size_pt));
+        let script_anchor = base_composer.ink_x1 + attach_tw;
+        let mut sub_composer = Composer::new(self.faces);
+        sub_composer.nodes(
+            sub_nodes,
+            script_size_pt,
+            baseline_pt + SUB_BASELINE_EM * size_pt,
+            Start::Ink(script_anchor),
+        );
+        let mut sup_composer = Composer::new(self.faces);
+        sup_composer.nodes(
+            sup_nodes,
+            script_size_pt,
+            baseline_pt - SUP_BASELINE_EM * size_pt,
+            Start::Ink(script_anchor),
+        );
+        let end = base_composer
+            .ink_x1
+            .max(sub_composer.ink_x1)
+            .max(sup_composer.ink_x1);
+        self.merge_sub(base_composer, 0.0);
+        (end, (sub_composer, sup_composer))
+    }
+
     /// A nested sequence in its own composer (fraction num/den).
     fn sub(&self, nodes: &[MathNode], size_pt: f64, baseline_pt: f64) -> Composer<'a> {
         let mut sub = Composer::new(self.faces);
         sub.nodes(nodes, size_pt, baseline_pt, Start::Pen(0.0));
         sub
+    }
+
+    /// Places one delimiter glyph of an `m:d` (T29): the glyph
+    /// scales so its ink height covers the content ink plus
+    /// `2 x DELIM_MARGIN_EM` of the parent size, and its ink center
+    /// sits on the content's. The atom lands on the regular face at
+    /// the computed size and baseline; the ink end and the baseline
+    /// return to the caller.
+    #[allow(clippy::too_many_arguments)]
+    fn delim_placement(
+        &mut self,
+        delimiter: &str,
+        content_top_pt: f64,
+        content_bottom_pt: f64,
+        parent_size_pt: f64,
+        anchor: f64,
+        after_content: bool,
+    ) -> (f64, f64) {
+        let Some(character) = delimiter.chars().next() else {
+            return (anchor, 0.0);
+        };
+        let face = &self.faces.regular;
+        let Some(ink) = face.glyph_ink(character) else {
+            // Off the face: transparent like any unmapped character.
+            return (anchor, 0.0);
+        };
+        let ink_height_em = ink.ink_y1_em - ink.ink_y0_em;
+        let ink_center_em = (ink.ink_y1_em + ink.ink_y0_em) / 2.0;
+        if ink_height_em <= 0.0 {
+            return (anchor, 0.0);
+        }
+        let target_pt = content_top_pt + content_bottom_pt + 2.0 * DELIM_MARGIN_EM * parent_size_pt;
+        let size_pt = f64::from(round_twips(target_pt / ink_height_em)) / 20.0;
+        let size_tw = size_pt * 20.0;
+        let lsb_tw = ink.ink_x0_em * size_tw;
+        // The standard pen law after content: ink end + G (of the
+        // parent size) - the scaled lsb; the first atom of the
+        // structure places at the anchor as-is.
+        let pen = if after_content {
+            anchor + gap_tw(parent_size_pt * 20.0) - lsb_tw
+        } else {
+            anchor
+        };
+        // The ink centers coincide: the glyph center sits
+        // `ink_center_em x size` above its own baseline, the content
+        // center `(top - bottom) / 2` above the line baseline.
+        let content_center_pt = (content_top_pt - content_bottom_pt) / 2.0;
+        let baseline_pt = content_center_pt - ink_center_em * size_pt;
+        let lsb_tw = ink.ink_x0_em * size_tw;
+        let ink_x0 = pen + lsb_tw;
+        let ink_x1 = pen + ink.ink_x1_em * size_tw;
+        self.atoms.push(AtomDraft {
+            font: self.faces.regular_font,
+            size_pt,
+            glyph: ink.gid,
+            text: character,
+            x_tw: pen,
+            baseline_pt,
+            advance_em: ink.advance_em,
+        });
+        self.track(&ink, size_pt, baseline_pt, ink_x0, ink_x1);
+        (ink_x1, baseline_pt)
     }
 
     /// Merges a nested composition into this one, shifted by

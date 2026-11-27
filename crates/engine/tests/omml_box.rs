@@ -535,7 +535,11 @@ fn unmapped_characters_are_transparent() {
         845,
         0.0,
     );
-    assert_eq!(math.unmapped, vec!['\u{a7}'], "the off-map character is listed");
+    assert_eq!(
+        math.unmapped,
+        vec!['\u{a7}'],
+        "the off-map character is listed"
+    );
     assert_eq!(math.width_tw.get(), 230);
 }
 

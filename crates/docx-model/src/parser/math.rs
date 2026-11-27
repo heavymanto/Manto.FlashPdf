@@ -106,6 +106,23 @@ fn parse_math_nodes(
                         let (base, sub) = parse_math_script(scanner, context, empty, zone, false)?;
                         nodes.push(MathNode::Sub { base, sub });
                     }
+                    "m:sSubSup" => {
+                        // T29: the combined script - `m:e` base plus
+                        // BOTH sides; a missing side is an empty list
+                        // (the single-side shapes degenerate to their
+                        // own constructs, never here).
+                        let (base, sub, sup) =
+                            parse_math_script_pair(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::SubSup { base, sub, sup });
+                    }
+                    "m:d" => {
+                        // T29: the delimiter pair - the `m:dPr`
+                        // begChr/endChr overrides (defaults "(", ")";
+                        // an empty value suppresses the side) plus the
+                        // `m:e` base.
+                        let (base, beg, end) = parse_math_delimiter(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::Delim { base, beg, end });
+                    }
                     name if is_math_props(name) => {
                         context.note_skipped(name);
                         parse_math_props(scanner, context, empty, name)?;
@@ -273,6 +290,179 @@ fn parse_math_script(
         }
     }
     Ok((base, side))
+}
+
+/// Parse one `m:sSubSup` (T29): the `m:e` base plus the `m:sub` and
+/// `m:sup` sides, all construct lists; a missing side is an empty
+/// list. The property containers are no-ops.
+/// The three construct lists of `m:sSubSup`: base, sub, sup.
+type ScriptPair = (Vec<MathNode>, Vec<MathNode>, Vec<MathNode>);
+
+fn parse_math_script_pair(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<ScriptPair, ModelError> {
+    let mut base = Vec::new();
+    let mut sub = Vec::new();
+    let mut sup = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:e" => {
+                            if !empty {
+                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                            }
+                        }
+                        "m:sub" => {
+                            if !empty {
+                                sub = parse_math_nodes(scanner, context, "m:sub", zone)?;
+                            }
+                        }
+                        "m:sup" => {
+                            if !empty {
+                                sup = parse_math_nodes(scanner, context, "m:sup", zone)?;
+                            }
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:sSubSup" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok((base, sub, sup))
+}
+
+/// Parse one `m:d` (T29): the `m:dPr` property container carries the
+/// `begChr`/`endChr` overrides (defaults "(", ")"; an empty value
+/// suppresses the side, ECMA-376) and the `m:e` base is a construct
+/// list.
+fn parse_math_delimiter(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<(Vec<MathNode>, String, String), ModelError> {
+    let mut base = Vec::new();
+    let mut beg = "(".to_owned();
+    let mut end = ")".to_owned();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:e" => {
+                            if !empty {
+                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                            }
+                        }
+                        "m:dPr" => {
+                            if !empty {
+                                let (b, e) = parse_math_delim_props(scanner, context, zone)?;
+                                if let Some(b) = b {
+                                    beg = b;
+                                }
+                                if let Some(e) = e {
+                                    end = e;
+                                }
+                            }
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:d" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok((base, beg, end))
+}
+
+/// The `m:dPr` children: `begChr`/`endChr` carry the delimiter
+/// characters (the `m:val` attribute; an empty string suppresses the
+/// side). Everything else is a benign property, counted and
+/// consumed.
+fn parse_math_delim_props(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    zone: &mut MathZone,
+) -> Result<(Option<String>, Option<String>), ModelError> {
+    let mut beg = None;
+    let mut end = None;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.count_rsid_attributes(&element);
+                match element.name().as_ref() {
+                    "m:begChr" => {
+                        beg = Some(
+                            scanner
+                                .attribute(&element, "m:val")
+                                .ok()
+                                .flatten()
+                                .unwrap_or_default(),
+                        );
+                        if !empty {
+                            scanner.skip_content(false)?;
+                        }
+                    }
+                    "m:endChr" => {
+                        end = Some(
+                            scanner
+                                .attribute(&element, "m:val")
+                                .ok()
+                                .flatten()
+                                .unwrap_or_default(),
+                        );
+                        if !empty {
+                            scanner.skip_content(false)?;
+                        }
+                    }
+                    name if is_math_props(name) => {
+                        context.note_skipped(name);
+                        parse_math_props(scanner, context, empty, name)?;
+                    }
+                    name => {
+                        record_out_of_perimeter(zone, name);
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "m:dPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok((beg, end))
 }
 
 /// Parse the children of one benign property container (R-16 L12):
