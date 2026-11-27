@@ -1630,7 +1630,80 @@ pub(crate) fn compose_document(
                 }
             }
 
-            let mut segment_list = segments_with(paragraph, None, Some(&note_numbers));
+            // T18c: the honored stop vocabulary of the paragraph -
+            // its direct right stops (the corpus shape; every other
+            // val keeps the space mirror, a declared lacuna).
+            // T28x-e: the LEFT stops join the vocabulary - a left
+            // stop advances the pen to the stop (the letters'
+            // Oggetto shape; census: tab-runs with left stops on
+            // 014036635 only, the corpus never carries them).
+            // T30e: a paragraph with tabs and NO declared stops
+            // reads the DEFAULT grid - a left stop every 720 tw
+            // from the text-column left (the letter 013749590's
+            // signature: the ninth tab lands the pen at 668 +
+            // 9 x 720 = 7148 tw = 357.4 pt, exactly where the
+            // golden master draws the image).
+            let right_stops: Vec<TabStop> = resolved
+                .tabs
+                .iter()
+                .filter(|stop| stop.alignment == TabAlignment::Right)
+                .copied()
+                .collect();
+            let mut left_stops: Vec<TabStop> = resolved
+                .tabs
+                .iter()
+                .filter(|stop| stop.alignment == TabAlignment::Left)
+                .copied()
+                .collect();
+            let has_tabs = paragraph.runs.iter().any(|run| {
+                run.content
+                    .iter()
+                    .any(|content| matches!(content, RunContent::Tab))
+            });
+            // The grid fires only when the paragraph DECLARES no stop
+            // at all (a declared center stop keeps the space mirror,
+            // the T18c control).
+            if has_tabs && resolved.tabs.is_empty() {
+                let section = &document.sections[section_index];
+                let filo = section.page.width.get()
+                    - section.page.margins.left.get()
+                    - section.page.margins.right.get();
+                left_stops = (1..)
+                    .map(|k| k * 720)
+                    .take_while(|pos| *pos <= filo + 720)
+                    .map(|pos| TabStop {
+                        position: Twips::new(pos),
+                        alignment: TabAlignment::Left,
+                        leader: None,
+                    })
+                    .collect();
+            }
+            // T30e: the tabs_flow flag of the segmentation - the
+            // paragraph that takes the tab path keeps its inline
+            // images in the chunks (the signature shape).
+            let tabs_flow = has_tabs && (!right_stops.is_empty() || !left_stops.is_empty());
+            let mut segment_list = segments_with(paragraph, None, Some(&note_numbers), tabs_flow);
+            // T30e: intern the image chunks of a tab flow before the
+            // machinery runs (the tab path owns the interning the
+            // ordinary image segments do in their own branch).
+            if tabs_flow {
+                for segment in &mut segment_list {
+                    for chunk in &mut segment.chunks {
+                        if let Some(image_ref) = &chunk.image {
+                            let width_tw = emu_to_twips(image_ref.dimensions.width.get());
+                            let height_tw = emu_to_twips(image_ref.dimensions.height.get());
+                            if let Some(index) = images.intern(
+                                package,
+                                &image_ref.part,
+                                &format!("body[{block_index}]"),
+                                &mut fallback_reasons,
+                            )? {
+                                chunk.image_slot = Some((index, width_tw, height_tw));
+                            }
+                        }
+                    }
+                }
+            }
             // R-12 D8: a paragraph ending with a page break closes
             // the page after its last line - the trailing empty unit
             // the page break opens would place a phantom line on the
@@ -1656,25 +1729,6 @@ pub(crate) fn compose_document(
             // now owned by the segment walk (a zone that composes
             // discharges its zone-element reason).
             let mut math_reason_names: Vec<String> = Vec::new();
-            // T18c: the honored stop vocabulary of the paragraph -
-            // its direct right stops (the corpus shape; every other
-            // val keeps the space mirror, a declared lacuna).
-            // T28x-e: the LEFT stops join the vocabulary - a left
-            // stop advances the pen to the stop (the letters'
-            // Oggetto shape; census: tab-runs with left stops on
-            // 014036635 only, the corpus never carries them).
-            let right_stops: Vec<TabStop> = resolved
-                .tabs
-                .iter()
-                .filter(|stop| stop.alignment == TabAlignment::Right)
-                .copied()
-                .collect();
-            let left_stops: Vec<TabStop> = resolved
-                .tabs
-                .iter()
-                .filter(|stop| stop.alignment == TabAlignment::Left)
-                .copied()
-                .collect();
             // T29c (the inline-flow law): the graft state - the last
             // composed line that can still receive a math zone, as
             // (line index, its box width in twips). The plain text
@@ -3054,7 +3108,7 @@ fn compose_note_flow(
         // perimeter holds - the note-level reason owns it, zero
         // instances); the zone-free view keeps the T27a pilcrow
         // when nothing remains.
-        let segment_list = segments_with(&cloned, None, None);
+        let segment_list = segments_with(&cloned, None, None, false);
         let kept = segments_without_math(&segment_list);
         if kept.is_empty() {
             let pairs = compose_segment(&walk, &[], 0, None, table)?;
@@ -3384,7 +3438,7 @@ fn compose_hf_lines(
         // already says so, zero instances in the corpus); the
         // zone-free view keeps the T27a pilcrow when nothing
         // remains.
-        let segment_list = segments_with(paragraph, values, None);
+        let segment_list = segments_with(paragraph, values, None, false);
         let kept = segments_without_math(&segment_list);
         if kept.is_empty() {
             let (flow, placed) = walk.pilcrow(table)?;
@@ -4859,6 +4913,7 @@ impl Walk<'_> {
                     image,
                     width_tw,
                     height_tw,
+                    x_offset_tw: None,
                 }],
                 math: Vec::new(),
                 glyphs: Vec::new(),
@@ -4908,6 +4963,7 @@ impl Walk<'_> {
                     image,
                     width_tw,
                     height_tw,
+                    x_offset_tw: None,
                 }],
                 math: Vec::new(),
                 glyphs: Vec::new(),
@@ -5552,13 +5608,22 @@ enum NoteMark {
 /// a tab. A tab chunk carries no text: the tab path consumes it,
 /// every other path mirrors it as one space of the tab run's face
 /// ([`mirror_tabs`]). T21b: a resolved fn/en reference is a chunk
-/// too, carrying its note mark.
+/// too, carrying its note mark. T30e: a chunk may carry the inline
+/// image of a tab flow - the paragraph that takes the tab path
+/// keeps its images in the chunks (the letter's signature shape:
+/// the image rides the tab line at the stop).
 #[derive(Debug, Clone)]
 struct Chunk<'a> {
     run: &'a Run,
     text: String,
     tab: bool,
     note: Option<NoteMark>,
+    image: Option<ImageRef>,
+    /// T30e: the interned image of a tab flow - `(XObject index,
+    /// width, height)` in twips, filled by the body walk before the
+    /// tab machinery runs (`None` until then, or when the channel
+    /// is rejected - the honest reason owns it).
+    image_slot: Option<(usize, i32, i32)>,
 }
 
 /// One breaking unit of a paragraph: the chunks shaped and broken
@@ -5610,7 +5675,7 @@ impl<'a> Segment<'a> {
 /// field values since T20b): see [`segments_with`]. The first unit
 /// is always present, possibly empty.
 fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
-    segments_with(paragraph, None, None)
+    segments_with(paragraph, None, None, false)
 }
 
 /// T27b: the segments a math-free context composes (cells, notes,
@@ -5648,16 +5713,23 @@ fn segments_without_math<'a>(list: &'a [Segment<'a>]) -> Vec<&'a Segment<'a>> {
 /// `None` (the note walk), a dangling note reference, every
 /// reference when `notes` is `None` (the parts and the note walk) -
 /// renders nothing, as ever.
+/// T30e: `tabs_flow` marks a paragraph that takes the tab path (its
+/// tabs read declared or default stops) - its inline images stay in
+/// the chunks as image chunks (the letter's signature shape: the
+/// image rides the tab line at the stop) instead of opening their
+/// own segments.
 fn segments_with<'a>(
     paragraph: &'a Paragraph,
     values: Option<&FieldValues>,
     notes: Option<&NoteNumbers>,
+    tabs_flow: bool,
 ) -> Vec<Segment<'a>> {
     fn walk<'a>(
         run: &'a Run,
         out: &mut Vec<Segment<'a>>,
         values: Option<&FieldValues>,
         notes: Option<&NoteNumbers>,
+        tabs_flow: bool,
     ) {
         for content in &run.content {
             match content {
@@ -5670,6 +5742,8 @@ fn segments_with<'a>(
                             text: value.clone(),
                             tab: false,
                             note: None,
+                            image: None,
+                            image_slot: None,
                         });
                 }
                 RunContent::Break(WordBreak::Page) => {
@@ -5700,6 +5774,8 @@ fn segments_with<'a>(
                             text: String::new(),
                             tab: true,
                             note: None,
+                            image: None,
+                            image_slot: None,
                         });
                 }
                 RunContent::Break(WordBreak::Column) => {
@@ -5711,11 +5787,13 @@ fn segments_with<'a>(
                             text: " ".to_string(),
                             tab: false,
                             note: None,
+                            image: None,
+                            image_slot: None,
                         });
                 }
                 RunContent::Hyperlink(hyperlink) => {
                     for nested in &hyperlink.runs {
-                        walk(nested, out, values, notes);
+                        walk(nested, out, values, notes, tabs_flow);
                     }
                 }
                 // T20b (law L6): with the page's field values, the
@@ -5733,6 +5811,8 @@ fn segments_with<'a>(
                                 text,
                                 tab: false,
                                 note: None,
+                                image: None,
+                                image_slot: None,
                             });
                     }
                 }
@@ -5753,6 +5833,8 @@ fn segments_with<'a>(
                                 text: number.text.clone(),
                                 tab: false,
                                 note: Some(NoteMark::Footnote(number.flow)),
+                                image: None,
+                                image_slot: None,
                             });
                     }
                 }
@@ -5766,6 +5848,8 @@ fn segments_with<'a>(
                                 text: number.text.clone(),
                                 tab: false,
                                 note: Some(NoteMark::Endnote),
+                                image: None,
+                                image_slot: None,
                             });
                     }
                 }
@@ -5774,8 +5858,25 @@ fn segments_with<'a>(
                 // a unit with content closes first. The unit the
                 // image opens stays empty - the walk skips it when
                 // it never receives content (no pilcrow after the
-                // image line).
+                // image line). T30e: a paragraph that takes the tab
+                // path keeps the image in its chunks instead (the
+                // letter's signature shape) - the tab machinery
+                // places it at the stop.
                 RunContent::Image(image) => {
+                    if tabs_flow {
+                        out.last_mut()
+                            .expect("the first segment opens the list")
+                            .chunks
+                            .push(Chunk {
+                                run,
+                                text: String::new(),
+                                tab: false,
+                                note: None,
+                                image: Some(image.clone()),
+                                image_slot: None,
+                            });
+                        continue;
+                    }
                     let current = out.last_mut().expect("the first segment opens the list");
                     if current.chunks.is_empty() && current.image.is_none() {
                         current.image = Some(image.clone());
@@ -5842,7 +5943,7 @@ fn segments_with<'a>(
     }
     let mut out = vec![Segment::new(false)];
     for run in &paragraph.runs {
-        walk(run, &mut out, values, notes);
+        walk(run, &mut out, values, notes, tabs_flow);
     }
     out
 }
@@ -5861,6 +5962,8 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
                     text: " ".to_string(),
                     tab: false,
                     note: None,
+                    image: None,
+                    image_slot: None,
                 }
             } else {
                 chunk.clone()
@@ -5992,14 +6095,10 @@ fn tab_segment(
         }
     }
     let mut pairs = compose_segment(walk, &pre, number, first_box, table)?;
-    // A tab at line start (an empty pre) is a declared lacuna: the
-    // segment keeps the space mirror.
-    if !pairs
-        .last()
-        .is_some_and(|(_, composed)| !composed.glyphs.is_empty())
-    {
-        return compose_segment(walk, &mirror_tabs(chunks), number, first_box, table);
-    }
+    // T30e: a tab at line start (an empty pre) no longer mirrors -
+    // the DEFAULT grid gives every tab its stop, so the machinery
+    // runs from the pilcrow line (the letter's signature shape:
+    // ten tabs, the image, the pilcrow's own metrics).
     let (flow, composed) = pairs
         .last_mut()
         .expect("compose_segment returns at least the pilcrow");
@@ -6093,8 +6192,31 @@ fn tab_segment(
                 });
                 metrics = merge_metrics(metrics, line.metrics);
             }
+            // T30e: the image chunk of the post rides the line AT
+            // the stop (the letter's signature shape) - the bottom
+            // on the baseline, the ascent grown to the image height
+            // (the T19 law), the pen past its width.
+            for chunk in &post_chunks {
+                if let Some((index, width_tw, height_tw)) = chunk.image_slot {
+                    composed.images.push(LineImage {
+                        image: index,
+                        width_tw,
+                        height_tw,
+                        x_offset_tw: Some(stop_x_tw - box_left_tw),
+                    });
+                    metrics = merge_metrics(
+                        metrics,
+                        LineMetrics {
+                            ascent_pt: f64::from(height_tw) / 20.0,
+                            descent_pt: 0.0,
+                            single_tw: 0,
+                        },
+                    );
+                    pen_pt = f64::from(stop_x_tw - box_left_tw + width_tw) / 20.0;
+                }
+            }
             // The pen resumes at the stop.
-            pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
+            pen_pt = pen_pt.max(f64::from(stop_x_tw - box_left_tw) / 20.0);
             continue;
         }
         let stop = right_stops
@@ -6177,7 +6299,8 @@ fn tab_segment(
             }
             None => {
                 // The zero-advance degeneration: no leader, the
-                // post glued right after the pre ink.
+                // post glued right after the pre ink. T30e: an
+                // image post glues at the pen the same way.
                 if let Some((shaped, line)) = &post {
                     let start = push_post(composed, table, shaped, line, &post_line_runs)?;
                     composed.anchors.push(LineAnchor {
@@ -6185,6 +6308,25 @@ fn tab_segment(
                         x_offset_tw: pen_tw - box_left_tw,
                     });
                     metrics = merge_metrics(metrics, line.metrics);
+                }
+                for chunk in &post_chunks {
+                    if let Some((index, width_tw, height_tw)) = chunk.image_slot {
+                        composed.images.push(LineImage {
+                            image: index,
+                            width_tw,
+                            height_tw,
+                            x_offset_tw: Some(pen_tw - box_left_tw),
+                        });
+                        metrics = merge_metrics(
+                            metrics,
+                            LineMetrics {
+                                ascent_pt: f64::from(height_tw) / 20.0,
+                                descent_pt: 0.0,
+                                single_tw: 0,
+                            },
+                        );
+                        pen_pt += f64::from(width_tw) / 20.0;
+                    }
                 }
                 pen_pt += post_width_pt;
             }
@@ -6356,7 +6498,7 @@ fn compose_textbox(
 
     for para in &textbox.paragraphs {
         // Split paragraph into segments (hard breaks, etc.)
-        let segment_list = segments_with(para, None, None);
+        let segment_list = segments_with(para, None, None, false);
 
         // For textboxes, we don't have style cascade - use direct formatting only
         let alignment = para.props.alignment.unwrap_or_default();

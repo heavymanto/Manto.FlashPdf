@@ -129,7 +129,10 @@ pub struct LineAnchor {
 /// One image span of the line being placed (T19): the interned
 /// XObject index plus the drawn box, in twips. The image always
 /// sits alone on its line (mixed text+image is a declared lacuna),
-/// so the span list never competes with the glyphs.
+/// so the span list never competes with the glyphs. T30e: an image
+/// of a TAB flow carries its anchor - the left offset from the
+/// line box where the stop placed it (the letter's signature); the
+/// placement honors it instead of the `w:jc` law.
 #[derive(Debug, Clone)]
 pub struct LineImage {
     /// Index into `RenderDocument::images`.
@@ -138,6 +141,10 @@ pub struct LineImage {
     pub width_tw: i32,
     /// Drawn height in twips.
     pub height_tw: i32,
+    /// T30e: the tab-flow anchor - the left offset from the line
+    /// box left, in twips. `None` on every ordinary image line (the
+    /// `w:jc` law owns the placement).
+    pub x_offset_tw: Option<i32>,
 }
 
 /// One ActualText span of a composed line (T22g, ratifica
@@ -919,7 +926,14 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
             };
             RenderImage {
                 image: image.image,
-                x_tw: Twips::new(box_left_tw + shift_tw),
+                // T30e: a tab-flow image carries its anchor - the
+                // stop offset wins over the `w:jc` law (the
+                // letter's signature at the grid stop).
+                x_tw: Twips::new(
+                    image
+                        .x_offset_tw
+                        .map_or(box_left_tw + shift_tw, |offset| box_left_tw + offset),
+                ),
                 y_tw: Twips::new(0), // inline images don't use y_tw (baseline positioning)
                 width_tw: Twips::new(image.width_tw),
                 height_tw: Twips::new(image.height_tw),

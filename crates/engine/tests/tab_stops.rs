@@ -523,17 +523,20 @@ fn center_tab_keeps_the_space_mirror() {
 }
 
 #[test]
-fn tab_without_stops_keeps_the_space_mirror() {
-    // Control (law 10 lacuna): a tab run without any stop keeps the
-    // T10 space mirror.
+fn tab_without_stops_reads_the_default_grid() {
+    // T30e supersedes the T10 space mirror: a tab run without any
+    // declared stop reads the DEFAULT grid - a left stop every 720
+    // tw from the text-column left (the letter 013749590's
+    // signature law). The pre ink is 440 tw (pen 1162 absolute);
+    // the next grid stop is the margin 720 + 720 = 1440, where the
+    // post begins.
     let dir = TempDir::new("tab-nostops");
     let runs = plain_line(&dir, "", RPR);
-    assert_eq!(runs.len(), 3, "pre, mirrored space, post");
-    assert_eq!(runs[1].glyphs.len(), 1);
+    assert_eq!(runs.len(), 2, "pre, post (the tab consumes no run)");
     assert_eq!(
-        runs[2].x_tw.get(),
-        1217,
-        "the post flows after pre + space (720 + 2 + 495)"
+        runs[1].x_tw.get(),
+        1440,
+        "the post begins at the first default stop"
     );
 }
 

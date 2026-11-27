@@ -109,10 +109,7 @@ fn the_default_grid_advances_a_text_post() {
     // plus the +2 text-origin bias of the placement).
     let dir = TempDir::new("grid-text");
     let body = format!(
-        concat!(
-            r#"<w:p>{}"#,
-            r#"<w:r><w:t>B</w:t></w:r></w:p>"#,
-        ),
+        concat!(r#"<w:p>{}"#, r#"<w:r><w:t>B</w:t></w:r></w:p>"#,),
         tab_run(),
     );
     let composed = fixture(&dir, Vec::new(), &body);
@@ -123,8 +120,8 @@ fn the_default_grid_advances_a_text_post() {
     assert_eq!(tab_line.runs.len(), 1, "the post run");
     assert_eq!(
         tab_line.runs[0].x_tw.get(),
-        722,
-        "the post begins at the first default stop (720 + the 2-twip bias): {}",
+        1440,
+        "the post begins at the first default stop (the margin 720 + the grid 720): {}",
         tab_line.runs[0].x_tw.get()
     );
 }
@@ -139,9 +136,7 @@ fn the_image_after_tabs_rides_the_tab_line() {
     let dir = TempDir::new("grid-image");
     let media = flat_png(6, 3, 2, 0x7B);
     let body = format!(
-        concat!(
-            r#"<w:p>{}{}{}</w:p>"#,
-        ),
+        concat!(r#"<w:p>{}{}{}</w:p>"#,),
         tab_run(),
         tab_run(),
         inline_drawing("rIdMedia1"),
