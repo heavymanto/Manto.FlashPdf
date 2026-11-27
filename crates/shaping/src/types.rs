@@ -25,6 +25,17 @@ use fonts::FontFace;
 /// Changing it is a calibration event (ADR), not a refactor.
 pub const K_HYPHEN_DIVISION: f64 = 1.85;
 
+/// The justified-compression budget (T28x-e, ratified as a declared
+/// approximation): under `w:compatSetting compatibilityMode >= 15` a
+/// JUSTIFIED line may exceed the wrap width by this fraction of the
+/// natural advance of every space in its piece - LibreOffice
+/// compresses the spaces rather than breaking (the letters' critical
+/// line measures 91.3% of the natural space; the synthetic probes
+/// bracket the floor between 77% and 83%). Zero disables it: ragged
+/// lines and the pre-15 compatibility modes break at the natural
+/// width.
+pub const K_JUSTIFY_COMPRESSION: f64 = 0.15;
+
 /// A run ready for shaping (I-05): already resolved by the style and
 /// font layers - text, chosen face, body size.
 #[derive(Debug, Clone)]

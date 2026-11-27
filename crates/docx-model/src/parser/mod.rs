@@ -266,6 +266,7 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     // set after `from_parts`, which defaults it off (the field is
     // public vocabulary: direct callers build the default).
     document.even_and_odd_headers = settings::even_and_odd_headers(package);
+    document.compatibility_mode = settings::compatibility_mode(package);
     Ok(document)
 }
 

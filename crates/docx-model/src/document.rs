@@ -66,6 +66,14 @@ pub struct Document {
     /// activate). `from_parts` defaults the flag off; the parser
     /// sets it after reading the settings part.
     pub even_and_odd_headers: bool,
+    /// The `w:compatSetting w:name="compatibilityMode"` value
+    /// (T28x-e, I-02 amendment): the Word compatibility generation.
+    /// From mode 15 on, the justified break owns the compression
+    /// budget (the LibreOffice law); the corpus generator writes
+    /// mode 14, so the budget never fires there. `from_parts`
+    /// defaults it to `None`; the parser sets it after reading the
+    /// settings part.
+    pub compatibility_mode: Option<u32>,
 }
 
 impl Document {
@@ -89,6 +97,7 @@ impl Document {
             footnotes,
             endnotes,
             even_and_odd_headers: false,
+            compatibility_mode: None,
         }
     }
 

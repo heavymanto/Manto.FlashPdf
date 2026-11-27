@@ -31,7 +31,7 @@
 mod support;
 
 use shaping::{K_JUSTIFY_COMPRESSION, ShapeRun, Shaper};
-use support::{face, FaceSpec};
+use support::{FaceSpec, face};
 
 const SIZE_PT: f64 = 10.0;
 
@@ -68,13 +68,13 @@ fn justified_compression_keeps_the_marginal_word() {
     let shaped = shape_one(&plain_face(), "AA B C D");
     let plain = shaped.break_lines(24.5);
     assert_eq!(plain.len(), 2);
-    assert_eq!(plain[0].text(), "AA B");
-    assert_eq!(plain[1].text(), "C D");
+    assert_eq!(plain[0].text.as_str(), "AA B");
+    assert_eq!(plain[1].text.as_str(), "C D");
 
     let compressed = shaped.break_lines_justify_with(24.5, 24.5, K_JUSTIFY_COMPRESSION);
     assert_eq!(compressed.len(), 2);
-    assert_eq!(compressed[0].text(), "AA B C");
-    assert_eq!(compressed[1].text(), "D");
+    assert_eq!(compressed[0].text.as_str(), "AA B C");
+    assert_eq!(compressed[1].text.as_str(), "D");
 }
 
 #[test]
@@ -85,8 +85,8 @@ fn justified_compression_stops_at_the_budget() {
     let shaped = shape_one(&plain_face(), "AA B C D");
     let compressed = shaped.break_lines_justify_with(24.0, 24.0, K_JUSTIFY_COMPRESSION);
     assert_eq!(compressed.len(), 2);
-    assert_eq!(compressed[0].text(), "AA B");
-    assert_eq!(compressed[1].text(), "C D");
+    assert_eq!(compressed[0].text.as_str(), "AA B");
+    assert_eq!(compressed[1].text.as_str(), "C D");
 }
 
 #[test]
@@ -98,6 +98,6 @@ fn zero_compression_is_the_plain_break() {
     let off = shaped.break_lines_justify_with(31.0, 31.0, 0.0);
     assert_eq!(plain.len(), off.len());
     for (a, b) in plain.iter().zip(off.iter()) {
-        assert_eq!(a.text(), b.text());
+        assert_eq!(a.text.as_str(), b.text.as_str());
     }
 }

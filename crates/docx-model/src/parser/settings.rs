@@ -56,3 +56,39 @@ pub(crate) fn even_and_odd_headers(package: &Package) -> bool {
         }
     }
 }
+
+/// The `w:compatSetting w:name="compatibilityMode"` value (T28x-e,
+/// letters of 27 Nov 2026): the Word compatibility generation the
+/// document declares. The value gates the justified-compression
+/// break - LibreOffice compresses the spaces of a justified line
+/// rather than breaking from mode 15 on (the measured law,
+/// `TMP\t28\t28x\t28e`); the corpus generator writes mode 14, so
+/// the budget never fires there. A missing part, a missing setting
+/// or an unparsable value all read as `None`.
+pub(crate) fn compatibility_mode(package: &Package) -> Option<u32> {
+    let info = package.settings_part()?;
+    let bytes = package.read_part(&info.name).ok()?;
+    let xml = std::str::from_utf8(&bytes).ok()?;
+    let mut scanner = Scanner::new(xml, info.name.clone());
+    let mut mode = None;
+    loop {
+        match scanner.next() {
+            Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
+                if element.name().as_ref() == "w:compatSetting" {
+                    let name = scanner.attribute(&element, "w:name").ok().flatten();
+                    let value = scanner.attribute(&element, "w:val").ok().flatten();
+                    if name.as_deref() == Some("compatibilityMode")
+                        && let Some(text) = value
+                        && let Ok(parsed) = text.trim().parse::<u32>()
+                    {
+                        mode = Some(parsed);
+                    }
+                }
+            }
+            // quick-xml keeps answering Eof once the input is over:
+            // exit, never loop.
+            Ok(Event::Eof) | Err(_) => return mode,
+            Ok(_) => continue,
+        }
+    }
+}

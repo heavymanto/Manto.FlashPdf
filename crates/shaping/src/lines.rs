@@ -56,6 +56,23 @@ impl ShapedText {
     /// it). Every following line breaks against `rest_width_pt`.
     /// `break_lines(w)` is `break_lines_with(w, w)`.
     pub fn break_lines_with(&self, first_width_pt: f64, rest_width_pt: f64) -> Vec<Line> {
+        self.break_lines_justify_with(first_width_pt, rest_width_pt, 0.0)
+    }
+
+    /// Breaks the shaped text with the justified-compression budget
+    /// (T28x-e): `compression` is the fraction of every space's
+    /// natural advance the piece may exceed the thread by - the
+    /// caller passes [`K_JUSTIFY_COMPRESSION`] for a justified
+    /// paragraph of a compatibilityMode >= 15 document, `0.0`
+    /// everywhere else. Only the SPACE breaks read the budget: the
+    /// paragraph's last line is ragged (never compressed) and the
+    /// hyphen/emergency rules keep their natural arithmetic.
+    pub fn break_lines_justify_with(
+        &self,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+    ) -> Vec<Line> {
         let opportunities = self.opportunities();
         let total = self.glyphs.len();
         let mut lines = Vec::new();
@@ -103,7 +120,10 @@ impl ShapedText {
                         continue;
                     }
                     let piece = self.prefix[carrier] - self.prefix[start];
-                    if piece > width_pt {
+                    // T28x-e: a justified piece may lean on the
+                    // compression budget of its own spaces.
+                    let budget = compression * self.space_advance_sum(start, carrier);
+                    if piece > width_pt + budget {
                         continue;
                     }
                     let next = self.first_glyph_at_or_after(opportunity.pos);
@@ -133,6 +153,22 @@ impl ShapedText {
         }
 
         lines
+    }
+
+    /// The natural advance of every space glyph in `[start, end)`
+    /// (T28x-e): the raw material of the justified-compression
+    /// budget. A space glyph is one whose character is U+0020.
+    fn space_advance_sum(&self, start: usize, end: usize) -> f64 {
+        let mut sum = 0.0;
+        for index in start..end {
+            let glyph = &self.glyphs[index];
+            if self.text.is_char_boundary(glyph.byte_start)
+                && self.text[glyph.byte_start..].starts_with(' ')
+            {
+                sum += self.prefix[index + 1] - self.prefix[index];
+            }
+        }
+        sum
     }
 
     /// The R-03 par. 4.3 threshold: a hyphen division whose piece fits

@@ -1551,6 +1551,11 @@ pub(crate) fn compose_document(
                 box_left_tw: thread.left_tw,
                 box_width_tw: thread.width_tw,
                 width_pt: thread.width_pt,
+                // T28x-e: the justified-compression budget of a
+                // compatibilityMode >= 15 document (the corpus
+                // generator writes 14, so the corpus never fires it).
+                justify_compression: resolved.alignment == Some(Alignment::Justify)
+                    && document.compatibility_mode.is_some_and(|mode| mode >= 15),
             };
 
             // T16c/T28i: the numbering of this paragraph - the
@@ -2842,7 +2847,9 @@ fn compose_note_flow(
             box_left_tw: thread.left_tw,
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
+            justify_compression: false,
         };
+
         let mut flow_lines: Vec<LineFlow> = Vec::new();
         let mut placed_lines: Vec<ComposedLine> = Vec::new();
         // T27b: a math zone in a note does not compose (the T27a
@@ -3171,7 +3178,9 @@ fn compose_hf_lines(
             box_left_tw: thread.left_tw,
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
+            justify_compression: false,
         };
+
         // T27b: a math zone in a part does not compose (the T27a
         // perimeter holds - the part-level `Feature::Math` reason
         // already says so, zero instances in the corpus); the
@@ -4139,7 +4148,9 @@ fn compose_cell_paragraph(
         box_left_tw: box_left_tw + thread.left_tw,
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
+        justify_compression: false,
     };
+
     let fonts = &mut *ctx.fonts;
     let mut flow_lines: Vec<LineFlow> = Vec::new();
     let mut placed_lines: Vec<ComposedLine> = Vec::new();
@@ -4193,9 +4204,17 @@ fn compose_cell_paragraph(
                 let broken = if number == 0
                     && let Some(first) = first_box.as_ref()
                 {
-                    shaped.break_lines_with(first.width_pt, walk.width_pt)
+                    shaped.break_lines_justify_with(
+                        first.width_pt,
+                        walk.width_pt,
+                        walk.compression(),
+                    )
                 } else {
-                    shaped.break_lines(walk.width_pt)
+                    shaped.break_lines_justify_with(
+                        walk.width_pt,
+                        walk.width_pt,
+                        walk.compression(),
+                    )
                 };
                 if broken.is_empty() {
                     let (flow, placed) = walk.pilcrow(fonts)?;
@@ -4405,9 +4424,26 @@ struct Walk<'a> {
     box_left_tw: i32,
     box_width_tw: i32,
     width_pt: f64,
+    /// T28x-e: whether this paragraph's breaks read the
+    /// justified-compression budget - a justified body paragraph of
+    /// a compatibilityMode >= 15 document. The note, header/footer
+    /// and cell threads stay natural (declared scope: the measured
+    /// letters' law; zero instances elsewhere).
+    justify_compression: bool,
 }
 
 impl Walk<'_> {
+    /// T28x-e: the compression factor this paragraph's breaks read -
+    /// the public constant when the justified-compression budget is
+    /// on, zero otherwise.
+    fn compression(&self) -> f64 {
+        if self.justify_compression {
+            shaping::K_JUSTIFY_COMPRESSION
+        } else {
+            0.0
+        }
+    }
+
     /// The runs of one segment: the shaper input and the placement
     /// data, in the same order (empty chunks skipped on both sides,
     /// so the indices stay aligned).
@@ -5580,9 +5616,9 @@ fn compose_segment(
             let broken = if number == 0
                 && let Some(first) = first_box
             {
-                shaped.break_lines_with(first.width_pt, walk.width_pt)
+                shaped.break_lines_justify_with(first.width_pt, walk.width_pt, walk.compression())
             } else {
-                shaped.break_lines(walk.width_pt)
+                shaped.break_lines_justify_with(walk.width_pt, walk.width_pt, walk.compression())
             };
             if broken.is_empty() {
                 pairs.push(walk.pilcrow(table)?);
