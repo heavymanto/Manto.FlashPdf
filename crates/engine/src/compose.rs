@@ -52,9 +52,9 @@ use layout::{
 use mantoconvert_units::Twips;
 use ooxml_pkg::Package;
 use pdf_out::{
-    Metadata, PostUnderline, RenderDocument, RenderFill, RenderFont, RenderImagePixels,
-    RenderImageXObject, RenderLine, RenderPage, RenderRule, RenderTable, RenderTableStroke,
-    RenderTableVertical,
+    MathGraft, Metadata, PostUnderline, RenderDocument, RenderFill, RenderFont, RenderImagePixels,
+    RenderImageXObject, RenderLine, RenderMath, RenderPage, RenderRule, RenderTable,
+    RenderTableStroke, RenderTableVertical,
 };
 use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper, line_advance_tw};
 
@@ -1665,7 +1665,19 @@ pub(crate) fn compose_document(
                 .filter(|stop| stop.alignment == TabAlignment::Left)
                 .copied()
                 .collect();
+            // T29c (the inline-flow law): the graft state - the last
+            // composed line that can still receive a math zone, as
+            // (line index, its box width in twips). The plain text
+            // segments refresh it, the math segments consume it
+            // (grafting the zone or keeping the own line), and every
+            // other shape clears it.
+            let mut graft: Option<(usize, i32)> = None;
             for (number, segment) in segment_list.iter().enumerate() {
+                // T29c: a unit a hard break opened starts a fresh
+                // line - no inline graft may cross it.
+                if segment.after_line_break || segment.after_page_break {
+                    graft = None;
+                }
                 // T19: an image segment composes its own line - the
                 // unbreakable inline box, bottom on the baseline,
                 // always alone (mixed text+image is a declared
@@ -1678,6 +1690,8 @@ pub(crate) fn compose_document(
                 // still need a pilcrow line so the paragraph exists
                 // in the layout.
                 if let Some(image_ref) = &segment.image {
+                    // T29c: an image line never receives a graft.
+                    graft = None;
                     // T22f: a VML textbox carries no image part, so
                     // the dispatch happens BEFORE the interning -
                     // `intern("")` always failed and the whole T22e
@@ -1786,49 +1800,117 @@ pub(crate) fn compose_document(
                 {
                     continue;
                 }
-                // T27b (R-16 Q2): a math zone composes its own line -
-                // the unbreakable inline box, alone like an image
-                // (mixed text+zone is a declared lacuna, L10 is T27c
-                // territory). T27c (Q5): a zone that composes renders
-                // - its atoms and bars draw - so the zone-element
-                // reason discharges; only the out-of-perimeter
-                // constructs keep theirs. A zone the guard probe
-                // rejects keeps the full T27a list.
+                // T27b (R-16 Q2) + T29c (the inline-flow law): a math
+                // zone composes as an unbreakable inline box. Between
+                // text it GRAFTS onto the previous line when there is
+                // room - the black-box law of `TMP\t29c\lo_full_dump.py`:
+                // LibreOffice keeps the surrounding text on the same
+                // baseline, the zone's ink starts at the text's ink
+                // end and the text after the zone continues on that
+                // line; a zone with no graftable line (or no room)
+                // keeps its own T27b line, the sci-10 display form,
+                // byte-identical. T27c (Q5): a zone that composes
+                // renders - its atoms and bars draw - so the
+                // zone-element reason discharges; only the
+                // out-of-perimeter constructs keep theirs. A zone the
+                // guard probe rejects keeps the full T27a list.
                 if let Some(zone) = &segment.math {
                     let first = if number == 0 { first_box } else { None };
-                    if let Some((flow, placed)) = walk.math_line(zone, first, &mut table)? {
-                        flow_lines.push(flow);
-                        placed_lines.push(placed);
-                        for name in &zone.unsupported {
-                            push_math_reason(
-                                &mut fallback_reasons,
-                                &mut math_reason_names,
-                                name,
-                                block_index,
-                            );
+                    match table.compose_math(store, zone)? {
+                        Some(composed) => {
+                            let mut render = composed.render;
+                            let zone_w_pt = f64::from(render.width_tw.get()) / 20.0;
+                            let fits = match graft {
+                                Some((index, box_w)) => {
+                                    let fill_pt = placed_lines[index].width_pt;
+                                    fill_pt + zone_w_pt <= f64::from(box_w) / 20.0
+                                }
+                                None => false,
+                            };
+                            if fits {
+                                let (index, box_w) = graft.expect("checked above");
+                                let fill_pt = placed_lines[index].width_pt;
+                                // The origin: the text-origin bias
+                                // plus the line's fill (the zone's
+                                // ink at the text's ink end).
+                                // `round_twips` converts pt to tw.
+                                let origin_rel = 2 + round_twips(fill_pt);
+                                let after = placed_lines[index].glyphs.len();
+                                for atom in &mut render.atoms {
+                                    atom.x_tw = Twips::new(atom.x_tw.get() + origin_rel);
+                                }
+                                for bar in &mut render.bars {
+                                    bar.x0_tw = Twips::new(bar.x0_tw.get() + origin_rel);
+                                    bar.x1_tw = Twips::new(bar.x1_tw.get() + origin_rel);
+                                }
+                                render.graft = Some(MathGraft {
+                                    after,
+                                    origin_rel_tw: origin_rel,
+                                    width_tw: render.width_tw.get(),
+                                });
+                                placed_lines[index].math.push(render);
+                                placed_lines[index].width_pt += zone_w_pt;
+                                // The grafted line is justify-exempt
+                                // (v1: the stretch would move the
+                                // pre text under the fixed zone
+                                // origin - a declared lacuna,
+                                // LibreOffice justifies it).
+                                placed_lines[index].last_line = true;
+                                flow_lines[index].metrics = merge_metrics(
+                                    flow_lines[index].metrics,
+                                    LineMetrics {
+                                        ascent_pt: composed.box_ascent_pt,
+                                        descent_pt: composed.box_descent_pt,
+                                        single_tw: 0,
+                                    },
+                                );
+                                graft = Some((index, box_w));
+                            } else {
+                                let (flow, placed) = walk.math_line(
+                                    render,
+                                    composed.box_ascent_pt,
+                                    composed.box_descent_pt,
+                                    first,
+                                    &mut table,
+                                )?;
+                                let box_w = flow.box_width_tw;
+                                flow_lines.push(flow);
+                                placed_lines.push(placed);
+                                graft = Some((flow_lines.len() - 1, box_w));
+                            }
+                            for name in &zone.unsupported {
+                                push_math_reason(
+                                    &mut fallback_reasons,
+                                    &mut math_reason_names,
+                                    name,
+                                    block_index,
+                                );
+                            }
                         }
-                    } else {
-                        // The guard probe failed: the store resolves
-                        // no real Liberation face, so the zone does
-                        // not compose - the pilcrow line of T27a
-                        // stays (the hermetic fixtures without the
-                        // math faces), and so does the honest reason.
-                        let (flow, placed) = walk.pilcrow(&mut table)?;
-                        flow_lines.push(flow);
-                        placed_lines.push(placed);
-                        push_math_reason(
-                            &mut fallback_reasons,
-                            &mut math_reason_names,
-                            "m:oMath",
-                            block_index,
-                        );
-                        for name in &zone.unsupported {
+                        None => {
+                            // The guard probe failed: the store resolves
+                            // no real Liberation face, so the zone does
+                            // not compose - the pilcrow line of T27a
+                            // stays (the hermetic fixtures without the
+                            // math faces), and so does the honest reason.
+                            graft = None;
+                            let (flow, placed) = walk.pilcrow(&mut table)?;
+                            flow_lines.push(flow);
+                            placed_lines.push(placed);
                             push_math_reason(
                                 &mut fallback_reasons,
                                 &mut math_reason_names,
-                                name,
+                                "m:oMath",
                                 block_index,
                             );
+                            for name in &zone.unsupported {
+                                push_math_reason(
+                                    &mut fallback_reasons,
+                                    &mut math_reason_names,
+                                    name,
+                                    block_index,
+                                );
+                            }
                         }
                     }
                     continue;
@@ -1866,7 +1948,71 @@ pub(crate) fn compose_document(
                         }
                         note_runs.push(chunk.note);
                     }
-                    compose_segment(&walk, &mirrored, number, first_box, &mut table)?
+                    // T29c: a plain text segment after a grafted zone
+                    // (or a zone's own line) continues on that line -
+                    // its first line breaks against the remaining
+                    // width and merges into the graft line. The
+                    // declared lacunae of v1: a pending marker (it
+                    // owns the paragraph's first line), note chunks
+                    // (the reference line arithmetic) and a first
+                    // line too wide for the remaining room.
+                    let can_graft = graft.is_some()
+                        && marker.is_none()
+                        && segment.chunks.iter().all(|chunk| chunk.note.is_none())
+                        && !segment.chunks.is_empty();
+                    if can_graft {
+                        let (index, box_w) = graft.expect("checked above");
+                        let fill_pt = placed_lines[index].width_pt;
+                        let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
+                        let synthetic = FirstLineBox {
+                            left_tw: walk.box_left_tw,
+                            width_tw: round_twips(remaining_pt),
+                            width_pt: remaining_pt,
+                        };
+                        let mut grafted =
+                            compose_segment(&walk, &mirrored, 0, Some(&synthetic), &mut table)?;
+                        let first_fits = grafted.first().is_some_and(|(_, placed)| {
+                            !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
+                        });
+                        if first_fits {
+                            let (add_flow, add) = grafted.remove(0);
+                            let run_base = placed_lines[index].runs.len();
+                            let glyph_base = placed_lines[index].glyphs.len();
+                            placed_lines[index].runs.extend(add.runs);
+                            for mut glyph in add.glyphs {
+                                glyph.run += run_base;
+                                placed_lines[index].glyphs.push(glyph);
+                            }
+                            for mut span in add.actual {
+                                span.start += glyph_base;
+                                span.end += glyph_base;
+                                placed_lines[index].actual.push(span);
+                            }
+                            for mut used in add.uses {
+                                used.index += glyph_base;
+                                placed_lines[index].uses.push(used);
+                            }
+                            placed_lines[index].width_pt += add.width_pt;
+                            placed_lines[index].last_line = true;
+                            flow_lines[index].metrics =
+                                merge_metrics(flow_lines[index].metrics, add_flow.metrics);
+                            // The paragraph's trailing hard break on a
+                            // fully-merged segment still closes the
+                            // page (the T28r shape on the graft line).
+                            if segment.closes_page && grafted.is_empty() {
+                                flow_lines[index].page_break_after = true;
+                            }
+                        } else {
+                            // The first line does not fit the room
+                            // after the zone: re-break at the full
+                            // width, the post starts its own line.
+                            grafted =
+                                compose_segment(&walk, &mirrored, number, first_box, &mut table)?;
+                        }
+                        grafted
+                    } else {
+                        compose_segment(&walk, &mirrored, number, first_box, &mut table)?
+                    }
                 };
                 if segment.closes_page
                     && let Some((flow, _)) = pairs.last_mut()
@@ -1911,6 +2057,23 @@ pub(crate) fn compose_document(
                     flow_lines.push(flow);
                     placed_lines.push(placed);
                 }
+                // T29c: the last line of a plain text segment can
+                // receive a following zone. The tab-anchored lines
+                // (their spans own the pen), the page-closing lines
+                // and the empty fallthroughs cannot - declared
+                // lacunae of v1.
+                graft = if takes_tab_path {
+                    None
+                } else if let (Some(flow), Some(placed)) = (flow_lines.last(), placed_lines.last())
+                {
+                    if flow.page_break_after || !placed.anchors.is_empty() {
+                        None
+                    } else {
+                        Some((flow_lines.len() - 1, flow.box_width_tw))
+                    }
+                } else {
+                    None
+                };
             }
 
             let style_key = match &paragraph.style_id {
@@ -4720,10 +4883,11 @@ impl Walk<'_> {
         ))
     }
 
-    /// The flow/placement pair of one math zone line (T27b, R-16
-    /// Q2/L8 with the T27c errata and its probe2 correction): the
-    /// zone is an unbreakable inline box blended with the pilcrow
-    /// exactly like an image line - the ascent grows to
+    /// The flow/placement pair of one math zone's OWN line (T27b,
+    /// R-16 Q2; T29c: the caller composes the zone and owns the
+    /// guard, this builds the line the sci-10 display form froze):
+    /// the zone is an unbreakable inline box blended with the
+    /// pilcrow exactly like an image line - the ascent grows to
     /// `max(pilcrow ascent, zone box ascent)`, the descent to
     /// `max(pilcrow descent, zone box descent)` (the union of the
     /// ink box, every row's flat hhea box at its own baseline, and
@@ -4733,30 +4897,27 @@ impl Walk<'_> {
     /// `trunc(0.15 x single)` at the boundary exactly like a text
     /// line (probe2 on the golden master: 1.90 pt on Cambria 11 -
     /// the sci-10 departures were 0.90 pt short with the extra
-    /// missing). `None` = the guard probe failed (the store resolves
-    /// no real Liberation face): the caller keeps the pilcrow line
-    /// of T27a.
+    /// missing).
     fn math_line(
         &self,
-        zone: &MathZone,
+        render: RenderMath,
+        box_ascent_pt: f64,
+        box_descent_pt: f64,
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
-    ) -> Result<Option<(LineFlow, ComposedLine)>, EngineError> {
-        let Some(composed) = table.compose_math(self.store, zone)? else {
-            return Ok(None);
-        };
+    ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
         let metrics = LineMetrics {
-            ascent_pt: pilcrow.ascent_pt.max(composed.box_ascent_pt),
-            descent_pt: pilcrow.descent_pt.max(composed.box_descent_pt),
+            ascent_pt: pilcrow.ascent_pt.max(box_ascent_pt),
+            descent_pt: pilcrow.descent_pt.max(box_descent_pt),
             single_tw: pilcrow.single_tw,
         };
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
             None => (self.box_left_tw, self.box_width_tw),
         };
-        let width_pt = f64::from(composed.render.width_tw.get()) / 20.0;
-        Ok(Some((
+        let width_pt = f64::from(render.width_tw.get()) / 20.0;
+        Ok((
             LineFlow {
                 metrics,
                 box_left_tw,
@@ -4773,10 +4934,10 @@ impl Walk<'_> {
                 actual: Vec::new(),
                 uses: Vec::new(),
                 images: Vec::new(),
-                math: vec![composed.render],
+                math: vec![render],
                 width_pt,
             },
-        )))
+        ))
     }
 
     /// The flow/placement pair of an empty paragraph or segment
@@ -5322,6 +5483,11 @@ struct Segment<'a> {
     /// dropped (the phantom-line law of R-12 D8), while a trailing
     /// unit a line break opened renders its empty closing line.
     after_page_break: bool,
+    /// T18b/T29c: a hard LINE break opened this unit - the line
+    /// closes at the break, so no inline math graft (and no post
+    /// graft) may pull this unit's first line onto the previous
+    /// one.
+    after_line_break: bool,
     /// T19: the unit carries one inline image, always alone on its
     /// own line. A unit with an image carries no chunks.
     image: Option<ImageRef>,
@@ -5337,6 +5503,7 @@ impl<'a> Segment<'a> {
             chunks: Vec::new(),
             closes_page: false,
             after_page_break,
+            after_line_break: false,
             image: None,
             math: None,
         }
@@ -5418,8 +5585,13 @@ fn segments_with<'a>(
                 // T18b: a textWrapping break closes the line - the
                 // next unit breaks and boxes at the thread (the
                 // first-line box belongs to the paragraph's first
-                // line only, T18a).
-                RunContent::Break(WordBreak::Line) => out.push(Segment::new(false)),
+                // line only, T18a). T29c: the unit the break opens
+                // carries the marker - no inline graft may cross a
+                // hard line break.
+                RunContent::Break(WordBreak::Line) => {
+                    out.push(Segment::new(false));
+                    out.last_mut().expect("just pushed").after_line_break = true;
+                }
                 // T18c: the tab is a chunk of its own - the tab
                 // path places it by the stop law, every other
                 // consumer mirrors it ([`mirror_tabs`]).
@@ -5516,6 +5688,7 @@ fn segments_with<'a>(
                             chunks: Vec::new(),
                             closes_page: false,
                             after_page_break: false,
+                            after_line_break: false,
                             image: Some(image.clone()),
                             math: None,
                         });
@@ -5538,6 +5711,7 @@ fn segments_with<'a>(
                             chunks: Vec::new(),
                             closes_page: false,
                             after_page_break: false,
+                            after_line_break: false,
                             image: None,
                             math: Some(zone.clone()),
                         });
@@ -5559,6 +5733,7 @@ fn segments_with<'a>(
                             chunks: Vec::new(),
                             closes_page: false,
                             after_page_break: false,
+                            after_line_break: false,
                             image: Some(image_ref),
                             math: None,
                         });

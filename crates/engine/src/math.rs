@@ -1057,6 +1057,7 @@ impl<'a> Composer<'a> {
                 bars,
                 unmapped: self.unmapped,
                 width_tw: Twips::new(twips(width)),
+                graft: None,
             },
             box_ascent_pt: self
                 .top_pt

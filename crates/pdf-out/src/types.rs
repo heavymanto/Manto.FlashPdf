@@ -216,6 +216,28 @@ pub struct RenderMath {
     pub unmapped: Vec<char>,
     /// The ink span of the zone in twips (the box width).
     pub width_tw: Twips,
+    /// The inline graft (I-07 amendment, T29c): a zone flowing
+    /// inside a text line carries its pen data - `None` on every
+    /// line-owning zone (the T27b display form, placed by the
+    /// `w:jc` law).
+    pub graft: Option<MathGraft>,
+}
+
+/// The inline placement data of one math zone (I-07 amendment,
+/// T29c): the engine composes the zone into a text line and shifts
+/// the atoms to their final origin relative to the line's box left
+/// (the +2 twips text-origin bias included); the placement skips
+/// the zone's width at the glyph index the zone follows, so the
+/// text after it continues past the zone.
+#[derive(Debug, Clone)]
+pub struct MathGraft {
+    /// The line-glyph index the zone sits after.
+    pub after: usize,
+    /// The zone origin in twips, relative to the line's box left
+    /// (the atoms and bars already shifted by the engine).
+    pub origin_rel_tw: i32,
+    /// The zone width in twips - the pen skip of the text after it.
+    pub width_tw: i32,
 }
 
 /// One math atom (I-07 amendment, T27b): a single glyph placed on

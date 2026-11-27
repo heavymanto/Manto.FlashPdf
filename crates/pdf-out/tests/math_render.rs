@@ -139,6 +139,7 @@ fn math_atoms_emit_one_show_per_atom() {
             ],
             bars: Vec::new(),
             unmapped: Vec::new(),
+            graft: None,
             width_tw: Twips::new(1000),
         },
     );
@@ -216,6 +217,7 @@ fn the_fraction_bar_emits_a_black_filled_rectangle() {
                 thickness_pt: 0.6,
             }],
             unmapped: Vec::new(),
+            graft: None,
             width_tw: Twips::new(1000),
         },
     );
@@ -267,6 +269,7 @@ fn unmapped_characters_emit_nothing() {
             atoms: Vec::new(),
             bars: Vec::new(),
             unmapped: vec!['(', '\\'],
+            graft: None,
             width_tw: Twips::new(0),
         },
     );
@@ -294,6 +297,7 @@ fn a_math_atom_without_tounicode_fails_pass_1() {
             atoms: vec![atom(&spec, 'x', 12.0, 1442, 0.0)],
             bars: Vec::new(),
             unmapped: Vec::new(),
+            graft: None,
             width_tw: Twips::new(500),
         },
     );
@@ -318,6 +322,7 @@ fn a_math_atom_without_width_fails_pass_1() {
             atoms: vec![atom(&spec, 'x', 12.0, 1442, 0.0)],
             bars: Vec::new(),
             unmapped: Vec::new(),
+            graft: None,
             width_tw: Twips::new(500),
         },
     );

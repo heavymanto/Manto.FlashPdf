@@ -570,12 +570,31 @@ fn place_line_law(
     let stretch = justify_stretch(line, box_width_tw);
     let glyphs = &line.glyphs;
 
+    // T29c: the inline math zones of this line - the pen skips each
+    // zone's width at the glyph index it follows (the graft
+    // boundaries always sit at run starts: the grafted text joins
+    // as fresh run entries).
+    let grafts: Vec<(usize, i32)> = line
+        .math
+        .iter()
+        .filter_map(|zone| {
+            zone.graft
+                .as_ref()
+                .map(|graft| (graft.after, graft.width_tw))
+        })
+        .collect();
+
     // The walk: per run, spans split at marks and re-anchor at every
     // cluster base. The pen is an exact rational `pen_num / upem`;
     // the run origin telescopes.
     let mut origin_cursor = line_origin;
     let mut i = 0usize;
     while i < glyphs.len() {
+        for (after, width_tw) in &grafts {
+            if *after == i {
+                origin_cursor += *width_tw;
+            }
+        }
         let run_index = glyphs[i].run;
         let run = &line.runs[run_index];
         let upem = i64::from(run.units_per_em);
@@ -832,13 +851,23 @@ pub fn place_math(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
     line.math
         .iter()
         .map(|zone| {
-            let slack_tw = box_width_tw - zone.width_tw.get();
-            let shift_tw = match line.alignment {
-                Alignment::Center => round_twips(f64::from(slack_tw) / 40.0),
-                Alignment::Right => slack_tw,
-                _ => 0,
+            // T29c: an inline zone's atoms were already shifted to
+            // their origin at graft time (the +2 twips text-origin
+            // bias and the preceding ink included) - the placement
+            // adds the box left alone. The `w:jc` law owns the
+            // line-owning display zones.
+            let origin_tw = match &zone.graft {
+                Some(_) => box_left_tw,
+                None => {
+                    let slack_tw = box_width_tw - zone.width_tw.get();
+                    let shift_tw = match line.alignment {
+                        Alignment::Center => round_twips(f64::from(slack_tw) / 40.0),
+                        Alignment::Right => slack_tw,
+                        _ => 0,
+                    };
+                    box_left_tw + shift_tw
+                }
             };
-            let origin_tw = box_left_tw + shift_tw;
             let mut zone = zone.clone();
             for atom in &mut zone.atoms {
                 atom.x_tw = Twips::new(atom.x_tw.get() + origin_tw);

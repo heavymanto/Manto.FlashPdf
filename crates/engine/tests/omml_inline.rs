@@ -68,12 +68,15 @@ fn run(text: &str) -> String {
     format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#)
 }
 
-/// The small fraction zone (the omml_box shape): `1` over `2`.
+/// The small fraction zone (the omml_box shape): `a` over `b` -
+/// both glyphs live on the probe math faces (a `1` num would be a
+/// transparent unmapped char: the math_regular fixture carries no
+/// `1` glyph).
 const ZONE_FRAC: &str = concat!(
     r#"<m:oMath>"#,
     r#"<m:f>"#,
-    r#"<m:num><m:r><m:t>1</m:t></m:r></m:num>"#,
-    r#"<m:den><m:r><m:t>2</m:t></m:r></m:den>"#,
+    r#"<m:num><m:r><m:t>a</m:t></m:r></m:num>"#,
+    r#"<m:den><m:r><m:t>b</m:t></m:r></m:den>"#,
     r#"</m:f>"#,
     r#"</m:oMath>"#,
 );
@@ -161,10 +164,7 @@ fn lone_zone_keeps_its_own_line() {
     assert_eq!(page.lines.len(), 1, "one line");
     let line = &page.lines[0];
     assert_eq!(line.math.len(), 1, "the zone renders");
-    assert!(
-        line.runs.is_empty(),
-        "no text runs on the lone-zone line"
-    );
+    assert!(line.runs.is_empty(), "no text runs on the lone-zone line");
 }
 
 #[test]
@@ -173,7 +173,9 @@ fn zone_that_does_not_fit_opens_the_next_line() {
     // the zone moves to the NEXT line and the post text follows it
     // there (the line-graft law of the tab path, mirrored).
     let dir = TempDir::new("omml-inline-nofit");
-    let pre = "ab ".repeat(34);
+    // 38 x "ab " = 10450 tw: the pre fills the A4 box (10466 tw)
+    // leaving no room for the 140-tw fraction.
+    let pre = "ab ".repeat(38);
     let body = paragraph(&format!("{}{ZONE_FRAC}{}", run(&pre), run(" cd")));
     let composed = compose(&dir, &body);
     let page = &composed.document.pages[0];
