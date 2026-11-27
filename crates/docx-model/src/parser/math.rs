@@ -130,6 +130,13 @@ fn parse_math_nodes(
                         let (op, sub, sup, base) = parse_math_nary(scanner, context, empty, zone)?;
                         nodes.push(MathNode::Nary { op, sub, sup, base });
                     }
+                    "m:m" => {
+                        // T29: the matrix - the `m:mr` rows of `m:e`
+                        // cells; the `m:mPr` alignment properties are
+                        // benign.
+                        let rows = parse_math_matrix(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::Matrix { rows });
+                    }
                     name if is_math_props(name) => {
                         context.note_skipped(name);
                         parse_math_props(scanner, context, empty, name)?;
@@ -586,6 +593,94 @@ fn parse_math_nary_props(
         }
     }
     Ok(op.unwrap_or_else(|| "\u{222b}".to_owned()))
+}
+
+/// Parse one `m:m` (T29): the `m:mr` rows, each a vector of `m:e`
+/// cells (construct lists). The `m:mPr` alignment properties are
+/// benign, counted and consumed.
+fn parse_math_matrix(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<Vec<Vec<Vec<MathNode>>>, ModelError> {
+    let mut rows: Vec<Vec<Vec<MathNode>>> = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:mr" => {
+                            let cells = parse_math_matrix_row(scanner, context, empty, zone)?;
+                            rows.push(cells);
+                        }
+                        "m:mPr" => {
+                            context.note_skipped("m:mPr");
+                            scanner.skip_content(empty)?;
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:m" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(rows)
+}
+
+/// One `m:mr` row: its `m:e` cells in order.
+fn parse_math_matrix_row(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<Vec<Vec<MathNode>>, ModelError> {
+    let mut cells = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:e" => {
+                            let cell = if empty {
+                                Vec::new()
+                            } else {
+                                parse_math_nodes(scanner, context, "m:e", zone)?
+                            };
+                            cells.push(cell);
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:mr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(cells)
 }
 
 /// Parse the children of one benign property container (R-16 L12):

@@ -538,6 +538,93 @@ impl<'a> Composer<'a> {
                         prev_end = Some(after);
                     }
                 }
+                MathNode::Matrix { rows } => {
+                    // T29 (papers, 157 instances): every cell
+                    // composes at the parent size; the columns size
+                    // to their widest cell (centered), the rows stack
+                    // with a line gap, and the whole block centers on
+                    // the line baseline (probe `laws-v2.txt`).
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    if rows.is_empty() {
+                        prev_end = Some(slot);
+                        continue;
+                    }
+                    // Compose every cell in its own frame.
+                    let mut cells: Vec<Vec<Composer<'a>>> = Vec::new();
+                    for row in rows {
+                        let mut row_cells = Vec::new();
+                        for cell in row {
+                            row_cells.push(self.sub(cell, size_pt, baseline_pt));
+                        }
+                        cells.push(row_cells);
+                    }
+                    // The column widths: the max cell ink per column.
+                    let columns = cells.iter().map(Vec::len).max().unwrap_or(0);
+                    let mut column_tw: Vec<f64> = vec![0.0; columns];
+                    for row in &cells {
+                        for (index, cell) in row.iter().enumerate() {
+                            if cell.ink_x0.is_finite() {
+                                column_tw[index] = column_tw[index].max(cell.ink_x1 - cell.ink_x0);
+                            }
+                        }
+                    }
+                    // The row heights and the total block height.
+                    let gap = gap_tw(size_tw);
+                    let mut row_heights: Vec<f64> = Vec::new();
+                    for row in &cells {
+                        let height = row
+                            .iter()
+                            .map(|cell| cell.top_pt + cell.bottom_pt)
+                            .fold(0.0, f64::max);
+                        row_heights.push(height);
+                    }
+                    let block_height: f64 =
+                        row_heights.iter().sum::<f64>() + gap * (cells.len() as f64 - 1.0);
+                    // The block centers on the line baseline: the
+                    // first row's ink top sits
+                    // `(block_height - first_row_height) / 2` above.
+                    let mut top_above = (block_height - row_heights[0]) / 2.0;
+                    let mut row_shifts: Vec<f64> = Vec::new();
+                    for height in &row_heights {
+                        row_shifts.push(top_above);
+                        top_above -= height + gap;
+                    }
+                    // Place every cell: centered in its column, its
+                    // ink top at the row's top.
+                    let mut column_starts: Vec<f64> = Vec::new();
+                    let mut x = slot;
+                    for width in &column_tw {
+                        column_starts.push(x);
+                        x += width + gap;
+                    }
+                    let after = x - gap;
+                    for (row_index, row) in cells.into_iter().enumerate() {
+                        let top = row_shifts[row_index];
+                        for (column_index, cell) in row.into_iter().enumerate() {
+                            if !cell.ink_x0.is_finite() {
+                                continue;
+                            }
+                            let width = cell.ink_x1 - cell.ink_x0;
+                            let shift_x = column_starts[column_index]
+                                + (column_tw[column_index] - width) / 2.0
+                                - cell.ink_x0;
+                            // The cell's ink top lands on the row's
+                            // top: the baseline moves down by
+                            // `cell.top - top` (a negative shift moves
+                            // it up).
+                            let baseline_shift = top - cell.top_pt;
+                            self.merge_shifted(cell, shift_x, baseline_shift);
+                        }
+                    }
+                    self.ink_x1 = self.ink_x1.max(after);
+                    prev_end = Some(after);
+                }
                 // The enum is non-exhaustive (I-02 style): the
                 // parser only builds the four perimeter variants -
                 // everything else lands in `zone.unsupported` with
@@ -736,6 +823,36 @@ impl<'a> Composer<'a> {
         self.bottom_pt = self.bottom_pt.max(sub.bottom_pt);
         self.row_top_pt = self.row_top_pt.max(sub.row_top_pt);
         self.row_bottom_pt = self.row_bottom_pt.max(sub.row_bottom_pt);
+    }
+
+    /// Merges a nested composition with BOTH a horizontal and a
+    /// baseline shift (T29, the matrix cells): `baseline_shift` is
+    /// down-positive, added to every atom's baseline; the tracked
+    /// extents follow (the top moves by `-shift`, the bottom by
+    /// `+shift`).
+    fn merge_shifted(&mut self, sub: Composer<'a>, shift_x: f64, baseline_shift: f64) {
+        for mut atom in sub.atoms {
+            atom.x_tw += shift_x;
+            atom.baseline_pt += baseline_shift;
+            self.atoms.push(atom);
+        }
+        for mut bar in sub.bars {
+            bar.x0_tw += shift_x;
+            bar.x1_tw += shift_x;
+            bar.top_pt -= baseline_shift;
+            self.bars.push(bar);
+        }
+        for character in sub.unmapped {
+            self.push_unmapped(character);
+        }
+        if sub.ink_x0.is_finite() {
+            self.ink_x0 = self.ink_x0.min(sub.ink_x0 + shift_x);
+            self.ink_x1 = self.ink_x1.max(sub.ink_x1 + shift_x);
+        }
+        self.top_pt = self.top_pt.max(sub.top_pt - baseline_shift);
+        self.bottom_pt = self.bottom_pt.max(sub.bottom_pt + baseline_shift);
+        self.row_top_pt = self.row_top_pt.max(sub.row_top_pt - baseline_shift);
+        self.row_bottom_pt = self.row_bottom_pt.max(sub.row_bottom_pt + baseline_shift);
     }
 
     /// Normalizes the pen frame to the ink origin and builds the

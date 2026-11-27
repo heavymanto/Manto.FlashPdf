@@ -132,6 +132,13 @@ fn math_text(zone: &MathZone, text: &mut String) {
                     node_text(sup, text);
                     node_text(base, text);
                 }
+                MathNode::Matrix { rows } => {
+                    for row in rows {
+                        for cell in row {
+                            node_text(cell, text);
+                        }
+                    }
+                }
             }
         }
     }

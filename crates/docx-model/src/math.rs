@@ -90,4 +90,8 @@ pub enum MathNode {
         sup: Vec<MathNode>,
         base: Vec<MathNode>,
     },
+    /// One matrix (`m:m`, T29): the `m:mr` rows, each a vector of
+    /// `m:e` cells (construct lists). The census counts 157
+    /// instances on the papers.
+    Matrix { rows: Vec<Vec<Vec<MathNode>>> },
 }
