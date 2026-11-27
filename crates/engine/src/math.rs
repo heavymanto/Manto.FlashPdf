@@ -625,6 +625,52 @@ impl<'a> Composer<'a> {
                     self.ink_x1 = self.ink_x1.max(after);
                     prev_end = Some(after);
                 }
+                MathNode::EqArr { rows } => {
+                    // T29 (papers, 50 instances): one equation per
+                    // row at the parent size, left-aligned, stacked
+                    // with a line gap, the block centered on the
+                    // line baseline (the m:m law, one column).
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    if rows.is_empty() {
+                        prev_end = Some(slot);
+                        continue;
+                    }
+                    let mut row_composers: Vec<Composer<'a>> = Vec::new();
+                    for row in rows {
+                        row_composers.push(self.sub(row, size_pt, baseline_pt));
+                    }
+                    let gap = gap_tw(size_tw);
+                    let mut row_heights: Vec<f64> = row_composers
+                        .iter()
+                        .map(|row| row.top_pt + row.bottom_pt)
+                        .collect();
+                    let block_height: f64 =
+                        row_heights.iter().sum::<f64>() + gap * (row_composers.len() as f64 - 1.0);
+                    let mut top_above = (block_height - row_heights[0]) / 2.0;
+                    let mut row_shifts: Vec<f64> = Vec::new();
+                    for height in &row_heights {
+                        row_shifts.push(top_above);
+                        top_above -= height + gap;
+                    }
+                    let mut after = slot;
+                    for (row, row_index) in row_composers.into_iter().zip(row_shifts) {
+                        if row.ink_x0.is_finite() {
+                            let shift_x = slot - row.ink_x0;
+                            after = after.max(shift_x + row.ink_x1);
+                            let baseline_shift = row_index - row.top_pt;
+                            self.merge_shifted(row, shift_x, baseline_shift);
+                        }
+                    }
+                    let _ = row_heights.pop();
+                    self.ink_x1 = self.ink_x1.max(after);
+                    prev_end = Some(after);
+                }
                 // The enum is non-exhaustive (I-02 style): the
                 // parser only builds the four perimeter variants -
                 // everything else lands in `zone.unsupported` with

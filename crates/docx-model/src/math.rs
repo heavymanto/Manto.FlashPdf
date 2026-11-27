@@ -94,4 +94,8 @@ pub enum MathNode {
     /// `m:e` cells (construct lists). The census counts 157
     /// instances on the papers.
     Matrix { rows: Vec<Vec<Vec<MathNode>>> },
+    /// One equation array (`m:eqArr`, T29): one `m:e` equation per
+    /// row, stacked vertically. The census counts 50 instances on
+    /// the papers.
+    EqArr { rows: Vec<Vec<MathNode>> },
 }

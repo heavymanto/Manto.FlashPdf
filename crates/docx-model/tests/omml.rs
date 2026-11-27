@@ -316,6 +316,26 @@ fn matrix_zone_parses_into_the_typed_tree() {
 }
 
 #[test]
+fn eqarr_zone_parses_into_the_typed_tree() {
+    // T29 (m:eqArr, 50 instances): the equation array - one `m:e`
+    // equation per row, stacked.
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:eqArr><m:e><m:r><m:t>x=1</m:t></m:r></m:e><m:e><m:r><m:t>y=2</m:t></m:r></m:e></m:eqArr></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::EqArr {
+            rows: vec![
+                vec![MathNode::TextRun("x=1".to_owned())],
+                vec![MathNode::TextRun("y=2".to_owned())],
+            ],
+        }],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
 fn omathpara_wrapper_is_transparent_with_noop_properties() {
     // The laundered campaign form of formula 1: the `m:oMathPara`
     // wrapper (transparent, R-16 L9) with the Word re-normalization
@@ -366,7 +386,7 @@ fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
         r#"<w:p><m:oMath>"#,
         r#"<m:r><m:t>a</m:t></m:r>"#,
         r#"<m:rad><m:deg><m:r><m:t>n</m:t></m:r></m:deg><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
-        r#"<m:eqArr><m:e><m:r><m:t>c</m:t></m:r></m:e></m:eqArr>"#,
+        r#"<m:limLow><m:e><m:r><m:t>c</m:t></m:r></m:e><m:lim><m:r><m:t>0</m:t></m:r></m:lim></m:limLow>"#,
         r#"<m:rad><m:e><m:r><m:t>d</m:t></m:r></m:e></m:rad>"#,
         r#"</m:oMath></w:p>"#,
     ));
@@ -377,7 +397,7 @@ fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
         vec![MathNode::TextRun("a".to_owned())],
         "only the in-perimeter constructs build the tree"
     );
-    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:eqArr"]);
+    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:limLow"]);
     // The parser is silent (pattern T21a): no reason at parse time,
     // the engine walk owns them at the host paragraph.
     assert!(

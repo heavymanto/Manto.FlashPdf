@@ -139,6 +139,11 @@ fn math_text(zone: &MathZone, text: &mut String) {
                         }
                     }
                 }
+                MathNode::EqArr { rows } => {
+                    for row in rows {
+                        node_text(row, text);
+                    }
+                }
             }
         }
     }

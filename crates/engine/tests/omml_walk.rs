@@ -135,13 +135,13 @@ fn zone_keeps_the_honest_math_reason_at_the_host_paragraph() {
 
 #[test]
 fn out_of_perimeter_constructs_reason_once_per_kind() {
-    // Two `m:rad` and one `m:eqArr` inside one zone (T29 moved
-    // `m:d` and `m:m` into the perimeter): the zone reason plus one
-    // reason per construct kind, deduplicated.
+    // Two `m:rad` and one `m:limLow` inside one zone (T29 moved
+    // `m:d`, `m:m` and `m:eqArr` into the perimeter): the zone
+    // reason plus one reason per construct kind, deduplicated.
     let dir = TempDir::new("math-kinds");
     let zone = zone_with(concat!(
         r#"<m:rad><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
-        r#"<m:eqArr><m:e><m:r><m:t>c</m:t></m:r></m:e></m:eqArr>"#,
+        r#"<m:limLow><m:e><m:r><m:t>c</m:t></m:r></m:e><m:lim><m:r><m:t>0</m:t></m:r></m:lim></m:limLow>"#,
         r#"<m:rad><m:e><m:r><m:t>d</m:t></m:r></m:e></m:rad>"#,
     ));
     let body = paragraph(&zone);
@@ -151,7 +151,7 @@ fn out_of_perimeter_constructs_reason_once_per_kind() {
         vec![
             "Math(\"m:oMath\")@body[0]".to_owned(),
             "Math(\"m:rad\")@body[0]".to_owned(),
-            "Math(\"m:eqArr\")@body[0]".to_owned(),
+            "Math(\"m:limLow\")@body[0]".to_owned(),
         ],
         "the zone reason first, then one per construct kind in first-encounter order"
     );

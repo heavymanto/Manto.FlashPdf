@@ -137,6 +137,13 @@ fn parse_math_nodes(
                         let rows = parse_math_matrix(scanner, context, empty, zone)?;
                         nodes.push(MathNode::Matrix { rows });
                     }
+                    "m:eqArr" => {
+                        // T29: the equation array - one `m:e`
+                        // equation per row; the `m:eqArrPr`
+                        // properties are benign.
+                        let rows = parse_math_eqarr(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::EqArr { rows });
+                    }
                     name if is_math_props(name) => {
                         context.note_skipped(name);
                         parse_math_props(scanner, context, empty, name)?;
@@ -681,6 +688,54 @@ fn parse_math_matrix_row(
         }
     }
     Ok(cells)
+}
+
+/// Parse one `m:eqArr` (T29): one `m:e` equation per row. The
+/// `m:eqArrPr` properties are benign, counted and consumed.
+fn parse_math_eqarr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<Vec<Vec<MathNode>>, ModelError> {
+    let mut rows: Vec<Vec<MathNode>> = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:e" => {
+                            let row = if empty {
+                                Vec::new()
+                            } else {
+                                parse_math_nodes(scanner, context, "m:e", zone)?
+                            };
+                            rows.push(row);
+                        }
+                        "m:eqArrPr" => {
+                            context.note_skipped("m:eqArrPr");
+                            scanner.skip_content(empty)?;
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:eqArr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(rows)
 }
 
 /// Parse the children of one benign property container (R-16 L12):
