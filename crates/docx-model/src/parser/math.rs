@@ -596,6 +596,13 @@ fn parse_math_nary_props(
                             scanner.skip_content(false)?;
                         }
                     }
+                    // The remaining naryPr children (m:limLoc,
+                    // m:subHide, m:supHide) are benign properties of
+                    // the perimeter shape - counted, never a reason.
+                    "m:limLoc" | "m:subHide" | "m:supHide" => {
+                        context.note_skipped("m:naryPr child");
+                        scanner.skip_content(empty)?;
+                    }
                     name if is_math_props(name) => {
                         context.note_skipped(name);
                         parse_math_props(scanner, context, empty, name)?;
