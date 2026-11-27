@@ -5300,11 +5300,24 @@ impl FontTable {
         let (italic, italic_font) = self.select(store, crate::math::FAMILY, false, true)?;
         let (regular, regular_font) = self.select(store, crate::math::FAMILY, false, false)?;
         let metrics = self.face_metrics(italic_font);
+        // T30b (L1-bis): the OpenSymbol fallback face - the golden
+        // master's carrier for the characters off the two L1 faces
+        // (`∈`/`∥`/`⋅`). Without it in the cascade the regular face
+        // stands in: its lookups miss and the characters stay
+        // transparent (the pre-fallback behavior).
+        let (symbol, symbol_font) =
+            if matches!(store.resolve("OpenSymbol").origin, FontOrigin::LastResort) {
+                (regular.clone(), regular_font)
+            } else {
+                self.select(store, "OpenSymbol", false, false)?
+            };
         let faces = crate::math::MathFaces {
             italic,
             italic_font,
             regular,
             regular_font,
+            symbol,
+            symbol_font,
             ascent_em: f64::from(metrics.hhea.ascender) / f64::from(metrics.units_per_em),
             descent_em: f64::from(-metrics.hhea.descender) / f64::from(metrics.units_per_em),
         };

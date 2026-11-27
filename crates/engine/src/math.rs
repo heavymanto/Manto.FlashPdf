@@ -91,10 +91,10 @@ const SCRIPT_ATTACH_EM: f64 = 0.144;
 const SUP_BASELINE_EM: f64 = 0.5;
 const SUB_BASELINE_EM: f64 = 0.2333;
 
-/// The two faces of the L1 map, already selected through the
-/// `FontTable` (the render font indices travel on the atoms), with
-/// the italic face's hhea pair in em - the L8 pavement and the L3
-/// fraction constants.
+/// The faces of the L1 map plus its fallback, already selected
+/// through the `FontTable` (the render font indices travel on the
+/// atoms), with the italic face's hhea pair in em - the L8 pavement
+/// and the L3 fraction constants.
 pub(crate) struct MathFaces {
     /// The italic face (letters, `±`/`√`/`×`/`<=`, the space).
     pub italic: FontFace,
@@ -104,6 +104,15 @@ pub(crate) struct MathFaces {
     pub regular: FontFace,
     /// Its render font index.
     pub regular_font: usize,
+    /// The OpenSymbol fallback (T30b, L1-bis): the characters off
+    /// the two L1 faces render from it - the golden master's own
+    /// carrier for `∈`/`∥`/`⋅` (probe `lo_font_probe2.txt`). Without
+    /// OpenSymbol in the cascade this is the regular face (its
+    /// lookups just miss, the characters stay transparent - the
+    /// behavior is unchanged).
+    pub symbol: FontFace,
+    /// Its render font index.
+    pub symbol_font: usize,
     /// The italic hhea ascent in em (1825/2048 on the real face).
     pub ascent_em: f64,
     /// The italic hhea descent in em, positive down (443/2048).
@@ -296,35 +305,39 @@ impl<'a> Composer<'a> {
                     let mut prev_pen = 0.0;
                     let mut prev_advance_tw = 0.0;
                     for character in text.chars() {
-                        let Some(class) = classify(character) else {
-                            self.push_unmapped(character);
-                            merge = None;
-                            continue;
-                        };
-                        let (face, font) = if class.italic() {
-                            (&self.faces.italic, self.faces.italic_font)
-                        } else {
-                            (&self.faces.regular, self.faces.regular_font)
+                        // T30b (L1-bis): the face chain - the L1 map
+                        // class first, then the OpenSymbol fallback
+                        // for the characters off the map (the golden
+                        // master's carrier for `∈`/`∥`/`⋅`). The
+                        // fallback atoms are upright and never merge.
+                        let class = classify(character);
+                        let (face, font) = match class {
+                            Some(class) if class.italic() => {
+                                (&self.faces.italic, self.faces.italic_font)
+                            }
+                            Some(_) => (&self.faces.regular, self.faces.regular_font),
+                            None => (&self.faces.symbol, self.faces.symbol_font),
                         };
                         let Some(ink) = face.glyph_ink(character) else {
-                            // Off the face's cmap: the same honest
-                            // transparency as the map (L1).
+                            // Off both faces: the honest transparent
+                            // gap (L1).
                             self.push_unmapped(character);
                             merge = None;
                             continue;
                         };
                         let lsb_tw = ink.ink_x0_em * size_tw;
-                        let pen =
-                            if merge.is_some_and(|previous| previous == class && class.merges()) {
-                                prev_pen + prev_advance_tw
-                            } else if let Some(end) = prev_end {
-                                end + gap_tw(size_tw) - lsb_tw
-                            } else {
-                                match start {
-                                    Start::Pen(pen) => pen,
-                                    Start::Ink(x) => x - lsb_tw,
-                                }
-                            };
+                        let pen = if class.is_some_and(|class| {
+                            merge.is_some_and(|previous| previous == class && class.merges())
+                        }) {
+                            prev_pen + prev_advance_tw
+                        } else if let Some(end) = prev_end {
+                            end + gap_tw(size_tw) - lsb_tw
+                        } else {
+                            match start {
+                                Start::Pen(pen) => pen,
+                                Start::Ink(x) => x - lsb_tw,
+                            }
+                        };
                         let ink_x0 = pen + lsb_tw;
                         let ink_x1 = pen + ink.ink_x1_em * size_tw;
                         self.atoms.push(AtomDraft {
@@ -338,7 +351,9 @@ impl<'a> Composer<'a> {
                         });
                         self.track(&ink, size_pt, baseline_pt, ink_x0, ink_x1);
                         prev_end = Some(ink_x1);
-                        merge = Some(class);
+                        // The fallback atom (class `None`) breaks the
+                        // merge regime.
+                        merge = class;
                         prev_pen = pen;
                         prev_advance_tw = ink.advance_em * size_tw;
                     }
