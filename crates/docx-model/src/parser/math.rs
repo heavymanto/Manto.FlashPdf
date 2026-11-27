@@ -447,6 +447,13 @@ fn parse_math_delim_props(
                             scanner.skip_content(false)?;
                         }
                     }
+                    // The remaining dPr children (m:sepChr, m:grow)
+                    // are benign properties of the perimeter shape -
+                    // counted, never a reason.
+                    "m:sepChr" | "m:grow" => {
+                        context.note_skipped("m:dPr child");
+                        scanner.skip_content(empty)?;
+                    }
                     name if is_math_props(name) => {
                         context.note_skipped(name);
                         parse_math_props(scanner, context, empty, name)?;
