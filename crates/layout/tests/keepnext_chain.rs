@@ -261,3 +261,76 @@ fn para_widow_off(lines: Vec<LineFlow>) -> ParagraphFlow {
         ..para(lines)
     }
 }
+
+#[test]
+fn keepnext_chain_pulls_a_tall_trailing_paragraph() {
+    // ADV1-C (2608.31041v1 p1: LO keeps the TITLE ALONE in column 1
+    // and moves the whole author block with the abstract to column
+    // 2). The CHAIN extension check is PROGRESS-bounded: the block
+    // must place its already-placed lines plus THE FAILING LINE on a
+    // fresh column - not the whole remaining paragraph. A trailing
+    // paragraph taller than any column (nothing of it placed, k=0)
+    // must not stop the chain: B + C + D's first line fit a fresh
+    // column, so the chain extends past B and C up to the page's
+    // first paragraph (A) and they move with D's head.
+    //
+    // Geometry (column = 13 lines, baselines 1200..4800): A@1200,
+    // B@1500, C lines 0..10 at 1800..4800; D's first line fails
+    // (5100+100 > 5000, k=0), the whole-move fires and the chain
+    // walks back through C and B (keepNext) to A (the page's first -
+    // the chain stops there). B, C and D's head move to column 2:
+    // B@1200, C 0..10 at 1500..4500, D line 0 at 4800; line 1 fails
+    // there and D continues on page 2 (the geometric split - the
+    // guard stays conservative for a paragraph with placed lines).
+    let doc = Document {
+        textboxes: Vec::new(),
+        anchored_images: Vec::new(),
+        sections: vec![two_column_frame()],
+        notes: Notes::none(4),
+        paragraphs: vec![
+            keep_next(lines(1)),       // A: the page's first paragraph
+            keep_next(lines(1)),       // B: follows A
+            keep_next(lines(11)),      // C: the chain's body
+            para_widow_off(lines(40)), // D: taller than any column
+        ],
+        tables: Vec::new(),
+        blocks: Vec::new(),
+    };
+    let pages = run(&doc);
+    // Page 1: A alone in column 1, B + C + D's head in column 2.
+    let first = &pages[0];
+    let col1: Vec<_> = first
+        .lines
+        .iter()
+        .filter(|l| l.box_tw.x0_tw < 3000)
+        .collect();
+    let col2: Vec<_> = first
+        .lines
+        .iter()
+        .filter(|l| l.box_tw.x0_tw >= 3000)
+        .collect();
+    assert_eq!(col1.len(), 1, "A stays alone in column 1");
+    assert_eq!(col1[0].paragraph, 0);
+    assert_eq!(col1[0].baseline_tw, 1200);
+    assert_eq!(
+        col2.len(),
+        13,
+        "B + C's eleven lines + D's first line fill column 2"
+    );
+    assert_eq!(col2[0].paragraph, 1, "B follows the retreat");
+    assert_eq!(col2[0].baseline_tw, 1200);
+    assert_eq!(col2[1].paragraph, 2);
+    assert_eq!(col2[1].baseline_tw, 1500);
+    assert_eq!(col2[11].paragraph, 2);
+    assert_eq!(col2[11].baseline_tw, 4500);
+    assert_eq!(col2[12].paragraph, 3, "D's first line follows the block");
+    assert_eq!(col2[12].baseline_tw, 4800);
+    // D continues on page 2 from line 1: 39 lines over both columns
+    // (13 + 13) and page 3 (13).
+    assert!(pages.len() >= 2);
+    let second = &pages[1];
+    let d_lines: Vec<_> = second.lines.iter().filter(|l| l.paragraph == 3).collect();
+    assert_eq!(d_lines.len(), 26);
+    assert_eq!(d_lines[0].line, 1);
+    assert_eq!(d_lines[0].baseline_tw, 1200);
+}
