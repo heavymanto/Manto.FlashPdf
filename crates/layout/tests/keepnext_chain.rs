@@ -37,8 +37,7 @@
 //! sits at 5000 - 300 - 104 - 200 = 4396.
 
 use layout::{
-    Document, FlowBlock, LineFlow, LineNoteRef, NoteFlow, Notes, Page, ParagraphFlow, SectionFrame,
-    paginate,
+    Document, LineFlow, LineNoteRef, NoteFlow, Notes, Page, ParagraphFlow, SectionFrame, paginate,
 };
 use shaping::{LineMetrics, LineRule};
 
@@ -166,10 +165,10 @@ fn keepnext_chain_never_empties_the_page() {
     // rest moves to page 2.
     let doc = note_document(
         vec![
-            keep_next(lines(1)),  // P0: title, baseline 1200
-            keep_next(lines(9)),  // P1: abstract, 1500..3900
-            keep_next(lines(1)),  // P2: heading, 4200
-            para(lines(1)),       // P3: first body line, 4500 - over the floor
+            keep_next(lines(1)), // P0: title, baseline 1200
+            keep_next(lines(9)), // P1: abstract, 1500..3900
+            keep_next(lines(1)), // P2: heading, 4200
+            para(lines(1)),      // P3: first body line, 4500 - over the floor
         ],
         vec![para(lines(1))], // the footnote (one line)
         vec![LineNoteRef {
@@ -185,7 +184,11 @@ fn keepnext_chain_never_empties_the_page() {
     assert_eq!(pages[0].lines.len(), 1, "the title stays on page 1");
     assert_eq!(pages[0].lines[0].paragraph, 0);
     assert_eq!(pages[0].lines[0].baseline_tw, 1200);
-    assert_eq!(pages[0].footnotes.len(), 1, "the footnote follows its reference");
+    assert_eq!(
+        pages[0].footnotes.len(),
+        1,
+        "the footnote follows its reference"
+    );
     // Page 2 restarts the moved block at the page top: abstract,
     // heading, body.
     assert_eq!(pages[1].lines.len(), 11);
@@ -212,7 +215,7 @@ fn keepnext_follows_across_the_column_boundary() {
     let doc = note_document(
         vec![
             para_widow_off(lines(12)), // P1: filler, 11 lines fit
-            keep_next(lines(1)),        // A: heading
+            keep_next(lines(1)),       // A: heading
             ParagraphFlow {
                 keep_lines: true,
                 ..para(lines(11))
@@ -236,7 +239,10 @@ fn keepnext_follows_across_the_column_boundary() {
     assert_eq!(first.lines.len(), 12);
     assert!(first.lines.iter().all(|l| l.paragraph == 0));
     assert_eq!(first.lines[10].baseline_tw, 4200);
-    assert_eq!(first.lines[11].baseline_tw, 1200, "line 11 re-anchors at the column-1 top");
+    assert_eq!(
+        first.lines[11].baseline_tw, 1200,
+        "line 11 re-anchors at the column-1 top"
+    );
     assert_eq!(first.footnotes.len(), 1);
     // Page 2: A followed the retreat - the heading tops the page
     // and B is whole.

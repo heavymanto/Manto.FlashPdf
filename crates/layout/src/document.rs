@@ -2413,7 +2413,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // break (it already separates the pages), never
                     // crosses a section change, and never crosses a
                     // table (I-06 amendment, T17d: tables are
-                    // keepNext barriers).
+                    // keepNext barriers). ADV1 law: the chain never
+                    // pulls the page's first paragraph - a retreat
+                    // that would empty the page stops one step
+                    // earlier (a broken keepNext beats an empty
+                    // page; before the fix the loop underflowed
+                    // `current[split - 1]` and panicked, the
+                    // 2608.30231v1 production crash).
                     if keep == 0 && split > 0 {
                         while let Placed::Line(trailing) = &current[split - 1] {
                             let prev_para = &doc.paragraphs[trailing.paragraph];
@@ -2428,6 +2434,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             ) else {
                                 break;
                             };
+                            if prev_first == 0 {
+                                // ADV1: the chain stops here - the
+                                // next step would start at the
+                                // page's first item.
+                                break;
+                            }
                             if !block_fits_fresh_page(
                                 doc,
                                 &line_pairs(&current[prev_first..]),
