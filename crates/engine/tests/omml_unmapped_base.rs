@@ -301,3 +301,44 @@ fn sub_unmapped_base_degrades_transparently() {
         .collect();
     assert_eq!(atoms, vec!['a', 'b', 'c'], "the visible atoms");
 }
+
+#[test]
+fn delim_unmapped_content_degrades_transparently() {
+    // `m:d` wrapping only unmapped characters: the delimiters must
+    // not scale to an infinite content box (target_pt = -inf -> the
+    // absurd font size), and the frame must stay finite.
+    let dir = TempDir::new("unmapped-delim");
+    let zone = format!(
+        concat!(
+            r#"<m:oMath>"#,
+            r#"<m:r><m:t>a</m:t></m:r>"#,
+            r#"<m:d><m:e>{}</m:e></m:d>"#,
+            r#"<m:r><m:t>c</m:t></m:r>"#,
+            r#"</m:oMath>"#,
+        ),
+        Q,
+    );
+    let composed = compose(&dir, &zone);
+    let texts = assert_sane(&composed);
+    assert_eq!(
+        texts.len(),
+        2,
+        "the text paragraphs around the zone: {texts:?}"
+    );
+    // The delimiters still draw (they are mapped), at a sane size:
+    // the empty content is transparent, the pair degenerates to the
+    // parent-size delimiters.
+    for page in &composed.document.pages {
+        for line in &page.lines {
+            for zone in &line.math {
+                for atom in &zone.atoms {
+                    assert!(
+                        atom.size_pt < 100.0,
+                        "the delimiter size {} is sane",
+                        atom.size_pt
+                    );
+                }
+            }
+        }
+    }
+}
