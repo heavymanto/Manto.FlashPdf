@@ -2577,6 +2577,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     last = None;
                 }
 
+                // T28x-f (laws TF1-TF3, the letter 013749590
+                // probes): a TOP-LEVEL floating table renders at
+                // the ordinary in-flow position plus the declared
+                // `tblpX`/`tblpY` offsets, and the flow after it
+                // ignores its footprint - the trailing blocks
+                // anchor where they would anchor without the table
+                // (the pre-table boundary, or the page top when the
+                // float's own placement closed a page).
+                let top_float = table.top_float;
+                let pages_before = pages.len();
+                let last_before = last;
+
                 // ADV1 (errata of the T22a degradation, papers of
                 // 26-27 Nov 2026): the table THREADS through the
                 // section's columns like the paragraphs - a row that
@@ -2643,7 +2655,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // ADV1: the stint's left tracks the column
                     // cursor - the threading advances it mid-table,
                     // and every stint opens its own page entry.
-                    left_tw = frame.column_left_tw(column.current) + table.left_offset_tw;
+                    // T28x-f law TF1: the float's border left adds
+                    // the declared `tblpX`.
+                    left_tw = frame.column_left_tw(column.current)
+                        + table.left_offset_tw
+                        + top_float.map_or(0, |(tblp_x, _)| tblp_x);
                     // T28c law L5: a continuation page of the table
                     // re-opens with the leading header run before
                     // the pending row; law L6 keeps every other
@@ -2762,6 +2778,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     {
                         open_b = Some(b);
                     }
+                    // T28x-f law TF2: the float's OPENING boundary
+                    // shifts down by `tblpY` (every fresh open - the
+                    // page top included); the rows after the first
+                    // anchor at the placed content as usual. The
+                    // keep-move boundary above reads the pre-shift
+                    // value (a float at the page top + tblpY is NOT
+                    // a below-top opening).
+                    let b = match (top_float, e_prev) {
+                        (Some((_, tblp_y)), None) => b + tblp_y,
+                        _ => b,
+                    };
                     // T28j law L2: the row's own top filetto (row 0
                     // reads the `top` border, a repeated header
                     // copy keeps its model row's value).
@@ -3109,6 +3136,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 resume = Some(remaining);
                             }
                         }
+                    }
+                    // T28x-f law TF3: the float reserves no flow
+                    // space - the flow after it continues where it
+                    // would continue WITHOUT the table: the
+                    // pre-table boundary when the float never closed
+                    // a page, the page top when it did (the letter:
+                    // the five empty marks flow from the fresh
+                    // page's top, under the float's overlay).
+                    if top_float.is_some() {
+                        last = if pages.len() > pages_before {
+                            None
+                        } else {
+                            last_before
+                        };
                     }
                 }
                 bi += 1;

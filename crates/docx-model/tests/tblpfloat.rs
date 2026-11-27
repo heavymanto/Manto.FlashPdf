@@ -18,9 +18,10 @@
 //! The measured vocabulary: `vertAnchor` text/paragraph/margin
 //! (equivalent on the real documents), `horzAnchor` margin,
 //! `tblpY` dxa, the two `fromText` clearances. Everything else -
-//! page anchors, an explicit `tblpX`, an active `textWrapping` -
-//! keeps the honest `Feature::Table` reason (zero instances in
-//! the perimeter).
+//! page anchors, an active `textWrapping` - keeps the honest
+//! `Feature::Table` reason (zero instances in the perimeter).
+//! T28x-f: an explicit `tblpX` joins the vocabulary - the TOP-LEVEL
+//! law shifts the border by it; the NESTED law keeps ignoring it.
 //!
 //! RED stage: compile-time - the `TableProps.floating` field, the
 //! `FloatingTableProps`/`VertAnchor`/`HorzAnchor` vocabulary types
@@ -138,12 +139,17 @@ fn tblppr_page_horizontal_anchor_stays_honest() {
 }
 
 #[test]
-fn tblppr_explicit_tblpx_stays_honest() {
+fn tblppr_explicit_tblpx_is_vocabulary() {
+    // T28x-f: an explicit `w:tblpX` joins the vocabulary - the
+    // TOP-LEVEL law shifts the border left by it (the letter
+    // 013749590 probe); the NESTED law keeps ignoring it (T28h).
     let doc = parse_body(&tbl(
         r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpX="500" w:tblpY="53"/>"#,
     ));
-    assert!(first_table(&doc).props.floating.is_none());
-    assert!(features(&doc).iter().any(|f| **f == Feature::Table));
+    let floating = first_table(&doc).props.floating.as_ref().expect("floating");
+    assert_eq!(floating.tblp_x, Some(Twips::new(500)));
+    assert_eq!(floating.tblp_y, Twips::new(53));
+    assert!(features(&doc).is_empty());
 }
 
 #[test]

@@ -267,7 +267,7 @@ fn a_wide_float_renders_beyond_its_host_cell_unclipped() {
 }
 
 #[test]
-fn a_toplevel_tblppr_stays_honest() {
+fn a_toplevel_tblppr_floats_with_the_declared_offsets() {
     let dir = TempDir::new("float-top");
     let body = format!(
         concat!(
@@ -280,15 +280,17 @@ fn a_toplevel_tblppr_stays_honest() {
         para("TOP")
     );
     let composed = fixture(&dir, &body);
-    // The measured laws are NESTED-only: a top-level tblpPr owns
-    // the honest Feature::Table reason and the table composes in
-    // flow (TOP at the ordinary b0 + bt + ascent = 1359).
-    let FallbackDecision::Fallback(reasons) = &composed.decision else {
-        panic!("a top-level tblpPr stays honest: {:?}", composed.decision);
-    };
-    assert!(
-        reasons.iter().any(|r| r.feature == Feature::Table),
-        "the Table reason: {reasons:?}"
-    );
-    assert_eq!(baselines(&composed), vec![896, 1359]);
+    // T28x-f supersedes the T28h nested-only scoping: a top-level
+    // tblpPr in the vocabulary FLOATS - no Feature::Table reason
+    // (the honest reason stays with the parser's out-of-vocabulary
+    // shapes: the page anchors, the text wrapping). The TOP line
+    // reads the ordinary in-flow anchor plus tblpY: b0 + bt + 53 +
+    // ascent = 1412 (the in-flow value was 1359).
+    if let FallbackDecision::Fallback(reasons) = &composed.decision {
+        assert!(
+            !reasons.iter().any(|r| r.feature == Feature::Table),
+            "no Table reason for the floating table: {reasons:?}"
+        );
+    }
+    assert_eq!(baselines(&composed), vec![896, 1412]);
 }

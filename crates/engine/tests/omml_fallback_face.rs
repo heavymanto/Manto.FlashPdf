@@ -114,13 +114,15 @@ fn fallback_renders_from_open_symbol() {
     );
     assert_eq!(middle.size_pt, 12.0, "the math size");
     // The pen law: the fallback never merges - it places like a
-    // sign, ink-anchored one G past the previous ink. `a` ink
-    // [15, 105] at 12 pt, G = 50 tw: the ∈ lsb 128/2048*240 = 15 tw,
-    // pen = 105 + 50 - 15 = 140.
-    assert_eq!(middle.x_tw.get(), 140, "the fallback pen");
-    // The trailing `c` continues after the ∈ ink end 140 + 90 = 230
-    // with the same law.
-    assert_eq!(math.atoms[2].x_tw.get(), 230 + 50 - 15, "the next pen");
+    // sign, ink-anchored one G past the previous ink. `a` pen 0,
+    // ink [15, 105] at 12 pt, G = 50 tw: the ∈ lsb 128/2048*240 =
+    // 15 tw, pen = 105 + 50 - 15 = 140, ink end 230. The finish
+    // normalizes to the ink origin 15 and the display placement
+    // adds the box left 720: 140 - 15 + 720 = 845.
+    assert_eq!(middle.x_tw.get(), 845, "the fallback pen");
+    // The trailing `c` continues after the ∈ ink end (pen 140 + 105
+    // = 245) with the same law: pen 280 - 15 + 720 = 985.
+    assert_eq!(math.atoms[2].x_tw.get(), 985, "the next pen");
 }
 
 #[test]

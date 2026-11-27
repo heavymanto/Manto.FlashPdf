@@ -67,6 +67,14 @@ pub struct TableFlow {
     /// in-flow LN3 boundary does not apply. `None` on every other
     /// table (the placement branch reads it).
     pub floating_y_tw: Option<i32>,
+    /// The TOP-LEVEL floating offsets (I-06 amendment, T28x-f laws
+    /// TF1/TF2): `Some((tblpX, tblpY))` renders the table at the
+    /// ordinary in-flow position plus the offsets, and the flow
+    /// after it ignores its footprint (law TF3 - the trailing
+    /// paragraphs anchor where they would without the table, the
+    /// letter 013749590's five empty marks under its float).
+    /// `None` on every in-flow and nested table.
+    pub top_float: Option<(i32, i32)>,
 }
 
 /// The host geometry of a nested table (I-06 amendment, T22b, laws

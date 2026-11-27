@@ -1191,6 +1191,12 @@ pub struct ComposedTable {
     /// (relative to the host's grid origin) and the `tblpY`
     /// offset. `None` on every in-flow table.
     pub floating: Option<(i32, i32)>,
+    /// The TOP-LEVEL floating geometry (T28x-f, laws TF1/TF2): the
+    /// declared `tblpX`/`tblpY` offsets - the table renders at the
+    /// ordinary in-flow position plus them, and the flow after it
+    /// ignores its footprint (law TF3). `None` on every in-flow
+    /// and nested table.
+    pub top_float: Option<(i32, i32)>,
 }
 
 /// One composed table row (T17c; T28k: the per-row aggregates):
@@ -1422,21 +1428,19 @@ pub(crate) fn compose_document(
                 // reason. The parser's reasons stay honest for the
                 // out-of-vocabulary shapes (no grid, nesting).
                 if let Block::Table(docx_table) = block {
-                    // T28h: the measured floating laws are
-                    // NESTED-only - a top-level `w:tblpPr` stays
-                    // outside and the engine owns the honest reason
-                    // at the table's body location (the parser is
-                    // silent on the in-vocabulary shape).
-                    if docx_table.props.floating.is_some() {
-                        fallback_reasons.push(FallbackReason {
-                            feature: Feature::Table,
-                            location: format!("body[{block_index}]"),
-                        });
-                    }
+                    // T28x-f: a top-level `w:tblpPr` in the measured
+                    // vocabulary (the parser owns the honest reasons
+                    // for the outside shapes) FLOATS - the layout
+                    // applies the declared `tblpX`/`tblpY` offsets
+                    // and the flow after it ignores its footprint
+                    // (laws TF1-TF3, the letter 013749590 probes).
+                    // T28h: the NESTED-only floating laws stay - a
+                    // top-level float with no in-vocabulary
+                    // `tblpPr` (the parser's reason) flows on.
+                    let page = &document.sections[section_index].page;
                     // T28h law L3: the page's right edge in
                     // text-relative coordinates (the clamp frame
                     // of a nested floating table).
-                    let page = &document.sections[section_index].page;
                     let page_right_rel = page.width.get() - page.margins.left.get();
                     // T28n law W2: the pct base is the section's
                     // text column (the full filo, margins removed).
@@ -1455,6 +1459,12 @@ pub(crate) fn compose_document(
                         Some(filo),
                         &mut tables,
                     )? {
+                        if let Some(props) = &docx_table.props.floating {
+                            tables[index].top_float = Some((
+                                props.tblp_x.map(|tw| tw.get()).unwrap_or_default(),
+                                props.tblp_y.get(),
+                            ));
+                        }
                         blocks.push(FlowBlock::Table(index));
                     }
                 }
@@ -4026,6 +4036,7 @@ fn compose_table(
         host_cell_rel,
         left_offset_tw,
         floating,
+        top_float: None,
     };
     let index = tables.len();
     tables.push(composed);
@@ -4091,6 +4102,9 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         (None, None) => None,
     };
     let floating_y_tw = composed.floating.map(|(_, tblp_y)| tblp_y);
+    // T28x-f: the top-level floating offsets travel to the layout
+    // (laws TF1/TF2).
+    let top_float = composed.top_float;
     // T28k law L6: the row margins aggregate per row (filled by
     // `compose_table`, which sees the model-side declarations).
     let _margins = composed.resolution.cell_margins;
@@ -4100,6 +4114,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         left_offset_tw: composed.left_offset_tw,
         grid: composed.grid.iter().map(|tw| tw.get()).collect(),
         floating_y_tw,
+        top_float,
         rows: composed
             .rows
             .iter()

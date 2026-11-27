@@ -130,6 +130,7 @@ fn row(band: i32) -> TableRowFlow {
 fn table(band: i32) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
+        top_float: None,
         section: 0,
         border_bottom_tw: 0,
         left_offset_tw: -108,
@@ -196,6 +197,7 @@ fn a_zero_band_keeps_the_historical_exit() {
 fn nested_host_doc() -> Document {
     let nested = TableFlow {
         floating_y_tw: None,
+        top_float: None,
         section: 0,
         border_bottom_tw: 0,
         left_offset_tw: -108,
@@ -234,6 +236,7 @@ fn nested_host_doc() -> Document {
     };
     let host = TableFlow {
         floating_y_tw: None,
+        top_float: None,
         section: 0,
         border_bottom_tw: 0,
         left_offset_tw: -108,

@@ -210,11 +210,16 @@ fn parse_tblpr(
     Ok(())
 }
 
-/// One `w:tblpPr` (T28h law L1): the measured vocabulary of the
-/// nested floating tables parses into `TableProps.floating`;
-/// everything outside (a page anchor on either axis, an explicit
-/// `w:tblpX`, an active `w:textWrapping`) keeps the honest
-/// `Feature::Table` reason and leaves the table in flow.
+/// One `w:tblpPr` (T28h law L1, T28x-f): the measured vocabulary of
+/// the floating tables parses into `TableProps.floating`;
+/// everything outside (a page anchor on either axis, an active
+/// `w:textWrapping`) keeps the honest `Feature::Table` reason and
+/// leaves the table in flow. T28x-f: an explicit `w:tblpX` joins
+/// the vocabulary - the TOP-LEVEL law shifts the border left by it
+/// (the letter 013749590 probe: tblpX -176/0/+300 move the border
+/// linearly); the NESTED law keeps ignoring it (the T28h clamp
+/// reads the host cell box, zero nested tblpX instances in the
+/// park).
 fn parse_tblppr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -235,14 +240,14 @@ fn parse_tblppr(
     let wrapping = scanner
         .attribute(element, "w:textWrapping")?
         .is_some_and(|w| w != "none");
-    if vert.is_none() || horz.is_none() || tblp_x.is_some() || wrapping {
+    if vert.is_none() || horz.is_none() || wrapping {
         context.note_unsupported(Feature::Table);
         return Ok(());
     }
     table.props.floating = Some(FloatingTableProps {
         vert_anchor: vert.expect("checked above"),
         horz_anchor: horz.expect("checked above"),
-        tblp_x: None,
+        tblp_x,
         tblp_y: scanner
             .attribute_twips(element, "w:tblpY")?
             .unwrap_or_default(),
