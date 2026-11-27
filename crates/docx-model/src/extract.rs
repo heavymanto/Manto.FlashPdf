@@ -126,6 +126,12 @@ fn math_text(zone: &MathZone, text: &mut String) {
                     node_text(base, text);
                     text.push_str(end);
                 }
+                MathNode::Nary { op, sub, sup, base } => {
+                    text.push_str(op);
+                    node_text(sub, text);
+                    node_text(sup, text);
+                    node_text(base, text);
+                }
             }
         }
     }

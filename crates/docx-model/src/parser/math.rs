@@ -123,6 +123,13 @@ fn parse_math_nodes(
                         let (base, beg, end) = parse_math_delimiter(scanner, context, empty, zone)?;
                         nodes.push(MathNode::Delim { base, beg, end });
                     }
+                    "m:nary" => {
+                        // T29: the n-ary operator - the
+                        // `m:naryPr/m:chr` glyph (the integral by
+                        // default), the sub/sup limits and the base.
+                        let (op, sub, sup, base) = parse_math_nary(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::Nary { op, sub, sup, base });
+                    }
                     name if is_math_props(name) => {
                         context.note_skipped(name);
                         parse_math_props(scanner, context, empty, name)?;
@@ -470,6 +477,115 @@ fn parse_math_delim_props(
         }
     }
     Ok((beg, end))
+}
+
+/// Parse one `m:nary` (T29): the `m:naryPr/m:chr` operator glyph
+/// (the integral by default), the `m:sub`/`m:sup` limits and the
+/// `m:e` base - all construct lists, a missing side empty.
+/// The `m:nary` shape: the operator glyph, the two limits, the base.
+type NaryParts = (String, Vec<MathNode>, Vec<MathNode>, Vec<MathNode>);
+
+fn parse_math_nary(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<NaryParts, ModelError> {
+    let mut op = "\u{222b}".to_owned();
+    let mut sub = Vec::new();
+    let mut sup = Vec::new();
+    let mut base = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:e" => {
+                            if !empty {
+                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                            }
+                        }
+                        "m:sub" => {
+                            if !empty {
+                                sub = parse_math_nodes(scanner, context, "m:sub", zone)?;
+                            }
+                        }
+                        "m:sup" => {
+                            if !empty {
+                                sup = parse_math_nodes(scanner, context, "m:sup", zone)?;
+                            }
+                        }
+                        "m:naryPr" => {
+                            if !empty {
+                                op = parse_math_nary_props(scanner, context, zone)?;
+                            }
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:nary" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok((op, sub, sup, base))
+}
+
+/// The `m:naryPr` children: `m:chr` carries the operator character
+/// (the `m:val` attribute); everything else is a benign property,
+/// counted and consumed.
+fn parse_math_nary_props(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    zone: &mut MathZone,
+) -> Result<String, ModelError> {
+    let mut op = None;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.count_rsid_attributes(&element);
+                match element.name().as_ref() {
+                    "m:chr" => {
+                        op = Some(
+                            scanner
+                                .attribute(&element, "m:val")
+                                .ok()
+                                .flatten()
+                                .unwrap_or_default(),
+                        );
+                        if !empty {
+                            scanner.skip_content(false)?;
+                        }
+                    }
+                    name if is_math_props(name) => {
+                        context.note_skipped(name);
+                        parse_math_props(scanner, context, empty, name)?;
+                    }
+                    name => {
+                        record_out_of_perimeter(zone, name);
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "m:naryPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(op.unwrap_or_else(|| "\u{222b}".to_owned()))
 }
 
 /// Parse the children of one benign property container (R-16 L12):

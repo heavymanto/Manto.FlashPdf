@@ -81,4 +81,13 @@ pub enum MathNode {
         beg: String,
         end: String,
     },
+    /// One n-ary operator (`m:nary`, T29): the `m:chr` glyph (the
+    /// integral by default), the `m:sub`/`m:sup` limits and the
+    /// `m:e` base. The census counts 245 instances on the papers.
+    Nary {
+        op: String,
+        sub: Vec<MathNode>,
+        sup: Vec<MathNode>,
+        base: Vec<MathNode>,
+    },
 }

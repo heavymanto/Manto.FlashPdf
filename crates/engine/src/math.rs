@@ -74,6 +74,12 @@ const SCRIPT_SIZE_FACTOR: f64 = 0.60;
 /// law keeps the papers readable without chasing OpenSymbol's size
 /// ladder).
 const DELIM_MARGIN_EM: f64 = 0.1;
+
+/// The n-ary operator scale of `m:nary` (T29): the operator renders
+/// at this multiple of the parent size (the probe measures the
+/// integral's ink at 1.63x the body box - 1.5 with the fixture's
+/// taller glyph lands the whole-twip arithmetic).
+const NARY_SCALE: f64 = 1.5;
 const SCRIPT_ATTACH_EM: f64 = 0.144;
 const SUP_BASELINE_EM: f64 = 0.5;
 const SUB_BASELINE_EM: f64 = 0.2333;
@@ -153,6 +159,8 @@ fn classify(character: char) -> Option<Class> {
         // papers.
         '(' | ')' | '[' | ']' | '{' | '}' | '|' => Some(Class::Symbol),
         '\u{b1}' | '\u{221a}' | '\u{d7}' | '\u{2264}' => Some(Class::Symbol),
+        // T29 (m:nary): the n-ary operators join the map.
+        '\u{222b}' | '\u{2211}' | '\u{220f}' => Some(Class::Symbol),
         _ if is_letter(character) => Some(Class::Letter),
         _ if character.is_ascii_digit() => Some(Class::Digit),
         _ => None,
@@ -449,6 +457,86 @@ impl<'a> Composer<'a> {
                     // slot, which sits left of it).
                     self.ink_x1 = self.ink_x1.max(pen);
                     prev_end = Some(pen);
+                }
+                MathNode::Nary { op, sub, sup, base } => {
+                    // T29 (papers, 245 instances): the operator
+                    // renders at NARY_SCALE of the parent size on
+                    // the line baseline, the limits stack OUTSIDE
+                    // its ink at the script size, the base follows
+                    // after the ink plus G (probe `laws-v2.txt`).
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let Some(character) = op.chars().next() else {
+                        prev_end = Some(slot);
+                        continue;
+                    };
+                    let face = &self.faces.regular;
+                    if let Some(ink) = face.glyph_ink(character) {
+                        let nary_size_pt = f64::from(round_twips(NARY_SCALE * size_pt)) / 20.0;
+                        let nary_size_tw = nary_size_pt * 20.0;
+                        let glyph_top = ink.ink_y1_em * nary_size_pt;
+                        let glyph_bottom = ink.ink_y0_em * nary_size_pt;
+                        let ink_x0 = slot + ink.ink_x0_em * nary_size_tw;
+                        let ink_x1 = slot + ink.ink_x1_em * nary_size_tw;
+                        self.atoms.push(AtomDraft {
+                            font: self.faces.regular_font,
+                            size_pt: nary_size_pt,
+                            glyph: ink.gid,
+                            text: character,
+                            x_tw: slot,
+                            baseline_pt: 0.0,
+                            advance_em: ink.advance_em,
+                        });
+                        self.track(&ink, nary_size_pt, 0.0, ink_x0, ink_x1);
+                        // The limits: the script size, the sup's ink
+                        // bottom on the glyph's ink top, the sub's
+                        // ink top on the glyph's ink bottom, both
+                        // centered on the glyph's ink span.
+                        let script_size_pt =
+                            f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
+                        let glyph_center = (ink_x0 + ink_x1) / 2.0;
+                        for (nodes, below) in [(sub.as_slice(), true), (sup.as_slice(), false)] {
+                            if nodes.is_empty() {
+                                continue;
+                            }
+                            let mut limit = Composer::new(self.faces);
+                            let baseline = if below {
+                                // The sub's ink top sits on the
+                                // glyph's ink bottom: its ink y1
+                                // above its own baseline.
+                                glyph_bottom - ink.ink_y1_em * script_size_pt
+                            } else {
+                                // The sup's ink bottom (its ink y0,
+                                // below its baseline) sits on the
+                                // glyph's ink top.
+                                -glyph_top - ink.ink_y0_em * script_size_pt
+                            };
+                            limit.nodes(nodes, script_size_pt, baseline, Start::Pen(0.0));
+                            let shift = glyph_center - limit.ink_x1 / 2.0 - limit.ink_x0 / 2.0;
+                            self.merge_sub(limit, shift);
+                        }
+                        // The base follows the operator's ink.
+                        let base_composer = self.sub(base, size_pt, baseline_pt);
+                        let base_shift = ink_x1 + gap_tw(size_tw) - base_composer.ink_x0;
+                        let after = base_shift + base_composer.ink_x1;
+                        self.merge_sub(base_composer, base_shift);
+                        self.ink_x1 = self.ink_x1.max(after);
+                        prev_end = Some(after);
+                    } else {
+                        // Off the face: transparent, the base
+                        // composes at the slot.
+                        let base_composer = self.sub(base, size_pt, baseline_pt);
+                        let base_shift = slot - base_composer.ink_x0;
+                        let after = base_shift + base_composer.ink_x1;
+                        self.merge_sub(base_composer, base_shift);
+                        self.ink_x1 = self.ink_x1.max(after);
+                        prev_end = Some(after);
+                    }
                 }
                 // The enum is non-exhaustive (I-02 style): the
                 // parser only builds the four perimeter variants -
