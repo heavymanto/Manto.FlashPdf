@@ -162,6 +162,10 @@ pub(crate) struct RunInfo {
     /// Units per em of the run's face (T22g): the denominator of
     /// the unit -> twip conversion of the placement law.
     pub(crate) units_per_em: u16,
+    /// T30c: the run's entire text is ASCII spaces - it rides the
+    /// line box (contributes no metrics to the max of R-02 par.
+    /// 4.2/4.4).
+    pub(crate) metrics_exempt: bool,
 }
 
 /// One shaped glyph (internal): the byte range of the text it covers
@@ -221,6 +225,14 @@ pub enum BreakKind {
     EmergencyCut,
     /// The last line of the paragraph.
     ParagraphEnd,
+    /// The last line of the paragraph that only fits through the
+    /// justified-compression budget (T30d, the letter 013749590's
+    /// razor): the natural width exceeds the thread but stays within
+    /// the budget of its own spaces - the golden master squeezes the
+    /// line to the filo instead of breaking the last word away. The
+    /// engine treats it as a JUSTIFIED line (the placement
+    /// compresses it); the flow treats it as the paragraph's close.
+    ParagraphEndCompressed,
 }
 
 /// Vertical metrics of a line (R-02).

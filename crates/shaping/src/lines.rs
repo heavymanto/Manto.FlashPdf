@@ -91,6 +91,21 @@ impl ShapedText {
                 lines.push(self.line(start, total, BreakKind::ParagraphEnd));
                 break;
             }
+            // T30d (the letter 013749590's razor, probe
+            // `TMP\t30\piece_width.py`): the remainder that only
+            // fits through the compression budget closes the
+            // paragraph as ONE compressed line - the golden master
+            // squeezes the last line to the filo (13% per space on
+            // the letter, inside the 15% budget) instead of breaking
+            // the last word away. Without the budget (a ragged
+            // paragraph, a pre-15 mode) the ordinary break follows.
+            if compression > 0.0
+                && self.prefix[total] - self.prefix[start]
+                    <= width_pt + compression * self.space_advance_sum(start, total)
+            {
+                lines.push(self.line(start, total, BreakKind::ParagraphEndCompressed));
+                break;
+            }
 
             // R-03 par. 4.2: the rightmost eligible opportunity whose
             // piece fits; retreat left when it does not.
@@ -236,18 +251,33 @@ impl ShapedText {
     /// (no normalization - the breaking space is excluded by
     /// construction, the NBSP is kept), width from the prefix sums,
     /// metrics as the max per metric over the runs present (R-02
-    /// par. 4.2/4.4).
+    /// par. 4.2/4.4). T30c: a whitespace-only run rides the box -
+    /// the max reads the runs with text; a line of exempt runs only
+    /// falls back to them (never the negative-infinity seeds).
     fn line(&self, start: usize, end: usize, kind: BreakKind) -> Line {
         let first = self.glyphs[start].byte_start;
         let last = self.glyphs[end - 1].byte_end;
         let mut ascent = f64::NEG_INFINITY;
         let mut descent = f64::NEG_INFINITY;
         let mut single = i32::MIN;
+        let mut contributed = false;
         for glyph in &self.glyphs[start..end] {
             let info = &self.runs[glyph.run];
+            if info.metrics_exempt {
+                continue;
+            }
+            contributed = true;
             ascent = ascent.max(info.ascent_pt);
             descent = descent.max(info.descent_pt);
             single = single.max(info.single_tw);
+        }
+        if !contributed {
+            for glyph in &self.glyphs[start..end] {
+                let info = &self.runs[glyph.run];
+                ascent = ascent.max(info.ascent_pt);
+                descent = descent.max(info.descent_pt);
+                single = single.max(info.single_tw);
+            }
         }
         Line {
             glyph_start: start,

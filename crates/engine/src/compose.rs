@@ -4796,7 +4796,13 @@ impl Walk<'_> {
             },
             ComposedLine {
                 alignment: self.alignment,
-                last_line: matches!(broken_line.break_kind, BreakKind::ParagraphEnd),
+                last_line: matches!(
+                    broken_line.break_kind,
+                    // T30d: the compressed close is NOT exempt - the
+                    // placement squeezes the line to the filo (the
+                    // golden master's razor last line).
+                    BreakKind::ParagraphEnd
+                ),
                 marker: None,
                 anchors: Vec::new(),
                 runs: line_runs.to_vec(),

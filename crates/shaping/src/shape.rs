@@ -202,6 +202,13 @@ impl Shaper {
                 descent_pt,
                 single_tw,
                 units_per_em: u16::try_from(face.units_per_em()).unwrap_or(1000),
+                // T30c (the letter 013749590's sz-23 highlighted
+                // space): a run whose entire text is ASCII spaces
+                // rides the line box - it contributes no metrics
+                // (the golden master keeps the 10 pt Verdana pitch
+                // on a line whose only larger run is an 11.5 pt
+                // space).
+                metrics_exempt: run.text.bytes().all(|b| b == b' '),
             });
 
             // Clusters are byte offsets in the run text; the next

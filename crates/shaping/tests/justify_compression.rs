@@ -87,8 +87,7 @@ fn the_whole_paragraph_leans_on_the_compression_budget() {
     // and closes the paragraph as ONE compressed line; without the
     // budget (or a ragged paragraph) the ordinary two-line break.
     let shaped = shape_one(&plain_face(), "AA B C");
-    let compressed =
-        shaped.break_lines_justify_with(24.5, 24.5, K_JUSTIFY_COMPRESSION);
+    let compressed = shaped.break_lines_justify_with(24.5, 24.5, K_JUSTIFY_COMPRESSION);
     assert_eq!(compressed.len(), 1, "one line closes the paragraph");
     assert_eq!(compressed[0].text.as_str(), "AA B C");
     assert_eq!(
