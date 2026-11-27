@@ -94,6 +94,11 @@ const RPR_DOT: &str = concat!(
 /// mkt 8352, tec 8640 are the same law at other positions).
 const TABS_3000: &str = r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="3000"/></w:tabs>"#;
 
+/// One LEFT stop at 3000 tw (T28x-e, the letters' Oggetto shape:
+/// `w:tab w:val="left" w:pos="1080"` with a hanging indent - the
+/// census finds tab-runs with left stops on 014036635 only).
+const TABS_LEFT_3000: &str = r#"<w:tabs><w:tab w:val="left" w:pos="3000"/></w:tabs>"#;
+
 /// `n` six-letter words separated by single spaces (33k + 2.75(k-1)
 /// pt: 5 words = 176.0, 6 = 211.75 - only five fit the 178 pt
 /// column).
@@ -219,6 +224,31 @@ fn plain_line(dir: &TempDir, ppr: &str, tab_rpr: &str) -> Vec<pdf_out::PlacedRun
     let lines = &composed.document.pages[0].lines;
     assert_eq!(lines.len(), 1, "the plain fixture stays on one line");
     lines[0].runs.clone()
+}
+
+#[test]
+fn left_tab_places_post_at_the_stop() {
+    // T28x-e (the letters' Oggetto shape, 014036635): a LEFT stop
+    // advances the pen to the stop - the post BEGINS there, measured
+    // from the text margin like the right stops. The pre ink is
+    // 22 pt (pen at 720 + 440 = 1160), the stop sits at 720 + 3000 =
+    // 3720: the post starts at 3720 with no leader ink (the letters'
+    // tab declares none).
+    let dir = TempDir::new("tab-left");
+    let runs = plain_line(&dir, TABS_LEFT_3000, RPR);
+    assert_eq!(runs.len(), 2, "pre and post, no leader");
+    assert_eq!(runs[0].x_tw.get(), 720, "the pre text starts at the column");
+    assert_eq!(runs[0].glyphs.len(), 4);
+    assert_eq!(
+        runs[1].x_tw.get(),
+        3720,
+        "the post begins at the stop (measured from the text margin)"
+    );
+    assert_eq!(runs[1].glyphs.len(), 4);
+    assert!(
+        (runs[1].x_tw.get() as f64 + advance_sum(&runs[1]) * 20.0) as i32 > 3720,
+        "the post extends right from the stop"
+    );
 }
 
 #[test]
