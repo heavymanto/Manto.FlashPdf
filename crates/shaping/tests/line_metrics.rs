@@ -124,6 +124,70 @@ fn a_mixed_line_takes_the_max_of_each_metric() {
 }
 
 #[test]
+fn a_whitespace_only_run_contributes_no_line_metrics() {
+    // T30c (the letter 013749590's sz-23 highlighted space, probe
+    // `TMP\t30\letter_p1_baselines.py`): a run whose entire text is
+    // spaces does NOT inflate the line box - the golden master
+    // keeps the 10 pt Verdana pitch (243 tw) on a line whose only
+    // larger run is an 11.5 pt space. The max law of R-02 reads
+    // the runs with TEXT; a whitespace-only run rides the box.
+    let spec = FaceSpec::new().with_glyph('a', 100).with_glyph(' ', 50);
+    let text = ShapeRun {
+        text: "aa".to_string(),
+        face: face(&spec),
+        size_pt: 10.0,
+        kern: false,
+        tracking_pt: 0.0,
+    };
+    let space = ShapeRun {
+        text: " ".to_string(),
+        face: face(&spec.clone()),
+        size_pt: 20.0,
+        kern: false,
+        tracking_pt: 0.0,
+    };
+    let metrics = metrics_of(vec![text, space]);
+    assert!(
+        approx(metrics.ascent_pt, 8.0),
+        "the text run's ascent: {}",
+        metrics.ascent_pt
+    );
+    assert!(
+        approx(metrics.descent_pt, 2.0),
+        "the text run's descent: {}",
+        metrics.descent_pt
+    );
+    assert_eq!(metrics.single_tw, 200);
+}
+
+#[test]
+fn an_all_whitespace_line_keeps_its_metrics() {
+    // The guard of the law above: a line made ONLY of whitespace
+    // runs still carries metrics (the fallback pass) - never the
+    // negative-infinity seeds.
+    let spec = FaceSpec::new().with_glyph(' ', 50);
+    let space = ShapeRun {
+        text: "  ".to_string(),
+        face: face(&spec),
+        size_pt: 20.0,
+        kern: false,
+        tracking_pt: 0.0,
+    };
+    let metrics = metrics_of(vec![space]);
+    assert!(
+        metrics.ascent_pt.is_finite() && metrics.ascent_pt > 0.0,
+        "the fallback ascent: {}",
+        metrics.ascent_pt
+    );
+    assert!(
+        metrics.descent_pt.is_finite() && metrics.descent_pt > 0.0,
+        "the fallback descent: {}",
+        metrics.descent_pt
+    );
+    assert_eq!(metrics.single_tw, 400);
+}
+
+#[test]
 fn line_advance_tw_reproduces_the_r02_example() {
     // R-02 par. 8: Cambria 11, auto. L = 240 -> 258 tw;
     // L = 360 -> 258 + trunc(0.5 x 258) = 387 tw. The corpus
