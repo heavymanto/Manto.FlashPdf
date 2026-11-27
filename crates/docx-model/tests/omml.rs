@@ -251,6 +251,45 @@ fn delimiter_zone_honors_the_begchr_endchr_overrides() {
 }
 
 #[test]
+fn nary_zone_parses_into_the_typed_tree() {
+    // T29 (m:nary, 245 instances on the papers): the `m:naryPr/m:chr`
+    // operator (the integral by default), the `m:sub`/`m:sup` limits
+    // and the `m:e` base.
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:nary><m:sub><m:r><m:t>0</m:t></m:r></m:sub><m:sup><m:r><m:t>1</m:t></m:r></m:sup><m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Nary {
+            op: "\u{222b}".to_owned(),
+            sub: vec![MathNode::TextRun("0".to_owned())],
+            sup: vec![MathNode::TextRun("1".to_owned())],
+            base: vec![MathNode::TextRun("x".to_owned())],
+        }],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn nary_zone_honors_the_chr_override() {
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:nary><m:naryPr><m:chr m:val="&#8721;"/></m:naryPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Nary {
+            op: "\u{2211}".to_owned(),
+            sub: Vec::new(),
+            sup: Vec::new(),
+            base: vec![MathNode::TextRun("x".to_owned())],
+        }],
+        unsupported: Vec::new(),
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
 fn omathpara_wrapper_is_transparent_with_noop_properties() {
     // The laundered campaign form of formula 1: the `m:oMathPara`
     // wrapper (transparent, R-16 L9) with the Word re-normalization

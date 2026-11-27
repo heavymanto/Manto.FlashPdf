@@ -221,6 +221,12 @@ impl FaceSpec {
         for c in ['(', ')'] {
             spec = spec.with_glyph(c, 512);
         }
+        // T29 (m:nary): the integral and the sum - advance 1024,
+        // ink [128, 896] x [-768, 2560] (height 1.625 em, center
+        // 0.4375 em above the baseline).
+        for c in ['\u{222b}', '\u{2211}'] {
+            spec = spec.with_glyph(c, 1024);
+        }
         spec = spec.with_ink('2', 128, 896, 0, 1792);
         for c in ['=', '+'] {
             spec = spec.with_ink(c, 256, 896, 384, 768);
@@ -228,6 +234,9 @@ impl FaceSpec {
         spec = spec.with_ink('-', 128, 384, 512, 640);
         for c in ['(', ')'] {
             spec = spec.with_ink(c, 128, 384, -512, 1792);
+        }
+        for c in ['\u{222b}', '\u{2211}'] {
+            spec = spec.with_ink(c, 128, 896, -768, 2560);
         }
         spec
     }
