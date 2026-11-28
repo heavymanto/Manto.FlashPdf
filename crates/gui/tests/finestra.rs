@@ -31,7 +31,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use batch::{BatchEvent, ExistingFiles};
 use eframe::egui::{Color32, Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
-use engine::EngineError;
 
 use gui::core::{OutputChoice, Session, SessionOptions, StatusState};
 use gui::finestra::Finestra;
@@ -163,6 +162,9 @@ fn the_theme_can_be_swapped_while_the_window_is_open() {
 fn the_row_list_draws_the_session_rows() {
     // The list is a pure carving of the injected session: names,
     // localized outcomes, times and the localized column headers.
+    // UX05: the four-column carving lives in the Single screen - the
+    // wizard review speaks Document/Folder/Size (§5.2, its own
+    // tests in `tests\wizard.rs`).
     let d = Scratch::new("rows");
     let alpha = d.docx("alpha.docx");
     let beta = d.docx("beta.docx");
@@ -174,6 +176,7 @@ fn the_row_list_draws_the_session_rows() {
         ms: 123,
     });
     let (mut f, ctx) = finestra(session, ThemeId::Dark);
+    f.scegli_layout(Layout::SingleScreen);
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let texts = solo_testi(&out);
@@ -234,9 +237,11 @@ fn the_column_headers_wear_the_screen_text_of_the_theme() {
     // on the white panel: invisible. The law: the headers paint in
     // the screen text color of the theme, on every theme (MantoPad
     // paints plain or weak text on its panels; the strong color is
-    // for the slider thumbs only, never for panel text).
+    // for the slider thumbs only, never for panel text). UX05: the
+    // four headers live in the Single screen list.
     for theme in ThemeId::ALL {
         let (mut f, ctx) = finestra(Session::new(options()), theme);
+        f.scegli_layout(Layout::SingleScreen);
         giro(&mut f, &ctx);
         let out = giro(&mut f, &ctx);
         let t = Token::di(theme, Tinta::Cool);
@@ -269,10 +274,12 @@ fn the_column_headers_wear_the_screen_text_of_the_theme() {
 }
 
 #[test]
-fn the_status_line_speaks_the_core_text_in_the_state_color() {
-    // At rest the ready line is painted in the ok green of the theme;
-    // a failure turns the line to the danger red. The whole sentence
-    // comes from the core (`status_text`), the shell only colors it.
+fn the_navigation_bar_speaks_the_state_line_in_the_muted_color() {
+    // UX05: the fused status strip is gone - the wizard's navigation
+    // bar speaks the state of the step (§5.1: "Ready · engine
+    // <version>" at rest) in the muted color of the theme. The
+    // ok/danger mapping of the core states stays pinned as a pure
+    // law below (`the_status_color_law_...`).
     let t = Token::di(ThemeId::Dark, Tinta::Cool);
     let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
     giro(&mut f, &ctx);
@@ -280,31 +287,8 @@ fn the_status_line_speaks_the_core_text_in_the_state_color() {
     assert!(
         testi(&out)
             .iter()
-            .any(|(s, c)| s.contains("Ready") && *c == t.ok),
-        "the ready line is painted in the ok color: {:?}",
-        solo_testi(&out)
-    );
-    let d = Scratch::new("failed");
-    let gamma = d.docx("gamma.docx");
-    let mut session = Session::new(options());
-    session.add_paths(&[gamma]).expect("the add plans");
-    session.apply(BatchEvent::Failed {
-        index: 0,
-        error: EngineError::Io("the disk is full".to_owned()),
-    });
-    // The sentence is the core's (here the summary of a closed run -
-    // the per-file line only speaks while the run is open); the law
-    // under test is that the window paints THAT sentence in the
-    // error color.
-    let line = session.status_text();
-    let (mut f, ctx) = finestra(session, ThemeId::Dark);
-    giro(&mut f, &ctx);
-    let out = giro(&mut f, &ctx);
-    assert!(
-        testi(&out)
-            .iter()
-            .any(|(s, c)| s == &line && *c == t.danger),
-        "the failure line {line:?} is painted in the danger color: {:?}",
+            .any(|(s, c)| s.contains("Ready · engine") && *c == t.muted),
+        "the resting line of the navigation bar is painted in the muted color: {:?}",
         solo_testi(&out)
     );
 }
@@ -334,10 +318,12 @@ fn the_status_color_law_maps_the_core_state_onto_the_tokens() {
 #[test]
 fn the_columns_and_the_status_follow_the_language() {
     // One door: `set_language` speaks for the window (columns) and
-    // for the session (the status line) together, so they can never
-    // diverge.
+    // for the navigation bar together, so they can never diverge.
+    // UX05: the four columns live in the Single screen list; the
+    // resting line is the engine line of the wizard's bar.
     let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
     f.set_language(Lang::It);
+    f.scegli_layout(Layout::SingleScreen);
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let texts = solo_testi(&out);
@@ -348,10 +334,8 @@ fn the_columns_and_the_status_follow_the_language() {
         );
     }
     assert!(
-        texts
-            .iter()
-            .any(|t| t.contains("Pronto: trascina o scegli i documenti .docx")),
-        "the status line speaks Italian: {texts:?}"
+        texts.iter().any(|t| t.contains("Pronto · motore")),
+        "the engine line of the bar speaks Italian: {texts:?}"
     );
 }
 

@@ -46,6 +46,18 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
     ctx.run(raw, |ctx| f.giro(ctx))
 }
 
+/// A scratch seed: one `.docx` file (UX05: the Convert door lives in
+/// the navigation bar of the REVIEW, never on the empty drop zone).
+fn session_con_documento() -> Session {
+    let dir = std::env::temp_dir().join(format!("gui-informazione-{}-alpha", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the scratch builds");
+    let seed = dir.join("alpha.docx");
+    std::fs::write(&seed, b"placeholder").expect("the seed writes");
+    let mut session = Session::new(options());
+    session.add_paths(&[seed]).expect("the add plans");
+    session
+}
+
 /// The text shapes of a pass.
 fn forme_testo(o: &FullOutput) -> Vec<&eframe::egui::epaint::TextShape> {
     fn visita<'a>(s: &'a Shape, v: &mut Vec<&'a eframe::egui::epaint::TextShape>) {
@@ -67,7 +79,9 @@ fn the_convert_door_wears_its_glyph_beside_the_word() {
     // The door of the window ALWAYS wears its bolt beside its word
     // (T15-icone-ter, and UX01 made it the design): one galley, the
     // bolt in the icon family, both sections at the door body (20).
-    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    // UX05: the door lives in the navigation bar of the review
+    // (§5.2), the primary of the step.
+    let mut f = Finestra::nuova(session_con_documento(), ThemeId::Dark);
     let ctx = Context::default();
     // The icon family must be installed BEFORE the measured pass
     // (`set_fonts` applies from the NEXT pass) and the bottom panels

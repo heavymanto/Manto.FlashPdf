@@ -43,6 +43,7 @@ use eframe::egui::{
 
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
+use gui::settings::Layout;
 use gui::tema::{ThemeId, Tinta, Token};
 
 /// The session the shell would build (the T15 shell's own options).
@@ -156,6 +157,7 @@ fn the_long_list_scrolls_under_a_fixed_header() {
         .collect();
     session.add_paths(&percorsi).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.scegli_layout(Layout::SingleScreen);
     let ctx = Context::default();
     ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
@@ -201,6 +203,7 @@ fn the_columns_keep_the_nwg_slots() {
     let lungo = d.docx("documento-con-un-nome-veramente-lungo-che-trabocca-la-colonna.docx");
     session.add_paths(&[corto, lungo]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.scegli_layout(Layout::SingleScreen);
     let ctx = Context::default();
     ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
@@ -276,6 +279,7 @@ fn the_scrollbar_of_the_long_list_is_solid_and_visible_at_rest() {
         let mut session = Session::new(options());
         session.add_paths(&percorsi).expect("the add plans");
         let mut f = Finestra::nuova(session, theme);
+        f.scegli_layout(Layout::SingleScreen);
         let ctx = Context::default();
         ctx.set_fonts(gui::fonti::definizioni());
         giro(&mut f, &ctx);

@@ -35,6 +35,18 @@ fn options() -> SessionOptions {
     }
 }
 
+/// A scratch seed: one `.docx` file (UX05: the Convert door lives in
+/// the navigation bar of the REVIEW, never on the empty drop zone).
+fn session_con_documento() -> Session {
+    let dir = std::env::temp_dir().join(format!("gui-ordine-{}-alpha", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the scratch builds");
+    let seed = dir.join("alpha.docx");
+    std::fs::write(&seed, b"placeholder").expect("the seed writes");
+    let mut session = Session::new(options());
+    session.add_paths(&[seed]).expect("the add plans");
+    session
+}
+
 /// One pass of the window, headless (the `tests\finestra.rs` pattern).
 fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
     let raw = RawInput {
@@ -72,8 +84,9 @@ fn the_convert_door_grew() {
     // «un po' più grande il tasto CONVERTI»: the body grows from 18
     // to 20 - bigger than the 18 px icons, still readable - and the
     // floor grows with it. UX01 made the bolt permanent; the body
-    // stays 20.
-    let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
+    // stays 20. UX05: the door lives in the navigation bar of the
+    // review (§5.2), the primary of the step.
+    let mut f = Finestra::nuova(session_con_documento(), ThemeId::Dark);
     let ctx = Context::default();
     ctx.set_fonts(gui::fonti::definizioni());
     // The bottom panels need a sizing pass on a fresh context.

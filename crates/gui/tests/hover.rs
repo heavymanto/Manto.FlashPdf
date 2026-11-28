@@ -122,9 +122,12 @@ fn colori_effettivi(t: &TextShape) -> Vec<Color32> {
 
 /// The law: `needle` (the label of a frame-less widget) keeps the
 /// screen text color of the theme while the pointer hovers it.
-fn la_scritta_resta_leggibile(needle: &str) {
+/// UX05: the frame-less labels of the wizard are the checkboxes of
+/// the drop zone (first step) and of the Output panel (review). The
+/// session is built fresh per theme (the seeds live on disk).
+fn la_scritta_resta_leggibile(needle: &str, costruisci: impl Fn() -> Session) {
     for theme in ThemeId::ALL {
-        let (mut f, ctx) = finestra(Session::new(options()), theme);
+        let (mut f, ctx) = finestra(costruisci(), theme);
         giro(&mut f, &ctx);
         let out = giro(&mut f, &ctx);
         let forma = forma_testo(&out, needle).expect("the label is drawn");
@@ -142,11 +145,21 @@ fn la_scritta_resta_leggibile(needle: &str) {
 }
 
 #[test]
-fn the_hovered_radio_keeps_its_label_readable() {
-    la_scritta_resta_leggibile("One PDF per document");
+fn the_hovered_checkbox_of_the_drop_zone_keeps_its_label_readable() {
+    la_scritta_resta_leggibile("Include subfolders when adding a folder", || {
+        Session::new(options())
+    });
 }
 
 #[test]
-fn the_hovered_checkbox_keeps_its_label_readable() {
-    la_scritta_resta_leggibile("Do not overwrite existing PDFs");
+fn the_hovered_checkbox_of_the_output_panel_keeps_its_label_readable() {
+    let dir = std::env::temp_dir().join(format!("gui-hover-{}-alpha", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the scratch builds");
+    let seed = dir.join("alpha.docx");
+    std::fs::write(&seed, b"placeholder").expect("the seed writes");
+    la_scritta_resta_leggibile("Overwrite existing PDFs", || {
+        let mut session = Session::new(options());
+        session.add_paths(&[seed.clone()]).expect("the add plans");
+        session
+    });
 }

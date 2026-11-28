@@ -213,10 +213,12 @@ fn corsa_pulita(input: &[PathBuf]) -> Copione {
 
 #[test]
 fn the_action_row_and_the_output_panel_speak() {
-    // The composition surface is drawn on every pass: the action
-    // buttons (localized), the filter row, the destination panel with
-    // its radio choice and skip policy, the open-folder button. The
-    // captions come from the catalog, never hardcoded.
+    // UX05 (§5.2): the review speaks - the list card (its header with
+    // the count, the filter field, Add more and Clear all), the
+    // Output panel (the mode cards, the flags, the destination with
+    // its Choose door) and the navigation bar (Back and the Convert
+    // door with its count). The captions come from the catalog,
+    // never hardcoded.
     let d = Scratch::new("azione-row");
     let alpha = d.docx("alpha.docx");
     let mut session = Session::new(options());
@@ -228,17 +230,20 @@ fn the_action_row_and_the_output_panel_speak() {
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
-        "Add documents",
-        "Add folder",
-        "Name filter:",
-        "Include subfolders",
-        "Refresh",
+        "1 document",
+        "Filter by name",
+        "Add more",
+        "Clear all",
+        "Document",
+        "Folder",
+        "Size",
+        "Output",
         "One PDF per document",
         "One merged PDF",
-        "Do not overwrite existing PDFs",
-        "Convert",
-        "Open folder",
-        "Destination:",
+        "Overwrite existing PDFs",
+        "Destination",
+        "Back",
+        "Convert 1 document",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
@@ -250,10 +255,14 @@ fn the_action_row_and_the_output_panel_speak() {
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
-        "Aggiungi documenti",
-        "Aggiungi cartella",
-        "Converti",
-        "Apri cartella",
+        "1 documento",
+        "Filtra per nome",
+        "Aggiungi altri",
+        "Svuota elenco",
+        "Un PDF per documento",
+        "Sovrascrivi i PDF esistenti",
+        "Indietro",
+        "Converti 1 documento",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),

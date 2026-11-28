@@ -1,0 +1,571 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU
+// Affero General Public License along with this program.
+// If not, see <https://www.gnu.org/licenses/>.
+
+//! UX05 RED: the wizard speaks the screens of REDESIGN_UI.md §5 - one
+//! step at a time over the SAME state of the Single screen. Step 1:
+//! the drop zone (Empty). Step 1b: the review, list on the left and
+//! the Output panel on the right (Ready). Step 2: the converting card
+//! with the live counter, the four metrics and the "Just converted"
+//! rows (Converting) - SKIPPED when the run resolves under the
+//! threshold (the speed is the message). Step 3: the summary that
+//! reuses the metric tiles (Done). The navigation bar closes every
+//! step: Back, the state, the hint, the primary door. Headless
+//! pattern of `tests\singola.rs`.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use batch::{BatchEvent, BatchPlan, ExistingFiles};
+use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
+
+use gui::core::{Session, SessionOptions};
+use gui::finestra::{CorpoDelWorker, Finestra, ToUi};
+use gui::tema::ThemeId;
+
+fn options() -> SessionOptions {
+    SessionOptions {
+        pattern: None,
+        recursive: true,
+        existing: ExistingFiles::Overwrite,
+    }
+}
+
+/// A scratch directory of this test only (Sacra 2: isolation).
+struct Scratch {
+    root: PathBuf,
+}
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("gui-wizard-{}-{}-{}", tag, std::process::id(), n));
+        fs::create_dir_all(&root).expect("the scratch directory builds");
+        Scratch { root }
+    }
+
+    fn docx(&self, name: &str) -> PathBuf {
+        let path = self.root.join(name);
+        fs::write(&path, b"placeholder").expect("the seed writes");
+        path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// The wizard window over a session (the layout default is the
+/// wizard; no switch, no toast).
+fn finestra(session: Session) -> (Finestra, Context) {
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    (Finestra::nuova(session, ThemeId::Dark), ctx)
+}
+
+/// One pass of the window, headless.
+fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// The visible texts of a pass.
+fn solo_testi(o: &FullOutput) -> Vec<String> {
+    fn visita(s: &Shape, v: &mut Vec<String>) {
+        match s {
+            Shape::Text(t) => v.push(t.galley.text().to_string()),
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+/// One report row: the input, the pages and the optional fallback
+/// decision (a Done row that speaks a reason).
+fn report_row(percorso: &std::path::Path, motivo: bool) -> batch::FileReport {
+    batch::FileReport {
+        input: percorso.to_path_buf(),
+        status: batch::FileStatus::Converted { pages: 2, ms: 10 },
+        decision: if motivo {
+            engine::FallbackDecision::Fallback(vec![engine::FallbackReason {
+                feature: docx_model::Feature::Table,
+                location: "body[0]".to_owned(),
+            }])
+        } else {
+            engine::FallbackDecision::Convert
+        },
+    }
+}
+
+/// A worker body that resolves the whole plan at once (a FAST run):
+/// every document converts, the middle one carries a fallback reason.
+fn corpo_veloce(piani: Arc<Mutex<Vec<BatchPlan>>>) -> CorpoDelWorker {
+    Arc::new(move |rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        let piani = piani.clone();
+        std::thread::spawn(move || {
+            for piano in rx {
+                piani.lock().unwrap().push(piano.clone());
+                for (i, _) in piano.entries.iter().enumerate() {
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 2,
+                        ms: 100,
+                    }));
+                }
+                let righe = piano
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, voce)| report_row(&voce.input, i % 2 == 1))
+                    .collect();
+                let _ = a_casa.send(ToUi::Report(batch::BatchReport {
+                    rows: righe,
+                    merged: None,
+                }));
+                ctx.request_repaint();
+            }
+        });
+    })
+}
+
+/// A worker body that converts the first two documents of the plan
+/// and then WAITS for the release flag before closing the run with
+/// the report: the window stays in flight (step 2 on screen) for as
+/// long as the test needs it.
+fn corpo_in_sospeso(rilascio: Arc<AtomicBool>) -> CorpoDelWorker {
+    Arc::new(move |rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        let rilascio = rilascio.clone();
+        std::thread::spawn(move || {
+            for piano in rx {
+                for (i, _voce) in piano.entries.iter().enumerate().take(2) {
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 2,
+                        ms: 40,
+                    }));
+                    ctx.request_repaint();
+                }
+                let _ = a_casa.send(ToUi::Event(BatchEvent::Started {
+                    index: 2,
+                    total: piano.entries.len(),
+                    input: piano.entries[2].input.clone(),
+                }));
+                ctx.request_repaint();
+                while !rilascio.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                let righe = piano
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, voce)| report_row(&voce.input, i % 2 == 1))
+                    .collect();
+                let _ = a_casa.send(ToUi::Report(batch::BatchReport {
+                    rows: righe,
+                    merged: None,
+                }));
+                ctx.request_repaint();
+            }
+        });
+    })
+}
+
+#[test]
+fn the_first_step_paints_the_drop_zone() {
+    // §5.1: with no documents the whole content is the drop zone -
+    // the dashed card that invites the drop, its two doors and the
+    // subfolders checkbox. The navigation bar speaks the state
+    // ("Ready · engine <version>"), the hint ("Add documents to
+    // continue") and keeps Back and Next disabled. The input row of
+    // the Single screen does not live here.
+    let (mut f, ctx) = finestra(Session::new(options()));
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in [
+        "Drop Word documents here",
+        "Single files or whole folders",
+        "Add documents",
+        "Add folder",
+        "Include subfolders when adding a folder",
+        "Back",
+        "Next",
+        "Add documents to continue",
+    ] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the drop zone carries {atteso:?}: {testi:?}"
+        );
+    }
+    assert!(
+        testi.iter().any(|t| t.contains("Ready · engine")),
+        "the bar speaks the engine line: {testi:?}"
+    );
+    // The input row belongs to the Single screen only (§6.1): no
+    // filter field, no refresh door in the wizard's first step.
+    assert!(
+        !testi.iter().any(|t| t.contains("Filter by name")),
+        "no filter field in the first step: {testi:?}"
+    );
+    // And no Convert door: with nothing to convert the primary stays
+    // a disabled Next (§5.1).
+    assert!(
+        !testi
+            .iter()
+            .any(|t| t.contains("\u{26A1}") && t.contains("Convert")),
+        "no Convert door before the documents: {testi:?}"
+    );
+}
+
+#[test]
+fn the_documents_move_the_wizard_to_the_review() {
+    // §5.2: with documents aboard the content becomes the review -
+    // the list card on the left (its header with the count, the
+    // filter field, Add more, the refresh and Clear all; the table
+    // Document/Folder/Size with the remove door per row; the drop
+    // note at its foot) and the Output panel on the right. The
+    // navigation bar speaks the summary and the primary Convert
+    // door with its count.
+    let d = Scratch::new("review");
+    let alpha = d.docx("alpha.docx");
+    let beta = d.docx("beta.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[alpha, beta]).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in [
+        "2 documents",
+        "Document",
+        "Folder",
+        "Size",
+        "alpha.docx",
+        "beta.docx",
+        "Filter by name",
+        "Add more",
+        "Clear all",
+        "Drop more files or folders anywhere in this window",
+        "Output",
+        "One PDF per document",
+        "One merged PDF",
+        "Overwrite existing PDFs",
+        "Back",
+        "Convert 2 documents",
+    ] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the review carries {atteso:?}: {testi:?}"
+        );
+    }
+    // The remove door per row (the × of the window close also
+    // speaks, the rows add their own).
+    let porte = testi.iter().filter(|t| t.as_str() == "\u{00D7}").count();
+    assert!(porte >= 2, "every row carries its remove door: {testi:?}");
+    // The size of a seed speaks (11 bytes of placeholder).
+    assert!(
+        testi.iter().any(|t| t.contains("11 bytes")),
+        "the size column speaks the bytes: {testi:?}"
+    );
+}
+
+#[test]
+fn the_remove_door_takes_the_row_out_of_the_list() {
+    // §5.2: the × of a row removes it from the list (and from the
+    // plan). The removal survives a refresh: the file left the
+    // input, not just the view.
+    let d = Scratch::new("remove");
+    let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    f.rimuovi_documento(1);
+    let righe = f.session().rows();
+    assert_eq!(righe.len(), 2, "the row left the list");
+    assert!(
+        righe.iter().all(|r| r.name != "b.docx"),
+        "the middle row is the one that left"
+    );
+    assert_eq!(
+        f.session().plan().expect("the plan lives").entries.len(),
+        2,
+        "the plan follows the list"
+    );
+    // The removal survives a refresh.
+    f.aggiorna();
+    assert_eq!(
+        f.session().rows().len(),
+        2,
+        "the removed file does not come back with the refresh"
+    );
+    // The paint follows: two rows, two remove doors.
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t == "2 documents"),
+        "the header speaks the new count: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t.contains("b.docx")),
+        "the removed name left the screen: {testi:?}"
+    );
+}
+
+#[test]
+fn the_converting_step_paints_the_progress_card() {
+    // §5.3: while a run is open (and past the skip threshold) the
+    // content is the progress card - the Converting label, the big
+    // mono counter with the total, the percentage, the four metrics
+    // (Elapsed, Remaining, Avg per document, With fallback) - and
+    // under it the "Just converted" card with the last resolved
+    // rows. The navigation bar keeps Cancel (RB-3: disabled until
+    // the backend speaks), the stopping note, the auto-advance note
+    // and a disabled Next.
+    let d = Scratch::new("converting");
+    let percorsi: Vec<_> = ["alpha.docx", "beta.docx", "gamma.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let rilascio: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo_in_sospeso(rilascio.clone()));
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    // The threshold at zero: the converting screen speaks at once.
+    f.imposta_soglia_passo_2(0);
+    f.converti(&ctx);
+    let inizio = std::time::Instant::now();
+    while f.session().progress().done < 2 {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted events came home"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in [
+        "Converting",
+        "2 / 3",
+        "66%",
+        "Elapsed",
+        "Remaining",
+        "Avg per document",
+        "With fallback",
+        "Just converted",
+        "alpha.docx",
+        "beta.docx",
+        "Cancel",
+        "Stopping keeps the PDFs already written",
+        "Opens automatically when done",
+        "Next",
+    ] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the converting step carries {atteso:?}: {testi:?}"
+        );
+    }
+    // The run is still open: the summary has not spoken yet.
+    assert!(f.in_corsa(), "the run waits for the release");
+    assert!(
+        !testi.iter().any(|t| t.contains("Conversion complete")),
+        "no summary while the run is open: {testi:?}"
+    );
+    // Release: the run resolves and the wizard advances by itself.
+    rilascio.store(true, Ordering::SeqCst);
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Conversion complete")),
+        "the wizard advanced to the summary by itself: {testi:?}"
+    );
+}
+
+#[test]
+fn a_fast_run_skips_the_converting_step() {
+    // §5.3, "Lotti molto veloci": a run that resolves under the
+    // threshold never shows the converting card - the wizard walks
+    // from the review straight to the summary (the speed is the
+    // message). The threshold is a constant the test can raise to
+    // make the skip certain.
+    let d = Scratch::new("skip");
+    let percorsi: Vec<_> = ["alpha.docx", "beta.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
+    let corpo = corpo_veloce(piani.clone());
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    // The default threshold is the ~1 s of the spec.
+    assert_eq!(
+        f.soglia_passo_2(),
+        1000,
+        "the skip threshold defaults to the second of the spec"
+    );
+    // A threshold the machine cannot outrun: the skip is certain.
+    f.imposta_soglia_passo_2(60_000);
+    f.converti(&ctx);
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        let out = giro(&mut f, &ctx);
+        let testi = solo_testi(&out);
+        assert!(
+            !testi.iter().any(|t| t.contains("Just converted")),
+            "the converting card never speaks under the threshold: {testi:?}"
+        );
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Conversion complete")),
+        "the wizard landed on the summary: {testi:?}"
+    );
+}
+
+#[test]
+fn the_summary_shares_the_tiles_and_speaks_the_hero() {
+    // §5.4: the summary reuses the metric tiles of the Single
+    // screen (the two views must look alike) and opens with the hero
+    // card: the completion line, the headline with the PDFs and the
+    // time, the saved-to line and the Open output folder door. The
+    // navigation bar speaks Back to list, Convert again and New
+    // batch.
+    let d = Scratch::new("summary");
+    let percorsi: Vec<_> = ["alpha.docx", "beta.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
+    let corpo = corpo_veloce(piani.clone());
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    f.converti(&ctx);
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in [
+        "Conversion complete",
+        "PDFs in",
+        "Saved to",
+        "Open output folder",
+        "Documents",
+        "Converted",
+        "Elapsed",
+        "Avg per document",
+        "Back to list",
+        "Convert again",
+        "New batch",
+    ] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the summary carries {atteso:?}: {testi:?}"
+        );
+    }
+}
+
+#[test]
+fn back_returns_to_the_drop_zone_without_emptying() {
+    // §5.2: Back from the review returns to the drop zone WITHOUT
+    // touching the list; the Next door walks back to the review. The
+    // list is the state, the step is the view.
+    let d = Scratch::new("back");
+    let alpha = d.docx("alpha.docx");
+    let beta = d.docx("beta.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[alpha, beta]).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    assert!(
+        solo_testi(&out).iter().any(|t| t.contains("2 documents")),
+        "the review speaks first"
+    );
+    // Back: the drop zone again, the list intact.
+    f.torna_al_passo_uno();
+    assert_eq!(
+        f.session().rows().len(),
+        2,
+        "Back never empties the list (§5.2)"
+    );
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Drop Word documents here")),
+        "Back lands on the drop zone: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t.contains("2 documents")),
+        "the review left the screen: {testi:?}"
+    );
+    // Next: the review again, with its documents.
+    f.torna_alla_revisione();
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("2 documents")),
+        "Next returns to the review: {testi:?}"
+    );
+}
