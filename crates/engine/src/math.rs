@@ -147,6 +147,10 @@ pub(crate) struct MathFaces {
     /// WITH the line gap (T31f): the zone's line rooms read it like
     /// the text lines do (R-02).
     pub ascent_em: f64,
+    /// The BARE hhea ascent in em, without the line gap (T31g-4):
+    /// the fraction's den attaches at this one (the gap is not part
+    /// of a structure's internal geometry - the gap-once law).
+    pub bare_ascent_em: f64,
     /// The hhea line gap in em (87/2048 on the real face, T31g-1):
     /// ONE gap per zone line, in the closing room - never a row
     /// stacking height (the row pitch stays at the bare hhea).
@@ -447,8 +451,12 @@ impl<'a> Composer<'a> {
                     let bar_bottom_pt = -BAR_BOTTOM_EM * size_pt;
                     let bar_top_pt = bar_bottom_pt - BAR_THICKNESS_EM * size_pt;
                     let num_baseline = bar_top_pt - (self.faces.descent_em + BAR_GAP_EM) * size_pt;
+                    // T31g-4: the den attaches at the BARE ascent -
+                    // the line gap is not part of the fraction's
+                    // internal geometry (the gap-once law; the
+                    // golden's measured num-den gap is 15.10 pt).
                     let den_baseline =
-                        bar_bottom_pt + (self.faces.ascent_em + BAR_GAP_EM) * size_pt;
+                        bar_bottom_pt + (self.faces.bare_ascent_em + BAR_GAP_EM) * size_pt;
                     let num = self.sub(num, size_pt, num_baseline);
                     let den = self.sub(den, size_pt, den_baseline);
                     let bar_width_tw = num.width_tw().max(den.width_tw()) + gap_tw(size_tw);
