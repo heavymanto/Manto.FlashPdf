@@ -4725,6 +4725,16 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
         if let Some((_, last)) = lines.last() {
             total += descent_tw(&last.metrics);
         }
+        // T31i-c-1 (law L-CELL-AFTER): the LAST paragraph's
+        // trailing `after` joins the natural stack - the twin of
+        // the T28s-bis L-BEFORE 2 leading-before law. Measured on
+        // the real 2608.30231v1 transition table (the Compact
+        // style, before/after 36: LibreOffice's 18.1 pt pitch
+        // against our 15.6); the corpus is immune by census (zero
+        // cell paragraphs with a nonzero after).
+        total += cell.paragraphs[lines.last().expect("checked above").0]
+            .spacing_after_tw
+            .max(0);
         return total;
     }
     // The block walk (T22b): `bottom` is the last block's content
@@ -4733,6 +4743,9 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
     let mut bottom = 0i32;
     let mut last_baseline = 0i32;
     let mut prev: Option<CellBlock> = None;
+    // T31i-c-1: the trailing `after` of the cell's LAST paragraph
+    // (a nested table as the final block owns none).
+    let mut trailing_after = 0i32;
     for block in &cell.blocks {
         match *block {
             CellBlock::Paragraph(pp) => {
@@ -4779,8 +4792,10 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                             .expect("a cell paragraph has lines")
                             .metrics,
                     );
+                trailing_after = para.spacing_after_tw.max(0);
             }
             CellBlock::Table(t) => {
+                trailing_after = 0;
                 let nested = &tables[t];
                 let bt = table_border_tw(nested);
                 let rows_sum: i32 = nested.rows.iter().map(|row| row.height_tw).sum();
@@ -4807,7 +4822,7 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
         }
         prev = Some(*block);
     }
-    bottom
+    bottom + trailing_after
 }
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away

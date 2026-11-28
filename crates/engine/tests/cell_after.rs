@@ -21,11 +21,12 @@
 //! The black-box evidence is the transition table of the real
 //! 2608.30231v1 (the paper of the ADV1 series): the Compact style
 //! carries before/after 36 tw each and LibreOffice renders the
-//! data rows at an 18.1 pt pitch = 1.8 + 13.8 (the math zone room)
-//! + 1.8 (the after) + 0.7 (the fallback-face room, a separate
-//! law), while the engine dropped the after and rendered 15.6 pt
-//! (`TMP\t31\t31i\verbale-t31ib.md`, the compact0/compact200 probes
-//! isolated the components: pitch = room + before + after).
+//! data rows at an 18.1 pt pitch (1.8 before, 13.8 math zone room,
+//! 1.8 after, 0.7 fallback-face room - a separate law), while the
+//! engine dropped the after and rendered 15.6 pt (the verbale
+//! `TMP\t31\t31i\verbale-t31ib.md`: the compact0 and compact200
+//! probes isolated the components, pitch = room, before and
+//! after).
 //!
 //! Census of immunity: zero cell paragraphs with a nonzero after
 //! across the 38 table-bearing corpus documents
@@ -104,8 +105,7 @@ fn the_row_height_includes_the_trailing_after() {
     let composed = fixture(&dir, &one_cell_table(&paragraph));
     assert_eq!(composed.tables.len(), 1);
     assert_eq!(
-        composed.tables[0].rows[0].height_tw,
-        520,
+        composed.tables[0].rows[0].height_tw, 520,
         "A 176 + before 100 + D 44 + after 200"
     );
 }
@@ -125,13 +125,9 @@ fn multi_paragraph_cell_counts_only_the_last_after() {
         r#"<w:p><w:pPr><w:spacing w:before="0" w:after="250"/></w:pPr>{}</w:p>"#,
         run("two")
     );
-    let composed = fixture(
-        &dir,
-        &one_cell_table(&(paragraph1.clone() + &paragraph2)),
-    );
+    let composed = fixture(&dir, &one_cell_table(&(paragraph1.clone() + &paragraph2)));
     assert_eq!(
-        composed.tables[0].rows[0].height_tw,
-        740,
+        composed.tables[0].rows[0].height_tw, 740,
         "A 176 + boundary (44 + 176 + 50) + D 44 + the last after 250"
     );
 }
