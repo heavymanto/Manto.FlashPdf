@@ -5604,7 +5604,12 @@ impl FontTable {
             symbol_font: crate::math::FALLBACK_FONT,
             lucida,
             lucida_font: crate::math::FALLBACK2_FONT,
-            ascent_em: f64::from(metrics.hhea.ascender) / f64::from(metrics.units_per_em),
+            // T31f: the line rooms of a math zone read the hhea
+            // ascent WITH the line gap - the R-02 convention the
+            // text lines use (the parametric probe: LibreOffice's
+            // flat zone line box is 2355/2048 x 12, gap included).
+            ascent_em: f64::from(metrics.hhea.ascender + metrics.hhea.line_gap)
+                / f64::from(metrics.units_per_em),
             descent_em: f64::from(-metrics.hhea.descender) / f64::from(metrics.units_per_em),
         };
         let mut composed = crate::math::compose_zone(zone, &faces);
