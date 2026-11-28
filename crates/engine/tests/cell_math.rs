@@ -163,7 +163,7 @@ fn mixed_cell_grafts_the_zone_onto_the_text() {
     let paragraph = format!(
         concat!(
             r#"<w:p>{}"#,
-            r#"<m:oMath><m:r><m:t>y</m:t></m:r></m:oMath>"#,
+            r#"<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>"#,
             r#"{}</w:p>"#,
         ),
         run("a "),
@@ -180,17 +180,13 @@ fn mixed_cell_grafts_the_zone_onto_the_text() {
     );
     let line = &paragraph.lines[0];
     assert_eq!(line.math.len(), 1, "the zone grafts");
-    assert_eq!(line.math[0].atoms.len(), 1, "the y atom composes");
+    assert_eq!(line.math[0].atoms.len(), 1, "the x atom composes");
     assert_eq!(
         line.runs.len(),
         2,
         "the pre and the post text runs share the graft line"
     );
-    assert_eq!(
-        line.glyphs.len(),
-        4,
-        "a, space, space, b on the graft line"
-    );
+    assert_eq!(line.glyphs.len(), 4, "a, space, space, b on the graft line");
     assert!(
         reasons(&composed)
             .iter()

@@ -1446,7 +1446,13 @@ pub(crate) fn compose_document(
                     // text column (the full filo, margins removed).
                     let filo =
                         page.width.get() - page.margins.left.get() - page.margins.right.get();
-                    if let Some(index) = compose_table(
+                    // T31c: the table-level math reason now reads what
+                    // the cell composition could NOT resolve (the
+                    // guard failures and the out-of-perimeter
+                    // constructs) instead of the blind T27a walk - a
+                    // zone that composes discharges its reason.
+                    let mut cell_math: Vec<String> = Vec::new();
+                    let table_index = compose_table(
                         docx_table,
                         section_index,
                         styles,
@@ -1458,7 +1464,9 @@ pub(crate) fn compose_document(
                         None,
                         Some(filo),
                         &mut tables,
-                    )? {
+                        &mut cell_math,
+                    )?;
+                    if let Some(index) = table_index {
                         if let Some(props) = &docx_table.props.floating {
                             tables[index].top_float = Some((
                                 props.tblp_x.map(|tw| tw.get()).unwrap_or_default(),
@@ -1466,6 +1474,25 @@ pub(crate) fn compose_document(
                             ));
                         }
                         blocks.push(FlowBlock::Table(index));
+                    }
+                    // T27a/T31c: a math zone inside a cell (or a
+                    // nested table) that did not resolve keeps its
+                    // honest `Feature::Math` reason at the table's
+                    // body location, once per name - the names now
+                    // come from the cell composition itself (a zone
+                    // that composes discharges; the out-of-perimeter
+                    // kinds stay). A table that did not compose at
+                    // all falls back to the blind model walk.
+                    let unresolved = if table_index.is_some() {
+                        cell_math
+                    } else {
+                        table_math(block)
+                    };
+                    for name in unresolved {
+                        fallback_reasons.push(FallbackReason {
+                            feature: Feature::Math(name),
+                            location: format!("body[{block_index}]"),
+                        });
                     }
                 }
                 // T19: an image inside a cell does not place (the
@@ -1491,16 +1518,6 @@ pub(crate) fn compose_document(
                 if notes.endnote {
                     fallback_reasons.push(FallbackReason {
                         feature: Feature::Endnote,
-                        location: format!("body[{block_index}]"),
-                    });
-                }
-                // T27a: a math zone inside a cell (or a nested table)
-                // renders nothing yet - the honest `Feature::Math`
-                // reasons at the table's body location, once per name
-                // (the zone element plus the out-of-perimeter kinds).
-                for name in table_math(block) {
-                    fallback_reasons.push(FallbackReason {
-                        feature: Feature::Math(name),
                         location: format!("body[{block_index}]"),
                     });
                 }
@@ -3794,6 +3811,11 @@ struct CellContext<'a> {
     shaper: &'a Shaper,
     fonts: &'a mut FontTable,
     tables: &'a mut Vec<ComposedTable>,
+    /// The math names that stay honest in this table's cells (T31c):
+    /// the zone element of a guard-failed zone plus the
+    /// out-of-perimeter constructs of every zone - composed or not -
+    /// nested tables included. The table-level reason reads it.
+    math_names: &'a mut Vec<String>,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -3834,6 +3856,7 @@ fn compose_table(
     floating: Option<(i32, i32)>,
     available_tw: Option<i32>,
     tables: &mut Vec<ComposedTable>,
+    math_names: &mut Vec<String>,
 ) -> Result<Option<usize>, EngineError> {
     if table.grid.is_empty() {
         return Ok(None);
@@ -3955,6 +3978,7 @@ fn compose_table(
                         shaper,
                         fonts,
                         tables,
+                        math_names,
                     },
                     section,
                     start_tw,
@@ -4281,6 +4305,7 @@ fn compose_cell_blocks(
                     Some((left_rel, tblp_y)),
                     None,
                     &mut *ctx.tables,
+                    &mut *ctx.math_names,
                 )? {
                     blocks.push(layout::CellBlock::Table(index));
                     // T28o law O1 (errata of the T28m M3c): the
@@ -4330,6 +4355,7 @@ fn compose_cell_blocks(
                     None,
                     None,
                     &mut *ctx.tables,
+                    &mut *ctx.math_names,
                 )? {
                     Some(index) => {
                         blocks.push(layout::CellBlock::Table(index));
@@ -4409,19 +4435,20 @@ fn compose_cell_paragraph(
     };
 
     let fonts = &mut *ctx.fonts;
+    let math_names = &mut *ctx.math_names;
     let mut flow_lines: Vec<LineFlow> = Vec::new();
     let mut placed_lines: Vec<ComposedLine> = Vec::new();
-    // T27b: a math zone in a cell does not compose (the table-level
-    // `Feature::Math` reason of T27a owns it, zero instances); the
-    // zone-free view keeps the T27a pilcrow when nothing remains.
+    // T31c: the cell composes its math zones with the body's own
+    // inline-flow law (T27b display form + the T29c graft) - the
+    // papers carry dozens of them (06399: 22 zones in cells, 30231:
+    // 21). A zone the guard probe rejects keeps the honest pilcrow
+    // and its name in `math_names` (the table-level reason); a zone
+    // that composes discharges the zone-element name, its
+    // out-of-perimeter constructs stay.
     let segment_list = segments(paragraph);
-    let kept = segments_without_math(&segment_list);
-    if kept.is_empty() {
-        let (flow, placed) = walk.pilcrow(fonts)?;
-        flow_lines.push(flow);
-        placed_lines.push(placed);
-    }
-    for (number, segment) in kept.iter().enumerate() {
+    let mut graft: Option<(usize, i32)> = None;
+    let mut produced = false;
+    for (number, segment) in segment_list.iter().enumerate() {
         // T28r law L-A: the empty segment a LEADING hard page break
         // opens costs no line - when the row lands whole on the page
         // the break opens (the real DDS1 INTERESSI shape, the fit
@@ -4430,7 +4457,102 @@ fn compose_cell_paragraph(
         // row identically with and without the break). The break
         // itself still closes no page in a cell - a declared gap:
         // the fit coincided on the only real instance.
-        if number == 0 && segment.chunks.is_empty() && segment.closes_page && kept.len() > 1 {
+        if number == 0 && segment.chunks.is_empty() && segment.closes_page && segment_list.len() > 1
+        {
+            continue;
+        }
+        // The body's trailing-empty-segment law, narrowed to the
+        // cell: an empty segment after a COMPOSED ZONE owns no line
+        // (the pilcrow would ride below the zone). After an image
+        // segment the empty segment stays - unlike the body, a cell
+        // image places no line of its own (T19), so the trailing
+        // segment is the paragraph's only line.
+        if segment.chunks.is_empty()
+            && segment.image.is_none()
+            && segment.math.is_none()
+            && !segment.closes_page
+            && number > 0
+            && segment_list[number - 1].math.is_some()
+        {
+            continue;
+        }
+        if let Some(zone) = &segment.math {
+            // The T27b/T29c composition, mirrored from the body walk.
+            let first = if number == 0 {
+                first_box.as_ref()
+            } else {
+                None
+            };
+            match fonts.compose_math(ctx.store, zone)? {
+                Some(composed) => {
+                    let mut render = composed.render;
+                    let zone_w_pt = f64::from(render.width_tw.get()) / 20.0;
+                    let fits = match graft {
+                        Some((index, box_w)) => {
+                            let fill_pt = placed_lines[index].width_pt;
+                            fill_pt + zone_w_pt <= f64::from(box_w) / 20.0
+                        }
+                        None => false,
+                    };
+                    if fits {
+                        let (index, box_w) = graft.expect("checked above");
+                        let fill_pt = placed_lines[index].width_pt;
+                        let origin_rel = 2 + round_twips(fill_pt);
+                        let after = placed_lines[index].glyphs.len();
+                        for atom in &mut render.atoms {
+                            atom.x_tw = Twips::new(atom.x_tw.get() + origin_rel);
+                        }
+                        for bar in &mut render.bars {
+                            bar.x0_tw = Twips::new(bar.x0_tw.get() + origin_rel);
+                            bar.x1_tw = Twips::new(bar.x1_tw.get() + origin_rel);
+                        }
+                        render.graft = Some(MathGraft {
+                            after,
+                            origin_rel_tw: origin_rel,
+                            width_tw: render.width_tw.get(),
+                        });
+                        placed_lines[index].math.push(render);
+                        placed_lines[index].width_pt += zone_w_pt;
+                        flow_lines[index].metrics = merge_metrics(
+                            flow_lines[index].metrics,
+                            LineMetrics {
+                                ascent_pt: composed.box_ascent_pt,
+                                descent_pt: composed.box_descent_pt,
+                                single_tw: 0,
+                            },
+                        );
+                        graft = Some((index, box_w));
+                    } else {
+                        let (flow, placed) = walk.math_line(
+                            render,
+                            composed.box_ascent_pt,
+                            composed.box_descent_pt,
+                            first,
+                            fonts,
+                        )?;
+                        let box_w = flow.box_width_tw;
+                        flow_lines.push(flow);
+                        placed_lines.push(placed);
+                        graft = Some((flow_lines.len() - 1, box_w));
+                    }
+                    produced = true;
+                    // The discharge: only the out-of-perimeter
+                    // constructs of a composed zone stay honest.
+                    merge_math_names(math_names, &zone.unsupported);
+                }
+                None => {
+                    // The guard probe failed (the hermetic fixtures
+                    // without the math faces): the pilcrow line and
+                    // the full honest list, exactly the T27a shape.
+                    graft = None;
+                    let (flow, placed) = walk.pilcrow(fonts)?;
+                    flow_lines.push(flow);
+                    placed_lines.push(placed);
+                    produced = true;
+                    push_math_name(math_names, "m:oMath");
+                    merge_math_names(math_names, &zone.unsupported);
+                }
+            }
             continue;
         }
         // T19: cell composition places no image - the
@@ -4441,58 +4563,93 @@ fn compose_cell_paragraph(
         }
         // T18c: tabs inside cells keep the space mirror (a
         // declared lacuna of the passo-0 census).
-        let chunks = mirror_tabs(&segment.chunks);
-        let (shape_runs, line_runs) = walk.runs(&chunks, fonts)?;
-        let shaped = if shape_runs.is_empty() {
-            None
-        } else {
-            Some(ctx.shaper.shape(&shape_runs)?)
-        };
-        match &shaped {
-            None => {
-                let (flow, placed) = walk.pilcrow(fonts)?;
-                flow_lines.push(flow);
-                placed_lines.push(placed);
-            }
-            Some(shaped) => {
-                // T28l: the first line of the FIRST segment breaks
-                // against its own width when the paragraph owns a
-                // first-line box (the body law, mirrored).
-                let broken = if number == 0
-                    && let Some(first) = first_box.as_ref()
-                {
-                    shaped.break_lines_justify_with(
-                        first.width_pt,
-                        walk.width_pt,
-                        walk.compression(),
-                    )
-                } else {
-                    shaped.break_lines_justify_with(
-                        walk.width_pt,
-                        walk.width_pt,
-                        walk.compression(),
-                    )
-                };
-                if broken.is_empty() {
-                    let (flow, placed) = walk.pilcrow(fonts)?;
-                    flow_lines.push(flow);
-                    placed_lines.push(placed);
-                } else {
-                    for (index, line) in broken.iter().enumerate() {
-                        // T28l: the first-line box belongs to the
-                        // paragraph's first line only.
-                        let first = if number == 0 && index == 0 {
-                            first_box.as_ref()
-                        } else {
-                            None
-                        };
-                        let (flow, placed) = walk.line(shaped, line, &line_runs, first, fonts)?;
-                        flow_lines.push(flow);
-                        placed_lines.push(placed);
-                    }
+        let mirrored = mirror_tabs(&segment.chunks);
+        // T29c mirrored: a plain text segment after a grafted zone
+        // (or a zone's own line) continues on that line - its first
+        // line breaks against the remaining width and merges into
+        // the graft line when it fits.
+        let can_graft = graft.is_some() && !segment.chunks.is_empty();
+        let pairs = if can_graft {
+            let (index, box_w) = graft.expect("checked above");
+            let fill_pt = placed_lines[index].width_pt;
+            let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
+            let synthetic = FirstLineBox {
+                left_tw: walk.box_left_tw,
+                width_tw: round_twips(remaining_pt),
+                width_pt: remaining_pt,
+            };
+            let mut grafted = compose_segment(&walk, &mirrored, 0, Some(&synthetic), fonts)?;
+            let first_fits = grafted.first().is_some_and(|(_, placed)| {
+                !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
+            });
+            if first_fits {
+                let (add_flow, add) = grafted.remove(0);
+                let run_base = placed_lines[index].runs.len();
+                let glyph_base = placed_lines[index].glyphs.len();
+                placed_lines[index].runs.extend(add.runs);
+                for mut glyph in add.glyphs {
+                    glyph.run += run_base;
+                    placed_lines[index].glyphs.push(glyph);
+                }
+                for mut span in add.actual {
+                    span.start += glyph_base;
+                    span.end += glyph_base;
+                    placed_lines[index].actual.push(span);
+                }
+                for mut used in add.uses {
+                    used.index += glyph_base;
+                    placed_lines[index].uses.push(used);
+                }
+                placed_lines[index].width_pt += add.width_pt;
+                // The merged line's last-line state follows the
+                // post's first line (the T29c v2 law).
+                placed_lines[index].last_line = add.last_line;
+                flow_lines[index].metrics =
+                    merge_metrics(flow_lines[index].metrics, add_flow.metrics);
+                if segment.closes_page && grafted.is_empty() {
+                    flow_lines[index].page_break_after = true;
+                }
+            } else {
+                // The first line does not fit the room after the
+                // zone: re-break at the full width, the post starts
+                // its own line (and the graft line justifies).
+                grafted = compose_segment(&walk, &mirrored, number, first_box.as_ref(), fonts)?;
+                if !grafted.is_empty() {
+                    placed_lines[index].last_line = false;
                 }
             }
+            grafted
+        } else {
+            compose_segment(&walk, &mirrored, number, first_box.as_ref(), fonts)?
+        };
+        for (flow, placed) in pairs {
+            flow_lines.push(flow);
+            placed_lines.push(placed);
+            produced = true;
         }
+        // The body's graft-update law, mirrored: the last line of a
+        // plain text segment can receive a following zone, unless it
+        // closes the page or carries tab anchors (cells have no tab
+        // path - the mirror law of T18c).
+        graft = if let (Some(flow), Some(placed)) = (flow_lines.last(), placed_lines.last()) {
+            if flow.page_break_after || !placed.anchors.is_empty() {
+                None
+            } else {
+                Some((flow_lines.len() - 1, flow.box_width_tw))
+            }
+        } else {
+            None
+        };
+    }
+    // The old `kept.is_empty()` pilcrow law, carried over: the final
+    // pilcrow fires only when every segment was a math segment (the
+    // guard-failure branch has already pushed its own; a composed
+    // zone produced its line). An image-only paragraph keeps the
+    // pre-T31c shape of zero lines.
+    if !produced && segment_list.iter().all(|segment| segment.math.is_some()) {
+        let (flow, placed) = walk.pilcrow(fonts)?;
+        flow_lines.push(flow);
+        placed_lines.push(placed);
     }
     Ok(ComposedCellParagraph {
         line_rule: line_rule(resolved.line_spacing),
