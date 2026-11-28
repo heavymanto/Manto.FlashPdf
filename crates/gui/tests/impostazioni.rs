@@ -32,7 +32,7 @@ use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
 use gui::lang::Lang;
 use gui::settings::Settings;
-use gui::temi::term::ThemeId;
+use gui::tema::ThemeId;
 
 fn options() -> SessionOptions {
     SessionOptions {
@@ -128,11 +128,11 @@ fn the_combos_apply_live_and_cancel_reverts() {
     giro(&mut f, &ctx);
     f.apri_impostazioni();
     // A combo change applies NOW - not at OK.
-    f.bozza_tema(ThemeId::Night);
+    f.bozza_tema(ThemeId::Light);
     giro(&mut f, &ctx);
     assert_eq!(
         f.tema(),
-        ThemeId::Night,
+        ThemeId::Light,
         "the theme applies at the combo change"
     );
     f.bozza_lingua(Lang::It);
@@ -171,20 +171,21 @@ fn ok_applies_the_draft_and_saves_the_file() {
     f.imposta_percorso_impostazioni(percorso.clone());
     f.apri_impostazioni();
     f.bozza_lingua(Lang::It);
-    f.bozza_tema(ThemeId::Night);
+    f.bozza_tema(ThemeId::Light);
     f.conferma_impostazioni();
     giro(&mut f, &ctx);
     assert!(!f.impostazioni_aperti(), "the popup closed on OK");
-    assert_eq!(f.tema(), ThemeId::Night, "the theme applied");
+    assert_eq!(f.tema(), ThemeId::Light, "the theme applied");
     assert!(
         f.session().status_text().contains("Pronto"),
         "the language applied: {}",
         f.session().status_text()
     );
-    // The file speaks the same settings the startup would read back.
+    // The file speaks the same settings the startup would read back:
+    // a CHOSEN theme (Some) - the user picked one, it is remembered.
     let salvate = Settings::load(&percorso);
     assert_eq!(salvate.lang, Lang::It);
-    assert_eq!(salvate.theme, ThemeId::Night);
+    assert_eq!(salvate.theme, Some(ThemeId::Light));
     let _ = fs::remove_file(&percorso);
 }
 
@@ -215,7 +216,7 @@ fn the_draft_reopens_from_the_current() {
     f.set_language(Lang::It);
     giro(&mut f, &ctx);
     f.apri_impostazioni();
-    f.bozza_tema(ThemeId::Night);
+    f.bozza_tema(ThemeId::Light);
     f.annulla_impostazioni();
     f.apri_impostazioni();
     // The sizing pass of the window, then the painted one.
@@ -223,7 +224,7 @@ fn the_draft_reopens_from_the_current() {
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     // The combos speak the CURRENT values (Italian surface, Dark
-    // theme name) - the drafted Night is gone.
+    // theme name) - the drafted Light is gone.
     assert!(
         testi.iter().any(|t| t.contains("Scuro")),
         "the theme combo starts from the current theme: {testi:?}"

@@ -43,8 +43,7 @@ use eframe::egui::{
 
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
-use gui::temi::stile::Tavolozza;
-use gui::temi::term::ThemeId;
+use gui::tema::{ThemeId, Tinta, Token};
 
 /// The session the shell would build (the T15 shell's own options).
 fn options() -> SessionOptions {
@@ -278,7 +277,7 @@ fn the_scrollbar_of_the_long_list_is_solid_and_visible_at_rest() {
         let ctx = Context::default();
         giro(&mut f, &ctx);
         let out = giro(&mut f, &ctx);
-        let pannello = Tavolozza::di(theme).schermo_bg;
+        let pannello = Token::di(theme, Tinta::Cool).bg;
         // The handle stands in the right-edge band of the list (the
         // screen is 1000 px wide, the list ends at the right edge).
         let bordo = rettangoli_pieni(&out)

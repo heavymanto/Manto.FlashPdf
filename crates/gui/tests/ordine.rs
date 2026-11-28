@@ -42,7 +42,7 @@ use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
 
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
-use gui::temi::term::ThemeId;
+use gui::tema::ThemeId;
 
 fn options() -> SessionOptions {
     SessionOptions {
@@ -177,23 +177,23 @@ fn the_convert_door_grew() {
 
 #[test]
 fn the_settings_combos_are_aligned() {
-    // The selected values of the three combos speak from the SAME
-    // left edge: the rows are a grid, the value column is a column.
+    // The selected values of the two combos speak from the SAME left
+    // edge: the rows are a grid, the value column is a column (the
+    // button style row is gone with its setting, UX01 §11).
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
     let testi = popup_dipinto(&mut f, &ctx);
     let lingua = retto_di(&testi, "English");
     let tema = retto_di(&testi, "Dark");
-    let stile = retto_di(&testi, "Text");
     // The rect is the INK bounds: the left side bearing of the first
-    // glyph ('E', 'D', 'T') jitters the ink-left by ~1 px even when
-    // the layout origin is the same - the tolerance eats that, not a
+    // glyph ('E', 'D') jitters the ink-left by ~1 px even when the
+    // layout origin is the same - the tolerance eats that, not a
     // real misalignment (which was 14-28 px before the grid).
-    let min = lingua.left().min(tema.left()).min(stile.left());
-    let max = lingua.left().max(tema.left()).max(stile.left());
+    let min = lingua.left().min(tema.left());
+    let max = lingua.left().max(tema.left());
     assert!(
         max - min <= 1.5,
-        "the three combos start at the same x: English={lingua:?} Dark={tema:?} Text={stile:?}"
+        "the two combos start at the same x: English={lingua:?} Dark={tema:?}"
     );
     f.annulla_impostazioni();
 }
@@ -208,16 +208,10 @@ fn the_settings_rows_breathe() {
     let testi = popup_dipinto(&mut f, &ctx);
     let lingua = retto_di(&testi, "Language:").center();
     let tema = retto_di(&testi, "Theme:").center();
-    let stile = retto_di(&testi, "Button style:").center();
     assert!(
         tema.y - lingua.y >= 26.0,
         "the language row breathes: {} px",
         tema.y - lingua.y
-    );
-    assert!(
-        stile.y - tema.y >= 26.0,
-        "the theme row breathes: {} px",
-        stile.y - tema.y
     );
     f.annulla_impostazioni();
 }

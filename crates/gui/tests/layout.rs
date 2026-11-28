@@ -45,7 +45,7 @@ use eframe::egui::{Color32, Context, FullOutput, Pos2, RawInput, Rect, Shape, Ve
 use gui::core::{Session, SessionOptions};
 use gui::finestra::{CorpoDelWorker, Finestra, ToUi};
 use gui::lang::Lang;
-use gui::temi::term::ThemeId;
+use gui::tema::ThemeId;
 
 /// The session the shell would build (the T15 shell's own options).
 fn options() -> SessionOptions {

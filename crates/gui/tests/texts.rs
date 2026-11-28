@@ -101,46 +101,36 @@ fn the_tooltips_are_bilingual() {
 
 #[test]
 fn the_settings_popup_is_bilingual() {
-    // T15m: every string the settings popup shows, in both languages.
+    // UX01: every string the settings popup shows, in both languages
+    // - the button style row is gone (§11), the two themes remain.
     let en = Catalog::default();
     assert_eq!(en.settings_title(), "Settings");
     assert_eq!(en.settings_language(), "Language:");
     assert_eq!(en.settings_theme(), "Theme:");
-    assert_eq!(en.settings_buttons(), "Button style:");
-    assert_eq!(en.settings_style_text(), "Text");
-    assert_eq!(en.settings_style_icons(), "Icons");
     assert_eq!(en.settings_ok(), "OK");
     assert_eq!(en.settings_cancel(), "Cancel");
     assert_eq!(
         en.settings_tip(),
-        "Language, theme and button style: they apply as you change them. OK saves, Cancel goes back."
+        "Language and theme: they apply as you change them. OK saves, Cancel goes back."
     );
 
     let it = Catalog::new(Lang::It);
     assert_eq!(it.settings_title(), "Impostazioni");
     assert_eq!(it.settings_language(), "Lingua:");
     assert_eq!(it.settings_theme(), "Tema:");
-    assert_eq!(it.settings_buttons(), "Stile pulsanti:");
-    assert_eq!(it.settings_style_text(), "Testo");
-    assert_eq!(it.settings_style_icons(), "Icone");
     assert_eq!(it.settings_ok(), "OK");
     assert_eq!(it.settings_cancel(), "Annulla");
     assert_eq!(
         it.settings_tip(),
-        "Lingua, tema e stile dei pulsanti: si applicano al cambio. OK salva, Annulla torna indietro."
+        "Lingua e tema: si applicano al cambio. OK salva, Annulla torna indietro."
     );
     // The theme names the combo carries, in the language it speaks:
-    // the six MantoPad themes (T15q).
-    use gui::temi::term::ThemeId;
+    // the two themes of the redesign.
+    use gui::tema::ThemeId;
     assert_eq!(en.settings_theme_name(ThemeId::Light), "Light");
     assert_eq!(en.settings_theme_name(ThemeId::Dark), "Dark");
-    assert_eq!(en.settings_theme_name(ThemeId::Night), "Night");
-    assert_eq!(en.settings_theme_name(ThemeId::Debian), "Debian");
-    assert_eq!(en.settings_theme_name(ThemeId::Console), "Console");
-    assert_eq!(en.settings_theme_name(ThemeId::Minimal), "Minimal");
     assert_eq!(it.settings_theme_name(ThemeId::Light), "Chiaro");
     assert_eq!(it.settings_theme_name(ThemeId::Dark), "Scuro");
-    assert_eq!(it.settings_theme_name(ThemeId::Night), "Blu");
 }
 
 #[test]

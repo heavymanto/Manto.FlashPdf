@@ -14,15 +14,16 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! T15q RED: the minimal egui shell (series T15p-T15t, ADR-0013/0014).
-//! The headless pattern of `mrp-gui\tests\tema.rs` / `stile_temi.rs`:
+//! UX01 (rewrite of the T15q shell suite): the minimal egui shell
+//! under the redesign tokens. The headless pattern of
+//! `mrp-gui\tests\tema.rs` / `stile_temi.rs`:
 //! `Context::default()` + `RawInput` + `ctx.run` - no window, no
-//! desktop, this is fast lane. The expected colors are the MantoPad
-//! palette values already pinned by `tests\temi.rs`; what these tests
-//! pin is the SHELL law: the window wears the current theme, the rows
-//! and the status line of the injected `Session` are carved at every
-//! pass, and the status state reaches the painter as a theme color.
-//! RED: the module does not exist yet (E0432).
+//! desktop, this is fast lane. The expected colors are the token
+//! values already pinned by `tests\tema.rs`; what these tests pin is
+//! the SHELL law: the window wears the current theme, the rows and
+//! the status line of the injected `Session` are carved at every
+//! pass, and the status state reaches the painter as a token color
+//! (ok / warn / danger - the state colors of REDESIGN_UI.md §2).
 
 use std::fs;
 use std::path::PathBuf;
@@ -35,8 +36,7 @@ use engine::EngineError;
 use gui::core::{Session, SessionOptions, StatusState};
 use gui::finestra::Finestra;
 use gui::lang::Lang;
-use gui::temi::stile::{self, Tavolozza};
-use gui::temi::term::ThemeId;
+use gui::tema::{self, ThemeId, Tinta, Token};
 
 /// The session the shell would build (the T15 shell's own options).
 fn options() -> SessionOptions {
@@ -112,23 +112,23 @@ fn solo_testi(o: &FullOutput) -> Vec<String> {
 
 #[test]
 fn the_window_is_born_on_the_current_theme() {
-    // Every MantoPad theme, not just light and dark: the controls of
-    // egui (panels, windows, selections) follow it from the first
-    // pass, and the palette of the pass is registered for the popups.
+    // Both themes of the redesign: the controls of egui (panels,
+    // windows, selections) follow the tokens from the first pass, and
+    // the token set of the pass is registered for the popups.
     for theme in ThemeId::ALL {
         let (mut f, ctx) = finestra(Session::new(options()), theme);
         giro(&mut f, &ctx);
         giro(&mut f, &ctx);
-        let t = Tavolozza::di(theme);
+        let t = Token::di(theme, Tinta::Cool);
         let v = &ctx.style().visuals;
-        assert_eq!(v.dark_mode, t.scuro, "{theme:?}");
-        assert_eq!(v.panel_fill, t.schermo_bg, "{theme:?} panels");
-        assert_eq!(v.window_fill, t.popup_bg, "{theme:?} windows");
-        assert_eq!(v.selection.bg_fill, t.risalto_bg, "{theme:?} selection");
+        assert_eq!(v.dark_mode, theme.is_dark(), "{theme:?}");
+        assert_eq!(v.panel_fill, t.bg, "{theme:?} panels");
+        assert_eq!(v.window_fill, t.card, "{theme:?} windows");
+        assert_eq!(v.selection.bg_fill, t.accent, "{theme:?} selection");
         assert_eq!(
-            stile::corrente(&ctx),
+            tema::corrente(&ctx),
             t,
-            "{theme:?} the palette is registered for the popups"
+            "{theme:?} the token set is registered for the popups"
         );
     }
 }
@@ -146,11 +146,11 @@ fn the_theme_can_be_swapped_while_the_window_is_open() {
     giro(&mut f, &ctx);
     let v = &ctx.style().visuals;
     assert!(!v.dark_mode, "the controls passed to light");
-    assert_eq!(v.panel_fill, Tavolozza::di(ThemeId::Light).schermo_bg);
+    assert_eq!(v.panel_fill, Token::di(ThemeId::Light, Tinta::Cool).bg);
     assert_eq!(
-        stile::corrente(&ctx),
-        Tavolozza::di(ThemeId::Light),
-        "the registered palette follows the swap"
+        tema::corrente(&ctx),
+        Token::di(ThemeId::Light, Tinta::Cool),
+        "the registered token set follows the swap"
     );
 }
 
@@ -234,7 +234,7 @@ fn the_column_headers_wear_the_screen_text_of_the_theme() {
         let (mut f, ctx) = finestra(Session::new(options()), theme);
         giro(&mut f, &ctx);
         let out = giro(&mut f, &ctx);
-        let t = Tavolozza::di(theme);
+        let t = Token::di(theme, Tinta::Cool);
         for header in ["Document", "Status", "Time", "Fallback reasons"] {
             let mut paint = None;
             fn visita(s: &Shape, header: &str, paint: &mut Option<Vec<Color32>>) {
@@ -254,10 +254,10 @@ fn the_column_headers_wear_the_screen_text_of_the_theme() {
             let colori =
                 paint.unwrap_or_else(|| panic!("{theme:?}: the {header} header is not drawn"));
             assert!(
-                colori.iter().all(|c| *c == t.schermo_fg),
-                "{theme:?}: the {header} header paints in {:?}, the screen text is {:?}",
+                colori.iter().all(|c| *c == t.text),
+                "{theme:?}: the {header} header paints in {:?}, the text token is {:?}",
                 colori,
-                t.schermo_fg
+                t.text
             );
         }
     }
@@ -266,16 +266,16 @@ fn the_column_headers_wear_the_screen_text_of_the_theme() {
 #[test]
 fn the_status_line_speaks_the_core_text_in_the_state_color() {
     // At rest the ready line is painted in the ok green of the theme;
-    // a failure turns the line to the error red. The whole sentence
+    // a failure turns the line to the danger red. The whole sentence
     // comes from the core (`status_text`), the shell only colors it.
-    let t = Tavolozza::di(ThemeId::Dark);
+    let t = Token::di(ThemeId::Dark, Tinta::Cool);
     let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     assert!(
         testi(&out)
             .iter()
-            .any(|(s, c)| s.contains("Ready") && *c == t.log_info),
+            .any(|(s, c)| s.contains("Ready") && *c == t.ok),
         "the ready line is painted in the ok color: {:?}",
         solo_testi(&out)
     );
@@ -298,29 +298,29 @@ fn the_status_line_speaks_the_core_text_in_the_state_color() {
     assert!(
         testi(&out)
             .iter()
-            .any(|(s, c)| s == &line && *c == t.log_errore),
-        "the failure line {line:?} is painted in the error color: {:?}",
+            .any(|(s, c)| s == &line && *c == t.danger),
+        "the failure line {line:?} is painted in the danger color: {:?}",
         solo_testi(&out)
     );
 }
 
 #[test]
-fn the_status_color_law_maps_the_core_state_onto_the_theme() {
-    // The T15l D5 law restated for the MantoPad palette: ok is the
-    // green of the theme, stale the warning yellow, a failure the
-    // error red - on every theme.
+fn the_status_color_law_maps_the_core_state_onto_the_tokens() {
+    // The T15l D5 law restated for the redesign tokens: ok is the ok
+    // green, stale the warn amber, a failure the danger red - on both
+    // themes.
     for theme in ThemeId::ALL {
         let (f, _ctx) = finestra(Session::new(options()), theme);
-        let t = Tavolozza::di(theme);
-        assert_eq!(f.status_color(StatusState::Ok), t.log_info, "{theme:?} ok");
+        let t = Token::di(theme, Tinta::Cool);
+        assert_eq!(f.status_color(StatusState::Ok), t.ok, "{theme:?} ok");
         assert_eq!(
             f.status_color(StatusState::Stale),
-            t.log_avviso,
+            t.warn,
             "{theme:?} stale"
         );
         assert_eq!(
             f.status_color(StatusState::Failed),
-            t.log_errore,
+            t.danger,
             "{theme:?} failed"
         );
     }

@@ -10,24 +10,28 @@
 // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
 // Affero General Public License for more details.
 //
-// You should have received a copy of the GNU Affero General Public
-// License along with this program. If not, see
+// You should have received a copy of the GNU
+// Affero General Public License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! L1 tests of the persisted settings (T15m, extended to the six
-//! MantoPad themes in T15q): the two keys that survive the session
-//! (`lang`, `theme`) in an ASCII-tolerant `settings.txt` next to the
-//! exe, pattern `mrp-tui\src\settings.rs` shrunk to what this shell
-//! needs. Pure data - no control is touched. RED (T15q): the settings
-//! still carry the old two-theme `ThemeId`, so the six-theme literals
-//! do not even compile (E0308).
+//! UX01 RED: the persisted settings of the redesign. Two changes the
+//! spec (§1, §11) and the reviser (28 nov 2026) decided: the theme is
+//! now an OPTION - a fresh install carries no theme and follows the
+//! Windows one, the choice of the user is remembered from the first
+//! explicit pick; and the button style is GONE (`StilePulsanti` and
+//! its `buttons=` key eliminated - a file that still speaks it just
+//! ignores the line). The six-theme codes migrate through
+//! `ThemeId::parse` (night/debian/console -> Dark, minimal/light ->
+//! Light). Pure data - no control is touched. RED: `gui::tema` does
+//! not exist yet (E0432) and `Settings` still carries the mandatory
+//! theme and the style.
 
 use std::fs;
 use std::path::PathBuf;
 
 use gui::lang::Lang;
-use gui::settings::{Settings, StilePulsanti};
-use gui::temi::term::ThemeId;
+use gui::settings::Settings;
+use gui::tema::ThemeId;
 
 /// A scratch file of this test only (Sacra 2: isolation).
 fn scratch(name: &str) -> PathBuf {
@@ -37,53 +41,88 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[test]
-fn the_defaults_are_english_and_dark() {
-    // The factory default of the egui shell is the Dark theme of
-    // MantoPad (reviser decision Q6, T15p passo 0) - a missing file
-    // is a fresh install.
+fn the_default_follows_the_system_theme() {
+    // A fresh install carries NO theme: the window follows the light
+    // or dark theme of Windows until the user picks one (reviser
+    // decision, 28 nov 2026 - the "predefinita" of the spec §2.1
+    // speaks of the cool TINT, not of the theme).
     assert_eq!(Settings::DEFAULT.lang, Lang::En);
-    assert_eq!(Settings::DEFAULT.theme, ThemeId::Dark);
+    assert_eq!(Settings::DEFAULT.theme, None);
     assert_eq!(Settings::default(), Settings::DEFAULT);
 }
 
 #[test]
-fn the_text_round_trips() {
+fn the_text_round_trips_a_chosen_theme() {
     let settings = Settings {
         lang: Lang::It,
-        theme: ThemeId::Night,
-        stile: StilePulsanti::Testo,
+        theme: Some(ThemeId::Dark),
     };
     let text = settings.to_text();
     assert!(text.contains("lang=it"), "the language is a line: {text}");
-    assert!(text.contains("theme=night"), "the theme is a line: {text}");
+    assert!(text.contains("theme=dark"), "the theme is a line: {text}");
     assert_eq!(Settings::from_text(&text), settings);
 }
 
 #[test]
-fn the_six_theme_codes_round_trip() {
-    // The settings speak all six MantoPad themes, by their stable
-    // codes.
-    for theme in ThemeId::ALL {
-        let settings = Settings {
-            lang: Lang::En,
-            theme,
-            stile: StilePulsanti::Testo,
-        };
-        let text = settings.to_text();
-        assert!(
-            text.contains(&format!("theme={}", theme.code())),
-            "{theme:?}"
-        );
-        assert_eq!(Settings::from_text(&text), settings, "{theme:?}");
-    }
+fn a_missing_theme_writes_no_line_and_reads_back_none() {
+    // The follow-the-system state survives a save/load round trip:
+    // no `theme=` line is written, and the reader reads None.
+    let settings = Settings {
+        lang: Lang::En,
+        theme: None,
+    };
+    let text = settings.to_text();
+    assert!(
+        !text.contains("theme="),
+        "no theme line while following the system: {text}"
+    );
+    assert_eq!(Settings::from_text(&text), settings);
 }
 
 #[test]
-fn an_old_two_theme_file_still_works() {
-    // A `settings.txt` written by the nwg shell (T15m) keeps working:
-    // `light` and `dark` are codes of the six-theme enum too (Q6).
-    assert_eq!(Settings::from_text("theme=light\n").theme, ThemeId::Light);
-    assert_eq!(Settings::from_text("theme=dark\n").theme, ThemeId::Dark);
+fn the_removed_themes_migrate() {
+    // §11: a file written by the six-theme shell still speaks -
+    // through the tolerant parse of the two-theme `ThemeId`.
+    assert_eq!(
+        Settings::from_text("theme=night\n").theme,
+        Some(ThemeId::Dark)
+    );
+    assert_eq!(
+        Settings::from_text("theme=debian\n").theme,
+        Some(ThemeId::Dark)
+    );
+    assert_eq!(
+        Settings::from_text("theme=console\n").theme,
+        Some(ThemeId::Dark)
+    );
+    assert_eq!(
+        Settings::from_text("theme=minimal\n").theme,
+        Some(ThemeId::Light)
+    );
+    assert_eq!(
+        Settings::from_text("theme=light\n").theme,
+        Some(ThemeId::Light)
+    );
+    assert_eq!(Settings::from_text("theme=dark\n").theme, Some(ThemeId::Dark));
+}
+
+#[test]
+fn the_button_style_key_is_gone_and_ignored() {
+    // §11: the Button style setting is eliminated. A file that still
+    // carries `buttons=` (any value) reads as if the line were not
+    // there - the key is simply not ours anymore.
+    assert_eq!(Settings::from_text("buttons=icons\n"), Settings::DEFAULT);
+    assert_eq!(Settings::from_text("buttons=text\n"), Settings::DEFAULT);
+    assert_eq!(Settings::from_text("buttons=??\n"), Settings::DEFAULT);
+    let settings = Settings::from_text("lang=it\nbuttons=icons\n");
+    assert_eq!(settings.lang, Lang::It);
+    assert_eq!(settings.theme, None);
+    // And a saved file never writes the key back.
+    let text = Settings::DEFAULT.to_text();
+    assert!(
+        !text.contains("buttons"),
+        "the saved file speaks no button style: {text}"
+    );
 }
 
 #[test]
@@ -114,16 +153,16 @@ fn unknown_values_keep_the_other_key() {
     // One bad key does not take the good one down with it.
     let settings = Settings::from_text("lang=it\ntheme=blue\n");
     assert_eq!(settings.lang, Lang::It);
-    assert_eq!(settings.theme, ThemeId::Dark);
+    assert_eq!(settings.theme, None, "an unknown theme follows the system");
 }
 
 #[test]
 fn the_reader_trims_and_forgives_case() {
     // A hand-edited file speaks spaces and capitals; the codes of
     // `Lang` and `ThemeId` are lowercase, the reader normalizes.
-    let settings = Settings::from_text("  LANG = IT \n Theme = DEBIAN \n");
+    let settings = Settings::from_text("  LANG = IT \n Theme = DARK \n");
     assert_eq!(settings.lang, Lang::It);
-    assert_eq!(settings.theme, ThemeId::Debian);
+    assert_eq!(settings.theme, Some(ThemeId::Dark));
 }
 
 #[test]
@@ -131,8 +170,7 @@ fn the_file_survives_a_save_and_a_load() {
     let path = scratch("roundtrip");
     let settings = Settings {
         lang: Lang::It,
-        theme: ThemeId::Console,
-        stile: StilePulsanti::Icone,
+        theme: Some(ThemeId::Light),
     };
     Settings::save(&path, &settings).expect("the save writes");
     assert_eq!(Settings::load(&path), settings);

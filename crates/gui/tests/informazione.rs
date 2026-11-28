@@ -47,8 +47,7 @@ use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
 
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
-use gui::settings::StilePulsanti;
-use gui::temi::term::ThemeId;
+use gui::tema::ThemeId;
 
 /// The glyph of the CONVERTI door (the lightning bolt, `icone.rs`).
 const FULMINE: &str = "\u{26A1}";
@@ -175,17 +174,17 @@ fn cornice_popup(o: &FullOutput) -> Rect {
 
 #[test]
 fn the_convert_door_wears_its_glyph_beside_the_word() {
-    // In icon style the door of the window keeps its word AND wears
-    // its glyph: one galley, the bolt in the icon family, both
-    // sections at the door body (20). (In text style the door stays
-    // the plain word - pinned by `tests\ordine.rs`.)
+    // UX01: the button style setting is gone - the door of the window
+    // ALWAYS wears its bolt beside its word (the T15-icone-ter choice
+    // becomes the design, REDESIGN_UI.md keeps the bolt on the
+    // Convert action): one galley, the bolt in the icon family, both
+    // sections at the door body (20).
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
-    f.set_stile(StilePulsanti::Icone);
     let ctx = Context::default();
     // The icon family must be installed BEFORE the measured pass
     // (`set_fonts` applies from the NEXT pass) and the bottom panels
     // need a sizing pass on a fresh context.
-    ctx.set_fonts(gui::icone::definizioni());
+    ctx.set_fonts(gui::fonti::definizioni());
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let porta = forme_testo(&out)
@@ -228,7 +227,7 @@ fn the_tip_leaves_the_body_the_info_button_takes_it() {
     assert!(
         !testi
             .iter()
-            .any(|(t, _)| t.starts_with("Language, theme and button style")),
+            .any(|(t, _)| t.starts_with("Language and theme")),
         "the tip does not speak in the middle of the popup: {testi:?}"
     );
     let cornice = cornice_popup(&out);
@@ -271,7 +270,7 @@ fn the_info_button_speaks_the_tip_on_hover() {
     assert!(
         testi_hover
             .iter()
-            .any(|(t, _)| t.starts_with("Language, theme and button style")),
+            .any(|(t, _)| t.starts_with("Language and theme")),
         "the hovered info glyph speaks the tip: {testi_hover:?}"
     );
     f.annulla_impostazioni();
@@ -279,7 +278,7 @@ fn the_info_button_speaks_the_tip_on_hover() {
 
 #[test]
 fn the_combos_distribute_to_the_right_margin() {
-    // «ammassate in mezza finestra»: the three combos REACH the right
+    // «ammassate in mezza finestra»: the two combos REACH the right
     // margin of the popup frame (they end right after their own
     // value today) and still start at the same x (T15-icone-bis).
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
@@ -288,7 +287,7 @@ fn the_combos_distribute_to_the_right_margin() {
     let testi = testi(&out);
     let cornice = cornice_popup(&out);
     let mut sinistre = Vec::new();
-    for valore in ["English", "Dark", "Text"] {
+    for valore in ["English", "Dark"] {
         let (_, retto) = testi
             .iter()
             .find(|(t, _)| t == valore)

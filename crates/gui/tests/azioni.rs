@@ -39,7 +39,7 @@ use engine::FallbackDecision;
 use gui::core::{OutputChoice, RowStatus, Session, SessionOptions};
 use gui::finestra::{CorpoDelWorker, Finestra, ToUi};
 use gui::lang::Lang;
-use gui::temi::term::ThemeId;
+use gui::tema::ThemeId;
 use gui::texts::Catalog;
 
 /// The session the shell would build (the T15 shell's own options).

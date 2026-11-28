@@ -37,8 +37,7 @@ use eframe::egui::{Color32, Context, Event, FullOutput, Pos2, RawInput, Rect, Sh
 
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
-use gui::temi::stile::Tavolozza;
-use gui::temi::term::ThemeId;
+use gui::tema::{ThemeId, Tinta, Token};
 
 /// The session the shell would build (the T15 shell's own options).
 fn options() -> SessionOptions {
@@ -128,11 +127,11 @@ fn la_scritta_resta_leggibile(needle: &str) {
         let centro = rettangolo(forma).center();
         let out = giro_con_puntatore(&mut f, &ctx, centro);
         let forma = forma_testo(&out, needle).expect("the hovered label is still drawn");
-        let tav = Tavolozza::di(theme);
+        let tav = Token::di(theme, Tinta::Cool);
         for colore in colori_effettivi(forma) {
             assert_eq!(
-                colore, tav.schermo_fg,
-                "{theme:?}: the hovered label of {needle:?} keeps the screen text color",
+                colore, tav.text,
+                "{theme:?}: the hovered label of {needle:?} keeps the text token color",
             );
         }
     }
