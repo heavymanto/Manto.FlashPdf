@@ -43,3 +43,17 @@ fn the_ratified_map_of_glyphs_and_the_icon_body() {
     // surface, as big as the Convert door.
     assert_eq!(icone::CORPO, 18.0);
 }
+
+#[test]
+fn the_chrome_glyphs_of_the_title_bar() {
+    // UX03 (§3): the theme toggle speaks the OPPOSITE of what is worn
+    // (the sun on a dark window, the moon on a light one) and the
+    // window commands minimize, maximize and close. The theme glyphs
+    // are emoji (they speak the icon family); the commands are plain
+    // typography (they speak the default family).
+    assert_eq!(icone::SOLE, "\u{2600}"); // the sun offers the dark theme
+    assert_eq!(icone::LUNA, "\u{1F319}"); // the crescent moon offers the light theme
+    assert_eq!(icone::MINIMIZZA, "\u{2013}"); // the en dash of minimize
+    assert_eq!(icone::MASSIMIZZA, "\u{25A1}"); // the empty square of maximize
+    assert_eq!(icone::CHIUDI, "\u{00D7}"); // the multiplication cross of close
+}

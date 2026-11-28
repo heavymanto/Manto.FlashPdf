@@ -100,37 +100,52 @@ fn the_tooltips_are_bilingual() {
 }
 
 #[test]
-fn the_settings_popup_is_bilingual() {
-    // UX01: every string the settings popup shows, in both languages
-    // - the button style row is gone (§11), the two themes remain.
+fn the_title_bar_speaks_both_languages() {
+    // UX03: the chrome of the window (§3, §9) - layout names, theme
+    // tips, About rows, the view-switch toast.
     let en = Catalog::default();
-    assert_eq!(en.settings_title(), "Settings");
-    assert_eq!(en.settings_language(), "Language:");
-    assert_eq!(en.settings_theme(), "Theme:");
-    assert_eq!(en.settings_ok(), "OK");
-    assert_eq!(en.settings_cancel(), "Cancel");
+    assert_eq!(en.layout_step_by_step(), "Step by step");
+    assert_eq!(en.layout_single_screen(), "Single screen");
+    assert_eq!(en.theme_to_dark(), "Switch to dark theme");
+    assert_eq!(en.theme_to_light(), "Switch to light theme");
+    assert_eq!(en.about_license(), "License");
+    assert_eq!(en.about_source(), "Source code");
+    assert_eq!(en.about_third_party(), "Third-party licenses");
     assert_eq!(
-        en.settings_tip(),
-        "Language and theme: they apply as you change them. OK saves, Cancel goes back."
+        en.toast_view_switch(),
+        "Same documents, different view. Switch back anytime."
     );
+    assert_eq!(en.toast_dismiss(), "Dismiss");
 
     let it = Catalog::new(Lang::It);
-    assert_eq!(it.settings_title(), "Impostazioni");
-    assert_eq!(it.settings_language(), "Lingua:");
-    assert_eq!(it.settings_theme(), "Tema:");
-    assert_eq!(it.settings_ok(), "OK");
-    assert_eq!(it.settings_cancel(), "Annulla");
+    assert_eq!(it.layout_step_by_step(), "Passo per passo");
+    assert_eq!(it.layout_single_screen(), "Schermata unica");
+    assert_eq!(it.theme_to_dark(), "Passa al tema scuro");
+    assert_eq!(it.theme_to_light(), "Passa al tema chiaro");
+    assert_eq!(it.about_license(), "Licenza");
+    assert_eq!(it.about_source(), "Codice sorgente");
+    assert_eq!(it.about_third_party(), "Licenze di terze parti");
     assert_eq!(
-        it.settings_tip(),
-        "Lingua e tema: si applicano al cambio. OK salva, Annulla torna indietro."
+        it.toast_view_switch(),
+        "Stessi documenti, vista diversa. Puoi tornare quando vuoi."
     );
-    // The theme names the combo carries, in the language it speaks:
-    // the two themes of the redesign.
-    use gui::tema::ThemeId;
-    assert_eq!(en.settings_theme_name(ThemeId::Light), "Light");
-    assert_eq!(en.settings_theme_name(ThemeId::Dark), "Dark");
-    assert_eq!(it.settings_theme_name(ThemeId::Light), "Chiaro");
-    assert_eq!(it.settings_theme_name(ThemeId::Dark), "Scuro");
+    assert_eq!(it.toast_dismiss(), "Chiudi");
+}
+
+#[test]
+fn the_about_description_and_version_speak_both_languages() {
+    let en = Catalog::default();
+    assert_eq!(
+        en.about_description(),
+        "Converts Word documents to PDF locally, with a Rust engine built for large batches."
+    );
+    assert_eq!(en.about_version("1.2.3"), "Version 1.2.3");
+    let it = Catalog::new(Lang::It);
+    assert_eq!(
+        it.about_description(),
+        "Converte documenti Word in PDF in locale, con un motore Rust pensato per grandi lotti."
+    );
+    assert_eq!(it.about_version("1.2.3"), "Versione 1.2.3");
 }
 
 #[test]

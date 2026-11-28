@@ -1,0 +1,581 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU
+// Affero General Public License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! UX03 RED: the title bar of the redesign (REDESIGN_UI.md §3) - the
+//! window drops the system decorations and wears its own chrome: the
+//! logo (the About popover door), the layout selector, the step
+//! indicator of the wizard (or the drag zone of the Single screen),
+//! the language menu, the theme toggle and the window commands. The
+//! Settings popup is GONE (§11): its rows live here now, applied the
+//! moment they change and persisted on the spot. The first view
+//! switch speaks the toast once (§7). Headless pattern of
+//! `tests\finestra.rs`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use batch::ExistingFiles;
+use eframe::egui::{
+    Context, Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape, Vec2,
+};
+
+use gui::core::{Session, SessionOptions};
+use gui::finestra::Finestra;
+use gui::lang::Lang;
+use gui::settings::{Layout, Settings};
+use gui::tema::ThemeId;
+
+fn options() -> SessionOptions {
+    SessionOptions {
+        pattern: None,
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    }
+}
+
+/// A scratch directory of this test only (Sacra 2: isolation).
+struct Scratch {
+    root: PathBuf,
+}
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("gui-barra-{}-{}-{}", tag, std::process::id(), n));
+        fs::create_dir_all(&root).expect("the scratch directory builds");
+        Scratch { root }
+    }
+
+    fn docx(&self, name: &str) -> PathBuf {
+        let path = self.root.join(name);
+        fs::write(&path, b"placeholder").expect("the seed writes");
+        path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn finestra(session: Session, theme: ThemeId) -> (Finestra, Context) {
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    (Finestra::nuova(session, theme), ctx)
+}
+
+/// One pass of the window, headless.
+fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// The visible texts of a pass.
+fn solo_testi(o: &FullOutput) -> Vec<String> {
+    fn visita(s: &Shape, v: &mut Vec<String>) {
+        match s {
+            Shape::Text(t) => v.push(t.galley.text().to_string()),
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+/// The visible texts of a pass with their rects.
+fn testi(o: &FullOutput) -> Vec<(String, Rect)> {
+    fn visita(s: &Shape, v: &mut Vec<(String, Rect)>) {
+        match s {
+            Shape::Text(t) => {
+                let rett = t.galley.mesh_bounds.translate(t.pos.to_vec2());
+                v.push((t.galley.text().to_string(), rett));
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+/// The texts painted in the title bar (the top 56 px of the window).
+fn testi_della_barra(o: &FullOutput) -> Vec<String> {
+    testi(o)
+        .into_iter()
+        .filter(|(_, r)| r.top() < 56.0)
+        .map(|(t, _)| t)
+        .collect()
+}
+
+/// One pass with the pointer pressed and moved (a drag from `da` to
+/// `a`): egui ingests the press, the moves and the release.
+fn giro_con_trascinamento(
+    f: &mut Finestra,
+    ctx: &Context,
+    da: Pos2,
+    a: Pos2,
+) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: vec![
+            Event::PointerButton {
+                pos: da,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            Event::PointerMoved(a),
+            Event::PointerButton {
+                pos: a,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+        ],
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// One pass with a click on `pos`.
+fn giro_con_click(f: &mut Finestra, ctx: &Context, pos: Pos2) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: vec![
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+        ],
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// One pass with a double click on `pos`.
+fn giro_con_doppio_click(f: &mut Finestra, ctx: &Context, pos: Pos2) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: vec![
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+        ],
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// The viewport commands a pass asked for.
+fn comandi(o: &FullOutput) -> Vec<String> {
+    let mut v = Vec::new();
+    for viewport in o.viewport_output.values() {
+        for comando in &viewport.commands {
+            v.push(format!("{comando:?}"));
+        }
+    }
+    v
+}
+
+/// A scratch settings path of this test only.
+fn percorso_scratch(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("gui-barra-{tag}-{}.txt", std::process::id()))
+}
+
+#[test]
+fn the_title_bar_speaks_the_chrome_of_the_window() {
+    // §3: logo + name, the layout selector, the step indicator of the
+    // wizard, the language button, the theme toggle and the three
+    // window commands - all in the top bar, on both themes.
+    for theme in ThemeId::ALL {
+        let (mut f, ctx) = finestra(Session::new(options()), theme);
+        let _ = giro(&mut f, &ctx);
+        let out = giro(&mut f, &ctx);
+        let barra = testi_della_barra(&out);
+        for atteso in ["MantoConvertPdf", "Step by step", "Single screen", "EN"] {
+            assert!(
+                barra.iter().any(|t| t.contains(atteso)),
+                "{theme:?}: the bar carries {atteso:?}: {barra:?}"
+            );
+        }
+        // The theme toggle speaks the OPPOSITE of what is worn (a
+        // dark window offers the sun, a light one the moon).
+        let glifo = if theme.is_dark() {
+            gui::icone::SOLE
+        } else {
+            gui::icone::LUNA
+        };
+        assert!(
+            barra.iter().any(|t| t.contains(glifo)),
+            "{theme:?}: the theme toggle wears {glifo:?}: {barra:?}"
+        );
+        // The window commands.
+        for glifo in [gui::icone::MINIMIZZA, gui::icone::MASSIMIZZA, gui::icone::CHIUDI] {
+            assert!(
+                barra.iter().any(|t| t.contains(glifo)),
+                "{theme:?}: the bar carries {glifo:?}: {barra:?}"
+            );
+        }
+        // The glyphs of the bar exist in the families they speak
+        // (no .notdef squares in the chrome): the theme glyphs in the
+        // icon family, the window commands in the default one.
+        let famiglia_icone =
+            eframe::egui::FontId::new(gui::icone::CORPO, eframe::egui::FontFamily::Name(gui::icone::FAMIGLIA.into()));
+        for glifo in [gui::icone::SOLE, gui::icone::LUNA] {
+            assert!(
+                ctx.fonts(|g| g.has_glyph(&famiglia_icone, glifo.chars().next().unwrap())),
+                "{glifo:?} is covered by the icon family"
+            );
+        }
+        for glifo in [
+            gui::icone::MINIMIZZA,
+            gui::icone::MASSIMIZZA,
+            gui::icone::CHIUDI,
+        ] {
+            assert!(
+                ctx.fonts(|g| g.has_glyph(&eframe::egui::FontId::default(), glifo.chars().next().unwrap())),
+                "{glifo:?} is covered by the default family"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_step_indicator_of_the_wizard_lives_in_the_bar() {
+    // §3: in the wizard the center of the bar carries the step
+    // indicator (1 Documents - 2 Convert - 3 Summary); the Single
+    // screen has no indicator - the center is drag space.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let barra = testi_della_barra(&out);
+    for passo in ["Documents", "Convert", "Summary"] {
+        assert!(
+            barra.iter().any(|t| t.contains(passo)),
+            "the wizard bar carries {passo:?}: {barra:?}"
+        );
+    }
+    // The Single screen drops the indicator.
+    f.scegli_layout(Layout::SingleScreen);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let barra = testi_della_barra(&out);
+    for passo in ["Documents", "Convert", "Summary"] {
+        assert!(
+            !barra.iter().any(|t| t.contains(passo)),
+            "the single-screen bar carries no {passo:?}: {barra:?}"
+        );
+    }
+}
+
+#[test]
+fn the_settings_door_is_gone_the_preferences_live_in_the_bar() {
+    // §11: no Settings window, no settings door - the language and
+    // the theme speak from the bar, applied the moment they change.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        !testi.iter().any(|t| t == "Settings"),
+        "no settings door speaks: {testi:?}"
+    );
+}
+
+#[test]
+fn the_theme_toggle_swaps_and_persists() {
+    // §3/§9.2: the sun/moon button swaps the theme instantly and the
+    // choice is remembered (a theme picked from the bar is a CHOSEN
+    // theme - Some).
+    let percorso = percorso_scratch("tema");
+    let _ = fs::remove_file(&percorso);
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    f.imposta_percorso_impostazioni(percorso.clone());
+    let _ = giro(&mut f, &ctx);
+    f.commuta_tema();
+    giro(&mut f, &ctx);
+    assert_eq!(f.tema(), ThemeId::Light, "the toggle swapped to light");
+    let salvate = Settings::load(&percorso);
+    assert_eq!(salvate.theme, Some(ThemeId::Light), "the choice persisted");
+    // The painted visuals follow.
+    assert!(!ctx.style().visuals.dark_mode, "the pass wears light");
+    // And back.
+    f.commuta_tema();
+    giro(&mut f, &ctx);
+    assert_eq!(f.tema(), ThemeId::Dark);
+    assert_eq!(
+        Settings::load(&percorso).theme,
+        Some(ThemeId::Dark),
+        "the second choice persisted"
+    );
+    let _ = fs::remove_file(&percorso);
+}
+
+#[test]
+fn the_language_choice_applies_and_persists() {
+    // §9.1: the language menu applies immediately, no restart, and
+    // the choice is remembered.
+    let percorso = percorso_scratch("lingua");
+    let _ = fs::remove_file(&percorso);
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    f.imposta_percorso_impostazioni(percorso.clone());
+    let _ = giro(&mut f, &ctx);
+    f.scegli_lingua(Lang::It);
+    giro(&mut f, &ctx);
+    assert!(
+        f.session().status_text().contains("Pronto"),
+        "the language applied: {}",
+        f.session().status_text()
+    );
+    assert_eq!(Settings::load(&percorso).lang, Lang::It);
+    let _ = fs::remove_file(&percorso);
+}
+
+#[test]
+fn the_layout_choice_persists() {
+    // §1: the layout is remembered; the first run speaks the wizard.
+    let percorso = percorso_scratch("layout");
+    let _ = fs::remove_file(&percorso);
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    f.imposta_percorso_impostazioni(percorso.clone());
+    let _ = giro(&mut f, &ctx);
+    f.scegli_layout(Layout::SingleScreen);
+    giro(&mut f, &ctx);
+    assert_eq!(Settings::load(&percorso).layout, Layout::SingleScreen);
+    let _ = fs::remove_file(&percorso);
+}
+
+#[test]
+fn the_about_popover_speaks_from_the_logo() {
+    // §9.3: the logo door opens the About popover - the version, the
+    // description, the license, the source link and the third-party
+    // licenses row. It closes with a click outside or Esc.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    f.apri_about();
+    // The sizing pass of the popup, then the painted one.
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in [
+        "MantoConvertPdf",
+        "Version",
+        "AGPL-3.0",
+        "GitHub",
+        "Third-party licenses",
+    ] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the About popover carries {atteso:?}: {testi:?}"
+        );
+    }
+    // Esc closes it.
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: vec![Event::Key {
+            key: eframe::egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }],
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx));
+    let out = giro(&mut f, &ctx);
+    assert!(
+        !solo_testi(&out).iter().any(|t| t.contains("AGPL-3.0")),
+        "Esc closed the About popover"
+    );
+}
+
+#[test]
+fn the_first_view_switch_speaks_the_toast_once() {
+    // §7: the FIRST time the user switches view a toast speaks at the
+    // bottom center and dismisses itself; from then on it never comes
+    // back (the flag persists).
+    let percorso = percorso_scratch("toast");
+    let _ = fs::remove_file(&percorso);
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    f.imposta_percorso_impostazioni(percorso.clone());
+    let _ = giro(&mut f, &ctx);
+    f.scegli_layout(Layout::SingleScreen);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    assert!(
+        solo_testi(&out)
+            .iter()
+            .any(|t| t.contains("Same documents, different view")),
+        "the first switch speaks the toast: {:?}",
+        solo_testi(&out)
+    );
+    assert_eq!(
+        Settings::load(&percorso).seen_view_switch_toast,
+        true,
+        "the seen flag persisted"
+    );
+    // A second switch never speaks it again.
+    f.scegli_layout(Layout::StepByStep);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    assert!(
+        !solo_testi(&out)
+            .iter()
+            .any(|t| t.contains("Same documents, different view")),
+        "the toast never comes back"
+    );
+    let _ = fs::remove_file(&percorso);
+}
+
+#[test]
+fn dragging_the_empty_zone_of_the_bar_moves_the_window() {
+    // The reviser's law (28 nov 2026): the window behaves like a
+    // normal Windows one - dragging the free zone of the title bar
+    // starts a window drag.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    // A free spot of the bar: the center of the window, inside the
+    // top 48 px (the drag zone of the Single screen - the wizard
+    // carries the indicator there, its BETWEEN space drags too, the
+    // test picks a spot the indicator does not own: far right of the
+    // step labels, left of the language button... the honest free
+    // zone is the whole bar minus its widgets; the center at x=700 is
+    // between the indicator and the right cluster).
+    let zona = Pos2::new(700.0, 24.0);
+    let out = giro_con_trascinamento(&mut f, &ctx, zona, zona + egui_shim_vec2(40.0, 0.0));
+    assert!(
+        comandi(&out).iter().any(|c| c.contains("StartDrag")),
+        "the drag of the bar moves the window: {:?}",
+        comandi(&out)
+    );
+}
+
+#[test]
+fn the_double_click_on_the_bar_toggles_maximized() {
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    let zona = Pos2::new(700.0, 24.0);
+    let out = giro_con_doppio_click(&mut f, &ctx, zona);
+    assert!(
+        comandi(&out).iter().any(|c| c.contains("Maximized")),
+        "the double click maximizes: {:?}",
+        comandi(&out)
+    );
+}
+
+#[test]
+fn the_window_commands_speak() {
+    // The three buttons of the bar ask the viewport for their
+    // commands: close, minimize, maximize.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let retto = |glifo: &str| -> Rect {
+        testi(&out)
+            .into_iter()
+            .find(|(t, r)| t.contains(glifo) && r.top() < 56.0)
+            .unwrap_or_else(|| panic!("the bar paints {glifo:?}"))
+            .1
+    };
+    // Close.
+    let out = giro_con_click(&mut f, &ctx, retto(gui::icone::CHIUDI).center());
+    assert!(
+        comandi(&out).iter().any(|c| c.contains("Close")),
+        "the close button asks Close: {:?}",
+        comandi(&out)
+    );
+    // Minimize.
+    let out = giro_con_click(&mut f, &ctx, retto(gui::icone::MINIMIZZA).center());
+    assert!(
+        comandi(&out).iter().any(|c| c.contains("Minimized(true)")),
+        "the minimize button asks Minimized: {:?}",
+        comandi(&out)
+    );
+    // Maximize.
+    let out = giro_con_click(&mut f, &ctx, retto(gui::icone::MASSIMIZZA).center());
+    assert!(
+        comandi(&out).iter().any(|c| c.contains("Maximized")),
+        "the maximize button asks Maximized: {:?}",
+        comandi(&out)
+    );
+}
+
+#[test]
+fn the_drop_zone_of_the_welcome_step_survives_the_bar() {
+    // The wizard step 1 (§5.1) is not painted yet (phase 5) - but the
+    // DOCUMENTS still feed the session with the bar on top (the
+    // drag&drop door keeps working under the new chrome).
+    let d = Scratch::new("drop");
+    let alpha = d.docx("alpha.docx");
+    let mut session = Session::new(options());
+    session.add_paths(std::slice::from_ref(&alpha)).expect("the add plans");
+    let (mut f, ctx) = finestra(session, ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    assert!(
+        solo_testi(&out).iter().any(|t| t.contains("alpha.docx")),
+        "the list still paints under the new bar"
+    );
+}
+
+/// A tiny shim so the drag test speaks plain egui vectors.
+fn egui_shim_vec2(x: f32, y: f32) -> Vec2 {
+    Vec2::new(x, y)
+}
