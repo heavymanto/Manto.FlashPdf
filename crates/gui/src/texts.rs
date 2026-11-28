@@ -1010,4 +1010,72 @@ impl Catalog {
     pub fn convert_again(&self) -> &'static str {
         self.pick("Convert again", "Riconverti")
     }
+
+    // --- the existing-files law (UX06, section 8) ---
+
+    /// The title of the clear-destination modal (§8.2).
+    pub fn confirm_clear_title(&self) -> &'static str {
+        self.pick(
+            "Clear destination folder?",
+            "Svuotare la cartella di destinazione?",
+        )
+    }
+
+    /// The body of the clear-destination modal: the real count, what
+    /// happens, what is never touched.
+    pub fn confirm_clear_body(&self, n: usize) -> String {
+        format!(
+            "{} {} {}",
+            n,
+            self.pick("PDF files", "file PDF"),
+            self.pick(
+                "will be moved to the Recycle Bin before converting. Subfolders and other file types are not touched.",
+                "verranno spostati nel Cestino prima di convertire. Le sottocartelle e gli altri tipi di file non vengono toccati.",
+            )
+        )
+    }
+
+    /// The confirming door of the clear-destination modal.
+    pub fn confirm_clear_ok(&self) -> &'static str {
+        self.pick("Clear and convert", "Svuota e converti")
+    }
+
+    /// The body of the list-removal modal (§8.3).
+    pub fn confirm_remove_body(&self, n: usize) -> String {
+        format!(
+            "{} {} {}",
+            self.pick("Remove", "Rimuovere"),
+            n,
+            self.pick("documents from the list?", "documenti dall'elenco?")
+        )
+    }
+
+    /// The confirming door of the list-removal modal.
+    pub fn confirm_remove_ok(&self) -> &'static str {
+        self.pick("Remove", "Rimuovi")
+    }
+
+    /// The bin line of the summary hero (§5.4): speaks only when the
+    /// bin was used.
+    pub fn summary_trashed(&self, n: usize) -> String {
+        format!(
+            "{} {}",
+            n,
+            self.pick(
+                "old PDFs moved to the Recycle Bin before converting",
+                "vecchi PDF spostati nel Cestino prima di convertire",
+            )
+        )
+    }
+
+    /// A failed move to the Recycle Bin.
+    pub fn msg_bin_failed(&self, errore: &str) -> String {
+        format!(
+            "{}\n{errore}",
+            self.pick(
+                "The PDFs could not be moved to the Recycle Bin:",
+                "Impossibile spostare i PDF nel Cestino:"
+            )
+        )
+    }
 }

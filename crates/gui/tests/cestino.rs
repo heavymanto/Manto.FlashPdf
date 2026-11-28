@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use batch::{BatchEvent, BatchPlan, ExistingFiles};
+use batch::{BatchEvent, ExistingFiles};
 use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
 
 use gui::core::{Session, SessionOptions};
@@ -195,6 +195,9 @@ fn the_convert_door_asks_before_clearing() {
     f.converti(&ctx);
     assert!(!f.in_corsa(), "no run starts before the word");
     assert!(f.conferma_aperta(), "the modal is open");
+    // An egui window sizes itself on the first pass and paints from
+    // the second (the message-popup precedent): two passes.
+    let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
@@ -228,7 +231,6 @@ fn the_convert_door_asks_before_clearing() {
     // An empty destination walks straight into the run.
     let vuota = d.root.join("vuota");
     fs::create_dir_all(&vuota).expect("the empty destination builds");
-    let (mut f, ctx) = finestra_con_destinazione(Session::new(options()), &vuota);
     // A destination without documents anchors nothing: the door
     // refuses on the empty list first, so feed it one.
     let mut session = Session::new(options());
@@ -349,6 +351,8 @@ fn clear_all_asks_only_with_unconverted_documents() {
     // Unconverted: the door asks.
     f.svuota_lista();
     assert!(f.conferma_aperta(), "the 8.3 modal waits");
+    // Two passes: the egui window sizes first, paints second.
+    let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in ["Remove 2 documents from the list?", "Cancel", "Remove"] {

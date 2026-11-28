@@ -69,7 +69,9 @@ pub const MINIMIZZA: &str = "\u{2013}";
 pub const MASSIMIZZA: &str = "\u{25A1}";
 /// The multiplication cross of the close button.
 pub const CHIUDI: &str = "\u{00D7}";
-
+/// The waste bin: the Recycle Bin speaks in the clear-destination
+/// modal (UX06, section 8.2).
+pub const CESTINO: &str = "\u{1F5D1}";
 /// The body of an icon button: "icone un po' grandi" (reviser Q3) -
 /// bigger than the 12.5 body of the surface, as big as the CONVERTI
 /// door (`FONTE_CONVERTI`).

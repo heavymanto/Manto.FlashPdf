@@ -696,6 +696,16 @@ impl Session {
             .count()
     }
 
+    /// Whether the given folder CONTAINS one of the source documents
+    /// (UX06 §8.1): a destination that holds an input refuses the
+    /// Clear destination folder first flag - the bin would eat the
+    /// sources themselves.
+    pub fn contiene_un_input(&self, cartella: &Path) -> bool {
+        self.row_paths
+            .iter()
+            .any(|percorso| percorso.parent() == Some(cartella))
+    }
+
     /// Removes one row (UX05 §5.2: the × of the review table). The
     /// removal reaches the INPUT - a hand file leaves its input, a
     /// discovered file leaves its folder snapshot - so a refresh

@@ -107,6 +107,56 @@ enum PassoWizard {
 /// never lingers on step 2 - the speed is the message.
 pub const SOGLIA_PASSO_2_MS: u64 = 1000;
 
+/// The Recycle Bin mover (ADR-0020): the production body calls the
+/// `trash` crate on Windows; the tests inject a scripted one - no
+/// real Recycle Bin in the fast lane (Sacra 2).
+pub type SpostatoreNelCestino = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+
+/// The production mover: the Windows Recycle Bin with undo support;
+/// a typed refusal elsewhere.
+fn sposta_nel_cestino(percorso: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        trash::delete(percorso).map_err(|errore| errore.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = percorso;
+        Err("the Recycle Bin is a Windows courtesy".to_owned())
+    }
+}
+
+/// The `*.pdf` files DIRECTLY inside a folder (§8.1: never
+/// subfolders, never other types) - the count that feeds the modal
+/// and the files the confirmed clear moves.
+fn pdf_primo_livello(cartella: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(cartella)
+        .map(|lettura| {
+            lettura
+                .filter_map(|voce| voce.ok())
+                .filter(|voce| voce.file_type().is_ok_and(|tipo| tipo.is_file()))
+                .filter(|voce| {
+                    voce.path()
+                        .extension()
+                        .is_some_and(|est| est.eq_ignore_ascii_case("pdf"))
+                })
+                .map(|voce| voce.path())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The pending confirmation (§8.2/§8.3): the action waits for the
+/// user's word behind a centered modal.
+#[derive(Debug, Clone)]
+enum Conferma {
+    /// §8.2: clear the destination before converting (the folder
+    /// with its first-level PDFs).
+    ChiarisciDestinazione { cartella: PathBuf },
+    /// §8.3: empty a list that still carries unconverted documents.
+    SvuotaLista { documenti: usize },
+}
+
 /// The window of `MantoConvertPdf-GUI.exe`.
 pub struct Finestra {
     /// The session this window presents (I-13 layer 1, injected).
@@ -176,6 +226,16 @@ pub struct Finestra {
     /// the wizard walks from the review straight to the summary. A
     /// door moves it so the tests can make the skip certain.
     soglia_passo_2_ms: u64,
+    /// The pending confirmation (§8.2/§8.3): the action behind the
+    /// modal.
+    conferma: Option<Conferma>,
+    /// How many old PDFs the Recycle Bin took before the last run
+    /// (§5.4): the summary hero speaks it only when the bin was
+    /// used.
+    cestinati: Option<usize>,
+    /// The Recycle Bin mover (ADR-0020): injectable, the production
+    /// body calls the trash crate.
+    spostatore: SpostatoreNelCestino,
     /// The preferences the window wears (UX02): the persisted set,
     /// kept in step by every door that changes one of them - every
     /// chrome door persists on the spot.
@@ -231,6 +291,9 @@ impl Finestra {
             pulisce_destinazione: false,
             passo_manuale: None,
             soglia_passo_2_ms: SOGLIA_PASSO_2_MS,
+            conferma: None,
+            cestinati: None,
+            spostatore: Arc::new(sposta_nel_cestino),
             preferenze: Settings::DEFAULT,
             percorso_impostazioni: Settings::path(),
             worker: None,
@@ -337,7 +400,61 @@ impl Finestra {
 
     /// Whether the destination is cleared before converting (§8.1).
     pub fn svuota_destinazione(&self) -> bool {
-        self.pulisce_destinazione && self.preferenze.destination != Destinazione::StessaCartella
+        // §8.1: the flag refuses next to the documents AND when the
+        // destination CONTAINS one of the sources (the bin would eat
+        // them).
+        match &self.preferenze.destination {
+            Destinazione::Cartella(cartella) => {
+                self.pulisce_destinazione && !self.session.contiene_un_input(cartella)
+            }
+            Destinazione::StessaCartella => false,
+        }
+    }
+
+    // --- the existing-files doors (UX06, section 8) ---
+
+    /// How many first-level PDFs the chosen destination carries: the
+    /// count that feeds the modal (§8.2).
+    pub fn pdf_nella_destinazione(&self) -> usize {
+        match &self.preferenze.destination {
+            Destinazione::Cartella(cartella) => pdf_primo_livello(cartella).len(),
+            Destinazione::StessaCartella => 0,
+        }
+    }
+
+    /// Whether the confirmation modal is open.
+    pub fn conferma_aperta(&self) -> bool {
+        self.conferma.is_some()
+    }
+
+    /// The Cancel door of the modal (Esc speaks the same).
+    pub fn annulla_conferma(&mut self) {
+        self.conferma = None;
+    }
+
+    /// The injectable Recycle Bin mover (ADR-0020): the test door.
+    pub fn con_spostatore(&mut self, spostatore: SpostatoreNelCestino) {
+        self.spostatore = spostatore;
+    }
+
+    /// The Clear and convert door of the §8.2 modal: the first-level
+    /// PDFs of the destination move to the Recycle Bin, then the run
+    /// starts. A failed move blocks the run and speaks the typed
+    /// message.
+    pub fn conferma_svuotamento(&mut self, ctx: &Context) {
+        let Some(Conferma::ChiarisciDestinazione { cartella }) = self.conferma.take() else {
+            return;
+        };
+        let da_spostare = pdf_primo_livello(&cartella);
+        for percorso in &da_spostare {
+            if let Err(errore) = (self.spostatore)(percorso) {
+                self.messaggio = Some(self.tr.msg_bin_failed(&errore));
+                return;
+            }
+        }
+        let spostati = da_spostare.len();
+        self.converti(ctx);
+        self.cestinati = Some(spostati);
     }
 
     // --- the wizard doors (UX05, section 5) ---
@@ -410,10 +527,48 @@ impl Finestra {
     /// The New batch door (§8.3): the list empties, the phase starts
     /// over, the run memory goes. The options stay - they shape the
     /// NEXT adds.
+    /// The New batch door (§8.3): over a completed run it empties at
+    /// once; over a list that still carries unconverted documents it
+    /// asks first.
     pub fn nuovo_batch(&mut self) {
+        self.svuota_lista();
+    }
+
+    /// The Clear all door of the review (§8.3): the same law as New
+    /// batch - ask while unconverted documents would leave, walk
+    /// silently over a completed list.
+    pub fn svuota_lista(&mut self) {
+        let non_convertiti = self.session.rows().iter().any(|riga| {
+            matches!(
+                riga.status,
+                crate::core::RowStatus::Pending | crate::core::RowStatus::Working
+            )
+        });
+        if non_convertiti {
+            self.conferma = Some(Conferma::SvuotaLista {
+                documenti: self.session.rows().len(),
+            });
+        } else {
+            self.svuota_davvero();
+        }
+    }
+
+    /// The Remove door of the §8.3 modal: the list leaves.
+    pub fn conferma_rimozione_lista(&mut self) {
+        if matches!(self.conferma.take(), Some(Conferma::SvuotaLista { .. })) {
+            self.svuota_davvero();
+        }
+    }
+
+    /// Empties the list: every input, row and plan goes, the output
+    /// choice goes with it (the next add re-anchors it), the progress
+    /// returns to idle, the bin memory resets. The options stay -
+    /// they shape the NEXT adds.
+    fn svuota_davvero(&mut self) {
         self.session.svuota();
         self.filtro_stato = FiltroStato::All;
         self.ultimo_tempo_ms = None;
+        self.cestinati = None;
         // The wizard returns to its first step with the empty list.
         self.passo_manuale = None;
         self.corsa_iniziata = None;
@@ -667,6 +822,17 @@ impl Finestra {
             self.messaggio = Some(self.tr.msg_empty_plan().to_owned());
             return;
         }
+        // §8.2: with PDFs to move the door opens the modal FIRST -
+        // the run waits for the word.
+        if self.svuota_destinazione()
+            && let Destinazione::Cartella(cartella) = &self.preferenze.destination
+            && !pdf_primo_livello(cartella).is_empty()
+        {
+            self.conferma = Some(Conferma::ChiarisciDestinazione {
+                cartella: cartella.clone(),
+            });
+            return;
+        }
         if self.worker.is_none() {
             // The worker thread starts here, at the first conversion:
             // an idle window builds no engine (and a test that never
@@ -691,8 +857,11 @@ impl Finestra {
         self.in_corsa = true;
         self.session.start_run();
         self.corsa_iniziata = Some(Instant::now());
-        // The run owns the screen now: the manual step goes.
+        // The run owns the screen now: the manual step goes, the bin
+        // memory of the previous run goes with it (the confirm door
+        // sets it back when the bin was used).
         self.passo_manuale = None;
+        self.cestinati = None;
     }
 
     // --- internals ---
@@ -1413,6 +1582,170 @@ impl Finestra {
                     }
                 });
         }
+        // The pending confirmation (§8.2/§8.3): a centered card over
+        // a dimmed screen. Esc speaks as Cancel; there is no "do not
+        // ask again" - the modal comes back every time (§8.2).
+        if self.conferma.is_some() {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.conferma = None;
+            } else {
+                // The veil over the whole screen.
+                let schermo = ctx.screen_rect();
+                egui::Area::new(egui::Id::new("velario"))
+                    .order(egui::Order::Middle)
+                    .fixed_pos(schermo.min)
+                    .interactable(true)
+                    .show(ctx, |ui| {
+                        let (rett, _) =
+                            ui.allocate_exact_size(schermo.size(), egui::Sense::click());
+                        ui.painter().rect_filled(
+                            rett,
+                            0.0,
+                            Color32::from_rgba_unmultiplied(21, 23, 28, 115),
+                        );
+                    });
+                egui::Window::new("conferma")
+                    .title_bar(false)
+                    .collapsible(false)
+                    .resizable(false)
+                    .min_width(440.0)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .show(ctx, |ui| {
+                        egui::Frame::NONE
+                            .inner_margin(egui::Margin::same(28))
+                            .show(ui, |ui| match self.conferma.clone() {
+                                Some(Conferma::ChiarisciDestinazione { cartella }) => {
+                                    // The trash icon in its warn-soft
+                                    // square, the title beside it.
+                                    ui.horizontal(|ui| {
+                                        let (quadrato, _) = ui.allocate_exact_size(
+                                            egui::vec2(44.0, 44.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(quadrato, 10.0, self.token.warn_soft);
+                                        pittore.text(
+                                            quadrato.center(),
+                                            Align2::CENTER_CENTER,
+                                            icone::CESTINO,
+                                            FontId::new(
+                                                20.0,
+                                                egui::FontFamily::Name(icone::FAMIGLIA.into()),
+                                            ),
+                                            self.token.warn,
+                                        );
+                                        ui.add_space(10.0);
+                                        ui.label(
+                                            egui::RichText::new(self.tr.confirm_clear_title())
+                                                .family(egui::FontFamily::Name("Inter-Bold".into()))
+                                                .size(20.0),
+                                        );
+                                    });
+                                    ui.add_space(12.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(self.tr.confirm_clear_body(
+                                                pdf_primo_livello(&cartella).len(),
+                                            ))
+                                            .size(13.5)
+                                            .color(self.token.muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(12.0);
+                                    // The destination box: folder icon
+                                    // and the mono path.
+                                    egui::Frame::NONE
+                                        .fill(self.token.field)
+                                        .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                                        .corner_radius(8.0)
+                                        .inner_margin(egui::Margin::symmetric(10, 8))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    egui::RichText::new(icone::CHOOSE_OUTPUT)
+                                                        .family(egui::FontFamily::Name(
+                                                            icone::FAMIGLIA.into(),
+                                                        ))
+                                                        .size(14.0)
+                                                        .color(self.token.muted),
+                                                );
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        egui::RichText::new(
+                                                            cartella.to_string_lossy(),
+                                                        )
+                                                        .family(egui::FontFamily::Monospace)
+                                                        .size(12.0),
+                                                    )
+                                                    .truncate(),
+                                                );
+                                            });
+                                        });
+                                    ui.add_space(18.0);
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let via = egui::Button::new(
+                                                egui::RichText::new(self.tr.confirm_clear_ok())
+                                                    .color(Color32::WHITE),
+                                            )
+                                            .min_size(egui::vec2(0.0, 34.0))
+                                            .corner_radius(8.0)
+                                            .fill(self.token.danger);
+                                            if ui.add(via).clicked() {
+                                                self.conferma_svuotamento(ctx);
+                                            }
+                                            ui.add_space(8.0);
+                                            let resta = egui::Button::new(self.tr.cancel())
+                                                .min_size(egui::vec2(0.0, 34.0))
+                                                .corner_radius(8.0)
+                                                .stroke(egui::Stroke::new(
+                                                    2.0_f32,
+                                                    self.token.accent,
+                                                ));
+                                            if ui.add(resta).clicked() {
+                                                self.annulla_conferma();
+                                            }
+                                        },
+                                    );
+                                }
+                                Some(Conferma::SvuotaLista { documenti }) => {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(
+                                                self.tr.confirm_remove_body(documenti),
+                                            )
+                                            .size(15.0),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(18.0);
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let via = egui::Button::new(
+                                                egui::RichText::new(self.tr.confirm_remove_ok())
+                                                    .color(Color32::WHITE),
+                                            )
+                                            .min_size(egui::vec2(0.0, 32.0))
+                                            .corner_radius(8.0)
+                                            .fill(self.token.danger);
+                                            if ui.add(via).clicked() {
+                                                self.conferma_rimozione_lista();
+                                            }
+                                            ui.add_space(8.0);
+                                            if ui.button(self.tr.cancel()).clicked() {
+                                                self.annulla_conferma();
+                                            }
+                                        },
+                                    );
+                                }
+                                None => {}
+                            });
+                    });
+            }
+        }
         // The About popover (§9.3): anchored under the logo, closed
         // by a click outside or Esc - it replaces the info door of
         // the retired Settings popup.
@@ -1715,7 +2048,13 @@ impl Finestra {
                         .color(self.token.faint),
                 );
                 ui.add_space(6.0);
-                let accanto = self.preferenze.destination == Destinazione::StessaCartella;
+                // §8.1: the clear flag refuses next to the documents
+                // AND when the destination holds one of the sources
+                // (the bin would eat them).
+                let accanto = match &self.preferenze.destination {
+                    Destinazione::StessaCartella => true,
+                    Destinazione::Cartella(cartella) => self.session.contiene_un_input(cartella),
+                };
                 let mut pulisce = self.pulisce_destinazione;
                 let casella = ui
                     .add_enabled(
@@ -2075,10 +2414,9 @@ impl Finestra {
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button(self.tr.clear_all()).clicked() {
-                            // TODO(backend-UX06): the confirmation of
-                            // section 8.3 (unconverted documents ask
-                            // before leaving).
-                            self.session.svuota();
+                            // §8.3: the door asks while unconverted
+                            // documents would leave.
+                            self.svuota_lista();
                         }
                         if ui
                             .add(egui::Button::new(
@@ -2474,6 +2812,26 @@ impl Finestra {
                                     .size(12.5)
                                     .color(self.token.muted),
                                 );
+                                // §5.4: the bin line speaks only when
+                                // the bin was used.
+                                if let Some(n) = self.cestinati.filter(|n| *n > 0) {
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new(icone::CESTINO)
+                                                .family(egui::FontFamily::Name(
+                                                    icone::FAMIGLIA.into(),
+                                                ))
+                                                .size(13.0)
+                                                .color(self.token.muted),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new(self.tr.summary_trashed(n))
+                                                .size(12.5)
+                                                .color(self.token.muted),
+                                        );
+                                    });
+                                }
                             });
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),

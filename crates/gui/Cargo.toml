@@ -51,6 +51,13 @@ eframe = { version = "0.32", default-features = false, features = [
 # compiles on the CI's ubuntu. MIT, MSRV 1.92 <= bench 1.99.1.
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.18", default-features = false }
+# ADR-0020 (UX06, user-approved 28 nov 2026): the Clear destination
+# folder first option moves the existing PDFs to the Windows Recycle
+# Bin (shell API with undo support). Windows-only target dependency
+# like rfd (ADR-0015): the Linux/macOS backends are not needed and
+# the door is #[cfg(windows)] with a stub elsewhere. MIT, zero
+# unsafe in this crate.
+trash = "5"
 # T15q (ADR-0013 census): the window icon decodes the project PNG.
 # The version eframe already carries (0.18): zero new crates.
 png = "0.18"
