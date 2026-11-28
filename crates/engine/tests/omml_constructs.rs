@@ -326,10 +326,10 @@ fn matrix_pins_the_grid() {
     // The rows (T29d, probe matrix-pitch): the row height is the
     // FLAT HHEA box (13.2890625 pt at 12 pt), the gap the measured
     // 1.05 pt -> pitch 14.3390625; every cell's INK TOP lands on
-    // its row top; the block centers so the MEAN cell baseline
-    // sits on the line baseline: mean of (5.25, 10.5, 19.5890625,
-    // 19.5890625) = 13.73203125 -> a -8.48203125, b -3.23203125,
-    // c/x 5.85703125.
+    // its row top. T31e (the anchoring law): the FIRST ROW rides
+    // the line baseline - the centering is minus the FIRST row's
+    // tallest cell ink top (b: 10.5): a -5.25, b 0, c/x 9.0890625
+    // (the block extends BELOW, never centered).
     atom(
         &composed.document,
         by_text[&'a'],
@@ -338,7 +338,7 @@ fn matrix_pins_the_grid() {
         'a',
         12.0,
         705,
-        -8.48203125,
+        -5.25,
     );
     atom(
         &composed.document,
@@ -348,7 +348,7 @@ fn matrix_pins_the_grid() {
         'b',
         12.0,
         845,
-        -3.23203125,
+        0.0,
     );
     atom(
         &composed.document,
@@ -358,7 +358,7 @@ fn matrix_pins_the_grid() {
         'c',
         12.0,
         705,
-        5.85703125,
+        9.0890625,
     );
     atom(
         &composed.document,
@@ -368,7 +368,7 @@ fn matrix_pins_the_grid() {
         'x',
         12.0,
         845,
-        5.85703125,
+        9.0890625,
     );
     // The zone width: two 90 columns + G = 230.
     assert_eq!(math.width_tw.get(), 230, "the grid span");
@@ -395,9 +395,10 @@ fn eqarr_pins_the_stack() {
     // Both rows: pen 0 normalized by the shared lsb 15 -> 720... the
     // ink origin is the slot (pen -15 -> 705). The rows (T29d): the
     // hhea-flat heights 13.2890625 + the measured 0.6 pt gap ->
-    // pitch 13.8890625; the block centers on the MEAN row baseline
-    // -> the baselines ride symmetric: a -9.56953125, b
-    // +9.56953125.
+    // pitch 13.8890625. T31e (the anchoring law): the FIRST ROW
+    // rides the line baseline - the centering is minus the first
+    // row's ink top (5.25): a 0, b 19.1390625 (the block extends
+    // BELOW, never centered).
     let (first, second) = (&math.atoms[0], &math.atoms[1]);
     atom(
         &composed.document,
@@ -407,7 +408,7 @@ fn eqarr_pins_the_stack() {
         'a',
         12.0,
         705,
-        -9.56953125,
+        0.0,
     );
     atom(
         &composed.document,
@@ -417,7 +418,7 @@ fn eqarr_pins_the_stack() {
         'b',
         12.0,
         705,
-        9.56953125,
+        19.1390625,
     );
     assert_eq!(math.width_tw.get(), 90, "the widest row's ink span");
 }

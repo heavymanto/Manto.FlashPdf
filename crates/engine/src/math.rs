@@ -726,31 +726,33 @@ impl<'a> Composer<'a> {
                         row_heights.push(height.max(0.0));
                     }
                     // The rows stack from the top (the first row is
-                    // the TOP row); the block then centers so the
-                    // MEAN cell baseline sits on the line baseline
-                    // (the 2-row probe: the row baselines ride
-                    // symmetric around the text baseline).
+                    // the TOP row); T31e (the anchoring law): the
+                    // FIRST ROW rides the normal line position -
+                    // its baseline sits ON the line baseline (the
+                    // clean probe `anchoring-probe.txt`: the a-row
+                    // box top = baseline minus the hhea ascent,
+                    // exactly a plain line's position) and the
+                    // following rows stack BELOW. The T29d
+                    // mean-cell-baseline centering was measured on a
+                    // degenerate probe and lifted the block half a
+                    // block up (the paper cases zones ~9pt too
+                    // high).
                     let mut top = 0.0;
                     let mut row_shifts: Vec<f64> = Vec::new();
                     for height in &row_heights {
                         row_shifts.push(top);
                         top += height + gap;
                     }
-                    let mut baseline_sum = 0.0;
-                    let mut baseline_count = 0.0;
-                    for (row, row_top) in cells.iter().zip(&row_shifts) {
-                        for cell in row {
-                            if cell.ink_x0.is_finite() {
-                                baseline_sum += row_top + cell.top_pt;
-                                baseline_count += 1.0;
-                            }
-                        }
-                    }
-                    let centering = if baseline_count > 0.0 {
-                        -baseline_sum / baseline_count
-                    } else {
-                        0.0
-                    };
+                    let first_row_top = cells
+                        .first()
+                        .map(|row| {
+                            row.iter()
+                                .filter(|cell| cell.ink_x0.is_finite())
+                                .map(|cell| cell.top_pt)
+                                .fold(0.0, f64::max)
+                        })
+                        .unwrap_or(0.0);
+                    let centering = -first_row_top;
                     // Place every cell: centered in its column, its
                     // ink top at the row's top.
                     let mut column_starts: Vec<f64> = Vec::new();
@@ -803,8 +805,10 @@ impl<'a> Composer<'a> {
                     }
                     // T29d (probe `TMP\t29d\matrix-pitch.txt`): the
                     // row height is the FLAT HHEA box, the gap the
-                    // measured EQARR_ROW_GAP_EM, the centering puts
-                    // the MEAN row baseline on the line baseline.
+                    // measured EQARR_ROW_GAP_EM. T31e (the anchoring
+                    // law): the FIRST ROW rides the line baseline
+                    // (the m:m law, one column) - the block extends
+                    // below, never centered.
                     let gap = EQARR_ROW_GAP_EM * size_pt;
                     let row_heights: Vec<f64> = row_composers
                         .iter()
@@ -823,19 +827,12 @@ impl<'a> Composer<'a> {
                         row_shifts.push(top);
                         top += height + gap;
                     }
-                    let mut baseline_sum = 0.0;
-                    let mut baseline_count = 0.0;
-                    for (row, row_top) in row_composers.iter().zip(&row_shifts) {
-                        if row.ink_x0.is_finite() {
-                            baseline_sum += row_top + row.top_pt;
-                            baseline_count += 1.0;
-                        }
-                    }
-                    let centering = if baseline_count > 0.0 {
-                        -baseline_sum / baseline_count
-                    } else {
-                        0.0
-                    };
+                    let first_row_top = row_composers
+                        .first()
+                        .filter(|row| row.ink_x0.is_finite())
+                        .map(|row| row.top_pt)
+                        .unwrap_or(0.0);
+                    let centering = -first_row_top;
                     let mut after = slot;
                     for (row, row_top) in row_composers.into_iter().zip(row_shifts) {
                         if row.ink_x0.is_finite() {

@@ -34,15 +34,14 @@
 //!
 //! Fixture arithmetic (the omml probes, 12 pt math, italic `b` ink
 //! x [128,896] y [-256,1792] em/2048, regular `(` ink x [128,384] y
-//! [-512,1792]): the two-row matrix centers its mean cell baseline
-//! on the line baseline (rows at -7.16953125 / +7.16953125), content
-//! ink top 17.66953125, bottom 8.66953125; the cover target
-//! 28.7390625 pt scales `(` to the y size 25.55 pt at baseline
-//! -3.484375 (ink 18.871875 up .. 9.871875 down, margins 1.2 pt);
-//! the line box ascent is the ink 18.871875 -> baseline 1097 (the
-//! pre-fix flat room gave 1245); the content starts at the natural
-//! brace ink end 45 tw + G 50 -> the first `b` pen 80 tw from the
-//! zone ink origin, zone width 170 tw.
+//! [-512,1792]): the two-row matrix anchors its FIRST ROW on the
+//! line baseline (the T31e law: rows at 0 / +14.3390625), content
+//! ink top 10.5, bottom 15.8390625; the cover target 28.7390625 pt
+//! scales `(` to the y size 25.55 pt at baseline 10.65390625 DOWN
+//! (ink 11.7028125 up .. 17.04140625 down, margins 1.2 pt); the
+//! line box ascent is the brace ink 11.7028125 -> baseline 954; the
+//! content starts at the natural brace ink end 45 tw + G 50 -> the
+//! first `b` pen 80 tw from the zone ink origin, zone width 170 tw.
 
 mod support;
 
@@ -104,19 +103,15 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
 }
 
 /// L1: the scaled delimiter reserves no flat hhea room - the line
-/// box ascent is the ink (18.871875 pt), not the brace's scaled
-/// font room (26.25 pt pre-fix, ~7.4 pt of dead space per cases
-/// zone).
+/// box ascent is the ink (the brace's 11.7028125 pt at the T31e
+/// anchoring), not the brace's scaled font room.
 #[test]
 fn the_grown_delimiter_reserves_no_flat_room() {
     let dir = TempDir::new("grow-room");
     let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
     assert_eq!(composed.document.pages.len(), 1, "one page");
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(
-        baseline, 1097,
-        "the line box is the ink, not the brace room"
-    );
+    assert_eq!(baseline, 954, "the line box is the ink, not the brace room");
 }
 
 /// L2: the x geometry stays at the parent size - the content starts
@@ -131,11 +126,11 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     let brace = &math.atoms[0];
     assert_eq!(brace.text, '(', "the opening delimiter");
     assert_eq!(brace.size_pt, 12.0, "the x size stays the parent size");
-    // The cover centers on the content: the ink spans 18.871875 up
-    // .. 9.871875 down (margins 1.2 pt), so the baseline sits
-    // 3.484375 DOWN (the T31d errata of the T29 sign).
+    // The cover centers on the content: the ink spans 11.7028125 up
+    // .. 17.04140625 down (margins 1.2 pt), so the baseline sits
+    // 10.65390625 DOWN (the T31d errata of the T29 sign).
     assert!(
-        (brace.baseline_pt - 3.484375).abs() < 1e-9,
+        (brace.baseline_pt - 10.65390625).abs() < 1e-9,
         "the cover centers on the content: {}",
         brace.baseline_pt
     );
@@ -166,28 +161,21 @@ fn the_stretched_delimiter_carries_its_y_scale() {
     );
 }
 
-/// The matrix centering pin (the m:m law, unchanged): the rows sit
-/// symmetric around the line baseline (a tolerance compare: the
-/// centering arithmetic lands one ulp off the decimal literal).
+/// The matrix anchoring pin (the T31e law): the FIRST ROW rides the
+/// line baseline, the second stacks below at the row pitch.
 #[test]
-fn the_matrix_rows_stay_centered() {
+fn the_matrix_first_row_rides_the_line_baseline() {
     let dir = TempDir::new("grow-rows");
     let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
     let math = zone(&composed);
     assert!(
-        (math.atoms[1].baseline_pt - (-7.16953125)).abs() < 1e-9,
-        "row 1 above: {}",
+        (math.atoms[1].baseline_pt).abs() < 1e-9,
+        "row 1 rides the line baseline: {}",
         math.atoms[1].baseline_pt
     );
     assert!(
-        (math.atoms[2].baseline_pt - 7.16953125).abs() < 1e-9,
-        "row 2 below: {}",
-        math.atoms[2].baseline_pt
-    );
-    assert!(
-        (math.atoms[1].baseline_pt + math.atoms[2].baseline_pt).abs() < 1e-9,
-        "the rows sit symmetric: {} vs {}",
-        math.atoms[1].baseline_pt,
+        (math.atoms[2].baseline_pt - 14.3390625).abs() < 1e-9,
+        "row 2 stacks below at the row pitch: {}",
         math.atoms[2].baseline_pt
     );
 }
