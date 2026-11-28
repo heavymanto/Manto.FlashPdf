@@ -278,7 +278,13 @@ fn the_visuals_paint_the_token_surfaces() {
         assert_eq!(v.panel_fill, t.bg, "{theme:?} panel_fill");
         assert_eq!(v.window_fill, t.card, "{theme:?} window_fill");
         assert_eq!(v.window_stroke.color, t.border, "{theme:?} window_stroke");
-        assert_eq!(v.selection.bg_fill, t.accent, "{theme:?} selection");
+        // The selection speaks the soft accent with an accent stroke
+        // (the mockup-fidelity skill §2).
+        assert_eq!(v.selection.bg_fill, t.accent_soft, "{theme:?} selection");
+        assert_eq!(
+            v.selection.stroke.color, t.accent,
+            "{theme:?} selection stroke"
+        );
     }
 }
 

@@ -24,7 +24,7 @@
 //! theme, mapped onto the egui visuals and registered in the context
 //! for the popups.
 
-use eframe::egui::{Color32, Context, Shadow, Stroke, Style, Visuals};
+use eframe::egui::{Color32, Context, CornerRadius, Margin, Shadow, Stroke, Style, Visuals};
 
 /// The identity of a theme: what the title bar will toggle (UX03) and
 /// what `settings.txt` remembers as an option - a fresh install
@@ -287,33 +287,67 @@ pub fn visuals(t: &Token) -> Visuals {
     v.panel_fill = t.bg;
     v.window_fill = t.card;
     v.window_stroke = Stroke::new(1.0_f32, t.border);
+    v.window_corner_radius = CornerRadius::same(14);
+    v.menu_corner_radius = CornerRadius::same(10);
     v.extreme_bg_color = t.field;
-    v.faint_bg_color = t.soft;
+    v.faint_bg_color = t.field;
     v.hyperlink_color = t.accent;
-    v.selection.bg_fill = t.accent;
-    v.selection.stroke = Stroke::new(1.0_f32, t.on_accent);
+    v.selection.bg_fill = t.accent_soft;
+    v.selection.stroke = Stroke::new(1.0_f32, t.accent);
     if let Some(ombra) = t.shadow {
         v.window_shadow = ombra;
         v.popup_shadow = ombra;
     } else {
-        v.window_shadow = Shadow::NONE;
-        v.popup_shadow = Shadow::NONE;
+        v.window_shadow = Shadow {
+            offset: [0, 1],
+            blur: 2,
+            spread: 0,
+            color: Color32::from_black_alpha(18),
+        };
+        v.popup_shadow = Shadow {
+            offset: [0, 12],
+            blur: 32,
+            spread: 0,
+            color: Color32::from_black_alpha(36),
+        };
     }
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = t.bg;
     w.noninteractive.weak_bg_fill = t.bg;
-    w.noninteractive.bg_stroke = Stroke::new(1.0_f32, t.border);
+    w.noninteractive.bg_stroke = Stroke::new(1.0_f32, t.soft);
     w.noninteractive.fg_stroke = Stroke::new(1.0_f32, t.muted);
-    w.inactive.bg_fill = t.field;
-    w.inactive.weak_bg_fill = t.field;
+    w.inactive.bg_fill = t.card;
+    w.inactive.weak_bg_fill = t.card;
     w.inactive.bg_stroke = Stroke::new(1.0_f32, t.border);
     w.inactive.fg_stroke = Stroke::new(1.0_f32, t.text);
-    for parte in [&mut w.hovered, &mut w.active, &mut w.open] {
-        parte.bg_fill = t.accent;
-        parte.weak_bg_fill = t.accent;
-        parte.fg_stroke = Stroke::new(1.0_f32, t.on_accent);
-        parte.bg_stroke = Stroke::new(1.0_f32, t.accent);
+    w.inactive.corner_radius = CornerRadius::same(8);
+    w.hovered.bg_fill = t.field;
+    w.hovered.weak_bg_fill = t.field;
+    w.hovered.bg_stroke = Stroke::new(1.0_f32, t.strong);
+    w.hovered.fg_stroke = Stroke::new(1.0_f32, t.text);
+    w.hovered.corner_radius = CornerRadius::same(8);
+    w.active.bg_fill = t.soft;
+    w.active.weak_bg_fill = t.soft;
+    w.active.bg_stroke = Stroke::new(1.0_f32, t.strong);
+    w.active.fg_stroke = Stroke::new(1.0_f32, t.text);
+    w.active.corner_radius = CornerRadius::same(8);
+    w.open.bg_fill = t.soft;
+    w.open.weak_bg_fill = t.soft;
+    w.open.fg_stroke = Stroke::new(1.0_f32, t.text);
+    w.open.corner_radius = CornerRadius::same(8);
+    for parte in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+        parte.expansion = 0.0;
     }
+    // The breathing of the surface (the mockup-fidelity skill §2):
+    // egui's defaults (item_spacing 8x3, button_padding 4x1) read
+    // like a debug tool - the mockups live on 12-24 pt of air.
+    let sp = &mut stile.spacing;
+    sp.item_spacing = eframe::egui::vec2(12.0, 12.0);
+    sp.button_padding = eframe::egui::vec2(14.0, 8.0);
+    sp.interact_size = eframe::egui::vec2(36.0, 36.0);
+    sp.icon_width = 16.0;
+    sp.icon_spacing = 8.0;
+    sp.window_margin = Margin::same(20);
     stile.visuals
 }
 

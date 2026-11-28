@@ -141,7 +141,13 @@ fn the_window_is_born_on_the_current_theme() {
         assert_eq!(v.dark_mode, theme.is_dark(), "{theme:?}");
         assert_eq!(v.panel_fill, t.bg, "{theme:?} panels");
         assert_eq!(v.window_fill, t.card, "{theme:?} windows");
-        assert_eq!(v.selection.bg_fill, t.accent, "{theme:?} selection");
+        // The selection speaks the SOFT accent (the mockup-fidelity
+        // skill §2): a full-accent fill eats the selected text.
+        assert_eq!(v.selection.bg_fill, t.accent_soft, "{theme:?} selection");
+        assert_eq!(
+            v.selection.stroke.color, t.accent,
+            "{theme:?} selection stroke"
+        );
         assert_eq!(
             tema::corrente(&ctx),
             t,
