@@ -241,46 +241,26 @@ fn the_title_bar_speaks_the_chrome_of_the_window() {
                 "{theme:?}: the bar carries {atteso:?}: {barra:?}"
             );
         }
-        // The theme toggle speaks the OPPOSITE of what is worn (a
-        // dark window offers the sun, a light one the moon).
-        let glifo = if theme.is_dark() {
-            gui::icone::SOLE
-        } else {
-            gui::icone::LUNA
-        };
+        // The theme toggle and the window commands are STROKE ICONS
+        // now (the mockup-fidelity skill §4.11: no emoji glyphs) -
+        // they speak as painted lines, not text. The oracle: the
+        // stroke lines of the bar exist (the moon/sun arcs, the
+        // minimize dash, the close cross) in the right band.
+        let linee_barra = out
+            .shapes
+            .iter()
+            .filter(|c| c.clip_rect.top() < 56.0)
+            .filter(|c| matches!(&c.shape, Shape::LineSegment { .. } | Shape::Vec(_)))
+            .count();
         assert!(
-            barra.iter().any(|t| t.contains(glifo)),
-            "{theme:?}: the theme toggle wears {glifo:?}: {barra:?}"
+            linee_barra >= 4,
+            "{theme:?}: the stroke icons of the bar are painted ({linee_barra} shapes)"
         );
-        // The window commands.
-        for glifo in [
-            gui::icone::MINIMIZZA,
-            gui::icone::MASSIMIZZA,
-            gui::icone::CHIUDI,
-        ] {
+        // And the glyphs they replaced are gone from the text.
+        for glifo_vieciù in ["🌙", "☀", "–", "□", "×"] {
             assert!(
-                barra.iter().any(|t| t.contains(glifo)),
-                "{theme:?}: the bar carries {glifo:?}: {barra:?}"
-            );
-        }
-        // The glyphs of the bar exist in the families they speak
-        // (no .notdef squares in the chrome): the theme glyphs and
-        // the window commands in the default one (the probe caught
-        // the crescent moon missing from the icon family - it lives
-        // in the proportional chain).
-        for glifo in [
-            gui::icone::SOLE,
-            gui::icone::LUNA,
-            gui::icone::MINIMIZZA,
-            gui::icone::MASSIMIZZA,
-            gui::icone::CHIUDI,
-        ] {
-            assert!(
-                ctx.fonts(|g| g.has_glyph(
-                    &eframe::egui::FontId::default(),
-                    glifo.chars().next().unwrap()
-                )),
-                "{glifo:?} is covered by the default family"
+                !barra.iter().any(|t| t.contains(glifo_vieciù)),
+                "{theme:?}: the emoji glyph {glifo_vieciù:?} left the bar: {barra:?}"
             );
         }
     }
@@ -463,6 +443,52 @@ fn the_about_popover_speaks_from_the_logo() {
 }
 
 #[test]
+fn the_about_popover_closes_on_a_click_outside() {
+    // The bug the user caught on the real window (28 nov 2026,
+    // "non c'è modo di chiuderlo"): an interactive Area's layer spans
+    // the WHOLE screen, so wants_pointer_input() was always true and
+    // the click-outside never fired. The close now reads the REAL
+    // rect of the popover: a click anywhere else - even over a live
+    // widget like the theme toggle - closes it.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    f.apri_about();
+    let _ = giro(&mut f, &ctx);
+    let _ = giro(&mut f, &ctx);
+    // A click over the theme toggle zone, far from the popover - a
+    // live widget under the pointer (the exact shape of the bug).
+    let posizione = Pos2::new(910.0, 24.0);
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: vec![
+            Event::PointerMoved(posizione),
+            Event::PointerButton {
+                pos: posizione,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            Event::PointerButton {
+                pos: posizione,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+        ],
+        ..Default::default()
+    };
+    let _ = ctx.run(raw, |ctx| f.giro(ctx));
+    // The click pass closes the popover but painted it first - the
+    // proof lives on the NEXT pass (the Esc precedent).
+    let out = giro(&mut f, &ctx);
+    assert!(
+        !solo_testi(&out).iter().any(|t| t.contains("AGPL-3.0")),
+        "a click outside the popover closes it: {:?}",
+        solo_testi(&out)
+    );
+}
+
+#[test]
 fn the_first_view_switch_speaks_the_toast_once() {
     // §7: the FIRST time the user switches view a toast speaks at the
     // bottom center and dismisses itself; from then on it never comes
@@ -538,34 +564,30 @@ fn the_double_click_on_the_bar_toggles_maximized() {
 
 #[test]
 fn the_window_commands_speak() {
-    // The three buttons of the bar ask the viewport for their
-    // commands: close, minimize, maximize.
+    // The three hit areas of the bar ask the viewport for their
+    // commands: close, minimize, maximize. The commands are STROKE
+    // ICONS now (no text glyphs to find) - the hit areas speak the
+    // mockup geometry: 46×48 each, right-to-left from the bar's
+    // margin (14 px).
     let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
     let _ = giro(&mut f, &ctx);
-    let out = giro(&mut f, &ctx);
-    let retto = |glifo: &str| -> Rect {
-        testi(&out)
-            .into_iter()
-            .find(|(t, r)| t.contains(glifo) && r.top() < 56.0)
-            .unwrap_or_else(|| panic!("the bar paints {glifo:?}"))
-            .1
-    };
-    // Close.
-    let out = giro_con_click(&mut f, &ctx, retto(gui::icone::CHIUDI).center());
+    let _ = giro(&mut f, &ctx);
+    // Close: the rightmost 46 px.
+    let out = giro_con_click(&mut f, &ctx, Pos2::new(963.0, 24.0));
     assert!(
         comandi(&out).iter().any(|c| c.contains("Close")),
         "the close button asks Close: {:?}",
         comandi(&out)
     );
-    // Minimize.
-    let out = giro_con_click(&mut f, &ctx, retto(gui::icone::MINIMIZZA).center());
+    // Minimize: third from the right.
+    let out = giro_con_click(&mut f, &ctx, Pos2::new(871.0, 24.0));
     assert!(
         comandi(&out).iter().any(|c| c.contains("Minimized(true)")),
         "the minimize button asks Minimized: {:?}",
         comandi(&out)
     );
-    // Maximize.
-    let out = giro_con_click(&mut f, &ctx, retto(gui::icone::MASSIMIZZA).center());
+    // Maximize: the middle one.
+    let out = giro_con_click(&mut f, &ctx, Pos2::new(917.0, 24.0));
     assert!(
         comandi(&out).iter().any(|c| c.contains("Maximized")),
         "the maximize button asks Maximized: {:?}",

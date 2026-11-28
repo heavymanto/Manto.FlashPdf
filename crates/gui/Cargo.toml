@@ -18,6 +18,11 @@ workspace = true
 # the local bench only (the testbench tree lives outside the repo,
 # AGENTS.md).
 bench = []
+# The mockup-fidelity loop (the skill, section 5): with it the binary
+# accepts --fixture <screen> --theme <light|dark> --shot <out.png> and
+# paints the screen with the SAME sample data as the mockups, at
+# 1280x800, for the pixel comparison. Test-only, never shipped.
+mockup = []
 
 [[bin]]
 name = "MantoConvertPdf-GUI"

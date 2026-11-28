@@ -262,11 +262,9 @@ fn the_navigation_bar_closes_the_screen() {
     let out = giro(&mut f, &ctx);
     let testi_passo = testi(&out);
     let (indietro, _) = esatto(&testi_passo, "Back");
-    let primaria = testi_passo
-        .iter()
-        .find(|(t, _, _)| t.contains("\u{26A1}") && t.contains("Convert"))
-        .map(|(_, r, _)| *r)
-        .expect("the navigation bar paints the Convert door");
+    // The primary door wears its word (the bolt is a painted stroke
+    // at its left, §4.11 - the word carries the oracle).
+    let primaria = contiene(&testi_passo, "Convert 1 document");
     // The last ~70 px of a 700 px screen.
     for (nome, rett) in [("Back", indietro), ("the primary", primaria)] {
         assert!(
@@ -276,8 +274,8 @@ fn the_navigation_bar_closes_the_screen() {
         );
     }
     assert!(
-        indietro.left() < 60.0,
-        "Back hugs the left edge ({} vs <60)",
+        indietro.left() < 90.0,
+        "the Back door hugs the left edge (its word follows the stroke chevron: {})",
         indietro.left()
     );
     assert!(

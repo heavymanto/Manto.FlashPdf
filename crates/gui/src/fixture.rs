@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU
+// Affero General Public License along with this program.
+// If not, see <https://www.gnu.org/licenses/>.
+
+//! The fixture of the mockup-fidelity loop (the skill, section 5):
+//! with the `mockup` feature the binary paints a screen with the
+//! SAME sample data as the mockups - the same names, the same
+//! folders, the same byte sizes - so the app screenshot and the
+//! mockup PNG are directly comparable. Everything here lives behind
+//! the feature; a shipped binary carries none of it.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use batch::{BatchEvent, ExistingFiles};
+
+use crate::core::{Session, SessionOptions};
+use crate::finestra::{CorpoDelWorker, Finestra, ToUi};
+use crate::settings::Layout;
+use crate::tema::ThemeId;
+
+/// The census of the mockup tables: (name, folder under the root,
+/// byte size).
+const CENSIMENTO: &[(&str, &str, u64)] = &[
+    (
+        "Contratto_fornitura_2026_041.docx",
+        r"Archivio\Contratti\2026",
+        184 * 1024,
+    ),
+    (
+        "Verbale_assemblea_ottobre.docx",
+        r"Archivio\Verbali",
+        96 * 1024,
+    ),
+    (
+        "Relazione_tecnica_impianto_B.docx",
+        r"Archivio\Progetti\Impianto B",
+        2_400_000,
+    ),
+    (
+        "Offerta_cliente_Rossi_v3.docx",
+        r"Archivio\Offerte",
+        212 * 1024,
+    ),
+    (
+        "Manuale_operativo_rev7.docx",
+        "Archivio\\Qualit\u{00E0}",
+        1_100_000,
+    ),
+    ("Preventivo_2026_118.docx", r"Archivio\Offerte", 88 * 1024),
+    ("Preventivo_2026_119.docx", r"Archivio\Offerte", 91 * 1024),
+    (
+        "Lettera_incarico_Bianchi.docx",
+        r"Archivio\Incarichi",
+        64 * 1024,
+    ),
+    (
+        "Lettera_incarico_Verdi.docx",
+        r"Archivio\Incarichi",
+        61 * 1024,
+    ),
+];
+
+/// The destination the mockups speak.
+pub const DESTINAZIONE: &str = r"D:\Archivio\PDF\2026";
+
+/// The screens the fixture speaks.
+pub const SCHEMI: &[&str] = &[
+    "wizard-1",
+    "wizard-1b",
+    "wizard-1b-confirm",
+    "wizard-2",
+    "wizard-3",
+    "single",
+];
+
+/// A fixture command parsed from the command line:
+/// `--fixture <screen> --theme <light|dark> --shot <out.png>`.
+pub struct Comando {
+    pub schema: String,
+    pub tema: crate::tema::ThemeId,
+    pub percorso: std::path::PathBuf,
+}
+
+/// Reads the fixture command from the arguments; `None` when the
+/// binary was started without them.
+pub fn leggi_args() -> Option<Comando> {
+    let args: Vec<String> = std::env::args().collect();
+    let valore = |chiave: &str| -> Option<String> {
+        args.iter()
+            .position(|a| a == chiave)
+            .and_then(|i| args.get(i + 1).cloned())
+    };
+    let schema = valore("--fixture")?;
+    if !riconosci(&schema) {
+        eprintln!("unknown fixture {schema:?} - the screens are {SCHEMI:?}");
+        return None;
+    }
+    let tema = match valore("--theme").as_deref() {
+        Some("light") => crate::tema::ThemeId::Light,
+        _ => crate::tema::ThemeId::Dark,
+    };
+    let percorso = std::path::PathBuf::from(valore("--shot")?);
+    Some(Comando {
+        schema,
+        tema,
+        percorso,
+    })
+}
+
+/// Whether `nome` is a fixture screen.
+pub fn riconosci(nome: &str) -> bool {
+    SCHEMI.contains(&nome)
+}
+
+/// The scratch root of the fixture: the census tree, with the exact
+/// byte sizes of the mockups.
+fn pianta() -> PathBuf {
+    let radice = std::env::temp_dir().join(format!("manto-fixture-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&radice);
+    std::fs::create_dir_all(&radice).expect("the fixture root builds");
+    for (nome, cartella, byte) in CENSIMENTO {
+        let dir = radice.join(cartella);
+        std::fs::create_dir_all(&dir).expect("the fixture folder builds");
+        let percorso = dir.join(nome);
+        let file = std::fs::File::create(&percorso).expect("the seed opens");
+        file.set_len(*byte).expect("the seed takes its mockup size");
+    }
+    radice
+}
+
+/// The window over the fixture of one screen, wearing a theme. The
+/// screens that speak a run start it here (the bodies are scripted;
+/// the run resolves over the warm-up frames).
+pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Finestra {
+    let radice = pianta();
+    let mut sessione = Session::new(SessionOptions {
+        pattern: None,
+        recursive: true,
+        existing: ExistingFiles::Overwrite,
+    });
+    match schema {
+        // Step 1: the empty drop zone.
+        "wizard-1" => {}
+        // The review (and its confirm modal), the single screen, the
+        // converting card and the summary all live over the census.
+        _ => {
+            sessione
+                .add_paths(std::slice::from_ref(&radice))
+                .expect("the census joins");
+        }
+    }
+    let mut f = match schema {
+        "wizard-2" => Finestra::con_corpo(sessione, tema, corpo_in_sospeso()),
+        "wizard-3" => Finestra::con_corpo(sessione, tema, corpo_risolto()),
+        _ => Finestra::nuova(sessione, tema),
+    };
+    // The destination of the mockups, except on step 1.
+    if schema != "wizard-1" {
+        f.uscita_scelta(std::path::Path::new(DESTINAZIONE));
+    }
+    match schema {
+        "single" => {
+            f.scegli_layout(Layout::SingleScreen);
+            f.converti(ctx);
+        }
+        "wizard-2" => {
+            f.imposta_soglia_passo_2(0);
+            f.converti(ctx);
+        }
+        "wizard-3" => {
+            f.converti(ctx);
+        }
+        "wizard-1b-confirm" => {
+            // The 8.2 modal: the destination carries two PDFs and
+            // the flag asks before the run.
+            let due =
+                std::env::temp_dir().join(format!("manto-fixture-pdf-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&due);
+            std::fs::create_dir_all(&due).expect("the pdf fixture builds");
+            std::fs::write(due.join("uno.pdf"), b"old pdf").expect("the pdf writes");
+            std::fs::write(due.join("due.pdf"), b"old pdf").expect("the pdf writes");
+            f.uscita_scelta(&due);
+            f.imposta_svuota_destinazione(true);
+            f.apri_conferma_svuotamento();
+        }
+        _ => {}
+    }
+    f
+}
+
+/// A worker body that resolves the whole census at once (the summary
+/// fixture): every document converts, the middle ones carry
+/// fallbacks, the times spread.
+fn corpo_risolto() -> CorpoDelWorker {
+    Arc::new(|rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        std::thread::spawn(move || {
+            for piano in rx {
+                for (i, _) in piano.entries.iter().enumerate() {
+                    let ms = [100_u128, 500, 900, 40, 700, 60, 80, 30, 50][i % 9];
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 2,
+                        ms,
+                    }));
+                }
+                let righe = piano
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, voce)| {
+                        let decisione = match i {
+                            1 | 4 => {
+                                engine::FallbackDecision::Fallback(vec![engine::FallbackReason {
+                                    feature: docx_model::Feature::Table,
+                                    location: "body[0]".to_owned(),
+                                }])
+                            }
+                            2 => engine::FallbackDecision::Fallback(vec![engine::FallbackReason {
+                                feature: docx_model::Feature::Field,
+                                location: "p[3]".to_owned(),
+                            }]),
+                            _ => engine::FallbackDecision::Convert,
+                        };
+                        batch::FileReport {
+                            input: voce.input.clone(),
+                            status: batch::FileStatus::Converted {
+                                pages: 2,
+                                ms: [100_u128, 500, 900, 40, 700, 60, 80, 30, 50][i % 9],
+                            },
+                            decision: decisione,
+                        }
+                    })
+                    .collect();
+                let _ = a_casa.send(ToUi::Report(batch::BatchReport {
+                    rows: righe,
+                    merged: None,
+                }));
+                ctx.request_repaint();
+            }
+        });
+    })
+}
+
+/// A worker body that converts 812 of 1248... no - of the census two
+/// thirds, holds the run open (the converting fixture).
+fn corpo_in_sospeso() -> CorpoDelWorker {
+    Arc::new(|rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        std::thread::spawn(move || {
+            for piano in rx {
+                let terzo = piano.entries.len() / 3;
+                for (i, _voce) in piano.entries.iter().enumerate().take(terzo * 2) {
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 2,
+                        ms: 40,
+                    }));
+                    ctx.request_repaint();
+                }
+                if let Some(voce) = piano.entries.get(terzo * 2) {
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Started {
+                        index: terzo * 2,
+                        total: piano.entries.len(),
+                        input: voce.input.clone(),
+                    }));
+                }
+                ctx.request_repaint();
+                // The hold: the shot happens, the app closes, the
+                // flag never lifts.
+                let fermo = AtomicBool::new(false);
+                while !fermo.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        });
+    })
+}

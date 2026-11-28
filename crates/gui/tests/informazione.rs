@@ -26,9 +26,6 @@ use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
 use gui::tema::ThemeId;
 
-/// The glyph of the CONVERTI door (the lightning bolt, `icone.rs`).
-const FULMINE: &str = "\u{26A1}";
-
 fn options() -> SessionOptions {
     SessionOptions {
         pattern: None,
@@ -77,8 +74,10 @@ fn forme_testo(o: &FullOutput) -> Vec<&eframe::egui::epaint::TextShape> {
 #[test]
 fn the_convert_door_wears_its_glyph_beside_the_word() {
     // The door of the window ALWAYS wears its bolt beside its word
-    // (T15-icone-ter, and UX01 made it the design): one galley, the
-    // bolt in the icon family, both sections at the door body (20).
+    // (T15-icone-ter, and UX01 made it the design). Since the
+    // mockup-fidelity work the bolt is a STROKE ICON (§4.11): the
+    // word is a galley, the bolt a painted path at its left - the
+    // oracle finds the word and the stroke lines that ride with it.
     // UX05: the door lives in the navigation bar of the review
     // (§5.2), the primary of the step.
     let mut f = Finestra::nuova(session_con_documento(), ThemeId::Dark);
@@ -89,33 +88,36 @@ fn the_convert_door_wears_its_glyph_beside_the_word() {
     ctx.set_fonts(gui::fonti::definizioni());
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
+    // The word.
     let porta = forme_testo(&out)
         .into_iter()
-        .find(|t| {
-            let testo = t.galley.text();
-            testo.contains(FULMINE) && testo.contains("Convert")
-        })
-        .expect("the pass paints the Convert door with its bolt and its word");
-    let testo = porta.galley.text();
-    assert!(
-        testo.contains(FULMINE) && testo.contains("Convert"),
-        "the door wears its bolt beside its word: {testo:?}"
-    );
-    // The bolt section speaks in the icon family at the door body.
-    let mut glifo_trovato = false;
-    for sezione in &porta.galley.job.sections {
-        if sezione.format.font_id.family
-            == eframe::egui::FontFamily::Name(gui::icone::FAMIGLIA.into())
-        {
-            assert_eq!(
-                sezione.format.font_id.size, 20.0,
-                "the bolt of the door wears the door body (20)"
-            );
-            glifo_trovato = true;
+        .find(|t| t.galley.text().contains("Convert 1 document"))
+        .expect("the pass paints the Convert door with its word");
+    let rett_parola = porta.galley.mesh_bounds.translate(porta.pos.to_vec2());
+    // The bolt: stroke lines close to the left of the word, in the
+    // same vertical band (the icons speak PathShape - `Shape::line`
+    // builds a path, not segments).
+    let mut linee_vicine = 0;
+    fn visita(s: &Shape, rett_parola: &Rect, v: &mut usize) {
+        match s {
+            Shape::Path(percorso) => {
+                let dentro = percorso.points.iter().any(|p| {
+                    (p.x - rett_parola.left()).abs() < 44.0
+                        && (p.y - rett_parola.center().y).abs() < 24.0
+                });
+                if dentro {
+                    *v += 1;
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, rett_parola, v)),
+            _ => {}
         }
     }
+    for c in &out.shapes {
+        visita(&c.shape, &rett_parola, &mut linee_vicine);
+    }
     assert!(
-        glifo_trovato,
-        "one section of the door speaks in the icon family: {testo:?}"
+        linee_vicine >= 1,
+        "the painted bolt rides beside the word ({linee_vicine} paths near {rett_parola:?})"
     );
 }

@@ -42,7 +42,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
 use batch::{BatchEvent, BatchPlan, Progress};
-use eframe::egui::{self, Align2, Color32, Context, FontId, Stroke};
+use eframe::egui::{self, Color32, Context, Stroke};
 
 use engine::{Engine, EngineOptions};
 
@@ -54,6 +54,7 @@ use crate::settings::{Destinazione, Layout, ModoUscita, Settings};
 use crate::stato::{Fase, FiltroStato};
 use crate::tema::{self, ThemeId, Tinta, Token};
 use crate::texts::Catalog;
+use crate::tratto;
 
 /// What the worker thread tells the window (the I-13 stadio 3
 /// marshalling channel): the events and the report of a run, or the
@@ -425,6 +426,20 @@ impl Finestra {
     /// Whether the confirmation modal is open.
     pub fn conferma_aperta(&self) -> bool {
         self.conferma.is_some()
+    }
+
+    /// The 8.2 door without the run: opens the clear-destination
+    /// modal when there are PDFs to move (the fixture and the tests
+    /// reach the modal without a context).
+    pub fn apri_conferma_svuotamento(&mut self) {
+        if self.svuota_destinazione()
+            && let Destinazione::Cartella(cartella) = &self.preferenze.destination
+            && !pdf_primo_livello(cartella).is_empty()
+        {
+            self.conferma = Some(Conferma::ChiarisciDestinazione {
+                cartella: cartella.clone(),
+            });
+        }
     }
 
     /// The Cancel door of the modal (Esc speaks the same).
@@ -1158,13 +1173,21 @@ impl Finestra {
                                     ui.add_enabled(false, egui::Button::new(self.tr.convert()));
                                 }
                                 Fase::Ready => {
-                                    let porta = egui::Button::new(self.etichetta_converti(
-                                        &self.tr.action_convert_n(self.session.rows().len()),
-                                    ))
-                                    .min_size(egui::vec2(0.0, 34.0))
-                                    .corner_radius(8.0)
-                                    .fill(self.token.accent);
-                                    if ui.add(porta).clicked() {
+                                    // The primary (mockup: the stroke
+                                    // bolt beside the count, 44 px).
+                                    if self
+                                        .porta_iconata(
+                                            ui,
+                                            tratto::fulmine,
+                                            &self.tr.action_convert_n(self.session.rows().len()),
+                                            14.0,
+                                            44.0,
+                                            self.token.accent,
+                                            None,
+                                            !self.in_corsa,
+                                        )
+                                        .clicked()
+                                    {
                                         self.converti(ctx);
                                     }
                                 }
@@ -1237,6 +1260,9 @@ impl Finestra {
         // the right the language menu, the theme toggle and the three
         // window commands. The bar wears `chrome`, the border below
         // speaks `border`.
+        // The logo rect of the pass: the About close reads it (the
+        // logo toggles, its click must not close the popover).
+        let mut rett_logo = egui::Rect::ZERO;
         egui::TopBottomPanel::top("titolo")
             .frame(
                 egui::Frame::NONE
@@ -1251,26 +1277,41 @@ impl Finestra {
                 // them (step indicator + drag zone) - painted AFTER,
                 // over what the two groups leave free.
                 let mut fine_sinistra = 0.0;
-                let mut bordo_cluster = 1_000.0;
+                let mut bordo_cluster = 1_000.0_f32;
                 ui.horizontal(|ui| {
                     // The logo: a rounded accent square with the bolt
                     // (§2.3), the door of the About popover.
-                    let logo = egui::Button::new(
-                        egui::RichText::new(icone::CONVERTI)
-                            .family(egui::FontFamily::Name(icone::FAMIGLIA.into()))
-                            .size(16.0)
-                            .color(self.token.on_accent),
-                    )
-                    .min_size(egui::vec2(28.0, 28.0))
-                    .corner_radius(7.0)
-                    .fill(self.token.accent);
-                    if ui.add(logo).clicked() {
-                        self.apri_about();
+                    // The logo: a rounded accent square with the
+                    // stroke bolt (§2.3), the door of the About
+                    // popover - painted, not a glyph.
+                    let risposta_logo = {
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett, 7.0, self.token.accent);
+                        tratto::fulmine(
+                            pittore,
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(16.0, 16.0)),
+                            self.token.on_accent,
+                        );
+                        if risposta.hovered() {
+                            pittore.rect_filled(rett, 7.0, Color32::from_black_alpha(20));
+                        }
+                        risposta
+                    };
+                    // The logo TOGGLES the About popover (§9.3): the
+                    // click that opens it must not close it again on
+                    // the same release.
+                    if risposta_logo.clicked() {
+                        self.about_aperto = !self.about_aperto;
                     }
+                    // The popover closes on a click outside BOTH its
+                    // rect and the logo (the About block reads this).
+                    rett_logo = risposta_logo.rect;
                     ui.label(
                         egui::RichText::new("MantoConvertPdf")
                             .family(egui::FontFamily::Name("Inter-SemiBold".into()))
-                            .size(15.0),
+                            .size(14.0),
                     );
                     ui.add_space(20.0);
                     // The layout selector (§3): ONE segmented control -
@@ -1325,58 +1366,90 @@ impl Finestra {
                     // the clicks landing on nothing).
                     let mut bordo_cluster_locale = ui.max_rect().right();
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Close.
-                        if ui
-                            .add(egui::Button::new(
-                                egui::RichText::new(icone::CHIUDI).size(14.0),
-                            ))
-                            .clicked()
-                        {
+                        // Close: a 46×52 hit area with the stroke ×
+                        // (mockup §4.10 - plain typography is gone).
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(46.0, 48.0), egui::Sense::click());
+                        tratto::x(
+                            ui.painter(),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(12.0, 12.0)),
+                            self.token.muted,
+                        );
+                        if risposta.hovered() {
+                            ui.painter().rect_filled(
+                                rett,
+                                0.0,
+                                Color32::from_rgba_unmultiplied(201, 53, 58, 28),
+                            );
+                        }
+                        if risposta.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                         // Maximize.
-                        if ui
-                            .add(egui::Button::new(
-                                egui::RichText::new(icone::MASSIMIZZA).size(12.0),
-                            ))
-                            .clicked()
-                        {
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(46.0, 48.0), egui::Sense::click());
+                        tratto::massimizza(
+                            ui.painter(),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(13.0, 13.0)),
+                            self.token.muted,
+                        );
+                        if risposta.hovered() {
+                            ui.painter()
+                                .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
+                        }
+                        if risposta.clicked() {
                             let massimizzata =
                                 ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
                         }
                         // Minimize.
-                        if ui
-                            .add(egui::Button::new(
-                                egui::RichText::new(icone::MINIMIZZA).size(14.0),
-                            ))
-                            .clicked()
-                        {
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(46.0, 48.0), egui::Sense::click());
+                        tratto::minimizza(
+                            ui.painter(),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(13.0, 13.0)),
+                            self.token.muted,
+                        );
+                        if risposta.hovered() {
+                            ui.painter()
+                                .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
+                        }
+                        if risposta.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
                         ui.add_space(6.0);
-                        // The theme toggle (§9.2): the sun on a dark
-                        // window, the moon on a light one - both
-                        // glyphs speak the DEFAULT family (the probe
-                        // caught the crescent missing from the icon
-                        // family).
+                        // The theme toggle (§9.2): a bordered 34×34
+                        // square with the stroke moon/sun (the glyph
+                        // coverage problems of the emoji die here).
                         let glifo = if self.theme.is_dark() {
-                            icone::SOLE
+                            tratto::sole
                         } else {
-                            icone::LUNA
+                            tratto::luna
                         };
                         let consiglio = if self.theme.is_dark() {
                             self.tr.theme_to_light()
                         } else {
                             self.tr.theme_to_dark()
                         };
-                        if ui
-                            .add(egui::Button::new(egui::RichText::new(glifo).size(15.0)))
-                            .on_hover_text(consiglio)
-                            .clicked()
-                        {
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::click());
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett, 8.0, self.token.field);
+                        pittore.rect_stroke(
+                            rett,
+                            8.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        glifo(
+                            pittore,
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(17.0, 17.0)),
+                            self.token.text,
+                        );
+                        if risposta.clicked() {
                             self.commuta_tema();
                         }
+                        risposta.on_hover_text(consiglio);
                         ui.add_space(6.0);
                         // The language menu (§9.1): compact, the code
                         // and a chevron. It is the leftmost voice of
@@ -1679,13 +1752,11 @@ impl Finestra {
                                         );
                                         let pittore = ui.painter();
                                         pittore.rect_filled(quadrato, 10.0, self.token.warn_soft);
-                                        pittore.text(
-                                            quadrato.center(),
-                                            Align2::CENTER_CENTER,
-                                            icone::CESTINO,
-                                            FontId::new(
-                                                20.0,
-                                                egui::FontFamily::Name(icone::FAMIGLIA.into()),
+                                        tratto::cestino(
+                                            pittore,
+                                            egui::Rect::from_center_size(
+                                                quadrato.center(),
+                                                egui::vec2(24.0, 24.0),
                                             ),
                                             self.token.warn,
                                         );
@@ -1809,12 +1880,17 @@ impl Finestra {
         }
         // The About popover (§9.3): anchored under the logo, closed
         // by a click outside or Esc - it replaces the info door of
-        // the retired Settings popup.
+        // the retired Settings popup. THE BUG the user caught (28 nov
+        // 2026, "non c'è modo di chiuderlo"): an interactive Area's
+        // layer spans the WHOLE screen, so wants_pointer_input() was
+        // always true and the click-outside never fired. The close
+        // now reads the REAL rect of the popover (and the logo, whose
+        // click toggles).
         if self.about_aperto {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.about_aperto = false;
             } else {
-                egui::Area::new(egui::Id::new("about"))
+                let risposta_area = egui::Area::new(egui::Id::new("about"))
                     .order(egui::Order::Middle)
                     .fixed_pos(egui::pos2(10.0, 52.0))
                     .constrain(true)
@@ -1838,13 +1914,14 @@ impl Finestra {
                                         .corner_radius(9.0)
                                         .inner_margin(egui::Margin::same(8));
                                     logo.show(ui, |ui| {
-                                        ui.label(
-                                            egui::RichText::new(icone::CONVERTI)
-                                                .family(egui::FontFamily::Name(
-                                                    icone::FAMIGLIA.into(),
-                                                ))
-                                                .size(16.0)
-                                                .color(self.token.on_accent),
+                                        let (rett, _) = ui.allocate_exact_size(
+                                            egui::vec2(18.0, 18.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        tratto::fulmine(
+                                            ui.painter(),
+                                            rett,
+                                            self.token.on_accent,
                                         );
                                     });
                                     ui.label(
@@ -1916,15 +1993,15 @@ impl Finestra {
                                 );
                             });
                     });
-                // A click outside the popover closes it.
-                if ctx.input(|i| i.pointer.primary_clicked())
-                    && !ctx.rect_contains_pointer(
-                        egui::LayerId::background(),
-                        egui::Rect::from_min_size(egui::pos2(10.0, 52.0), egui::vec2(372.0, 300.0)),
-                    )
-                    && !ctx.wants_pointer_input()
-                {
-                    self.about_aperto = false;
+                // A click outside the popover (and outside the logo,
+                // which toggles) closes it.
+                if ctx.input(|i| i.pointer.primary_clicked()) {
+                    let fuori = ctx.input(|i| i.pointer.interact_pos()).is_none_or(|punto| {
+                        !risposta_area.response.rect.contains(punto) && !rett_logo.contains(punto)
+                    });
+                    if fuori {
+                        self.about_aperto = false;
+                    }
                 }
             }
         }
@@ -2132,6 +2209,66 @@ impl Finestra {
             });
     }
 
+    /// A door with a stroke icon beside its word (the mockup style):
+    /// one hit area, the icon painted at the left, the label at its
+    /// right - never an emoji glyph (the mockup-fidelity skill §4.11).
+    /// The mockup doors carry many small parameters (sizes, colors,
+    /// states): the factory speaks them all at once.
+    #[allow(clippy::too_many_arguments)]
+    fn porta_iconata(
+        &self,
+        ui: &mut egui::Ui,
+        icona: fn(&egui::Painter, egui::Rect, Color32),
+        testo: &str,
+        corpo: f32,
+        altezza: f32,
+        riempimento: Color32,
+        bordo: Option<egui::Stroke>,
+        attivo: bool,
+    ) -> egui::Response {
+        let colore_testo = if attivo {
+            self.token.text
+        } else {
+            self.token.faint
+        };
+        let font = egui::FontId::new(corpo, egui::FontFamily::Proportional);
+        let gallea = ui.fonts(|fonti| fonti.layout_no_wrap(testo.to_owned(), font, colore_testo));
+        let lato_icona = corpo * 1.15;
+        let pad_x = 14.0;
+        let larghezza = pad_x + lato_icona + 8.0 + gallea.size().x + pad_x;
+        let (rett, risposta) = ui.allocate_exact_size(
+            egui::vec2(larghezza.max(52.0), altezza),
+            if attivo {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
+        );
+        let pittore = ui.painter();
+        pittore.rect_filled(rett, 8.0, riempimento);
+        if let Some(tratto) = bordo {
+            pittore.rect_stroke(rett, 8.0, tratto, egui::StrokeKind::Inside);
+        }
+        let r_icona = egui::Rect::from_min_size(
+            egui::pos2(rett.left() + pad_x, rett.center().y - lato_icona / 2.0),
+            egui::vec2(lato_icona, lato_icona),
+        );
+        icona(pittore, r_icona, colore_testo);
+        pittore.galley(
+            egui::pos2(
+                r_icona.right() + 8.0,
+                rett.center().y - gallea.size().y / 2.0,
+            ),
+            gallea,
+            colore_testo,
+        );
+        // The hover speaks: a soft veil over the door.
+        if attivo && risposta.hovered() {
+            pittore.rect_filled(rett, 8.0, Color32::from_black_alpha(12));
+        }
+        risposta
+    }
+
     /// A NORMAL door of the surface (the user's review, 28 nov 2026):
     /// one scale for every door that is not the primary - 32 px tall,
     /// body 13, the same corner. Add folder, Back, Next, Add more,
@@ -2150,58 +2287,72 @@ impl Finestra {
             .stroke(egui::Stroke::new(1.0_f32, self.token.border))
     }
 
-    /// The Convert door label (UX01): one galley, the bolt in the
-    /// icon family, both sections at the door body (20) in the
-    /// on-accent color - the door of the window, wherever it lives
-    /// (the navigation bar of the review, the bottom bar of the
-    /// Single screen).
-    fn etichetta_converti(&self, testo: &str) -> egui::text::LayoutJob {
-        let mut porta = egui::text::LayoutJob::default();
-        porta.append(
-            icone::CONVERTI,
-            0.0,
-            egui::TextFormat::simple(
-                egui::FontId::new(
-                    FONTE_CONVERTI,
-                    egui::FontFamily::Name(icone::FAMIGLIA.into()),
-                ),
-                self.token.on_accent,
-            ),
-        );
-        porta.append(
-            format!(" {testo}").as_str(),
-            0.0,
-            egui::TextFormat::simple(
-                egui::FontId::new(FONTE_CONVERTI, egui::FontFamily::Proportional),
-                self.token.on_accent,
-            ),
-        );
-        porta
-    }
-
     /// The navigation bar of the wizard (§5): Back at the left edge,
     /// the state text in muted, the hint and the primary door at the
     /// right edge.
     fn barra_di_navigazione(&mut self, ui: &mut egui::Ui, ctx: &Context) {
         let passo = self.passo_corrente();
         let in_corso = self.in_corsa;
-        // The left door.
+        // The left door (mockup: 44 px tall, radius 10, the stroke
+        // chevron beside the word).
         match passo {
             PassoWizard::Uno => {
-                ui.add_enabled(false, self.porta(self.tr.nav_back()));
+                self.porta_iconata(
+                    ui,
+                    tratto::chevron_sinistra,
+                    self.tr.nav_back(),
+                    14.0,
+                    44.0,
+                    self.token.card,
+                    Some(egui::Stroke::new(1.0_f32, self.token.strong)),
+                    false,
+                );
             }
             PassoWizard::Revisione => {
-                if ui.add(self.porta(self.tr.nav_back())).clicked() {
+                if self
+                    .porta_iconata(
+                        ui,
+                        tratto::chevron_sinistra,
+                        self.tr.nav_back(),
+                        14.0,
+                        44.0,
+                        self.token.card,
+                        Some(egui::Stroke::new(1.0_f32, self.token.strong)),
+                        true,
+                    )
+                    .clicked()
+                {
                     self.torna_al_passo_uno();
                 }
             }
             PassoWizard::Conversione => {
                 // TODO(backend): RB-3 - the run cancellation is not
                 // in the batch yet, the door stays disabled.
-                ui.add_enabled(false, self.porta(self.tr.cancel()));
+                self.porta_iconata(
+                    ui,
+                    tratto::x,
+                    self.tr.cancel(),
+                    14.0,
+                    44.0,
+                    self.token.card,
+                    Some(egui::Stroke::new(1.0_f32, self.token.strong)),
+                    false,
+                );
             }
             PassoWizard::Riepilogo => {
-                if ui.button(self.tr.nav_back_to_list()).clicked() {
+                if self
+                    .porta_iconata(
+                        ui,
+                        tratto::chevron_sinistra,
+                        self.tr.nav_back_to_list(),
+                        14.0,
+                        44.0,
+                        self.token.card,
+                        Some(egui::Stroke::new(1.0_f32, self.token.strong)),
+                        true,
+                    )
+                    .clicked()
+                {
                     self.torna_alla_revisione();
                 }
             }
@@ -2258,14 +2409,21 @@ impl Finestra {
                     );
                 }
                 PassoWizard::Revisione => {
-                    let porta =
-                        egui::Button::new(self.etichetta_converti(
+                    // The primary (mockup: 44 px, radius 10, accent
+                    // fill, the stroke bolt beside the count).
+                    if self
+                        .porta_iconata(
+                            ui,
+                            tratto::fulmine,
                             &self.tr.action_convert_n(self.session.rows().len()),
-                        ))
-                        .min_size(egui::vec2(0.0, 34.0))
-                        .corner_radius(8.0)
-                        .fill(self.token.accent);
-                    if ui.add_enabled(!in_corso, porta).clicked() {
+                            14.0,
+                            44.0,
+                            self.token.accent,
+                            None,
+                            !in_corso,
+                        )
+                        .clicked()
+                    {
                         self.converti(ctx);
                     }
                 }
@@ -2390,11 +2548,9 @@ impl Finestra {
                         ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
                     let pittore = ui.painter();
                     pittore.rect_filled(quadrato, 18.0, self.token.accent_soft);
-                    pittore.text(
-                        quadrato.center(),
-                        Align2::CENTER_CENTER,
-                        icone::ADD_FILES,
-                        FontId::new(40.0, egui::FontFamily::Name(icone::FAMIGLIA.into())),
+                    tratto::documento(
+                        pittore,
+                        egui::Rect::from_center_size(quadrato.center(), egui::vec2(48.0, 48.0)),
                         self.token.accent,
                     );
                     ui.add_space(18.0);
@@ -2528,18 +2684,41 @@ impl Finestra {
                             // documents would leave.
                             self.svuota_lista();
                         }
-                        if ui
-                            .add(egui::Button::new(
-                                egui::RichText::new(icone::REFRESH)
-                                    .family(egui::FontFamily::Name(icone::FAMIGLIA.into()))
-                                    .size(14.0),
-                            ))
-                            .on_hover_text(self.tr.refresh_tip())
-                            .clicked()
-                        {
+                        // The refresh door (mockup: a bordered 36×36
+                        // icon button).
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::click());
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett, 8.0, self.token.card);
+                        pittore.rect_stroke(
+                            rett,
+                            8.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        tratto::refresh(
+                            pittore,
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(17.0, 17.0)),
+                            self.token.muted,
+                        );
+                        let risposta = risposta.on_hover_text(self.tr.refresh_tip());
+                        if risposta.clicked() {
                             self.aggiorna();
                         }
-                        if ui.add(self.porta_secondaria(self.tr.add_more())).clicked() {
+                        // Add more (mockup: the plus beside the word).
+                        if self
+                            .porta_iconata(
+                                ui,
+                                tratto::piu,
+                                self.tr.add_more(),
+                                13.0,
+                                36.0,
+                                self.token.card,
+                                Some(egui::Stroke::new(1.0_f32, self.token.border)),
+                                true,
+                            )
+                            .clicked()
+                        {
                             self.aggiungi_file();
                         }
                         let campo = ui.add(
@@ -2899,14 +3078,21 @@ impl Finestra {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "\u{2713} {}",
-                                        self.tr.summary_complete()
-                                    ))
-                                    .size(13.0)
-                                    .color(self.token.ok),
-                                );
+                                ui.horizontal(|ui| {
+                                    // The check, painted (mockup: stroke
+                                    // spunta in the ok green).
+                                    let (rett, _) = ui.allocate_exact_size(
+                                        egui::vec2(16.0, 16.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    tratto::spunta(ui.painter(), rett, self.token.ok);
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        egui::RichText::new(self.tr.summary_complete())
+                                            .size(13.0)
+                                            .color(self.token.ok),
+                                    );
+                                });
                                 ui.add_space(6.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
@@ -2941,14 +3127,12 @@ impl Finestra {
                                 if let Some(n) = self.cestinati.filter(|n| *n > 0) {
                                     ui.add_space(4.0);
                                     ui.horizontal(|ui| {
-                                        ui.label(
-                                            egui::RichText::new(icone::CESTINO)
-                                                .family(egui::FontFamily::Name(
-                                                    icone::FAMIGLIA.into(),
-                                                ))
-                                                .size(13.0)
-                                                .color(self.token.muted),
+                                        let (rett, _) = ui.allocate_exact_size(
+                                            egui::vec2(14.0, 14.0),
+                                            egui::Sense::hover(),
                                         );
+                                        tratto::cestino(ui.painter(), rett, self.token.muted);
+                                        ui.add_space(6.0);
                                         ui.label(
                                             egui::RichText::new(self.tr.summary_trashed(n))
                                                 .size(12.5)
@@ -3227,14 +3411,6 @@ impl eframe::App for Finestra {
 /// nwg drawing IS the fixed-slot detailed list.
 const COLONNE_DELLA_LISTA: [f32; 4] = [280.0, 110.0, 90.0, 400.0];
 
-/// The font size of the BIG Convert door (T15w: "CONVERTI grande a
-/// destra") - the body speaks at 12.5, the door of the whole window
-/// shouts.
-/// The body of the CONVERTI door: the reviser grew it once more on
-/// the real window (T15-icone-bis, 20 nov 2026: «un po' più grande
-/// il tasto converti») - 20 px, a head over the 18 px icons.
-const FONTE_CONVERTI: f32 = 20.0;
-
 /// The T15v law, as a scope (the reviser's report on the real
 /// window): the frame-less widgets (radios, checkboxes) paint no
 /// background of their own - egui allocates them a transparent
@@ -3305,20 +3481,16 @@ fn riga_della_revisione(
                 );
             },
         );
-        // The remove door (a small × with its hover text painted by
-        // the caller).
-        if ui
-            .add_sized(
-                [slot[3], altezza],
-                egui::Button::new(
-                    egui::RichText::new(celle[3])
-                        .size(13.0)
-                        .color(colore_cartella),
-                )
-                .frame(false),
-            )
-            .clicked()
-        {
+        // The remove door: a stroke × over its hit area (mockup §4.7:
+        // transparent, the × speaks faint).
+        let (rett_x, risposta_x) =
+            ui.allocate_exact_size(egui::vec2(slot[3], altezza), egui::Sense::click());
+        crate::tratto::x(
+            ui.painter(),
+            egui::Rect::from_center_size(rett_x.center(), egui::vec2(13.0, 13.0)),
+            colore_cartella,
+        );
+        if risposta_x.clicked() {
             rimossa = true;
         }
     });

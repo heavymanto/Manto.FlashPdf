@@ -81,11 +81,10 @@ fn testi(o: &FullOutput) -> Vec<(String, Rect, f32)> {
 
 #[test]
 fn the_convert_door_grew() {
-    // «un po' più grande il tasto CONVERTI»: the body grows from 18
-    // to 20 - bigger than the 18 px icons, still readable - and the
-    // floor grows with it. UX01 made the bolt permanent; the body
-    // stays 20. UX05: the door lives in the navigation bar of the
-    // review (§5.2), the primary of the step.
+    // «un po' più grande il tasto CONVERTI» - the reviser's ask lives
+    // on in the mockup scale: the door body is 14/600 with the 44 px
+    // hit area (the bolt is a painted stroke at its left, the word
+    // speaks the door body).
     let mut f = Finestra::nuova(session_con_documento(), ThemeId::Dark);
     let ctx = Context::default();
     ctx.set_fonts(gui::fonti::definizioni());
@@ -95,8 +94,8 @@ fn the_convert_door_grew() {
     let testi = testi(&out);
     let corpo = testi
         .iter()
-        .find(|(t, _, _)| t.contains("\u{26A1}") && t.contains("Convert"))
+        .find(|(t, _, _)| t.contains("Convert 1 document"))
         .map(|(_, _, s)| *s)
         .expect("the pass paints the Convert door");
-    assert_eq!(corpo, 20.0, "CONVERTI wears body 20 (was 18)");
+    assert_eq!(corpo, 14.0, "the Convert door wears the mockup body (14)");
 }

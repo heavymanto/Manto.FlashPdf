@@ -284,10 +284,38 @@ fn the_documents_move_the_wizard_to_the_review() {
             "the review carries {atteso:?}: {testi:?}"
         );
     }
-    // The remove door per row (the × of the window close also
-    // speaks, the rows add their own).
-    let porte = testi.iter().filter(|t| t.as_str() == "\u{00D7}").count();
-    assert!(porte >= 2, "every row carries its remove door: {testi:?}");
+    // The remove door per row: a painted stroke × (§4.11 - no text
+    // glyph anymore). The icons speak PathShape: a cross is two
+    // 2-point paths, both diagonals of 4-16 px.
+    let croci = out
+        .shapes
+        .iter()
+        .filter(|c| c.clip_rect.top() > 150.0)
+        .map(|c| {
+            fn contatore(s: &Shape) -> usize {
+                match s {
+                    Shape::Path(percorso) => {
+                        if percorso.points.len() == 2 {
+                            let (a, b) = (percorso.points[0], percorso.points[1]);
+                            let largo = (a.x - b.x).abs();
+                            let alto = (a.y - b.y).abs();
+                            if (4.0..16.0).contains(&largo) && (4.0..16.0).contains(&alto) {
+                                return 1;
+                            }
+                        }
+                        0
+                    }
+                    Shape::Vec(tutte) => tutte.iter().map(contatore).sum(),
+                    _ => 0,
+                }
+            }
+            contatore(&c.shape)
+        })
+        .sum::<usize>();
+    assert!(
+        croci >= 4,
+        "every row carries its painted remove cross ({croci} strokes): {testi:?}"
+    );
     // The size of a seed speaks (11 bytes of placeholder).
     assert!(
         testi.iter().any(|t| t.contains("11 bytes")),
