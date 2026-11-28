@@ -367,7 +367,9 @@ fn the_persisted_preferences_wear_the_window() {
 
     // Merged mode + a chosen folder: the merged PDF lands there.
     let mut session = Session::new(options());
-    session.add_paths(&[alpha]).expect("the add plans");
+    session
+        .add_paths(std::slice::from_ref(&alpha))
+        .expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     f.imposta_preferenze(&Settings {
         lang: Lang::It,
@@ -382,13 +384,17 @@ fn the_persisted_preferences_wear_the_window() {
     });
     assert_eq!(f.tema(), ThemeId::Light, "the theme was worn");
     assert!(
-        f.session().status_text().contains("Pronto"),
+        f.session().status_text().contains("In coda"),
         "the language was worn: {}",
         f.session().status_text()
     );
     match f.session().output() {
         Some(OutputChoice::Merge { file }) => {
-            assert_eq!(file, Path::new(r"C:\Out\merged.pdf"), "the merged PDF lands in the chosen folder");
+            assert_eq!(
+                file,
+                Path::new(r"C:\Out\merged.pdf"),
+                "the merged PDF lands in the chosen folder"
+            );
         }
         other => panic!("the merge preference reached the session: {other:?}"),
     }
@@ -396,7 +402,9 @@ fn the_persisted_preferences_wear_the_window() {
     // Per-document mode + a chosen folder + overwrite off: one PDF in
     // the folder, and the collision policy speaks Skip.
     let mut session = Session::new(options());
-    session.add_paths(&[alpha]).expect("the add plans");
+    session
+        .add_paths(std::slice::from_ref(&alpha))
+        .expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     f.imposta_preferenze(&Settings {
         output: ModoUscita::PerDocument,
@@ -406,7 +414,11 @@ fn the_persisted_preferences_wear_the_window() {
     });
     match f.session().output() {
         Some(OutputChoice::Separate { dir, existing }) => {
-            assert_eq!(dir, Path::new(r"C:\Out"), "the separate PDFs land in the chosen folder");
+            assert_eq!(
+                dir,
+                Path::new(r"C:\Out"),
+                "the separate PDFs land in the chosen folder"
+            );
             assert_eq!(*existing, ExistingFiles::Skip, "overwrite off speaks Skip");
         }
         other => panic!("the per-document preference reached the session: {other:?}"),
@@ -415,7 +427,9 @@ fn the_persisted_preferences_wear_the_window() {
     // The same-folder destination keeps the current anchoring (the
     // first input's parent) - RB-1 owns the real per-document path.
     let mut session = Session::new(options());
-    session.add_paths(&[alpha]).expect("the add plans");
+    session
+        .add_paths(std::slice::from_ref(&alpha))
+        .expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     f.imposta_preferenze(&Settings {
         destination: Destinazione::StessaCartella,
@@ -423,7 +437,10 @@ fn the_persisted_preferences_wear_the_window() {
     });
     match f.session().output() {
         Some(OutputChoice::Separate { dir, .. }) => {
-            assert_eq!(dir, d.root, "same-folder keeps the first input's parent for now");
+            assert_eq!(
+                *dir, d.root,
+                "same-folder keeps the first input's parent for now"
+            );
         }
         other => panic!("the default anchoring stands: {other:?}"),
     }

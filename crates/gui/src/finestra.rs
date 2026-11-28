@@ -47,7 +47,7 @@ use crate::core::{GuiError, OutputChoice, Session, SessionOptions, StatusState};
 use crate::fonti;
 use crate::icone;
 use crate::lang::Lang;
-use crate::settings::Settings;
+use crate::settings::{Destinazione, ModoUscita, Settings};
 use crate::tema::{self, ThemeId, Tinta, Token};
 use crate::texts::Catalog;
 
@@ -137,6 +137,10 @@ pub struct Finestra {
     /// The draft of the settings popup: `None` when the popup is
     /// closed. It always starts from what the window wears NOW.
     bozza: Option<ImpostazioniBozza>,
+    /// The preferences the window wears (UX02): the persisted set,
+    /// kept in step by every door that changes one of them - the
+    /// popup OK saves the WHOLE set, never just its two rows.
+    preferenze: Settings,
     /// Where OK writes `settings.txt` (the exe's own file in
     /// production; injected by the tests).
     percorso_impostazioni: PathBuf,
@@ -183,6 +187,7 @@ impl Finestra {
             rivela: None,
             messaggio: None,
             bozza: None,
+            preferenze: Settings::DEFAULT,
             percorso_impostazioni: Settings::path(),
             worker: None,
             a_casa_tx,
@@ -262,8 +267,10 @@ impl Finestra {
 
     /// OK: what the window wears NOW (the combos applied it live) is
     /// confirmed and `settings.txt` is written to the settings path.
-    /// A write failure speaks the typed message; the settings still
-    /// apply for this session.
+    /// The popup edits the language and the theme only - every other
+    /// preference stays what its door last wore. A write failure
+    /// speaks the typed message; the settings still apply for this
+    /// session.
     pub fn conferma_impostazioni(&mut self) {
         let Some(bozza) = self.bozza.take() else {
             return;
@@ -273,7 +280,9 @@ impl Finestra {
         let salvate = Settings {
             lang: bozza.lingua,
             theme: Some(bozza.tema),
+            ..self.preferenze.clone()
         };
+        self.preferenze = salvate.clone();
         if let Err(errore) = Settings::save(&self.percorso_impostazioni, &salvate) {
             self.messaggio = Some(self.tr.msg_settings_save_failed(&errore));
         }
@@ -320,6 +329,41 @@ impl Finestra {
     pub fn set_language(&mut self, lang: Lang) {
         self.tr = Catalog::new(lang);
         self.session.set_language(lang);
+    }
+
+    /// Wears the persisted preferences at startup (UX02, §1
+    /// persistence table): the theme (when the user ever picked one -
+    /// `None` follows the system and keeps what the window already
+    /// wears), the language, the collision policy, the output mode
+    /// and the destination folder. The same-folder destination keeps
+    /// the session's own anchoring (the first input's parent) until
+    /// RB-1 lands the real per-document path.
+    pub fn imposta_preferenze(&mut self, preferenze: &Settings) {
+        if let Some(tema) = preferenze.theme {
+            self.set_theme(tema);
+        }
+        self.set_language(preferenze.lang);
+        // The collision policy reaches the options AND the current
+        // separate output (the `imposta_salta_esistenti` law).
+        self.imposta_salta_esistenti(!preferenze.overwrite_existing);
+        match (&preferenze.output, &preferenze.destination) {
+            (ModoUscita::Merged, Destinazione::Cartella(dir)) => {
+                self.unione = true;
+                self.session.set_output(OutputChoice::Merge {
+                    file: dir.join("merged.pdf"),
+                });
+            }
+            (ModoUscita::PerDocument, Destinazione::Cartella(dir)) => {
+                self.unione = false;
+                self.session.set_output(OutputChoice::Separate {
+                    dir: dir.clone(),
+                    existing: self.politica(),
+                });
+            }
+            // Same-folder: the session's anchoring stands (RB-1).
+            (_, Destinazione::StessaCartella) => {}
+        }
+        self.preferenze = preferenze.clone();
     }
 
     /// The status line color of a core state (the T15l D5 law on the
@@ -379,9 +423,15 @@ impl Finestra {
 
     /// Chooses the output mode (the radio door): the merge anchors on
     /// a `merged.pdf` next to the current destination, the separate
-    /// mode re-anchors on a directory.
+    /// mode re-anchors on a directory. The preference follows the
+    /// door (UX02: what the window wears is what OK saves).
     pub fn imposta_unione(&mut self, unione: bool) {
         self.unione = unione;
+        self.preferenze.output = if unione {
+            ModoUscita::Merged
+        } else {
+            ModoUscita::PerDocument
+        };
         let attuale = self.session.output().cloned();
         let dir = match &attuale {
             Some(OutputChoice::Separate { dir, .. }) => Some(dir.clone()),
@@ -409,6 +459,7 @@ impl Finestra {
     /// composition choice of the old shell, T15e).
     pub fn imposta_salta_esistenti(&mut self, salta: bool) {
         self.salta_esistenti = salta;
+        self.preferenze.overwrite_existing = !salta;
         self.applica_opzioni();
         if let Some(OutputChoice::Separate { dir, .. }) = self.session.output().cloned() {
             self.session.set_output(OutputChoice::Separate {
@@ -420,8 +471,10 @@ impl Finestra {
 
     /// An explicitly chosen destination (the dialog door, and the
     /// tests): a directory in separate mode, the merged PDF path in
-    /// merge mode (a missing extension becomes `.pdf`).
+    /// merge mode (a missing extension becomes `.pdf`). The
+    /// preference follows the door (UX02).
     pub fn uscita_scelta(&mut self, percorso: &Path) {
+        self.preferenze.destination = Destinazione::Cartella(percorso.to_path_buf());
         if self.unione {
             let mut file = percorso.to_path_buf();
             if file.extension().is_none() {

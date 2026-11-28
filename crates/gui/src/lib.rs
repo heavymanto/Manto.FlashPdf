@@ -28,5 +28,6 @@ pub mod icona;
 pub mod icone;
 pub mod lang;
 pub mod settings;
+pub mod stato;
 pub mod tema;
 pub mod texts;

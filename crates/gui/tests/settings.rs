@@ -20,9 +20,9 @@
 //! settings also remember the tint, the layout, the output mode, the
 //! destination, the two existing-files flags and the view-switch
 //! toast. The six-theme codes migrate through `ThemeId::parse`
-//! (night/debian/console -> Dark, minimal/light -> Light). Pure data
-//! - no control is touched. RED: `gui::stato` does not exist yet
-//! (E0432) and `Settings` still carries only lang and theme.
+//! (night/debian/console -> Dark, minimal/light -> Light). Pure
+//! data, no control is touched. RED: `gui::stato` does not exist
+//! yet (E0432) and `Settings` still carries only lang and theme.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -199,11 +199,17 @@ fn the_status_filter_matches_the_rows_it_names() {
         assert!(FiltroStato::All.corrisponde(stato, *motivo));
     }
     assert!(FiltroStato::Done.corrisponde(&RowStatus::Done, false));
-    assert!(!FiltroStato::Done.corrisponde(&RowStatus::Done, true), "a fallback row is not Done");
+    assert!(
+        !FiltroStato::Done.corrisponde(&RowStatus::Done, true),
+        "a fallback row is not Done"
+    );
     assert!(FiltroStato::Fallback.corrisponde(&RowStatus::Done, true));
     assert!(!FiltroStato::Fallback.corrisponde(&RowStatus::Done, false));
     assert!(FiltroStato::Queued.corrisponde(&RowStatus::Pending, false));
-    assert!(FiltroStato::Queued.corrisponde(&RowStatus::Working, false), "queued = not touched yet");
+    assert!(
+        FiltroStato::Queued.corrisponde(&RowStatus::Working, false),
+        "queued = not touched yet"
+    );
     assert!(!FiltroStato::Queued.corrisponde(&RowStatus::Done, false));
     assert!(FiltroStato::Failed.corrisponde(&RowStatus::Failed("x".to_owned()), false));
     assert!(!FiltroStato::Failed.corrisponde(&RowStatus::Done, false));

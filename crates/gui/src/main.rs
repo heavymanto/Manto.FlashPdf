@@ -54,7 +54,11 @@ fn run() -> i32 {
     // with Dark as the honest fallback (the live follow is UX03, the
     // title bar owns it).
     let mut finestra = Finestra::nuova(session, settings.theme.unwrap_or(gui::tema::ThemeId::Dark));
-    finestra.set_language(settings.lang);
+    // The persisted preferences of the redesign (UX02): language,
+    // collision policy, output mode, destination folder - the theme
+    // is worn above, the tint and the layout speak when their views
+    // arrive.
+    finestra.imposta_preferenze(&settings);
     // The project icon in the title bar and the taskbar.
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size([1000.0, 700.0])
