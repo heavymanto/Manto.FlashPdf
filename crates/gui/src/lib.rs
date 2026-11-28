@@ -22,10 +22,11 @@
 
 pub mod core;
 pub mod finestra;
+pub mod fonti;
 pub mod icona;
 
 pub mod icone;
 pub mod lang;
 pub mod settings;
-pub mod temi;
+pub mod tema;
 pub mod texts;

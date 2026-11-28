@@ -162,6 +162,17 @@ fn contiene(testi: &[(String, Rect, f32)], atteso: &str) -> Rect {
         .unwrap_or_else(|| panic!("no text carries {atteso:?}: {testi:?}"))
 }
 
+/// The rect and font size of the first text that contains `atteso`
+/// (the Convert door wears its bolt beside its word in one galley,
+/// UX01).
+fn contiene_con_corpo(testi: &[(String, Rect, f32)], atteso: &str) -> (Rect, f32) {
+    testi
+        .iter()
+        .find(|(t, _, _)| t.contains(atteso))
+        .map(|(_, r, s)| (*r, *s))
+        .unwrap_or_else(|| panic!("no text carries {atteso:?}: {testi:?}"))
+}
+
 #[test]
 fn the_input_zone_stays_above_the_list_and_the_output_zone_below() {
     // The ratified zoning: every input door on the top row, the queue
@@ -174,6 +185,7 @@ fn the_input_zone_stays_above_the_list_and_the_output_zone_below() {
     session.add_paths(&[alpha]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi(&out);
@@ -207,10 +219,13 @@ fn the_convert_button_is_big_and_centered_below_the_output_choice() {
     session.add_paths(&[alpha]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi(&out);
-    let (converti, corpo_converti) = esatto(&testi, "Convert");
+    // UX01: the door always wears its bolt beside its word - one
+    // galley ("⚡ Convert"), the door body unchanged (20).
+    let (converti, corpo_converti) = contiene_con_corpo(&testi, "Convert");
     let (_, corpo_aggiungi) = esatto(&testi, "Add documents");
     let (radio, _) = esatto(&testi, "One PDF per document");
     let destinazione = contiene(&testi, "Destination:");
@@ -258,6 +273,7 @@ fn the_destination_row_carries_the_choose_and_open_doors() {
     session.add_paths(&[alpha]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi(&out);
@@ -290,6 +306,7 @@ fn the_destination_text_starts_at_the_left_of_the_zone() {
     // right-justifies the text against the doors.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi(&out);
@@ -331,6 +348,7 @@ fn the_status_row_is_fused_message_counter_bar_and_elapsed_strip() {
     let attesa = session.status_text();
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi_passo = testi(&out);
@@ -445,6 +463,7 @@ fn the_fused_strip_stays_silent_until_a_run_speaks() {
     session.add_paths(&[alpha]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi_passo = testi(&out);
@@ -493,7 +512,11 @@ impl Recitato {
         });
         Recitato {
             finestra: Finestra::con_corpo(session, ThemeId::Dark, corpo),
-            ctx: Context::default(),
+            ctx: {
+                let ctx = Context::default();
+                ctx.set_fonts(gui::fonti::definizioni());
+                ctx
+            },
         }
     }
 

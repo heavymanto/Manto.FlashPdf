@@ -164,13 +164,14 @@ fn the_convert_door_grew() {
     // floor grows with it.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     // The bottom panels need a sizing pass on a fresh context.
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi(&out);
     let (_, _, corpo) = testi
         .iter()
-        .find(|(t, _, _)| t == "Convert")
+        .find(|(t, _, _)| t.contains("Convert"))
         .expect("the pass paints the Convert door");
     assert_eq!(*corpo, 20.0, "CONVERTI wears body 20 (was 18)");
 }
@@ -182,6 +183,7 @@ fn the_settings_combos_are_aligned() {
     // button style row is gone with its setting, UX01 §11).
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let testi = popup_dipinto(&mut f, &ctx);
     let lingua = retto_di(&testi, "English");
     let tema = retto_di(&testi, "Dark");
@@ -205,6 +207,7 @@ fn the_settings_rows_breathe() {
     // (~18) plus air.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let testi = popup_dipinto(&mut f, &ctx);
     let lingua = retto_di(&testi, "Language:").center();
     let tema = retto_di(&testi, "Theme:").center();
@@ -231,6 +234,7 @@ fn the_ok_cancel_row_is_centered() {
     // is why the window now pins its min width (finestra.rs).
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let out = popup_pass(&mut f, &ctx);
     let layout = rettangoli_layout(&out);
     let retto = |testo: &str| -> Rect {

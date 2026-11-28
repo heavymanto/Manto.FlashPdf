@@ -39,7 +39,8 @@ fn main() {
 
 fn run() -> i32 {
     // The user's language and theme, if they ever chose them: a
-    // missing or broken file is the factory default (English, Dark).
+    // missing or broken file is the factory default (English, follow
+    // the system theme).
     let settings = Settings::load(&Settings::path());
     // The session the window presents (the options the nwg shell
     // built: no filter, no recursion, overwrite on collision).
@@ -48,9 +49,12 @@ fn run() -> i32 {
         recursive: false,
         existing: ExistingFiles::Overwrite,
     });
-    let mut finestra = Finestra::nuova(session, settings.theme);
+    // A chosen theme is worn as is; a fresh install (no choice yet)
+    // follows the Windows theme when the context already speaks it,
+    // with Dark as the honest fallback (the live follow is UX03, the
+    // title bar owns it).
+    let mut finestra = Finestra::nuova(session, settings.theme.unwrap_or(gui::tema::ThemeId::Dark));
     finestra.set_language(settings.lang);
-    finestra.set_stile(settings.stile);
     // The project icon in the title bar and the taskbar.
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size([1000.0, 700.0])
@@ -67,11 +71,23 @@ fn run() -> i32 {
         "MantoConvertPdf",
         opzioni,
         Box::new(move |cc| {
-            // The icon family is registered BEFORE the first pass
-            // (T15-icone): `set_fonts` becomes active at the start of
-            // the NEXT pass, so a fresh install that wears icons
-            // (from `settings.txt`) can never hit an unbound family.
-            cc.egui_ctx.set_fonts(gui::icone::definizioni());
+            // The fonts are registered BEFORE the first pass (UX01:
+            // Inter, JetBrains Mono and the icon family):
+            // `set_fonts` becomes active at the start of the NEXT
+            // pass, so a fresh install can never hit an unbound
+            // family.
+            cc.egui_ctx.set_fonts(gui::fonti::definizioni());
+            // The system theme, if the context already speaks it and
+            // the user never picked one.
+            if settings.theme.is_none()
+                && let Some(sistema) = cc.egui_ctx.input(|i| i.raw.system_theme)
+            {
+                let tema = match sistema {
+                    eframe::egui::Theme::Light => gui::tema::ThemeId::Light,
+                    eframe::egui::Theme::Dark => gui::tema::ThemeId::Dark,
+                };
+                finestra.set_theme(tema);
+            }
             Ok(Box::new(finestra))
         }),
     ) {

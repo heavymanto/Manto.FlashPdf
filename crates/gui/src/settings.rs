@@ -10,78 +10,43 @@
 // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
 // Affero General Public License for more details.
 //
-// You should have received a copy of the GNU Affero General Public
-// License along with this program. If not, see
+// You should have received a copy of the GNU
+// Affero General Public License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! The settings that survive the session (T15m): the language, the
-//! theme and the button style (T15-icone), in an ASCII-tolerant
-//! `settings.txt` next to the exe. Pattern recycled from
-//! Manto.RustPad (`mrp-tui\src\settings.rs`). One `key=value` line
-//! each, `#` for comments, anything the reader does not understand
-//! becomes the default of that key - never an error (a hand edit in
-//! Notepad cannot break the start). The file travels with the
-//! executable (series T15i decision), not in %APPDATA%.
+//! The settings that survive the session (UX01, ADR-0019): the
+//! language and an OPTIONAL theme, in an ASCII-tolerant
+//! `settings.txt` next to the exe. A fresh install carries no theme
+//! and follows the Windows one; the first explicit choice of the
+//! user is remembered. The retired six-theme codes migrate through
+//! `ThemeId::parse`, and the eliminated `buttons=` key (T15-icone)
+//! is simply not ours anymore - a file that still speaks it ignores
+//! the line. Pattern recycled from Manto.RustPad
+//! (`mrp-tui\src\settings.rs`): one `key=value` line each, `#` for
+//! comments, anything the reader does not understand becomes the
+//! default of that key - never an error (a hand edit in Notepad
+//! cannot break the start). The file travels with the executable
+//! (series T15i decision), not in %APPDATA%.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::lang::Lang;
-use crate::temi::term::ThemeId;
+use crate::tema::ThemeId;
 
-/// The button style of the surface (T15-icone, reviser Q1): the
-/// written labels the reviser already approved - the default - or
-/// the ratified glyphs of `crate::icone`. Both stay in the exe: the
-/// choice lives here so the same window can wear either.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum StilePulsanti {
-    /// The written labels (the default: a fresh install keeps the
-    /// design the reviser approved).
-    Testo,
-    /// The glyphs: the doors speak icons, the T15v tooltips speak
-    /// the labels.
-    Icone,
-}
-
-impl StilePulsanti {
-    /// The factory default: the written labels.
-    pub const DEFAULT: StilePulsanti = StilePulsanti::Testo;
-
-    /// The stable code of the settings file.
-    pub fn code(&self) -> &'static str {
-        match self {
-            StilePulsanti::Testo => "text",
-            StilePulsanti::Icone => "icons",
-        }
-    }
-
-    /// Reads a code of the settings file: `None` for anything else
-    /// (the reader then keeps the default).
-    pub fn parse(code: &str) -> Option<StilePulsanti> {
-        match code {
-            "text" => Some(StilePulsanti::Testo),
-            "icons" => Some(StilePulsanti::Icone),
-            _ => None,
-        }
-    }
-}
-
-/// The persisted settings: what the popup writes on OK and what the
-/// shell reads at startup (D26-D28).
+/// The persisted settings: what the surface writes when the user
+/// picks and what the shell reads at startup.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Settings {
     /// The language the surface speaks.
     pub lang: Lang,
-    /// The theme the surface wears.
-    pub theme: ThemeId,
-    /// The button style the surface wears (T15-icone).
-    pub stile: StilePulsanti,
+    /// The theme the surface wears: `None` follows the Windows theme
+    /// (a fresh install, or a user who never picked).
+    pub theme: Option<ThemeId>,
 }
 
 impl Default for Settings {
-    /// The factory defaults: English and Dark - the MantoPad theme
-    /// the reviser picked for the egui shell (Q6, T15p passo 0); a
-    /// missing file is a fresh install.
+    /// The factory defaults: English, no theme (follow the system).
     fn default() -> Settings {
         Settings::DEFAULT
     }
@@ -91,8 +56,7 @@ impl Settings {
     /// The factory defaults.
     pub const DEFAULT: Settings = Settings {
         lang: Lang::DEFAULT,
-        theme: ThemeId::DEFAULT,
-        stile: StilePulsanti::DEFAULT,
+        theme: None,
     };
 
     /// Where the settings live: next to the executable (they travel
@@ -107,7 +71,8 @@ impl Settings {
 
     /// The tolerant reader: one `key=value` per line, `#` comments,
     /// trimmed and lowercased codes. An unknown key or value leaves
-    /// that key at its default; everything else is ignored.
+    /// that key at its default; everything else is ignored (the
+    /// `buttons` key of the retired button style is unknown now).
     pub fn from_text(text: &str) -> Settings {
         let mut settings = Settings::DEFAULT;
         for line in text.lines() {
@@ -126,14 +91,9 @@ impl Settings {
                     }
                 }
                 "theme" => {
-                    if let Some(theme) = ThemeId::parse(&value) {
-                        settings.theme = theme;
-                    }
-                }
-                "buttons" => {
-                    if let Some(stile) = StilePulsanti::parse(&value) {
-                        settings.stile = stile;
-                    }
+                    // The parse migrates the retired six-theme codes;
+                    // an unknown value stays None (follow the system).
+                    settings.theme = ThemeId::parse(&value);
                 }
                 _ => {}
             }
@@ -142,17 +102,19 @@ impl Settings {
     }
 
     /// The file text: a comment that says what the file is, then the
-    /// three lines. Deterministic, ASCII.
+    /// lines that carry a choice (no `theme=` line while following
+    /// the system). Deterministic, ASCII.
     pub fn to_text(&self) -> String {
+        let tema = match self.theme {
+            Some(tema) => format!("theme={}\n", tema.code()),
+            None => String::new(),
+        };
         format!(
-            "# MantoConvertPdf settings: language, theme and button style, saved by the program.\n\
-             # Delete this file to return to the defaults (English, dark, text buttons).\n\
+            "# MantoConvertPdf settings: language and theme, saved by the program.\n\
+             # Delete this file to return to the defaults (English, follow the system theme).\n\
              lang={}\n\
-             theme={}\n\
-             buttons={}\n",
+             {tema}",
             self.lang.code(),
-            self.theme.code(),
-            self.stile.code()
         )
     }
 

@@ -103,7 +103,10 @@ fn the_removed_themes_migrate() {
         Settings::from_text("theme=light\n").theme,
         Some(ThemeId::Light)
     );
-    assert_eq!(Settings::from_text("theme=dark\n").theme, Some(ThemeId::Dark));
+    assert_eq!(
+        Settings::from_text("theme=dark\n").theme,
+        Some(ThemeId::Dark)
+    );
 }
 
 #[test]

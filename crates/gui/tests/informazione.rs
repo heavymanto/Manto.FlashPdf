@@ -181,6 +181,7 @@ fn the_convert_door_wears_its_glyph_beside_the_word() {
     // sections at the door body (20).
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     // The icon family must be installed BEFORE the measured pass
     // (`set_fonts` applies from the NEXT pass) and the bottom panels
     // need a sizing pass on a fresh context.
@@ -222,6 +223,7 @@ fn the_tip_leaves_the_body_the_info_button_takes_it() {
     // RIGHT corner of the popup.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let out = popup_pass(&mut f, &ctx);
     let testi = testi(&out);
     assert!(
@@ -252,6 +254,7 @@ fn the_info_button_speaks_the_tip_on_hover() {
     // the sentence (the T15v mechanism carries it).
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let out = popup_pass(&mut f, &ctx);
     let testi_corpo = testi(&out);
     let (_, rett_info) = testi_corpo
@@ -283,6 +286,7 @@ fn the_combos_distribute_to_the_right_margin() {
     // value today) and still start at the same x (T15-icone-bis).
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let out = popup_pass(&mut f, &ctx);
     let testi = testi(&out);
     let cornice = cornice_popup(&out);

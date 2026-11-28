@@ -133,7 +133,16 @@ impl Recitato {
         });
         Recitato {
             finestra: Finestra::con_corpo(session, ThemeId::Dark, corpo),
-            ctx: Context::default(),
+            ctx: {
+                // UX01: the Convert door always wears its bolt in the
+                // icon family - the definitions must be installed
+                // BEFORE the first pass (the `informazione.rs`
+                // pattern: `set_fonts` outside a pass binds at the
+                // next `begin_pass`).
+                let ctx = Context::default();
+                ctx.set_fonts(gui::fonti::definizioni());
+                ctx
+            },
             piani,
         }
     }
@@ -214,6 +223,7 @@ fn the_action_row_and_the_output_panel_speak() {
     session.add_paths(&[alpha]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
@@ -258,6 +268,7 @@ fn converti_refuses_an_empty_session_with_a_message() {
     // message popup, closed by its OK button. The run never starts.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     f.converti(&ctx);
     let tr = Catalog::default();
     assert_eq!(f.messaggio(), Some(tr.msg_no_documents()));
@@ -462,6 +473,7 @@ fn dropped_files_become_rows_through_the_same_door() {
     let alpha = d.docx("alpha.docx");
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let raw = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
         dropped_files: vec![eframe::egui::DroppedFile {
@@ -486,6 +498,7 @@ fn the_filter_shapes_future_adds_and_the_refresh_catches_up() {
     d.docx("c.docx");
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     f.aggiungi(std::slice::from_ref(&d.root));
     assert_eq!(f.session().rows().len(), 3);
     f.imposta_filtro("a*");
@@ -557,6 +570,7 @@ fn an_invalid_add_speaks_a_typed_message() {
     // typed message of the popup, never a panic.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let fantasma = std::env::temp_dir().join("gui-azioni-fantasma-non-esiste.docx");
     f.aggiungi(&[fantasma]);
     assert!(
@@ -577,6 +591,7 @@ fn the_output_choice_and_the_skip_policy_reach_the_session() {
     let alpha = d.docx("alpha.docx");
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     f.aggiungi(&[alpha]);
     assert!(matches!(
         f.session().output(),
@@ -654,6 +669,7 @@ mod bench {
         });
         let mut f = Finestra::nuova(session, ThemeId::Dark);
         let ctx = Context::default();
+        ctx.set_fonts(gui::fonti::definizioni());
         f.converti(&ctx);
         let inizio = Instant::now();
         while f.in_corsa() && inizio.elapsed().as_secs() < 60 {

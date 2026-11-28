@@ -49,7 +49,11 @@ fn options() -> SessionOptions {
 }
 
 fn finestra(session: Session, theme: ThemeId) -> (Finestra, Context) {
-    (Finestra::nuova(session, theme), Context::default())
+    {
+        let ctx = Context::default();
+        ctx.set_fonts(gui::fonti::definizioni());
+        (Finestra::nuova(session, theme), ctx)
+    }
 }
 
 /// One pass of the window, headless (the `tests\finestra.rs` pattern).

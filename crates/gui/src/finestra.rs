@@ -44,11 +44,11 @@ use eframe::egui::{self, Align2, Color32, Context, FontId, Stroke};
 use engine::{Engine, EngineOptions};
 
 use crate::core::{GuiError, OutputChoice, Session, SessionOptions, StatusState};
+use crate::fonti;
 use crate::icone;
 use crate::lang::Lang;
-use crate::settings::{Settings, StilePulsanti};
-use crate::temi::stile::{self, Tavolozza};
-use crate::temi::term::ThemeId;
+use crate::settings::Settings;
+use crate::tema::{self, ThemeId, Tinta, Token};
 use crate::texts::Catalog;
 
 /// The draft of the settings popup (T15y, the reviser's law of 20
@@ -59,13 +59,10 @@ use crate::texts::Catalog;
 struct ImpostazioniBozza {
     lingua: Lang,
     tema: ThemeId,
-    stile: StilePulsanti,
     /// What the window spoke when the popup opened.
     lingua_prima: Lang,
     /// What the window wore when the popup opened.
     tema_prima: ThemeId,
-    /// What the window wore on its doors when the popup opened.
-    stile_prima: StilePulsanti,
 }
 
 /// What the worker thread tells the window (the I-13 stadio 3
@@ -100,15 +97,12 @@ pub struct Finestra {
     tr: Catalog,
     /// The theme the window wears.
     theme: ThemeId,
-    /// The palette of the theme (recomputed when the theme changes).
-    tavolozza: Tavolozza,
-    /// The theme the palette and the egui visuals were computed for.
+    /// The token set of the theme (recomputed when the theme changes).
+    token: Token,
+    /// The theme the token set and the egui visuals were computed for.
     tema_applicato: Option<ThemeId>,
-    /// The button style the window wears (T15-icone): written labels
-    /// or the ratified glyphs.
-    stile: StilePulsanti,
-    /// Whether the icon family was registered on the context (once:
-    /// `set_fonts` is not cheap, and the family never changes).
+    /// Whether the fonts were registered on the context (once:
+    /// `set_fonts` is not cheap, and the families never change).
     fonti_pronti: bool,
     // --- T15r: the composition state ---
     /// The name filter as typed (the session receives the trimmed
@@ -175,9 +169,8 @@ impl Finestra {
             session,
             tr: Catalog::default(),
             theme,
-            tavolozza: Tavolozza::di(theme),
+            token: Token::di(theme, Tinta::Cool),
             tema_applicato: None,
-            stile: StilePulsanti::DEFAULT,
             fonti_pronti: false,
             filtro: String::new(),
             ricorsivo: false,
@@ -239,10 +232,8 @@ impl Finestra {
         self.bozza = Some(ImpostazioniBozza {
             lingua: self.lingua_corrente(),
             tema: self.theme,
-            stile: self.stile,
             lingua_prima: self.lingua_corrente(),
             tema_prima: self.theme,
-            stile_prima: self.stile,
         });
     }
 
@@ -269,18 +260,6 @@ impl Finestra {
         self.set_theme(tema);
     }
 
-    /// Writes the draft's button style (the combo door, T15-icone):
-    /// it applies NOW - the doors wear the glyphs while the popup is
-    /// still open (the live preview of T15y).
-    pub fn bozza_stile(&mut self, stile: StilePulsanti) {
-        if let Some(bozza) = self.bozza.as_mut() {
-            bozza.stile = stile;
-        } else {
-            return;
-        }
-        self.set_stile(stile);
-    }
-
     /// OK: what the window wears NOW (the combos applied it live) is
     /// confirmed and `settings.txt` is written to the settings path.
     /// A write failure speaks the typed message; the settings still
@@ -291,11 +270,9 @@ impl Finestra {
         };
         self.set_language(bozza.lingua);
         self.set_theme(bozza.tema);
-        self.set_stile(bozza.stile);
         let salvate = Settings {
             lang: bozza.lingua,
-            theme: bozza.tema,
-            stile: bozza.stile,
+            theme: Some(bozza.tema),
         };
         if let Err(errore) = Settings::save(&self.percorso_impostazioni, &salvate) {
             self.messaggio = Some(self.tr.msg_settings_save_failed(&errore));
@@ -311,7 +288,6 @@ impl Finestra {
         };
         self.set_language(bozza.lingua_prima);
         self.set_theme(bozza.tema_prima);
-        self.set_stile(bozza.stile_prima);
     }
 
     /// Where OK writes the settings (the test door: the exe's own
@@ -339,17 +315,6 @@ impl Finestra {
         self.theme = theme;
     }
 
-    /// Swaps the button style of a live window (T15-icone): the next
-    /// pass repaints the doors - written labels or glyphs.
-    pub fn set_stile(&mut self, stile: StilePulsanti) {
-        self.stile = stile;
-    }
-
-    /// The button style the window wears right now.
-    pub fn stile(&self) -> StilePulsanti {
-        self.stile
-    }
-
     /// Speaks a language for the window (columns) and for the session
     /// (status lines) together.
     pub fn set_language(&mut self, lang: Lang) {
@@ -357,28 +322,14 @@ impl Finestra {
         self.session.set_language(lang);
     }
 
-    /// The face of a door button (T15-icone): the localized label -
-    /// or the ratified glyph in the icon family, "un po' grandi",
-    /// when the window wears icons. The tooltip is the T15v tip in
-    /// both styles: it is self-describing, so the icon keeps it as
-    /// is.
-    fn pulsante(&self, glifo: &'static str, etichetta: &str) -> egui::RichText {
-        match self.stile {
-            StilePulsanti::Testo => egui::RichText::new(etichetta),
-            StilePulsanti::Icone => egui::RichText::new(glifo)
-                .family(egui::FontFamily::Name(icone::FAMIGLIA.into()))
-                .size(icone::CORPO),
-        }
-    }
-
     /// The status line color of a core state (the T15l D5 law on the
-    /// MantoPad palette): ok is the green of the theme, a stale
-    /// filter the warning yellow, a failure the error red.
+    /// redesign tokens): ok is the ok green of the set, a stale
+    /// filter the warn amber, a failure the danger red.
     pub fn status_color(&self, state: StatusState) -> Color32 {
         match state {
-            StatusState::Ok => self.tavolozza.log_info,
-            StatusState::Stale => self.tavolozza.log_avviso,
-            StatusState::Failed => self.tavolozza.log_errore,
+            StatusState::Ok => self.token.ok,
+            StatusState::Stale => self.token.warn,
+            StatusState::Failed => self.token.danger,
         }
     }
 
@@ -656,10 +607,10 @@ impl Finestra {
     /// every frame, and what the tests call headless.
     pub fn giro(&mut self, ctx: &Context) {
         // The colors of egui (panels, menus, popups) are those of the
-        // theme: recomputed only when the theme changes.
+        // tokens: recomputed only when the theme changes.
         if self.tema_applicato != Some(self.theme) {
-            self.tavolozza = Tavolozza::di(self.theme);
-            ctx.set_visuals(stile::visuals(&self.tavolozza));
+            self.token = Token::di(self.theme, Tinta::Cool);
+            ctx.set_visuals(tema::visuals(&self.token));
             // The scrollbar law (T15w, the reviser's report on the
             // real window: «lo scroll è sparito»): the scrollbars of
             // the window are SOLID and always visible. The egui
@@ -675,22 +626,18 @@ impl Finestra {
             ctx.style_mut(|s| s.spacing.scroll = scroll);
             self.tema_applicato = Some(self.theme);
         }
-        // The icon family (T15-icone), registered ONCE as a safety
-        // net: `main` registers it at creation (active from the
-        // first pass), and a headless context gets it here - but
-        // `set_fonts` only becomes active at the START of THE NEXT
-        // pass, so this cannot serve the pass that runs it. The
-        // glyphs of the icon buttons speak only the bundled
-        // emoji-icon-font: in the default Proportional chain
-        // NotoEmoji would win every natural emoji codepoint and
-        // paint an outline emoji instead of the solid icon (passo 0
-        // sonda). In text style this is a no-op comparison.
+        // The font families (UX01: Inter, JetBrains Mono and the icon
+        // family), registered ONCE as a safety net: `main` registers
+        // them at creation (active from the first pass), and a
+        // headless context gets them here - but `set_fonts` only
+        // becomes active at the START of THE NEXT pass, so this
+        // cannot serve the pass that runs it.
         if !self.fonti_pronti {
-            ctx.set_fonts(icone::definizioni());
+            ctx.set_fonts(fonti::definizioni());
             self.fonti_pronti = true;
         }
-        // The palette of the pass, registered for the popups (T15s).
-        stile::registra(ctx, &self.tavolozza);
+        // The token set of the pass, registered for the popups.
+        tema::registra(ctx, &self.token);
         // The marshalling drain, first thing: what the worker sent
         // home since the last pass folds into the session now (the
         // repaint request is what woke the window).
@@ -782,8 +729,8 @@ impl Finestra {
         egui::TopBottomPanel::bottom("uscita").show(ctx, |ui| {
             egui::Frame::NONE.inner_margin(6.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let schermo_fg = self.tavolozza.schermo_fg;
-                    etichette_fisse(ui, schermo_fg, |ui| {
+                    let testo = self.token.text;
+                    etichette_fisse(ui, testo, |ui| {
                         ui.radio_value(&mut self.unione, false, self.tr.separate());
                         ui.radio_value(&mut self.unione, true, self.tr.merge());
                         if ui
@@ -800,9 +747,7 @@ impl Finestra {
                         if ui
                             .add_enabled(
                                 self.rivela.is_some(),
-                                egui::Button::new(
-                                    self.pulsante(icone::OPEN_OUTPUT, self.tr.open_output()),
-                                ),
+                                egui::Button::new(self.tr.open_output()),
                             )
                             .on_hover_text(self.tr.open_output_tip())
                             .clicked()
@@ -810,9 +755,7 @@ impl Finestra {
                             self.apri_uscita();
                         }
                         if ui
-                            .add(egui::Button::new(
-                                self.pulsante(icone::CHOOSE_OUTPUT, self.tr.choose_output()),
-                            ))
+                            .add(egui::Button::new(self.tr.choose_output()))
                             .on_hover_text(self.tr.choose_output_tip())
                             .clicked()
                         {
@@ -842,46 +785,35 @@ impl Finestra {
                 ui.add_space(4.0);
                 // "CONVERTI grande in centro": a bigger font and a
                 // floor size make the door of the whole window, and it
-                // stands in the middle of the zone.
+                // stands in the middle of the zone. The door wears its
+                // bolt BESIDE its word (T15-icone-ter, and UX01 makes
+                // it the design - the button style setting is gone):
+                // one galley, the glyph in the icon family, both
+                // sections at the door body. The sections carry a
+                // PLACEHOLDER color: the button replaces it with its
+                // own live text color (idle or hovered) at paint time.
                 ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                    // In icon style the door wears its bolt BESIDE its
-                    // word (T15-icone-ter): one galley, the glyph in
-                    // the icon family, both sections at the door body.
-                    // The sections carry a PLACEHOLDER color: the
-                    // button replaces it with its own live text color
-                    // (idle or hovered) at paint time.
-                    let converti = match self.stile {
-                        StilePulsanti::Testo => egui::Button::new(
-                            egui::RichText::new(self.tr.convert()).size(FONTE_CONVERTI),
+                    let mut porta = egui::text::LayoutJob::default();
+                    porta.append(
+                        icone::CONVERTI,
+                        0.0,
+                        egui::TextFormat::simple(
+                            egui::FontId::new(
+                                FONTE_CONVERTI,
+                                egui::FontFamily::Name(icone::FAMIGLIA.into()),
+                            ),
+                            Color32::PLACEHOLDER,
                         ),
-                        StilePulsanti::Icone => {
-                            let mut porta = egui::text::LayoutJob::default();
-                            porta.append(
-                                icone::CONVERTI,
-                                0.0,
-                                egui::TextFormat::simple(
-                                    egui::FontId::new(
-                                        FONTE_CONVERTI,
-                                        egui::FontFamily::Name(icone::FAMIGLIA.into()),
-                                    ),
-                                    Color32::PLACEHOLDER,
-                                ),
-                            );
-                            porta.append(
-                                format!(" {}", self.tr.convert()).as_str(),
-                                0.0,
-                                egui::TextFormat::simple(
-                                    egui::FontId::new(
-                                        FONTE_CONVERTI,
-                                        egui::FontFamily::Proportional,
-                                    ),
-                                    Color32::PLACEHOLDER,
-                                ),
-                            );
-                            egui::Button::new(porta)
-                        }
-                    };
-                    let converti = converti.min_size(egui::vec2(130.0, 36.0));
+                    );
+                    porta.append(
+                        format!(" {}", self.tr.convert()).as_str(),
+                        0.0,
+                        egui::TextFormat::simple(
+                            egui::FontId::new(FONTE_CONVERTI, egui::FontFamily::Proportional),
+                            Color32::PLACEHOLDER,
+                        ),
+                    );
+                    let converti = egui::Button::new(porta).min_size(egui::vec2(130.0, 36.0));
                     if ui
                         .add_enabled(!self.in_corsa, converti)
                         .on_hover_text(self.tr.convert_tip())
@@ -901,18 +833,14 @@ impl Finestra {
             egui::Frame::NONE.inner_margin(6.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .add(egui::Button::new(
-                            self.pulsante(icone::ADD_FILES, self.tr.add_files()),
-                        ))
+                        .add(egui::Button::new(self.tr.add_files()))
                         .on_hover_text(self.tr.add_files_tip())
                         .clicked()
                     {
                         self.aggiungi_file();
                     }
                     if ui
-                        .add(egui::Button::new(
-                            self.pulsante(icone::ADD_FOLDER, self.tr.add_folder()),
-                        ))
+                        .add(egui::Button::new(self.tr.add_folder()))
                         .on_hover_text(self.tr.add_folder_tip())
                         .clicked()
                     {
@@ -933,9 +861,9 @@ impl Finestra {
                     }
                     // T15v law, applied here too: the recursion
                     // checkbox paints no frame of its own, so its
-                    // label keeps the screen text color on hover.
-                    let schermo_fg = self.tavolozza.schermo_fg;
-                    etichette_fisse(ui, schermo_fg, |ui| {
+                    // label keeps the text color on hover.
+                    let testo = self.token.text;
+                    etichette_fisse(ui, testo, |ui| {
                         if ui
                             .checkbox(&mut self.ricorsivo, self.tr.recursive())
                             .changed()
@@ -944,9 +872,7 @@ impl Finestra {
                         }
                     });
                     if ui
-                        .add(egui::Button::new(
-                            self.pulsante(icone::REFRESH, self.tr.refresh()),
-                        ))
+                        .add(egui::Button::new(self.tr.refresh()))
                         .on_hover_text(self.tr.refresh_tip())
                         .clicked()
                     {
@@ -956,9 +882,7 @@ impl Finestra {
                     // input row (the popup of T15s speaks here).
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .add(egui::Button::new(
-                                self.pulsante(icone::SETTINGS, self.tr.settings_title()),
-                            ))
+                            .add(egui::Button::new(self.tr.settings_title()))
                             .on_hover_text(self.tr.settings_tip())
                             .clicked()
                         {
@@ -1030,7 +954,6 @@ impl Finestra {
             let mut bozza = self.bozza.take().expect("the draft was checked");
             let prima_lingua = bozza.lingua;
             let prima_tema = bozza.tema;
-            let prima_stile = bozza.stile;
             let mut aperta = true;
             let mut premuto_ok = false;
             let mut premuto_annulla = false;
@@ -1075,24 +998,20 @@ impl Finestra {
                     // its combo FILLS the rest of the row, reaching the
                     // right margin of the frame.
                     let font_corpo = egui::TextStyle::Body.resolve(ui.style());
-                    let slot = [
-                        self.tr.settings_language(),
-                        self.tr.settings_theme(),
-                        self.tr.settings_buttons(),
-                    ]
-                    .iter()
-                    .map(|e| {
-                        ui.fonts(|f| {
-                            f.layout_delayed_color(
-                                (*e).to_owned(),
-                                font_corpo.clone(),
-                                f32::INFINITY,
-                            )
-                            .size()
-                            .x
+                    let slot = [self.tr.settings_language(), self.tr.settings_theme()]
+                        .iter()
+                        .map(|e| {
+                            ui.fonts(|f| {
+                                f.layout_delayed_color(
+                                    (*e).to_owned(),
+                                    font_corpo.clone(),
+                                    f32::INFINITY,
+                                )
+                                .size()
+                                .x
+                            })
                         })
-                    })
-                    .fold(0.0_f32, f32::max)
+                        .fold(0.0_f32, f32::max)
                         + ui.spacing().item_spacing.x;
                     /// One settings row: the label in its fixed slot,
                     /// the combo filling the rest of the width.
@@ -1143,26 +1062,6 @@ impl Finestra {
                                         self.tr.settings_theme_name(tema),
                                     );
                                 }
-                            });
-                    });
-                    riga(ui, slot, self.tr.settings_buttons(), &mut |ui| {
-                        egui::ComboBox::from_id_salt("impostazioni-stile")
-                            .selected_text(match bozza.stile {
-                                StilePulsanti::Testo => self.tr.settings_style_text(),
-                                StilePulsanti::Icone => self.tr.settings_style_icons(),
-                            })
-                            .width(ui.available_width())
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut bozza.stile,
-                                    StilePulsanti::Testo,
-                                    self.tr.settings_style_text(),
-                                );
-                                ui.selectable_value(
-                                    &mut bozza.stile,
-                                    StilePulsanti::Icone,
-                                    self.tr.settings_style_icons(),
-                                );
                             });
                     });
                     // OK/Cancel stand in the MIDDLE of the popup
@@ -1229,9 +1128,6 @@ impl Finestra {
                 }
                 if bozza.lingua != prima_lingua {
                     self.set_language(bozza.lingua);
-                }
-                if bozza.stile != prima_stile {
-                    self.set_stile(bozza.stile);
                 }
                 self.bozza = Some(bozza);
             } else {

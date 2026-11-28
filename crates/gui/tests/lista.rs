@@ -157,6 +157,7 @@ fn the_long_list_scrolls_under_a_fixed_header() {
     session.add_paths(&percorsi).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi_visibili(&out);
@@ -201,6 +202,7 @@ fn the_columns_keep_the_nwg_slots() {
     session.add_paths(&[corto, lungo]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi_visibili(&out);
@@ -275,6 +277,7 @@ fn the_scrollbar_of_the_long_list_is_solid_and_visible_at_rest() {
         session.add_paths(&percorsi).expect("the add plans");
         let mut f = Finestra::nuova(session, theme);
         let ctx = Context::default();
+        ctx.set_fonts(gui::fonti::definizioni());
         giro(&mut f, &ctx);
         let out = giro(&mut f, &ctx);
         let pannello = Token::di(theme, Tinta::Cool).bg;

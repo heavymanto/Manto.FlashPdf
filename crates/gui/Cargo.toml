@@ -51,9 +51,9 @@ eframe = { version = "0.32", default-features = false, features = [
 # compiles on the CI's ubuntu. MIT, MSRV 1.92 <= bench 1.99.1.
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.18", default-features = false }
-# ADR-0014 (ratified Q3): the same ratatui version Manto.RustPad
-# uses, so the ported theme code (`src/temi/term.rs`) stays verbatim.
-ratatui = "0.30"
 # T15q (ADR-0013 census): the window icon decodes the project PNG.
 # The version eframe already carries (0.18): zero new crates.
 png = "0.18"
+# UX01 (ADR-0019): the ratatui dependency of the MantoPad theme port
+# (`src/temi/term.rs`, ADR-0014) left with the port itself - the
+# redesign tokens (`src/tema.rs`) speak egui only.

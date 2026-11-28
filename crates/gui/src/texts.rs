@@ -157,13 +157,13 @@ impl Catalog {
         )
     }
 
-    // --- the settings popup (T15m) ---
+    // --- the settings popup (T15m; UX01 dropped the button style) ---
 
-    /// The tooltip of the gear button.
+    /// The tooltip of the info glyph of the settings popup.
     pub fn settings_tip(&self) -> &'static str {
         self.pick(
-            "Language, theme and button style: they apply as you change them. OK saves, Cancel goes back.",
-            "Lingua, tema e stile dei pulsanti: si applicano al cambio. OK salva, Annulla torna indietro.",
+            "Language and theme: they apply as you change them. OK saves, Cancel goes back.",
+            "Lingua e tema: si applicano al cambio. OK salva, Annulla torna indietro.",
         )
     }
 
@@ -182,34 +182,12 @@ impl Catalog {
         self.pick("Theme:", "Tema:")
     }
 
-    /// The label of the button-style row (T15-icone).
-    pub fn settings_buttons(&self) -> &'static str {
-        self.pick("Button style:", "Stile pulsanti:")
-    }
-
-    /// The name of the written style, for the settings combo
-    /// (T15-icone).
-    pub fn settings_style_text(&self) -> &'static str {
-        self.pick("Text", "Testo")
-    }
-
-    /// The name of the icon style, for the settings combo
-    /// (T15-icone).
-    pub fn settings_style_icons(&self) -> &'static str {
-        self.pick("Icons", "Icone")
-    }
-
-    /// The localized name of a theme, for the settings combo (T15m,
-    /// extended to the six MantoPad themes in T15q): the combo speaks
-    /// the language it is opened in. The four terminal themes keep
-    /// the MantoPad names.
-    pub fn settings_theme_name(&self, theme: crate::temi::term::ThemeId) -> &'static str {
-        use crate::temi::term::ThemeId;
+    /// The localized name of a theme, for the settings combo: the
+    /// combo speaks the language it is opened in (the two themes of
+    /// the redesign, UX01).
+    pub fn settings_theme_name(&self, theme: crate::tema::ThemeId) -> &'static str {
+        use crate::tema::ThemeId;
         match theme {
-            ThemeId::Night => self.pick("Night", "Blu"),
-            ThemeId::Debian => self.pick("Debian", "Debian"),
-            ThemeId::Console => self.pick("Console", "Console"),
-            ThemeId::Minimal => self.pick("Minimal", "Minimal"),
             ThemeId::Dark => self.pick("Dark", "Scuro"),
             ThemeId::Light => self.pick("Light", "Chiaro"),
         }

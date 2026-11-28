@@ -80,6 +80,7 @@ fn the_settings_button_and_the_popup_speak() {
     // apply. The captions come from the catalog, never hardcoded.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let out = giro(&mut f, &ctx);
     assert!(
         solo_testi(&out).iter().any(|t| t.contains("Settings")),
@@ -125,6 +126,7 @@ fn the_combos_apply_live_and_cancel_reverts() {
     // the window wore when the popup opened.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     f.apri_impostazioni();
     // A combo change applies NOW - not at OK.
@@ -167,6 +169,7 @@ fn ok_applies_the_draft_and_saves_the_file() {
     let _ = fs::remove_file(&percorso);
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     f.imposta_percorso_impostazioni(percorso.clone());
     f.apri_impostazioni();
@@ -197,6 +200,7 @@ fn cancel_writes_nothing() {
     let _ = fs::remove_file(&percorso);
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     f.imposta_percorso_impostazioni(percorso.clone());
     f.apri_impostazioni();
@@ -213,6 +217,7 @@ fn the_draft_reopens_from_the_current() {
     // not from what the last session drafted and threw away.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     f.set_language(Lang::It);
     giro(&mut f, &ctx);
     f.apri_impostazioni();

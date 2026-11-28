@@ -25,7 +25,8 @@
 //! crates: the font bytes are already registered, the family only
 //! points at them.
 
-use eframe::egui::{FontDefinitions, FontFamily};
+//! (`emoji-icon-font` already bundled, MIT). The family registration
+//! itself lives in `crate::fonti` since UX01.
 
 /// The name of the dedicated family of the icon buttons.
 pub const FAMIGLIA: &str = "icone";
@@ -50,8 +51,8 @@ pub const OPEN_OUTPUT: &str = "\u{1F4E4}";
 
 /// The glyph of the CONVERTI door (the lightning bolt): the door of
 /// the window keeps its word BESIDE the bolt (T15-icone-ter, reviser
-/// 20 nov 2026: «io in release vedo ancora il tasto CONVERTI
-/// testuale e non icona» - chosen: glyph AND word in one door).
+/// 20 nov 2026 - and UX01 makes it the design: the button style
+/// setting is gone, the door always wears both).
 pub const CONVERTI: &str = "\u{26A1}";
 
 /// The body of an icon button: "icone un po' grandi" (reviser Q3) -
@@ -59,15 +60,6 @@ pub const CONVERTI: &str = "\u{26A1}";
 /// door (`FONTE_CONVERTI`).
 pub const CORPO: f32 = 18.0;
 
-/// The font definitions of the window: egui's defaults plus the
-/// dedicated icon family. The default `font_data` already carries
-/// the bundled `emoji-icon-font` (MIT) - the family only references
-/// it, no bytes are added.
-pub fn definizioni() -> FontDefinitions {
-    let mut definizioni = FontDefinitions::default();
-    definizioni.families.insert(
-        FontFamily::Name(FAMIGLIA.into()),
-        vec!["emoji-icon-font".to_owned()],
-    );
-    definizioni
-}
+// The font definitions of the window (the icon family included) live
+// in `crate::fonti` since UX01: Inter and JetBrains Mono joined the
+// party (ADR-0019), and one door owns them all.
