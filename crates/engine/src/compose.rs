@@ -67,6 +67,14 @@ use crate::align::{
 use crate::labels::LabelRace;
 use crate::math::ComposedMath;
 
+/// The cell math line's room floor (T31i-c-3, law
+/// L-CELLMATH-ROOM): LibreOffice's formula-object line height at
+/// the base size - FIXED, ambient- and run-size-independent (the
+/// probes on the real 2608.30231v1: 18.1 pt rows = 290 + 2x36
+/// spacing at every size; the synthetic s24/s48 pair
+/// byte-identical).
+const CELL_MATH_ROOM_FLOOR_TW: i32 = 290;
+
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
 /// or more characters, a decomposition shares its cluster and
@@ -4541,6 +4549,25 @@ fn compose_cell_paragraph(
                             first,
                             fonts,
                         )?;
+                        // T31i-c-3 (law L-CELLMATH-ROOM): the cell
+                        // math line's room floors at 290 tw -
+                        // LibreOffice renders the zone as its own
+                        // formula object whose line height at the
+                        // base size is FIXED (the dd20/dd28/msz20
+                        // probes on the real 2608.30231v1: the
+                        // transition-table rows keep the 18.1 pt
+                        // pitch at every ambient and run size; the
+                        // synthetic s24/s48 pair is
+                        // byte-identical). The ascent carries the
+                        // difference; the body zone lines keep
+                        // their own T31f/g calibration.
+                        let mut flow = flow;
+                        let total = round_twips(flow.metrics.ascent_pt)
+                            + round_twips(flow.metrics.descent_pt);
+                        if total < CELL_MATH_ROOM_FLOOR_TW {
+                            flow.metrics.ascent_pt +=
+                                f64::from(CELL_MATH_ROOM_FLOOR_TW - total) / 20.0;
+                        }
                         let box_w = flow.box_width_tw;
                         flow_lines.push(flow);
                         placed_lines.push(placed);

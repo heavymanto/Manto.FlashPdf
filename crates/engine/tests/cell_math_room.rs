@@ -97,8 +97,8 @@ fn the_cell_math_line_room_is_floored_at_290_tw() {
     let paragraph = &cell.paragraphs[0];
     assert_eq!(paragraph.lines.len(), 1, "the zone owns one line");
     let metrics = &paragraph.flow_lines[0].metrics;
-    let total_tw = (metrics.ascent_pt * 20.0).round() as i32
-        + (metrics.descent_pt * 20.0).round() as i32;
+    let total_tw =
+        (metrics.ascent_pt * 20.0).round() as i32 + (metrics.descent_pt * 20.0).round() as i32;
     assert_eq!(
         total_tw, 290,
         "the cell math line room floors at 290 tw (the LibreOffice \
