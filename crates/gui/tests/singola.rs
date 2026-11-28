@@ -146,9 +146,12 @@ fn corpo_misto(piani: Arc<Mutex<Vec<BatchPlan>>>) -> CorpoDelWorker {
                     .entries
                     .iter()
                     .enumerate()
-                    .map(|(i, voce)| report_row(&voce.input.to_string_lossy(), i % 3 == 1))
+                    .map(|(i, voce)| report_row(&voce.input, i % 3 == 1))
                     .collect();
-                let _ = a_casa.send(ToUi::Report(batch::BatchReport { rows: righe, merged: None }));
+                let _ = a_casa.send(ToUi::Report(batch::BatchReport {
+                    rows: righe,
+                    merged: None,
+                }));
                 ctx.request_repaint();
             }
         });
@@ -164,12 +167,7 @@ fn the_metric_tiles_speak_at_rest() {
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
-    for etichetta in [
-        "Documents",
-        "Converted",
-        "Elapsed",
-        "Avg per document",
-    ] {
+    for etichetta in ["Documents", "Converted", "Elapsed", "Avg per document"] {
         assert!(
             testi.iter().any(|t| t == etichetta),
             "the tile {etichetta:?} is painted: {testi:?}"
@@ -213,10 +211,10 @@ fn the_pills_carry_the_live_counts_and_filter_the_list() {
     // b.docx carries a fallback reason (a Done row that speaks one).
     session.apply_report(&batch::BatchReport {
         rows: vec![
-            report_row("a.docx", false),
-            report_row("b.docx", true),
-            report_row("c.docx", false),
-            report_row("d.docx", false),
+            report_row(&percorsi[0], false),
+            report_row(&percorsi[1], true),
+            report_row(&percorsi[2], false),
+            report_row(&percorsi[3], false),
         ],
         merged: None,
     });
@@ -244,61 +242,62 @@ fn the_pills_carry_the_live_counts_and_filter_the_list() {
         );
     }
     // The Fallback pill speaks only the row that carries a reason.
+    // The rows speak as EXACT galleys: the status line legitimately
+    // cites the failed name.
     f.imposta_filtro_stato(FiltroStato::Fallback);
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     assert!(
-        testi.iter().any(|t| t.contains("b.docx")),
+        testi.iter().any(|t| t == "b.docx"),
         "the fallback row stays: {testi:?}"
     );
     for nome in ["a.docx", "c.docx", "d.docx"] {
         assert!(
-            !testi.iter().any(|t| t.contains(nome)),
+            !testi.iter().any(|t| t == nome),
             "the row {nome:?} left the Fallback view: {testi:?}"
         );
     }
-    // Done speaks only the clean conversions.
+    // Done speaks only the clean conversions (c.docx is still
+    // queued - it belongs to the Queued pill).
     f.imposta_filtro_stato(FiltroStato::Done);
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
-    assert!(testi.iter().any(|t| t.contains("a.docx")), "{testi:?}");
-    assert!(testi.iter().any(|t| t.contains("c.docx")), "{testi:?}");
+    assert!(testi.iter().any(|t| t == "a.docx"), "{testi:?}");
     assert!(
-        !testi.iter().any(|t| t.contains("b.docx")),
+        !testi.iter().any(|t| t == "b.docx"),
         "the fallback row is not Done: {testi:?}"
     );
     assert!(
-        !testi.iter().any(|t| t.contains("d.docx")),
+        !testi.iter().any(|t| t == "c.docx"),
+        "the queued row is not Done: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t == "d.docx"),
         "the failed row is not Done: {testi:?}"
     );
-    // Queued speaks what the run has not touched: nothing is left
-    // untouched here (a converted, b fallback, c queued by the
-    // events, d failed) - the queue pill paints c.docx alone.
+    // Queued speaks what the run has not touched.
     f.imposta_filtro_stato(FiltroStato::Queued);
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     assert!(
-        testi.iter().any(|t| t.contains("c.docx")),
+        testi.iter().any(|t| t == "c.docx"),
         "the untouched row stays under Queued: {testi:?}"
     );
     assert!(
-        !testi.iter().any(|t| t.contains("a.docx")),
+        !testi.iter().any(|t| t == "a.docx"),
         "the converted row left the Queued view: {testi:?}"
     );
 }
 
 /// One report row: the input, the pages and the optional fallback
 /// decision (a Done row that speaks a reason).
-fn report_row(nome: &str, motivo: bool) -> batch::FileReport {
+fn report_row(percorso: &std::path::Path, motivo: bool) -> batch::FileReport {
     batch::FileReport {
-        input: std::path::PathBuf::from(nome),
-        status: batch::FileStatus::Converted {
-            pages: 2,
-            ms: 10,
-        },
+        input: percorso.to_path_buf(),
+        status: batch::FileStatus::Converted { pages: 2, ms: 10 },
         decision: if motivo {
             engine::FallbackDecision::Fallback(vec![engine::FallbackReason {
                 feature: docx_model::Feature::Table,
@@ -344,13 +343,14 @@ fn the_filter_passes_to_fallback_by_itself_at_the_end() {
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     // The filter moved by itself: the Fallback pill is the ACTIVE
-    // one - the fallback row is painted and the clean ones are not.
+    // one - the fallback row is painted and the clean ones are not
+    // (exact galleys: the status line cites the failed name).
     assert!(
-        testi.iter().any(|t| t.contains("b.docx")),
+        testi.iter().any(|t| t == "b.docx"),
         "the fallback row is painted under the automatic filter: {testi:?}"
     );
     assert!(
-        !testi.iter().any(|t| t.contains("a.docx")),
+        !testi.iter().any(|t| t == "a.docx"),
         "the clean row left the automatic Fallback view: {testi:?}"
     );
 }

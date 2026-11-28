@@ -51,7 +51,7 @@ use crate::fonti;
 use crate::icone;
 use crate::lang::Lang;
 use crate::settings::{Destinazione, Layout, ModoUscita, Settings};
-use crate::stato::Fase;
+use crate::stato::{Fase, FiltroStato};
 use crate::tema::{self, ThemeId, Tinta, Token};
 use crate::texts::Catalog;
 
@@ -126,9 +126,13 @@ pub struct Finestra {
     messaggio: Option<String>,
     /// The About popover is open (§9.3: the logo door).
     about_aperto: bool,
-    /// When the view-switch toast started speaking (§7): `None` when
+    /// The view-switch toast (§7): `None` when
     /// silent; it dismisses itself after five seconds.
     toast_da: Option<Instant>,
+    /// The status filter of the list (§6.3, Single screen): which
+    /// pill speaks. At the end of a run with fallbacks it passes to
+    /// Fallback by itself.
+    filtro_stato: FiltroStato,
     /// The preferences the window wears (UX02): the persisted set,
     /// kept in step by every door that changes one of them - every
     /// chrome door persists on the spot.
@@ -180,6 +184,7 @@ impl Finestra {
             messaggio: None,
             about_aperto: false,
             toast_da: None,
+            filtro_stato: FiltroStato::All,
             preferenze: Settings::DEFAULT,
             percorso_impostazioni: Settings::path(),
             worker: None,
@@ -267,6 +272,33 @@ impl Finestra {
     /// itself after five seconds).
     pub fn chiudi_toast(&mut self) {
         self.toast_da = None;
+    }
+
+    /// Chooses the status filter of the list (§6.3, the pill door).
+    pub fn imposta_filtro_stato(&mut self, filtro: FiltroStato) {
+        self.filtro_stato = filtro;
+    }
+
+    /// How many rows a pill counts (§6.3): All everything, Fallback
+    /// the Done rows that carry a reason, Queued everything the run
+    /// has not resolved yet.
+    fn conteggio(&self, filtro: FiltroStato) -> usize {
+        self.session
+            .rows()
+            .iter()
+            .filter(|riga| filtro.corrisponde(&riga.status, riga.reason.is_some()))
+            .count()
+    }
+
+    /// Whether a row belongs to the current view of the list: the
+    /// status pill speaks in the Single screen only (§6.3), the
+    /// wizard table shows everything.
+    fn riga_visibile(&self, riga: &crate::core::Row) -> bool {
+        if self.preferenze.layout != Layout::SingleScreen {
+            return true;
+        }
+        self.filtro_stato
+            .corrisponde(&riga.status, riga.reason.is_some())
     }
 
     /// Writes the worn preferences to the settings path: the chrome
@@ -581,6 +613,11 @@ impl Finestra {
             let ms = iniziata.elapsed().as_millis() as u64;
             self.session.set_run_elapsed(ms);
             self.ultimo_tempo_ms = Some(ms);
+        }
+        // §6.3: at the end of a run the filter passes by itself to
+        // Fallback when there are fallbacks (otherwise it stays).
+        if self.session.rows().iter().any(|riga| riga.reason.is_some()) {
+            self.filtro_stato = FiltroStato::Fallback;
         }
         self.rivela = self.session.plan().and_then(|piano| match &piano.output {
             batch::OutputMode::Merge { file } => Some(file.clone()),
@@ -1046,6 +1083,40 @@ impl Finestra {
                         self.aggiungi_cartella();
                     }
                     ui.separator();
+                    // The pills of the status filter (§6.3): five
+                    // voices with their live counts, the active one
+                    // on `bg`. Single screen only - the wizard table
+                    // shows everything.
+                    if self.preferenze.layout == Layout::SingleScreen {
+                        for filtro in FiltroStato::ALL {
+                            let attivo = self.filtro_stato == filtro;
+                            let conteggio = self.conteggio(filtro);
+                            let voce = egui::Button::new(
+                                egui::RichText::new(format!(
+                                    "{} {conteggio}",
+                                    self.tr.pill(filtro)
+                                ))
+                                .size(12.0)
+                                .color(if attivo {
+                                    self.token.text
+                                } else {
+                                    self.token.muted
+                                }),
+                            )
+                            .min_size(egui::vec2(0.0, 24.0))
+                            .corner_radius(999.0)
+                            .fill(if attivo {
+                                self.token.bg
+                            } else {
+                                self.token.chrome
+                            })
+                            .stroke(egui::Stroke::new(1.0_f32, self.token.border));
+                            if ui.add(voce).clicked() {
+                                self.imposta_filtro_stato(filtro);
+                            }
+                        }
+                        ui.separator();
+                    }
                     ui.label(self.tr.filter_label());
                     let campo_filtro =
                         ui.add(egui::TextEdit::singleline(&mut self.filtro).desired_width(110.0));
@@ -1095,6 +1166,63 @@ impl Finestra {
         // T15e column widths). A cell longer than its slot is cut at
         // the slot edge (truncate), it cannot push the next column.
         egui::CentralPanel::default().show(ctx, |ui| {
+            // The metric tiles of the Single screen (§6.2): four
+            // cards, the em dash where nothing applies yet.
+            if self.preferenze.layout == Layout::SingleScreen {
+                let righe = self.session.rows().len();
+                let avanzamento = self.session.progress();
+                let convertiti = match avanzamento.state {
+                    crate::core::RunState::Idle => None,
+                    _ => Some((avanzamento.done, avanzamento.total)),
+                };
+                let tempo = self.testo_tempo();
+                let media = self
+                    .ultimo_tempo_ms
+                    .filter(|ms| *ms > 0 && avanzamento.done > 0)
+                    .map(|ms| format!("{:.1} ms", ms as f64 / avanzamento.done as f64));
+                let tratto = self.tr.non_applicabile().to_owned();
+                let casi: [(&str, String); 4] = [
+                    (self.tr.metric_documents(), righe.to_string()),
+                    (
+                        self.tr.metric_converted(),
+                        convertiti
+                            .map(|(fatti, totale)| format!("{fatti} / {totale}"))
+                            .unwrap_or_else(|| tratto.clone()),
+                    ),
+                    (
+                        self.tr.metric_elapsed(),
+                        tempo.unwrap_or_else(|| tratto.clone()),
+                    ),
+                    (
+                        self.tr.metric_avg(),
+                        media.unwrap_or_else(|| tratto.clone()),
+                    ),
+                ];
+                ui.horizontal(|ui| {
+                    for (etichetta, valore) in casi {
+                        egui::Frame::NONE
+                            .fill(self.token.card)
+                            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                            .corner_radius(10.0)
+                            .inner_margin(egui::Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_min_width(150.0);
+                                ui.label(
+                                    egui::RichText::new(etichetta)
+                                        .size(12.0)
+                                        .color(self.token.muted),
+                                );
+                                ui.label(
+                                    egui::RichText::new(valore)
+                                        .family(egui::FontFamily::Monospace)
+                                        .size(20.0),
+                                );
+                            });
+                        ui.add_space(8.0);
+                    }
+                });
+                ui.add_space(6.0);
+            }
             riga_della_lista(
                 ui,
                 [
@@ -1111,6 +1239,9 @@ impl Finestra {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     for row in self.session.rows() {
+                        if !self.riga_visibile(row) {
+                            continue;
+                        }
                         let tempo = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
                         let motivo = row.reason.clone().unwrap_or_default();
                         let stato = self.tr.row_status(&row.status);

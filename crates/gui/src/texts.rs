@@ -184,6 +184,56 @@ impl Catalog {
         self.pick("Summary", "Riepilogo")
     }
 
+    // --- the Single screen (UX04, §6) ---
+
+    /// The Documents tile.
+    pub fn metric_documents(&self) -> &'static str {
+        self.pick("Documents", "Documenti")
+    }
+
+    /// The Converted tile.
+    pub fn metric_converted(&self) -> &'static str {
+        self.pick("Converted", "Convertiti")
+    }
+
+    /// The Elapsed tile.
+    pub fn metric_elapsed(&self) -> &'static str {
+        self.pick("Elapsed", "Tempo trascorso")
+    }
+
+    /// The Avg per document tile.
+    pub fn metric_avg(&self) -> &'static str {
+        self.pick("Avg per document", "Media per documento")
+    }
+
+    /// The All pill of the status filter.
+    pub fn pill_all(&self) -> &'static str {
+        self.pick("All", "Tutti")
+    }
+
+    /// The Fallback pill of the status filter.
+    pub fn pill_fallback(&self) -> &'static str {
+        self.pick("Fallback", "Fallback")
+    }
+
+    /// The label of a status pill (Done, Queued and Failed speak the
+    /// row statuses of the catalog).
+    pub fn pill(&self, filtro: crate::stato::FiltroStato) -> &'static str {
+        use crate::stato::FiltroStato;
+        match filtro {
+            FiltroStato::All => self.pill_all(),
+            FiltroStato::Done => self.row_done(),
+            FiltroStato::Fallback => self.pill_fallback(),
+            FiltroStato::Queued => self.row_pending(),
+            FiltroStato::Failed => self.row_failed(),
+        }
+    }
+
+    /// The not-applicable value of a tile (the em dash).
+    pub fn non_applicabile(&self) -> &'static str {
+        "—"
+    }
+
     /// The tooltip of the sun (a light window offers the dark theme).
     pub fn theme_to_dark(&self) -> &'static str {
         self.pick("Switch to dark theme", "Passa al tema scuro")
