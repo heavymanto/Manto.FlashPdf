@@ -35,13 +35,14 @@
 //! Fixture arithmetic (the omml probes, 12 pt math, italic `b` ink
 //! x [128,896] y [-256,1792] em/2048, regular `(` ink x [128,384] y
 //! [-512,1792]): the two-row matrix anchors its FIRST ROW on the
-//! line baseline (the T31e law: rows at 0 / +14.3390625), content
-//! ink top 10.5, bottom 15.8390625; the cover target 28.7390625 pt
-//! scales `(` to the y size 25.55 pt at baseline 10.65390625 DOWN
-//! (ink 11.7028125 up .. 17.04140625 down, margins 1.2 pt); the
-//! line box ascent is the brace ink 11.7028125 -> baseline 954; the
-//! content starts at the natural brace ink end 45 tw + G 50 -> the
-//! first `b` pen 80 tw from the zone ink origin, zone width 170 tw.
+//! line baseline (the T31e law: rows at 0 / +14.3390625). T31g-3:
+//! the cover target reads the content's ROOMS, not its ink - the
+//! rooms [10.693359375 up, 16.935546875 down] + 2 x 0.1 em margins
+//! = 30.025 -> the y size 26.7 pt at baseline 11.4625 DOWN (ink
+//! 11.9478125 up .. 18.1375 down); the line box ascent is the brace
+//! ink 11.9478125 -> baseline 958; the content starts at the
+//! natural brace ink end 45 tw + G 50 -> the first `b` pen 80 tw
+//! from the zone ink origin, zone width 170 tw.
 
 mod support;
 
@@ -111,7 +112,7 @@ fn the_grown_delimiter_reserves_no_flat_room() {
     let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
     assert_eq!(composed.document.pages.len(), 1, "one page");
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(baseline, 954, "the line box is the ink, not the brace room");
+    assert_eq!(baseline, 958, "the line box is the ink, not the brace room");
 }
 
 /// L2: the x geometry stays at the parent size - the content starts
@@ -126,11 +127,12 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     let brace = &math.atoms[0];
     assert_eq!(brace.text, '(', "the opening delimiter");
     assert_eq!(brace.size_pt, 12.0, "the x size stays the parent size");
-    // The cover centers on the content: the ink spans 11.7028125 up
-    // .. 17.04140625 down (margins 1.2 pt), so the baseline sits
-    // 10.65390625 DOWN (the T31d errata of the T29 sign).
+    // The cover centers on the content's ROOMS (T31g-3): the rooms
+    // [10.693359375 up, 16.935546875 down] + 2 x 0.1 em -> the ink
+    // spans 11.89765625 up .. 18.13984375 down, so the baseline sits
+    // 11.46484375 DOWN.
     assert!(
-        (brace.baseline_pt - 10.65390625).abs() < 1e-9,
+        (brace.baseline_pt - 11.46484375).abs() < 1e-9,
         "the cover centers on the content: {}",
         brace.baseline_pt
     );
@@ -147,14 +149,15 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     assert_eq!(math.width_tw.get(), 170, "the zone width");
 }
 
-/// The y scale of the stretched delimiter (I-07 amendment): 25.55 pt
-/// - the cover target 28.7390625 pt over the 1.125 em ink height.
+/// The y scale of the stretched delimiter (I-07 amendment): 26.7 pt
+/// - the cover target 30.02890625 pt (the content ROOMS + 2 x 0.1 em)
+/// over the 1.125 em ink height.
 #[test]
 fn the_stretched_delimiter_carries_its_y_scale() {
     let dir = TempDir::new("grow-yscale");
     let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
     let math = zone(&composed);
-    assert_eq!(math.atoms[0].y_size_pt, 25.55, "the vertical cover scale");
+    assert_eq!(math.atoms[0].y_size_pt, 26.7, "the vertical cover scale");
     assert_eq!(
         math.atoms[1].y_size_pt, 12.0,
         "the plain atoms are unstretched"
