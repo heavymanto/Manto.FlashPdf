@@ -95,11 +95,12 @@ const SCRIPT_SIZE_FACTOR: f64 = 0.60;
 /// ladder).
 const DELIM_MARGIN_EM: f64 = 0.1;
 
-/// The n-ary operator scale of `m:nary` (T29): the operator renders
-/// at this multiple of the parent size (the probe measures the
-/// integral's ink at 1.63x the body box - 1.5 with the fixture's
-/// taller glyph lands the whole-twip arithmetic).
-const NARY_SCALE: f64 = 1.5;
+/// The n-ary operator scale of `m:nary` (T29, amended T31g-2): the
+/// operator renders at this multiple of the parent size - the Tm
+/// probe of the golden's own PDF measures **17.5 pt on the 12 pt
+/// body** (`nary_tm3.py`), not the 1.5 x 12 of the original
+/// approximation.
+const NARY_SCALE: f64 = 17.5 / 12.0;
 /// The m:m row gap (T29d, probe `TMP\t29d\matrix-pitch.txt`): the
 /// measured 1.06 pt at the 12 pt math size - LibreOffice keeps the
 /// rows' flat font room plus this sliver, never the pen gap G.
@@ -605,14 +606,15 @@ impl<'a> Composer<'a> {
                             advance_em: ink.advance_em,
                         });
                         self.track(&ink, nary_size_pt, 0.0, ink_x0, ink_x1);
-                        // The limits: the script size, the sup's ink
-                        // bottom on the glyph's ink top, the sub's
-                        // ink top on the glyph's ink bottom, both
-                        // centered on the glyph's ink span. T29d: the
-                        // limit composes at the zone baseline FIRST -
-                        // its OWN ink extents decide the attach (the
-                        // operator's were a proxy that collapsed both
-                        // limits above it), the merge shifts it.
+                        // The limits: the script size, attached
+                        // ROOM to INK (T31g-2, the golden's Tm
+                        // probe): the sup's room bottom sits at the
+                        // operator's ink top, the sub's room top at
+                        // the operator's ink bottom - the attach is
+                        // content-independent (LibreOffice's nary
+                        // box barely moves between the empty and the
+                        // full structure), the limits' rooms own the
+                        // zone's envelope.
                         let script_size_pt =
                             f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
                         let glyph_center = (ink_x0 + ink_x1) / 2.0;
@@ -625,16 +627,17 @@ impl<'a> Composer<'a> {
                             if limit.ink_x0.is_finite() {
                                 let shift = glyph_center - limit.ink_x1 / 2.0 - limit.ink_x0 / 2.0;
                                 let baseline_shift = if below {
-                                    // The sub's ink top (top_pt above
-                                    // its baseline) moves onto the
-                                    // glyph's ink bottom (the ink y0
-                                    // at the nary size, below).
-                                    -ink.ink_y0_em * nary_size_pt + limit.top_pt
+                                    // The sub's ROOM top (the gapped
+                                    // ascent at the script size) sits
+                                    // at the operator's ink bottom.
+                                    -ink.ink_y0_em * nary_size_pt
+                                        + self.faces.ascent_em * script_size_pt
                                 } else {
-                                    // The sup's ink bottom (bottom_pt
-                                    // below its baseline) moves onto
-                                    // the glyph's ink top.
-                                    -ink.ink_y1_em * nary_size_pt - limit.bottom_pt
+                                    // The sup's ROOM bottom (the
+                                    // descent at the script size)
+                                    // sits at the operator's ink top.
+                                    -ink.ink_y1_em * nary_size_pt
+                                        - self.faces.descent_em * script_size_pt
                                 };
                                 self.merge_shifted(limit, shift, baseline_shift);
                             } else {

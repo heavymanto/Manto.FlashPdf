@@ -129,24 +129,25 @@ fn the_limits_attach_room_to_ink() {
         .find(|atom| atom.text == 'c')
         .expect("the sub limit");
     assert!(
-        (sup.baseline_pt - (-23.4324)).abs() < 1e-9,
+        (sup.baseline_pt - (-23.432421875)).abs() < 1e-9,
         "the sup's room bottom at the operator's ink top: {}",
         sup.baseline_pt
     );
     assert!(
-        (sub.baseline_pt - 13.2844).abs() < 1e-9,
+        (sub.baseline_pt - 12.978515625).abs() < 1e-9,
         "the sub's room top at the operator's ink bottom: {}",
         sub.baseline_pt
     );
 }
 
 /// The zone's line box is the envelope of the limits' rooms: the
-/// sup room top 30.154 above the baseline -> the line baseline
-/// 720 + round(603.08) = 1323.
+/// sup room top 29.8476 above the baseline (the fixture's gap-0
+/// ascent room 6.4152) -> the line baseline 720 + round(596.95) =
+/// 1317.
 #[test]
 fn the_zone_box_is_the_limits_envelope() {
     let dir = TempDir::new("nary-box");
     let composed = compose(&dir, &format!("<w:p>{ZONE_NARY}</w:p>"));
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(baseline, 1323, "the limits' rooms own the line box");
+    assert_eq!(baseline, 1317, "the limits' rooms own the line box");
 }
