@@ -128,11 +128,11 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     assert_eq!(brace.text, '(', "the opening delimiter");
     assert_eq!(brace.size_pt, 12.0, "the x size stays the parent size");
     // The cover centers on the content's ROOMS (T31g-3): the rooms
-    // [10.693359375 up, 16.935546875 down] + 2 x 0.1 em -> the ink
-    // spans 11.89765625 up .. 18.13984375 down, so the baseline sits
-    // 11.46484375 DOWN.
+    // [10.693359375 up, 16.934765625 down] + 2 x 0.1 em -> the ink
+    // spans 11.898046875 up .. 18.139453125 down, so the baseline
+    // sits 11.464453125 DOWN.
     assert!(
-        (brace.baseline_pt - 11.46484375).abs() < 1e-9,
+        (brace.baseline_pt - 11.464453125).abs() < 1e-9,
         "the cover centers on the content: {}",
         brace.baseline_pt
     );
@@ -150,8 +150,8 @@ fn the_grown_delimiter_keeps_its_natural_width() {
 }
 
 /// The y scale of the stretched delimiter (I-07 amendment): 26.7 pt
-/// - the cover target 30.02890625 pt (the content ROOMS + 2 x 0.1 em)
-/// over the 1.125 em ink height.
+/// from the cover target 30.028125 pt (the content ROOMS plus
+/// margins) over the 1.125 em ink height.
 #[test]
 fn the_stretched_delimiter_carries_its_y_scale() {
     let dir = TempDir::new("grow-yscale");

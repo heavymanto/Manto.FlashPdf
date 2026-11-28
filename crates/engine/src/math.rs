@@ -516,14 +516,20 @@ impl<'a> Composer<'a> {
                     // degenerate to the parent-size pair around the
                     // slot, never to an infinite content box (which
                     // drove the delimiter scale to the absurd).
+                    // T31g-3: the cover reads the content's ROOMS
+                    // (the flat hhea boxes of the T27c errata), not
+                    // its ink - LibreOffice's zone box is the union
+                    // of the content rooms and the brace ink, the
+                    // brace covering the rooms plus the margins (the
+                    // Tm probes of the golden's own PDFs).
                     let content_anchored = content.ink_x0.is_finite();
                     let content_top = if content_anchored {
-                        content.top_pt
+                        content.row_top_pt.max(content.top_pt)
                     } else {
                         0.0
                     };
                     let content_bottom = if content_anchored {
-                        content.bottom_pt
+                        content.row_bottom_pt.max(content.bottom_pt)
                     } else {
                         0.0
                     };
