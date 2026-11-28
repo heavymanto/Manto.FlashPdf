@@ -90,16 +90,22 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
 #[test]
 fn the_zone_pavement_includes_the_line_gap() {
     let dir = TempDir::new("gap-pavement");
-    let composed = compose(&dir, "<w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p>");
+    let composed = compose(
+        &dir,
+        "<w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p>",
+    );
     assert_eq!(composed.document.pages.len(), 1, "one page");
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
     assert_eq!(baseline, 944, "the pavement reads ascent + line gap");
 }
 
-/// The per-row flat boxes (the T27c errata) include the line gap:
-/// the row room is 13.798828125, the two-row pitch 14.848828125.
+/// The per-row flat boxes (the T27c errata) include the line gap
+/// ONCE, in the zone's closing room - NOT in the row stacking
+/// heights (T31g-1, the finer law: LibreOffice's two-row matrix
+/// box is bare-pitch 14.3390625 + the closing room, the row pitch
+/// itself stays at the bare hhea + the 1.05 row gap).
 #[test]
-fn the_row_rooms_include_the_line_gap() {
+fn the_row_rooms_carry_one_gap() {
     let dir = TempDir::new("gap-rows");
     let composed = compose(
         &dir,
@@ -118,8 +124,12 @@ fn the_row_rooms_include_the_line_gap() {
         math.atoms[0].baseline_pt
     );
     assert!(
-        (math.atoms[1].baseline_pt - 14.848828125).abs() < 1e-9,
-        "row 2 at the gap-grown pitch: {}",
+        (math.atoms[1].baseline_pt - 14.3390625).abs() < 1e-9,
+        "row 2 at the BARE row pitch (the gap is not a row height): {}",
         math.atoms[1].baseline_pt
     );
+    // The zone line still anchors on the gapped pavement (the one
+    // gap of the zone line, in the ascent per R-02).
+    let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
+    assert_eq!(baseline, 944, "the pavement keeps the single gap");
 }
