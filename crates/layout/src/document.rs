@@ -2457,6 +2457,25 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // page's first item.
                                 break;
                             }
+                            if prev_first == column.start && column.start > 0 {
+                                // T31i (law L-KEEPCOL, the real
+                                // 2608.30231v1 title page): the
+                                // retreat never empties a
+                                // non-first column. LibreOffice
+                                // abandons the keep when the chain
+                                // sits at the column top - the
+                                // failing line moves on alone, the
+                                // chain stays (measured: the
+                                // author/abstract chain keeps the
+                                // top of column 2 while the
+                                // Introduction opens the next
+                                // page). The whole retreat is
+                                // abandoned, not trimmed one step:
+                                // a chain head left alone would
+                                // strand a keepNext paragraph.
+                                split = current.len();
+                                break;
+                            }
                             if !block_fits_fresh_page(
                                 doc,
                                 &line_pairs(&current[prev_first..]),
