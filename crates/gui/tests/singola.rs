@@ -365,7 +365,8 @@ fn the_output_panel_speaks_on_the_right() {
     // existing-files flags with their descriptions.
     let d = Scratch::new("uscita");
     let mut session = Session::new(options());
-    session.add_paths(std::slice::from_ref(&d.docx("a.docx")))
+    session
+        .add_paths(std::slice::from_ref(&d.docx("a.docx")))
         .expect("the add plans");
     let (mut f, ctx) = finestra(session);
     let _ = giro(&mut f, &ctx);

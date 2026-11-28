@@ -220,6 +220,21 @@ impl Session {
         }
     }
 
+    /// Empties the list (§8.3, the New batch door): every input, row
+    /// and plan goes, the output choice goes with it (the next add
+    /// re-anchors it), the progress returns to idle. The options stay
+    /// - they shape the NEXT adds.
+    pub fn svuota(&mut self) {
+        self.inputs.clear();
+        self.row_paths.clear();
+        self.rows.clear();
+        self.plan = None;
+        self.output = None;
+        self.progress = Progress::default();
+        self.line = String::new();
+        self.elapsed_ms = None;
+    }
+
     /// Adds paths (files and/or folders): `.docx` files become rows,
     /// folders are discovered through `batch::plan` with the current
     /// options, anything else is not a document and is ignored. A

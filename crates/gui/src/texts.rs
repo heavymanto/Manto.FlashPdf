@@ -234,6 +234,157 @@ impl Catalog {
         "—"
     }
 
+    // --- the Output panel and the bottom bar (UX04b, §5.2/§6.5) ---
+
+    /// The title of the Output panel.
+    pub fn output_title(&self) -> &'static str {
+        self.pick("Output", "Uscita")
+    }
+
+    /// The Mode caption.
+    pub fn output_mode(&self) -> &'static str {
+        self.pick("Mode", "Modalità")
+    }
+
+    /// The per-document mode card.
+    pub fn output_per_doc(&self) -> &'static str {
+        self.pick("One PDF per document", "Un PDF per documento")
+    }
+
+    /// The per-document card description.
+    pub fn output_per_doc_desc(&self) -> &'static str {
+        self.pick("Keeps each file name", "Mantiene i nomi dei file")
+    }
+
+    /// The merged mode card.
+    pub fn output_merged(&self) -> &'static str {
+        self.pick("One merged PDF", "Un unico PDF unito")
+    }
+
+    /// The merged card description.
+    pub fn output_merged_desc(&self) -> &'static str {
+        self.pick(
+            "All documents, in list order",
+            "Tutti i documenti, in ordine di elenco",
+        )
+    }
+
+    /// The Destination caption.
+    pub fn output_destination(&self) -> &'static str {
+        self.pick("Destination", "Destinazione")
+    }
+
+    /// The same-folder destination value.
+    pub fn output_same_folder(&self) -> &'static str {
+        self.pick(
+            "Same folder as each document",
+            "Stessa cartella di ogni documento",
+        )
+    }
+
+    /// The Choose… door.
+    pub fn action_choose(&self) -> &'static str {
+        self.pick("Choose…", "Scegli…")
+    }
+
+    /// The Existing files caption.
+    pub fn existing_title(&self) -> &'static str {
+        self.pick("Existing files", "File esistenti")
+    }
+
+    /// The overwrite flag.
+    pub fn existing_overwrite(&self) -> &'static str {
+        self.pick("Overwrite existing PDFs", "Sovrascrivi i PDF esistenti")
+    }
+
+    /// The overwrite flag description.
+    pub fn existing_overwrite_desc(&self) -> &'static str {
+        self.pick(
+            "If off, files with the same name are skipped",
+            "Se disattivato, i file con lo stesso nome vengono saltati",
+        )
+    }
+
+    /// The clear flag.
+    pub fn existing_clear(&self) -> &'static str {
+        self.pick(
+            "Clear destination folder first",
+            "Svuota prima la cartella di destinazione",
+        )
+    }
+
+    /// The clear flag description.
+    pub fn existing_clear_desc(&self) -> &'static str {
+        self.pick(
+            "Existing PDFs are moved to the Recycle Bin",
+            "I PDF esistenti vengono spostati nel Cestino",
+        )
+    }
+
+    /// The disabled note of the clear flag (§8.1).
+    pub fn existing_clear_disabled(&self) -> &'static str {
+        self.pick(
+            "Not available when PDFs are saved next to their documents. Choose a separate destination folder to use it.",
+            "Non disponibile quando i PDF vengono salvati accanto ai documenti. Scegli una cartella di destinazione separata per usarla.",
+        )
+    }
+
+    /// The engine line of the empty bar (§6.5).
+    pub fn status_ready_engine(&self, versione: &str) -> String {
+        format!("{} · engine {versione}", self.pick("Ready", "Pronto"))
+    }
+
+    /// The list summary of the ready bar: "3 documents".
+    pub fn bottom_documents(&self, n: usize) -> String {
+        match n {
+            1 => self.pick("1 document", "1 documento").to_owned(),
+            n => format!("{} {}", n, self.pick("documents", "documenti")),
+        }
+    }
+
+    /// The Completed word of the done bar (§6.5).
+    pub fn bottom_completed(&self) -> &'static str {
+        self.pick("Completed", "Completato")
+    }
+
+    /// The done bar counts: "3 PDFs in 0.5 s".
+    pub fn bottom_pdfs(&self, n: usize, secondi: &str) -> String {
+        match n {
+            1 => format!("1 {} {secondi}", self.pick("PDF in", "PDF in")),
+            n => format!("{n} {} {secondi}", self.pick("PDFs in", "PDF in")),
+        }
+    }
+
+    /// The Open output folder door.
+    pub fn action_open_output(&self) -> &'static str {
+        self.pick("Open output folder", "Apri cartella di output")
+    }
+
+    /// The New batch door.
+    pub fn action_new_batch(&self) -> &'static str {
+        self.pick("New batch", "Nuovo lotto")
+    }
+
+    /// The converting right door of the bar (§6.5): the non-clickable
+    /// primary that speaks the percentage.
+    pub fn bottom_converting(&self, percen: u32) -> String {
+        format!("{} · {percen}%", self.pick("Converting", "Conversione"))
+    }
+
+    /// The Convert door of the bar (§6.5): "Convert 12 documents".
+    pub fn action_convert_n(&self, n: usize) -> String {
+        match n {
+            1 => self
+                .pick("Convert 1 document", "Converti 1 documento")
+                .to_owned(),
+            n => format!(
+                "{} {n} {}",
+                self.pick("Convert", "Converti"),
+                self.pick("documents", "documenti")
+            ),
+        }
+    }
+
     /// The tooltip of the sun (a light window offers the dark theme).
     pub fn theme_to_dark(&self) -> &'static str {
         self.pick("Switch to dark theme", "Passa al tema scuro")

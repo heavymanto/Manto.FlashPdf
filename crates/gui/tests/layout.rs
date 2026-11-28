@@ -162,17 +162,6 @@ fn contiene(testi: &[(String, Rect, f32)], atteso: &str) -> Rect {
         .unwrap_or_else(|| panic!("no text carries {atteso:?}: {testi:?}"))
 }
 
-/// The rect and font size of the first text that contains `atteso`
-/// (the Convert door wears its bolt beside its word in one galley,
-/// UX01).
-fn contiene_con_corpo(testi: &[(String, Rect, f32)], atteso: &str) -> (Rect, f32) {
-    testi
-        .iter()
-        .find(|(t, _, _)| t.contains(atteso))
-        .map(|(_, r, s)| (*r, *s))
-        .unwrap_or_else(|| panic!("no text carries {atteso:?}: {testi:?}"))
-}
-
 #[test]
 fn the_input_zone_stays_above_the_list_and_the_output_zone_below() {
     // The ratified zoning: every input door on the top row, the queue
@@ -224,8 +213,14 @@ fn the_convert_button_is_big_and_centered_below_the_output_choice() {
     let out = giro(&mut f, &ctx);
     let testi = testi(&out);
     // UX01: the door always wears its bolt beside its word - one
-    // galley ("⚡ Convert"), the door body unchanged (20).
-    let (converti, corpo_converti) = contiene_con_corpo(&testi, "Convert");
+    // galley ("⚡ Convert"), the door body unchanged (20). The logo
+    // of the title bar carries the bolt alone and the product name
+    // carries the word: the door speaks BOTH.
+    let (converti, corpo_converti) = testi
+        .iter()
+        .find(|(t, _, _)| t.contains("\u{26A1}") && t.contains("Convert"))
+        .map(|(_, r, s)| (*r, *s))
+        .unwrap_or_else(|| panic!("the Convert door is painted: {testi:?}"));
     let (_, corpo_aggiungi) = esatto(&testi, "Add documents");
     let (radio, _) = esatto(&testi, "One PDF per document");
     let destinazione = contiene(&testi, "Destination:");

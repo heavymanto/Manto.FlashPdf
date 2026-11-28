@@ -77,12 +77,15 @@ fn the_convert_door_wears_its_glyph_beside_the_word() {
     let out = giro(&mut f, &ctx);
     let porta = forme_testo(&out)
         .into_iter()
-        .find(|t| t.galley.text().contains("Convert"))
-        .expect("the pass paints the Convert door");
+        .find(|t| {
+            let testo = t.galley.text();
+            testo.contains(FULMINE) && testo.contains("Convert")
+        })
+        .expect("the pass paints the Convert door with its bolt and its word");
     let testo = porta.galley.text();
     assert!(
-        testo.contains(FULMINE),
-        "the door wears its bolt next to the word: {testo:?}"
+        testo.contains(FULMINE) && testo.contains("Convert"),
+        "the door wears its bolt beside its word: {testo:?}"
     );
     // The bolt section speaks in the icon family at the door body.
     let mut glifo_trovato = false;

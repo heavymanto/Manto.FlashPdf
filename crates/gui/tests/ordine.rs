@@ -80,9 +80,10 @@ fn the_convert_door_grew() {
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi(&out);
-    let (_, _, corpo) = testi
+    let corpo = testi
         .iter()
-        .find(|(t, _, _)| t.contains("Convert"))
+        .find(|(t, _, _)| t.contains("\u{26A1}") && t.contains("Convert"))
+        .map(|(_, _, s)| *s)
         .expect("the pass paints the Convert door");
-    assert_eq!(*corpo, 20.0, "CONVERTI wears body 20 (was 18)");
+    assert_eq!(corpo, 20.0, "CONVERTI wears body 20 (was 18)");
 }
