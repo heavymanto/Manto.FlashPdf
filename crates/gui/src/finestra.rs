@@ -472,6 +472,16 @@ impl Finestra {
         self.passo_manuale = Some(PassoManuale::Revisione);
     }
 
+    /// The Show <n> documents link of the fallback card (§5.4): the
+    /// list, filtered on the fallbacks. The chip in the review
+    /// header offers the way back.
+    pub fn mostra_i_fallback(&mut self) {
+        self.filtro_stato = FiltroStato::Fallback;
+        if self.preferenze.layout == Layout::StepByStep {
+            self.passo_manuale = Some(PassoManuale::Revisione);
+        }
+    }
+
     /// The remove door of a review row (§5.2): the row leaves the
     /// list and the plan, and a refresh cannot resurrect it.
     pub fn rimuovi_documento(&mut self, indice: usize) {
@@ -591,9 +601,10 @@ impl Finestra {
     /// status pill speaks in the Single screen only (§6.3), the
     /// wizard table shows everything.
     fn riga_visibile(&self, riga: &crate::core::Row) -> bool {
-        if self.preferenze.layout != Layout::SingleScreen {
-            return true;
-        }
+        // The status filter speaks in BOTH views since UX07: the
+        // "Show <n> documents" link of the fallback card walks the
+        // wizard to its filtered review, and the chip in the header
+        // offers the way back.
         self.filtro_stato
             .corrisponde(&riga.status, riga.reason.is_some())
     }
@@ -2141,7 +2152,7 @@ impl Finestra {
         // The state of the step, muted.
         let riepilogo = match passo {
             PassoWizard::Uno => self.tr.status_ready_engine(env!("CARGO_PKG_VERSION")),
-            PassoWizard::Revisione | PassoWizard::Riepilogo => {
+            PassoWizard::Revisione => {
                 let destinazione = match &self.preferenze.destination {
                     Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
                     Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
@@ -2156,6 +2167,19 @@ impl Finestra {
                     },
                 )
             }
+            // §5.4 speaks "Completed at <hh:mm> · <mode>"; the local
+            // clock is not reachable without a new dependency (none
+            // in the graph), so the completion speaks without the
+            // hour - honest over invented.
+            PassoWizard::Riepilogo => format!(
+                "{} · {}",
+                self.tr.bottom_completed(),
+                if self.preferenze.output == ModoUscita::Merged {
+                    self.tr.output_merged()
+                } else {
+                    self.tr.output_per_doc()
+                },
+            ),
             PassoWizard::Conversione => self.tr.stopping_note().to_owned(),
         };
         ui.label(
@@ -2384,6 +2408,7 @@ impl Finestra {
             .rows()
             .iter()
             .enumerate()
+            .filter(|(_, riga)| self.riga_visibile(riga))
             .map(|(i, riga)| (i, riga.name.clone(), self.session.row_folder(i), riga.size))
             .collect();
         let totale: u64 = righe.iter().filter_map(|(_, _, _, s)| *s).sum();
@@ -2412,6 +2437,27 @@ impl Finestra {
                             .color(self.token.muted),
                         );
                     });
+                    // The status filter chip (UX07): the fallback
+                    // link of the summary leaves the review filtered
+                    // - the chip speaks it and offers the way back.
+                    if self.filtro_stato != FiltroStato::All {
+                        ui.add_space(10.0);
+                        let voce = egui::Button::new(
+                            egui::RichText::new(format!(
+                                "{} {} \u{00D7}",
+                                self.tr.pill(self.filtro_stato),
+                                self.conteggio(self.filtro_stato)
+                            ))
+                            .size(11.5)
+                            .color(self.token.text),
+                        )
+                        .corner_radius(999.0)
+                        .fill(self.token.chrome)
+                        .stroke(egui::Stroke::new(1.0_f32, self.token.border));
+                        if ui.add(voce).clicked() {
+                            self.filtro_stato = FiltroStato::All;
+                        }
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button(self.tr.clear_all()).clicked() {
                             // §8.3: the door asks while unconverted
@@ -2853,6 +2899,129 @@ impl Finestra {
                     });
                 ui.add_space(12.0);
                 self.le_metriche(ui);
+                // The two cards of the details (§5.4): the fallback
+                // reasons grouped by feature on the left, the slowest
+                // documents on the right. They speak only when there
+                // is something to say.
+                let gruppi = gruppi_di_fallback(self.session.rows());
+                let lente: Vec<(String, u128)> = {
+                    let mut lente: Vec<(String, u128)> = self
+                        .session
+                        .rows()
+                        .iter()
+                        .filter_map(|riga| riga.ms.map(|ms| (riga.name.clone(), ms)))
+                        .collect();
+                    lente.sort_by_key(|(_, ms)| std::cmp::Reverse(*ms));
+                    lente.truncate(5);
+                    lente
+                };
+                if !gruppi.is_empty() || !lente.is_empty() {
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if !gruppi.is_empty() {
+                            let larghezza = if lente.is_empty() {
+                                ui.available_width()
+                            } else {
+                                (ui.available_width() - 320.0).max(280.0)
+                            };
+                            ui.allocate_ui(egui::vec2(larghezza, 0.0), |ui| {
+                                egui::Frame::NONE
+                                    .fill(self.token.card)
+                                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                                    .corner_radius(14.0)
+                                    .inner_margin(egui::Margin::same(16))
+                                    .show(ui, |ui| {
+                                        ui.set_min_width(ui.available_width());
+                                        ui.label(
+                                            egui::RichText::new(self.tr.summary_fallback_reasons())
+                                                .family(egui::FontFamily::Name(
+                                                    "Inter-SemiBold".into(),
+                                                ))
+                                                .size(14.0),
+                                        );
+                                        ui.add_space(8.0);
+                                        for (conta, feature, luoghi) in gruppi {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    egui::RichText::new(conta.to_string())
+                                                        .family(egui::FontFamily::Monospace)
+                                                        .size(14.0)
+                                                        .color(self.token.warn),
+                                                );
+                                                ui.label(egui::RichText::new(feature).size(13.0));
+                                                ui.label(
+                                                    egui::RichText::new(luoghi)
+                                                        .size(12.0)
+                                                        .color(self.token.faint),
+                                                );
+                                            });
+                                            ui.add_space(4.0);
+                                        }
+                                        ui.add_space(6.0);
+                                        // The link: the list,
+                                        // filtered on the
+                                        // fallbacks.
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new(self.tr.summary_show_n(
+                                                        self.conteggio(FiltroStato::Fallback),
+                                                    ))
+                                                    .size(12.5)
+                                                    .color(self.token.accent),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.mostra_i_fallback();
+                                        }
+                                    });
+                            });
+                        }
+                        if !lente.is_empty() {
+                            egui::Frame::NONE
+                                .fill(self.token.card)
+                                .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                                .corner_radius(14.0)
+                                .inner_margin(egui::Margin::same(16))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(280.0);
+                                    ui.label(
+                                        egui::RichText::new(self.tr.summary_slowest())
+                                            .family(egui::FontFamily::Name("Inter-SemiBold".into()))
+                                            .size(14.0),
+                                    );
+                                    ui.add_space(8.0);
+                                    for (nome, ms) in lente {
+                                        ui.horizontal(|ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(nome).size(12.5),
+                                                )
+                                                .truncate(),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    ui.label(
+                                                        egui::RichText::new(format!(
+                                                            "{:.1} ms",
+                                                            ms as f64
+                                                        ))
+                                                        .family(egui::FontFamily::Monospace)
+                                                        .size(12.0)
+                                                        .color(self.token.faint),
+                                                    );
+                                                },
+                                            );
+                                        });
+                                        ui.add_space(4.0);
+                                    }
+                                });
+                        }
+                    });
+                }
             });
     }
 
@@ -3061,6 +3230,46 @@ fn riga_della_revisione(
         }
     });
     rimossa
+}
+
+/// The fallback reasons grouped by feature (UX07 §5.4): how many
+/// documents speak each feature, with its distinct locations (the
+/// first two, then the ellipsis). Sorted by count, the loudest
+/// first.
+fn gruppi_di_fallback(righe: &[crate::core::Row]) -> Vec<(usize, String, String)> {
+    let mut mappa: std::collections::BTreeMap<String, (usize, Vec<String>)> =
+        std::collections::BTreeMap::new();
+    for riga in righe {
+        let Some(motivi) = riga.reason.as_deref() else {
+            continue;
+        };
+        let mut parlati: Vec<&str> = Vec::new();
+        for motivo in motivi.split(", ") {
+            let (feature, luogo) = motivo.split_once('@').unwrap_or((motivo, ""));
+            if parlati.contains(&feature) {
+                continue;
+            }
+            parlati.push(feature);
+            let voce = mappa.entry(feature.to_owned()).or_insert((0, Vec::new()));
+            voce.0 += 1;
+            if !luogo.is_empty() && !voce.1.iter().any(|visto| visto == luogo) && voce.1.len() < 2 {
+                voce.1.push(luogo.to_owned());
+            }
+        }
+    }
+    let mut gruppi: Vec<(usize, String, String)> = mappa
+        .into_iter()
+        .map(|(feature, (conta, luoghi))| {
+            let dettaglio = if luoghi.len() == 2 {
+                format!("{} \u{2026}", luoghi.join(", "))
+            } else {
+                luoghi.join(", ")
+            };
+            (conta, feature, dettaglio)
+        })
+        .collect();
+    gruppi.sort_by_key(|(conta, _, _)| std::cmp::Reverse(*conta));
+    gruppi
 }
 
 /// The dashed border of the drop zone (§5.1: "bordo tratteggiato 2px

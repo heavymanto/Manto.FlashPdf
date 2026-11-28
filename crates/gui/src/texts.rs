@@ -1078,4 +1078,25 @@ impl Catalog {
             )
         )
     }
+
+    // --- the details of the summary (UX07, section 5.4) ---
+
+    /// The title of the fallback reasons card.
+    pub fn summary_fallback_reasons(&self) -> &'static str {
+        self.pick("Fallback reasons", "Motivi di fallback")
+    }
+
+    /// The link of the fallback card: walks to the filtered list.
+    pub fn summary_show_n(&self, n: usize) -> String {
+        format!(
+            "{} {}",
+            self.pick("Show", "Mostra"),
+            plural(n, "1 document", "documents")
+        )
+    }
+
+    /// The title of the slowest documents card.
+    pub fn summary_slowest(&self) -> &'static str {
+        self.pick("Slowest documents", "Documenti più lenti")
+    }
 }
