@@ -3764,21 +3764,32 @@ impl ImageTable {
             // honest reason (the parser only resolves rels that
             // exist, but the target part may still be absent).
             Err(_) => Err("png: the part is missing".to_string()),
-            Ok(bytes) => crate::image::parse_png(&bytes),
+            Ok(bytes) => crate::image::parse_media(&bytes),
         };
         let found = match found {
-            Ok(png) => {
+            Ok(media) => {
                 let index = self.images.len();
                 self.images.push(RenderImageXObject {
-                    width_px: png.width_px,
-                    height_px: png.height_px,
-                    pixels: match png.pixels {
-                        crate::image::PngPixels::PassthroughIdat(idat) => {
-                            RenderImagePixels::PassthroughIdat(idat)
-                        }
-                        crate::image::PngPixels::SplitPlanes { rgb, alpha } => {
-                            RenderImagePixels::SplitPlanes { rgb, alpha }
-                        }
+                    width_px: match &media {
+                        crate::image::MediaImage::Png(png) => png.width_px,
+                        // The form's own geometry is its BBox
+                        // (T31h): the pixel fields stay unused.
+                        crate::image::MediaImage::Pdf(_) => 0,
+                    },
+                    height_px: match &media {
+                        crate::image::MediaImage::Png(png) => png.height_px,
+                        crate::image::MediaImage::Pdf(_) => 0,
+                    },
+                    pixels: match media {
+                        crate::image::MediaImage::Png(png) => match png.pixels {
+                            crate::image::PngPixels::PassthroughIdat(idat) => {
+                                RenderImagePixels::PassthroughIdat(idat)
+                            }
+                            crate::image::PngPixels::SplitPlanes { rgb, alpha } => {
+                                RenderImagePixels::SplitPlanes { rgb, alpha }
+                            }
+                        },
+                        crate::image::MediaImage::Pdf(bytes) => RenderImagePixels::Pdf(bytes),
                     },
                 });
                 Some(index)

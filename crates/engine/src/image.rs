@@ -45,6 +45,36 @@ pub(crate) struct PngImage {
     pub(crate) pixels: crate::image::PngPixels,
 }
 
+/// One media part of the image channel (T31h, law L1): a PNG or an
+/// embedded PDF figure - the raw bytes travel to the renderer in
+/// both cases.
+pub(crate) enum MediaImage {
+    Png(PngImage),
+    /// A single-page vector PDF (the charts of the ADV1 papers):
+    /// validated through `pdf_out::validate_pdf_form` (law L2) and
+    /// carried verbatim (law L1).
+    Pdf(Vec<u8>),
+}
+
+/// The size guard of one embedded PDF part (law L6): the real
+/// figures are 18-365 KB; anything beyond this is not a figure.
+const MAX_PDF_BYTES: usize = 16 * 1024 * 1024;
+
+/// Reads one media part of the image channel (T31h law L1): a part
+/// whose bytes start with `%PDF-` is a PDF image - validated, never
+/// re-encoded; everything else goes through the PNG channel. The
+/// error string names the channel and becomes the `Feature::Other`
+/// payload of the honest reason.
+pub(crate) fn parse_media(bytes: &[u8]) -> Result<MediaImage, String> {
+    if bytes.starts_with(b"%PDF-") {
+        if bytes.len() > MAX_PDF_BYTES {
+            return Err("pdf: the part is too large".to_string());
+        }
+        return pdf_out::validate_pdf_form(bytes).map(|()| MediaImage::Pdf(bytes.to_vec()));
+    }
+    parse_png(bytes).map(MediaImage::Png)
+}
+
 /// The pixel payload of one parsed PNG (the engine-side mirror of
 /// the I-07 amendment, T28e).
 pub(crate) enum PngPixels {

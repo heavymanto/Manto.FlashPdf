@@ -26,7 +26,7 @@ use subsetter::GlyphRemapper;
 
 use crate::numbers::{color4, mm100_roundtrip, round4, trunc3};
 use crate::types::{
-    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImagePixels,
+    Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImage, RenderImagePixels,
     RenderImageXObject, RenderMath, RenderPage,
 };
 use crate::underline::underline_geometry;
@@ -90,9 +90,14 @@ pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
     for (index, font) in document.fonts.iter().enumerate() {
         write_font(&mut pdf, &font_ids[index], font, &subsets[index]);
     }
+    // The imported PDF forms (T31h): the BBox of every form, aligned
+    // with the image table - the placement scales it into the drawn
+    // box (law L4).
+    let mut form_boxes: Vec<Option<Rect>> = Vec::with_capacity(document.images.len());
     for (index, image) in document.images.iter().enumerate() {
         let (main, smask) = image_ids[index];
-        write_image_xobject(&mut pdf, main, smask, image);
+        let form_box = write_image_xobject(&mut pdf, &mut refs, main, smask, image)?;
+        form_boxes.push(form_box);
     }
 
     let main_image_ids: Vec<Ref> = image_ids.iter().map(|&(main, _)| main).collect();
@@ -100,6 +105,7 @@ pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
         document,
         font_ids: &font_ids,
         image_ids: &main_image_ids,
+        form_boxes: &form_boxes,
         subsets: &subsets,
     };
     for ((page_id, content_id), page) in page_ids.iter().zip(&document.pages) {
@@ -445,12 +451,34 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
 
 /// Everything a page needs beyond its own data: the document (font
 /// programs and metadata of the underline law) and the per-font
-/// object ids and subsets.
+/// object ids and subsets. The T31h amendment: `form_boxes` carries
+/// the BBox of every imported PDF image (indexed like the image
+/// table; `None` for the PNG kinds, whose space is the unit square).
 struct PageContext<'a> {
     document: &'a RenderDocument,
     font_ids: &'a [FontIds],
     image_ids: &'a [Ref],
+    form_boxes: &'a [Option<Rect>],
     subsets: &'a [FontSubset],
+}
+
+/// The BBox scale of one placed image (T31h, law L4): the pixel
+/// kinds paint the unit square (`(1.0, 1.0)` - the image space of
+/// an image XObject), a form scales its own BBox into the drawn
+/// box, so `cm w*sx 0 0 h*sy x y` maps the BBox onto the box.
+fn form_scale(context: &PageContext, image: &RenderImage) -> (f64, f64) {
+    match context.form_boxes.get(image.image) {
+        Some(Some(rect)) => {
+            let width = f64::from(rect.x2 - rect.x1);
+            let height = f64::from(rect.y2 - rect.y1);
+            if width > 0.0 && height > 0.0 {
+                (1.0 / width, 1.0 / height)
+            } else {
+                (1.0, 1.0)
+            }
+        }
+        _ => (1.0, 1.0),
+    }
 }
 
 /// Writes one image XObject (I-07 amendment, T19): the IDAT payload
@@ -464,7 +492,17 @@ struct PageContext<'a> {
 /// `/SMask` XObject of the alpha plane when the alpha is real, both
 /// at a fixed deflate level so the emission stays byte-deterministic
 /// (the reference re-encodes DCT instead: declared difference).
-fn write_image_xobject(pdf: &mut Pdf, id: Ref, smask: Option<Ref>, image: &RenderImageXObject) {
+///
+/// The T31h amendment: an embedded PDF image imports as a Form
+/// XObject (the raw copy of law L3) - the returned `Rect` is its
+/// BBox, `None` for the pixel kinds.
+fn write_image_xobject(
+    pdf: &mut Pdf,
+    refs: &mut Refs,
+    id: Ref,
+    smask: Option<Ref>,
+    image: &RenderImageXObject,
+) -> Result<Option<Rect>, PdfOutError> {
     match &image.pixels {
         RenderImagePixels::PassthroughIdat(idat) => {
             let mut xobject = pdf.image_xobject(id, idat);
@@ -480,6 +518,7 @@ fn write_image_xobject(pdf: &mut Pdf, id: Ref, smask: Option<Ref>, image: &Rende
                 .colors(3)
                 .columns(image.width_px as i32)
                 .bits_per_component(8);
+            Ok(None)
         }
         RenderImagePixels::SplitPlanes { rgb, alpha } => {
             let deflated = deflate(rgb);
@@ -504,6 +543,13 @@ fn write_image_xobject(pdf: &mut Pdf, id: Ref, smask: Option<Ref>, image: &Rende
                     .bits_per_component(8)
                     .filter(Filter::FlateDecode);
             }
+            Ok(None)
+        }
+        RenderImagePixels::Pdf(bytes) => {
+            let mut alloc = || refs.next();
+            let bbox = crate::pdf_form::write_form(pdf, &mut alloc, id, bytes)
+                .map_err(PdfOutError::InvalidPdfForm)?;
+            Ok(Some(bbox))
         }
     }
 }
@@ -511,8 +557,8 @@ fn write_image_xobject(pdf: &mut Pdf, id: Ref, smask: Option<Ref>, image: &Rende
 /// The deterministic deflate of one raw plane (T28e, ADR-0017):
 /// zlib at the fixed default level, rust backend - the same input
 /// always yields the same bytes (the merge parity of the batch pins
-/// it).
-fn deflate(data: &[u8]) -> Vec<u8> {
+/// it). The PDF forms deflate their content with it too (T31h).
+pub(crate) fn deflate(data: &[u8]) -> Vec<u8> {
     use std::io::Write;
     let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     encoder
@@ -844,12 +890,13 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     for image in &page.anchored_images {
         if image.floating && image.behind_doc {
             let name = format!("Im{}", image.image);
+            let (sx, sy) = form_scale(context, image);
             content.save_state();
             content.transform([
-                round4(image.width_tw.to_points()) as f32,
+                round4(image.width_tw.to_points() * sx) as f32,
                 0.0,
                 0.0,
-                round4(image.height_tw.to_points()) as f32,
+                round4(image.height_tw.to_points() * sy) as f32,
                 round4(image.x_tw.to_points()) as f32,
                 ylaw.y(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
             ]);
@@ -862,17 +909,19 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     // image, `q w 0 0 h x y cm /ImN Do Q` - the unit square scaled
     // to the drawn box, its bottom on the line baseline, painted
     // outside the text objects like the strokes (XObjects are not
-    // allowed between BT and ET either).
+    // allowed between BT and ET either). The T31h amendment: a form
+    // scales its BBox into the drawn box instead of the unit square.
     for line in &page.lines {
         for image in &line.images {
             let baseline = round4(line.baseline_tw.to_points());
             let name = format!("Im{}", image.image);
+            let (sx, sy) = form_scale(context, image);
             content.save_state();
             content.transform([
-                round4(image.width_tw.to_points()) as f32,
+                round4(image.width_tw.to_points() * sx) as f32,
                 0.0,
                 0.0,
-                round4(image.height_tw.to_points()) as f32,
+                round4(image.height_tw.to_points() * sy) as f32,
                 round4(image.x_tw.to_points()) as f32,
                 ylaw.y(height - baseline) as f32,
             ]);
@@ -886,12 +935,13 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     for image in &page.anchored_images {
         if image.floating && !image.behind_doc {
             let name = format!("Im{}", image.image);
+            let (sx, sy) = form_scale(context, image);
             content.save_state();
             content.transform([
-                round4(image.width_tw.to_points()) as f32,
+                round4(image.width_tw.to_points() * sx) as f32,
                 0.0,
                 0.0,
-                round4(image.height_tw.to_points()) as f32,
+                round4(image.height_tw.to_points() * sy) as f32,
                 round4(image.x_tw.to_points()) as f32,
                 ylaw.y(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
             ]);

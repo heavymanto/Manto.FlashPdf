@@ -349,6 +349,16 @@ pub enum RenderImagePixels {
         /// opaque.
         alpha: Option<Vec<u8>>,
     },
+    /// The raw bytes of an embedded PDF image (T31h, law L1,
+    /// ratifica differita): a single-page vector figure (the
+    /// charts of the ADV1 papers). The engine validates them with
+    /// `validate_pdf_form` (law L2) and the renderer imports the
+    /// first page as a Form XObject (law L3) - the decoded content
+    /// concatenated, the `/Resources` deep-copied with the
+    /// references remapped, the BBox the page MediaBox. The
+    /// `width_px`/`height_px` fields of the XObject are unused
+    /// (zero): the form's own geometry comes from the BBox.
+    Pdf(Vec<u8>),
 }
 
 /// One placed run (I-07): face, body size, origin, color, underline
@@ -515,6 +525,10 @@ pub enum PdfOutError {
     /// glyph without a Unicode map or /W width entry, a face the
     /// subsetting rejects. The message names the cause.
     InvalidDocument(String),
+    /// An embedded PDF image does not import (T31h, law L3): the
+    /// bytes passed the engine-side validation but the render-time
+    /// import failed. The message names the cause.
+    InvalidPdfForm(String),
 }
 
 impl std::fmt::Display for PdfOutError {
@@ -522,6 +536,9 @@ impl std::fmt::Display for PdfOutError {
         match self {
             PdfOutError::InvalidDocument(message) => {
                 write!(f, "the document does not compose: {message}")
+            }
+            PdfOutError::InvalidPdfForm(message) => {
+                write!(f, "an embedded PDF image does not import: {message}")
             }
         }
     }

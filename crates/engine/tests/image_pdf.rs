@@ -22,9 +22,9 @@
 //! in the golden), while the engine rejected them as
 //! `png: not a PNG stream`.
 //!
-//! Law L1: a media part whose bytes start with `%PDF-` is an image
-//! - interned with its raw bytes, no fallback reason. Law L2: a
-//! part that smells like a PDF but does not load reports one
+//! Law L1: a media part whose bytes start with `%PDF-` is an
+//! image, interned with its raw bytes, no fallback reason. Law L2:
+//! a part that smells like a PDF but does not load reports one
 //! honest `pdf: ...` reason.
 
 mod support;

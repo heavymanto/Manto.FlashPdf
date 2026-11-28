@@ -43,14 +43,19 @@ use support::{Emitted, FaceSpec, face_bytes, glyph_id, to_unicode, widths};
 /// `[0 0 200 100]`.
 fn minimal_pdf() -> Vec<u8> {
     let stream = b"1 0 0 RG\n10 10 180 80 re S\nBT /F1 12 Tf 20 50 Td (Chart) Tj ET\n";
-    let stream_text = String::from_utf8_lossy(stream).trim_end_matches('\n').to_string();
+    let stream_text = String::from_utf8_lossy(stream)
+        .trim_end_matches('\n')
+        .to_string();
     let objects: Vec<String> = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] \
          /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
             .to_string(),
-        format!("<< /Length {} >>\nstream\n{stream_text}\nendstream", stream_text.len()),
+        format!(
+            "<< /Length {} >>\nstream\n{stream_text}\nendstream",
+            stream_text.len()
+        ),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
     ];
     let mut pdf = String::from("%PDF-1.4\n");
@@ -193,10 +198,11 @@ fn dict_of<'a>(doc: &'a lopdf::Document, object: &'a lopdf::Object) -> &'a lopdf
 /// stream is deflated)`.
 fn first_form(bytes: &[u8]) -> (lopdf::Dictionary, Vec<u8>) {
     use std::io::Read;
-    let doc =
-        lopdf::Document::load_from(bytes).expect("the output parses");
-    for (_id, object) in doc.objects.iter() {
-        let lopdf::Object::Stream(stream) = object else { continue };
+    let doc = lopdf::Document::load_from(bytes).expect("the output parses");
+    for object in doc.objects.values() {
+        let lopdf::Object::Stream(stream) = object else {
+            continue;
+        };
         let is_form = matches!(
             stream.dict.get(b"Subtype").ok(),
             Some(lopdf::Object::Name(name)) if name.as_slice() == b"Form"
@@ -220,27 +226,54 @@ fn first_form(bytes: &[u8]) -> (lopdf::Dictionary, Vec<u8>) {
     panic!("no Form XObject in the output");
 }
 
+/// The decoded content of the first page of the emitted document
+/// (our page streams are deflated; the naive reader cannot see
+/// through them).
+fn page_content_of(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Read;
+    let doc = lopdf::Document::load_from(bytes).expect("the output parses");
+    let pages = doc.get_pages();
+    let (_number, page) = pages.iter().next().expect("one page");
+    let page = *page;
+    let mut out = Vec::new();
+    for stream_id in doc.get_page_contents(page) {
+        let lopdf::Object::Stream(stream) = doc.objects.get(&stream_id).expect("the stream") else {
+            continue;
+        };
+        let deflated = matches!(
+            stream.dict.get(b"Filter").ok(),
+            Some(lopdf::Object::Name(name)) if name.as_slice() == b"FlateDecode"
+        );
+        if deflated {
+            let mut inflater = flate2::read::ZlibDecoder::new(&stream.content[..]);
+            inflater.read_to_end(&mut out).expect("the page inflates");
+        } else {
+            out.extend_from_slice(&stream.content);
+        }
+    }
+    out
+}
+
 #[test]
 fn the_embedded_pdf_becomes_a_form_xobject() {
     // Law L3: the first page of the embedded PDF becomes one Form
     // XObject - BBox the MediaBox, the content stream carried, the
     // page resources deep-copied (the /F1 Helvetica font travels).
-    let emitted = Emitted::new(
-        render(&document(
-            vec![page(vec![text_line(896), image_line(0)])],
-            vec![RenderImageXObject {
-                width_px: 0,
-                height_px: 0,
-                pixels: RenderImagePixels::Pdf(minimal_pdf()),
-            }],
-        ))
-        .expect("the document renders"),
-    );
+    let bytes = render(&document(
+        vec![page(vec![text_line(896), image_line(0)])],
+        vec![RenderImageXObject {
+            width_px: 0,
+            height_px: 0,
+            pixels: RenderImagePixels::Pdf(minimal_pdf()),
+        }],
+    ))
+    .expect("the document renders");
+    let emitted = Emitted::new(bytes);
     // The page content draws the form: /Im0 Do (law L4 - the image
     // placement channel).
-    let page_stream = emitted.content_streams()[0].clone();
+    let page_stream = page_content_of(&emitted.bytes);
     assert!(
-        page_stream.windows(3).any(|w| w == b"Do "),
+        page_stream.windows(3).any(|w| w == b" Do"),
         "the page paints the form: {}",
         String::from_utf8_lossy(&page_stream)
     );
@@ -273,18 +306,16 @@ fn the_form_scales_the_bbox_into_the_drawn_box() {
     // Law L4: the `cm` of the placement scales BBox -> drawn box:
     // 3000 tw = 150 pt wide over BBox 200, 1500 tw = 75 pt over
     // BBox 100 - both factors 0.75.
-    let emitted = Emitted::new(
-        render(&document(
-            vec![page(vec![image_line(0)])],
-            vec![RenderImageXObject {
-                width_px: 0,
-                height_px: 0,
-                pixels: RenderImagePixels::Pdf(minimal_pdf()),
-            }],
-        ))
-        .expect("the document renders"),
-    );
-    let page_stream = emitted.content_streams()[0].clone();
+    let bytes = render(&document(
+        vec![page(vec![image_line(0)])],
+        vec![RenderImageXObject {
+            width_px: 0,
+            height_px: 0,
+            pixels: RenderImagePixels::Pdf(minimal_pdf()),
+        }],
+    ))
+    .expect("the document renders");
+    let page_stream = page_content_of(&bytes);
     let text = String::from_utf8_lossy(&page_stream).to_string();
     let mut matrices: Vec<[f64; 6]> = Vec::new();
     let mut pending: Vec<f64> = Vec::new();

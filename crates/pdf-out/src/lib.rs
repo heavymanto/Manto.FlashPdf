@@ -35,11 +35,13 @@
 
 mod merge;
 mod numbers;
+mod pdf_form;
 mod render;
 mod types;
 mod underline;
 
 pub use merge::merge;
+pub use pdf_form::validate_pdf_form;
 pub use render::render;
 pub use types::{
     ActualTextSpan, Color, MathGraft, Metadata, PdfOutError, PlacedGlyph, PlacedRun, PostUnderline,
