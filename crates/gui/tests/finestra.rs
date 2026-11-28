@@ -26,16 +26,17 @@
 //! (ok / warn / danger - the state colors of REDESIGN_UI.md §2).
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use batch::{BatchEvent, ExistingFiles};
 use eframe::egui::{Color32, Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
 use engine::EngineError;
 
-use gui::core::{Session, SessionOptions, StatusState};
+use gui::core::{OutputChoice, Session, SessionOptions, StatusState};
 use gui::finestra::Finestra;
 use gui::lang::Lang;
+use gui::settings::{Destinazione, Layout, ModoUscita, Settings};
 use gui::tema::{self, ThemeId, Tinta, Token};
 
 /// The session the shell would build (the T15 shell's own options).
@@ -352,4 +353,78 @@ fn the_columns_and_the_status_follow_the_language() {
             .any(|t| t.contains("Pronto: trascina o scegli i documenti .docx")),
         "the status line speaks Italian: {texts:?}"
     );
+}
+
+#[test]
+fn the_persisted_preferences_wear_the_window() {
+    // UX02 (§1 persistence table): what `settings.txt` remembers, the
+    // window wears at startup - the theme and the language as before,
+    // the collision policy, the output mode and the chosen
+    // destination folder. The same-folder destination keeps the
+    // current anchoring (the first input's parent) until RB-1 lands.
+    let d = Scratch::new("preferenze");
+    let alpha = d.docx("alpha.docx");
+
+    // Merged mode + a chosen folder: the merged PDF lands there.
+    let mut session = Session::new(options());
+    session.add_paths(&[alpha]).expect("the add plans");
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.imposta_preferenze(&Settings {
+        lang: Lang::It,
+        theme: Some(ThemeId::Light),
+        tint: Tinta::Cool,
+        layout: Layout::SingleScreen,
+        output: ModoUscita::Merged,
+        destination: Destinazione::Cartella(Path::new(r"C:\Out").to_path_buf()),
+        overwrite_existing: false,
+        clear_destination_first: false,
+        seen_view_switch_toast: true,
+    });
+    assert_eq!(f.tema(), ThemeId::Light, "the theme was worn");
+    assert!(
+        f.session().status_text().contains("Pronto"),
+        "the language was worn: {}",
+        f.session().status_text()
+    );
+    match f.session().output() {
+        Some(OutputChoice::Merge { file }) => {
+            assert_eq!(file, Path::new(r"C:\Out\merged.pdf"), "the merged PDF lands in the chosen folder");
+        }
+        other => panic!("the merge preference reached the session: {other:?}"),
+    }
+
+    // Per-document mode + a chosen folder + overwrite off: one PDF in
+    // the folder, and the collision policy speaks Skip.
+    let mut session = Session::new(options());
+    session.add_paths(&[alpha]).expect("the add plans");
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.imposta_preferenze(&Settings {
+        output: ModoUscita::PerDocument,
+        destination: Destinazione::Cartella(Path::new(r"C:\Out").to_path_buf()),
+        overwrite_existing: false,
+        ..Settings::DEFAULT
+    });
+    match f.session().output() {
+        Some(OutputChoice::Separate { dir, existing }) => {
+            assert_eq!(dir, Path::new(r"C:\Out"), "the separate PDFs land in the chosen folder");
+            assert_eq!(*existing, ExistingFiles::Skip, "overwrite off speaks Skip");
+        }
+        other => panic!("the per-document preference reached the session: {other:?}"),
+    }
+
+    // The same-folder destination keeps the current anchoring (the
+    // first input's parent) - RB-1 owns the real per-document path.
+    let mut session = Session::new(options());
+    session.add_paths(&[alpha]).expect("the add plans");
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.imposta_preferenze(&Settings {
+        destination: Destinazione::StessaCartella,
+        ..Settings::DEFAULT
+    });
+    match f.session().output() {
+        Some(OutputChoice::Separate { dir, .. }) => {
+            assert_eq!(dir, d.root, "same-folder keeps the first input's parent for now");
+        }
+        other => panic!("the default anchoring stands: {other:?}"),
+    }
 }

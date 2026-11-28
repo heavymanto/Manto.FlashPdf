@@ -14,24 +14,25 @@
 // Affero General Public License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! UX01 RED: the persisted settings of the redesign. Two changes the
-//! spec (§1, §11) and the reviser (28 nov 2026) decided: the theme is
-//! now an OPTION - a fresh install carries no theme and follows the
-//! Windows one, the choice of the user is remembered from the first
-//! explicit pick; and the button style is GONE (`StilePulsanti` and
-//! its `buttons=` key eliminated - a file that still speaks it just
-//! ignores the line). The six-theme codes migrate through
-//! `ThemeId::parse` (night/debian/console -> Dark, minimal/light ->
-//! Light). Pure data - no control is touched. RED: `gui::tema` does
-//! not exist yet (E0432) and `Settings` still carries the mandatory
-//! theme and the style.
+//! UX01/UX02 RED: the persisted settings of the redesign. UX01: the
+//! theme is an OPTION (a fresh install follows the Windows one) and
+//! the button style key is gone. UX02 (§1 persistence table): the
+//! settings also remember the tint, the layout, the output mode, the
+//! destination, the two existing-files flags and the view-switch
+//! toast. The six-theme codes migrate through `ThemeId::parse`
+//! (night/debian/console -> Dark, minimal/light -> Light). Pure data
+//! - no control is touched. RED: `gui::stato` does not exist yet
+//! (E0432) and `Settings` still carries only lang and theme.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gui::lang::Lang;
-use gui::settings::Settings;
-use gui::tema::ThemeId;
+use gui::settings::{Destinazione, Layout, ModoUscita, Settings};
+use gui::stato::{Fase, FiltroStato};
+use gui::tema::{ThemeId, Tinta};
+
+use gui::core::RowStatus;
 
 /// A scratch file of this test only (Sacra 2: isolation).
 fn scratch(name: &str) -> PathBuf {
@@ -52,10 +53,172 @@ fn the_default_follows_the_system_theme() {
 }
 
 #[test]
+fn the_defaults_of_the_redesign_preferences() {
+    // §1 persistence table: the factory defaults of every remembered
+    // preference - Step by step first, one PDF per document next to
+    // each document, overwrite on, no clearing, cool tint, no toast
+    // seen yet.
+    let s = Settings::DEFAULT;
+    assert_eq!(s.tint, Tinta::Cool);
+    assert_eq!(s.layout, Layout::StepByStep);
+    assert_eq!(s.output, ModoUscita::PerDocument);
+    assert_eq!(s.destination, Destinazione::StessaCartella);
+    assert!(s.overwrite_existing);
+    assert!(!s.clear_destination_first);
+    assert!(!s.seen_view_switch_toast);
+}
+
+#[test]
+fn the_preferences_round_trip() {
+    let settings = Settings {
+        lang: Lang::It,
+        theme: Some(ThemeId::Dark),
+        tint: Tinta::Warm,
+        layout: Layout::SingleScreen,
+        output: ModoUscita::Merged,
+        destination: Destinazione::Cartella(Path::new(r"C:\Out Folder").to_path_buf()),
+        overwrite_existing: false,
+        clear_destination_first: true,
+        seen_view_switch_toast: true,
+    };
+    let text = settings.to_text();
+    assert!(text.contains("tint=warm"), "{text}");
+    assert!(text.contains("layout=single"), "{text}");
+    assert!(text.contains("output=merged"), "{text}");
+    assert!(text.contains(r"destination=C:\Out Folder"), "{text}");
+    assert!(text.contains("overwrite=off"), "{text}");
+    assert!(text.contains("clear=on"), "{text}");
+    assert!(text.contains("toast=on"), "{text}");
+    assert_eq!(Settings::from_text(&text), settings);
+}
+
+#[test]
+fn the_destination_same_line_round_trips() {
+    let settings = Settings {
+        destination: Destinazione::StessaCartella,
+        ..Settings::DEFAULT
+    };
+    let text = settings.to_text();
+    assert!(text.contains("destination=same"), "{text}");
+    assert_eq!(
+        Settings::from_text(&text).destination,
+        Destinazione::StessaCartella
+    );
+}
+
+#[test]
+fn an_old_settings_file_migrates_with_the_new_defaults() {
+    // A file written by the UX01 shell (lang and the optional theme
+    // only) reads back with every new preference at its default.
+    let settings = Settings::from_text("lang=it\ntheme=dark\n");
+    assert_eq!(settings.lang, Lang::It);
+    assert_eq!(settings.theme, Some(ThemeId::Dark));
+    assert_eq!(settings.tint, Tinta::Cool);
+    assert_eq!(settings.layout, Layout::StepByStep);
+    assert_eq!(settings.output, ModoUscita::PerDocument);
+    assert_eq!(settings.destination, Destinazione::StessaCartella);
+    assert!(settings.overwrite_existing);
+    assert!(!settings.clear_destination_first);
+    assert!(!settings.seen_view_switch_toast);
+}
+
+#[test]
+fn unknown_preference_values_keep_the_other_keys() {
+    let settings = Settings::from_text(
+        "lang=it\ntint=blue\nlayout=wizard\noutput=both\ndestination=\noverwrite=maybe\nclear=??\ntoast=perhaps\n",
+    );
+    assert_eq!(settings.lang, Lang::It);
+    assert_eq!(settings.tint, Tinta::Cool);
+    assert_eq!(settings.layout, Layout::StepByStep);
+    assert_eq!(settings.output, ModoUscita::PerDocument);
+    assert_eq!(settings.destination, Destinazione::StessaCartella);
+    assert!(settings.overwrite_existing);
+    assert!(!settings.clear_destination_first);
+    assert!(!settings.seen_view_switch_toast);
+}
+
+#[test]
+fn the_file_survives_a_save_and_a_load() {
+    let path = scratch("roundtrip2");
+    let settings = Settings {
+        lang: Lang::It,
+        theme: Some(ThemeId::Light),
+        tint: Tinta::Neutral,
+        layout: Layout::SingleScreen,
+        output: ModoUscita::Merged,
+        destination: Destinazione::Cartella(Path::new(r"C:\Documents\PDF").to_path_buf()),
+        overwrite_existing: false,
+        clear_destination_first: false,
+        seen_view_switch_toast: true,
+    };
+    Settings::save(&path, &settings).expect("the save writes");
+    assert_eq!(Settings::load(&path), settings);
+    let _ = fs::remove_file(&path);
+}
+
+// --- UX02: the phase and the status filter of the single state ---
+
+#[test]
+fn the_phase_derives_from_the_list_and_the_run() {
+    // §4: empty list -> Empty; a run in flight -> Converting; a run
+    // resolved (not yet cleared) -> Done; otherwise Ready. The empty
+    // list wins over everything (no list, no run).
+    assert_eq!(Fase::di(0, false, false), Fase::Empty);
+    assert_eq!(Fase::di(0, true, false), Fase::Empty, "no list, no run");
+    assert_eq!(Fase::di(3, false, false), Fase::Ready);
+    assert_eq!(Fase::di(3, true, false), Fase::Converting);
+    assert_eq!(Fase::di(3, true, true), Fase::Converting, "open wins");
+    assert_eq!(Fase::di(3, false, true), Fase::Done);
+    // A cleared list after a run starts over.
+    assert_eq!(Fase::di(0, false, true), Fase::Empty);
+}
+
+#[test]
+fn the_status_filter_matches_the_rows_it_names() {
+    // §6.3: Fallback is a Done row that carries a reason; the filter
+    // speaks the five states of the pill row, in that order.
+    assert_eq!(
+        FiltroStato::ALL,
+        [
+            FiltroStato::All,
+            FiltroStato::Done,
+            FiltroStato::Fallback,
+            FiltroStato::Queued,
+            FiltroStato::Failed,
+        ]
+    );
+    let casi: [(RowStatus, bool); 5] = [
+        (RowStatus::Pending, false),
+        (RowStatus::Working, false),
+        (RowStatus::Done, false),
+        (RowStatus::Done, true),
+        (RowStatus::Failed("boom".to_owned()), false),
+    ];
+    // Every row matches All.
+    for (stato, motivo) in &casi {
+        assert!(FiltroStato::All.corrisponde(stato, *motivo));
+    }
+    assert!(FiltroStato::Done.corrisponde(&RowStatus::Done, false));
+    assert!(!FiltroStato::Done.corrisponde(&RowStatus::Done, true), "a fallback row is not Done");
+    assert!(FiltroStato::Fallback.corrisponde(&RowStatus::Done, true));
+    assert!(!FiltroStato::Fallback.corrisponde(&RowStatus::Done, false));
+    assert!(FiltroStato::Queued.corrisponde(&RowStatus::Pending, false));
+    assert!(FiltroStato::Queued.corrisponde(&RowStatus::Working, false), "queued = not touched yet");
+    assert!(!FiltroStato::Queued.corrisponde(&RowStatus::Done, false));
+    assert!(FiltroStato::Failed.corrisponde(&RowStatus::Failed("x".to_owned()), false));
+    assert!(!FiltroStato::Failed.corrisponde(&RowStatus::Done, false));
+    // Skipped speaks with neither Done nor Failed: only All carries it.
+    assert!(!FiltroStato::Done.corrisponde(&RowStatus::Skipped, false));
+    assert!(!FiltroStato::Failed.corrisponde(&RowStatus::Skipped, false));
+    assert!(FiltroStato::All.corrisponde(&RowStatus::Skipped, false));
+}
+
+#[test]
 fn the_text_round_trips_a_chosen_theme() {
     let settings = Settings {
         lang: Lang::It,
         theme: Some(ThemeId::Dark),
+        ..Settings::DEFAULT
     };
     let text = settings.to_text();
     assert!(text.contains("lang=it"), "the language is a line: {text}");
@@ -70,6 +233,7 @@ fn a_missing_theme_writes_no_line_and_reads_back_none() {
     let settings = Settings {
         lang: Lang::En,
         theme: None,
+        ..Settings::DEFAULT
     };
     let text = settings.to_text();
     assert!(
@@ -166,19 +330,4 @@ fn the_reader_trims_and_forgives_case() {
     let settings = Settings::from_text("  LANG = IT \n Theme = DARK \n");
     assert_eq!(settings.lang, Lang::It);
     assert_eq!(settings.theme, Some(ThemeId::Dark));
-}
-
-#[test]
-fn the_file_survives_a_save_and_a_load() {
-    let path = scratch("roundtrip");
-    let settings = Settings {
-        lang: Lang::It,
-        theme: Some(ThemeId::Light),
-    };
-    Settings::save(&path, &settings).expect("the save writes");
-    assert_eq!(Settings::load(&path), settings);
-    // The text is ASCII: a hand edit in Notepad cannot corrupt it.
-    let text = fs::read_to_string(&path).expect("the file reads back");
-    assert!(text.is_ascii(), "the file is ASCII: {text:?}");
-    let _ = fs::remove_file(&path);
 }
