@@ -720,3 +720,114 @@ fn the_summary_lists_the_slowest_documents() {
         "the fastest document left the top list: {testi:?}"
     );
 }
+
+// --- UX08: the refinements (section 5.2 stacking, 13 checklist) ---
+
+/// One pass of the window on a NARROW screen, headless.
+fn giro_stretto(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(620.0, 700.0))),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+#[test]
+fn a_narrow_window_stacks_the_review() {
+    // §5.2: "Due colonne (si impilano se la finestra è stretta)": on
+    // a narrow screen the Output panel leaves the right edge and
+    // lands UNDER the list - everything stays readable, nothing is
+    // cut away.
+    let d = Scratch::new("stretta");
+    let alpha = d.docx("alpha.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[alpha]).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro_stretto(&mut f, &ctx);
+    let out = giro_stretto(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in ["1 document", "Document", "Output", "One PDF per document"] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the narrow review carries {atteso:?}: {testi:?}"
+        );
+    }
+    // The stacking law: the Output title sits BELOW the table header
+    // (on a wide screen they share the height, side by side).
+    let mut documento = None;
+    let mut uscita = None;
+    fn visita(
+        s: &Shape,
+        documento: &mut Option<eframe::egui::Rect>,
+        uscita: &mut Option<eframe::egui::Rect>,
+    ) {
+        match s {
+            Shape::Text(t) => {
+                let rett = t.galley.mesh_bounds.translate(t.pos.to_vec2());
+                if t.galley.text() == "Document" && documento.is_none() {
+                    *documento = Some(rett);
+                }
+                if t.galley.text() == "Output" && uscita.is_none() {
+                    *uscita = Some(rett);
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, documento, uscita)),
+            _ => {}
+        }
+    }
+    for c in &out.shapes {
+        visita(&c.shape, &mut documento, &mut uscita);
+    }
+    let (documento, uscita) = (
+        documento.expect("the header is painted"),
+        uscita.expect("the Output title is painted"),
+    );
+    assert!(
+        uscita.top() > documento.top(),
+        "the Output panel stacks under the list on a narrow screen ({} vs {})",
+        uscita.top(),
+        documento.top()
+    );
+}
+
+#[test]
+fn the_italian_surface_carries_the_long_strings() {
+    // §13: "Tutte le stringhe localizzate; con italiano/tedesco
+    // nessun testo d'azione troncato". The Italian review speaks its
+    // captions and a very long file name stays on the screen.
+    let d = Scratch::new("italiano");
+    let lungo = "Relazione_tecnica_impianto_di_produzione_versione_finale_2026.docx";
+    let percorsi: Vec<_> = [lungo.to_owned(), "b.docx".to_owned()]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    f.scegli_lingua(gui::lang::Lang::It);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in [
+        "2 documenti",
+        "Documento",
+        "Cartella",
+        "Dimensione",
+        "Filtra per nome",
+        "Aggiungi altri",
+        "Svuota elenco",
+        "Un PDF per documento",
+        "Sovrascrivi i PDF esistenti",
+        "Indietro",
+        "Converti 2 documenti",
+    ] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the Italian review carries {atteso:?}: {testi:?}"
+        );
+    }
+    assert!(
+        testi.iter().any(|t| t.contains("Relazione_tecnica")),
+        "the long name is painted: {testi:?}"
+    );
+}
