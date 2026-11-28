@@ -26,3 +26,4 @@ subsetter = { version = "0.2.6", default-features = false }
 # image streams (the RGBA SMask law). Rust backend (miniz_oxide),
 # both crates already in the workspace lock via zip (ooxml-pkg).
 flate2 = "1.1"
+lopdf = { version = "0.47.0", default-features = false }
