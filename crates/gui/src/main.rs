@@ -64,7 +64,7 @@ fn run() -> i32 {
     // (§3), the resize handles and the drag zone live in the shell.
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_decorations(false)
-        .with_inner_size([1000.0, 700.0])
+        .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([480.0, 320.0])
         .with_title(gui::texts::window_title());
     if let Some(icona) = gui::icona::icona_finestra() {

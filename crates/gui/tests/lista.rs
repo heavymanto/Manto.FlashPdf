@@ -105,7 +105,9 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
 /// it reaches the end).
 fn giro_con_rotella(f: &mut Finestra, ctx: &Context) -> FullOutput {
     let mut eventi = vec![Event::PointerMoved(Pos2::new(500.0, 350.0))];
-    for _ in 0..150 {
+    // The rows grew with the 12/36 spacing of the redesign: sixty of
+    // them need ~2400 px of scroll to reach the last one.
+    for _ in 0..500 {
         eventi.push(Event::MouseWheel {
             unit: MouseWheelUnit::Point,
             delta: Vec2::new(0.0, -7.0),
@@ -216,12 +218,13 @@ fn the_columns_keep_the_nwg_slots() {
         .map(|(_, r)| r.left())
         .collect();
     assert_eq!(slot_stato.len(), 2, "two planned rows carry the status");
-    // ...in the nwg slot: the Document column is 280 px wide, the
-    // Status column starts right after it (panel margin ~8 px +
-    // spacing ~8 px), well before 330.
+    // ...in the nwg slot: the Document column is 280 px wide and the
+    // Status column starts right after it (the panel margin and the
+    // 12 px item spacing of the redesign sit in between, well before
+    // 350 - the law is that a long name cannot PUSH it).
     for x in &slot_stato {
         assert!(
-            *x < 330.0,
+            *x < 350.0,
             "the Status column stays in its slot even with the long name (x = {x})"
         );
     }

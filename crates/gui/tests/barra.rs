@@ -292,10 +292,19 @@ fn the_step_indicator_of_the_wizard_lives_in_the_bar() {
     // indicator (1 Documents - 2 Convert - 3 Summary); the Single
     // screen has no indicator - the center is drag space. The labels
     // speak EXACT equality: the product name itself carries
-    // "Convert".
+    // "Convert". The bar is probed at the MOCKUP width (1280): on a
+    // narrow window the indicator adapts to bare circles (the
+    // adaptive law below).
     let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
-    let _ = giro(&mut f, &ctx);
-    let out = giro(&mut f, &ctx);
+    let largo = |f: &mut Finestra, ctx: &Context| {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            ..Default::default()
+        };
+        ctx.run(raw, |ctx| f.giro(ctx))
+    };
+    let _ = largo(&mut f, &ctx);
+    let out = largo(&mut f, &ctx);
     let barra = testi_della_barra(&out);
     for passo in ["1", "Documents", "2", "Convert", "3", "Summary"] {
         assert!(
@@ -305,8 +314,8 @@ fn the_step_indicator_of_the_wizard_lives_in_the_bar() {
     }
     // The Single screen drops the indicator.
     f.scegli_layout(Layout::SingleScreen);
-    let _ = giro(&mut f, &ctx);
-    let out = giro(&mut f, &ctx);
+    let _ = largo(&mut f, &ctx);
+    let out = largo(&mut f, &ctx);
     let barra = testi_della_barra(&out);
     for passo in ["1", "Documents", "2", "Convert", "3", "Summary"] {
         assert!(
@@ -314,6 +323,22 @@ fn the_step_indicator_of_the_wizard_lives_in_the_bar() {
             "the single-screen bar carries no {passo:?}: {barra:?}"
         );
     }
+    // The adaptive law: on a NARROW window the words leave and the
+    // circles stay - the indicator never overflows into the cluster.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let barra = testi_della_barra(&out);
+    for numero in ["1", "2", "3"] {
+        assert!(
+            barra.iter().any(|t| t == numero),
+            "the narrow bar keeps the circle {numero:?}: {barra:?}"
+        );
+    }
+    assert!(
+        !barra.iter().any(|t| t == "Documents"),
+        "the narrow bar drops the words: {barra:?}"
+    );
 }
 
 #[test]

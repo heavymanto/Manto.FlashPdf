@@ -265,14 +265,17 @@ impl Token {
     }
 }
 
-/// The egui `Visuals` of a token set: the panels wear `bg`, the
+/// The egui `Style` of a token set: the panels wear `bg`, the
 /// windows (the popups) wear `card` with a `border` stroke and the
-/// Light shadow, the selections wear `accent`, the plain text
+/// Light shadow, the selections wear the soft accent, the plain text
 /// `text`, the labels `muted`, the fields `field`, the hyperlinks
 /// `accent`. The frame-less widgets keep the TEXT color on hover
 /// (the T15v law, here by construction: only the filled widgets
-/// paint the accent reversal).
-pub fn visuals(t: &Token) -> Visuals {
+/// paint the accent reversal). The SPACING lives here too (the
+/// mockup-fidelity skill §2): the caller must `set_style` the WHOLE
+/// thing - `set_visuals` would throw the breathing away (the bug the
+/// user's review caught: everything looked like before).
+pub fn stile(t: &Token) -> Style {
     let mut stile = Style {
         visuals: if t.is_light() {
             Visuals::light()
@@ -348,7 +351,7 @@ pub fn visuals(t: &Token) -> Visuals {
     sp.icon_width = 16.0;
     sp.icon_spacing = 8.0;
     sp.window_margin = Margin::same(20);
-    stile.visuals
+    stile
 }
 
 /// Remembers the token set of the pass in the context: the popups

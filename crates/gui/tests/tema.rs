@@ -273,7 +273,7 @@ fn the_visuals_paint_the_token_surfaces() {
     // law of the MantoPad port).
     for theme in ThemeId::ALL {
         let t = Token::di(theme, Tinta::Cool);
-        let v = tema::visuals(&t);
+        let v = tema::stile(&t).visuals;
         assert_eq!(v.dark_mode, theme.is_dark(), "{theme:?} dark_mode");
         assert_eq!(v.panel_fill, t.bg, "{theme:?} panel_fill");
         assert_eq!(v.window_fill, t.card, "{theme:?} window_fill");

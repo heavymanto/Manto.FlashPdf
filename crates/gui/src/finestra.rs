@@ -1007,7 +1007,7 @@ impl Finestra {
         // tokens: recomputed only when the theme changes.
         if self.tema_applicato != Some(self.theme) {
             self.token = Token::di(self.theme, Tinta::Cool);
-            ctx.set_visuals(tema::visuals(&self.token));
+            ctx.set_style(tema::stile(&self.token));
             // The scrollbar law (T15w, the reviser's report on the
             // real window: «lo scroll è sparito»): the scrollbars of
             // the window are SOLID and always visible. The egui
@@ -1245,6 +1245,13 @@ impl Finestra {
             )
             .show(ctx, |ui| {
                 ui.set_min_height(48.0);
+                // The three zones of the bar: the left group (logo,
+                // name, layout selector), the right cluster (language,
+                // theme, window commands) and the free center between
+                // them (step indicator + drag zone) - painted AFTER,
+                // over what the two groups leave free.
+                let mut fine_sinistra = 0.0;
+                let mut bordo_cluster = 1_000.0;
                 ui.horizontal(|ui| {
                     // The logo: a rounded accent square with the bolt
                     // (§2.3), the door of the About popover.
@@ -1305,52 +1312,18 @@ impl Finestra {
                                 }
                             });
                         });
-                    // The center: the step indicator of the wizard, or
-                    // the drag space of the Single screen. Either way
-                    // the free zone drags the window and the double
-                    // click maximizes it (the reviser's law).
-                    let restante = ui.available_width();
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(restante, 32.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            if self.preferenze.layout == Layout::StepByStep {
-                                self.indicatore_dei_passi(ui);
-                            }
-                            // What remains of the center is the drag
-                            // zone of the bar: clicks and drags both
-                            // (the click side speaks the double click
-                            // that maximizes, the drag side moves the
-                            // window).
-                            let zona = ui.allocate_exact_size(
-                                egui::vec2(ui.available_width().max(0.0), 32.0),
-                                egui::Sense::click_and_drag(),
-                            );
-                            if std::env::var("MCP_PROBE_DRAG").is_ok() {
-                                eprintln!(
-                                    "PROBE zona={:?} started={} dragged={} clicked={} hover={}",
-                                    zona.0,
-                                    zona.1.drag_started(),
-                                    zona.1.dragged(),
-                                    zona.1.clicked(),
-                                    zona.1.hovered(),
-                                );
-                            }
-                            if zona.1.drag_started() {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                            }
-                            if zona.1.double_clicked() {
-                                let massimizzata =
-                                    ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(
-                                    !massimizzata,
-                                ));
-                            }
-                        },
-                    );
-                    // The right cluster: language, theme, commands -
-                    // breathing room between the voices (the user's
-                    // review: the cluster wanted margins).
+                    // Where the left group ends. The `right()` of the
+                    // cursor is INFINITE in an unwrapped horizontal
+                    // row - the LEFT edge of the next free slot is the
+                    // honest end of the group.
+                    fine_sinistra = ui.cursor().left();
+                    // The right cluster FIRST: it hugs the right edge
+                    // of the bar whatever the width - the old layout
+                    // let the center eat the whole remaining width and
+                    // the cluster painted by overflow, overlapping the
+                    // step indicator (the window-commands probe caught
+                    // the clicks landing on nothing).
+                    let mut bordo_cluster_locale = ui.max_rect().right();
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Close.
                         if ui
@@ -1406,8 +1379,10 @@ impl Finestra {
                         }
                         ui.add_space(6.0);
                         // The language menu (§9.1): compact, the code
-                        // and a chevron.
-                        ui.menu_button(
+                        // and a chevron. It is the leftmost voice of
+                        // the cluster - its left edge bounds the
+                        // center.
+                        let menu = ui.menu_button(
                             format!("{} \u{25BC}", self.tr.lang().code().to_uppercase()),
                             |ui| {
                                 for lingua in Lang::ALL {
@@ -1420,6 +1395,54 @@ impl Finestra {
                                 }
                             },
                         );
+                        bordo_cluster_locale = menu.response.rect.left();
+                    });
+                    bordo_cluster = bordo_cluster_locale;
+                });
+                // The center, painted over what the two groups left
+                // free: the step indicator of the wizard (or nothing
+                // on the Single screen) and the drag zone that fills
+                // the rest. Either way the free zone drags the window
+                // and the double click maximizes it (the reviser's
+                // law).
+                let striscia = ui.max_rect();
+                let sinistra = (fine_sinistra + 10.0).min(bordo_cluster - 10.0);
+                let destra = (bordo_cluster - 10.0).max(sinistra);
+                let mezzo = egui::Rect::from_min_max(
+                    egui::pos2(sinistra, striscia.top()),
+                    egui::pos2(destra, striscia.bottom()),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(mezzo), |ui| {
+                    ui.horizontal(|ui| {
+                        if self.preferenze.layout == Layout::StepByStep {
+                            self.indicatore_dei_passi(ui);
+                        }
+                        // What remains of the center is the drag zone
+                        // of the bar: clicks and drags both (the click
+                        // side speaks the double click that maximizes,
+                        // the drag side moves the window).
+                        let zona = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width().max(0.0), 32.0),
+                            egui::Sense::click_and_drag(),
+                        );
+                        if std::env::var("MCP_PROBE_DRAG").is_ok() {
+                            eprintln!(
+                                "PROBE zona={:?} started={} dragged={} clicked={} hover={}",
+                                zona.0,
+                                zona.1.drag_started(),
+                                zona.1.dragged(),
+                                zona.1.clicked(),
+                                zona.1.hovered(),
+                            );
+                        }
+                        if zona.1.drag_started() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                        }
+                        if zona.1.double_clicked() {
+                            let massimizzata =
+                                ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
+                        }
                     });
                 });
             });
@@ -3098,6 +3121,19 @@ impl Finestra {
             (2, self.tr.step_convert()),
             (3, self.tr.step_summary()),
         ];
+        // The indicator ADAPTS to the room the bar leaves it: full
+        // on a mockup-wide window (1280), compact on a narrow one,
+        // and bare circles when even the words do not fit - never an
+        // overflow into the right cluster.
+        let stanza = ui.available_width();
+        let (con_parole, lato, connettore, respiro, corpo) = if stanza < 280.0 {
+            (false, 18.0, 14.0, 4.0, 11.0)
+        } else if stanza < 430.0 {
+            (true, 18.0, 16.0, 4.0, 11.0)
+        } else {
+            (true, 20.0, 24.0, 6.0, 12.0)
+        };
+        ui.spacing_mut().item_spacing.x = respiro;
         ui.horizontal(|ui| {
             for (i, (numero, nome)) in passi.iter().enumerate() {
                 if i > 0 {
@@ -3109,7 +3145,7 @@ impl Finestra {
                         self.token.strong
                     };
                     let (rett, _) =
-                        ui.allocate_exact_size(egui::vec2(24.0, 2.0), egui::Sense::hover());
+                        ui.allocate_exact_size(egui::vec2(connettore, 2.0), egui::Sense::hover());
                     ui.painter().rect_filled(rett, 1.0_f32, colore);
                 }
                 // The circle: filled `accent` with the number when
@@ -3118,26 +3154,28 @@ impl Finestra {
                 let cerchio = if raggiunto {
                     egui::Button::new(
                         egui::RichText::new(numero.to_string())
-                            .size(11.0)
+                            .size(corpo)
                             .color(self.token.on_accent),
                     )
-                    .min_size(egui::vec2(20.0, 20.0))
-                    .corner_radius(10.0)
+                    .min_size(egui::vec2(lato, lato))
+                    .corner_radius(lato / 2.0)
                     .fill(self.token.accent)
                 } else {
-                    egui::Button::new(egui::RichText::new(numero.to_string()).size(11.0))
-                        .min_size(egui::vec2(20.0, 20.0))
-                        .corner_radius(10.0)
+                    egui::Button::new(egui::RichText::new(numero.to_string()).size(corpo))
+                        .min_size(egui::vec2(lato, lato))
+                        .corner_radius(lato / 2.0)
                         .fill(self.token.chrome)
                         .stroke(egui::Stroke::new(1.0_f32, self.token.strong))
                 };
                 ui.add(cerchio);
-                ui.label(egui::RichText::new(*nome).size(12.0).color(if raggiunto {
-                    self.token.text
-                } else {
-                    self.token.muted
-                }));
-                ui.add_space(6.0);
+                if con_parole {
+                    ui.label(egui::RichText::new(*nome).size(corpo).color(if raggiunto {
+                        self.token.text
+                    } else {
+                        self.token.muted
+                    }));
+                }
+                ui.add_space(respiro);
             }
         });
     }
