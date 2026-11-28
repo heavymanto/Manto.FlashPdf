@@ -354,3 +354,184 @@ fn the_filter_passes_to_fallback_by_itself_at_the_end() {
         "the clean row left the automatic Fallback view: {testi:?}"
     );
 }
+
+// --- UX04b: the Output panel (§5.2/§6.4) and the bottom bar (§6.5) ---
+
+#[test]
+fn the_output_panel_speaks_on_the_right() {
+    // §5.2: the card carries the mode choice (two selectable cards
+    // with their descriptions), the destination row (with the
+    // same-folder value and the Choose door) and the two
+    // existing-files flags with their descriptions.
+    let d = Scratch::new("uscita");
+    let mut session = Session::new(options());
+    session.add_paths(std::slice::from_ref(&d.docx("a.docx")))
+        .expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in [
+        "Output",
+        "Mode",
+        "One PDF per document",
+        "Keeps each file name",
+        "One merged PDF",
+        "All documents, in list order",
+        "Destination",
+        "Same folder as each document",
+        "Choose…",
+        "Existing files",
+        "Overwrite existing PDFs",
+        "If off, files with the same name are skipped",
+        "Clear destination folder first",
+        "Existing PDFs are moved to the Recycle Bin",
+    ] {
+        assert!(
+            testi.iter().any(|t| t == atteso),
+            "the Output panel carries {atteso:?}: {testi:?}"
+        );
+    }
+}
+
+#[test]
+fn the_clear_flag_is_disabled_next_to_the_documents() {
+    // §8.1: Clear destination folder first is disabled (gray, with
+    // the info note) while the PDFs are saved next to their
+    // documents; a separate destination folder re-enables it and the
+    // choice sticks.
+    let d = Scratch::new("clear");
+    let mut session = Session::new(options());
+    session
+        .add_paths(std::slice::from_ref(&d.docx("a.docx")))
+        .expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    // The same-folder destination keeps the flag off, even when the
+    // door is asked.
+    f.imposta_svuota_destinazione(true);
+    assert!(
+        !f.svuota_destinazione(),
+        "the flag refuses to stay on next to the documents"
+    );
+    let out = giro(&mut f, &ctx);
+    assert!(
+        solo_testi(&out)
+            .iter()
+            .any(|t| t.contains("Not available when PDFs are saved next to their documents")),
+        "the disabled note speaks: {:?}",
+        solo_testi(&out)
+    );
+    // A separate destination folder re-enables it.
+    f.uscita_scelta(std::path::Path::new(r"C:\Out"));
+    f.imposta_svuota_destinazione(true);
+    assert!(
+        f.svuota_destinazione(),
+        "the flag stays on with a separate destination"
+    );
+    let out = giro(&mut f, &ctx);
+    assert!(
+        !solo_testi(&out)
+            .iter()
+            .any(|t| t.contains("Not available when PDFs are saved next to their documents")),
+        "the disabled note left"
+    );
+}
+
+#[test]
+fn the_bottom_bar_speaks_the_phases() {
+    // §6.5: Empty carries the engine line and a silent Convert;
+    // Ready the summary and the Convert door; Done the completed
+    // line with Open output folder and New batch.
+    let (mut f, ctx) = finestra(Session::new(options()));
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Ready · engine")),
+        "the empty bar speaks the engine line: {testi:?}"
+    );
+    // Ready.
+    let d = Scratch::new("barre");
+    let mut session = Session::new(options());
+    session
+        .add_paths(std::slice::from_ref(&d.docx("a.docx")))
+        .expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("1 document")),
+        "the ready bar counts the list: {testi:?}"
+    );
+    // Done (a resolved scripted run).
+    let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
+    let corpo = corpo_misto(piani.clone());
+    let mut session = Session::new(options());
+    session
+        .add_paths(std::slice::from_ref(&d.docx("a.docx")))
+        .expect("the add plans");
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo);
+    f.scegli_layout(gui::settings::Layout::SingleScreen);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    f.converti(&ctx);
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(inizio.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in ["Completed", "Open output folder", "New batch"] {
+        assert!(
+            testi.iter().any(|t| t == atteso),
+            "the done bar carries {atteso:?}: {testi:?}"
+        );
+    }
+    // New batch empties the list and the phase starts over.
+    f.nuovo_batch();
+    assert_eq!(f.session().rows().len(), 0, "the list is empty again");
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Ready · engine")),
+        "the empty bar is back: {testi:?}"
+    );
+}
+
+#[test]
+fn the_cancel_of_a_run_waits_for_the_backend() {
+    // RB-3: the run cancellation is not in the backend yet - the
+    // Converting bar paints the Cancel door disabled, the request is
+    // open in RICHIESTE-BACKEND.md.
+    let d = Scratch::new("cancel");
+    let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
+    let corpo = corpo_misto(piani.clone());
+    let mut session = Session::new(options());
+    session
+        .add_paths(std::slice::from_ref(&d.docx("a.docx")))
+        .expect("the add plans");
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo);
+    f.scegli_layout(gui::settings::Layout::SingleScreen);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    f.converti(&ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t == "Cancel"),
+        "the converting bar carries the Cancel door: {testi:?}"
+    );
+    // Pump the run out (the scripted body resolves quickly).
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(inizio.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
