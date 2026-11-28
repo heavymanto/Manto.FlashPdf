@@ -106,6 +106,18 @@ fn solo_testi(o: &FullOutput) -> Vec<String> {
     v
 }
 
+/// The first text shape that carries `needle`.
+fn forma_testo<'a>(o: &'a FullOutput, needle: &str) -> Option<&'a eframe::egui::epaint::TextShape> {
+    fn visita<'a>(s: &'a Shape, needle: &str) -> Option<&'a eframe::egui::epaint::TextShape> {
+        match s {
+            Shape::Text(t) if t.galley.text().contains(needle) => Some(t),
+            Shape::Vec(tutte) => tutte.iter().find_map(|x| visita(x, needle)),
+            _ => None,
+        }
+    }
+    o.shapes.iter().find_map(|c| visita(&c.shape, needle))
+}
+
 /// A worker body that scripts one conversion per plan: the first
 /// document converts clean, the second converts WITH a fallback
 /// reason, the third fails (the census of the pill law).
@@ -376,23 +388,70 @@ fn the_output_panel_speaks_on_the_right() {
         "Output",
         "Mode",
         "One PDF per document",
-        "Keeps each file name",
         "One merged PDF",
-        "All documents, in list order",
         "Destination",
         "Same folder as each document",
         "Choose…",
         "Existing files",
         "Overwrite existing PDFs",
-        "If off, files with the same name are skipped",
         "Clear destination folder first",
-        "Existing PDFs are moved to the Recycle Bin",
     ] {
         assert!(
             testi.iter().any(|t| t == atteso),
             "the Output panel carries {atteso:?}: {testi:?}"
         );
     }
+    // The descriptions speak ON HOVER only (the user's review, 28 nov
+    // 2026): the static pass paints none of them.
+    for assente in [
+        "Keeps each file name",
+        "All documents, in list order",
+        "If off, files with the same name are skipped",
+        "Existing PDFs are moved to the Recycle Bin",
+    ] {
+        assert!(
+            !testi.iter().any(|t| t == assente),
+            "the description {assente:?} left the static panel: {testi:?}"
+        );
+    }
+    // The hover pass speaks them: the pointer rides the overwrite
+    // checkbox and its tooltip answers (egui delays the tooltip, so
+    // the passes carry a moving clock).
+    let centro = forma_testo(&out, "Overwrite existing PDFs")
+        .map(|t| {
+            let rett = t.galley.mesh_bounds.translate(t.pos.to_vec2());
+            rett.center()
+        })
+        .expect("the checkbox label is painted");
+    let schermo = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0));
+    // The test speaks the wiring, not egui's timing: no delay, no
+    // stillness requirement (the app keeps the honest defaults).
+    ctx.style_mut(|s| {
+        s.interaction.show_tooltips_only_when_still = false;
+        s.interaction.tooltip_delay = 0.0;
+    });
+    let raw = RawInput {
+        screen_rect: Some(schermo),
+        time: Some(1.0),
+        events: vec![eframe::egui::Event::PointerMoved(centro)],
+        ..Default::default()
+    };
+    let _ = ctx.run(raw, |ctx| f.giro(ctx));
+    // The pointer stays STILL (egui shows tooltips only when the
+    // mouse is not moving) and the clock walks past the delay.
+    let raw = RawInput {
+        screen_rect: Some(schermo),
+        time: Some(3.0),
+        ..Default::default()
+    };
+    let out_al_passaggio = ctx.run(raw, |ctx| f.giro(ctx));
+    let testi_al_passaggio = solo_testi(&out_al_passaggio);
+    assert!(
+        testi_al_passaggio
+            .iter()
+            .any(|t| t.contains("files with the same name are skipped")),
+        "the overwrite description speaks on hover: {testi_al_passaggio:?}"
+    );
 }
 
 #[test]

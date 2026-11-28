@@ -1183,7 +1183,7 @@ impl Finestra {
                                     // TODO(backend): RB-3 - the run
                                     // cancellation is not in the batch
                                     // yet, the door stays disabled.
-                                    ui.add_enabled(false, egui::Button::new(self.tr.cancel()));
+                                    ui.add_enabled(false, self.porta(self.tr.cancel()));
                                 }
                                 Fase::Done => {
                                     if ui
@@ -1241,7 +1241,7 @@ impl Finestra {
             .frame(
                 egui::Frame::NONE
                     .fill(self.token.chrome)
-                    .inner_margin(egui::Margin::symmetric(10, 0)),
+                    .inner_margin(egui::Margin::symmetric(14, 0)),
             )
             .show(ctx, |ui| {
                 ui.set_min_height(48.0);
@@ -1265,33 +1265,46 @@ impl Finestra {
                             .family(egui::FontFamily::Name("Inter-SemiBold".into()))
                             .size(15.0),
                     );
-                    ui.add_space(16.0);
-                    // The layout selector (§3): a segmented control of
-                    // two voices; the active one sits on `card`, the
-                    // other speaks `muted`.
-                    for (layout, nome) in [
-                        (Layout::StepByStep, self.tr.layout_step_by_step()),
-                        (Layout::SingleScreen, self.tr.layout_single_screen()),
-                    ] {
-                        let attivo = self.preferenze.layout == layout;
-                        let voce = egui::Button::new(egui::RichText::new(nome).size(12.5).color(
-                            if attivo {
-                                self.token.text
-                            } else {
-                                self.token.muted
-                            },
-                        ))
-                        .min_size(egui::vec2(0.0, 26.0))
+                    ui.add_space(20.0);
+                    // The layout selector (§3): ONE segmented control -
+                    // a single bordered container, the voices share it,
+                    // the active one filled. Two free-standing buttons
+                    // read as two unrelated doors (the user's review,
+                    // 28 nov 2026); the pill speaks the mutual
+                    // exclusion.
+                    egui::Frame::NONE
+                        .fill(self.token.chrome)
+                        .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                         .corner_radius(999.0)
-                        .fill(if attivo {
-                            self.token.card
-                        } else {
-                            self.token.chrome
+                        .inner_margin(egui::Margin::same(3))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                for (layout, nome) in [
+                                    (Layout::StepByStep, self.tr.layout_step_by_step()),
+                                    (Layout::SingleScreen, self.tr.layout_single_screen()),
+                                ] {
+                                    let attivo = self.preferenze.layout == layout;
+                                    let voce = egui::Button::new(
+                                        egui::RichText::new(nome).size(12.5).color(if attivo {
+                                            self.token.text
+                                        } else {
+                                            self.token.muted
+                                        }),
+                                    )
+                                    .min_size(egui::vec2(0.0, 26.0))
+                                    .corner_radius(999.0)
+                                    .fill(if attivo {
+                                        self.token.bg
+                                    } else {
+                                        Color32::TRANSPARENT
+                                    })
+                                    .stroke(egui::Stroke::NONE);
+                                    if ui.add(voce).clicked() {
+                                        self.scegli_layout(layout);
+                                    }
+                                }
+                            });
                         });
-                        if ui.add(voce).clicked() {
-                            self.scegli_layout(layout);
-                        }
-                    }
                     // The center: the step indicator of the wizard, or
                     // the drag space of the Single screen. Either way
                     // the free zone drags the window and the double
@@ -1335,7 +1348,9 @@ impl Finestra {
                             }
                         },
                     );
-                    // The right cluster: language, theme, commands.
+                    // The right cluster: language, theme, commands -
+                    // breathing room between the voices (the user's
+                    // review: the cluster wanted margins).
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Close.
                         if ui
@@ -1366,6 +1381,7 @@ impl Finestra {
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
+                        ui.add_space(6.0);
                         // The theme toggle (§9.2): the sun on a dark
                         // window, the moon on a light one - both
                         // glyphs speak the DEFAULT family (the probe
@@ -1388,6 +1404,7 @@ impl Finestra {
                         {
                             self.commuta_tema();
                         }
+                        ui.add_space(6.0);
                         // The language menu (§9.1): compact, the code
                         // and a chevron.
                         ui.menu_button(
@@ -2000,24 +2017,21 @@ impl Finestra {
                         .inner_margin(egui::Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
-                            ui.vertical(|ui| {
-                                let carta = egui::Button::new(
-                                    egui::RichText::new(titolo).size(13.0).color(if scelto {
-                                        self.token.text
-                                    } else {
-                                        self.token.muted
-                                    }),
-                                )
-                                .fill(Color32::TRANSPARENT);
-                                if ui.add(carta).on_hover_text(descrizione).clicked() {
-                                    self.imposta_unione(unito);
-                                }
-                                ui.label(
-                                    egui::RichText::new(descrizione)
-                                        .size(11.5)
-                                        .color(self.token.faint),
-                                );
-                            });
+                            // The description speaks on hover only
+                            // (the user's review: the panel breathes,
+                            // the details live in the tooltip).
+                            let carta = egui::Button::new(
+                                egui::RichText::new(titolo).size(13.0).color(if scelto {
+                                    self.token.text
+                                } else {
+                                    self.token.muted
+                                }),
+                            )
+                            .min_size(egui::vec2(0.0, 26.0))
+                            .fill(Color32::TRANSPARENT);
+                            if ui.add(carta).on_hover_text(descrizione).clicked() {
+                                self.imposta_unione(unito);
+                            }
                         });
                     ui.add_space(6.0);
                 }
@@ -2044,7 +2058,7 @@ impl Finestra {
                         )
                         .truncate(),
                     );
-                    if ui.add(egui::Button::new(self.tr.action_choose())).clicked() {
+                    if ui.add(self.porta(self.tr.action_choose())).clicked() {
                         self.scegli_uscita();
                     }
                 });
@@ -2057,17 +2071,15 @@ impl Finestra {
                 );
                 ui.add_space(4.0);
                 let mut sovrascrive = !self.salta_esistenti;
+                // The description speaks on hover only (the user's
+                // review, 28 nov 2026).
                 if ui
                     .checkbox(&mut sovrascrive, self.tr.existing_overwrite())
+                    .on_hover_text(self.tr.existing_overwrite_desc())
                     .changed()
                 {
                     self.imposta_salta_esistenti(!sovrascrive);
                 }
-                ui.label(
-                    egui::RichText::new(self.tr.existing_overwrite_desc())
-                        .size(11.5)
-                        .color(self.token.faint),
-                );
                 ui.add_space(6.0);
                 // §8.1: the clear flag refuses next to the documents
                 // AND when the destination holds one of the sources
@@ -2086,11 +2098,6 @@ impl Finestra {
                 if casella.changed() {
                     self.imposta_svuota_destinazione(pulisce);
                 }
-                ui.label(
-                    egui::RichText::new(self.tr.existing_clear_desc())
-                        .size(11.5)
-                        .color(self.token.faint),
-                );
                 if accanto {
                     ui.add_space(2.0);
                     ui.label(
@@ -2100,6 +2107,24 @@ impl Finestra {
                     );
                 }
             });
+    }
+
+    /// A NORMAL door of the surface (the user's review, 28 nov 2026):
+    /// one scale for every door that is not the primary - 32 px tall,
+    /// body 13, the same corner. Add folder, Back, Next, Add more,
+    /// Clear all, Choose... all wear it.
+    fn porta(&self, testo: &str) -> egui::Button<'_> {
+        egui::Button::new(egui::RichText::new(testo).size(13.0).color(self.token.text))
+            .min_size(egui::vec2(0.0, 32.0))
+            .corner_radius(8.0)
+    }
+
+    /// A SECONDARY door: the normal scale with an outline, no fill -
+    /// the quiet alternative to the primary on the same row.
+    fn porta_secondaria(&self, testo: &str) -> egui::Button<'_> {
+        self.porta(testo)
+            .fill(Color32::TRANSPARENT)
+            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
     }
 
     /// The Convert door label (UX01): one galley, the bolt in the
@@ -2140,17 +2165,17 @@ impl Finestra {
         // The left door.
         match passo {
             PassoWizard::Uno => {
-                ui.add_enabled(false, egui::Button::new(self.tr.nav_back()));
+                ui.add_enabled(false, self.porta(self.tr.nav_back()));
             }
             PassoWizard::Revisione => {
-                if ui.button(self.tr.nav_back()).clicked() {
+                if ui.add(self.porta(self.tr.nav_back())).clicked() {
                     self.torna_al_passo_uno();
                 }
             }
             PassoWizard::Conversione => {
                 // TODO(backend): RB-3 - the run cancellation is not
                 // in the batch yet, the door stays disabled.
-                ui.add_enabled(false, egui::Button::new(self.tr.cancel()));
+                ui.add_enabled(false, self.porta(self.tr.cancel()));
             }
             PassoWizard::Riepilogo => {
                 if ui.button(self.tr.nav_back_to_list()).clicked() {
@@ -2201,7 +2226,7 @@ impl Finestra {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             match passo {
                 PassoWizard::Uno => {
-                    ui.add_enabled(false, egui::Button::new(self.tr.nav_next()));
+                    ui.add_enabled(false, self.porta(self.tr.nav_next()));
                     ui.add_space(10.0);
                     ui.label(
                         egui::RichText::new(self.tr.add_to_continue())
@@ -2222,7 +2247,7 @@ impl Finestra {
                     }
                 }
                 PassoWizard::Conversione => {
-                    ui.add_enabled(false, egui::Button::new(self.tr.nav_next()));
+                    ui.add_enabled(false, self.porta(self.tr.nav_next()));
                     ui.add_space(10.0);
                     ui.label(
                         egui::RichText::new(self.tr.auto_next())
@@ -2244,7 +2269,10 @@ impl Finestra {
                         self.nuovo_batch();
                     }
                     ui.add_space(8.0);
-                    if ui.button(self.tr.convert_again()).clicked() {
+                    if ui
+                        .add(self.porta_secondaria(self.tr.convert_again()))
+                        .clicked()
+                    {
                         self.converti(ctx);
                     }
                 }
@@ -2379,7 +2407,10 @@ impl Finestra {
                             self.aggiungi_file();
                         }
                         ui.add_space(8.0);
-                        if ui.button(self.tr.add_folder()).clicked() {
+                        if ui
+                            .add(self.porta_secondaria(self.tr.add_folder()))
+                            .clicked()
+                        {
                             self.aggiungi_cartella();
                         }
                     });
@@ -2469,7 +2500,7 @@ impl Finestra {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(self.tr.clear_all()).clicked() {
+                        if ui.add(self.porta_secondaria(self.tr.clear_all())).clicked() {
                             // §8.3: the door asks while unconverted
                             // documents would leave.
                             self.svuota_lista();
@@ -2485,7 +2516,7 @@ impl Finestra {
                         {
                             self.aggiorna();
                         }
-                        if ui.button(self.tr.add_more()).clicked() {
+                        if ui.add(self.porta_secondaria(self.tr.add_more())).clicked() {
                             self.aggiungi_file();
                         }
                         let campo = ui.add(
