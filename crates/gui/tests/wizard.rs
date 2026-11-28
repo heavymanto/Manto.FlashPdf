@@ -569,3 +569,154 @@ fn back_returns_to_the_drop_zone_without_emptying() {
         "Next returns to the review: {testi:?}"
     );
 }
+
+// --- UX07: the details of the summary (section 5.4) ---
+
+/// A worker body that paints the census the cards read: two
+/// documents with a Table fallback, one with a Field fallback, one
+/// clean; the wall-clock times spread so the slowest speaks.
+fn corpo_dettagli() -> CorpoDelWorker {
+    Arc::new(move |rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        std::thread::spawn(move || {
+            for piano in rx {
+                for (i, _) in piano.entries.iter().enumerate() {
+                    let ms = [100_u128, 500, 900, 50][i % 4];
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 1,
+                        ms,
+                    }));
+                }
+                let righe = piano
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, voce)| {
+                        let decisione = match i % 4 {
+                            0 | 1 => {
+                                engine::FallbackDecision::Fallback(vec![engine::FallbackReason {
+                                    feature: docx_model::Feature::Table,
+                                    location: "body[0]".to_owned(),
+                                }])
+                            }
+                            2 => engine::FallbackDecision::Fallback(vec![engine::FallbackReason {
+                                feature: docx_model::Feature::Field,
+                                location: "p[3]".to_owned(),
+                            }]),
+                            _ => engine::FallbackDecision::Convert,
+                        };
+                        batch::FileReport {
+                            input: voce.input.clone(),
+                            status: batch::FileStatus::Converted {
+                                pages: 1,
+                                ms: [100_u128, 500, 900, 50][i % 4],
+                            },
+                            decision: decisione,
+                        }
+                    })
+                    .collect();
+                let _ = a_casa.send(ToUi::Report(batch::BatchReport {
+                    rows: righe,
+                    merged: None,
+                }));
+                ctx.request_repaint();
+            }
+        });
+    })
+}
+
+/// The window over a resolved run of `corpo_dettagli`, landed on the
+/// summary.
+fn riepilogo_dettagli(tag: &str) -> (Finestra, Context) {
+    let d = Scratch::new(tag);
+    let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx", "d.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo_dettagli());
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    f.converti(&ctx);
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    (f, ctx)
+}
+
+#[test]
+fn the_summary_groups_the_fallback_reasons_and_filters_the_list() {
+    // §5.4: the Fallback reasons card groups the reasons by feature -
+    // the count in warn mono, the feature, the locations in muted -
+    // and the "Show <n> documents" link walks to the list filtered on
+    // Fallback.
+    let (mut f, ctx) = riepilogo_dettagli("fallback");
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in ["Fallback reasons", "Table", "Field", "Show 3 documents"] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the fallback card carries {atteso:?}: {testi:?}"
+        );
+    }
+    // The groups carry their counts: Table speaks twice.
+    assert!(
+        testi.iter().any(|t| t == "2"),
+        "the Table group counts its two documents: {testi:?}"
+    );
+    // The link walks to the review, filtered on the fallbacks.
+    f.mostra_i_fallback();
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("3 documents")),
+        "the review is back with its count: {testi:?}"
+    );
+    for nome in ["a.docx", "b.docx", "c.docx"] {
+        assert!(
+            testi.iter().any(|t| t.contains(nome)),
+            "the fallback row {nome:?} is painted: {testi:?}"
+        );
+    }
+    assert!(
+        !testi.iter().any(|t| t == "d.docx"),
+        "the clean row left the filtered view: {testi:?}"
+    );
+}
+
+#[test]
+fn the_summary_lists_the_slowest_documents() {
+    // §5.4: the Slowest documents card speaks the top of the
+    // wall-clock times, the slowest first.
+    let (mut f, ctx) = riepilogo_dettagli("lenti");
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Slowest documents")),
+        "the slowest card carries its title: {testi:?}"
+    );
+    // c.docx took 900 ms - the slowest of the census.
+    assert!(
+        testi.iter().any(|t| t.contains("c.docx")),
+        "the slowest document is listed: {testi:?}"
+    );
+    assert!(
+        testi.iter().any(|t| t.contains("900.0 ms")),
+        "the slowest time speaks: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t.contains("d.docx")),
+        "the fastest document left the top list: {testi:?}"
+    );
+}
