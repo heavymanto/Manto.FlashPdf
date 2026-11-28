@@ -50,10 +50,11 @@ fn testi(o: &FullOutput) -> Vec<(String, Rect, f32)> {
         match s {
             Shape::Text(t) => {
                 let rett = t.galley.mesh_bounds.translate(t.pos.to_vec2());
-                v.push((t.galley.text().to_string(), rett, t.galley.job.sections[0]
-                    .format
-                    .font_id
-                    .size));
+                v.push((
+                    t.galley.text().to_string(),
+                    rett,
+                    t.galley.job.sections[0].format.font_id.size,
+                ));
             }
             Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
             _ => {}

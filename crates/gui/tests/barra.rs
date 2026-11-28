@@ -25,13 +25,11 @@
 //! `tests\finestra.rs`.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use batch::ExistingFiles;
-use eframe::egui::{
-    Context, Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape, Vec2,
-};
+use eframe::egui::{Context, Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape, Vec2};
 
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
@@ -134,34 +132,33 @@ fn testi_della_barra(o: &FullOutput) -> Vec<String> {
         .collect()
 }
 
-/// One pass with the pointer pressed and moved (a drag from `da` to
-/// `a`): egui ingests the press, the moves and the release.
-fn giro_con_trascinamento(
-    f: &mut Finestra,
-    ctx: &Context,
-    da: Pos2,
-    a: Pos2,
-) -> FullOutput {
-    let raw = RawInput {
+/// A drag over the title bar, in TWO passes (egui starts a drag when
+/// an already-held pointer moves: the press lands in one pass, the
+/// move in the next one - a press and a move in the same batch read
+/// as a click). Returns the viewport commands of BOTH passes (the
+/// drag can speak in either).
+fn comandi_del_trascinamento(f: &mut Finestra, ctx: &Context, da: Pos2, a: Pos2) -> Vec<String> {
+    let mut tutti = Vec::new();
+    let premere = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
-        events: vec![
-            Event::PointerButton {
-                pos: da,
-                button: PointerButton::Primary,
-                pressed: true,
-                modifiers: Default::default(),
-            },
-            Event::PointerMoved(a),
-            Event::PointerButton {
-                pos: a,
-                button: PointerButton::Primary,
-                pressed: false,
-                modifiers: Default::default(),
-            },
-        ],
+        events: vec![Event::PointerButton {
+            pos: da,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        }],
         ..Default::default()
     };
-    ctx.run(raw, |ctx| f.giro(ctx))
+    let out = ctx.run(premere, |ctx| f.giro(ctx));
+    tutti.append(&mut comandi(&out));
+    let muovere = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: vec![Event::PointerMoved(a)],
+        ..Default::default()
+    };
+    let out = ctx.run(muovere, |ctx| f.giro(ctx));
+    tutti.append(&mut comandi(&out));
+    tutti
 }
 
 /// One pass with a click on `pos`.
@@ -187,23 +184,12 @@ fn giro_con_click(f: &mut Finestra, ctx: &Context, pos: Pos2) -> FullOutput {
     ctx.run(raw, |ctx| f.giro(ctx))
 }
 
-/// One pass with a double click on `pos`.
+/// A double click on `pos`, in two passes (egui pairs the clicks
+/// across passes; two clicks in one batch read as one).
 fn giro_con_doppio_click(f: &mut Finestra, ctx: &Context, pos: Pos2) -> FullOutput {
-    let raw = RawInput {
+    let click = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
         events: vec![
-            Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed: true,
-                modifiers: Default::default(),
-            },
-            Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed: false,
-                modifiers: Default::default(),
-            },
             Event::PointerButton {
                 pos,
                 button: PointerButton::Primary,
@@ -219,7 +205,8 @@ fn giro_con_doppio_click(f: &mut Finestra, ctx: &Context, pos: Pos2) -> FullOutp
         ],
         ..Default::default()
     };
-    ctx.run(raw, |ctx| f.giro(ctx))
+    let _ = ctx.run(click.clone(), |ctx| f.giro(ctx));
+    ctx.run(click, |ctx| f.giro(ctx))
 }
 
 /// The viewport commands a pass asked for.
@@ -266,30 +253,33 @@ fn the_title_bar_speaks_the_chrome_of_the_window() {
             "{theme:?}: the theme toggle wears {glifo:?}: {barra:?}"
         );
         // The window commands.
-        for glifo in [gui::icone::MINIMIZZA, gui::icone::MASSIMIZZA, gui::icone::CHIUDI] {
-            assert!(
-                barra.iter().any(|t| t.contains(glifo)),
-                "{theme:?}: the bar carries {glifo:?}: {barra:?}"
-            );
-        }
-        // The glyphs of the bar exist in the families they speak
-        // (no .notdef squares in the chrome): the theme glyphs in the
-        // icon family, the window commands in the default one.
-        let famiglia_icone =
-            eframe::egui::FontId::new(gui::icone::CORPO, eframe::egui::FontFamily::Name(gui::icone::FAMIGLIA.into()));
-        for glifo in [gui::icone::SOLE, gui::icone::LUNA] {
-            assert!(
-                ctx.fonts(|g| g.has_glyph(&famiglia_icone, glifo.chars().next().unwrap())),
-                "{glifo:?} is covered by the icon family"
-            );
-        }
         for glifo in [
             gui::icone::MINIMIZZA,
             gui::icone::MASSIMIZZA,
             gui::icone::CHIUDI,
         ] {
             assert!(
-                ctx.fonts(|g| g.has_glyph(&eframe::egui::FontId::default(), glifo.chars().next().unwrap())),
+                barra.iter().any(|t| t.contains(glifo)),
+                "{theme:?}: the bar carries {glifo:?}: {barra:?}"
+            );
+        }
+        // The glyphs of the bar exist in the families they speak
+        // (no .notdef squares in the chrome): the theme glyphs and
+        // the window commands in the default one (the probe caught
+        // the crescent moon missing from the icon family - it lives
+        // in the proportional chain).
+        for glifo in [
+            gui::icone::SOLE,
+            gui::icone::LUNA,
+            gui::icone::MINIMIZZA,
+            gui::icone::MASSIMIZZA,
+            gui::icone::CHIUDI,
+        ] {
+            assert!(
+                ctx.fonts(|g| g.has_glyph(
+                    &eframe::egui::FontId::default(),
+                    glifo.chars().next().unwrap()
+                )),
                 "{glifo:?} is covered by the default family"
             );
         }
@@ -300,14 +290,16 @@ fn the_title_bar_speaks_the_chrome_of_the_window() {
 fn the_step_indicator_of_the_wizard_lives_in_the_bar() {
     // §3: in the wizard the center of the bar carries the step
     // indicator (1 Documents - 2 Convert - 3 Summary); the Single
-    // screen has no indicator - the center is drag space.
+    // screen has no indicator - the center is drag space. The labels
+    // speak EXACT equality: the product name itself carries
+    // "Convert".
     let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let barra = testi_della_barra(&out);
-    for passo in ["Documents", "Convert", "Summary"] {
+    for passo in ["1", "Documents", "2", "Convert", "3", "Summary"] {
         assert!(
-            barra.iter().any(|t| t.contains(passo)),
+            barra.iter().any(|t| t == passo),
             "the wizard bar carries {passo:?}: {barra:?}"
         );
     }
@@ -316,9 +308,9 @@ fn the_step_indicator_of_the_wizard_lives_in_the_bar() {
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let barra = testi_della_barra(&out);
-    for passo in ["Documents", "Convert", "Summary"] {
+    for passo in ["1", "Documents", "2", "Convert", "3", "Summary"] {
         assert!(
-            !barra.iter().any(|t| t.contains(passo)),
+            !barra.iter().any(|t| t == passo),
             "the single-screen bar carries no {passo:?}: {barra:?}"
         );
     }
@@ -437,7 +429,7 @@ fn the_about_popover_speaks_from_the_logo() {
         }],
         ..Default::default()
     };
-    ctx.run(raw, |ctx| f.giro(ctx));
+    let _ = ctx.run(raw, |ctx| f.giro(ctx));
     let out = giro(&mut f, &ctx);
     assert!(
         !solo_testi(&out).iter().any(|t| t.contains("AGPL-3.0")),
@@ -449,7 +441,8 @@ fn the_about_popover_speaks_from_the_logo() {
 fn the_first_view_switch_speaks_the_toast_once() {
     // §7: the FIRST time the user switches view a toast speaks at the
     // bottom center and dismisses itself; from then on it never comes
-    // back (the flag persists).
+    // back (the flag persists). The toast lives five seconds - the
+    // test dismisses it through its own door instead of waiting.
     let percorso = percorso_scratch("toast");
     let _ = fs::remove_file(&percorso);
     let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
@@ -465,12 +458,13 @@ fn the_first_view_switch_speaks_the_toast_once() {
         "the first switch speaks the toast: {:?}",
         solo_testi(&out)
     );
-    assert_eq!(
+    assert!(
         Settings::load(&percorso).seen_view_switch_toast,
-        true,
         "the seen flag persisted"
     );
-    // A second switch never speaks it again.
+    // Dismissed, a second switch never speaks it again.
+    f.chiudi_toast();
+    let _ = giro(&mut f, &ctx);
     f.scegli_layout(Layout::StepByStep);
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
@@ -487,23 +481,18 @@ fn the_first_view_switch_speaks_the_toast_once() {
 fn dragging_the_empty_zone_of_the_bar_moves_the_window() {
     // The reviser's law (28 nov 2026): the window behaves like a
     // normal Windows one - dragging the free zone of the title bar
-    // starts a window drag.
+    // starts a window drag. The Single screen speaks the purest drag
+    // zone (the wizard carries the step indicator in the center, its
+    // buttons own their clicks).
     let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
     let _ = giro(&mut f, &ctx);
-    let out = giro(&mut f, &ctx);
-    // A free spot of the bar: the center of the window, inside the
-    // top 48 px (the drag zone of the Single screen - the wizard
-    // carries the indicator there, its BETWEEN space drags too, the
-    // test picks a spot the indicator does not own: far right of the
-    // step labels, left of the language button... the honest free
-    // zone is the whole bar minus its widgets; the center at x=700 is
-    // between the indicator and the right cluster).
-    let zona = Pos2::new(700.0, 24.0);
-    let out = giro_con_trascinamento(&mut f, &ctx, zona, zona + egui_shim_vec2(40.0, 0.0));
+    f.scegli_layout(Layout::SingleScreen);
+    let _ = giro(&mut f, &ctx);
+    let zona = Pos2::new(500.0, 24.0);
+    let comandi = comandi_del_trascinamento(&mut f, &ctx, zona, zona + egui_shim_vec2(40.0, 0.0));
     assert!(
-        comandi(&out).iter().any(|c| c.contains("StartDrag")),
-        "the drag of the bar moves the window: {:?}",
-        comandi(&out)
+        comandi.iter().any(|c| c.contains("StartDrag")),
+        "the drag of the bar moves the window: {comandi:?}"
     );
 }
 
@@ -511,7 +500,9 @@ fn dragging_the_empty_zone_of_the_bar_moves_the_window() {
 fn the_double_click_on_the_bar_toggles_maximized() {
     let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
     let _ = giro(&mut f, &ctx);
-    let zona = Pos2::new(700.0, 24.0);
+    f.scegli_layout(Layout::SingleScreen);
+    let _ = giro(&mut f, &ctx);
+    let zona = Pos2::new(500.0, 24.0);
     let out = giro_con_doppio_click(&mut f, &ctx, zona);
     assert!(
         comandi(&out).iter().any(|c| c.contains("Maximized")),
@@ -565,7 +556,9 @@ fn the_drop_zone_of_the_welcome_step_survives_the_bar() {
     let d = Scratch::new("drop");
     let alpha = d.docx("alpha.docx");
     let mut session = Session::new(options());
-    session.add_paths(std::slice::from_ref(&alpha)).expect("the add plans");
+    session
+        .add_paths(std::slice::from_ref(&alpha))
+        .expect("the add plans");
     let (mut f, ctx) = finestra(session, ThemeId::Dark);
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);

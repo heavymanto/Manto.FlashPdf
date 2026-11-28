@@ -157,49 +157,92 @@ impl Catalog {
         )
     }
 
-    // --- the settings popup (T15m; UX01 dropped the button style) ---
+    // --- the chrome of the title bar (UX03, §3/§9) ---
 
-    /// The tooltip of the info glyph of the settings popup.
-    pub fn settings_tip(&self) -> &'static str {
+    /// The name of the wizard layout.
+    pub fn layout_step_by_step(&self) -> &'static str {
+        self.pick("Step by step", "Passo per passo")
+    }
+
+    /// The name of the single-screen layout.
+    pub fn layout_single_screen(&self) -> &'static str {
+        self.pick("Single screen", "Schermata unica")
+    }
+
+    /// The first step of the wizard indicator (§3).
+    pub fn step_documents(&self) -> &'static str {
+        self.pick("Documents", "Documenti")
+    }
+
+    /// The second step of the wizard indicator.
+    pub fn step_convert(&self) -> &'static str {
+        self.pick("Convert", "Converti")
+    }
+
+    /// The third step of the wizard indicator.
+    pub fn step_summary(&self) -> &'static str {
+        self.pick("Summary", "Riepilogo")
+    }
+
+    /// The tooltip of the sun (a light window offers the dark theme).
+    pub fn theme_to_dark(&self) -> &'static str {
+        self.pick("Switch to dark theme", "Passa al tema scuro")
+    }
+
+    /// The tooltip of the moon (a dark window offers the light one).
+    pub fn theme_to_light(&self) -> &'static str {
+        self.pick("Switch to light theme", "Passa al tema chiaro")
+    }
+
+    /// The version row of the About popover.
+    pub fn about_version(&self, versione: &str) -> String {
+        format!("{} {versione}", self.pick("Version", "Versione"))
+    }
+
+    /// The description of the About popover.
+    pub fn about_description(&self) -> &'static str {
         self.pick(
-            "Language and theme: they apply as you change them. OK saves, Cancel goes back.",
-            "Lingua e tema: si applicano al cambio. OK salva, Annulla torna indietro.",
+            "Converts Word documents to PDF locally, with a Rust engine built for large batches.",
+            "Converte documenti Word in PDF in locale, con un motore Rust pensato per grandi lotti.",
         )
     }
 
-    /// The title of the settings popup.
-    pub fn settings_title(&self) -> &'static str {
-        self.pick("Settings", "Impostazioni")
+    /// The license row of the About popover.
+    pub fn about_license(&self) -> &'static str {
+        self.pick("License", "Licenza")
     }
 
-    /// The label of the language row.
-    pub fn settings_language(&self) -> &'static str {
-        self.pick("Language:", "Lingua:")
+    /// The source row of the About popover.
+    pub fn about_source(&self) -> &'static str {
+        self.pick("Source code", "Codice sorgente")
     }
 
-    /// The label of the theme row.
-    pub fn settings_theme(&self) -> &'static str {
-        self.pick("Theme:", "Tema:")
+    /// The third-party row of the About popover.
+    pub fn about_third_party(&self) -> &'static str {
+        self.pick("Third-party licenses", "Licenze di terze parti")
     }
 
-    /// The localized name of a theme, for the settings combo: the
-    /// combo speaks the language it is opened in (the two themes of
-    /// the redesign, UX01).
-    pub fn settings_theme_name(&self, theme: crate::tema::ThemeId) -> &'static str {
-        use crate::tema::ThemeId;
-        match theme {
-            ThemeId::Dark => self.pick("Dark", "Scuro"),
-            ThemeId::Light => self.pick("Light", "Chiaro"),
-        }
+    /// The view-switch toast (§7).
+    pub fn toast_view_switch(&self) -> &'static str {
+        self.pick(
+            "Same documents, different view. Switch back anytime.",
+            "Stessi documenti, vista diversa. Puoi tornare quando vuoi.",
+        )
     }
 
-    /// The confirm button: the only path that applies.
-    pub fn settings_ok(&self) -> &'static str {
+    /// The dismiss button of the toast.
+    pub fn toast_dismiss(&self) -> &'static str {
+        self.pick("Dismiss", "Chiudi")
+    }
+
+    /// The confirm button of the message popup (the old settings OK,
+    /// renamed: the settings popup is gone).
+    pub fn ok(&self) -> &'static str {
         self.pick("OK", "OK")
     }
 
-    /// The dismiss button: the draft is thrown away.
-    pub fn settings_cancel(&self) -> &'static str {
+    /// The generic cancel label (the confirm dialogs of §8).
+    pub fn cancel(&self) -> &'static str {
         self.pick("Cancel", "Annulla")
     }
 

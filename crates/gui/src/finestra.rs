@@ -14,11 +14,14 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! Layer 2 of I-13 (series T15p-T15t, ADR-0013): the egui shell. It
-//! paints every pixel, so the MantoPad themes apply to the letter;
-//! it owns no conversion, discovery or merge logic - the injected
-//! [`Session`] decides everything, the window only carves it at
-//! every pass. The `giro` of one pass is the same `update` eframe
+//! Layer 2 of I-13 (series T15p-T15t, ADR-0013; UX redesign on
+//! ADR-0019): the egui shell. It paints every pixel - since UX03 the
+//! window owns its chrome too (no system decorations): the title bar
+//! carries the logo/About door, the layout selector, the step
+//! indicator, the language menu, the theme toggle and the window
+//! commands. It owns no conversion, discovery or merge logic - the
+//! injected [`Session`] decides everything, the window only carves it
+//! at every pass. The `giro` of one pass is the same `update` eframe
 //! calls, callable headless (the `mrp-gui` pattern): the whole shell
 //! is fast-lane testable.
 //!
@@ -47,23 +50,10 @@ use crate::core::{GuiError, OutputChoice, Session, SessionOptions, StatusState};
 use crate::fonti;
 use crate::icone;
 use crate::lang::Lang;
-use crate::settings::{Destinazione, ModoUscita, Settings};
+use crate::settings::{Destinazione, Layout, ModoUscita, Settings};
+use crate::stato::Fase;
 use crate::tema::{self, ThemeId, Tinta, Token};
 use crate::texts::Catalog;
-
-/// The draft of the settings popup (T15y, the reviser's law of 20
-/// nov 2026): what the combos edit - and wear LIVE, the window
-/// applies it the moment it changes. `*_prima` remember what the
-/// window wore when the popup OPENED: Cancel (and the X) go back
-/// there; OK keeps what is worn and saves it.
-struct ImpostazioniBozza {
-    lingua: Lang,
-    tema: ThemeId,
-    /// What the window spoke when the popup opened.
-    lingua_prima: Lang,
-    /// What the window wore when the popup opened.
-    tema_prima: ThemeId,
-}
 
 /// What the worker thread tells the window (the I-13 stadio 3
 /// marshalling channel): the events and the report of a run, or the
@@ -134,12 +124,14 @@ pub struct Finestra {
     /// The typed message of the popup (add failures, engine and run
     /// failures, the empty-session refusal), closed by its OK.
     messaggio: Option<String>,
-    /// The draft of the settings popup: `None` when the popup is
-    /// closed. It always starts from what the window wears NOW.
-    bozza: Option<ImpostazioniBozza>,
+    /// The About popover is open (§9.3: the logo door).
+    about_aperto: bool,
+    /// When the view-switch toast started speaking (§7): `None` when
+    /// silent; it dismisses itself after five seconds.
+    toast_da: Option<Instant>,
     /// The preferences the window wears (UX02): the persisted set,
-    /// kept in step by every door that changes one of them - the
-    /// popup OK saves the WHOLE set, never just its two rows.
+    /// kept in step by every door that changes one of them - every
+    /// chrome door persists on the spot.
     preferenze: Settings,
     /// Where OK writes `settings.txt` (the exe's own file in
     /// production; injected by the tests).
@@ -186,7 +178,8 @@ impl Finestra {
             ultimo_tempo_ms: None,
             rivela: None,
             messaggio: None,
-            bozza: None,
+            about_aperto: false,
+            toast_da: None,
             preferenze: Settings::DEFAULT,
             percorso_impostazioni: Settings::path(),
             worker: None,
@@ -225,61 +218,64 @@ impl Finestra {
         self.theme
     }
 
-    /// Whether the settings popup is open.
-    pub fn impostazioni_aperti(&self) -> bool {
-        self.bozza.is_some()
-    }
+    // --- the chrome doors of the title bar (UX03, §3): every door
+    // applies the moment it changes and persists on the spot ---
 
-    /// Opens the settings popup: the draft starts from what the
-    /// window wears NOW - never from a draft thrown away before -
-    /// and REMEMBERS it: that is where Cancel goes back to.
-    pub fn apri_impostazioni(&mut self) {
-        self.bozza = Some(ImpostazioniBozza {
-            lingua: self.lingua_corrente(),
-            tema: self.theme,
-            lingua_prima: self.lingua_corrente(),
-            tema_prima: self.theme,
+    /// The theme toggle (§9.2): swaps light and dark instantly; a
+    /// theme picked from the bar is a CHOSEN theme, remembered.
+    pub fn commuta_tema(&mut self) {
+        self.set_theme(if self.theme.is_dark() {
+            ThemeId::Light
+        } else {
+            ThemeId::Dark
         });
+        self.preferenze.theme = Some(self.theme);
+        self.salva_preferenze();
     }
 
-    /// Writes the draft's language (the combo door; a closed popup
-    /// keeps the no-op honest): it applies NOW - the window speaks it
-    /// while the popup is still open (the live preview of T15y).
-    pub fn bozza_lingua(&mut self, lingua: Lang) {
-        if let Some(bozza) = self.bozza.as_mut() {
-            bozza.lingua = lingua;
-        } else {
-            return;
-        }
+    /// The language menu (§9.1): applies immediately, no restart, and
+    /// the choice is remembered.
+    pub fn scegli_lingua(&mut self, lingua: Lang) {
         self.set_language(lingua);
+        self.salva_preferenze();
     }
 
-    /// Writes the draft's theme (the combo door): it applies NOW -
-    /// the window wears it while the popup is still open.
-    pub fn bozza_tema(&mut self, tema: ThemeId) {
-        if let Some(bozza) = self.bozza.as_mut() {
-            bozza.tema = tema;
-        } else {
-            return;
+    /// The layout selector (§7): a change of VIEW, never a reset. The
+    /// first switch speaks the toast once; the seen flag persists.
+    pub fn scegli_layout(&mut self, layout: Layout) {
+        if self.preferenze.layout != layout {
+            self.preferenze.layout = layout;
+            if !self.preferenze.seen_view_switch_toast {
+                self.toast_da = Some(Instant::now());
+                self.preferenze.seen_view_switch_toast = true;
+            }
+            self.salva_preferenze();
         }
-        self.set_theme(tema);
     }
 
-    /// OK: what the window wears NOW (the combos applied it live) is
-    /// confirmed and `settings.txt` is written to the settings path.
-    /// The popup edits the language and the theme only - every other
-    /// preference stays what its door last wore. A write failure
-    /// speaks the typed message; the settings still apply for this
-    /// session.
-    pub fn conferma_impostazioni(&mut self) {
-        let Some(bozza) = self.bozza.take() else {
-            return;
-        };
-        self.set_language(bozza.lingua);
-        self.set_theme(bozza.tema);
+    /// The logo door (§9.3): opens the About popover.
+    pub fn apri_about(&mut self) {
+        self.about_aperto = true;
+    }
+
+    /// Closes the About popover (Esc, or a click outside).
+    pub fn chiudi_about(&mut self) {
+        self.about_aperto = false;
+    }
+
+    /// Dismisses the view-switch toast (its ✕; it also dismisses
+    /// itself after five seconds).
+    pub fn chiudi_toast(&mut self) {
+        self.toast_da = None;
+    }
+
+    /// Writes the worn preferences to the settings path: the chrome
+    /// doors persist on the spot. A write failure speaks the typed
+    /// message; the preferences still apply for this session.
+    fn salva_preferenze(&mut self) {
         let salvate = Settings {
-            lang: bozza.lingua,
-            theme: Some(bozza.tema),
+            lang: self.tr.lang(),
+            theme: Some(self.theme),
             ..self.preferenze.clone()
         };
         self.preferenze = salvate.clone();
@@ -288,28 +284,10 @@ impl Finestra {
         }
     }
 
-    /// Cancel (and the X of the popup): the window goes back to what
-    /// it wore when the popup OPENED - the live preview is undone,
-    /// nothing is written.
-    pub fn annulla_impostazioni(&mut self) {
-        let Some(bozza) = self.bozza.take() else {
-            return;
-        };
-        self.set_language(bozza.lingua_prima);
-        self.set_theme(bozza.tema_prima);
-    }
-
-    /// Where OK writes the settings (the test door: the exe's own
-    /// file is never touched by a test).
+    /// Where the chrome doors write the settings (the test door: the
+    /// exe's own file is never touched by a test).
     pub fn imposta_percorso_impostazioni(&mut self, percorso: PathBuf) {
         self.percorso_impostazioni = percorso;
-    }
-
-    /// The language the window speaks right now: that of its
-    /// catalog (the session keeps its own, in step via
-    /// `set_language` - one door, they cannot diverge).
-    fn lingua_corrente(&self) -> Lang {
-        self.tr.lang()
     }
 
     /// The output the open-folder door would reveal (the first
@@ -877,6 +855,174 @@ impl Finestra {
                 });
             });
         });
+        // The title bar (UX03, §3): the chrome of the window - the
+        // system decorations are gone (`main` builds the viewport
+        // undecorated), this bar owns the whole top of the window.
+        // From the left: the logo (the About door) and the name, the
+        // layout selector, then the step indicator of the wizard (the
+        // Single screen leaves the center free - drag space), and on
+        // the right the language menu, the theme toggle and the three
+        // window commands. The bar wears `chrome`, the border below
+        // speaks `border`.
+        egui::TopBottomPanel::top("titolo")
+            .frame(
+                egui::Frame::NONE
+                    .fill(self.token.chrome)
+                    .inner_margin(egui::Margin::symmetric(10, 0)),
+            )
+            .show(ctx, |ui| {
+                ui.set_min_height(48.0);
+                ui.horizontal(|ui| {
+                    // The logo: a rounded accent square with the bolt
+                    // (§2.3), the door of the About popover.
+                    let logo = egui::Button::new(
+                        egui::RichText::new(icone::CONVERTI)
+                            .family(egui::FontFamily::Name(icone::FAMIGLIA.into()))
+                            .size(16.0)
+                            .color(self.token.on_accent),
+                    )
+                    .min_size(egui::vec2(28.0, 28.0))
+                    .corner_radius(7.0)
+                    .fill(self.token.accent);
+                    if ui.add(logo).clicked() {
+                        self.apri_about();
+                    }
+                    ui.label(
+                        egui::RichText::new("MantoConvertPdf")
+                            .family(egui::FontFamily::Name("Inter-SemiBold".into()))
+                            .size(15.0),
+                    );
+                    ui.add_space(16.0);
+                    // The layout selector (§3): a segmented control of
+                    // two voices; the active one sits on `card`, the
+                    // other speaks `muted`.
+                    for (layout, nome) in [
+                        (Layout::StepByStep, self.tr.layout_step_by_step()),
+                        (Layout::SingleScreen, self.tr.layout_single_screen()),
+                    ] {
+                        let attivo = self.preferenze.layout == layout;
+                        let voce = egui::Button::new(egui::RichText::new(nome).size(12.5).color(
+                            if attivo {
+                                self.token.text
+                            } else {
+                                self.token.muted
+                            },
+                        ))
+                        .min_size(egui::vec2(0.0, 26.0))
+                        .corner_radius(999.0)
+                        .fill(if attivo {
+                            self.token.card
+                        } else {
+                            self.token.chrome
+                        });
+                        if ui.add(voce).clicked() {
+                            self.scegli_layout(layout);
+                        }
+                    }
+                    // The center: the step indicator of the wizard, or
+                    // the drag space of the Single screen. Either way
+                    // the free zone drags the window and the double
+                    // click maximizes it (the reviser's law).
+                    let restante = ui.available_width();
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(restante, 32.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            if self.preferenze.layout == Layout::StepByStep {
+                                self.indicatore_dei_passi(ui);
+                            }
+                            // What remains of the center is the drag
+                            // zone of the bar: clicks and drags both
+                            // (the click side speaks the double click
+                            // that maximizes, the drag side moves the
+                            // window).
+                            let zona = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width().max(0.0), 32.0),
+                                egui::Sense::click_and_drag(),
+                            );
+                            if zona.1.drag_started() {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                            }
+                            if zona.1.double_clicked() {
+                                let massimizzata =
+                                    ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(
+                                    !massimizzata,
+                                ));
+                            }
+                        },
+                    );
+                    // The right cluster: language, theme, commands.
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Close.
+                        if ui
+                            .add(egui::Button::new(
+                                egui::RichText::new(icone::CHIUDI).size(14.0),
+                            ))
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        // Maximize.
+                        if ui
+                            .add(egui::Button::new(
+                                egui::RichText::new(icone::MASSIMIZZA).size(12.0),
+                            ))
+                            .clicked()
+                        {
+                            let massimizzata =
+                                ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
+                        }
+                        // Minimize.
+                        if ui
+                            .add(egui::Button::new(
+                                egui::RichText::new(icone::MINIMIZZA).size(14.0),
+                            ))
+                            .clicked()
+                        {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        // The theme toggle (§9.2): the sun on a dark
+                        // window, the moon on a light one - both
+                        // glyphs speak the DEFAULT family (the probe
+                        // caught the crescent missing from the icon
+                        // family).
+                        let glifo = if self.theme.is_dark() {
+                            icone::SOLE
+                        } else {
+                            icone::LUNA
+                        };
+                        let consiglio = if self.theme.is_dark() {
+                            self.tr.theme_to_light()
+                        } else {
+                            self.tr.theme_to_dark()
+                        };
+                        if ui
+                            .add(egui::Button::new(egui::RichText::new(glifo).size(15.0)))
+                            .on_hover_text(consiglio)
+                            .clicked()
+                        {
+                            self.commuta_tema();
+                        }
+                        // The language menu (§9.1): compact, the code
+                        // and a chevron.
+                        ui.menu_button(
+                            format!("{} \u{25BC}", self.tr.lang().code().to_uppercase()),
+                            |ui| {
+                                for lingua in Lang::ALL {
+                                    if ui
+                                        .selectable_label(self.tr.lang() == lingua, lingua.name())
+                                        .clicked()
+                                    {
+                                        self.scegli_lingua(lingua);
+                                    }
+                                }
+                            },
+                        );
+                    });
+                });
+            });
         // The input zone (T15w): every input door on ONE top row -
         // add documents, add folder, the filter with its recursion
         // flag, refresh, and the settings door at the far right.
@@ -931,17 +1077,6 @@ impl Finestra {
                     {
                         self.aggiorna();
                     }
-                    // The settings door, at the far right of the
-                    // input row (the popup of T15s speaks here).
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add(egui::Button::new(self.tr.settings_title()))
-                            .on_hover_text(self.tr.settings_tip())
-                            .clicked()
-                        {
-                            self.apri_impostazioni();
-                        }
-                    });
                 });
             });
         });
@@ -991,205 +1126,261 @@ impl Finestra {
                 .show(ctx, |ui| {
                     ui.label(testo);
                     ui.add_space(6.0);
-                    if ui.button(self.tr.settings_ok()).clicked() {
+                    if ui.button(self.tr.ok()).clicked() {
                         self.chiudi_messaggio();
                     }
                 });
         }
-        // The settings popup (T15y): the LIVE law - a combo change
-        // applies the moment it happens (the window wears the draft
-        // while the popup is open), OK keeps what is worn and saves
-        // it, Cancel - and the X - go back to what the window wore
-        // when the popup opened. The draft is taken OUT of the window
-        // for the pass, so the closure edits a local while `self`
-        // stays readable for the captions.
-        if self.bozza.is_some() {
-            let mut bozza = self.bozza.take().expect("the draft was checked");
-            let prima_lingua = bozza.lingua;
-            let prima_tema = bozza.tema;
-            let mut aperta = true;
-            let mut premuto_ok = false;
-            let mut premuto_annulla = false;
-            egui::Window::new(self.tr.settings_title())
-                .open(&mut aperta)
-                .collapsible(false)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    // The window must wear its FULL content width
-                    // (T15-icone-bis): the egui window opens at its
-                    // default width (340), wider than the widest
-                    // painted row - so the frame shrink-wraps to the
-                    // tip line while a centered row centers on the
-                    // full width, landing ~2.6 px off the painted
-                    // frame. Pinning the min width to the available
-                    // width makes the frame and the centering agree
-                    // exactly.
-                    ui.set_min_width(ui.available_width());
-                    // The tip sentence LEAVES the body (T15-icone-ter,
-                    // reviser: «in mezzo alla schermata è orribile,
-                    // metti il testo come tool tip»): a small round
-                    // info glyph takes the top right corner of the
-                    // popup and speaks the sentence as its tooltip
-                    // (the T15v mechanism).
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(ui.available_width(), 22.0),
-                        egui::Layout::right_to_left(egui::Align::Min),
-                        |ui| {
-                            let info = egui::Button::new(egui::RichText::new("i").strong())
-                                .min_size(egui::vec2(20.0, 20.0))
-                                .corner_radius(10.0);
-                            ui.add(info).on_hover_text(self.tr.settings_tip());
-                        },
-                    );
-                    ui.add_space(2.0);
-                    // The three rows DISTRIBUTE across the popup
-                    // (T15-icone-ter, reviser: «distribuisci meglio il
-                    // testo e le combo che sono allineate bene, ma
-                    // ammassate in mezza finestra»): every label speaks
-                    // from a slot as wide as the widest label (the
-                    // value column stays a column, T15-icone-bis) and
-                    // its combo FILLS the rest of the row, reaching the
-                    // right margin of the frame.
-                    let font_corpo = egui::TextStyle::Body.resolve(ui.style());
-                    let slot = [self.tr.settings_language(), self.tr.settings_theme()]
-                        .iter()
-                        .map(|e| {
-                            ui.fonts(|f| {
-                                f.layout_delayed_color(
-                                    (*e).to_owned(),
-                                    font_corpo.clone(),
-                                    f32::INFINITY,
-                                )
-                                .size()
-                                .x
-                            })
-                        })
-                        .fold(0.0_f32, f32::max)
-                        + ui.spacing().item_spacing.x;
-                    /// One settings row: the label in its fixed slot,
-                    /// the combo filling the rest of the width.
-                    fn riga(
-                        ui: &mut egui::Ui,
-                        slot: f32,
-                        etichetta: &str,
-                        combo: &mut dyn FnMut(&mut egui::Ui),
-                    ) {
-                        let alta = ui.spacing().interact_size.y;
-                        let larghezza = ui.available_width();
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(larghezza, alta),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.allocate_ui(egui::vec2(slot, alta), |ui| {
-                                    ui.set_min_width(slot);
-                                    ui.label(etichetta);
-                                });
-                                combo(ui);
-                            },
-                        );
-                        // A breath between rows (the retired grid
-                        // carried a 10 px vertical spacing; the bare
-                        // row stride measured ~22 px, under the
-                        // T15-icone-bis law of 26).
-                        ui.add_space(7.0);
-                    }
-                    riga(ui, slot, self.tr.settings_language(), &mut |ui| {
-                        egui::ComboBox::from_id_salt("impostazioni-lingua")
-                            .selected_text(bozza.lingua.name())
-                            .width(ui.available_width())
-                            .show_ui(ui, |ui| {
-                                for lingua in Lang::ALL {
-                                    ui.selectable_value(&mut bozza.lingua, lingua, lingua.name());
-                                }
-                            });
-                    });
-                    riga(ui, slot, self.tr.settings_theme(), &mut |ui| {
-                        egui::ComboBox::from_id_salt("impostazioni-tema")
-                            .selected_text(self.tr.settings_theme_name(bozza.tema))
-                            .width(ui.available_width())
-                            .show_ui(ui, |ui| {
-                                for tema in ThemeId::ALL {
-                                    ui.selectable_value(
-                                        &mut bozza.tema,
-                                        tema,
-                                        self.tr.settings_theme_name(tema),
-                                    );
-                                }
-                            });
-                    });
-                    // OK/Cancel stand in the MIDDLE of the popup
-                    // (T15-icone-bis: they were left-aligned). The
-                    // centered parent (`top_down(Align::Center)`,
-                    // the CONVERTI pattern) centers any child
-                    // NARROWER than the row - but `ui.horizontal`
-                    // grabs the full available width, and an
-                    // ANALYTICAL row width (galley + padding) drifts
-                    // a few px from the real button frame. So each
-                    // button is FORCED to its measured size
-                    // (`add_sized`): the row width is then exact by
-                    // construction, the parent centers it exactly,
-                    // and each button centers its own text.
-                    let font = egui::TextStyle::Button.resolve(ui.style());
-                    let pad = ui.style().spacing.button_padding.x;
-                    let tra = ui.style().spacing.item_spacing.x;
-                    let misura = |testo: &str| -> f32 {
-                        ui.fonts(|f| {
-                            f.layout_delayed_color(testo.to_owned(), font.clone(), f32::INFINITY)
-                                .size()
-                                .x
-                        })
-                    };
-                    let w_ok = misura(self.tr.settings_ok()) + 2.0 * pad;
-                    let w_no = misura(self.tr.settings_cancel()) + 2.0 * pad;
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                        let alta = ui.spacing().interact_size.y;
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(w_ok + w_no + tra, alta),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                if ui
-                                    .add_sized(
-                                        [w_ok, alta],
-                                        egui::Button::new(self.tr.settings_ok()),
-                                    )
-                                    .clicked()
-                                {
-                                    premuto_ok = true;
-                                }
-                                if ui
-                                    .add_sized(
-                                        [w_no, alta],
-                                        egui::Button::new(self.tr.settings_cancel()),
-                                    )
-                                    .clicked()
-                                {
-                                    premuto_annulla = true;
-                                }
-                            },
-                        );
-                    });
-                });
-            if premuto_ok {
-                self.bozza = Some(bozza);
-                self.conferma_impostazioni();
-            } else if aperta && !premuto_annulla {
-                // A combo change of THIS pass applies now: the live
-                // preview (the next repaint wears it - the interaction
-                // itself asks for the repaint).
-                if bozza.tema != prima_tema {
-                    self.set_theme(bozza.tema);
-                }
-                if bozza.lingua != prima_lingua {
-                    self.set_language(bozza.lingua);
-                }
-                self.bozza = Some(bozza);
+        // The About popover (§9.3): anchored under the logo, closed
+        // by a click outside or Esc - it replaces the info door of
+        // the retired Settings popup.
+        if self.about_aperto {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.about_aperto = false;
             } else {
-                // Cancel - or the X: the same law, the window goes
-                // back to what it wore at open.
-                self.bozza = Some(bozza);
-                self.annulla_impostazioni();
+                egui::Area::new(egui::Id::new("about"))
+                    .order(egui::Order::Middle)
+                    .fixed_pos(egui::pos2(10.0, 52.0))
+                    .constrain(true)
+                    .show(ctx, |ui| {
+                        egui::Frame::NONE
+                            .fill(self.token.card)
+                            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                            .corner_radius(10.0)
+                            .inner_margin(egui::Margin::same(16))
+                            .shadow(egui::Shadow {
+                                offset: [0, 4],
+                                blur: 16,
+                                spread: 0,
+                                color: Color32::from_black_alpha(60),
+                            })
+                            .show(ui, |ui| {
+                                ui.set_width(340.0);
+                                ui.horizontal(|ui| {
+                                    let logo = egui::Frame::NONE
+                                        .fill(self.token.accent)
+                                        .corner_radius(9.0)
+                                        .inner_margin(egui::Margin::same(8));
+                                    logo.show(ui, |ui| {
+                                        ui.label(
+                                            egui::RichText::new(icone::CONVERTI)
+                                                .family(egui::FontFamily::Name(
+                                                    icone::FAMIGLIA.into(),
+                                                ))
+                                                .size(16.0)
+                                                .color(self.token.on_accent),
+                                        );
+                                    });
+                                    ui.label(
+                                        egui::RichText::new("MantoConvertPdf")
+                                            .family(egui::FontFamily::Name("Inter-Bold".into()))
+                                            .size(16.0),
+                                    );
+                                });
+                                ui.label(
+                                    egui::RichText::new(
+                                        self.tr
+                                            .about_version(env!("CARGO_PKG_VERSION")),
+                                    )
+                                    .family(egui::FontFamily::Monospace)
+                                    .size(12.0)
+                                    .color(self.token.muted),
+                                );
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new(self.tr.about_description())
+                                        .size(12.5)
+                                        .color(self.token.muted),
+                                );
+                                ui.add_space(10.0);
+                                egui::Frame::NONE
+                                    .fill(self.token.field)
+                                    .corner_radius(8.0)
+                                    .inner_margin(egui::Margin::same(10))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(self.tr.about_license())
+                                                    .size(12.5)
+                                                    .color(self.token.muted),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    ui.label(
+                                                        egui::RichText::new("AGPL-3.0")
+                                                            .family(egui::FontFamily::Monospace)
+                                                            .size(12.0),
+                                                    );
+                                                },
+                                            );
+                                        });
+                                        ui.separator();
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(self.tr.about_source())
+                                                    .size(12.5)
+                                                    .color(self.token.muted),
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    ui.hyperlink_to(
+                                                        "GitHub \u{2197}",
+                                                        "https://github.com/heavymanto/Manto.RustPdf",
+                                                    );
+                                                },
+                                            );
+                                        });
+                                    });
+                                ui.add_space(8.0);
+                                ui.hyperlink_to(
+                                    self.tr.about_third_party(),
+                                    "https://github.com/heavymanto/Manto.RustPdf/blob/main/crates/gui/THIRD-PARTY-NOTICES.md",
+                                );
+                            });
+                    });
+                // A click outside the popover closes it.
+                if ctx.input(|i| i.pointer.primary_clicked())
+                    && !ctx.rect_contains_pointer(
+                        egui::LayerId::background(),
+                        egui::Rect::from_min_size(egui::pos2(10.0, 52.0), egui::vec2(372.0, 300.0)),
+                    )
+                    && !ctx.wants_pointer_input()
+                {
+                    self.about_aperto = false;
+                }
             }
         }
+        // The view-switch toast (§7): bottom center, dark card, it
+        // dismisses itself after five seconds or at its Dismiss.
+        if let Some(iniziato) = self.toast_da {
+            if iniziato.elapsed().as_secs() >= 5 {
+                self.toast_da = None;
+            } else {
+                egui::Area::new(egui::Id::new("toast"))
+                    .order(egui::Order::Foreground)
+                    .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -14.0))
+                    .interactable(true)
+                    .show(ctx, |ui| {
+                        egui::Frame::NONE
+                            .fill(Color32::from_rgb(0x1F, 0x24, 0x2C))
+                            .corner_radius(12.0)
+                            .inner_margin(egui::Margin::symmetric(14, 10))
+                            .shadow(egui::Shadow {
+                                offset: [0, 4],
+                                blur: 16,
+                                spread: 0,
+                                color: Color32::from_black_alpha(90),
+                            })
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("\u{1F5D9}")
+                                            .family(egui::FontFamily::Name(icone::FAMIGLIA.into()))
+                                            .size(14.0)
+                                            .color(Color32::from_rgb(0x8E, 0xA6, 0xFF)),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(self.tr.toast_view_switch())
+                                            .size(12.5)
+                                            .color(Color32::from_rgb(0xF1, 0xF3, 0xF7)),
+                                    );
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("\u{2715}")
+                                                    .size(11.0)
+                                                    .color(Color32::from_rgb(0xF1, 0xF3, 0xF7)),
+                                            )
+                                            .fill(Color32::TRANSPARENT),
+                                        )
+                                        .on_hover_text(self.tr.toast_dismiss())
+                                        .clicked()
+                                    {
+                                        self.toast_da = None;
+                                    }
+                                });
+                            });
+                    });
+            }
+        }
+        // The resize handles of the undecorated window (reviser law:
+        // the window behaves like a normal Windows one - resize from
+        // every border and corner).
+        maniglie_del_bordo(ctx);
+    }
+
+    /// The step indicator of the wizard (§3): the three steps
+    /// (`Documents`, `Convert`, `Summary`) as circles and connecting
+    /// lines, derived from the phase. Not clickable, an indicator
+    /// only.
+    fn indicatore_dei_passi(&self, ui: &mut egui::Ui) {
+        let fase = Fase::di(
+            self.session.rows().len(),
+            self.in_corsa,
+            self.corsa_chiusa(),
+        );
+        // The zero-based index of the phase: 0 the review, 1 the
+        // conversion, 2 the summary.
+        let indice = match fase {
+            Fase::Empty | Fase::Ready => 0,
+            Fase::Converting => 1,
+            Fase::Done => 2,
+        };
+        let passi = [
+            (1, self.tr.step_documents()),
+            (2, self.tr.step_convert()),
+            (3, self.tr.step_summary()),
+        ];
+        ui.horizontal(|ui| {
+            for (i, (numero, nome)) in passi.iter().enumerate() {
+                if i > 0 {
+                    // The connecting line: `accent` up to the reached
+                    // step, `strong` after it.
+                    let colore = if i <= indice {
+                        self.token.accent
+                    } else {
+                        self.token.strong
+                    };
+                    let (rett, _) =
+                        ui.allocate_exact_size(egui::vec2(24.0, 2.0), egui::Sense::hover());
+                    ui.painter().rect_filled(rett, 1.0_f32, colore);
+                }
+                // The circle: filled `accent` with the number when
+                // reached, bordered `strong` otherwise.
+                let raggiunto = i <= indice;
+                let cerchio = if raggiunto {
+                    egui::Button::new(
+                        egui::RichText::new(numero.to_string())
+                            .size(11.0)
+                            .color(self.token.on_accent),
+                    )
+                    .min_size(egui::vec2(20.0, 20.0))
+                    .corner_radius(10.0)
+                    .fill(self.token.accent)
+                } else {
+                    egui::Button::new(egui::RichText::new(numero.to_string()).size(11.0))
+                        .min_size(egui::vec2(20.0, 20.0))
+                        .corner_radius(10.0)
+                        .fill(self.token.chrome)
+                        .stroke(egui::Stroke::new(1.0_f32, self.token.strong))
+                };
+                ui.add(cerchio);
+                ui.label(egui::RichText::new(*nome).size(12.0).color(if raggiunto {
+                    self.token.text
+                } else {
+                    self.token.muted
+                }));
+                ui.add_space(6.0);
+            }
+        });
+    }
+
+    /// Whether a run resolved and the summary is still due (the phase
+    /// derivation of `Fase` reads this).
+    fn corsa_chiusa(&self) -> bool {
+        self.ultimo_tempo_ms.is_some() && !self.in_corsa
     }
 
     // --- the native dialogs (Windows only: the stubs keep the crate
@@ -1272,6 +1463,52 @@ fn riga_della_lista(ui: &mut egui::Ui, celle: [&str; 4]) {
             ui.add_sized([larghezza, altezza], egui::Label::new(*testo).truncate());
         }
     });
+}
+
+/// The resize handles of the undecorated window (UX03, reviser law,
+/// 28 nov 2026: the window behaves like a normal Windows one): eight
+/// drag zones on the borders and corners of the screen, each asking
+/// the viewport to begin a resize in its direction and wearing its
+/// resize cursor on hover.
+fn maniglie_del_bordo(ctx: &Context) {
+    let schermo = ctx.screen_rect();
+    let s = 7.0_f32;
+    let lt = schermo.left_top();
+    let rb = schermo.right_bottom();
+    #[rustfmt::skip]
+    let zone = [
+        (egui::Rect::from_min_max(egui::pos2(lt.x + s, lt.y), egui::pos2(rb.x - s, lt.y + s)),
+            egui::ResizeDirection::North, egui::CursorIcon::ResizeNorth),
+        (egui::Rect::from_min_max(egui::pos2(lt.x + s, rb.y - s), egui::pos2(rb.x - s, rb.y)),
+            egui::ResizeDirection::South, egui::CursorIcon::ResizeSouth),
+        (egui::Rect::from_min_max(egui::pos2(lt.x, lt.y + s), egui::pos2(lt.x + s, rb.y - s)),
+            egui::ResizeDirection::West, egui::CursorIcon::ResizeWest),
+        (egui::Rect::from_min_max(egui::pos2(rb.x - s, lt.y + s), egui::pos2(rb.x, rb.y - s)),
+            egui::ResizeDirection::East, egui::CursorIcon::ResizeEast),
+        (egui::Rect::from_min_max(lt, egui::pos2(lt.x + s, lt.y + s)),
+            egui::ResizeDirection::NorthWest, egui::CursorIcon::ResizeNorthWest),
+        (egui::Rect::from_min_max(egui::pos2(rb.x - s, lt.y), egui::pos2(rb.x, lt.y + s)),
+            egui::ResizeDirection::NorthEast, egui::CursorIcon::ResizeNorthEast),
+        (egui::Rect::from_min_max(egui::pos2(lt.x, rb.y - s), egui::pos2(lt.x + s, rb.y)),
+            egui::ResizeDirection::SouthWest, egui::CursorIcon::ResizeSouthWest),
+        (egui::Rect::from_min_max(egui::pos2(rb.x - s, rb.y - s), rb),
+            egui::ResizeDirection::SouthEast, egui::CursorIcon::ResizeSouthEast),
+    ];
+    for (i, (rett, direzione, cursore)) in zone.into_iter().enumerate() {
+        let risposta = egui::Area::new(egui::Id::new("bordo-finestra").with(i))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rett.min)
+            .interactable(true)
+            .show(ctx, |ui| {
+                let (_, risposta) = ui.allocate_exact_size(rett.size(), egui::Sense::drag());
+                risposta
+            })
+            .inner;
+        if risposta.drag_started() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direzione));
+        }
+        risposta.on_hover_cursor(cursore);
+    }
 }
 
 /// The production worker body: the engine is built ONCE (the font

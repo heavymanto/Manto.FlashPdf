@@ -59,8 +59,11 @@ fn run() -> i32 {
     // is worn above, the tint and the layout speak when their views
     // arrive.
     finestra.imposta_preferenze(&settings);
-    // The project icon in the title bar and the taskbar.
+    // The project icon in the title bar and the taskbar. UX03: the
+    // window drops the system decorations - the chrome is ours
+    // (§3), the resize handles and the drag zone live in the shell.
     let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_decorations(false)
         .with_inner_size([1000.0, 700.0])
         .with_min_inner_size([480.0, 320.0])
         .with_title(gui::texts::window_title());

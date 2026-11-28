@@ -55,6 +55,21 @@ pub const OPEN_OUTPUT: &str = "\u{1F4E4}";
 /// setting is gone, the door always wears both).
 pub const CONVERTI: &str = "\u{26A1}";
 
+/// The glyphs of the title bar (UX03, §3). The theme toggle speaks
+/// the OPPOSITE of what is worn - the sun offers the dark theme to a
+/// light window, the crescent moon offers the light one - and both
+/// are emoji, so they speak the icon family. The window commands are
+/// plain typography (they speak the default family).
+pub const SOLE: &str = "\u{2600}";
+/// The crescent moon: the dark window is offered to a light one.
+pub const LUNA: &str = "\u{1F319}";
+/// The en dash of the minimize button.
+pub const MINIMIZZA: &str = "\u{2013}";
+/// The empty square of the maximize button.
+pub const MASSIMIZZA: &str = "\u{25A1}";
+/// The multiplication cross of the close button.
+pub const CHIUDI: &str = "\u{00D7}";
+
 /// The body of an icon button: "icone un po' grandi" (reviser Q3) -
 /// bigger than the 12.5 body of the surface, as big as the CONVERTI
 /// door (`FONTE_CONVERTI`).
