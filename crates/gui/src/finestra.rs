@@ -1508,9 +1508,13 @@ impl Finestra {
         // right of the list, section 6.4; the WIZARD shows it beside
         // the review, section 5.2). One paint, two windows - the
         // panel order law: the side panel claims its strip after the
-        // title bar.
-        let mostra_uscita = self.preferenze.layout == Layout::SingleScreen
-            || self.passo_corrente() == PassoWizard::Revisione;
+        // title bar. §5.2: on a NARROW window the wizard review
+        // stacks - the Output panel leaves the right edge and lands
+        // under the list (the Single screen keeps its side panel).
+        let schermo_stretto = ctx.screen_rect().width() < 760.0;
+        let mostra_uscita = (self.preferenze.layout == Layout::SingleScreen
+            || self.passo_corrente() == PassoWizard::Revisione)
+            && !(self.preferenze.layout == Layout::StepByStep && schermo_stretto);
         if mostra_uscita {
             egui::SidePanel::right("uscita")
                 .frame(
@@ -1574,7 +1578,7 @@ impl Finestra {
                 // same state.
                 match self.passo_corrente() {
                     PassoWizard::Uno => self.zona_del_drop(ui),
-                    PassoWizard::Revisione => self.revisione(ui),
+                    PassoWizard::Revisione => self.revisione(ui, schermo_stretto),
                     PassoWizard::Conversione => self.scheda_della_conversione(ui),
                     PassoWizard::Riepilogo => self.riepilogo(ui),
                 }
@@ -1715,7 +1719,13 @@ impl Finestra {
                                                     2.0_f32,
                                                     self.token.accent,
                                                 ));
-                                            if ui.add(resta).clicked() {
+                                            let risposta = ui.add(resta);
+                                            // §8.2: Cancel wears the
+                                            // DEFAULT FOCUS - Esc
+                                            // and Enter both speak
+                                            // the safe way out.
+                                            risposta.request_focus();
+                                            if risposta.clicked() {
                                                 self.annulla_conferma();
                                             }
                                         },
@@ -2402,7 +2412,7 @@ impl Finestra {
     /// Clear all), the Document/Folder/Size table with the remove
     /// door per row, the drop note at its foot. The Output panel
     /// beside it is the shared `pannello_output`.
-    fn revisione(&mut self, ui: &mut egui::Ui) {
+    fn revisione(&mut self, ui: &mut egui::Ui, stretto: bool) {
         let righe: Vec<(usize, String, Option<String>, Option<u64>)> = self
             .session
             .rows()
@@ -2520,6 +2530,14 @@ impl Finestra {
                     .id_salt("revisione-documenti")
                     .animated(false)
                     .auto_shrink([false, false])
+                    // On a narrow window the Output panel stacks under
+                    // the list: the scroll area leaves it room
+                    // (auto_shrink(false) would eat the whole panel).
+                    .max_height(if stretto {
+                        (ui.available_height() - 430.0).max(120.0)
+                    } else {
+                        f32::INFINITY
+                    })
                     .show(ui, |ui| {
                         for (indice, nome, cartella, dimensione) in &righe {
                             let rimossa = riga_della_revisione(
@@ -2551,6 +2569,12 @@ impl Finestra {
                         .color(self.token.faint),
                 );
             });
+        // §5.2: on a narrow window the Output panel stacks under the
+        // list (the side panel left the right edge).
+        if stretto {
+            ui.add_space(12.0);
+            self.pannello_output(ui);
+        }
     }
 
     /// The converting card (§5.3): the label with the spinner, the
