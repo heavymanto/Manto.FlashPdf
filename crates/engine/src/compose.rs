@@ -5610,6 +5610,10 @@ impl FontTable {
             // flat zone line box is 2355/2048 x 12, gap included).
             ascent_em: f64::from(metrics.hhea.ascender + metrics.hhea.line_gap)
                 / f64::from(metrics.units_per_em),
+            // T31g-1: the gap on its own - the row stacking heights
+            // subtract it (ONE gap per zone line, in the closing
+            // room, never a row height).
+            gap_em: f64::from(metrics.hhea.line_gap) / f64::from(metrics.units_per_em),
             descent_em: f64::from(-metrics.hhea.descender) / f64::from(metrics.units_per_em),
         };
         let mut composed = crate::math::compose_zone(zone, &faces);

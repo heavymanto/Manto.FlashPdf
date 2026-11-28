@@ -142,8 +142,14 @@ pub(crate) struct MathFaces {
     pub lucida: FontFace,
     /// Its render font index.
     pub lucida_font: usize,
-    /// The italic hhea ascent in em (1825/2048 on the real face).
+    /// The italic hhea ascent in em (1825/2048 on the real face) -
+    /// WITH the line gap (T31f): the zone's line rooms read it like
+    /// the text lines do (R-02).
     pub ascent_em: f64,
+    /// The hhea line gap in em (87/2048 on the real face, T31g-1):
+    /// ONE gap per zone line, in the closing room - never a row
+    /// stacking height (the row pitch stays at the bare hhea).
+    pub gap_em: f64,
     /// The italic hhea descent in em, positive down (443/2048).
     pub descent_em: f64,
 }
@@ -702,13 +708,14 @@ impl<'a> Composer<'a> {
                             }
                         }
                     }
-                    // The row heights and the total block height
-                    // (T29d, probe `TMP\t29d\matrix-pitch.txt`): the
-                    // row height is the FLAT HHEA box (LibreOffice
-                    // keeps the rows' font room, 13.29 pt at 12 pt on
-                    // the probe), the row gap is the measured
-                    // MATRIX_ROW_GAP_EM - the COLUMN advance keeps
-                    // the twip G.
+                    // T29d (probe `TMP\t29d\matrix-pitch.txt`): the
+                    // row height is the FLAT HHEA box, the row gap
+                    // the measured MATRIX_ROW_GAP_EM - the COLUMN
+                    // advance keeps the twip G. T31g-1: the row
+                    // height is the BARE room (the line gap is not
+                    // a row height - one gap per zone line, in the
+                    // closing room).
+                    let gap_room = self.faces.gap_em * size_pt;
                     let gap_tw_value = gap_tw(size_tw);
                     let gap = MATRIX_ROW_GAP_EM * size_pt;
                     let mut row_heights: Vec<f64> = Vec::new();
@@ -717,7 +724,7 @@ impl<'a> Composer<'a> {
                             .iter()
                             .map(|cell| {
                                 if cell.row_top_pt.is_finite() {
-                                    cell.row_top_pt + cell.row_bottom_pt
+                                    cell.row_top_pt + cell.row_bottom_pt - gap_room
                                 } else {
                                     cell.top_pt + cell.bottom_pt
                                 }
@@ -808,13 +815,16 @@ impl<'a> Composer<'a> {
                     // measured EQARR_ROW_GAP_EM. T31e (the anchoring
                     // law): the FIRST ROW rides the line baseline
                     // (the m:m law, one column) - the block extends
-                    // below, never centered.
+                    // below, never centered. T31g-1: the row height
+                    // is the BARE room (the line gap is not a row
+                    // height).
+                    let gap_room = self.faces.gap_em * size_pt;
                     let gap = EQARR_ROW_GAP_EM * size_pt;
                     let row_heights: Vec<f64> = row_composers
                         .iter()
                         .map(|row| {
                             if row.row_top_pt.is_finite() {
-                                row.row_top_pt + row.row_bottom_pt
+                                row.row_top_pt + row.row_bottom_pt - gap_room
                             } else {
                                 row.top_pt + row.bottom_pt
                             }
