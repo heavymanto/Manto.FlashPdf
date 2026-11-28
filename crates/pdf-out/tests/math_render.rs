@@ -112,6 +112,7 @@ fn atom(spec: &FaceSpec, text: char, size_pt: f64, x_tw: i32, baseline_pt: f64) 
     RenderMathAtom {
         font: 0,
         size_pt,
+        y_size_pt: size_pt,
         glyph: glyph_id(spec, text),
         text,
         x_tw: Twips::new(x_tw),

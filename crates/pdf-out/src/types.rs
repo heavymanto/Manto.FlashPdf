@@ -247,7 +247,14 @@ pub struct RenderMathAtom {
     /// Index into `RenderDocument::fonts` (the L1 map face).
     pub font: usize,
     /// Body size in pt (R-16 L2: 12.00 fixed, scripts 0.60 x parent).
+    /// The HORIZONTAL scale of the glyph (T31d): a stretched
+    /// delimiter keeps the parent size here.
     pub size_pt: f64,
+    /// The VERTICAL scale in pt (T31d, the grown-delimiter law L2):
+    /// equals `size_pt` on every plain atom; a stretched delimiter
+    /// covers the content vertically at this size while its x
+    /// geometry stays at `size_pt`.
+    pub y_size_pt: f64,
     /// The glyph id in the face (the cmap's own).
     pub glyph: u16,
     /// The source character - the ToUnicode entry of the glyph.

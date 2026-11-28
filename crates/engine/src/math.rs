@@ -230,6 +230,10 @@ enum Start {
 struct AtomDraft {
     font: usize,
     size_pt: f64,
+    /// The vertical scale (T31d, I-07 amendment): equals `size_pt`
+    /// on every plain atom; a stretched delimiter keeps the parent
+    /// x size and covers vertically at this one.
+    y_size_pt: f64,
     glyph: u16,
     text: char,
     x_tw: f64,
@@ -319,6 +323,24 @@ impl<'a> Composer<'a> {
             .max(baseline_pt + self.faces.descent_em * size_pt);
     }
 
+    /// The ink-only tracking of a stretched delimiter (T31d, law L1):
+    /// the vertical extents at the y scale, the horizontal at the
+    /// parent size - never the flat hhea rooms (a scaled delimiter is
+    /// a drawing, not a line-rhythm atom).
+    fn track_ink_only(
+        &mut self,
+        ink: &fonts::GlyphInk,
+        y_size_pt: f64,
+        baseline_pt: f64,
+        ink_x0: f64,
+        ink_x1: f64,
+    ) {
+        self.ink_x0 = self.ink_x0.min(ink_x0);
+        self.ink_x1 = self.ink_x1.max(ink_x1);
+        self.top_pt = self.top_pt.max(-baseline_pt + ink.ink_y1_em * y_size_pt);
+        self.bottom_pt = self.bottom_pt.max(baseline_pt - ink.ink_y0_em * y_size_pt);
+    }
+
     /// Composes one node sequence (R-16 L7): the first node starts
     /// at `start`, every node after it attaches ink-to-ink with G.
     /// Within one text run the merge regime walks the advance
@@ -384,6 +406,7 @@ impl<'a> Composer<'a> {
                         self.atoms.push(AtomDraft {
                             font,
                             size_pt,
+                            y_size_pt: size_pt,
                             glyph: ink.gid,
                             text: character,
                             x_tw: pen,
@@ -568,6 +591,7 @@ impl<'a> Composer<'a> {
                         self.atoms.push(AtomDraft {
                             font: self.faces.regular_font,
                             size_pt: nary_size_pt,
+                            y_size_pt: nary_size_pt,
                             glyph: ink.gid,
                             text: character,
                             x_tw: slot,
@@ -1160,35 +1184,48 @@ impl<'a> Composer<'a> {
             return (anchor, 0.0);
         }
         let target_pt = content_top_pt + content_bottom_pt + 2.0 * DELIM_MARGIN_EM * parent_size_pt;
-        let size_pt = f64::from(round_twips(target_pt / ink_height_em)) / 20.0;
-        let size_tw = size_pt * 20.0;
-        let lsb_tw = ink.ink_x0_em * size_tw;
+        // T31d (L2, the natural width): LibreOffice stretches the
+        // grown delimiter VERTICALLY ONLY (the cases probe: its brace
+        // is 6.62 pt wide at 65 pt tall). The x geometry - lsb, ink
+        // end, advance - stays at the parent size; the y geometry
+        // scales to the cover target.
+        let y_size_pt = f64::from(round_twips(target_pt / ink_height_em)) / 20.0;
+        let parent_size_tw = parent_size_pt * 20.0;
+        let lsb_tw = ink.ink_x0_em * parent_size_tw;
         // The standard pen law after content: ink end + G (of the
-        // parent size) - the scaled lsb; the first atom of the
+        // parent size) - the natural lsb; the first atom of the
         // structure places at the anchor as-is.
         let pen = if after_content {
-            anchor + gap_tw(parent_size_pt * 20.0) - lsb_tw
+            anchor + gap_tw(parent_size_tw) - lsb_tw
         } else {
             anchor
         };
-        // The ink centers coincide: the glyph center sits
-        // `ink_center_em x size` above its own baseline, the content
-        // center `(top - bottom) / 2` above the line baseline.
+        // The ink centers coincide (the T31d errata of the T29
+        // approximation, now measured exactly on the cases probe):
+        // the glyph's ink center sits `ink_center_em x y_size` above
+        // its own baseline, the content center `(top - bottom) / 2`
+        // above the line baseline - the baseline lands DOWN at the
+        // difference (down-positive).
         let content_center_pt = (content_top_pt - content_bottom_pt) / 2.0;
-        let baseline_pt = content_center_pt - ink_center_em * size_pt;
-        let lsb_tw = ink.ink_x0_em * size_tw;
+        let baseline_pt = ink_center_em * y_size_pt - content_center_pt;
         let ink_x0 = pen + lsb_tw;
-        let ink_x1 = pen + ink.ink_x1_em * size_tw;
+        let ink_x1 = pen + ink.ink_x1_em * parent_size_tw;
         self.atoms.push(AtomDraft {
             font: self.faces.regular_font,
-            size_pt,
+            size_pt: parent_size_pt,
+            y_size_pt,
             glyph: ink.gid,
             text: character,
             x_tw: pen,
             baseline_pt,
             advance_em: ink.advance_em,
         });
-        self.track(&ink, size_pt, baseline_pt, ink_x0, ink_x1);
+        // T31d (L1, the flat room): a scaled delimiter is a DRAWING,
+        // not a line-rhythm atom - it tracks its ink (at the y scale
+        // vertically, the parent size horizontally) but NEVER its
+        // flat hhea room (the room of a 25.55 pt brace was ~7.4 pt of
+        // dead ascent per cases zone, the paper drift).
+        self.track_ink_only(&ink, y_size_pt, baseline_pt, ink_x0, ink_x1);
         (ink_x1, baseline_pt)
     }
 
@@ -1265,6 +1302,7 @@ impl<'a> Composer<'a> {
             .map(|atom| RenderMathAtom {
                 font: atom.font,
                 size_pt: atom.size_pt,
+                y_size_pt: atom.y_size_pt,
                 glyph: atom.glyph,
                 text: atom.text,
                 x_tw: Twips::new(twips(atom.x_tw - shift)),

@@ -796,7 +796,12 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 content.set_font(Name(font_name.as_bytes()), round4(atom.size_pt) as f32);
                 let x = round4(atom.x_tw.to_points());
                 let y = ylaw.y(round4(height - baseline - atom.baseline_pt));
-                content.set_text_matrix([1.0, 0.0, 0.0, 1.0, x as f32, y as f32]);
+                // T31d (the grown-delimiter law L2): the vertical
+                // scale rides the Tm's d element - 1.0 on every plain
+                // atom (byte-identical), the y/x ratio of a stretched
+                // delimiter.
+                let sy = (atom.y_size_pt / atom.size_pt) as f32;
+                content.set_text_matrix([1.0, 0.0, 0.0, sy, x as f32, y as f32]);
                 let cid = context.subsets[atom.font]
                     .remapper
                     .get(atom.glyph)

@@ -545,16 +545,21 @@ fn unmapped_characters_are_transparent() {
 
 #[test]
 fn delimiter_zone_scales_the_parens_around_the_content() {
-    // T29 (m:d, 226 instances on the papers): the content `ac`
-    // (ink y [-384, 896] units = [-2.25, 5.25] pt, height 7.5,
-    // center 1.5 above the baseline) composes at the parent size;
-    // each paren scales to cover the content ink plus 2 x 0.1 em of
-    // margin - target 9.9 pt over the 1.125 em glyph = 8.8 pt
-    // (176 tw exactly), the glyph center 0.3125 em above its
-    // baseline puts the paren baseline 1.25 pt ABOVE the line.
-    // Pen: '(' 0 (ink [11, 33]), the content shifted to 33 + 50 -
-    // 15 = 68 ('a' 0 -> 68, 'c' +120 -> 188, ink end 293), ')' at
-    // 293 + 50 - 11 = 332 (ink [343, 365]). Width 365 - 11 = 354.
+    // T29 (m:d, 226 instances on the papers) as amended by T31d: the
+    // content `ac` (ink y [-384, 896] units = [-2.25, 5.25] pt,
+    // height 7.5, center 1.5 above the baseline) composes at the
+    // parent size; each paren covers the content ink plus 2 x 0.1 em
+    // of margin VERTICALLY - target 9.9 pt over the 1.125 em glyph =
+    // the y size 8.8 pt (176 tw exactly) - while the x geometry
+    // stays at the parent size (the golden master stretches its
+    // grown delimiters vertically only, the cases probe). The glyph
+    // center 0.3125 em above its baseline puts the paren baseline
+    // 2.75 - 1.5 = 1.25 pt BELOW the line (the T31d errata of the
+    // T29 sign: the ink centers coincide, down-positive).
+    // Pen: '(' 0 (ink [15, 45] at 12 pt), the content shifted to
+    // 45 + 50 - 15 = 80 ('a' 0 -> 80, 'c' +120 -> 200, ink end 305),
+    // ')' at 305 + 50 - 15 = 340 (ink [355, 385]). Width 385 - 15
+    // = 370.
     let dir = TempDir::new("omml-box-delim");
     let composed = compose(&dir, &paragraph(ZONE_DELIM));
     let math = &math_line(&composed).math[0];
@@ -565,9 +570,9 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         "LiberationSerif",
         1,
         '(',
-        8.8,
-        709,
-        -1.25,
+        12.0,
+        705,
+        1.25,
     );
     atom(
         &composed.document,
@@ -576,7 +581,7 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         2,
         'a',
         12.0,
-        777,
+        785,
         0.0,
     );
     atom(
@@ -586,7 +591,7 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         4,
         'c',
         12.0,
-        897,
+        905,
         0.0,
     );
     atom(
@@ -595,13 +600,18 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         "LiberationSerif",
         2,
         ')',
-        8.8,
-        1041,
-        -1.25,
+        12.0,
+        1045,
+        1.25,
     );
+    // The vertical cover scale (T31d): the parens stretch to 8.8 pt
+    // vertically, the letters stay flat.
+    assert_eq!(math.atoms[0].y_size_pt, 8.8, "the paren y scale");
+    assert_eq!(math.atoms[3].y_size_pt, 8.8, "the paren y scale");
+    assert_eq!(math.atoms[1].y_size_pt, 12.0, "the letters stay flat");
     assert!(math.bars.is_empty());
     assert!(math.unmapped.is_empty());
-    assert_eq!(math.width_tw.get(), 354);
+    assert_eq!(math.width_tw.get(), 370);
 }
 
 #[test]

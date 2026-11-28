@@ -113,7 +113,10 @@ fn the_grown_delimiter_reserves_no_flat_room() {
     let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
     assert_eq!(composed.document.pages.len(), 1, "one page");
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(baseline, 1097, "the line box is the ink, not the brace room");
+    assert_eq!(
+        baseline, 1097,
+        "the line box is the ink, not the brace room"
+    );
 }
 
 /// L2: the x geometry stays at the parent size - the content starts
@@ -128,9 +131,24 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     let brace = &math.atoms[0];
     assert_eq!(brace.text, '(', "the opening delimiter");
     assert_eq!(brace.size_pt, 12.0, "the x size stays the parent size");
-    assert_eq!(brace.baseline_pt, -3.484375, "the cover centers on the content");
-    assert_eq!(math.atoms[1].x_tw.get(), 80, "the content starts at the natural width");
-    assert_eq!(math.atoms[2].x_tw.get(), 80, "the single column aligns the rows");
+    // The cover centers on the content: the ink spans 18.871875 up
+    // .. 9.871875 down (margins 1.2 pt), so the baseline sits
+    // 3.484375 DOWN (the T31d errata of the T29 sign).
+    assert!(
+        (brace.baseline_pt - 3.484375).abs() < 1e-9,
+        "the cover centers on the content: {}",
+        brace.baseline_pt
+    );
+    assert_eq!(
+        math.atoms[1].x_tw.get() - math.atoms[0].x_tw.get(),
+        80,
+        "the b pen: the natural brace ink end (45) + G (50) - the cell's own lsb (15)"
+    );
+    assert_eq!(
+        math.atoms[2].x_tw.get(),
+        math.atoms[1].x_tw.get(),
+        "the single column aligns the rows"
+    );
     assert_eq!(math.width_tw.get(), 170, "the zone width");
 }
 
@@ -142,7 +160,10 @@ fn the_stretched_delimiter_carries_its_y_scale() {
     let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
     let math = zone(&composed);
     assert_eq!(math.atoms[0].y_size_pt, 25.55, "the vertical cover scale");
-    assert_eq!(math.atoms[1].y_size_pt, 12.0, "the plain atoms are unstretched");
+    assert_eq!(
+        math.atoms[1].y_size_pt, 12.0,
+        "the plain atoms are unstretched"
+    );
 }
 
 /// The matrix centering pin (the m:m law, unchanged): the rows sit
@@ -163,8 +184,10 @@ fn the_matrix_rows_stay_centered() {
         "row 2 below: {}",
         math.atoms[2].baseline_pt
     );
-    assert_eq!(
-        math.atoms[1].baseline_pt, -math.atoms[2].baseline_pt,
-        "the rows sit symmetric"
+    assert!(
+        (math.atoms[1].baseline_pt + math.atoms[2].baseline_pt).abs() < 1e-9,
+        "the rows sit symmetric: {} vs {}",
+        math.atoms[1].baseline_pt,
+        math.atoms[2].baseline_pt
     );
 }
