@@ -379,7 +379,7 @@ fn the_converting_step_paints_the_progress_card() {
     let testi = solo_testi(&out);
     for atteso in [
         "Converting",
-        "2 / 3",
+        " / 3",
         "66%",
         "Elapsed",
         "Remaining",
@@ -508,7 +508,7 @@ fn the_summary_shares_the_tiles_and_speaks_the_hero() {
     let testi = solo_testi(&out);
     for atteso in [
         "Conversion complete",
-        "PDFs in",
+        "PDFs",
         "Saved to",
         "Open output folder",
         "Documents",

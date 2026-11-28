@@ -118,6 +118,10 @@ pub struct Row {
     pub reason: Option<String>,
     /// The wall-clock conversion time.
     pub ms: Option<u128>,
+    /// The byte size of the input at add time (UX05 §5.2: the Size
+    /// column of the review). `None` when the file could not be
+    /// measured (it vanished between the drop and the read).
+    pub size: Option<u64>,
 }
 
 /// The state of the run.
@@ -646,9 +650,72 @@ impl Session {
             status: RowStatus::Pending,
             reason: None,
             ms: None,
+            size: std::fs::metadata(path).map(|m| m.len()).ok(),
         });
         self.rows.push(row);
         self.row_paths.push(path.to_owned());
+    }
+
+    /// The folder a row speaks in the review table (UX05 §5.2): a
+    /// file discovered in a dropped folder speaks its path RELATIVE
+    /// to that root ("." when it sits in the root itself); a file
+    /// added by hand speaks its parent directory. `None` when the
+    /// index is out of range.
+    pub fn row_folder(&self, indice: usize) -> Option<String> {
+        let path = self.row_paths.get(indice)?;
+        for input in &self.inputs {
+            match input {
+                Input::File(mano) if mano == path => {
+                    return Some(
+                        mano.parent()
+                            .map(|dir| dir.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                    );
+                }
+                Input::Folder { root, files, .. } if files.iter().any(|f| f == path) => {
+                    let relativo = path.strip_prefix(root).ok()?;
+                    let dir = relativo.parent()?;
+                    return Some(if dir.as_os_str().is_empty() {
+                        ".".to_owned()
+                    } else {
+                        dir.to_string_lossy().into_owned()
+                    });
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// How many folder inputs feed the list (UX05 §5.2: the "{k}
+    /// folders" of the review header).
+    pub fn folders_count(&self) -> usize {
+        self.inputs
+            .iter()
+            .filter(|input| matches!(input, Input::Folder { .. }))
+            .count()
+    }
+
+    /// Removes one row (UX05 §5.2: the × of the review table). The
+    /// removal reaches the INPUT - a hand file leaves its input, a
+    /// discovered file leaves its folder snapshot - so a refresh
+    /// cannot resurrect it, and the plan follows the list. An
+    /// out-of-range index removes nothing.
+    pub fn rimuovi(&mut self, indice: usize) -> bool {
+        if indice >= self.rows.len() {
+            return false;
+        }
+        let path = self.row_paths.remove(indice);
+        self.rows.remove(indice);
+        self.inputs
+            .retain(|input| !matches!(input, Input::File(mano) if *mano == path));
+        for input in &mut self.inputs {
+            if let Input::Folder { files, .. } = input {
+                files.retain(|f| *f != path);
+            }
+        }
+        self.rebuild();
+        true
     }
 
     /// The discovery-relevant half of the current options.

@@ -194,8 +194,10 @@ fn the_first_step_is_one_drop_zone_between_the_bars() {
         indietro.top()
     );
     // No input row and no table: the words of the Single screen's
-    // toolbar and of the list never paint here.
-    for assente in ["Filter by name", "Document", "Add more", "Output"] {
+    // toolbar and of the review never paint here (the step indicator
+    // of the title bar legitimately says "Documents" - that is the
+    // chrome, not the content).
+    for assente in ["Filter by name", "Add more", "Output", "Folder"] {
         assert!(
             !testi_passo.iter().any(|(t, _, _)| t.contains(assente)),
             "the first step carries no {assente:?}: {:?}",
@@ -314,7 +316,10 @@ fn the_old_fused_strip_never_speaks_again() {
     );
     let striscia = rettangoli_pieni(&out)
         .into_iter()
-        .filter(|r| (40.0..500.0).contains(&r.width()) && r.top() > 630.0)
+        // A bar is a THIN filled rect; the Convert door of the
+        // navigation bar lives in the same band and is a door, not a
+        // bar.
+        .filter(|r| (40.0..500.0).contains(&r.width()) && r.height() < 15.0 && r.top() > 630.0)
         .collect::<Vec<_>>();
     assert!(
         striscia.is_empty(),

@@ -77,6 +77,36 @@ pub enum ToUi {
 /// one - the marshalling laws do not need an engine.
 pub type CorpoDelWorker = Arc<dyn Fn(Receiver<BatchPlan>, Sender<ToUi>, Context) + Send + Sync>;
 
+/// The manual step of the wizard (UX05 §5.2): the override the Back
+/// doors set. `Uno` is the drop zone with the list intact;
+/// `Revisione` is the list with the Output panel (also the landing
+/// of Back to list from the summary).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PassoManuale {
+    /// The drop zone, list intact.
+    Uno,
+    /// The review (list + Output panel).
+    Revisione,
+}
+
+/// The screen the wizard shows (UX05 §5): the derived phase plus the
+/// manual override and the skip law, all in one place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PassoWizard {
+    /// The drop zone.
+    Uno,
+    /// The review: list card + Output panel.
+    Revisione,
+    /// The converting card.
+    Conversione,
+    /// The summary.
+    Riepilogo,
+}
+
+/// The skip threshold of the converting step (§5.3): a run under it
+/// never lingers on step 2 - the speed is the message.
+pub const SOGLIA_PASSO_2_MS: u64 = 1000;
+
 /// The window of `MantoConvertPdf-GUI.exe`.
 pub struct Finestra {
     /// The session this window presents (I-13 layer 1, injected).
@@ -136,6 +166,16 @@ pub struct Finestra {
     /// The `Clear destination folder first` flag (§8.1): it refuses
     /// to stay on while the PDFs are saved next to their documents.
     pulisce_destinazione: bool,
+    /// The manual step of the wizard (UX05 §5.2): Back from the
+    /// review returns to the drop zone WITHOUT emptying the list,
+    /// and Back to list returns from the summary to the review.
+    /// `None` when the derived phase decides the screen.
+    passo_manuale: Option<PassoManuale>,
+    /// The skip threshold of the converting step (§5.3, "lotti molto
+    /// veloci"): a run that resolves under it never shows step 2 -
+    /// the wizard walks from the review straight to the summary. A
+    /// door moves it so the tests can make the skip certain.
+    soglia_passo_2_ms: u64,
     /// The preferences the window wears (UX02): the persisted set,
     /// kept in step by every door that changes one of them - every
     /// chrome door persists on the spot.
@@ -189,6 +229,8 @@ impl Finestra {
             toast_da: None,
             filtro_stato: FiltroStato::All,
             pulisce_destinazione: false,
+            passo_manuale: None,
+            soglia_passo_2_ms: SOGLIA_PASSO_2_MS,
             preferenze: Settings::DEFAULT,
             percorso_impostazioni: Settings::path(),
             worker: None,
@@ -298,6 +340,73 @@ impl Finestra {
         self.pulisce_destinazione && self.preferenze.destination != Destinazione::StessaCartella
     }
 
+    // --- the wizard doors (UX05, section 5) ---
+
+    /// The Back door of the review (§5.2): returns to the drop zone
+    /// WITHOUT emptying the list - the list is the state, the step
+    /// is the view.
+    pub fn torna_al_passo_uno(&mut self) {
+        self.passo_manuale = Some(PassoManuale::Uno);
+    }
+
+    /// The Next door of the drop zone and the Back to list door of
+    /// the summary (§5.1/§5.4): both land on the review.
+    pub fn torna_alla_revisione(&mut self) {
+        self.passo_manuale = Some(PassoManuale::Revisione);
+    }
+
+    /// The remove door of a review row (§5.2): the row leaves the
+    /// list and the plan, and a refresh cannot resurrect it.
+    pub fn rimuovi_documento(&mut self, indice: usize) {
+        self.session.rimuovi(indice);
+    }
+
+    /// The skip threshold of the converting step (§5.3): a test door
+    /// that makes the skip certain (or immediate).
+    pub fn imposta_soglia_passo_2(&mut self, ms: u64) {
+        self.soglia_passo_2_ms = ms;
+    }
+
+    /// The skip threshold the window wears.
+    pub fn soglia_passo_2(&self) -> u64 {
+        self.soglia_passo_2_ms
+    }
+
+    /// The screen the wizard shows (§5): the derived phase, the
+    /// manual override, and the skip law in one place. A run under
+    /// the threshold keeps the review on screen - the converting
+    /// card never flashes.
+    fn passo_corrente(&self) -> PassoWizard {
+        if let Some(passo) = self.passo_manuale {
+            return match passo {
+                PassoManuale::Uno => PassoWizard::Uno,
+                PassoManuale::Revisione => PassoWizard::Revisione,
+            };
+        }
+        match Fase::di(
+            self.session.rows().len(),
+            self.in_corsa,
+            self.corsa_chiusa(),
+        ) {
+            Fase::Empty => PassoWizard::Uno,
+            Fase::Ready => PassoWizard::Revisione,
+            Fase::Converting => {
+                let sotto_soglia = self
+                    .corsa_iniziata
+                    .map(|iniziata| {
+                        (iniziata.elapsed().as_millis() as u64) < self.soglia_passo_2_ms
+                    })
+                    .unwrap_or(false);
+                if sotto_soglia {
+                    PassoWizard::Revisione
+                } else {
+                    PassoWizard::Conversione
+                }
+            }
+            Fase::Done => PassoWizard::Riepilogo,
+        }
+    }
+
     /// The New batch door (§8.3): the list empties, the phase starts
     /// over, the run memory goes. The options stay - they shape the
     /// NEXT adds.
@@ -305,6 +414,8 @@ impl Finestra {
         self.session.svuota();
         self.filtro_stato = FiltroStato::All;
         self.ultimo_tempo_ms = None;
+        // The wizard returns to its first step with the empty list.
+        self.passo_manuale = None;
         self.corsa_iniziata = None;
         self.rivela = None;
         self.pulisce_destinazione = false;
@@ -426,6 +537,11 @@ impl Finestra {
     pub fn aggiungi(&mut self, percorsi: &[PathBuf]) {
         if let Err(errore) = self.session.add_paths(percorsi) {
             self.parla_di(errore);
+        }
+        // A new add walks the wizard back to the review: the list
+        // grew, the drop zone has nothing more to say.
+        if !self.session.rows().is_empty() {
+            self.passo_manuale = None;
         }
     }
 
@@ -575,6 +691,8 @@ impl Finestra {
         self.in_corsa = true;
         self.session.start_run();
         self.corsa_iniziata = Some(Instant::now());
+        // The run owns the screen now: the manual step goes.
+        self.passo_manuale = None;
     }
 
     // --- internals ---
@@ -741,6 +859,14 @@ impl Finestra {
         // home since the last pass folds into the session now (the
         // repaint request is what woke the window).
         self.scarica();
+        // The throttled repaint of an open run (UX05 §5.3, the law
+        // of section 4): the window asks for the NEXT pass within
+        // 50 ms while converting - never one redraw per file, the
+        // interface must not slow the engine. The rare closures
+        // (report, failures) still knock at once from the worker.
+        if self.in_corsa {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         // The X is inert while a run is in flight (reviser law: no
         // torn runs, no queue).
         if self.in_corsa && ctx.input(|i| i.viewport().close_requested()) {
@@ -852,14 +978,9 @@ impl Finestra {
                                     ui.add_enabled(false, egui::Button::new(self.tr.convert()));
                                 }
                                 Fase::Ready => {
-                                    let porta = egui::Button::new(
-                                        egui::RichText::new(format!(
-                                            "{} {}",
-                                            icone::CONVERTI,
-                                            self.tr.action_convert_n(self.session.rows().len())
-                                        ))
-                                        .color(self.token.on_accent),
-                                    )
+                                    let porta = egui::Button::new(self.etichetta_converti(
+                                        &self.tr.action_convert_n(self.session.rows().len()),
+                                    ))
                                     .min_size(egui::vec2(0.0, 34.0))
                                     .corner_radius(8.0)
                                     .fill(self.token.accent);
@@ -906,60 +1027,23 @@ impl Finestra {
                     });
                 });
         } else {
-            egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-                ui.set_min_height(26.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // The elapsed time of the run: live while it is open,
-                    // the final one of the last run afterwards.
-                    if let Some(testo) = self.testo_tempo() {
-                        ui.label(testo);
-                    }
-                    // The bar owns its width: without one the widget
-                    // collapses to a dot (the T15r sonda caught it). The
-                    // percent speaks in the counter, not twice. The bar
-                    // and the counter speak about a RUN: at rest (queue
-                    // loaded, no run yet) the strip carries the message
-                    // only - the probe on the real window caught the
-                    // zero-progress pill painting its minimum fill with
-                    // nothing to say.
-                    let avanzamento = self.session.progress();
-                    if avanzamento.state != crate::core::RunState::Idle {
-                        let barra = if self.in_fusione() {
-                            egui::ProgressBar::new(0.0)
-                                .animate(true)
-                                .desired_width(140.0)
-                        } else {
-                            let frazione = if avanzamento.total == 0 {
-                                0.0
-                            } else {
-                                avanzamento.done as f32 / avanzamento.total as f32
-                            };
-                            egui::ProgressBar::new(frazione).desired_width(140.0)
-                        };
-                        ui.add(barra);
-                        // The processed counter: "Elaborati: 12/50 | 24%".
-                        if avanzamento.total > 0 {
-                            ui.label(self.tr.processed_count(avanzamento.done, avanzamento.total));
-                        }
-                    }
-                    // The message fills what remains of the row, clipped
-                    // at the counter's edge (a long summary line is cut,
-                    // never pushed under the cluster).
-                    let line = self.session.status_text();
-                    let color = self.status_color(self.session.status_state());
-                    let larghezza = ui.available_width().max(0.0);
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(larghezza, 20.0), egui::Sense::hover());
-                    let pittore = ui.painter().with_clip_rect(rect);
-                    pittore.text(
-                        rect.left_center() + egui::vec2(8.0, 0.0),
-                        Align2::LEFT_CENTER,
-                        line,
-                        FontId::default(),
-                        color,
-                    );
+            // The navigation bar of the wizard (UX05, section 5):
+            // fixed at the bottom, on `chrome` with a top border -
+            // Back at the left edge, the state text in muted, the
+            // flexible space, the hint and the primary door at the
+            // right edge.
+            egui::TopBottomPanel::bottom("navigazione")
+                .frame(
+                    egui::Frame::NONE
+                        .fill(self.token.chrome)
+                        .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                        .inner_margin(egui::Margin::symmetric(24, 14)),
+                )
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        self.barra_di_navigazione(ui, ctx);
+                    });
                 });
-            });
         }
         // The output zone. Single screen (§6.1/§6.4): the Output card
         // on the RIGHT of the list. Wizard: the T15x bottom stack
@@ -1142,202 +1226,112 @@ impl Finestra {
                     });
                 });
             });
-        // The output zone: the wizard keeps the T15x bottom stack
-        // (UX05 owns its review screen). The Single screen paints its
-        // Output card as a side panel AFTER the title bar - egui panels
-        // claim their strip in call order, and the bar comes first.
-        if self.preferenze.layout != Layout::SingleScreen {
-            egui::TopBottomPanel::bottom("uscita").show(ctx, |ui| {
+        // The input zone (T15w) belongs to the Single screen only (UX05:
+        // the wizard speaks its own doors - the drop zone in the
+        // first step, the review header in 1b).
+        if self.preferenze.layout == Layout::SingleScreen {
+            // The input zone (T15w): every input door on ONE top row -
+            // add documents, add folder, the filter with its recursion
+            // flag, refresh, and the settings door at the far right.
+            // Nothing about the OUTPUT lives here anymore: the queue
+            // feeds from the top, the run is decided below the list.
+            egui::TopBottomPanel::top("azioni").show(ctx, |ui| {
                 egui::Frame::NONE.inner_margin(6.0).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let testo = self.token.text;
-                        etichette_fisse(ui, testo, |ui| {
-                            ui.radio_value(&mut self.unione, false, self.tr.separate());
-                            ui.radio_value(&mut self.unione, true, self.tr.merge());
-                            if ui
-                                .checkbox(&mut self.salta_esistenti, self.tr.skip_existing())
-                                .changed()
-                            {
-                                self.imposta_salta_esistenti(self.salta_esistenti);
-                            }
-                        });
-                    });
-                    ui.add_space(2.0);
-                    ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .add_enabled(
-                                    self.rivela.is_some(),
-                                    egui::Button::new(self.tr.open_output()),
-                                )
-                                .on_hover_text(self.tr.open_output_tip())
-                                .clicked()
-                            {
-                                self.apri_uscita();
-                            }
-                            if ui
-                                .add(egui::Button::new(self.tr.choose_output()))
-                                .on_hover_text(self.tr.choose_output_tip())
-                                .clicked()
-                            {
-                                self.scegli_uscita();
-                            }
-                            // The destination line fills the rest of the
-                            // row, cut at the doors' edge (a long path
-                            // never pushes them away) - and it SPEAKS
-                            // FROM THE LEFT (T15z, the reviser's
-                            // correction): a label inherits the layout
-                            // direction of its ui, so a right-to-left row
-                            // would right-justify the text against the
-                            // doors; the text is allocated in its own
-                            // left-to-right rect and starts where the row
-                            // starts.
-                            let testo = self.tr.output_row(self.session.output());
-                            let larghezza = ui.available_width().max(0.0);
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(larghezza, ui.spacing().interact_size.y),
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    ui.add(egui::Label::new(testo).truncate());
-                                },
-                            );
-                        });
-                    });
-                    ui.add_space(4.0);
-                    // "CONVERTI grande in centro": a bigger font and a
-                    // floor size make the door of the whole window, and it
-                    // stands in the middle of the zone. The door wears its
-                    // bolt BESIDE its word (T15-icone-ter, and UX01 makes
-                    // it the design - the button style setting is gone):
-                    // one galley, the glyph in the icon family, both
-                    // sections at the door body. The sections carry a
-                    // PLACEHOLDER color: the button replaces it with its
-                    // own live text color (idle or hovered) at paint time.
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                        let mut porta = egui::text::LayoutJob::default();
-                        porta.append(
-                            icone::CONVERTI,
-                            0.0,
-                            egui::TextFormat::simple(
-                                egui::FontId::new(
-                                    FONTE_CONVERTI,
-                                    egui::FontFamily::Name(icone::FAMIGLIA.into()),
-                                ),
-                                Color32::PLACEHOLDER,
-                            ),
-                        );
-                        porta.append(
-                            format!(" {}", self.tr.convert()).as_str(),
-                            0.0,
-                            egui::TextFormat::simple(
-                                egui::FontId::new(FONTE_CONVERTI, egui::FontFamily::Proportional),
-                                Color32::PLACEHOLDER,
-                            ),
-                        );
-                        let converti = egui::Button::new(porta).min_size(egui::vec2(130.0, 36.0));
                         if ui
-                            .add_enabled(!self.in_corsa, converti)
-                            .on_hover_text(self.tr.convert_tip())
+                            .add(egui::Button::new(self.tr.add_files()))
+                            .on_hover_text(self.tr.add_files_tip())
                             .clicked()
                         {
-                            self.converti(ctx);
+                            self.aggiungi_file();
+                        }
+                        if ui
+                            .add(egui::Button::new(self.tr.add_folder()))
+                            .on_hover_text(self.tr.add_folder_tip())
+                            .clicked()
+                        {
+                            self.aggiungi_cartella();
+                        }
+                        ui.separator();
+                        // The pills of the status filter (§6.3): five
+                        // voices with their live counts, the active one
+                        // on `bg`. Single screen only - the wizard table
+                        // shows everything.
+                        if self.preferenze.layout == Layout::SingleScreen {
+                            for filtro in FiltroStato::ALL {
+                                let attivo = self.filtro_stato == filtro;
+                                let conteggio = self.conteggio(filtro);
+                                let voce = egui::Button::new(
+                                    egui::RichText::new(format!(
+                                        "{} {conteggio}",
+                                        self.tr.pill(filtro)
+                                    ))
+                                    .size(12.0)
+                                    .color(if attivo {
+                                        self.token.text
+                                    } else {
+                                        self.token.muted
+                                    }),
+                                )
+                                .min_size(egui::vec2(0.0, 24.0))
+                                .corner_radius(999.0)
+                                .fill(if attivo {
+                                    self.token.bg
+                                } else {
+                                    self.token.chrome
+                                })
+                                .stroke(egui::Stroke::new(1.0_f32, self.token.border));
+                                if ui.add(voce).clicked() {
+                                    self.imposta_filtro_stato(filtro);
+                                }
+                            }
+                            ui.separator();
+                        }
+                        ui.label(self.tr.filter_label());
+                        let campo_filtro = ui
+                            .add(egui::TextEdit::singleline(&mut self.filtro).desired_width(110.0));
+                        if campo_filtro.changed() {
+                            self.applica_opzioni();
+                        }
+                        // The Enter law of the field (the reviser's ask,
+                        // 21 Nov 2026): with text in it, Enter speaks as
+                        // the refresh button; an empty field stays silent.
+                        if campo_filtro.lost_focus()
+                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                        {
+                            self.conferma_filtro();
+                        }
+                        // T15v law, applied here too: the recursion
+                        // checkbox paints no frame of its own, so its
+                        // label keeps the text color on hover.
+                        let testo = self.token.text;
+                        etichette_fisse(ui, testo, |ui| {
+                            if ui
+                                .checkbox(&mut self.ricorsivo, self.tr.recursive())
+                                .changed()
+                            {
+                                self.applica_opzioni();
+                            }
+                        });
+                        if ui
+                            .add(egui::Button::new(self.tr.refresh()))
+                            .on_hover_text(self.tr.refresh_tip())
+                            .clicked()
+                        {
+                            self.aggiorna();
                         }
                     });
                 });
             });
         }
-        // The input zone (T15w): every input door on ONE top row -
-        // add documents, add folder, the filter with its recursion
-        // flag, refresh, and the settings door at the far right.
-        // Nothing about the OUTPUT lives here anymore: the queue
-        // feeds from the top, the run is decided below the list.
-        egui::TopBottomPanel::top("azioni").show(ctx, |ui| {
-            egui::Frame::NONE.inner_margin(6.0).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if ui
-                        .add(egui::Button::new(self.tr.add_files()))
-                        .on_hover_text(self.tr.add_files_tip())
-                        .clicked()
-                    {
-                        self.aggiungi_file();
-                    }
-                    if ui
-                        .add(egui::Button::new(self.tr.add_folder()))
-                        .on_hover_text(self.tr.add_folder_tip())
-                        .clicked()
-                    {
-                        self.aggiungi_cartella();
-                    }
-                    ui.separator();
-                    // The pills of the status filter (§6.3): five
-                    // voices with their live counts, the active one
-                    // on `bg`. Single screen only - the wizard table
-                    // shows everything.
-                    if self.preferenze.layout == Layout::SingleScreen {
-                        for filtro in FiltroStato::ALL {
-                            let attivo = self.filtro_stato == filtro;
-                            let conteggio = self.conteggio(filtro);
-                            let voce = egui::Button::new(
-                                egui::RichText::new(format!(
-                                    "{} {conteggio}",
-                                    self.tr.pill(filtro)
-                                ))
-                                .size(12.0)
-                                .color(if attivo {
-                                    self.token.text
-                                } else {
-                                    self.token.muted
-                                }),
-                            )
-                            .min_size(egui::vec2(0.0, 24.0))
-                            .corner_radius(999.0)
-                            .fill(if attivo {
-                                self.token.bg
-                            } else {
-                                self.token.chrome
-                            })
-                            .stroke(egui::Stroke::new(1.0_f32, self.token.border));
-                            if ui.add(voce).clicked() {
-                                self.imposta_filtro_stato(filtro);
-                            }
-                        }
-                        ui.separator();
-                    }
-                    ui.label(self.tr.filter_label());
-                    let campo_filtro =
-                        ui.add(egui::TextEdit::singleline(&mut self.filtro).desired_width(110.0));
-                    if campo_filtro.changed() {
-                        self.applica_opzioni();
-                    }
-                    // The Enter law of the field (the reviser's ask,
-                    // 21 Nov 2026): with text in it, Enter speaks as
-                    // the refresh button; an empty field stays silent.
-                    if campo_filtro.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        self.conferma_filtro();
-                    }
-                    // T15v law, applied here too: the recursion
-                    // checkbox paints no frame of its own, so its
-                    // label keeps the text color on hover.
-                    let testo = self.token.text;
-                    etichette_fisse(ui, testo, |ui| {
-                        if ui
-                            .checkbox(&mut self.ricorsivo, self.tr.recursive())
-                            .changed()
-                        {
-                            self.applica_opzioni();
-                        }
-                    });
-                    if ui
-                        .add(egui::Button::new(self.tr.refresh()))
-                        .on_hover_text(self.tr.refresh_tip())
-                        .clicked()
-                    {
-                        self.aggiorna();
-                    }
-                });
-            });
-        });
-        if self.preferenze.layout == Layout::SingleScreen {
+        // The Output panel (UX05: the SINGLE screen keeps it at the
+        // right of the list, section 6.4; the WIZARD shows it beside
+        // the review, section 5.2). One paint, two windows - the
+        // panel order law: the side panel claims its strip after the
+        // title bar.
+        let mostra_uscita = self.preferenze.layout == Layout::SingleScreen
+            || self.passo_corrente() == PassoWizard::Revisione;
+        if mostra_uscita {
             egui::SidePanel::right("uscita")
                 .frame(
                     egui::Frame::NONE
@@ -1347,155 +1341,7 @@ impl Finestra {
                 .resizable(false)
                 .show(ctx, |ui| {
                     ui.set_min_width(320.0);
-                    egui::Frame::NONE
-                        .fill(self.token.card)
-                        .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                        .corner_radius(14.0)
-                        .inner_margin(egui::Margin::same(16))
-                        .show(ui, |ui| {
-                            // The title.
-                            ui.label(
-                                egui::RichText::new(self.tr.output_title())
-                                    .family(egui::FontFamily::Name("Inter-SemiBold".into()))
-                                    .size(16.0),
-                            );
-                            ui.add_space(10.0);
-                            // The mode: two selectable cards (§5.2).
-                            ui.label(
-                                egui::RichText::new(self.tr.output_mode())
-                                    .size(12.0)
-                                    .color(self.token.muted),
-                            );
-                            ui.add_space(4.0);
-                            let carte = [
-                                (
-                                    false,
-                                    self.tr.output_per_doc(),
-                                    self.tr.output_per_doc_desc(),
-                                ),
-                                (true, self.tr.output_merged(), self.tr.output_merged_desc()),
-                            ];
-                            for (unito, titolo, descrizione) in carte {
-                                let scelto = self.unione == unito;
-                                egui::Frame::NONE
-                                    .fill(if scelto {
-                                        self.token.accent_soft
-                                    } else {
-                                        self.token.field
-                                    })
-                                    .stroke(egui::Stroke::new(
-                                        if scelto { 1.5_f32 } else { 1.0_f32 },
-                                        if scelto {
-                                            self.token.accent
-                                        } else {
-                                            self.token.border
-                                        },
-                                    ))
-                                    .corner_radius(10.0)
-                                    .inner_margin(egui::Margin::same(10))
-                                    .show(ui, |ui| {
-                                        ui.set_min_width(ui.available_width());
-                                        ui.vertical(|ui| {
-                                            let carta = egui::Button::new(
-                                                egui::RichText::new(titolo).size(13.0).color(
-                                                    if scelto {
-                                                        self.token.text
-                                                    } else {
-                                                        self.token.muted
-                                                    },
-                                                ),
-                                            )
-                                            .fill(Color32::TRANSPARENT);
-                                            if ui.add(carta).on_hover_text(descrizione).clicked() {
-                                                self.imposta_unione(unito);
-                                            }
-                                            ui.label(
-                                                egui::RichText::new(descrizione)
-                                                    .size(11.5)
-                                                    .color(self.token.faint),
-                                            );
-                                        });
-                                    });
-                                ui.add_space(6.0);
-                            }
-                            ui.add_space(6.0);
-                            // The destination row (§5.2): the choice in
-                            // mono, the Choose door on the right.
-                            ui.label(
-                                egui::RichText::new(self.tr.output_destination())
-                                    .size(12.0)
-                                    .color(self.token.muted),
-                            );
-                            ui.add_space(4.0);
-                            ui.horizontal(|ui| {
-                                let percorso = match &self.preferenze.destination {
-                                    Destinazione::StessaCartella => {
-                                        self.tr.output_same_folder().to_owned()
-                                    }
-                                    Destinazione::Cartella(dir) => {
-                                        dir.to_string_lossy().into_owned()
-                                    }
-                                };
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(percorso)
-                                            .family(egui::FontFamily::Monospace)
-                                            .size(11.5)
-                                            .color(self.token.text),
-                                    )
-                                    .truncate(),
-                                );
-                                if ui.add(egui::Button::new(self.tr.action_choose())).clicked() {
-                                    self.scegli_uscita();
-                                }
-                            });
-                            ui.add_space(10.0);
-                            // The existing-files flags (§5.2/§8.1).
-                            ui.label(
-                                egui::RichText::new(self.tr.existing_title())
-                                    .size(12.0)
-                                    .color(self.token.muted),
-                            );
-                            ui.add_space(4.0);
-                            let mut sovrascrive = !self.salta_esistenti;
-                            if ui
-                                .checkbox(&mut sovrascrive, self.tr.existing_overwrite())
-                                .changed()
-                            {
-                                self.imposta_salta_esistenti(!sovrascrive);
-                            }
-                            ui.label(
-                                egui::RichText::new(self.tr.existing_overwrite_desc())
-                                    .size(11.5)
-                                    .color(self.token.faint),
-                            );
-                            ui.add_space(6.0);
-                            let accanto =
-                                self.preferenze.destination == Destinazione::StessaCartella;
-                            let mut pulisce = self.pulisce_destinazione;
-                            let casella = ui
-                                .add_enabled(
-                                    !accanto,
-                                    egui::Checkbox::new(&mut pulisce, self.tr.existing_clear()),
-                                )
-                                .on_hover_text(self.tr.existing_clear_desc());
-                            if casella.changed() {
-                                self.imposta_svuota_destinazione(pulisce);
-                            }
-                            ui.label(
-                                egui::RichText::new(self.tr.existing_clear_desc())
-                                    .size(11.5)
-                                    .color(self.token.faint),
-                            );
-                            if accanto {
-                                ui.add_space(2.0);
-                                ui.label(
-                                    egui::RichText::new(self.tr.existing_clear_disabled())
-                                        .size(11.5)
-                                        .color(self.token.faint),
-                                );
-                            }
-                        });
+                    self.pannello_output(ui);
                 });
         }
         // The rows: a pure carving of the session (name, outcome,
@@ -1513,88 +1359,46 @@ impl Finestra {
         // T15e column widths). A cell longer than its slot is cut at
         // the slot edge (truncate), it cannot push the next column.
         egui::CentralPanel::default().show(ctx, |ui| {
-            // The metric tiles of the Single screen (§6.2): four
-            // cards, the em dash where nothing applies yet.
             if self.preferenze.layout == Layout::SingleScreen {
-                let righe = self.session.rows().len();
-                let avanzamento = self.session.progress();
-                let convertiti = match avanzamento.state {
-                    crate::core::RunState::Idle => None,
-                    _ => Some((avanzamento.done, avanzamento.total)),
-                };
-                let tempo = self.testo_tempo();
-                let media = self
-                    .ultimo_tempo_ms
-                    .filter(|ms| *ms > 0 && avanzamento.done > 0)
-                    .map(|ms| format!("{:.1} ms", ms as f64 / avanzamento.done as f64));
-                let tratto = self.tr.non_applicabile().to_owned();
-                let casi: [(&str, String); 4] = [
-                    (self.tr.metric_documents(), righe.to_string()),
-                    (
-                        self.tr.metric_converted(),
-                        convertiti
-                            .map(|(fatti, totale)| format!("{fatti} / {totale}"))
-                            .unwrap_or_else(|| tratto.clone()),
-                    ),
-                    (
-                        self.tr.metric_elapsed(),
-                        tempo.unwrap_or_else(|| tratto.clone()),
-                    ),
-                    (
-                        self.tr.metric_avg(),
-                        media.unwrap_or_else(|| tratto.clone()),
-                    ),
-                ];
-                ui.horizontal(|ui| {
-                    for (etichetta, valore) in casi {
-                        egui::Frame::NONE
-                            .fill(self.token.card)
-                            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                            .corner_radius(10.0)
-                            .inner_margin(egui::Margin::same(10))
-                            .show(ui, |ui| {
-                                ui.set_min_width(150.0);
-                                ui.label(
-                                    egui::RichText::new(etichetta)
-                                        .size(12.0)
-                                        .color(self.token.muted),
-                                );
-                                ui.label(
-                                    egui::RichText::new(valore)
-                                        .family(egui::FontFamily::Monospace)
-                                        .size(20.0),
-                                );
-                            });
-                        ui.add_space(8.0);
-                    }
-                });
+                // The metric tiles of the Single screen (§6.2), then
+                // the four-column carving of the list.
+                self.le_metriche(ui);
                 ui.add_space(6.0);
-            }
-            riga_della_lista(
-                ui,
-                [
-                    self.tr.column_document(),
-                    self.tr.column_status(),
-                    self.tr.column_time(),
-                    self.tr.column_reasons(),
-                ],
-            );
-            ui.separator();
-            egui::ScrollArea::vertical()
-                .id_salt("lista-documenti")
-                .animated(false)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for row in self.session.rows() {
-                        if !self.riga_visibile(row) {
-                            continue;
+                riga_della_lista(
+                    ui,
+                    [
+                        self.tr.column_document(),
+                        self.tr.column_status(),
+                        self.tr.column_time(),
+                        self.tr.column_reasons(),
+                    ],
+                );
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt("lista-documenti")
+                    .animated(false)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for row in self.session.rows() {
+                            if !self.riga_visibile(row) {
+                                continue;
+                            }
+                            let tempo = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
+                            let motivo = row.reason.clone().unwrap_or_default();
+                            let stato = self.tr.row_status(&row.status);
+                            riga_della_lista(ui, [&row.name, stato, &tempo, &motivo]);
                         }
-                        let tempo = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
-                        let motivo = row.reason.clone().unwrap_or_default();
-                        let stato = self.tr.row_status(&row.status);
-                        riga_della_lista(ui, [&row.name, stato, &tempo, &motivo]);
-                    }
-                });
+                    });
+            } else {
+                // The wizard (UX05 §5): one step at a time over the
+                // same state.
+                match self.passo_corrente() {
+                    PassoWizard::Uno => self.zona_del_drop(ui),
+                    PassoWizard::Revisione => self.revisione(ui),
+                    PassoWizard::Conversione => self.scheda_della_conversione(ui),
+                    PassoWizard::Riepilogo => self.riepilogo(ui),
+                }
+            }
         });
         // The typed message of the popup, if one is open.
         if let Some(testo) = self.messaggio.clone() {
@@ -1789,22 +1593,923 @@ impl Finestra {
         maniglie_del_bordo(ctx);
     }
 
-    /// The step indicator of the wizard (§3): the three steps
+    /// The Output panel (UX05 sections 5.2/6.4): the mode cards, the
+    /// destination row and the existing-files flags. One paint for
+    /// both views - the Single screen keeps it at the right of the
+    /// list, the wizard shows it beside the review.
+    fn pannello_output(&mut self, ui: &mut egui::Ui) {
+        egui::Frame::NONE
+            .fill(self.token.card)
+            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+            .corner_radius(14.0)
+            .inner_margin(egui::Margin::same(16))
+            .show(ui, |ui| {
+                // The title.
+                ui.label(
+                    egui::RichText::new(self.tr.output_title())
+                        .family(egui::FontFamily::Name("Inter-SemiBold".into()))
+                        .size(16.0),
+                );
+                ui.add_space(10.0);
+                // The mode: two selectable cards (┬º5.2).
+                ui.label(
+                    egui::RichText::new(self.tr.output_mode())
+                        .size(12.0)
+                        .color(self.token.muted),
+                );
+                ui.add_space(4.0);
+                let carte = [
+                    (
+                        false,
+                        self.tr.output_per_doc(),
+                        self.tr.output_per_doc_desc(),
+                    ),
+                    (true, self.tr.output_merged(), self.tr.output_merged_desc()),
+                ];
+                for (unito, titolo, descrizione) in carte {
+                    let scelto = self.unione == unito;
+                    egui::Frame::NONE
+                        .fill(if scelto {
+                            self.token.accent_soft
+                        } else {
+                            self.token.field
+                        })
+                        .stroke(egui::Stroke::new(
+                            if scelto { 1.5_f32 } else { 1.0_f32 },
+                            if scelto {
+                                self.token.accent
+                            } else {
+                                self.token.border
+                            },
+                        ))
+                        .corner_radius(10.0)
+                        .inner_margin(egui::Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.vertical(|ui| {
+                                let carta = egui::Button::new(
+                                    egui::RichText::new(titolo).size(13.0).color(if scelto {
+                                        self.token.text
+                                    } else {
+                                        self.token.muted
+                                    }),
+                                )
+                                .fill(Color32::TRANSPARENT);
+                                if ui.add(carta).on_hover_text(descrizione).clicked() {
+                                    self.imposta_unione(unito);
+                                }
+                                ui.label(
+                                    egui::RichText::new(descrizione)
+                                        .size(11.5)
+                                        .color(self.token.faint),
+                                );
+                            });
+                        });
+                    ui.add_space(6.0);
+                }
+                ui.add_space(6.0);
+                // The destination row (┬º5.2): the choice in
+                // mono, the Choose door on the right.
+                ui.label(
+                    egui::RichText::new(self.tr.output_destination())
+                        .size(12.0)
+                        .color(self.token.muted),
+                );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    let percorso = match &self.preferenze.destination {
+                        Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
+                        Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
+                    };
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(percorso)
+                                .family(egui::FontFamily::Monospace)
+                                .size(11.5)
+                                .color(self.token.text),
+                        )
+                        .truncate(),
+                    );
+                    if ui.add(egui::Button::new(self.tr.action_choose())).clicked() {
+                        self.scegli_uscita();
+                    }
+                });
+                ui.add_space(10.0);
+                // The existing-files flags (┬º5.2/┬º8.1).
+                ui.label(
+                    egui::RichText::new(self.tr.existing_title())
+                        .size(12.0)
+                        .color(self.token.muted),
+                );
+                ui.add_space(4.0);
+                let mut sovrascrive = !self.salta_esistenti;
+                if ui
+                    .checkbox(&mut sovrascrive, self.tr.existing_overwrite())
+                    .changed()
+                {
+                    self.imposta_salta_esistenti(!sovrascrive);
+                }
+                ui.label(
+                    egui::RichText::new(self.tr.existing_overwrite_desc())
+                        .size(11.5)
+                        .color(self.token.faint),
+                );
+                ui.add_space(6.0);
+                let accanto = self.preferenze.destination == Destinazione::StessaCartella;
+                let mut pulisce = self.pulisce_destinazione;
+                let casella = ui
+                    .add_enabled(
+                        !accanto,
+                        egui::Checkbox::new(&mut pulisce, self.tr.existing_clear()),
+                    )
+                    .on_hover_text(self.tr.existing_clear_desc());
+                if casella.changed() {
+                    self.imposta_svuota_destinazione(pulisce);
+                }
+                ui.label(
+                    egui::RichText::new(self.tr.existing_clear_desc())
+                        .size(11.5)
+                        .color(self.token.faint),
+                );
+                if accanto {
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new(self.tr.existing_clear_disabled())
+                            .size(11.5)
+                            .color(self.token.faint),
+                    );
+                }
+            });
+    }
+
+    /// The Convert door label (UX01): one galley, the bolt in the
+    /// icon family, both sections at the door body (20) in the
+    /// on-accent color - the door of the window, wherever it lives
+    /// (the navigation bar of the review, the bottom bar of the
+    /// Single screen).
+    fn etichetta_converti(&self, testo: &str) -> egui::text::LayoutJob {
+        let mut porta = egui::text::LayoutJob::default();
+        porta.append(
+            icone::CONVERTI,
+            0.0,
+            egui::TextFormat::simple(
+                egui::FontId::new(
+                    FONTE_CONVERTI,
+                    egui::FontFamily::Name(icone::FAMIGLIA.into()),
+                ),
+                self.token.on_accent,
+            ),
+        );
+        porta.append(
+            format!(" {testo}").as_str(),
+            0.0,
+            egui::TextFormat::simple(
+                egui::FontId::new(FONTE_CONVERTI, egui::FontFamily::Proportional),
+                self.token.on_accent,
+            ),
+        );
+        porta
+    }
+
+    /// The navigation bar of the wizard (§5): Back at the left edge,
+    /// the state text in muted, the hint and the primary door at the
+    /// right edge.
+    fn barra_di_navigazione(&mut self, ui: &mut egui::Ui, ctx: &Context) {
+        let passo = self.passo_corrente();
+        let in_corso = self.in_corsa;
+        // The left door.
+        match passo {
+            PassoWizard::Uno => {
+                ui.add_enabled(false, egui::Button::new(self.tr.nav_back()));
+            }
+            PassoWizard::Revisione => {
+                if ui.button(self.tr.nav_back()).clicked() {
+                    self.torna_al_passo_uno();
+                }
+            }
+            PassoWizard::Conversione => {
+                // TODO(backend): RB-3 - the run cancellation is not
+                // in the batch yet, the door stays disabled.
+                ui.add_enabled(false, egui::Button::new(self.tr.cancel()));
+            }
+            PassoWizard::Riepilogo => {
+                if ui.button(self.tr.nav_back_to_list()).clicked() {
+                    self.torna_alla_revisione();
+                }
+            }
+        }
+        ui.add_space(14.0);
+        // The state of the step, muted.
+        let riepilogo = match passo {
+            PassoWizard::Uno => self.tr.status_ready_engine(env!("CARGO_PKG_VERSION")),
+            PassoWizard::Revisione | PassoWizard::Riepilogo => {
+                let destinazione = match &self.preferenze.destination {
+                    Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
+                    Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
+                };
+                format!(
+                    "{} · {} → {destinazione}",
+                    self.tr.bottom_documents(self.session.rows().len()),
+                    if self.preferenze.output == ModoUscita::Merged {
+                        self.tr.output_merged()
+                    } else {
+                        self.tr.output_per_doc()
+                    },
+                )
+            }
+            PassoWizard::Conversione => self.tr.stopping_note().to_owned(),
+        };
+        ui.label(
+            egui::RichText::new(riepilogo)
+                .size(12.5)
+                .color(self.token.muted),
+        );
+        // The right cluster: the hint and the primary door.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            match passo {
+                PassoWizard::Uno => {
+                    ui.add_enabled(false, egui::Button::new(self.tr.nav_next()));
+                    ui.add_space(10.0);
+                    ui.label(
+                        egui::RichText::new(self.tr.add_to_continue())
+                            .size(12.5)
+                            .color(self.token.faint),
+                    );
+                }
+                PassoWizard::Revisione => {
+                    let porta =
+                        egui::Button::new(self.etichetta_converti(
+                            &self.tr.action_convert_n(self.session.rows().len()),
+                        ))
+                        .min_size(egui::vec2(0.0, 34.0))
+                        .corner_radius(8.0)
+                        .fill(self.token.accent);
+                    if ui.add_enabled(!in_corso, porta).clicked() {
+                        self.converti(ctx);
+                    }
+                }
+                PassoWizard::Conversione => {
+                    ui.add_enabled(false, egui::Button::new(self.tr.nav_next()));
+                    ui.add_space(10.0);
+                    ui.label(
+                        egui::RichText::new(self.tr.auto_next())
+                            .size(12.5)
+                            .color(self.token.faint),
+                    );
+                }
+                PassoWizard::Riepilogo => {
+                    // The primary of the summary is the dark New
+                    // batch (§5.4): the inverse of the accent door.
+                    let nuova = egui::Button::new(
+                        egui::RichText::new(format!("+ {}", self.tr.action_new_batch()))
+                            .color(self.token.bg),
+                    )
+                    .min_size(egui::vec2(0.0, 34.0))
+                    .corner_radius(8.0)
+                    .fill(self.token.text);
+                    if ui.add(nuova).clicked() {
+                        self.nuovo_batch();
+                    }
+                    ui.add_space(8.0);
+                    if ui.button(self.tr.convert_again()).clicked() {
+                        self.converti(ctx);
+                    }
+                }
+            }
+        });
+    }
+
+    /// The metric tiles (§6.2): four cards, the em dash where nothing
+    /// applies yet. One paint for both views - the summary of the
+    /// wizard reuses the tiles of the Single screen (§5.4: the two
+    /// views must look alike).
+    fn le_metriche(&self, ui: &mut egui::Ui) {
+        let righe = self.session.rows().len();
+        let avanzamento = self.session.progress();
+        let convertiti = match avanzamento.state {
+            crate::core::RunState::Idle => None,
+            _ => Some((avanzamento.done, avanzamento.total)),
+        };
+        let tempo = self.testo_tempo();
+        let media = self
+            .ultimo_tempo_ms
+            .filter(|ms| *ms > 0 && avanzamento.done > 0)
+            .map(|ms| format!("{:.1} ms", ms as f64 / avanzamento.done as f64));
+        let tratto = self.tr.non_applicabile().to_owned();
+        let casi: [(&str, String); 4] = [
+            (self.tr.metric_documents(), righe.to_string()),
+            (
+                self.tr.metric_converted(),
+                convertiti
+                    .map(|(fatti, totale)| format!("{fatti} / {totale}"))
+                    .unwrap_or_else(|| tratto.clone()),
+            ),
+            (
+                self.tr.metric_elapsed(),
+                tempo.unwrap_or_else(|| tratto.clone()),
+            ),
+            (
+                self.tr.metric_avg(),
+                media.unwrap_or_else(|| tratto.clone()),
+            ),
+        ];
+        ui.horizontal(|ui| {
+            for (etichetta, valore) in casi {
+                egui::Frame::NONE
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .corner_radius(10.0)
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_min_width(150.0);
+                        ui.label(
+                            egui::RichText::new(etichetta)
+                                .size(12.0)
+                                .color(self.token.muted),
+                        );
+                        ui.label(
+                            egui::RichText::new(valore)
+                                .family(egui::FontFamily::Monospace)
+                                .size(20.0),
+                        );
+                    });
+                ui.add_space(8.0);
+            }
+        });
+    }
+
+    /// The drop zone (§5.1): one dashed card between the bars - the
+    /// document icon in its accent square, the title, the
+    /// invitation, the two doors and the subfolders checkbox.
+    /// Dropping anywhere in the window adds (the channel of `giro`).
+    fn zona_del_drop(&mut self, ui: &mut egui::Ui) {
+        let disponibile = ui.available_size();
+        let risposta = egui::Frame::NONE
+            .fill(self.token.card)
+            .corner_radius(20.0)
+            .inner_margin(egui::Margin::same(24))
+            .show(ui, |ui| {
+                ui.set_min_size(egui::vec2(
+                    (disponibile.x - 16.0).max(200.0),
+                    (disponibile.y - 16.0).max(200.0),
+                ));
+                ui.vertical_centered(|ui| {
+                    // The content stands in the upper third of the
+                    // card (the invitation breathes below it).
+                    let scorta = ((disponibile.y - 340.0) / 3.0).max(16.0);
+                    ui.add_space(scorta);
+                    // The document icon in its 96 px accent-soft
+                    // square: painted by hand - `centered_and_justified`
+                    // would claim the whole panel and push the rest
+                    // under the fold.
+                    let (quadrato, _) =
+                        ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
+                    let pittore = ui.painter();
+                    pittore.rect_filled(quadrato, 18.0, self.token.accent_soft);
+                    pittore.text(
+                        quadrato.center(),
+                        Align2::CENTER_CENTER,
+                        icone::ADD_FILES,
+                        FontId::new(40.0, egui::FontFamily::Name(icone::FAMIGLIA.into())),
+                        self.token.accent,
+                    );
+                    ui.add_space(18.0);
+                    ui.label(
+                        egui::RichText::new(self.tr.drop_title())
+                            .family(egui::FontFamily::Name("Inter-Bold".into()))
+                            .size(32.0),
+                    );
+                    ui.add_space(8.0);
+                    ui.set_max_width(520.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(self.tr.drop_subtitle())
+                                .size(16.0)
+                                .color(self.token.muted),
+                        )
+                        .wrap(),
+                    );
+                    ui.set_max_width(disponibile.x);
+                    ui.add_space(20.0);
+                    // The doors: Add documents (primary) and Add
+                    // folder (secondary).
+                    ui.horizontal(|ui| {
+                        let primaria = egui::Button::new(
+                            egui::RichText::new(self.tr.add_files())
+                                .size(14.0)
+                                .color(self.token.on_accent),
+                        )
+                        .min_size(egui::vec2(0.0, 36.0))
+                        .corner_radius(8.0)
+                        .fill(self.token.accent);
+                        if ui.add(primaria).clicked() {
+                            self.aggiungi_file();
+                        }
+                        ui.add_space(8.0);
+                        if ui.button(self.tr.add_folder()).clicked() {
+                            self.aggiungi_cartella();
+                        }
+                    });
+                    ui.add_space(16.0);
+                    // The subfolders checkbox (default on).
+                    let testo = self.token.text;
+                    etichette_fisse(ui, testo, |ui| {
+                        if ui
+                            .checkbox(&mut self.ricorsivo, self.tr.include_subfolders())
+                            .changed()
+                        {
+                            self.applica_opzioni();
+                        }
+                    });
+                });
+            });
+        // The dashed border (§5.1: "bordo tratteggiato 2px strong"):
+        // egui strokes no dash of its own, the painter walks the
+        // perimeter of the card.
+        bordo_tratteggiato(
+            ui.painter(),
+            risposta.response.rect,
+            self.token.strong,
+            2.0_f32,
+        );
+    }
+
+    /// The review (§5.2): the list card - its header (count,
+    /// folders and size; Filter by name, Add more, the refresh and
+    /// Clear all), the Document/Folder/Size table with the remove
+    /// door per row, the drop note at its foot. The Output panel
+    /// beside it is the shared `pannello_output`.
+    fn revisione(&mut self, ui: &mut egui::Ui) {
+        let righe: Vec<(usize, String, Option<String>, Option<u64>)> = self
+            .session
+            .rows()
+            .iter()
+            .enumerate()
+            .map(|(i, riga)| (i, riga.name.clone(), self.session.row_folder(i), riga.size))
+            .collect();
+        let totale: u64 = righe.iter().filter_map(|(_, _, _, s)| *s).sum();
+        let cartelle = self.session.folders_count();
+        egui::Frame::NONE
+            .fill(self.token.card)
+            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+            .corner_radius(14.0)
+            .inner_margin(egui::Margin::same(16))
+            .show(ui, |ui| {
+                // The header: the count on the left, the tools on
+                // the right.
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(self.tr.bottom_documents(righe.len()))
+                                .family(egui::FontFamily::Name("Inter-SemiBold".into()))
+                                .size(18.0),
+                        );
+                        ui.label(
+                            egui::RichText::new(self.tr.list_subtitle(
+                                cartelle,
+                                &crate::texts::Catalog::formato_dimensione(totale),
+                            ))
+                            .size(12.0)
+                            .color(self.token.muted),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(self.tr.clear_all()).clicked() {
+                            // TODO(backend-UX06): the confirmation of
+                            // section 8.3 (unconverted documents ask
+                            // before leaving).
+                            self.session.svuota();
+                        }
+                        if ui
+                            .add(egui::Button::new(
+                                egui::RichText::new(icone::REFRESH)
+                                    .family(egui::FontFamily::Name(icone::FAMIGLIA.into()))
+                                    .size(14.0),
+                            ))
+                            .on_hover_text(self.tr.refresh_tip())
+                            .clicked()
+                        {
+                            self.aggiorna();
+                        }
+                        if ui.button(self.tr.add_more()).clicked() {
+                            self.aggiungi_file();
+                        }
+                        let campo = ui.add(
+                            egui::TextEdit::singleline(&mut self.filtro)
+                                .hint_text(self.tr.filter_placeholder())
+                                .desired_width(150.0),
+                        );
+                        if campo.changed() {
+                            self.applica_opzioni();
+                        }
+                        if campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            self.conferma_filtro();
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                // The table: header on `field`, then the scrollable
+                // rows.
+                let mut da_rimuovere: Option<usize> = None;
+                let larghezza = ui.available_width();
+                let slot_nome = (larghezza * 0.42).max(160.0);
+                let slot_cartella = (larghezza - slot_nome - 96.0 - 34.0).max(50.0);
+                egui::Frame::NONE
+                    .fill(self.token.field)
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::symmetric(8, 5))
+                    .show(ui, |ui| {
+                        riga_della_revisione(
+                            ui,
+                            [
+                                self.tr.column_document(),
+                                self.tr.col_folder(),
+                                self.tr.col_size(),
+                                "",
+                            ],
+                            [slot_nome, slot_cartella, 96.0, 34.0],
+                            self.token.muted,
+                        );
+                    });
+                ui.add_space(2.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("revisione-documenti")
+                    .animated(false)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for (indice, nome, cartella, dimensione) in &righe {
+                            let rimossa = riga_della_revisione(
+                                ui,
+                                [
+                                    nome.as_str(),
+                                    cartella.as_deref().unwrap_or(""),
+                                    dimensione
+                                        .map(crate::texts::Catalog::formato_dimensione)
+                                        .as_deref()
+                                        .unwrap_or("—"),
+                                    "\u{00D7}",
+                                ],
+                                [slot_nome, slot_cartella, 96.0, 34.0],
+                                self.token.text,
+                            );
+                            if rimossa {
+                                da_rimuovere = Some(*indice);
+                            }
+                        }
+                    });
+                if let Some(indice) = da_rimuovere {
+                    self.rimuovi_documento(indice);
+                }
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(self.tr.drop_more())
+                        .size(12.0)
+                        .color(self.token.faint),
+                );
+            });
+    }
+
+    /// The converting card (§5.3): the label with the spinner, the
+    /// big mono counter and the percent, the 10 px bar, the four
+    /// metrics; under it the Just converted card with the last
+    /// resolved rows (a fallback row wears `warnSoft`).
+    fn scheda_della_conversione(&mut self, ui: &mut egui::Ui) {
+        let avanzamento = self.session.progress();
+        let percentuale = if avanzamento.total == 0 {
+            0
+        } else {
+            (avanzamento.done as u32 * 100) / avanzamento.total as u32
+        };
+        let trascorso_ms = self
+            .corsa_iniziata
+            .map(|iniziata| iniziata.elapsed().as_millis() as u64)
+            .unwrap_or(0);
+        let rimanente_ms = if avanzamento.done > 0 {
+            Some(
+                trascorso_ms * (avanzamento.total - avanzamento.done) as u64
+                    / avanzamento.done as u64,
+            )
+        } else {
+            None
+        };
+        let media_ms = if avanzamento.done > 0 {
+            Some(trascorso_ms as f64 / avanzamento.done as f64)
+        } else {
+            None
+        };
+        let con_fallback = self
+            .session
+            .rows()
+            .iter()
+            .filter(|riga| riga.reason.is_some())
+            .count();
+        ui.vertical_centered(|ui| {
+            ui.set_max_width(880.0);
+            egui::Frame::NONE
+                .fill(self.token.card)
+                .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                .corner_radius(20.0)
+                .inner_margin(egui::Margin::same(36))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(16.0));
+                        // The label speaks the merge phase when every
+                        // entry is resolved and the merged PDF is
+                        // still being written.
+                        let etichetta = if self.in_fusione() {
+                            self.tr.status_fusing().to_owned()
+                        } else {
+                            self.tr.bottom_converting(0).replace(" · 0%", "")
+                        };
+                        ui.label(
+                            egui::RichText::new(etichetta)
+                                .size(13.0)
+                                .color(self.token.accent),
+                        );
+                    });
+                    ui.add_space(16.0);
+                    // The counter: the big done, the faint total, the
+                    // accent percent at the right.
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(avanzamento.done.to_string())
+                                .family(egui::FontFamily::Monospace)
+                                .size(64.0),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(" / {}", avanzamento.total))
+                                .family(egui::FontFamily::Monospace)
+                                .size(32.0)
+                                .color(self.token.faint),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                egui::RichText::new(format!("{percentuale}%"))
+                                    .family(egui::FontFamily::Monospace)
+                                    .size(32.0)
+                                    .color(self.token.accent),
+                            );
+                        });
+                    });
+                    ui.add_space(12.0);
+                    // The 10 px bar.
+                    let (rett, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 10.0),
+                        egui::Sense::hover(),
+                    );
+                    let pittore = ui.painter();
+                    pittore.rect_filled(rett, 5.0, self.token.track);
+                    let frazione = if avanzamento.total == 0 {
+                        0.0
+                    } else {
+                        avanzamento.done as f32 / avanzamento.total as f32
+                    };
+                    let piena = egui::Rect::from_min_size(
+                        rett.min,
+                        egui::vec2(rett.width() * frazione.max(0.02), rett.height()),
+                    );
+                    pittore.rect_filled(piena, 5.0, self.token.accent);
+                    ui.add_space(20.0);
+                    // The four metrics.
+                    let tratto = self.tr.non_applicabile().to_owned();
+                    let valori = [
+                        (
+                            self.tr.metric_elapsed(),
+                            self.tr.elapsed_seconds(trascorso_ms),
+                        ),
+                        (
+                            self.tr.metric_remaining(),
+                            rimanente_ms
+                                .map(|ms| self.tr.approx(&self.tr.elapsed_seconds(ms)))
+                                .unwrap_or_else(|| tratto.clone()),
+                        ),
+                        (
+                            self.tr.metric_avg(),
+                            media_ms
+                                .map(|ms| format!("{ms:.1} ms"))
+                                .unwrap_or_else(|| tratto.clone()),
+                        ),
+                        (self.tr.metric_with_fallback(), con_fallback.to_string()),
+                    ];
+                    ui.horizontal(|ui| {
+                        for (etichetta, valore) in valori {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    egui::RichText::new(etichetta)
+                                        .size(11.5)
+                                        .color(self.token.muted),
+                                );
+                                ui.label(
+                                    egui::RichText::new(valore)
+                                        .family(egui::FontFamily::Monospace)
+                                        .size(15.0)
+                                        .color(if etichetta == self.tr.metric_with_fallback() {
+                                            self.token.warn
+                                        } else {
+                                            self.token.text
+                                        }),
+                                );
+                            });
+                            ui.add_space(24.0);
+                        }
+                    });
+                });
+            ui.add_space(12.0);
+            // The Just converted card: the last five resolved rows.
+            let ultime: Vec<&crate::core::Row> = self
+                .session
+                .rows()
+                .iter()
+                .rev()
+                .filter(|riga| {
+                    matches!(
+                        riga.status,
+                        crate::core::RowStatus::Done
+                            | crate::core::RowStatus::Failed(_)
+                            | crate::core::RowStatus::Skipped
+                    )
+                })
+                .take(5)
+                .collect();
+            if !ultime.is_empty() {
+                egui::Frame::NONE
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .corner_radius(14.0)
+                    .inner_margin(egui::Margin::same(16))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(self.tr.live_title())
+                                .family(egui::FontFamily::Name("Inter-SemiBold".into()))
+                                .size(14.0),
+                        );
+                        ui.add_space(8.0);
+                        for riga in ultime {
+                            let caduta = riga.reason.is_some();
+                            let fallita = matches!(riga.status, crate::core::RowStatus::Failed(_));
+                            egui::Frame::NONE
+                                .fill(if caduta {
+                                    self.token.warn_soft
+                                } else {
+                                    Color32::TRANSPARENT
+                                })
+                                .corner_radius(6.0)
+                                .inner_margin(egui::Margin::symmetric(6, 4))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        // The status dot.
+                                        let (pallino, _) = ui.allocate_exact_size(
+                                            egui::vec2(12.0, 12.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        let colore = if fallita {
+                                            self.token.danger
+                                        } else if caduta {
+                                            self.token.warn
+                                        } else {
+                                            self.token.ok
+                                        };
+                                        ui.painter().circle_filled(pallino.center(), 3.5, colore);
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(&riga.name).size(12.5),
+                                            )
+                                            .truncate(),
+                                        );
+                                        if let Some(motivo) = &riga.reason {
+                                            ui.label(
+                                                egui::RichText::new(motivo)
+                                                    .size(11.5)
+                                                    .color(self.token.warn),
+                                            );
+                                        }
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if let Some(ms) = riga.ms {
+                                                    ui.label(
+                                                        egui::RichText::new(format!("{ms:.1} ms"))
+                                                            .family(egui::FontFamily::Monospace)
+                                                            .size(12.0)
+                                                            .color(self.token.faint),
+                                                    );
+                                                }
+                                            },
+                                        );
+                                    });
+                                });
+                            ui.add_space(2.0);
+                        }
+                    });
+            }
+        });
+    }
+
+    /// The summary (§5.4): the hero card - the completion line, the
+    /// headline with the PDFs and the time, the saved-to line and
+    /// the Open output folder door - and the metric tiles of the
+    /// Single screen (the two views must look alike).
+    fn riepilogo(&mut self, ui: &mut egui::Ui) {
+        let avanzamento = self.session.progress();
+        let tempo = self
+            .testo_tempo()
+            .unwrap_or_else(|| self.tr.non_applicabile().to_owned());
+        let destinazione = match &self.preferenze.destination {
+            Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
+            Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
+        };
+        let modo = if self.preferenze.output == ModoUscita::Merged {
+            self.tr.output_merged()
+        } else {
+            self.tr.output_per_doc()
+        };
+        let rivela = self.rivela.clone();
+        egui::ScrollArea::vertical()
+            .id_salt("riepilogo")
+            .animated(false)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::Frame::NONE
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .corner_radius(14.0)
+                    .inner_margin(egui::Margin::same(24))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "\u{2713} {}",
+                                        self.tr.summary_complete()
+                                    ))
+                                    .size(13.0)
+                                    .color(self.token.ok),
+                                );
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(
+                                            self.tr.summary_pdfs(avanzamento.converted),
+                                        )
+                                        .family(egui::FontFamily::Name("Inter-Bold".into()))
+                                        .size(40.0),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(self.tr.summary_in())
+                                            .size(18.0)
+                                            .color(self.token.muted),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(&tempo)
+                                            .family(egui::FontFamily::Monospace)
+                                            .size(32.0)
+                                            .color(self.token.accent),
+                                    );
+                                });
+                                ui.add_space(6.0);
+                                ui.label(
+                                    egui::RichText::new(
+                                        self.tr.summary_saved_to(&destinazione, modo),
+                                    )
+                                    .size(12.5)
+                                    .color(self.token.muted),
+                                );
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let apri = egui::Button::new(
+                                        egui::RichText::new(self.tr.action_open_output())
+                                            .size(13.0)
+                                            .color(self.token.on_accent),
+                                    )
+                                    .min_size(egui::vec2(0.0, 34.0))
+                                    .corner_radius(8.0)
+                                    .fill(self.token.accent);
+                                    if ui.add_enabled(rivela.is_some(), apri).clicked() {
+                                        self.apri_uscita();
+                                    }
+                                },
+                            );
+                        });
+                    });
+                ui.add_space(12.0);
+                self.le_metriche(ui);
+            });
+    }
+
     /// (`Documents`, `Convert`, `Summary`) as circles and connecting
     /// lines, derived from the phase. Not clickable, an indicator
     /// only.
     fn indicatore_dei_passi(&self, ui: &mut egui::Ui) {
-        let fase = Fase::di(
-            self.session.rows().len(),
-            self.in_corsa,
-            self.corsa_chiusa(),
-        );
         // The zero-based index of the phase: 0 the review, 1 the
-        // conversion, 2 the summary.
-        let indice = match fase {
-            Fase::Empty | Fase::Ready => 0,
-            Fase::Converting => 1,
-            Fase::Done => 2,
+        // conversion, 2 the summary. UX05: the indicator follows the
+        // SCREEN (the manual step of Back included), not the derived
+        // phase alone.
+        let indice = match self.passo_corrente() {
+            PassoWizard::Uno | PassoWizard::Revisione => 0,
+            PassoWizard::Conversione => 1,
+            PassoWizard::Riepilogo => 2,
         };
         let passi = [
             (1, self.tr.step_documents()),
@@ -1943,6 +2648,101 @@ fn riga_della_lista(ui: &mut egui::Ui, celle: [&str; 4]) {
     });
 }
 
+/// One row of the review table (UX05 §5.2): Document, Folder (muted),
+/// Size (mono, right-aligned) and the remove door. The slots are
+/// caller-chosen (the header and the rows must agree). Returns true
+/// when the remove door of THIS row was clicked.
+fn riga_della_revisione(
+    ui: &mut egui::Ui,
+    celle: [&str; 4],
+    slot: [f32; 4],
+    colore_cartella: Color32,
+) -> bool {
+    let mut rimossa = false;
+    ui.horizontal(|ui| {
+        let altezza = ui.spacing().interact_size.y;
+        // Document.
+        ui.add_sized([slot[0], altezza], egui::Label::new(celle[0]).truncate());
+        // Folder, muted.
+        ui.add_sized(
+            [slot[1], altezza],
+            egui::Label::new(
+                egui::RichText::new(celle[1])
+                    .size(12.0)
+                    .color(colore_cartella),
+            )
+            .truncate(),
+        );
+        // Size, mono and right-aligned.
+        ui.allocate_ui_with_layout(
+            egui::vec2(slot[2], altezza),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                ui.label(
+                    egui::RichText::new(celle[2])
+                        .family(egui::FontFamily::Monospace)
+                        .size(12.0),
+                );
+            },
+        );
+        // The remove door (a small × with its hover text painted by
+        // the caller).
+        if ui
+            .add_sized(
+                [slot[3], altezza],
+                egui::Button::new(
+                    egui::RichText::new(celle[3])
+                        .size(13.0)
+                        .color(colore_cartella),
+                )
+                .frame(false),
+            )
+            .clicked()
+        {
+            rimossa = true;
+        }
+    });
+    rimossa
+}
+
+/// The dashed border of the drop zone (§5.1: "bordo tratteggiato 2px
+/// strong"): egui strokes no dash of its own, the painter walks the
+/// perimeter of the card with short segments.
+fn bordo_tratteggiato(pittore: &egui::Painter, rett: egui::Rect, colore: Color32, spessore: f32) {
+    let tratto = egui::Stroke::new(spessore, colore);
+    let passo = 12.0_f32;
+    let segmento = 7.0_f32;
+    let mut x = rett.left();
+    while x < rett.right() {
+        let fine = (x + segmento).min(rett.right());
+        pittore.line_segment(
+            [egui::pos2(x, rett.top()), egui::pos2(fine, rett.top())],
+            tratto,
+        );
+        pittore.line_segment(
+            [
+                egui::pos2(x, rett.bottom()),
+                egui::pos2(fine, rett.bottom()),
+            ],
+            tratto,
+        );
+        x += passo;
+    }
+    let mut y = rett.top();
+    while y < rett.bottom() {
+        let fine = (y + segmento).min(rett.bottom());
+        pittore.line_segment(
+            [egui::pos2(rett.left(), y), egui::pos2(rett.left(), fine)],
+            tratto,
+        );
+        pittore.line_segment(
+            [egui::pos2(rett.right(), y), egui::pos2(rett.right(), fine)],
+            tratto,
+        );
+        y += passo;
+    }
+}
+
 /// The resize handles of the undecorated window (UX03, reviser law,
 /// 28 nov 2026: the window behaves like a normal Windows one): eight
 /// drag zones on the borders and corners of the screen, each asking
@@ -2007,7 +2807,6 @@ fn corpo_motore(piani: Receiver<BatchPlan>, a_casa: Sender<ToUi>, ctx: Context) 
     for piano in piani {
         let avanzamento = Avanzamento {
             a_casa: a_casa.clone(),
-            ctx: ctx.clone(),
         };
         match batch::run(&motore, &piano, &avanzamento) {
             Ok(rapporto) => {
@@ -2022,16 +2821,18 @@ fn corpo_motore(piani: Receiver<BatchPlan>, a_casa: Sender<ToUi>, ctx: Context) 
 }
 
 /// The worker-side progress: every batch event becomes one channel
-/// message home, with the repaint that wakes the window.
+/// message home (no repaint per event - UX05 §5.3: the window wakes
+/// on its own 50 ms cadence while the run is open).
 struct Avanzamento {
     a_casa: Sender<ToUi>,
-    ctx: Context,
 }
 
 impl Progress for Avanzamento {
     fn event(&self, evento: BatchEvent) {
+        // No repaint here (UX05 §5.3): the window wakes on its own
+        // 50 ms cadence while the run is open - one redraw per file
+        // would put the engine behind the interface.
         let _ = self.a_casa.send(ToUi::Event(evento));
-        self.ctx.request_repaint();
     }
 }
 

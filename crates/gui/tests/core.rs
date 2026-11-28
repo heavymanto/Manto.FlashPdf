@@ -1112,12 +1112,14 @@ fn a_row_carries_its_folder_and_its_size() {
     );
     assert_eq!(
         session.rows()[plain].size,
-        Some(14),
-        "the placeholder seed carries its 14 bytes"
+        Some(16),
+        "the placeholder seed carries its 16 bytes"
     );
     // A file added by hand: no folder input, the parent speaks.
     let mano = d.docx("solo.docx");
-    session.add_paths(&[mano.clone()]).expect("the file adds");
+    session
+        .add_paths(std::slice::from_ref(&mano))
+        .expect("the file adds");
     assert_eq!(session.folders_count(), 1, "still one folder input");
     let solo = session
         .rows()

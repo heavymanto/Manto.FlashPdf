@@ -285,17 +285,20 @@ fn the_scrollbar_of_the_long_list_is_solid_and_visible_at_rest() {
         giro(&mut f, &ctx);
         let out = giro(&mut f, &ctx);
         let pannello = Token::di(theme, Tinta::Cool).bg;
-        // The handle stands in the right-edge band of the list (the
-        // screen is 1000 px wide, the list ends at the right edge).
+        // The handle stands in the right-edge band of the LIST (UX04:
+        // the Output panel owns the last ~344 px of the screen, the
+        // list ends around x=656 - the handle is the narrow filled
+        // rect at that edge, the Output card is wide and lives right
+        // of it).
         let bordo = rettangoli_pieni(&out)
             .into_iter()
             .filter(|(r, _)| {
-                r.left() > 930.0 && r.top() > 60.0 && r.top() < 640.0 && r.height() > 50.0
+                r.left() > 560.0 && r.top() > 60.0 && r.top() < 640.0 && r.height() > 50.0
             })
             .collect::<Vec<_>>();
         let maniglia = bordo
             .iter()
-            .filter(|(r, c)| r.width() >= 4.0 && c.a() > 0 && *c != pannello)
+            .filter(|(r, c)| r.width() >= 4.0 && r.width() <= 12.0 && c.a() > 0 && *c != pannello)
             .collect::<Vec<_>>();
         assert!(
             !maniglia.is_empty(),

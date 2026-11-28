@@ -159,7 +159,9 @@ fn the_hovered_checkbox_of_the_output_panel_keeps_its_label_readable() {
     std::fs::write(&seed, b"placeholder").expect("the seed writes");
     la_scritta_resta_leggibile("Overwrite existing PDFs", || {
         let mut session = Session::new(options());
-        session.add_paths(&[seed.clone()]).expect("the add plans");
+        session
+            .add_paths(std::slice::from_ref(&seed))
+            .expect("the add plans");
         session
     });
 }

@@ -98,7 +98,20 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
 fn testi(o: &FullOutput) -> Vec<(String, Color32)> {
     fn visita(s: &Shape, v: &mut Vec<(String, Color32)>) {
         match s {
-            Shape::Text(t) => v.push((t.galley.text().to_string(), t.fallback_color)),
+            Shape::Text(t) => {
+                // The color the text will actually paint with: a
+                // concrete section color wins over the shape
+                // fallback (the epaint law).
+                let colore = t
+                    .galley
+                    .job
+                    .sections
+                    .first()
+                    .map(|s| s.format.color)
+                    .filter(|c| *c != Color32::PLACEHOLDER)
+                    .unwrap_or(t.fallback_color);
+                v.push((t.galley.text().to_string(), colore));
+            }
             Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
             _ => {}
         }
@@ -250,7 +263,10 @@ fn the_column_headers_wear_the_screen_text_of_the_theme() {
             fn visita(s: &Shape, header: &str, paint: &mut Option<Vec<Color32>>) {
                 match s {
                     Shape::Text(t) => {
-                        if t.galley.text().contains(header) && paint.is_none() {
+                        // The header EXACTLY: the metric tile
+                        // "Documents" is another word and another
+                        // color, and it paints first.
+                        if t.galley.text() == header && paint.is_none() {
                             *paint = Some(colori_effettivi(t));
                         }
                     }

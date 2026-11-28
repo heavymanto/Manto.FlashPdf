@@ -331,7 +331,11 @@ impl Catalog {
 
     /// The engine line of the empty bar (§6.5).
     pub fn status_ready_engine(&self, versione: &str) -> String {
-        format!("{} · engine {versione}", self.pick("Ready", "Pronto"))
+        format!(
+            "{} · {} {versione}",
+            self.pick("Ready", "Pronto"),
+            self.pick("engine", "motore")
+        )
     }
 
     /// The list summary of the ready bar: "3 documents".
@@ -818,5 +822,192 @@ impl Catalog {
             "The conversion process is not responding: restart the application.",
             "Il processo di conversione non risponde: riavvia l'applicazione.",
         )
+    }
+
+    // --- the wizard (UX05, section 5) ---
+
+    /// The Back door of the navigation bar.
+    pub fn nav_back(&self) -> &'static str {
+        self.pick("Back", "Indietro")
+    }
+
+    /// The Next door of the navigation bar.
+    pub fn nav_next(&self) -> &'static str {
+        self.pick("Next", "Avanti")
+    }
+
+    /// The Back door of the summary: returns to the review.
+    pub fn nav_back_to_list(&self) -> &'static str {
+        self.pick("Back to list", "Torna all'elenco")
+    }
+
+    /// The title of the drop zone (section 5.1).
+    pub fn drop_title(&self) -> &'static str {
+        self.pick("Drop Word documents here", "Trascina qui i documenti Word")
+    }
+
+    /// The invitation under the title of the drop zone.
+    pub fn drop_subtitle(&self) -> &'static str {
+        self.pick(
+            "Single files or whole folders. Everything is converted locally by the Rust engine \u{2014} thousands of .docx in a few seconds.",
+            "Singoli file o intere cartelle. Tutto viene convertito in locale dal motore Rust \u{2014} migliaia di .docx in pochi secondi.",
+        )
+    }
+
+    /// The note at the foot of the review list.
+    pub fn drop_more(&self) -> &'static str {
+        self.pick(
+            "Drop more files or folders anywhere in this window to add them.",
+            "Trascina altri file o cartelle in qualsiasi punto di questa finestra per aggiungerli.",
+        )
+    }
+
+    /// The Add more door of the review header.
+    pub fn add_more(&self) -> &'static str {
+        self.pick("Add more", "Aggiungi altri")
+    }
+
+    /// The Clear all door of the review header.
+    pub fn clear_all(&self) -> &'static str {
+        self.pick("Clear all", "Svuota elenco")
+    }
+
+    /// The hover text of the remove door of a row.
+    pub fn remove_tip(&self) -> &'static str {
+        self.pick("Remove from list", "Rimuovi dall'elenco")
+    }
+
+    /// The subfolders checkbox of the drop zone (the full sentence of
+    /// the spec, section 5.1).
+    pub fn include_subfolders(&self) -> &'static str {
+        self.pick(
+            "Include subfolders when adding a folder",
+            "Includi le sottocartelle quando aggiungi una cartella",
+        )
+    }
+
+    /// The placeholder of the filter field of the review.
+    pub fn filter_placeholder(&self) -> &'static str {
+        self.pick("Filter by name\u{2026}", "Filtra per nome\u{2026}")
+    }
+
+    /// The Folder column of the review table.
+    pub fn col_folder(&self) -> &'static str {
+        self.pick("Folder", "Cartella")
+    }
+
+    /// The Size column of the review table.
+    pub fn col_size(&self) -> &'static str {
+        self.pick("Size", "Dimensione")
+    }
+
+    /// The subtitle of the review header: the folders and the total
+    /// size. With no folder input only the size speaks.
+    pub fn list_subtitle(&self, cartelle: usize, dimensione: &str) -> String {
+        if cartelle == 0 {
+            dimensione.to_owned()
+        } else {
+            format!(
+                "{} \u{00B7} {dimensione}",
+                plural(cartelle, "1 folder", "folders")
+            )
+        }
+    }
+
+    /// A byte size as the review speaks it (UX05: the Size column
+    /// and the header subtitle).
+    pub fn formato_dimensione(bytes: u64) -> String {
+        const KB: f64 = 1024.0;
+        const MB: f64 = 1024.0 * 1024.0;
+        let valore = bytes as f64;
+        if valore < KB {
+            format!("{bytes} bytes")
+        } else if valore < MB {
+            let kb = valore / KB;
+            if kb < 10.0 {
+                format!("{kb:.1} KB")
+            } else {
+                format!("{kb:.0} KB")
+            }
+        } else {
+            let mb = valore / MB;
+            if mb < 10.0 {
+                format!("{mb:.1} MB")
+            } else {
+                format!("{mb:.0} MB")
+            }
+        }
+    }
+
+    /// The hint of the navigation bar when there is nothing to do.
+    pub fn add_to_continue(&self) -> &'static str {
+        self.pick(
+            "Add documents to continue",
+            "Aggiungi documenti per continuare",
+        )
+    }
+
+    /// The note beside the Cancel door of the converting step.
+    pub fn stopping_note(&self) -> &'static str {
+        self.pick(
+            "Stopping keeps the PDFs already written",
+            "Interrompere mantiene i PDF gi\u{00E0} scritti",
+        )
+    }
+
+    /// The auto-advance note of the converting step.
+    pub fn auto_next(&self) -> &'static str {
+        self.pick(
+            "Opens automatically when done",
+            "Si apre automaticamente al termine",
+        )
+    }
+
+    /// The Remaining metric of the converting card.
+    pub fn metric_remaining(&self) -> &'static str {
+        self.pick("Remaining", "Restante")
+    }
+
+    /// The With-fallback metric of the converting card.
+    pub fn metric_with_fallback(&self) -> &'static str {
+        self.pick("With fallback", "Con fallback")
+    }
+
+    /// The estimate mark of the Remaining metric.
+    pub fn approx(&self, testo: &str) -> String {
+        format!("\u{2248} {testo}")
+    }
+
+    /// The title of the Just converted card.
+    pub fn live_title(&self) -> &'static str {
+        self.pick("Just converted", "Appena convertiti")
+    }
+
+    /// The completion line of the summary hero.
+    pub fn summary_complete(&self) -> &'static str {
+        self.pick("Conversion complete", "Conversione completata")
+    }
+
+    /// The headline of the summary hero: the PDFs and the time.
+    pub fn summary_pdfs(&self, n: usize) -> String {
+        format!("{} {}", n, self.pick("PDFs", "PDF"))
+    }
+
+    /// The "in" that joins the PDFs and the time of the headline.
+    pub fn summary_in(&self) -> &'static str {
+        self.pick("in", "in")
+    }
+
+    /// The saved-to line of the summary hero.
+    pub fn summary_saved_to(&self, percorso: &str, modo: &str) -> String {
+        format!(
+            "{} {percorso} \u{00B7} {modo}",
+            self.pick("Saved to", "Salvato in")
+        )
+    }
+
+    /// The Convert again door of the summary bar.
+    pub fn convert_again(&self) -> &'static str {
+        self.pick("Convert again", "Riconverti")
     }
 }
