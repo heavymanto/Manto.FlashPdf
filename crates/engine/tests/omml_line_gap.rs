@@ -99,6 +99,57 @@ fn the_zone_pavement_includes_the_line_gap() {
     assert_eq!(baseline, 944, "the pavement reads ascent + line gap");
 }
 
+/// The fraction's den attaches at the BARE ascent (T31g-4): the
+/// line gap is not part of the fraction's internal geometry (the
+/// gap-once law of T31g-1) - the golden's measured num-den gap is
+/// 15.10 pt (num 3.20 above the bar top, the den 11.29 = bare
+/// ascent + 0.05 em below the bar bottom) where the gapped reading
+/// gives 15.60.
+#[test]
+fn the_fraction_den_attaches_at_the_bare_ascent() {
+    let dir = TempDir::new("gap-frac");
+    let composed = compose(
+        &dir,
+        concat!(
+            "<w:p><m:oMath><m:f>",
+            "<m:num><m:r><m:t>b</m:t></m:r></m:num>",
+            "<m:den><m:r><m:t>b</m:t></m:r></m:den>",
+            "</m:f></m:oMath></w:p>",
+        ),
+    );
+    let math = zone(&composed);
+    assert_eq!(math.atoms.len(), 2, "num and den");
+    let num = math
+        .atoms
+        .iter()
+        .find(|a| a.baseline_pt < 0.0)
+        .expect("the num above");
+    let den = math
+        .atoms
+        .iter()
+        .find(|a| a.baseline_pt > 0.0)
+        .expect("the den below");
+    // The num: the bar top 3.6396 up, its baseline a further
+    // (descent 2.595703125 + 0.6) above -> 6.835303125 up (the
+    // golden's measured num sits 6.84 above the line baseline -
+    // already matching).
+    assert!(
+        (num.baseline_pt - (-6.835303125)).abs() < 1e-9,
+        "the num at the bar gap: {}",
+        num.baseline_pt
+    );
+    // The den: the bar bottom 3.0396 UP, its baseline a further
+    // BARE ascent room (10.693359375) + 0.6 BELOW -> 8.253759375
+    // down (the golden's measured den sits 8.26 below the line
+    // baseline; the gapped reading gives 8.76 - the num-den gap
+    // 15.09 vs the golden's 15.10).
+    assert!(
+        (den.baseline_pt - 8.253759375).abs() < 1e-9,
+        "the den at the bare ascent: {}",
+        den.baseline_pt
+    );
+}
+
 /// The per-row flat boxes (the T27c errata) include the line gap
 /// ONCE, in the zone's closing room - NOT in the row stacking
 /// heights (T31g-1, the finer law: LibreOffice's two-row matrix
