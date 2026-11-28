@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the grown delimiter geometry (T31d, Phase 2 of the
+//! paper-quality series): the `m:d` with `m:grow` around a matrix -
+//! the paper cases shape (06399 p2, probe
+//! `TMP/t31/fase2/cases-probe.txt`) - measures TWO laws against the
+//! golden master:
+//!
+//! - **L1, the flat room**: a scaled delimiter is a DRAWING, not a
+//!   line-rhythm atom - it tracks its ink but never its flat hhea
+//!   room (the pre-fix brace at 25.55 pt reserved `0.891 x 25.55` of
+//!   ascent, ~7.4 pt of dead space above the ink per cases zone -
+//!   the +22 pt drift of the paper pages);
+//! - **L2, the natural width**: LibreOffice stretches the grown
+//!   delimiter VERTICALLY ONLY (its brace is 6.62 pt wide at 65 pt
+//!   tall); the x geometry - lsb, ink end, advance - stays at the
+//!   parent size, the y geometry scales to cover the content plus
+//!   the margins. The atom carries an explicit y scale (I-07
+//!   amendment: `RenderMathAtom::y_size_pt`).
+//!
+//! Fixture arithmetic (the omml probes, 12 pt math, italic `b` ink
+//! x [128,896] y [-256,1792] em/2048, regular `(` ink x [128,384] y
+//! [-512,1792]): the two-row matrix centers its mean cell baseline
+//! on the line baseline (rows at -7.16953125 / +7.16953125), content
+//! ink top 17.66953125, bottom 8.66953125; the cover target
+//! 28.7390625 pt scales `(` to the y size 25.55 pt at baseline
+//! -3.484375 (ink 18.871875 up .. 9.871875 down, margins 1.2 pt);
+//! the line box ascent is the ink 18.871875 -> baseline 1097 (the
+//! pre-fix flat room gave 1245); the content starts at the natural
+//! brace ink end 45 tw + G 50 -> the first `b` pen 80 tw from the
+//! zone ink origin, zone width 170 tw.
+
+mod support;
+
+use engine::{Engine, EngineOptions};
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// The cases shape: `m:d` (grow, `(` only) around a two-row matrix
+/// of `b`.
+const ZONE_CASES: &str = concat!(
+    r#"<m:oMath>"#,
+    r#"<m:d><m:dPr><m:begChr m:val="("/><m:sepChr m:val=""/><m:endChr m:val=""/><m:grow/></m:dPr>"#,
+    r#"<m:e><m:m>"#,
+    r#"<m:mr><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr>"#,
+    r#"<m:mr><m:e><m:r><m:t>b</m:t></m:r></m:e></m:mr>"#,
+    r#"</m:m></m:e></m:d>"#,
+    r#"</m:oMath>"#,
+);
+
+fn compose(dir: &TempDir, body: &str) -> engine::Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write("LiberationSerif-Italic.ttf", &ttf(&FaceSpec::math_italic()));
+    dir.write("LiberationSerif.ttf", &ttf(&FaceSpec::math_regular()));
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles());
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The zone of the single line of the single page.
+fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
+    assert_eq!(composed.document.pages.len(), 1, "one page");
+    let page = &composed.document.pages[0];
+    assert_eq!(page.lines.len(), 1, "the math paragraph is one line");
+    assert_eq!(page.lines[0].math.len(), 1, "one zone per line");
+    &page.lines[0].math[0]
+}
+
+/// L1: the scaled delimiter reserves no flat hhea room - the line
+/// box ascent is the ink (18.871875 pt), not the brace's scaled
+/// font room (26.25 pt pre-fix, ~7.4 pt of dead space per cases
+/// zone).
+#[test]
+fn the_grown_delimiter_reserves_no_flat_room() {
+    let dir = TempDir::new("grow-room");
+    let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
+    assert_eq!(composed.document.pages.len(), 1, "one page");
+    let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
+    assert_eq!(baseline, 1097, "the line box is the ink, not the brace room");
+}
+
+/// L2: the x geometry stays at the parent size - the content starts
+/// at the natural brace ink end (45 tw) plus G (50 tw), the first
+/// `b` pen 80 tw from the zone ink origin, the zone 170 tw wide.
+#[test]
+fn the_grown_delimiter_keeps_its_natural_width() {
+    let dir = TempDir::new("grow-width");
+    let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
+    let math = zone(&composed);
+    assert_eq!(math.atoms.len(), 3, "brace, b, b");
+    let brace = &math.atoms[0];
+    assert_eq!(brace.text, '(', "the opening delimiter");
+    assert_eq!(brace.size_pt, 12.0, "the x size stays the parent size");
+    assert_eq!(brace.baseline_pt, -3.484375, "the cover centers on the content");
+    assert_eq!(math.atoms[1].x_tw.get(), 80, "the content starts at the natural width");
+    assert_eq!(math.atoms[2].x_tw.get(), 80, "the single column aligns the rows");
+    assert_eq!(math.width_tw.get(), 170, "the zone width");
+}
+
+/// The y scale of the stretched delimiter (I-07 amendment): 25.55 pt
+/// - the cover target 28.7390625 pt over the 1.125 em ink height.
+#[test]
+fn the_stretched_delimiter_carries_its_y_scale() {
+    let dir = TempDir::new("grow-yscale");
+    let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
+    let math = zone(&composed);
+    assert_eq!(math.atoms[0].y_size_pt, 25.55, "the vertical cover scale");
+    assert_eq!(math.atoms[1].y_size_pt, 12.0, "the plain atoms are unstretched");
+}
+
+/// The matrix centering pin (the m:m law, unchanged): the rows sit
+/// symmetric around the line baseline (a tolerance compare: the
+/// centering arithmetic lands one ulp off the decimal literal).
+#[test]
+fn the_matrix_rows_stay_centered() {
+    let dir = TempDir::new("grow-rows");
+    let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
+    let math = zone(&composed);
+    assert!(
+        (math.atoms[1].baseline_pt - (-7.16953125)).abs() < 1e-9,
+        "row 1 above: {}",
+        math.atoms[1].baseline_pt
+    );
+    assert!(
+        (math.atoms[2].baseline_pt - 7.16953125).abs() < 1e-9,
+        "row 2 below: {}",
+        math.atoms[2].baseline_pt
+    );
+    assert_eq!(
+        math.atoms[1].baseline_pt, -math.atoms[2].baseline_pt,
+        "the rows sit symmetric"
+    );
+}
