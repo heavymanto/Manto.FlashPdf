@@ -47,6 +47,17 @@
 //! pushed mark line anchors at footprint + 176; the exit step of
 //! the AFTER paragraph reads the mark line's rhythm (44 + 176 +
 //! extra 33) with pile 0 and no row margin.
+//!
+//! ERRATA (T31i-c-1, law L-CELL-AFTER): the docDefaults carry
+//! `w:after="200"` and the fixture's float rows now count their
+//! cell paragraphs' trailing after in the row height (the twin of
+//! the T28s-bis L-BEFORE 2 law, measured on the real 2608.30231v1
+//! transition table) - every nested row grows by 200, so F1 sits
+//! at 1426 (not 1226) and the marks and exits shift by the same
+//! 200. The L-INK laws above are UNCHANGED (the band, the max,
+//! the pile read the same way - only the row arithmetic under
+//! them moved). The real acts confirm the new geometry: REN3
+//! 0.9624 -> 0.9627, ATT2 and DDS1 identical, no regressions.
 
 mod support;
 
@@ -216,7 +227,7 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1226, 1513, 1766],
+        vec![896, 949, 1426, 1913, 2166],
         "the pushed mark anchors below the float's ink: {:?}",
         baselines(&composed)
     );
@@ -237,7 +248,7 @@ fn the_float_ink_band_scales_with_the_width() {
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1226, 1523, 1776],
+        vec![896, 949, 1426, 1923, 2176],
         "the ink band scales with the filet width: {:?}",
         baselines(&composed)
     );
@@ -281,7 +292,7 @@ fn the_lower_filetless_float_wins_the_max() {
     let composed = fixture(&dir, &format!("{body}{}", para("AFTER")));
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 949, 1226, 1226, 1503, 1513, 1780, 2033],
+        vec![896, 949, 949, 1426, 1426, 1903, 1913, 2380, 2633],
         "the lowest ink wins: the higher float's band is inert: {:?}",
         baselines(&composed)
     );
@@ -305,7 +316,7 @@ fn collapsed_trailing_keeps_the_pile_path() {
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1226, 1546],
+        vec![896, 949, 1426, 1746],
         "the collapsed path reads the band through the pile: {:?}",
         baselines(&composed)
     );

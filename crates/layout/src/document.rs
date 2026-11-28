@@ -1382,6 +1382,23 @@ fn place_row_lines(
                     cl = 0;
                 }
             }
+            // T31i-c-1 (law L-CELL-AFTER, the layout twin of the
+            // engine's cell_height fix): a cell whose blocks all
+            // placed in this fragment carries its LAST paragraph's
+            // trailing `after` into the row height - the next
+            // row's border rides below it. A nested table as the
+            // final block owns no after (the LN3 boundary already
+            // reads the previous paragraph's after at its
+            // footprint). Measured on the real 2608.30231v1
+            // transition table (the Compact style, before/after
+            // 36: LibreOffice's 18.1 pt pitch against our 15.6).
+            if let Some(CellAnchor::Line((pp, _pl, pb))) = prev {
+                let para = &cell.paragraphs[pp];
+                let last_line = para.lines.last().expect("the cell placed lines");
+                let eff = effective_metrics(&para.line_rule, last_line);
+                content_bottom =
+                    content_bottom.max(pb + descent_tw(&eff) + para.spacing_after_tw.max(0));
+            }
         }
         ci += 1;
         cb = 0;
