@@ -1,0 +1,387 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU
+// Affero General Public License along with this program.
+// If not, see <https://www.gnu.org/licenses/>.
+
+//! UX06 RED: the existing-files law (REDESIGN_UI.md section 8) grows
+//! its teeth. The Clear destination folder first flag counts the
+//! first-level PDFs of the chosen folder; the Convert door asks
+//! BEFORE clearing (the 8.2 modal with the real count, the mono path,
+//! Cancel as the safe way out); the confirmed clear moves ONLY those
+//! PDFs to the Recycle Bin through the injectable mover (ADR-0020),
+//! then the run starts and the summary speaks what left; a failed
+//! move blocks the run. Clear all asks before emptying a list that
+//! still has unconverted documents (8.3) and walks silently over a
+//! completed one. Headless pattern of `tests\wizard.rs`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use batch::{BatchEvent, BatchPlan, ExistingFiles};
+use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
+
+use gui::core::{Session, SessionOptions};
+use gui::finestra::{CorpoDelWorker, Finestra, ToUi};
+use gui::tema::ThemeId;
+
+fn options() -> SessionOptions {
+    SessionOptions {
+        pattern: None,
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    }
+}
+
+/// A scratch directory of this test only (Sacra 2: isolation).
+struct Scratch {
+    root: PathBuf,
+}
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("gui-cestino-{}-{}-{}", tag, std::process::id(), n));
+        fs::create_dir_all(&root).expect("the scratch directory builds");
+        Scratch { root }
+    }
+
+    fn docx(&self, name: &str) -> PathBuf {
+        let path = self.root.join(name);
+        fs::write(&path, b"placeholder").expect("the seed writes");
+        path
+    }
+
+    /// The destination folder with the given files (pdf, txt, a
+    /// subfolder).
+    fn destinazione(&self, pdf: &[&str], txt: &[&str], sub: &[&str]) -> PathBuf {
+        let dir = self.root.join("dest");
+        fs::create_dir_all(&dir).expect("the destination builds");
+        for nome in pdf {
+            fs::write(dir.join(format!("{nome}.pdf")), b"old pdf").expect("the pdf writes");
+        }
+        for nome in txt {
+            fs::write(dir.join(format!("{nome}.txt")), b"old txt").expect("the txt writes");
+        }
+        for nome in sub {
+            let dentro = dir.join(nome);
+            fs::create_dir_all(&dentro).expect("the subfolder builds");
+            fs::write(dentro.join("annidato.pdf"), b"nested pdf").expect("the nested writes");
+        }
+        dir
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// One pass of the window, headless.
+fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// The visible texts of a pass.
+fn solo_testi(o: &FullOutput) -> Vec<String> {
+    fn visita(s: &Shape, v: &mut Vec<String>) {
+        match s {
+            Shape::Text(t) => v.push(t.galley.text().to_string()),
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+/// A worker body that resolves the whole plan at once (a fast run).
+fn corpo_veloce() -> CorpoDelWorker {
+    Arc::new(|rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        std::thread::spawn(move || {
+            for piano in rx {
+                for (i, _) in piano.entries.iter().enumerate() {
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 2,
+                        ms: 10,
+                    }));
+                }
+                let righe = piano
+                    .entries
+                    .iter()
+                    .map(|voce| batch::FileReport {
+                        input: voce.input.clone(),
+                        status: batch::FileStatus::Converted { pages: 2, ms: 10 },
+                        decision: engine::FallbackDecision::Convert,
+                    })
+                    .collect();
+                let _ = a_casa.send(ToUi::Report(batch::BatchReport {
+                    rows: righe,
+                    merged: None,
+                }));
+                ctx.request_repaint();
+            }
+        });
+    })
+}
+
+/// The window over a session with one document anchored at the
+/// scratch root and the given destination.
+fn finestra_con_destinazione(session: Session, destinazione: &Path) -> (Finestra, Context) {
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.uscita_scelta(destinazione);
+    (f, ctx)
+}
+
+#[test]
+fn the_count_reads_only_the_first_level_pdfs() {
+    // Section 8.1: the clear acts on the *.pdf DIRECTLY in the
+    // destination - never subfolders, never other types. The count
+    // that feeds the popup is the same law.
+    let d = Scratch::new("conteggio");
+    let mut session = Session::new(options());
+    session
+        .add_paths(&[d.docx("alpha.docx")])
+        .expect("the add plans");
+    let destinazione = d.destinazione(&["uno", "due"], &["tre"], &["sotto"]);
+    let (mut f, ctx) = finestra_con_destinazione(session, &destinazione);
+    let _ = giro(&mut f, &ctx);
+    assert_eq!(
+        f.pdf_nella_destinazione(),
+        2,
+        "only the first-level PDFs count"
+    );
+}
+
+#[test]
+fn the_convert_door_asks_before_clearing() {
+    // Section 8.2: with PDFs in the destination the Convert door
+    // opens the modal FIRST - the real count, the mono path, Cancel
+    // as the safe way out - and no run starts. With nothing to move
+    // the door walks straight into the run.
+    let d = Scratch::new("chiede");
+    let mut session = Session::new(options());
+    session
+        .add_paths(&[d.docx("alpha.docx")])
+        .expect("the add plans");
+    let destinazione = d.destinazione(&["uno", "due"], &["tre"], &["sotto"]);
+    let (mut f, ctx) = finestra_con_destinazione(session, &destinazione);
+    let _ = giro(&mut f, &ctx);
+    f.imposta_svuota_destinazione(true);
+    f.converti(&ctx);
+    assert!(!f.in_corsa(), "no run starts before the word");
+    assert!(f.conferma_aperta(), "the modal is open");
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in [
+        "Clear destination folder?",
+        "2 PDF files",
+        "Clear and convert",
+        "Cancel",
+    ] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the modal carries {atteso:?}: {testi:?}"
+        );
+    }
+    assert!(
+        testi.iter().any(|t| t.contains("dest")),
+        "the modal speaks the destination path: {testi:?}"
+    );
+    // Cancel: the modal closes, nothing started, nothing moved.
+    f.annulla_conferma();
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        !testi
+            .iter()
+            .any(|t| t.contains("Clear destination folder?")),
+        "the modal left: {testi:?}"
+    );
+    assert!(!f.in_corsa(), "still no run");
+    assert!(destinazione.join("uno.pdf").exists(), "nothing moved");
+
+    // An empty destination walks straight into the run.
+    let vuota = d.root.join("vuota");
+    fs::create_dir_all(&vuota).expect("the empty destination builds");
+    let (mut f, ctx) = finestra_con_destinazione(Session::new(options()), &vuota);
+    // A destination without documents anchors nothing: the door
+    // refuses on the empty list first, so feed it one.
+    let mut session = Session::new(options());
+    session
+        .add_paths(&[d.docx("beta.docx")])
+        .expect("the add plans");
+    let (mut f, ctx) = finestra_con_destinazione(session, &vuota);
+    let _ = giro(&mut f, &ctx);
+    f.imposta_svuota_destinazione(true);
+    f.converti(&ctx);
+    assert!(f.in_corsa(), "an empty destination starts the run at once");
+    assert!(!f.conferma_aperta(), "no modal for nothing to move");
+}
+
+#[test]
+fn the_confirmed_clear_moves_the_pdfs_and_the_summary_speaks_it() {
+    // The Clear and convert door moves ONLY the first-level PDFs
+    // through the injectable mover (ADR-0020: the production body
+    // calls the trash crate, the test scripts one - no real Recycle
+    // Bin in the fast lane), the run starts, and the summary hero
+    // speaks what left.
+    let d = Scratch::new("conferma");
+    let mut session = Session::new(options());
+    session
+        .add_paths(&[d.docx("alpha.docx")])
+        .expect("the add plans");
+    let destinazione = d.destinazione(&["uno", "due"], &["tre"], &["sotto"]);
+    let (mut f, ctx) = finestra_con_destinazione(session, &destinazione);
+    let _ = giro(&mut f, &ctx);
+    // The scripted mover records what it is asked to move and takes
+    // the files away (the scratch dies with the test).
+    let spostati: Arc<Mutex<Vec<PathBuf>>> = Arc::new(Mutex::new(Vec::new()));
+    let registro = spostati.clone();
+    f.con_spostatore(Arc::new(move |percorso: &Path| {
+        registro.lock().unwrap().push(percorso.to_path_buf());
+        fs::remove_file(percorso).map_err(|e| e.to_string())
+    }));
+    f.imposta_svuota_destinazione(true);
+    f.converti(&ctx);
+    assert!(f.conferma_aperta(), "the modal waits");
+    f.conferma_svuotamento(&ctx);
+    assert!(f.in_corsa(), "the run starts after the word");
+    // Only the two first-level PDFs left; the txt and the subfolder
+    // stay.
+    let spostati = spostati.lock().unwrap().clone();
+    assert_eq!(spostati.len(), 2, "only the PDFs move: {spostati:?}");
+    assert!(
+        spostati
+            .iter()
+            .all(|p| p.extension().is_some_and(|e| e == "pdf")),
+        "no txt, no subfolder: {spostati:?}"
+    );
+    assert!(destinazione.join("tre.txt").exists(), "the txt stays");
+    assert!(
+        destinazione.join("sotto").join("annidato.pdf").exists(),
+        "the subfolder stays"
+    );
+    // The run resolves and the summary speaks the bin line.
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi
+            .iter()
+            .any(|t| t.contains("2 old PDFs moved to the Recycle Bin")),
+        "the summary speaks what left: {testi:?}"
+    );
+}
+
+#[test]
+fn a_failed_move_blocks_the_run() {
+    // Section 8.1: "Se fallisce, non avviare la conversione e mostra
+    // l'errore." The mover refuses, the modal closes, the typed
+    // message speaks, no run starts.
+    let d = Scratch::new("rifiuta");
+    let mut session = Session::new(options());
+    session
+        .add_paths(&[d.docx("alpha.docx")])
+        .expect("the add plans");
+    let destinazione = d.destinazione(&["uno"], &[], &[]);
+    let (mut f, ctx) = finestra_con_destinazione(session, &destinazione);
+    let _ = giro(&mut f, &ctx);
+    f.con_spostatore(Arc::new(|_percorso: &Path| {
+        Err("the disk is full".to_owned())
+    }));
+    f.imposta_svuota_destinazione(true);
+    f.converti(&ctx);
+    assert!(f.conferma_aperta(), "the modal waits");
+    f.conferma_svuotamento(&ctx);
+    assert!(!f.in_corsa(), "a failed move starts no run");
+    assert!(!f.conferma_aperta(), "the modal closed");
+    assert!(
+        f.messaggio().is_some_and(|m| m.contains("Recycle Bin")),
+        "the typed message speaks the failure: {:?}",
+        f.messaggio()
+    );
+}
+
+#[test]
+fn clear_all_asks_only_with_unconverted_documents() {
+    // Section 8.3: Clear all asks "Remove <n> documents from the
+    // list?" only when the list still carries UNCONVERTED documents;
+    // over a completed run it walks silently.
+    let d = Scratch::new("chiede-lista");
+    let percorsi: Vec<_> = ["a.docx", "b.docx"].iter().map(|n| d.docx(n)).collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let (mut f, ctx) = finestra_con_destinazione(session, &d.root.join("dest"));
+    let _ = giro(&mut f, &ctx);
+    // Unconverted: the door asks.
+    f.svuota_lista();
+    assert!(f.conferma_aperta(), "the 8.3 modal waits");
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for atteso in ["Remove 2 documents from the list?", "Cancel", "Remove"] {
+        assert!(
+            testi.iter().any(|t| t.contains(atteso)),
+            "the modal carries {atteso:?}: {testi:?}"
+        );
+    }
+    f.conferma_rimozione_lista();
+    assert_eq!(f.session().rows().len(), 0, "the list left");
+    assert!(!f.conferma_aperta(), "the modal closed");
+
+    // A completed run: no ask, the door walks.
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo_veloce());
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    f.converti(&ctx);
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    f.svuota_lista();
+    assert!(
+        !f.conferma_aperta(),
+        "a completed list leaves without asking"
+    );
+    assert_eq!(f.session().rows().len(), 0, "the list left");
+}

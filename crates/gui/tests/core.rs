@@ -1163,3 +1163,26 @@ fn a_removed_row_leaves_the_list_and_the_plan() {
     );
     assert_eq!(session.rows().len(), 2, "the list is untouched");
 }
+
+#[test]
+fn a_destination_holding_a_source_refuses_the_clear() {
+    // UX06 (section 8.1): the Clear destination folder first flag is
+    // disabled not only when the PDFs land next to their documents
+    // but also when the chosen destination CONTAINS one of the
+    // source documents - moving the bin over an input would eat the
+    // sources themselves.
+    let d = Scratch::new("dest-sorgente");
+    let dentro = d.docx("dentro.docx");
+    let fuori = d.docx("fuori.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[dentro, fuori]).expect("the files add");
+    assert!(
+        session.contiene_un_input(&d.root),
+        "the destination folder holds one of the sources"
+    );
+    let altra = Scratch::new("dest-altra");
+    assert!(
+        !session.contiene_un_input(&altra.root),
+        "a foreign folder holds none"
+    );
+}
