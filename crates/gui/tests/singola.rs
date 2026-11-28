@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU
+// Affero General Public License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! UX04a RED: the Single screen (REDESIGN_UI.md §6.1-§6.3): four
+//! metric tiles, the pill row of the status filter with live counts,
+//! and the list filtered by pill AND name. At the end of a run with
+//! fallbacks the filter passes by itself to Fallback (§6.3). The
+//! wizard keeps today's screen until UX05. Headless pattern of
+//! `tests\finestra.rs`.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use batch::{BatchEvent, BatchPlan, ExistingFiles};
+use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
+
+use engine::EngineError;
+
+use gui::core::{Session, SessionOptions};
+use gui::finestra::{CorpoDelWorker, Finestra, ToUi};
+use gui::stato::FiltroStato;
+use gui::tema::ThemeId;
+
+fn options() -> SessionOptions {
+    SessionOptions {
+        pattern: None,
+        recursive: false,
+        existing: ExistingFiles::Overwrite,
+    }
+}
+
+/// A scratch directory of this test only (Sacra 2: isolation).
+struct Scratch {
+    root: PathBuf,
+}
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("gui-singola-{}-{}-{}", tag, std::process::id(), n));
+        fs::create_dir_all(&root).expect("the scratch directory builds");
+        Scratch { root }
+    }
+
+    fn docx(&self, name: &str) -> PathBuf {
+        let path = self.root.join(name);
+        fs::write(&path, b"placeholder").expect("the seed writes");
+        path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn finestra(session: Session) -> (Finestra, Context) {
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.scegli_layout(gui::settings::Layout::SingleScreen);
+    (f, ctx)
+}
+
+/// One pass of the window, headless.
+fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// The visible texts of a pass.
+fn solo_testi(o: &FullOutput) -> Vec<String> {
+    fn visita(s: &Shape, v: &mut Vec<String>) {
+        match s {
+            Shape::Text(t) => v.push(t.galley.text().to_string()),
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+/// A worker body that scripts one conversion per plan: the first
+/// document converts clean, the second converts WITH a fallback
+/// reason, the third fails (the census of the pill law).
+fn corpo_misto(piani: Arc<Mutex<Vec<BatchPlan>>>) -> CorpoDelWorker {
+    Arc::new(move |rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        let piani = piani.clone();
+        std::thread::spawn(move || {
+            for piano in rx {
+                piani.lock().unwrap().push(piano.clone());
+                for (i, _) in piano.entries.iter().enumerate() {
+                    match i % 3 {
+                        0 => {
+                            let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                                index: i,
+                                pages: 2,
+                                ms: 100,
+                            }));
+                        }
+                        1 => {
+                            let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                                index: i,
+                                pages: 2,
+                                ms: 100,
+                            }));
+                        }
+                        _ => {
+                            let _ = a_casa.send(ToUi::Event(BatchEvent::Failed {
+                                index: i,
+                                error: EngineError::Io("the disk is full".to_owned()),
+                            }));
+                        }
+                    }
+                    ctx.request_repaint();
+                }
+                // The report closes the run: the middle row carries
+                // the fallback reason the auto-filter law reads.
+                let righe = piano
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, voce)| report_row(&voce.input.to_string_lossy(), i % 3 == 1))
+                    .collect();
+                let _ = a_casa.send(ToUi::Report(batch::BatchReport { rows: righe, merged: None }));
+                ctx.request_repaint();
+            }
+        });
+    })
+}
+
+#[test]
+fn the_metric_tiles_speak_at_rest() {
+    // §6.2: four tiles - Documents, Converted, Elapsed, Avg per
+    // document - with the values that exist and "—" where nothing
+    // applies yet.
+    let (mut f, ctx) = finestra(Session::new(options()));
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for etichetta in [
+        "Documents",
+        "Converted",
+        "Elapsed",
+        "Avg per document",
+    ] {
+        assert!(
+            testi.iter().any(|t| t == etichetta),
+            "the tile {etichetta:?} is painted: {testi:?}"
+        );
+    }
+    // At rest the run tiles speak the em dash (§6.2: "Prima della
+    // conversione mostrano — dove non applicabile").
+    assert!(
+        testi.iter().any(|t| t == "—"),
+        "the not-applicable tiles speak the em dash: {testi:?}"
+    );
+    // The Documents tile carries the real count of the empty list.
+    assert!(
+        testi.iter().any(|t| t.contains("0")),
+        "the documents count speaks zero: {testi:?}"
+    );
+}
+
+#[test]
+fn the_pills_carry_the_live_counts_and_filter_the_list() {
+    // §6.3: the toolbar carries the five pills with their counts; the
+    // active one filters the table (with the name filter on top of
+    // it). Fallback is a Done row that carries a reason.
+    let d = Scratch::new("pills");
+    let mut session = Session::new(options());
+    let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx", "d.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    session.add_paths(&percorsi).expect("the add plans");
+    session.apply(BatchEvent::Converted {
+        index: 0,
+        pages: 2,
+        ms: 10,
+    });
+    session.apply(BatchEvent::Converted {
+        index: 1,
+        pages: 2,
+        ms: 10,
+    });
+    // b.docx carries a fallback reason (a Done row that speaks one).
+    session.apply_report(&batch::BatchReport {
+        rows: vec![
+            report_row("a.docx", false),
+            report_row("b.docx", true),
+            report_row("c.docx", false),
+            report_row("d.docx", false),
+        ],
+        merged: None,
+    });
+    session.apply(BatchEvent::Failed {
+        index: 3,
+        error: EngineError::Io("boom".to_owned()),
+    });
+
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    // The five pills with their counts.
+    for pill in ["All 4", "Done 1", "Fallback 1", "Queued 1", "Failed 1"] {
+        assert!(
+            testi.iter().any(|t| t.contains(pill)),
+            "the pill {pill:?} is painted: {testi:?}"
+        );
+    }
+    // All the rows are painted under All.
+    for nome in ["a.docx", "b.docx", "c.docx", "d.docx"] {
+        assert!(
+            testi.iter().any(|t| t.contains(nome)),
+            "the row {nome:?} is painted under All: {testi:?}"
+        );
+    }
+    // The Fallback pill speaks only the row that carries a reason.
+    f.imposta_filtro_stato(FiltroStato::Fallback);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("b.docx")),
+        "the fallback row stays: {testi:?}"
+    );
+    for nome in ["a.docx", "c.docx", "d.docx"] {
+        assert!(
+            !testi.iter().any(|t| t.contains(nome)),
+            "the row {nome:?} left the Fallback view: {testi:?}"
+        );
+    }
+    // Done speaks only the clean conversions.
+    f.imposta_filtro_stato(FiltroStato::Done);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(testi.iter().any(|t| t.contains("a.docx")), "{testi:?}");
+    assert!(testi.iter().any(|t| t.contains("c.docx")), "{testi:?}");
+    assert!(
+        !testi.iter().any(|t| t.contains("b.docx")),
+        "the fallback row is not Done: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t.contains("d.docx")),
+        "the failed row is not Done: {testi:?}"
+    );
+    // Queued speaks what the run has not touched: nothing is left
+    // untouched here (a converted, b fallback, c queued by the
+    // events, d failed) - the queue pill paints c.docx alone.
+    f.imposta_filtro_stato(FiltroStato::Queued);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("c.docx")),
+        "the untouched row stays under Queued: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t.contains("a.docx")),
+        "the converted row left the Queued view: {testi:?}"
+    );
+}
+
+/// One report row: the input, the pages and the optional fallback
+/// decision (a Done row that speaks a reason).
+fn report_row(nome: &str, motivo: bool) -> batch::FileReport {
+    batch::FileReport {
+        input: std::path::PathBuf::from(nome),
+        status: batch::FileStatus::Converted {
+            pages: 2,
+            ms: 10,
+        },
+        decision: if motivo {
+            engine::FallbackDecision::Fallback(vec![engine::FallbackReason {
+                feature: docx_model::Feature::Table,
+                location: "body[0]".to_owned(),
+            }])
+        } else {
+            engine::FallbackDecision::Convert
+        },
+    }
+}
+
+#[test]
+fn the_filter_passes_to_fallback_by_itself_at_the_end() {
+    // §6.3: "A fine conversione il filtro passa automaticamente a
+    // Fallback se ci sono fallback (altrimenti resta All)". The
+    // scripted worker converts three documents, the middle one with
+    // a fallback reason.
+    let d = Scratch::new("auto");
+    let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
+    let corpo = corpo_misto(piani.clone());
+    let mut session = Session::new(options());
+    let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    session.add_paths(&percorsi).expect("the add plans");
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo);
+    f.scegli_layout(gui::settings::Layout::SingleScreen);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    f.converti(&ctx);
+    // Pump until the run resolves.
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    // The filter moved by itself: the Fallback pill is the ACTIVE
+    // one - the fallback row is painted and the clean ones are not.
+    assert!(
+        testi.iter().any(|t| t.contains("b.docx")),
+        "the fallback row is painted under the automatic filter: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t.contains("a.docx")),
+        "the clean row left the automatic Fallback view: {testi:?}"
+    );
+}
