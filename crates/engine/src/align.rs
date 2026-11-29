@@ -145,6 +145,16 @@ pub struct LineImage {
     /// box left, in twips. `None` on every ordinary image line (the
     /// `w:jc` law owns the placement).
     pub x_offset_tw: Option<i32>,
+    /// T31q-A2 (the arXiv figure tables): the `wp:inline` wrap
+    /// distances in twips - an ABSENT attribute carries the
+    /// reference's default 9 pt (180 tw) per side. The image
+    /// composes as a padded object (extent + distL + distR): the
+    /// `w:jc` placement centers the padded box with the image at
+    /// `+dist_left` inside, and a padded object wider than the line
+    /// box clamps at `box_left + dist_left`. Zero when the
+    /// attributes were explicit (the plain T19 law).
+    pub dist_left_tw: i32,
+    pub dist_right_tw: i32,
 }
 
 /// One ActualText span of a composed line (T22g, ratifica
@@ -914,26 +924,34 @@ pub fn place_math(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
 /// twip, like the glyph origin), right lines take it all. The image
 /// bottom sits on the line's baseline - the renderer owns that half
 /// of the law. Empty on every text line.
+///
+/// T31q-A2 (the arXiv figure tables): an image with a nonzero wrap
+/// distance composes as a PADDED OBJECT - extent + distL + distR -
+/// and the `w:jc` law centers that box with the image at
+/// `+dist_left` inside; a padded object wider than the line box
+/// CLAMPS at `box_left + dist_left` (the measured overflow case:
+/// the 4200-tw figure panels in the 4459-tw cell). A tab-flow image
+/// (`x_offset_tw`) keeps its stop anchor verbatim.
 pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<RenderImage> {
     line.images
         .iter()
         .map(|image| {
-            let slack_tw = box_width_tw - image.width_tw;
-            let shift_tw = match line.alignment {
-                Alignment::Center => round_twips(f64::from(slack_tw) / 40.0),
-                Alignment::Right => slack_tw,
-                _ => 0,
+            let x_tw = match image.x_offset_tw {
+                Some(offset) => box_left_tw + offset,
+                None => {
+                    let padded_tw = image.width_tw + image.dist_left_tw + image.dist_right_tw;
+                    let slack_tw = (box_width_tw - padded_tw).max(0);
+                    let shift_tw = match line.alignment {
+                        Alignment::Center => round_twips(f64::from(slack_tw) / 40.0),
+                        Alignment::Right => slack_tw,
+                        _ => 0,
+                    };
+                    box_left_tw + shift_tw + image.dist_left_tw
+                }
             };
             RenderImage {
                 image: image.image,
-                // T30e: a tab-flow image carries its anchor - the
-                // stop offset wins over the `w:jc` law (the
-                // letter's signature at the grid stop).
-                x_tw: Twips::new(
-                    image
-                        .x_offset_tw
-                        .map_or(box_left_tw + shift_tw, |offset| box_left_tw + offset),
-                ),
+                x_tw: Twips::new(x_tw),
                 y_tw: Twips::new(0), // inline images don't use y_tw (baseline positioning)
                 width_tw: Twips::new(image.width_tw),
                 height_tw: Twips::new(image.height_tw),

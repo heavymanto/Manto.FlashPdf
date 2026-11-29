@@ -222,6 +222,8 @@ fn an_inline_drawing_becomes_an_image_reference() {
                 height: Emu::new(952500),
             },
             wrap: WrapKind::Inline,
+            dist_left: Emu::new(0),
+            dist_right: Emu::new(0),
         })],
         "the inline drawing parses to the image reference"
     );
@@ -322,6 +324,8 @@ fn a_nested_child_pair_before_the_blip_does_not_stop_the_walk() {
                 height: Emu::new(952500),
             },
             wrap: WrapKind::Inline,
+            dist_left: Emu::new(0),
+            dist_right: Emu::new(0),
         })],
         "the corpus shape parses to the image reference"
     );
@@ -551,4 +555,60 @@ fn an_anchor_with_behind_doc_true_carries_the_flag() {
         panic!("expected Floating");
     };
     assert!(pos.behind_doc);
+}
+
+/// T31q-A2 (the arXiv figure tables, synthetic probe on the LO
+/// golden master with a five-point fit): a `wp:inline` WITHOUT the
+/// `dist` attributes carries LibreOffice's DEFAULT wrap distance -
+/// 114300 EMU (9 pt) per side - while explicit values parse
+/// verbatim (an explicit 0 keeps the plain T19 law). The horizontal
+/// composition reads the padding (the image object is extent +
+/// distL + distR); the vertical placement is unaffected (measured).
+#[test]
+fn inline_without_dist_reads_the_default_wrap_distance() {
+    let nodist = r#"<w:p><w:r><w:drawing>
+        <wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
+        <wp:extent cx="2667000" cy="1823113"/>
+        <wp:effectExtent l="0" t="0" r="0" b="0"/>
+        <wp:docPr id="54" name="Picture"/>
+        <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:nvPicPr><pic:cNvPr id="1" name="fig"/><pic:cNvPicPr/></pic:nvPicPr>
+        <pic:blipFill><a:blip r:embed="rId8"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+        <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2667000" cy="1823113"/></a:xfrm>
+        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+        </pic:pic></a:graphicData></a:graphic>
+        </wp:inline></w:drawing></w:r></w:p>"#;
+    let document = parse_with_image(nodist, IMAGE_RELS);
+    let paragraph = first_paragraph(&document);
+    let RunContent::Image(img) = &paragraph.runs[0].content[0] else {
+        panic!("expected image");
+    };
+    assert_eq!(
+        img.dist_left.get(),
+        114300,
+        "absent distL = the 9pt default"
+    );
+    assert_eq!(
+        img.dist_right.get(),
+        114300,
+        "absent distR = the 9pt default"
+    );
+
+    let explicit = inline_drawing("rId8", 2667000, 1823113).replace(
+        r#"distT="0" distB="0" distL="0" distR="0">"#,
+        r#"distT="0" distB="0" distL="12700" distR="25400">"#,
+    );
+    let document = parse_with_image(&figure_paragraph(&explicit), IMAGE_RELS);
+    let paragraph = first_paragraph(&document);
+    let RunContent::Image(img) = &paragraph.runs[0].content[0] else {
+        panic!("expected image");
+    };
+    assert_eq!(img.dist_left.get(), 12700, "explicit distL parses verbatim");
+    assert_eq!(
+        img.dist_right.get(),
+        25400,
+        "explicit distR parses verbatim"
+    );
 }

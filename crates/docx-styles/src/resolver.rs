@@ -413,6 +413,15 @@ impl Styles {
     pub fn resolve_table(&self, table: &Table) -> TableResolution {
         let entry = self.table_entry(table.style_id.as_deref());
         let chain = entry.map(|entry| &entry.table);
+        // T31q-A1: whether the reference reached a REAL table style
+        // (the explicit-default case included) - only then does the
+        // chain indent apply. A dangling or mistyped reference and
+        // no reference at all follow the no-ref indent law.
+        let style_resolves_to_table = table
+            .style_id
+            .as_deref()
+            .and_then(|id| self.entries.get(id))
+            .is_some_and(|entry| entry.style_type == StyleType::Table);
         // The chain margins keep the ratified T17b law: they carry
         // only when the chain declares all four sides.
         let chain_margins = chain.and_then(|chain| {
@@ -471,9 +480,17 @@ impl Styles {
             // margin. The cell margins still resolve through the
             // default style; an explicit reference (even toward the
             // default style itself) restores the chain indent.
-            indent: match table.style_id {
-                Some(_) => table.props.indent.or(chain.and_then(|chain| chain.indent)),
-                None => table.props.indent,
+            // T31q-A1 (the arXiv figure tables, A/B on the real
+            // 06399: removing the dangling FigureTable reference
+            // moves LibreOffice's image by 0.00pt): a reference
+            // that does not RESOLVE - dangling, or toward a
+            // non-table style - is equivalent to no reference for
+            // the indent; only a reference that reaches a real
+            // table style reads the chain.
+            indent: if style_resolves_to_table {
+                table.props.indent.or(chain.and_then(|chain| chain.indent))
+            } else {
+                table.props.indent
             },
         }
     }

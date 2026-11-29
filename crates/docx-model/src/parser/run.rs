@@ -311,6 +311,10 @@ pub(crate) fn parse_run(
 struct InlineDrawing {
     extent: Option<Dimensions>,
     embed: Option<String>,
+    /// T31q-A2: the `wp:inline` wrap distances (EMU) - `None` when
+    /// the attribute is absent (the composition default is 9 pt).
+    dist_left: Option<i64>,
+    dist_right: Option<i64>,
 }
 
 /// Parse one `w:drawing` (T19 law 5.1, I-02 amendment): an inline
@@ -337,6 +341,8 @@ fn parse_drawing(
     let mut inline = InlineDrawing {
         extent: None,
         embed: None,
+        dist_left: None,
+        dist_right: None,
     };
     let mut seen_inline = false;
     let mut anchor = AnchorDrawing {
@@ -362,6 +368,16 @@ fn parse_drawing(
                             walk_counting(scanner, context, empty)?;
                         } else {
                             seen_inline = true;
+                            // T31q-A2: the wrap distances - explicit
+                            // values parse verbatim, the absent
+                            // attribute stays `None` (the
+                            // composition default is 9 pt).
+                            if let Some(v) = scanner.attribute(&element, "distL")? {
+                                inline.dist_left = v.parse::<i64>().ok();
+                            }
+                            if let Some(v) = scanner.attribute(&element, "distR")? {
+                                inline.dist_right = v.parse::<i64>().ok();
+                            }
                             collect_inline(scanner, context, empty, &mut inline)?;
                         }
                     }
@@ -422,6 +438,11 @@ fn parse_drawing(
                 part: relationship.target.clone(),
                 dimensions: extent,
                 wrap: WrapKind::Floating(position),
+                // T31q-A2: unused for the absolute positioning (the
+                // anchor's own offsets place the image); the fields
+                // carry the default.
+                dist_left: Emu::new(114_300),
+                dist_right: Emu::new(114_300),
             }));
             return Ok(());
         } else {
@@ -448,6 +469,10 @@ fn parse_drawing(
         part: relationship.target.clone(),
         dimensions: extent,
         wrap: WrapKind::Inline,
+        // T31q-A2: the absent attribute carries the reference's
+        // default - 114300 EMU (9 pt) per side.
+        dist_left: Emu::new(inline.dist_left.unwrap_or(114_300)),
+        dist_right: Emu::new(inline.dist_right.unwrap_or(114_300)),
     }));
     Ok(())
 }

@@ -260,6 +260,32 @@ fn unknown_table_style_notes_and_uses_the_default() {
     }));
 }
 
+/// T31q-A1 (the arXiv figure tables, A/B on the real 06399: removing
+/// the dangling `FigureTable` reference moves LibreOffice's image by
+/// 0.00pt): a `w:tblStyle` that does not resolve is EQUIVALENT TO NO
+/// REFERENCE for the indent - the border edge sits at the margin,
+/// the default style's chain `tblInd` does not apply. The cell
+/// margins keep the default-style fallback (the T28x-d law); an
+/// explicit reference toward a style that EXISTS keeps the chain
+/// indent (the T28x-d pin above).
+#[test]
+fn dangling_table_style_reference_ignores_the_chain_indent() {
+    let (document, styles) = open(
+        &table_document(r#"<w:tblStyle w:val="FigureTable"/>"#, PLAIN_CELL),
+        "",
+    );
+    let resolution = styles.resolve_table(table_of(&document));
+    assert_eq!(
+        resolution.indent, None,
+        "a dangling tblStyle reference reads no chain tblInd"
+    );
+    assert_eq!(
+        resolution.cell_margins,
+        normal_margins(),
+        "the default style's cell margins still apply"
+    );
+}
+
 /// A `w:tblStyle` toward a non-table style notes the wrong type
 /// (R-01 par. 5 mirrored) and falls back to the default table.
 #[test]

@@ -281,6 +281,54 @@ fn a_rejected_cell_image_keeps_the_typed_reason() {
 }
 
 #[test]
+fn an_absent_dist_image_pads_and_clamps_like_the_reference() {
+    // T31q-A2 (the 06399 figure shape, synthetic probe with a
+    // five-point fit on the LO golden master): a `wp:inline`
+    // WITHOUT the dist attributes carries the reference's DEFAULT
+    // wrap distance - 114300 EMU (9 pt = 180 tw) per side - and the
+    // image composes as a PADDED OBJECT: extent + distL + distR,
+    // centered by `w:jc` on that box with the image at +distL
+    // inside; when the padded object does not fit the content box
+    // the image CLAMPS at box_left + distL. Here: the real extent
+    // 2667000 EMU = 4200 tw in the 4459-tw cell content box -
+    // padded 4560 > 4459, so the centered image clamps at
+    // 720 + 180 = 900 (the plain T19 law would center it at
+    // 720 + round((4459 - 4200) / 2) = 850).
+    let dir = TempDir::new("cell-image-nodist");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let drawing = inline_drawing("rIdMedia1")
+        .replace(
+            r#"<wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+            "<wp:inline>",
+        )
+        // the real 06399 figure extent: 2667000 EMU = 4200 tw
+        .replace(r#"cx="1905000""#, r#"cx="2667000""#)
+        .replace(r#"cy="952500""#, r#"cy="1823113""#);
+    let cell = format!(r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{drawing}</w:p>"#);
+    let body = table_with_cell(&cell);
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a resolvable inline cell image is no fallback reason"
+    );
+    let image_line = composed.document.pages[0]
+        .lines
+        .iter()
+        .find(|line| !line.images.is_empty())
+        .expect("the image line renders");
+    assert_eq!(
+        image_line.images[0].x_tw,
+        Twips::new(900),
+        "the absent-dist image clamps at box_left + the 180tw default"
+    );
+}
+
+#[test]
 fn cell_math_renders_its_atoms() {
     // Errata T31c: the zones inside cells COMPOSED since T31c but
     // the cell-line render dropped them (math: Vec::new()) — the

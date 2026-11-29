@@ -1892,8 +1892,17 @@ pub(crate) fn compose_document(
                                 }
                                 continue;
                             }
-                            let (flow, placed) =
-                                walk.image_line(index, width_tw, height_tw, first, &mut table)?;
+                            let dist_left_tw = emu_to_twips(image_ref.dist_left.get());
+                            let dist_right_tw = emu_to_twips(image_ref.dist_right.get());
+                            let (flow, placed) = walk.image_line(
+                                index,
+                                width_tw,
+                                height_tw,
+                                dist_left_tw,
+                                dist_right_tw,
+                                first,
+                                &mut table,
+                            )?;
                             flow_lines.push(flow);
                             placed_lines.push(placed);
                         }
@@ -3592,8 +3601,16 @@ fn compose_hf_lines(
                     WrapKind::Inline => {
                         match images.intern(package, &image_ref.part, name, fallback_reasons)? {
                             Some(index) => {
-                                let (flow, placed) =
-                                    walk.part_image_line(index, width_tw, height_tw, table)?;
+                                let dist_left_tw = emu_to_twips(image_ref.dist_left.get());
+                                let dist_right_tw = emu_to_twips(image_ref.dist_right.get());
+                                let (flow, placed) = walk.part_image_line(
+                                    index,
+                                    width_tw,
+                                    height_tw,
+                                    dist_left_tw,
+                                    dist_right_tw,
+                                    table,
+                                )?;
                                 stack.push((rhythm_index, flow, placed));
                             }
                             // A rejected channel (alpha, palette,
@@ -4701,8 +4718,17 @@ fn compose_cell_paragraph(
                     )?;
                     match found {
                         Some(index) => {
-                            let (flow, placed) =
-                                walk.image_line(index, width_tw, height_tw, first, fonts)?;
+                            let dist_left_tw = emu_to_twips(image_ref.dist_left.get());
+                            let dist_right_tw = emu_to_twips(image_ref.dist_right.get());
+                            let (flow, placed) = walk.image_line(
+                                index,
+                                width_tw,
+                                height_tw,
+                                dist_left_tw,
+                                dist_right_tw,
+                                first,
+                                fonts,
+                            )?;
                             flow_lines.push(flow);
                             placed_lines.push(placed);
                             image_produced = true;
@@ -5213,11 +5239,16 @@ impl Walk<'_> {
     /// step is zero, so the boundary arithmetic of R-04 reads a
     /// pure font step below an image line (the image -> image and
     /// image -> caption boundaries of the passo-0 measures).
+    #[allow(clippy::too_many_arguments)]
+    // T31q-A2: the wrap distances join the signature - the padded
+    // object law reads them at the placement.
     fn image_line(
         &self,
         image: usize,
         width_tw: i32,
         height_tw: i32,
+        dist_left_tw: i32,
+        dist_right_tw: i32,
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
@@ -5249,12 +5280,17 @@ impl Walk<'_> {
                     width_tw,
                     height_tw,
                     x_offset_tw: None,
+                    dist_left_tw,
+                    dist_right_tw,
                 }],
                 math: Vec::new(),
                 glyphs: Vec::new(),
                 actual: Vec::new(),
                 uses: Vec::new(),
-                width_pt: f64::from(width_tw) / 20.0,
+                // T31q-A2: the line's own width is the padded
+                // object (extent + distL + distR) - what the flow
+                // and the justification arithmetic see.
+                width_pt: f64::from(width_tw + dist_left_tw + dist_right_tw) / 20.0,
             },
         ))
     }
@@ -5273,6 +5309,8 @@ impl Walk<'_> {
         image: usize,
         width_tw: i32,
         height_tw: i32,
+        dist_left_tw: i32,
+        dist_right_tw: i32,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
@@ -5299,12 +5337,14 @@ impl Walk<'_> {
                     width_tw,
                     height_tw,
                     x_offset_tw: None,
+                    dist_left_tw,
+                    dist_right_tw,
                 }],
                 math: Vec::new(),
                 glyphs: Vec::new(),
                 actual: Vec::new(),
                 uses: Vec::new(),
-                width_pt: f64::from(width_tw) / 20.0,
+                width_pt: f64::from(width_tw + dist_left_tw + dist_right_tw) / 20.0,
             },
         ))
     }
@@ -6313,6 +6353,10 @@ fn segments_with<'a>(
                         part: String::new(), // No image part for textbox
                         dimensions: docx_model::Dimensions::default(),
                         wrap: docx_model::WrapKind::Textbox(textbox.clone()),
+                        // T31q-A2: unused for the textbox (no inline
+                        // placement); the fields carry the default.
+                        dist_left: mantoconvert_units::Emu::new(114_300),
+                        dist_right: mantoconvert_units::Emu::new(114_300),
                     };
                     let current = out.last_mut().expect("the first segment opens the list");
                     if current.chunks.is_empty() && current.image.is_none() {
@@ -6595,6 +6639,12 @@ fn tab_segment(
                         width_tw,
                         height_tw,
                         x_offset_tw: Some(stop_x_tw - box_left_tw),
+                        // T31q-A2 declared lacuna: the tab-flow
+                        // placement measures AT the stop (T30e,
+                        // golden-identical on the letter); the wrap
+                        // distance does not shift it.
+                        dist_left_tw: 0,
+                        dist_right_tw: 0,
                     });
                     metrics = merge_metrics(
                         metrics,
@@ -6708,6 +6758,10 @@ fn tab_segment(
                             width_tw,
                             height_tw,
                             x_offset_tw: Some(pen_tw - box_left_tw),
+                            // T31q-A2 declared lacuna: see the
+                            // left-stop site above.
+                            dist_left_tw: 0,
+                            dist_right_tw: 0,
                         });
                         metrics = merge_metrics(
                             metrics,

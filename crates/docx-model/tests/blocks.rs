@@ -163,6 +163,8 @@ fn run_content_covers_the_contract_kinds() {
                 height: Emu::new(1_428_750),
             },
             wrap: WrapKind::Inline,
+            dist_left: Emu::new(0),
+            dist_right: Emu::new(0),
         }),
         RunContent::Hyperlink(Hyperlink {
             target: "https://example.com/page".to_owned(),
@@ -330,6 +332,8 @@ fn image_is_a_lazy_part_reference() {
             height: Emu::new(952_500),
         },
         wrap: WrapKind::Inline,
+        dist_left: Emu::new(0),
+        dist_right: Emu::new(0),
     };
     assert_eq!(image.part, "word/media/image2.png");
     assert_eq!(image.dimensions.width, Emu::new(952_500));

@@ -34,6 +34,16 @@ pub struct ImageRef {
     /// [`WrapKind::Floating`] carries absolute position data for
     /// `wp:anchor` with `wrapNone` (T22d).
     pub wrap: WrapKind,
+    /// T31q-A2 (the arXiv figure tables, synthetic probe with a
+    /// five-point fit on the LO golden master): the `wp:inline`
+    /// wrap distances, LEFT and RIGHT, in EMU. An ABSENT attribute
+    /// carries the reference's default - 114300 EMU (9 pt) per
+    /// side - so the image composes as a padded object (extent +
+    /// distL + distR); explicit values parse verbatim (an explicit
+    /// 0 keeps the plain T19 law). The vertical placement is
+    /// unaffected (measured).
+    pub dist_left: Emu,
+    pub dist_right: Emu,
 }
 
 /// Declared size of an image, in EMU (I-02).
