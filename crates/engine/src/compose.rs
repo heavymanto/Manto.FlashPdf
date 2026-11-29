@@ -2243,7 +2243,7 @@ pub(crate) fn compose_document(
         footnote_flows.push(compose_note_flow(
             draft,
             "footnote",
-            document,
+            &wrap_widths,
             styles,
             store,
             shaper,
@@ -2259,7 +2259,7 @@ pub(crate) fn compose_document(
         endnote_flows.push(compose_note_flow(
             draft,
             "endnote",
-            document,
+            &wrap_widths,
             styles,
             store,
             shaper,
@@ -3067,7 +3067,7 @@ fn paragraph_dangling_notes(paragraph: &Paragraph, numbers: &NoteNumbers) -> Not
 fn compose_note_flow(
     draft: &NoteFlowDraft<'_>,
     kind_name: &str,
-    document: &Document,
+    wrap_widths: &[(i32, f64)],
     styles: &Styles,
     store: &FontStore,
     shaper: &Shaper,
@@ -3093,7 +3093,6 @@ fn compose_note_flow(
             push_reason_once(fallback_reasons, Feature::Math(name), &location);
         }
     }
-    let section = &document.sections[draft.section];
     let mut flow = NoteFlow {
         paragraphs: Vec::with_capacity(draft.paragraphs.len()),
     };
@@ -3112,10 +3111,14 @@ fn compose_note_flow(
             );
         }
         let resolved = styles.resolve_paragraph(&cloned);
-        // T22a: the note threads wrap at the full filo - the
-        // declared gap (the note areas do not thread through
-        // columns).
-        let (filo_tw, filo_pt) = filo(section);
+        // T31j stage 2 (the T22a declared gap closed): the note
+        // threads wrap at the COLUMN width of the section that
+        // carries the reference - the notes render inside the
+        // column that owns them and grow as tall as LibreOffice's
+        // stack. Single-column sections keep the full filo (the
+        // wrap width IS the filo there - byte-identity of the
+        // single-column corpus).
+        let (filo_tw, filo_pt) = wrap_widths[draft.section];
         let thread = thread(&resolved, filo_tw, filo_pt);
         let walk = Walk {
             paragraph: &cloned,

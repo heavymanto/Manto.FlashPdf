@@ -86,7 +86,8 @@ const SEPARATOR_ENTRIES: &str = concat!(
 /// A long note text: 16 four-letter words (80 chars, 16 breaks) -
 /// 16 x 550 = 8800 tw of ink. One line at the full filo (10466),
 /// two lines at the column width (5033).
-const LONG_NOTE: &str = "abcd efgh ijkl mnop qrst uvwx abcd efgh ijkl mnop qrst uvwx abcd efgh ijkl mnop";
+const LONG_NOTE: &str =
+    "abcd efgh ijkl mnop qrst uvwx abcd efgh ijkl mnop qrst uvwx abcd efgh ijkl mnop";
 
 fn compose(dir: &TempDir, sectpr: Option<&str>) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&notes_face()));
