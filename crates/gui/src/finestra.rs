@@ -454,7 +454,11 @@ impl Finestra {
     /// The Clear and convert door of the §8.2 modal: the first-level
     /// PDFs of the destination move to the Recycle Bin, then the run
     /// starts. A failed move blocks the run and speaks the typed
-    /// message.
+    /// message. The run rides the IMMEDIATE door (no modal check):
+    /// if the folder still carries PDFs after the move (a mover that
+    /// says Ok without moving - or files that came back), the old
+    /// `converti` re-opened THIS modal in a flash and the run never
+    /// came (the user's grave report, 29 nov 2026).
     pub fn conferma_svuotamento(&mut self, ctx: &Context) {
         let Some(Conferma::ChiarisciDestinazione { cartella }) = self.conferma.take() else {
             return;
@@ -467,8 +471,15 @@ impl Finestra {
             }
         }
         let spostati = da_spostare.len();
-        self.converti(ctx);
+        self.converti_subito(ctx);
         self.cestinati = Some(spostati);
+    }
+
+    /// The run WITHOUT the §8.2 check: the door the confirming word
+    /// and the tests speak - the modal law stays behind, in
+    /// [`Self::converti`].
+    pub fn converti_subito(&mut self, ctx: &Context) {
+        self.converti_davvero(ctx);
     }
 
     // --- the wizard doors (UX05, section 5) ---
@@ -615,12 +626,20 @@ impl Finestra {
     /// status pill speaks in the Single screen only (§6.3), the
     /// wizard table shows everything.
     fn riga_visibile(&self, riga: &crate::core::Row) -> bool {
+        // The NAME filter speaks LIVE (the user's review, 29 nov
+        // 2026: "il filtro non funziona" - the text sat in the box
+        // and Enter rescanned the folders, resetting the list): the
+        // row shows when its name carries the typed words.
+        let cercato = self.filtro.trim().to_lowercase();
+        let nome_passa = cercato.is_empty() || riga.name.to_lowercase().contains(&cercato);
         // The status filter speaks in BOTH views since UX07: the
         // "Show <n> documents" link of the fallback card walks the
         // wizard to its filtered review, and the chip in the header
         // offers the way back.
-        self.filtro_stato
-            .corrisponde(&riga.status, riga.reason.is_some())
+        nome_passa
+            && self
+                .filtro_stato
+                .corrisponde(&riga.status, riga.reason.is_some())
     }
 
     /// Writes the worn preferences to the settings path: the chrome
@@ -832,6 +851,23 @@ impl Finestra {
     /// session; refuses in silence a run already in flight and a dead
     /// worker.
     pub fn converti(&mut self, ctx: &Context) {
+        // §8.2: with PDFs to move the door opens the modal FIRST -
+        // the run waits for the word.
+        if self.svuota_destinazione()
+            && let Destinazione::Cartella(cartella) = &self.preferenze.destination
+            && !pdf_primo_livello(cartella).is_empty()
+        {
+            self.conferma = Some(Conferma::ChiarisciDestinazione {
+                cartella: cartella.clone(),
+            });
+            return;
+        }
+        self.converti_davvero(ctx);
+    }
+
+    /// The run itself: the modal law stays behind, in
+    /// [`Self::converti`] - this door starts the worker, no ask.
+    fn converti_davvero(&mut self, ctx: &Context) {
         if self.in_corsa {
             return;
         }
@@ -845,17 +881,6 @@ impl Finestra {
         };
         if piano.entries.is_empty() {
             self.messaggio = Some(self.tr.msg_empty_plan().to_owned());
-            return;
-        }
-        // §8.2: with PDFs to move the door opens the modal FIRST -
-        // the run waits for the word.
-        if self.svuota_destinazione()
-            && let Destinazione::Cartella(cartella) = &self.preferenze.destination
-            && !pdf_primo_livello(cartella).is_empty()
-        {
-            self.conferma = Some(Conferma::ChiarisciDestinazione {
-                cartella: cartella.clone(),
-            });
             return;
         }
         if self.worker.is_none() {
@@ -1320,11 +1345,22 @@ impl Finestra {
                     .inner_margin(egui::Margin::symmetric(10, 0)),
             )
             .show(ctx, |ui| {
-                ui.set_min_height(if self.preferenze.layout == Layout::SingleScreen {
+                let altezza_barra = if self.preferenze.layout == Layout::SingleScreen {
                     48.0
                 } else {
                     52.0
-                });
+                };
+                ui.set_min_height(altezza_barra);
+                // The row rides the VERTICAL CENTER of the bar: a
+                // horizontal row places itself at the cursor top and
+                // the 48 px row in the 52 px bar sat high (the user's
+                // review: the name and the selector "spiccicati in
+                // alto", 29 nov 2026).
+                let striscia_barra = ui.max_rect();
+                let riga_barra = egui::Rect::from_min_max(
+                    egui::pos2(striscia_barra.left(), striscia_barra.center().y - 24.0),
+                    egui::pos2(striscia_barra.right(), striscia_barra.center().y + 24.0),
+                );
                 // The three zones of the bar: the left group (logo,
                 // name, layout selector), the right cluster (language,
                 // theme, window commands) and the free center between
@@ -1332,7 +1368,12 @@ impl Finestra {
                 // over what the two groups leave free.
                 let mut fine_sinistra = 0.0;
                 let mut bordo_cluster = 1_000.0_f32;
-                ui.horizontal(|ui| {
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(riga_barra)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    |ui| {
+                        ui.horizontal(|ui| {
                     // The About door (mockup): ONE 34 px transparent
                     // button - the 22 px accent square with the stroke
                     // bolt, the product name 600/13 beside it (the name
@@ -1456,10 +1497,21 @@ impl Finestra {
                         if risposta.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
-                        // Maximize.
+                        // Maximize: the icon speaks the STATE (the
+                        // restore squares when the window already
+                        // rides the whole screen - the user's review,
+                        // 29 nov 2026).
+                        let massimizzata_ora = ctx
+                            .input(|i| i.viewport().maximized)
+                            .unwrap_or(false);
+                        let icona_max = if massimizzata_ora {
+                            tratto::ripristina
+                        } else {
+                            tratto::massimizza
+                        };
                         let (rett, risposta) =
                             ui.allocate_exact_size(egui::vec2(46.0, 48.0), egui::Sense::click());
-                        tratto::massimizza(
+                        icona_max(
                             ui.painter(),
                             egui::Rect::from_center_size(rett.center(), egui::vec2(13.0, 13.0)),
                             self.token.muted,
@@ -1588,6 +1640,12 @@ impl Finestra {
                                 &risposta_lingua,
                                 egui::PopupCloseBehavior::CloseOnClickOutside,
                                 |ui: &mut egui::Ui| {
+                                    // The voices on ONE line each (the
+                                    // popup inherits the 64 px door as
+                                    // its minimum width and "Italiano"
+                                    // wrapped - the user's review, 29
+                                    // nov 2026).
+                                    ui.set_min_width(96.0);
                                     for lingua in Lang::ALL {
                                         if ui
                                             .selectable_label(
@@ -1605,7 +1663,8 @@ impl Finestra {
                         bordo_cluster_locale = rett.left();
                     });
                     bordo_cluster = bordo_cluster_locale;
-                });
+                        });
+                    });
                 // The center, painted over what the two groups left
                 // free: the step indicator of the wizard (or nothing
                 // on the Single screen) and the drag zone that fills
@@ -1615,9 +1674,14 @@ impl Finestra {
                 let striscia = ui.max_rect();
                 let sinistra = (fine_sinistra + 10.0).min(bordo_cluster - 10.0);
                 let destra = (bordo_cluster - 10.0).max(sinistra);
+                // The strip rides the VERTICAL CENTER of the bar: a
+                // horizontal row places itself at the cursor top, and
+                // the 32 px row in the 52 px bar sat high (the user's
+                // review: the step indicator "sembra spostata verso
+                // l'alto").
                 let mezzo = egui::Rect::from_min_max(
-                    egui::pos2(sinistra, striscia.top()),
-                    egui::pos2(destra, striscia.bottom()),
+                    egui::pos2(sinistra, striscia.center().y - 16.0),
+                    egui::pos2(destra, striscia.center().y + 16.0),
                 );
                 ui.scope_builder(egui::UiBuilder::new().max_rect(mezzo), |ui| {
                     ui.horizontal(|ui| {
@@ -1627,9 +1691,12 @@ impl Finestra {
                         // What remains of the center is the drag zone
                         // of the bar: clicks and drags both (the click
                         // side speaks the double click that maximizes,
-                        // the drag side moves the window).
+                        // the drag side moves the window). The zone
+                        // rides the WHOLE strip height - the user's
+                        // review: only a thin band between the combo
+                        // and the indicator answered the drag.
                         let zona = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width().max(0.0), 32.0),
+                            egui::vec2(ui.available_width().max(0.0), mezzo.height()),
                             egui::Sense::click_and_drag(),
                         );
                         if zona.1.drag_started() {
@@ -1647,14 +1714,17 @@ impl Finestra {
         // right of the list, section 6.4; the WIZARD shows it beside
         // the review, section 5.2). One paint, two windows - the
         // panel order law: the side panel claims its strip after the
-        // title bar. §5.2: on a NARROW window the wizard review
-        // stacks - the Output panel leaves the right edge and lands
-        // under the list (the Single screen keeps its side panel).
-        let schermo_stretto = ctx.screen_rect().width() < 760.0;
-        let mostra_uscita = (self.preferenze.layout == Layout::SingleScreen
-            || self.passo_corrente() == PassoWizard::Revisione)
-            && !(self.preferenze.layout == Layout::StepByStep && schermo_stretto);
-        if mostra_uscita {
+        // title bar. §5.2 AND §6.4: on a NARROW window BOTH views
+        // stack - the Output panel leaves the right edge and lands
+        // under the list (the user's review, 29 nov 2026: "devo
+        // allargarla parecchio" - the 340 px panel squeezed the
+        // center under the table's minimum and the columns read as
+        // cut; the mockup minimum width is a wide-screen luxury).
+        let schermo_stretto = ctx.screen_rect().width() < 980.0;
+        let mostra_uscita = self.preferenze.layout == Layout::SingleScreen
+            || self.passo_corrente() == PassoWizard::Revisione;
+        let pannello_a_fianco = mostra_uscita && !schermo_stretto;
+        if pannello_a_fianco {
             egui::SidePanel::right("uscita")
                 .frame(
                     egui::Frame::NONE
@@ -1897,15 +1967,16 @@ impl Finestra {
                                                 campo = Some(risposta);
                                             },
                                         );
-                                        if let Some(campo) = campo {
-                                            if campo.changed() {
-                                                self.applica_opzioni();
-                                            }
-                                            if campo.lost_focus()
-                                                && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                            {
-                                                self.conferma_filtro();
-                                            }
+                                        if let Some(campo) = campo
+                                            && campo.changed()
+                                        {
+                                            // The filter speaks LIVE: the rows
+                                            // re-appear as the words arrive
+                                            // (riga_visibile reads the text) -
+                                            // Enter needs no rescan (the user's
+                                            // review: the rescan "tornava alla
+                                            // prima pagina").
+                                            self.applica_opzioni();
                                         }
                                     });
                                 });
@@ -2215,6 +2286,14 @@ impl Finestra {
                                         });
                                 });
                         });
+                // §6.4 on a narrow window: the Output panel stacks
+                // under the list (the side panel left the right edge
+                // - the center keeps its width for the table, the
+                // user's review: "devo allargarla parecchio").
+                if schermo_stretto {
+                    ui.add_space(16.0);
+                    self.pannello_output(ui);
+                }
                 } else {
                     // The wizard (UX05 §5): one step at a time over the
                     // same state.
@@ -3619,32 +3698,11 @@ impl Finestra {
                                         // documents would leave.
                                         self.svuota_lista();
                                     }
-                                    // The refresh door (mockup: a bordered 36×36
-                                    // icon button).
-                                    let (rett, risposta) = ui.allocate_exact_size(
-                                        egui::vec2(36.0, 36.0),
-                                        egui::Sense::click(),
-                                    );
-                                    let pittore = ui.painter();
-                                    pittore.rect_filled(rett, 8.0, self.token.card);
-                                    pittore.rect_stroke(
-                                        rett,
-                                        8.0,
-                                        egui::Stroke::new(1.0_f32, self.token.border),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    tratto::refresh(
-                                        pittore,
-                                        egui::Rect::from_center_size(
-                                            rett.center(),
-                                            egui::vec2(17.0, 17.0),
-                                        ),
-                                        self.token.muted,
-                                    );
-                                    let risposta = risposta.on_hover_text(self.tr.refresh_tip());
-                                    if risposta.clicked() {
-                                        self.aggiorna();
-                                    }
+                                    // The refresh door is GONE (the user's
+                                    // review, 29 nov 2026: it sat at the far
+                                    // side of the filter and did nothing the
+                                    // list needs - the mockup drew it, the
+                                    // function did not follow).
                                     // Add more (mockup: the plus beside the word).
                                     if self
                                         .porta_iconata(
@@ -3708,15 +3766,16 @@ impl Finestra {
                                             campo = Some(risposta);
                                         },
                                     );
-                                    if let Some(campo) = campo {
-                                        if campo.changed() {
-                                            self.applica_opzioni();
-                                        }
-                                        if campo.lost_focus()
-                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                        {
-                                            self.conferma_filtro();
-                                        }
+                                    if let Some(campo) = campo
+                                        && campo.changed()
+                                    {
+                                        // The filter speaks LIVE: the rows
+                                        // re-appear as the words arrive
+                                        // (riga_visibile reads the text) -
+                                        // Enter needs no rescan (the user's
+                                        // review: the rescan "tornava alla
+                                        // prima pagina").
+                                        self.applica_opzioni();
                                     }
                                 },
                             );

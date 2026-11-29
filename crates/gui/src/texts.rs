@@ -310,8 +310,8 @@ impl Catalog {
     /// The overwrite flag description.
     pub fn existing_overwrite_desc(&self) -> &'static str {
         self.pick(
-            "If off, files with the same name are skipped",
-            "Se disattivato, i file con lo stesso nome vengono saltati",
+            "Same-name files are skipped",
+            "I file omonimi vengono saltati",
         )
     }
 
@@ -326,16 +326,16 @@ impl Catalog {
     /// The clear flag description.
     pub fn existing_clear_desc(&self) -> &'static str {
         self.pick(
-            "Existing PDFs are moved to the Recycle Bin",
-            "I PDF esistenti vengono spostati nel Cestino",
+            "Old PDFs go to the Recycle Bin",
+            "I vecchi PDF vanno nel Cestino",
         )
     }
 
     /// The disabled note of the clear flag (§8.1).
     pub fn existing_clear_disabled(&self) -> &'static str {
         self.pick(
-            "Not available when PDFs are saved next to their documents. Choose a separate destination folder to use it.",
-            "Non disponibile quando i PDF vengono salvati accanto ai documenti. Scegli una cartella di destinazione separata per usarla.",
+            "Pick a separate destination folder to use it",
+            "Scegli una cartella di destinazione separata per usarlo",
         )
     }
 

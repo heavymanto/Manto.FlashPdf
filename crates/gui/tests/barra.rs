@@ -244,13 +244,20 @@ fn the_title_bar_speaks_the_chrome_of_the_window() {
         // The theme toggle and the window commands are STROKE ICONS
         // now (the mockup-fidelity skill §4.11: no emoji glyphs) -
         // they speak as painted lines, not text. The oracle: the
-        // stroke lines of the bar exist (the moon/sun arcs, the
-        // minimize dash, the close cross) in the right band.
+        // stroke shapes of the bar exist (the moon/sun arcs, the
+        // minimize dash, the close cross) in the right band - the
+        // icons speak `Shape::Path` in this egui (`Shape::line` is a
+        // Path, the two-point `line_segment` a LineSegment).
         let linee_barra = out
             .shapes
             .iter()
             .filter(|c| c.clip_rect.top() < 56.0)
-            .filter(|c| matches!(&c.shape, Shape::LineSegment { .. } | Shape::Vec(_)))
+            .filter(|c| {
+                matches!(
+                    &c.shape,
+                    Shape::Path { .. } | Shape::LineSegment { .. } | Shape::Vec(_)
+                )
+            })
             .count();
         assert!(
             linee_barra >= 4,

@@ -405,11 +405,11 @@ fn the_output_panel_speaks_on_the_right() {
         "Choose…",
         "Existing files",
         "Overwrite existing PDFs",
-        "If off, files with the same name are skipped",
+        "Same-name files are skipped",
         "Clear destination folder first",
         // §8.1/light-07: next to the documents the DESCRIPTION gives
         // way to the info note (the oracle follows the mockup).
-        "Not available when PDFs are saved next to their documents",
+        "Pick a separate destination folder to use it",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
@@ -422,13 +422,15 @@ fn the_output_panel_speaks_on_the_right() {
     f.uscita_scelta(&destinazione);
     let out = largo(&mut f, &ctx);
     let testi = solo_testi(&out);
-    let descrizione = testi.iter().any(|t| t.contains("Existing PDFs are moved"));
+    let descrizione = testi
+        .iter()
+        .any(|t| t.contains("Old PDFs go to the Recycle Bin"));
     assert!(
         descrizione,
         "a separate destination speaks the clear description: {testi:?}"
     );
     assert!(
-        !testi.iter().any(|t| t.contains("Not available")),
+        !testi.iter().any(|t| t.contains("Pick a separate")),
         "the note leaves when the flag can speak: {testi:?}"
     );
 }
@@ -467,7 +469,7 @@ fn the_clear_flag_is_disabled_next_to_the_documents() {
     assert!(
         solo_testi(&out)
             .iter()
-            .any(|t| t.contains("Not available when PDFs are saved next to their documents")),
+            .any(|t| t.contains("Pick a separate destination")),
         "the disabled note speaks: {:?}",
         solo_testi(&out)
     );
@@ -482,7 +484,7 @@ fn the_clear_flag_is_disabled_next_to_the_documents() {
     assert!(
         !solo_testi(&out)
             .iter()
-            .any(|t| t.contains("Not available when PDFs are saved next to their documents")),
+            .any(|t| t.contains("Pick a separate destination")),
         "the disabled note left"
     );
 }

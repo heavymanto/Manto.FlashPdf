@@ -389,3 +389,130 @@ fn clear_all_asks_only_with_unconverted_documents() {
     );
     assert_eq!(f.session().rows().len(), 0, "the list left");
 }
+
+#[test]
+fn the_clear_modal_waits_after_a_run_without_the_flag() {
+    // The user's grave report (29 nov 2026): a run WITHOUT the clear
+    // flag, back to the review, the flag on, Convert - "la schermata
+    // compare un secondo e poi inizia a cancellare senza aspettare
+    // la conferma, non crea i file nuovi". The law: the modal WAITS
+    // for the word - nothing clears, nothing runs behind it, the old
+    // PDF stays where it is.
+    let d = Scratch::new("attesa-modale");
+    let mut session = Session::new(options());
+    session
+        .add_paths(&[d.docx("alpha.docx")])
+        .expect("the add plans");
+    let destinazione = d.destinazione(&["vecchio"], &[], &[]);
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo_veloce());
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    f.uscita_scelta(&destinazione);
+    let _ = giro(&mut f, &ctx);
+    // 1. The run WITHOUT the flag.
+    f.converti(&ctx);
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the first scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // 2. Back to the review, the flag on.
+    f.torna_alla_revisione();
+    f.imposta_svuota_destinazione(true);
+    let _ = giro(&mut f, &ctx);
+    // 3. Convert: the modal opens...
+    f.converti(&ctx);
+    assert!(f.conferma_aperta(), "the modal opens");
+    assert!(
+        destinazione.join("vecchio.pdf").exists(),
+        "the old PDF is there while the modal waits"
+    );
+    // ...and STAYS through everything the user can throw at it
+    // without touching the red door: Enter (the filter habit), a
+    // full click on the veil, many seconds of plain frames. The
+    // mover is INJECTED and RECORDED: if anything moves a file, the
+    // log speaks.
+    let chiamate: Arc<Mutex<Vec<PathBuf>>> = Arc::new(Mutex::new(Vec::new()));
+    let registro = chiamate.clone();
+    f.con_spostatore(Arc::new(move |percorso| {
+        registro.lock().unwrap().push(percorso.to_path_buf());
+        Ok(())
+    }));
+    let giro_eventi = |f: &mut Finestra, ctx: &Context, eventi: Vec<eframe::egui::Event>| {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+            events: eventi,
+            ..Default::default()
+        };
+        ctx.run(raw, |ctx| f.giro(ctx))
+    };
+    // Enter over the open modal.
+    let _ = giro_eventi(
+        &mut f,
+        &ctx,
+        vec![eframe::egui::Event::Key {
+            key: eframe::egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }],
+    );
+    assert!(
+        f.conferma_aperta(),
+        "Enter does not confirm the clear by itself"
+    );
+    // A full click on the veil, far from the modal.
+    let fuori = Pos2::new(50.0, 650.0);
+    let _ = giro_eventi(
+        &mut f,
+        &ctx,
+        vec![eframe::egui::Event::PointerButton {
+            pos: fuori,
+            button: eframe::egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        }],
+    );
+    let _ = giro_eventi(
+        &mut f,
+        &ctx,
+        vec![eframe::egui::Event::PointerButton {
+            pos: fuori,
+            button: eframe::egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        }],
+    );
+    assert!(
+        f.conferma_aperta(),
+        "a click on the veil does not confirm the clear"
+    );
+    // Plain frames: seconds of waiting.
+    for i in 0..50 {
+        std::thread::sleep(Duration::from_millis(20));
+        let _ = giro(&mut f, &ctx);
+        let mosse = chiamate.lock().unwrap().clone();
+        assert!(
+            mosse.is_empty(),
+            "frame {i}: something moved files behind the modal: {mosse:?}"
+        );
+    }
+    assert!(
+        f.conferma_aperta(),
+        "the modal waits for the word - it never clears by itself"
+    );
+    assert!(!f.in_corsa(), "no run started behind the modal");
+    assert!(
+        destinazione.join("vecchio.pdf").exists(),
+        "the old PDF stays while the modal waits"
+    );
+    // The word alone moves: the confirming door clears and runs.
+    f.conferma_svuotamento(&ctx);
+    assert!(!f.conferma_aperta(), "the word closed the modal");
+    assert!(f.in_corsa(), "the run started after the word");
+}
