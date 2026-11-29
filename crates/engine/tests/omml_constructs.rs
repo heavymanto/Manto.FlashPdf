@@ -329,13 +329,15 @@ fn matrix_pins_the_grid() {
     // The grid geometry: column starts at slot 0 and 140 (90 + G),
     // every cell centered -> pen 15 in its column; the ink origin is
     // the first cell's lsb 15 -> normalized pens 0 and 140.
-    // The rows (T29d, probe matrix-pitch): the row height is the
-    // FLAT HHEA box (13.2890625 pt at 12 pt), the gap the measured
-    // 1.05 pt -> pitch 14.3390625; every cell's INK TOP lands on
-    // its row top. T31e (the anchoring law): the FIRST ROW rides
-    // the line baseline - the centering is minus the FIRST row's
-    // tallest cell ink top (b: 10.5): a -5.25, b 0, c/x 9.0890625
-    // (the block extends BELOW, never centered).
+    // The rows (T29d, probe matrix-pitch; T31q-C part 2 re-pin): the
+    // row height is the FLAT HHEA box (13.2890625 pt at 12 pt), the
+    // gap the measured 1.05 pt -> pitch 14.3390625; every cell's
+    // FLAT ROOM lands on its row top (the L-ROWSTACK law - the old
+    // ink alignment carried a glyph-dependent slack term: `b`'s tall
+    // ink pulled row 2 up by 5.25). T31e + T31q-C: the FIRST ROW
+    // rides the line baseline (the centering is minus the first
+    // row's flat room): a/b 0, c/x 14.3390625 (the block extends
+    // BELOW, never centered).
     atom(
         &composed.document,
         by_text[&'a'],
@@ -344,7 +346,7 @@ fn matrix_pins_the_grid() {
         'a',
         12.0,
         705,
-        -5.25,
+        0.0,
     );
     atom(
         &composed.document,
@@ -364,7 +366,7 @@ fn matrix_pins_the_grid() {
         'c',
         12.0,
         705,
-        9.0890625,
+        14.3390625,
     );
     atom(
         &composed.document,
@@ -374,7 +376,7 @@ fn matrix_pins_the_grid() {
         'x',
         12.0,
         845,
-        9.0890625,
+        14.3390625,
     );
     // The zone width: two 90 columns + G = 230.
     assert_eq!(math.width_tw.get(), 230, "the grid span");
@@ -399,12 +401,14 @@ fn eqarr_pins_the_stack() {
     let math = zone(&composed);
     assert_eq!(math.atoms.len(), 2, "one atom per row");
     // Both rows: pen 0 normalized by the shared lsb 15 -> 720... the
-    // ink origin is the slot (pen -15 -> 705). The rows (T29d): the
-    // hhea-flat heights 13.2890625 + the measured 0.6 pt gap ->
-    // pitch 13.8890625. T31e (the anchoring law): the FIRST ROW
-    // rides the line baseline - the centering is minus the first
-    // row's ink top (5.25): a 0, b 19.1390625 (the block extends
-    // BELOW, never centered).
+    // ink origin is the slot (pen -15 -> 705). The rows (T29d; the
+    // T31q-C part 2 re-pin): the hhea-flat heights 13.2890625 + the
+    // measured 0.6 pt gap -> pitch 13.8890625, every row's FLAT
+    // ROOM on its slot top (the L-ROWSTACK law - the old ink
+    // alignment read `b`'s tall ink and pushed row 2 to 19.139).
+    // T31e + T31q-C: the FIRST ROW rides the line baseline (the
+    // centering is minus the first row's flat room): a 0, b
+    // 13.8890625 (the block extends BELOW, never centered).
     let (first, second) = (&math.atoms[0], &math.atoms[1]);
     atom(
         &composed.document,
@@ -424,7 +428,7 @@ fn eqarr_pins_the_stack() {
         'b',
         12.0,
         705,
-        19.1390625,
+        13.8890625,
     );
     assert_eq!(math.width_tw.get(), 90, "the widest row's ink span");
 }

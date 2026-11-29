@@ -190,10 +190,18 @@ fn the_row_rooms_carry_one_gap() {
         "row 2 at the BARE row pitch (the gap is not a row height): {}",
         math.atoms[1].baseline_pt
     );
-    // The zone line still anchors on the gapped pavement (the one
-    // gap of the zone line, in the ascent per R-02).
+    // The zone line anchors on the FIRST ROW's bare room (the
+    // T31q-C part 2 errata of this pin): the sonda measures the
+    // matrix zone's line-box ascent at the bare room - the step
+    // from the previous plain line is D_prev + 10.75 (bare 10.693 +
+    // LibreOffice's fixed ~10-font-unit formula quirk, 0.058 pt,
+    // declared noise) where the gapped pavement reads 11.203. The
+    // T31g-1 "gapped pavement" reading was an inference carried
+    // over from T31f's flat-zone law, never a measurement of a
+    // matrix zone; the flat zone KEEPS the gapped pavement (the
+    // `the_zone_pavement_includes_the_line_gap` pin).
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(baseline, 944, "the pavement keeps the single gap");
+    assert_eq!(baseline, 934, "the row's bare room anchors the zone line");
 }
 
 /// The sci-10 errata (T31r), case 1 - the script's sup room: a row

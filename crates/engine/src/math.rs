@@ -285,6 +285,12 @@ struct Composer<'a> {
     bottom_pt: f64,
     row_top_pt: f64,
     row_bottom_pt: f64,
+    /// T31q-C part 2 (L-ROWANCHOR): the zone carries `m:m`/`m:eqArr`
+    /// rows - its line box reads the FIRST ROW's flat room (bare),
+    /// not the gapped main-baseline pavement (the sonda's measured
+    /// -0.45 anchor error = 11.203 - 10.693). A flat zone keeps the
+    /// T31f pavement (the 13.82 gapped box).
+    bare_line: bool,
 }
 
 impl<'a> Composer<'a> {
@@ -300,6 +306,7 @@ impl<'a> Composer<'a> {
             bottom_pt: f64::NEG_INFINITY,
             row_top_pt: f64::NEG_INFINITY,
             row_bottom_pt: f64::NEG_INFINITY,
+            bare_line: false,
         }
     }
 
@@ -754,6 +761,10 @@ impl<'a> Composer<'a> {
                         prev_end = Some(slot);
                         continue;
                     }
+                    // T31q-C part 2 (L-ROWANCHOR): the zone's line box
+                    // reads the rows' flat rooms, not the gapped
+                    // pavement.
+                    self.bare_line = true;
                     // Compose every cell in its own frame.
                     let mut cells: Vec<Vec<Composer<'a>>> = Vec::new();
                     for row in rows {
@@ -818,12 +829,27 @@ impl<'a> Composer<'a> {
                         row_shifts.push(top);
                         top += height + gap;
                     }
+                    // T31q-C part 2 (L-ROWSTACK): the rows stack by
+                    // FLAT rooms, never by glyph ink - the pitch is
+                    // below_rooms_k + gap + above_rooms_{k+1} (the
+                    // sonda's four variants all within 0.06 pt; the
+                    // ink alignment carried a glyph-dependent
+                    // (slack_k - slack_{k+1}) term, -3.54 pt on the
+                    // sup-row probe). The first row's flat room is
+                    // the anchor; every cell's flat room lands on
+                    // its row slot's top.
                     let first_row_top = cells
                         .first()
                         .map(|row| {
                             row.iter()
                                 .filter(|cell| cell.ink_x0.is_finite())
-                                .map(|cell| cell.top_pt)
+                                .map(|cell| {
+                                    if cell.row_top_pt.is_finite() {
+                                        cell.row_top_pt
+                                    } else {
+                                        cell.top_pt
+                                    }
+                                })
                                 .fold(0.0, f64::max)
                         })
                         .unwrap_or(0.0);
@@ -847,11 +873,17 @@ impl<'a> Composer<'a> {
                             let shift_x = column_starts[column_index]
                                 + (column_tw[column_index] - width) / 2.0
                                 - cell.ink_x0;
-                            // The cell's ink top lands on the row's
-                            // top: the baseline sits `top` BELOW the
-                            // block origin (down-positive), plus the
+                            // T31q-C part 2: the cell's FLAT room top
+                            // (not its ink) lands on the row's top -
+                            // the baseline sits `top` BELOW the block
+                            // origin (down-positive), plus the
                             // centering.
-                            let baseline_shift = top + cell.top_pt + centering;
+                            let room_top = if cell.row_top_pt.is_finite() {
+                                cell.row_top_pt
+                            } else {
+                                cell.top_pt
+                            };
+                            let baseline_shift = top + room_top + centering;
                             self.merge_shifted(cell, shift_x, baseline_shift);
                         }
                     }
@@ -874,6 +906,9 @@ impl<'a> Composer<'a> {
                         prev_end = Some(slot);
                         continue;
                     }
+                    // T31q-C part 2: the eqArr zone reads the rows'
+                    // flat rooms like the matrix.
+                    self.bare_line = true;
                     let mut row_composers: Vec<Composer<'a>> = Vec::new();
                     for row in rows {
                         row_composers.push(self.sub(row, size_pt, baseline_pt));
@@ -905,10 +940,20 @@ impl<'a> Composer<'a> {
                         row_shifts.push(top);
                         top += height + gap;
                     }
+                    // T31q-C part 2 (L-ROWSTACK): the eqArr rows stack
+                    // by FLAT rooms like the matrix - the first row's
+                    // flat room anchors, every row's flat room lands
+                    // on its slot's top.
                     let first_row_top = row_composers
                         .first()
                         .filter(|row| row.ink_x0.is_finite())
-                        .map(|row| row.top_pt)
+                        .map(|row| {
+                            if row.row_top_pt.is_finite() {
+                                row.row_top_pt
+                            } else {
+                                row.top_pt
+                            }
+                        })
                         .unwrap_or(0.0);
                     let centering = -first_row_top;
                     let mut after = slot;
@@ -916,7 +961,12 @@ impl<'a> Composer<'a> {
                         if row.ink_x0.is_finite() {
                             let shift_x = slot - row.ink_x0;
                             after = after.max(shift_x + row.ink_x1);
-                            let baseline_shift = row_top + row.top_pt + centering;
+                            let room_top = if row.row_top_pt.is_finite() {
+                                row.row_top_pt
+                            } else {
+                                row.top_pt
+                            };
+                            let baseline_shift = row_top + room_top + centering;
                             self.merge_shifted(row, shift_x, baseline_shift);
                         }
                     }
@@ -1327,6 +1377,7 @@ impl<'a> Composer<'a> {
         self.bottom_pt = self.bottom_pt.max(sub.bottom_pt);
         self.row_top_pt = self.row_top_pt.max(sub.row_top_pt);
         self.row_bottom_pt = self.row_bottom_pt.max(sub.row_bottom_pt);
+        self.bare_line |= sub.bare_line;
     }
 
     /// Merges a nested composition with BOTH a horizontal and a
@@ -1357,6 +1408,7 @@ impl<'a> Composer<'a> {
         self.bottom_pt = self.bottom_pt.max(sub.bottom_pt + baseline_shift);
         self.row_top_pt = self.row_top_pt.max(sub.row_top_pt - baseline_shift);
         self.row_bottom_pt = self.row_bottom_pt.max(sub.row_bottom_pt + baseline_shift);
+        self.bare_line |= sub.bare_line;
     }
 
     /// Normalizes the pen frame to the ink origin and builds the
@@ -1399,6 +1451,15 @@ impl<'a> Composer<'a> {
             .iter()
             .map(|atom| (atom.font, atom.glyph, atom.text, atom.advance_em))
             .collect();
+        // T31q-C part 2 (L-ROWANCHOR): a zone carrying m:m/eqArr
+        // rows reads the FIRST ROW's flat room as its line box
+        // ascent - the gapped main pavement does NOT floor it (the
+        // sonda's -0.45 anchor error). A flat zone keeps the T31f
+        // pavement (the 13.82 gapped box).
+        let mut box_ascent_pt = self.top_pt.max(self.row_top_pt);
+        if !self.bare_line {
+            box_ascent_pt = box_ascent_pt.max(self.faces.ascent_em * MATH_SIZE_PT);
+        }
         ComposedMath {
             render: RenderMath {
                 atoms,
@@ -1407,10 +1468,7 @@ impl<'a> Composer<'a> {
                 width_tw: Twips::new(twips(width)),
                 graft: None,
             },
-            box_ascent_pt: self
-                .top_pt
-                .max(self.row_top_pt)
-                .max(self.faces.ascent_em * MATH_SIZE_PT),
+            box_ascent_pt,
             box_descent_pt: self
                 .bottom_pt
                 .max(self.row_bottom_pt)
