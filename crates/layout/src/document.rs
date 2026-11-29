@@ -628,6 +628,18 @@ const SEPARATOR_LEFT_OFFSET_TW: i32 = 2;
 const SEPARATOR_WIDTH_TW: i32 = 2880;
 const SEPARATOR_THICKNESS_TW: i32 = 10;
 const SEPARATOR_GAP_TW: i32 = 104;
+/// T31m (law L-SEPASCENT, ratifica differita): the separator
+/// paragraph renders at LibreOffice's built-in Footnote style -
+/// 10 pt of the default serif face, ascent 178 tw - whatever the
+/// notes' own font. The body fit floor sits one separator ascent
+/// below the band, and that ascent is THIS constant, never the
+/// first note's effective ascent. Measured on the real 07725
+/// (content stream: notes at 12 pt, the floor bracket
+/// band - (149..221] tw) crossing the real-shape probe's
+/// (163..187] at exactly A(10 pt) = 178; the synthetic probes
+/// with an explicit pPr on the separator entry resolve it at the
+/// docDefaults instead (declared divergence).
+const SEPARATOR_ASCENT_TW: i32 = 178;
 
 /// The footnote flows a set of placed body lines brings (T21b,
 /// law L1): the references whose line is among `pairs`, in walk
@@ -705,10 +717,16 @@ fn note_floor_flows(doc: &Document, flows: &[usize], area_bottom: i32) -> Option
     }
     let stack = footnote_pairs(doc, flows);
     let (_, bottom) = note_baselines(doc, &stack);
-    let (fp, fl) = stack[0];
-    let first = &doc.paragraphs[fp];
-    let first_eff = effective_metrics(&first.line_rule, &first.lines[fl]);
-    Some(area_bottom - bottom - SEPARATOR_GAP_TW - ascent_tw(&first_eff))
+    // T31m (law L-SEPASCENT, ratifica differita): the floor sits
+    // one SEPARATOR-line ascent below the band - the separator
+    // paragraph's own ascent (LibreOffice's built-in Footnote
+    // style, 10 pt of the default serif = 178 tw), never the
+    // first note's (the T21c reading was the quantization of the
+    // leg-10 case, where the note's ascent happened to sit at
+    // ~178). The band position itself (104 tw above the first
+    // note's box top) is already the law - measured on the real
+    // 07725's content stream.
+    Some(area_bottom - bottom - SEPARATOR_GAP_TW - SEPARATOR_ASCENT_TW)
 }
 
 /// The note separator as a page rule (T21b, laws L3/L4): a black
