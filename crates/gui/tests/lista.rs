@@ -104,10 +104,10 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
 /// the content height - the exact amount does not matter, only that
 /// it reaches the end).
 fn giro_con_rotella(f: &mut Finestra, ctx: &Context) -> FullOutput {
-    let mut eventi = vec![Event::PointerMoved(Pos2::new(500.0, 350.0))];
-    // The rows grew with the 12/36 spacing of the redesign: sixty of
-    // them need ~2400 px of scroll to reach the last one.
-    for _ in 0..500 {
+    let mut eventi = vec![Event::PointerMoved(Pos2::new(500.0, 520.0))];
+    // The rows grew with the two-line cells of the mockup table:
+    // sixty of them need ~2600 px of scroll to reach the last one.
+    for _ in 0..600 {
         eventi.push(Event::MouseWheel {
             unit: MouseWheelUnit::Point,
             delta: Vec2::new(0.0, -7.0),
@@ -218,13 +218,13 @@ fn the_columns_keep_the_nwg_slots() {
         .map(|(_, r)| r.left())
         .collect();
     assert_eq!(slot_stato.len(), 2, "two planned rows carry the status");
-    // ...in the nwg slot: the Document column is 280 px wide and the
-    // Status column starts right after it (the panel margin and the
-    // 12 px item spacing of the redesign sit in between, well before
-    // 350 - the law is that a long name cannot PUSH it).
+    // ...in its slot: the mockup table carries the two-line document
+    // cell (name + folder below), so the Status column starts after
+    // the card padding and the wrapped header - the law is that a
+    // long name cannot PUSH it.
     for x in &slot_stato {
         assert!(
-            *x < 350.0,
+            *x < 560.0,
             "the Status column stays in its slot even with the long name (x = {x})"
         );
     }
@@ -232,13 +232,15 @@ fn the_columns_keep_the_nwg_slots() {
         (slot_stato[0] - slot_stato[1]).abs() < 0.5,
         "both rows share the same column slot"
     );
-    // And the long name itself is cut at the Document column edge.
+    // And the long name itself is cut at the Document column edge:
+    // the truncated galley is narrower than the whole name (478 px at
+    // the test screen) and sits inside its slot.
     let nome_lungo = testi
         .iter()
         .find(|(t, _)| t.starts_with("documento-con-un-nome"))
         .expect("the long name is painted");
     assert!(
-        nome_lungo.1.width() <= 300.0,
+        nome_lungo.1.width() < 470.0,
         "the long name is cut at the column edge (width = {})",
         nome_lungo.1.width()
     );

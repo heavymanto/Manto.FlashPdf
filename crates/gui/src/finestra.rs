@@ -1266,12 +1266,22 @@ impl Finestra {
         egui::TopBottomPanel::top("titolo")
             .frame(
                 egui::Frame::NONE
-                    .fill(self.token.card)
+                    // The mockups: the WIZARD bar sits on card (white),
+                    // the SINGLE screen bar on chrome.
+                    .fill(if self.preferenze.layout == Layout::SingleScreen {
+                        self.token.chrome
+                    } else {
+                        self.token.card
+                    })
                     .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                     .inner_margin(egui::Margin::symmetric(10, 0)),
             )
             .show(ctx, |ui| {
-                ui.set_min_height(52.0);
+                ui.set_min_height(if self.preferenze.layout == Layout::SingleScreen {
+                    48.0
+                } else {
+                    52.0
+                });
                 // The three zones of the bar: the left group (logo,
                 // name, layout selector), the right cluster (language,
                 // theme, window commands) and the free center between
@@ -1584,104 +1594,6 @@ impl Finestra {
                     });
                 });
             });
-        // The input zone (T15w) belongs to the Single screen only (UX05:
-        // the wizard speaks its own doors - the drop zone in the
-        // first step, the review header in 1b).
-        if self.preferenze.layout == Layout::SingleScreen {
-            // The input zone (T15w): every input door on ONE top row -
-            // add documents, add folder, the filter with its recursion
-            // flag, refresh, and the settings door at the far right.
-            // Nothing about the OUTPUT lives here anymore: the queue
-            // feeds from the top, the run is decided below the list.
-            egui::TopBottomPanel::top("azioni").show(ctx, |ui| {
-                egui::Frame::NONE.inner_margin(6.0).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(egui::Button::new(self.tr.add_files()))
-                            .on_hover_text(self.tr.add_files_tip())
-                            .clicked()
-                        {
-                            self.aggiungi_file();
-                        }
-                        if ui
-                            .add(egui::Button::new(self.tr.add_folder()))
-                            .on_hover_text(self.tr.add_folder_tip())
-                            .clicked()
-                        {
-                            self.aggiungi_cartella();
-                        }
-                        ui.separator();
-                        // The pills of the status filter (§6.3): five
-                        // voices with their live counts, the active one
-                        // on `bg`. Single screen only - the wizard table
-                        // shows everything.
-                        if self.preferenze.layout == Layout::SingleScreen {
-                            for filtro in FiltroStato::ALL {
-                                let attivo = self.filtro_stato == filtro;
-                                let conteggio = self.conteggio(filtro);
-                                let voce = egui::Button::new(
-                                    egui::RichText::new(format!(
-                                        "{} {conteggio}",
-                                        self.tr.pill(filtro)
-                                    ))
-                                    .size(12.0)
-                                    .color(if attivo {
-                                        self.token.text
-                                    } else {
-                                        self.token.muted
-                                    }),
-                                )
-                                .min_size(egui::vec2(0.0, 24.0))
-                                .corner_radius(999.0)
-                                .fill(if attivo {
-                                    self.token.bg
-                                } else {
-                                    self.token.chrome
-                                })
-                                .stroke(egui::Stroke::new(1.0_f32, self.token.border));
-                                if ui.add(voce).clicked() {
-                                    self.imposta_filtro_stato(filtro);
-                                }
-                            }
-                            ui.separator();
-                        }
-                        ui.label(self.tr.filter_label());
-                        let campo_filtro = ui
-                            .add(egui::TextEdit::singleline(&mut self.filtro).desired_width(110.0));
-                        if campo_filtro.changed() {
-                            self.applica_opzioni();
-                        }
-                        // The Enter law of the field (the reviser's ask,
-                        // 21 Nov 2026): with text in it, Enter speaks as
-                        // the refresh button; an empty field stays silent.
-                        if campo_filtro.lost_focus()
-                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                        {
-                            self.conferma_filtro();
-                        }
-                        // T15v law, applied here too: the recursion
-                        // checkbox paints no frame of its own, so its
-                        // label keeps the text color on hover.
-                        let testo = self.token.text;
-                        etichette_fisse(ui, testo, |ui| {
-                            if ui
-                                .checkbox(&mut self.ricorsivo, self.tr.recursive())
-                                .changed()
-                            {
-                                self.applica_opzioni();
-                            }
-                        });
-                        if ui
-                            .add(egui::Button::new(self.tr.refresh()))
-                            .on_hover_text(self.tr.refresh_tip())
-                            .clicked()
-                        {
-                            self.aggiorna();
-                        }
-                    });
-                });
-            });
-        }
         // The Output panel (UX05: the SINGLE screen keeps it at the
         // right of the list, section 6.4; the WIZARD shows it beside
         // the review, section 5.2). One paint, two windows - the
@@ -1737,34 +1649,492 @@ impl Finestra {
             )
             .show(ctx, |ui| {
                 if self.preferenze.layout == Layout::SingleScreen {
-                    // The metric tiles of the Single screen (§6.2), then
-                    // the four-column carving of the list.
+                    // The Single screen (mockup §6): the metric tiles,
+                    // then the LIST CARD - its header carries the input
+                    // doors, the pills and the filter (the input row
+                    // lives INSIDE the card, not on a bar of its own).
                     self.le_metriche(ui);
-                    ui.add_space(6.0);
-                    riga_della_lista(
-                        ui,
-                        [
-                            self.tr.column_document(),
-                            self.tr.column_status(),
-                            self.tr.column_time(),
-                            self.tr.column_reasons(),
-                        ],
-                    );
-                    ui.separator();
-                    egui::ScrollArea::vertical()
-                        .id_salt("lista-documenti")
-                        .animated(false)
-                        .auto_shrink([false, false])
+                    ui.add_space(16.0);
+                    egui::Frame::NONE
+                        .fill(self.token.card)
+                        .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                        .corner_radius(14.0)
+                        .inner_margin(egui::Margin::same(0))
                         .show(ui, |ui| {
-                            for row in self.session.rows() {
-                                if !self.riga_visibile(row) {
-                                    continue;
-                                }
-                                let tempo = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
-                                let motivo = row.reason.clone().unwrap_or_default();
-                                let stato = self.tr.row_status(&row.status);
-                                riga_della_lista(ui, [&row.name, stato, &tempo, &motivo]);
-                            }
+                            // The card header: add documents, add
+                            // folder, a hairline, the pills, the free
+                            // space, the filter (mockup: padding 12/14).
+                            egui::Frame::NONE
+                                .inner_margin(egui::Margin::symmetric(14, 12))
+                                .show(ui, |ui| {
+                                    // The header WRAPS (mockup:
+                                    // flex-wrap) - on a narrow window
+                                    // the filter flows to the next
+                                    // row instead of overflowing. The
+                                    // row is BOUNDED to the clip (the
+                                    // wrapped ui inherits a max_rect
+                                    // wider than the visible card -
+                                    // the probe caught the pills
+                                    // painting at x=736 over a 576
+                                    // clip without wrapping).
+                                    ui.set_max_width(
+                                        (ui.clip_rect().width() - 28.0).max(120.0),
+                                    );
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing =
+                                            egui::vec2(8.0, 8.0);
+                                        // Add documents (mockup: 34 px,
+                                        // field fill, border, the plus).
+                                        if self
+                                            .porta_iconata(
+                                                ui,
+                                                tratto::piu,
+                                                self.tr.add_files(),
+                                                13.0,
+                                                34.0,
+                                                self.token.field,
+                                                Some(egui::Stroke::new(
+                                                    1.0_f32,
+                                                    self.token.border,
+                                                )),
+                                                true,
+                                            )
+                                            .on_hover_text(self.tr.add_files_tip())
+                                            .clicked()
+                                        {
+                                            self.aggiungi_file();
+                                        }
+                                        ui.add_space(8.0);
+                                        // Add folder (same door, the
+                                        // folder icon).
+                                        if self
+                                            .porta_iconata(
+                                                ui,
+                                                tratto::cartella,
+                                                self.tr.add_folder(),
+                                                13.0,
+                                                34.0,
+                                                self.token.field,
+                                                Some(egui::Stroke::new(
+                                                    1.0_f32,
+                                                    self.token.border,
+                                                )),
+                                                true,
+                                            )
+                                            .on_hover_text(self.tr.add_folder_tip())
+                                            .clicked()
+                                        {
+                                            self.aggiungi_cartella();
+                                        }
+                                        ui.add_space(4.0);
+                                        // The hairline (mockup: 1×22).
+                                        let (rett, _) = ui.allocate_exact_size(
+                                            egui::vec2(1.0, 22.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        ui.painter().rect_filled(
+                                            rett,
+                                            0.0,
+                                            self.token.border,
+                                        );
+                                        ui.add_space(4.0);
+                                        // The pills (mockup: 30 px, radius
+                                        // 999; the active one on bg, the
+                                        // others transparent).
+                                        for filtro in FiltroStato::ALL {
+                                            let attivo = self.filtro_stato == filtro;
+                                            let conteggio = self.conteggio(filtro);
+                                            if std::env::var("MCP_PROBE_PILL").is_ok() {
+                                                eprintln!(
+                                                    "PROBE pill {:?} conta={conteggio}",
+                                                    filtro
+                                                );
+                                            }
+                                            let voce = egui::Button::new(
+                                                egui::RichText::new(format!(
+                                                    "{} {conteggio}",
+                                                    self.tr.pill(filtro)
+                                                ))
+                                                .size(12.0)
+                                                .color(if attivo {
+                                                    self.token.text
+                                                } else {
+                                                    self.token.muted
+                                                }),
+                                            )
+                                            .min_size(egui::vec2(0.0, 30.0))
+                                            .corner_radius(999.0)
+                                            .fill(if attivo {
+                                                self.token.bg
+                                            } else {
+                                                Color32::TRANSPARENT
+                                            })
+                                            .stroke(egui::Stroke::NONE);
+                                            if ui.add(voce).clicked() {
+                                                self.imposta_filtro_stato(filtro);
+                                            }
+                                            if std::env::var("MCP_PROBE_PILL").is_ok() {
+                                                let r = ui.min_rect();
+                                                eprintln!(
+                                                    "PROBE pill-rect {:?} min_rect={:?} clip={:?}",
+                                                    filtro, r, ui.clip_rect()
+                                                );
+                                            }
+                                        }
+                                        // The filter flows after the
+                                        // pills (mockup: 190×34 with
+                                        // the lens; the wrapped row
+                                        // carries it to the next line
+                                        // when narrow).
+                                        let (box_filtro, _) = ui.allocate_exact_size(
+                                            egui::vec2(190.0, 34.0),
+                                            egui::Sense::click(),
+                                        );
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(box_filtro, 8.0, self.token.field);
+                                        pittore.rect_stroke(
+                                            box_filtro,
+                                            8.0,
+                                            egui::Stroke::new(1.0_f32, self.token.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        tratto::lente(
+                                            pittore,
+                                            egui::Rect::from_min_size(
+                                                egui::pos2(
+                                                    box_filtro.left() + 10.0,
+                                                    box_filtro.center().y - 7.0,
+                                                ),
+                                                egui::vec2(14.0, 14.0),
+                                            ),
+                                            self.token.faint,
+                                        );
+                                        let zona_testo = egui::Rect::from_min_max(
+                                            egui::pos2(
+                                                box_filtro.left() + 30.0,
+                                                box_filtro.top(),
+                                            ),
+                                            egui::pos2(
+                                                box_filtro.right() - 8.0,
+                                                box_filtro.bottom(),
+                                            ),
+                                        );
+                                        let mut campo = None;
+                                        ui.scope_builder(
+                                            egui::UiBuilder::new()
+                                                .max_rect(zona_testo)
+                                                .layout(egui::Layout::left_to_right(
+                                                    egui::Align::Center,
+                                                )),
+                                            |ui| {
+                                                let risposta = ui.add(
+                                                    egui::TextEdit::singleline(&mut self.filtro)
+                                                        .hint_text(self.tr.filter_placeholder())
+                                                        .desired_width(zona_testo.width())
+                                                        .background_color(Color32::TRANSPARENT)
+                                                        .frame(false),
+                                                );
+                                                campo = Some(risposta);
+                                            },
+                                        );
+                                        if let Some(campo) = campo {
+                                            if campo.changed() {
+                                                self.applica_opzioni();
+                                            }
+                                            if campo.lost_focus()
+                                                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                            {
+                                                self.conferma_filtro();
+                                            }
+                                        }
+                                    });
+                                });
+                            // The soft line under the header.
+                            let linea = ui.cursor();
+                            ui.painter().line_segment(
+                                [
+                                    egui::pos2(linea.left() + 14.0, linea.top()),
+                                    egui::pos2(linea.right() - 14.0, linea.top()),
+                                ],
+                                egui::Stroke::new(1.0_f32, self.token.soft),
+                            );
+                            // The table (mockup §6.3): the header on
+                            // field, 12/500 muted, padding 9/16; the
+                            // rows two-line (name + folder), the status
+                            // as a 7 px dot + word, the time mono right,
+                            // the reason in warn; the fallback rows wear
+                            // warnSoft.
+                            egui::Frame::NONE
+                                .fill(self.token.field)
+                                .inner_margin(egui::Margin::symmetric(16, 9))
+                                .show(ui, |ui| {
+                                    riga_della_lista(
+                                        ui,
+                                        [
+                                            self.tr.column_document(),
+                                            self.tr.column_status(),
+                                            self.tr.column_time(),
+                                            self.tr.column_reasons(),
+                                        ],
+                                    );
+                                });
+                            egui::ScrollArea::vertical()
+                                .id_salt("lista-documenti")
+                                .animated(false)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    egui::Frame::NONE
+                                        .inner_margin(egui::Margin::symmetric(16, 4))
+                                        .show(ui, |ui| {
+                                            for row in self.session.rows() {
+                                                if !self.riga_visibile(row) {
+                                                    continue;
+                                                }
+                                                let caduta = row.reason.is_some();
+                                                let fallita = matches!(
+                                                    row.status,
+                                                    crate::core::RowStatus::Failed(_)
+                                                );
+                                                // The fallback rows wear
+                                                // warnSoft (mockup).
+                                                egui::Frame::NONE
+                                                    .fill(if caduta {
+                                                        self.token.warn_soft
+                                                    } else {
+                                                        Color32::TRANSPARENT
+                                                    })
+                                                    .inner_margin(egui::Margin::symmetric(
+                                                        0, 6,
+                                                    ))
+                                                    .show(ui, |ui| {
+                                                        ui.horizontal(|ui| {
+                                                            // The document cell: the
+                                                            // name 500 and the folder
+                                                            // 12 muted BELOW it, in a
+                                                            // FIXED slot (the mockup
+                                                            // flex column - a long name
+                                                            // never pushes Status). The
+                                                            // slot is ALLOCATED whole
+                                                            // (a scope would only take
+                                                            // its content width).
+                                                            let slot_documento = ((ui
+                                                                .available_width()
+                                                                - 220.0)
+                                                                * 0.55)
+                                                                .max(120.0);
+                                                            let (rett_doc, _) =
+                                                                ui.allocate_exact_size(
+                                                                    egui::vec2(
+                                                                        slot_documento,
+                                                                        40.0,
+                                                                    ),
+                                                                    egui::Sense::hover(),
+                                                                );
+                                                            {
+                                                                let pittore_doc =
+                                                                    ui.painter().with_clip_rect(
+                                                                        rett_doc,
+                                                                    );
+                                                                // The name, cut with an
+                                                                // ellipsis when longer
+                                                                // than its slot (the
+                                                                // painter does not
+                                                                // truncate by itself).
+                                                                let nome = {
+                                                                    let font = egui::FontId::new(
+                                                                        13.0,
+                                                                        egui::FontFamily::Proportional,
+                                                                    );
+                                                                let mut gal = ui.fonts(
+                                                                        |fonti| {
+                                                                            fonti.layout_no_wrap(
+                                                                                row.name.clone(),
+                                                                                font.clone(),
+                                                                                self.token.text,
+                                                                            )
+                                                                        },
+                                                                    );
+                                                                    if std::env::var("MCP_PROBE_NOME").is_ok() {
+                                                                        eprintln!(
+                                                                            "PROBE nome: gal={:?} slot={:?} disponibile={:?}",
+                                                                            gal.size(),
+                                                                            rett_doc.width(),
+                                                                            slot_documento
+                                                                        );
+                                                                    }
+                                                                    if gal.size().x
+                                                                        > rett_doc.width()
+                                                                    {
+                                                                        let mut testo: String =
+                                                                            row.name.chars().take(10).collect();
+                                                                        while ui.fonts(|fonti| {
+                                                                            fonti
+                                                                                .layout_no_wrap(
+                                                                                    format!("{testo}\u{2026}"),
+                                                                                    font.clone(),
+                                                                                    self.token.text,
+                                                                                )
+                                                                                .size()
+                                                                                .x
+                                                                        }) < rett_doc.width()
+                                                                            && testo.len()
+                                                                                < row.name.len()
+                                                                        {
+                                                                            testo.push(
+                                                                                row.name
+                                                                                    .chars()
+                                                                                    .nth(testo.chars().count())
+                                                                                    .unwrap_or('…'),
+                                                                            );
+                                                                        }
+                                                                        // The loop exits when the
+                                                                        // ellipsized name OVERFLOWS
+                                                                        // the slot by one char:
+                                                                        // give that char back.
+                                                                        testo.pop();
+                                                                        gal = ui.fonts(|fonti| {
+                                                                            fonti.layout_no_wrap(
+                                                                                format!("{testo}\u{2026}"),
+                                                                                font,
+                                                                                self.token.text,
+                                                                            )
+                                                                        });
+                                                                    }
+                                                                    gal
+                                                                };
+                                                                pittore_doc.galley(
+                                                                    rett_doc.left_top(),
+                                                                    nome,
+                                                                    self.token.text,
+                                                                );
+                                                                let indice = self
+                                                                    .session
+                                                                    .rows()
+                                                                    .iter()
+                                                                    .position(|r| {
+                                                                        r.name == row.name
+                                                                    })
+                                                                    .unwrap_or(0);
+                                                                if let Some(cartella) =
+                                                                    self.session.row_folder(indice)
+                                                                {
+                                                                    pittore_doc.text(
+                                                                        egui::pos2(
+                                                                            rett_doc.left(),
+                                                                            rett_doc.top()
+                                                                                + 18.0,
+                                                                        ),
+                                                                        Align2::LEFT_TOP,
+                                                                        cartella,
+                                                                        egui::FontId::new(
+                                                                            12.0,
+                                                                            egui::FontFamily::Proportional,
+                                                                        ),
+                                                                        self.token.muted,
+                                                                    );
+                                                                }
+                                                            }                                                            // The status cell: the
+                                                            // dot and the word.
+                                                            let (rett, _) =
+                                                                ui.allocate_exact_size(
+                                                                    egui::vec2(120.0, 20.0),
+                                                                    egui::Sense::hover(),
+                                                                );
+                                                            let colore = if fallita {
+                                                                self.token.danger
+                                                            } else if caduta {
+                                                                self.token.warn
+                                                            } else if matches!(
+                                                                row.status,
+                                                                crate::core::RowStatus::Done
+                                                            ) {
+                                                                self.token.ok
+                                                            } else {
+                                                                self.token.muted
+                                                            };
+                                                            let pittore = ui.painter();
+                                                            pittore.circle_filled(
+                                                                egui::pos2(
+                                                                    rett.left() + 7.0,
+                                                                    rett.center().y,
+                                                                ),
+                                                                3.5,
+                                                                colore,
+                                                            );
+                                                            pittore.text(
+                                                                egui::pos2(
+                                                                    rett.left() + 18.0,
+                                                                    rett.center().y,
+                                                                ),
+                                                                Align2::LEFT_CENTER,
+                                                                self.tr.row_status(&row.status),
+                                                                egui::FontId::new(
+                                                                    13.0,
+                                                                    egui::FontFamily::Proportional,
+                                                                ),
+                                                                colore,
+                                                            );
+                                                            // The time cell: mono
+                                                            // right.
+                                                            let tempo = row
+                                                                .ms
+                                                                .map(|ms| {
+                                                                    format!("{ms:.1} ms")
+                                                                })
+                                                                .unwrap_or_else(|| {
+                                                                    "—".to_owned()
+                                                                });
+                                                            let (rett, _) =
+                                                                ui.allocate_exact_size(
+                                                                    egui::vec2(80.0, 20.0),
+                                                                    egui::Sense::hover(),
+                                                                );
+                                                            let pittore2 = ui.painter();
+                                                            pittore2.text(
+                                                                rett.right_center(),
+                                                                Align2::RIGHT_CENTER,
+                                                                tempo,
+                                                                egui::FontId::new(
+                                                                    12.0,
+                                                                    egui::FontFamily::Monospace,
+                                                                ),
+                                                                self.token.text,
+                                                            );
+                                                            // The reason cell.
+                                                            let motivo = row
+                                                                .reason
+                                                                .clone()
+                                                                .unwrap_or_else(|| {
+                                                                    "—".to_owned()
+                                                                });
+                                                            ui.add(
+                                                                egui::Label::new(
+                                                                    egui::RichText::new(
+                                                                        motivo,
+                                                                    )
+                                                                    .size(13.0)
+                                                                    .color(if caduta {
+                                                                        self.token.warn
+                                                                    } else {
+                                                                        self.token.faint
+                                                                    }),
+                                                                )
+                                                                .truncate(),
+                                                            );
+                                                        });
+                                                    });
+                                                // The separator under the row.
+                                                let linea = ui.cursor();
+                                                ui.painter().line_segment(
+                                                    [
+                                                        egui::pos2(linea.left(), linea.top() - 2.0),
+                                                        egui::pos2(linea.right(), linea.top() - 2.0),
+                                                    ],
+                                                    egui::Stroke::new(1.0_f32, self.token.soft),
+                                                );
+                                            }
+                                        });
+                                });
                         });
                 } else {
                     // The wizard (UX05 §5): one step at a time over the
@@ -2665,10 +3035,13 @@ impl Finestra {
         });
     }
 
-    /// The metric tiles (§6.2): four cards, the em dash where nothing
-    /// applies yet. One paint for both views - the summary of the
-    /// wizard reuses the tiles of the Single screen (§5.4: the two
-    /// views must look alike).
+    /// The metric tiles (§6.2, mockup): four cards - label 12/500
+    /// muted, value mono 600 24, and a SUB-LINE each (the folders and
+    /// the size under Documents, the 4 px progress bar under
+    /// Converted, the remaining estimate under Elapsed, the fallback
+    /// count in warn under Avg). One paint for both views - the
+    /// summary of the wizard reuses the tiles of the Single screen
+    /// (§5.4: the two views must look alike).
     fn le_metriche(&self, ui: &mut egui::Ui) {
         let righe = self.session.rows().len();
         let avanzamento = self.session.progress();
@@ -2682,6 +3055,44 @@ impl Finestra {
             .filter(|ms| *ms > 0 && avanzamento.done > 0)
             .map(|ms| format!("{:.1} ms", ms as f64 / avanzamento.done as f64));
         let tratto = self.tr.non_applicabile().to_owned();
+        let cartelle = self.session.folders_count();
+        let totale: u64 = self
+            .session
+            .rows()
+            .iter()
+            .filter_map(|riga| riga.size)
+            .sum();
+        let con_fallback = self
+            .session
+            .rows()
+            .iter()
+            .filter(|riga| riga.reason.is_some())
+            .count();
+        // The sub-lines: (text, warn?)
+        let sotto: [(String, bool); 4] = [
+            (
+                self.tr
+                    .list_subtitle(cartelle, &crate::texts::Catalog::formato_dimensione(totale)),
+                false,
+            ),
+            (String::new(), false), // the Converted tile speaks its bar
+            (
+                match avanzamento.state {
+                    crate::core::RunState::Running if avanzamento.done > 0 => {
+                        let trascorso = self
+                            .corsa_iniziata
+                            .map(|i| i.elapsed().as_millis() as u64)
+                            .unwrap_or(0);
+                        let restante = trascorso * (avanzamento.total - avanzamento.done) as u64
+                            / avanzamento.done as u64;
+                        self.tr.approx(&self.tr.elapsed_seconds(restante))
+                    }
+                    _ => String::new(),
+                },
+                false,
+            ),
+            (format!("{con_fallback} with fallback"), con_fallback > 0),
+        ];
         let casi: [(&str, String); 4] = [
             (self.tr.metric_documents(), righe.to_string()),
             (
@@ -2703,15 +3114,16 @@ impl Finestra {
             // The four tiles SHARE the width they get (the single
             // screen leaves ~630 px next to the Output panel - fixed
             // 150 px tiles would push the fourth under the fold).
-            let larghezza = ((ui.available_width() - 36.0) / 4.0).max(96.0);
-            for (etichetta, valore) in casi {
+            let larghezza = ((ui.available_width() - 36.0 - 128.0) / 4.0).max(80.0);
+            for (i, (etichetta, valore)) in casi.into_iter().enumerate() {
                 egui::Frame::NONE
                     .fill(self.token.card)
                     .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                    .corner_radius(10.0)
-                    .inner_margin(egui::Margin::same(10))
+                    .corner_radius(14.0)
+                    .inner_margin(egui::Margin::symmetric(16, 14))
                     .show(ui, |ui| {
                         ui.set_min_width(larghezza);
+                        ui.set_max_width(larghezza);
                         ui.label(
                             egui::RichText::new(etichetta)
                                 .size(12.0)
@@ -2720,10 +3132,46 @@ impl Finestra {
                         ui.label(
                             egui::RichText::new(valore)
                                 .family(egui::FontFamily::Monospace)
-                                .size(20.0),
+                                .size(24.0)
+                                .strong(),
                         );
+                        // The sub-line of the tile.
+                        let (testo, in_warn) = sotto[i].clone();
+                        if i == 1 {
+                            // Converted: the 4 px progress bar.
+                            if let Some((fatti, totale)) = convertiti {
+                                let (rett, _) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), 4.0),
+                                    egui::Sense::hover(),
+                                );
+                                let pittore = ui.painter();
+                                pittore.rect_filled(rett, 2.0, self.token.track);
+                                let frazione = if totale == 0 {
+                                    0.0
+                                } else {
+                                    fatti as f32 / totale as f32
+                                };
+                                pittore.rect_filled(
+                                    egui::Rect::from_min_size(
+                                        rett.min,
+                                        egui::vec2(
+                                            (rett.width() * frazione).max(2.0),
+                                            rett.height(),
+                                        ),
+                                    ),
+                                    2.0,
+                                    self.token.accent,
+                                );
+                            }
+                        } else if !testo.is_empty() {
+                            ui.label(egui::RichText::new(testo).size(12.0).color(if in_warn {
+                                self.token.warn
+                            } else {
+                                self.token.muted
+                            }));
+                        }
                     });
-                ui.add_space(8.0);
+                ui.add_space(12.0);
             }
         });
     }
