@@ -1016,6 +1016,18 @@ impl Catalog {
         )
     }
 
+    /// The bare "documents" word of the converting headline (the
+    /// mockup: "812 of 1,248 documents").
+    pub fn documents_word(&self) -> &'static str {
+        self.pick("documents", "documenti")
+    }
+
+    /// The lead of the converting "Saving to" line (the mockup
+    /// paints the path mono in the text color).
+    pub fn saving_to_lead(&self) -> &'static str {
+        self.pick("Saving to ", "Salvataggio in ")
+    }
+
     /// The lead word of the saved-to line (the mockup paints the
     /// path mono in the text color between two muted runs).
     pub fn summary_saved_to_lead(&self) -> &'static str {

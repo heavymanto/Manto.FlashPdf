@@ -2978,10 +2978,11 @@ impl Finestra {
             }
             PassoWizard::Conversione => {
                 // TODO(backend): RB-3 - the run cancellation is not
-                // in the batch yet, the door stays disabled.
+                // in the batch yet, the door stays disabled (the
+                // mockup wears the back chevron beside the word).
                 self.porta_iconata(
                     ui,
-                    tratto::x,
+                    tratto::chevron_sinistra,
                     self.tr.cancel(),
                     14.0,
                     44.0,
@@ -3781,6 +3782,9 @@ impl Finestra {
                                     };
                                     ui.label(
                                         egui::RichText::new(etichetta)
+                                            .family(egui::FontFamily::Name(
+                                                "Inter-SemiBold".into(),
+                                            ))
                                             .size(13.0)
                                             .color(self.token.accent)
                                     );
@@ -3811,16 +3815,55 @@ impl Finestra {
                                         .size(40.0)
                                         .strong(),
                                     );
+                                    ui.label(
+                                        egui::RichText::new(self.tr.documents_word())
+                                            .family(egui::FontFamily::Name(
+                                                "Inter-Bold".into(),
+                                            ))
+                                            .size(40.0),
+                                    );
                                 });
                                 ui.add_space(8.0);
-                                ui.label(
-                                    egui::RichText::new(self.tr.summary_saved_to(
-                                        &destinazione,
-                                        modo,
-                                    ))
-                                    .size(14.0)
-                                    .color(self.token.muted),
+                                // The saving-to line: the path mono in
+                                // the text color, the words muted.
+                                let mut salvo = egui::text::LayoutJob::default();
+                                salvo.append(
+                                    self.tr.saving_to_lead(),
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Proportional,
+                                        ),
+                                        color: self.token.muted,
+                                        ..Default::default()
+                                    },
                                 );
+                                salvo.append(
+                                    &destinazione,
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            12.0,
+                                            egui::FontFamily::Monospace,
+                                        ),
+                                        color: self.token.text,
+                                        ..Default::default()
+                                    },
+                                );
+                                salvo.append(
+                                    &self.tr.summary_saved_to_tail(modo),
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Proportional,
+                                        ),
+                                        color: self.token.muted,
+                                        ..Default::default()
+                                    },
+                                );
+                                ui.add(egui::Label::new(salvo).wrap());
                             });
                             // The big percent at the right.
                             ui.with_layout(
