@@ -5829,12 +5829,8 @@ impl FontTable {
             ascent_em: f64::from(metrics.hhea.ascender + metrics.hhea.line_gap)
                 / f64::from(metrics.units_per_em),
             // T31g-4: the bare ascent on its own (the fraction's
-            // den attach).
+            // den attach; T31r: also the off-main row rooms).
             bare_ascent_em: f64::from(metrics.hhea.ascender) / f64::from(metrics.units_per_em),
-            // T31g-1: the gap on its own - the row stacking heights
-            // subtract it (ONE gap per zone line, in the closing
-            // room, never a row height).
-            gap_em: f64::from(metrics.hhea.line_gap) / f64::from(metrics.units_per_em),
             descent_em: f64::from(-metrics.hhea.descender) / f64::from(metrics.units_per_em),
         };
         let mut composed = crate::math::compose_zone(zone, &faces);

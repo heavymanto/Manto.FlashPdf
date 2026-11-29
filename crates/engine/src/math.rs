@@ -151,10 +151,6 @@ pub(crate) struct MathFaces {
     /// the fraction's den attaches at this one (the gap is not part
     /// of a structure's internal geometry - the gap-once law).
     pub bare_ascent_em: f64,
-    /// The hhea line gap in em (87/2048 on the real face, T31g-1):
-    /// ONE gap per zone line, in the closing room - never a row
-    /// stacking height (the row pitch stays at the bare hhea).
-    pub gap_em: f64,
     /// The italic hhea descent in em, positive down (443/2048).
     pub descent_em: f64,
 }
