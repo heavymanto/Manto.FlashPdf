@@ -28,8 +28,9 @@ use crate::lang::Lang;
 
 // --- window and action row ---
 
-/// The window title: the product name (T14c).
-pub const TITLE: &str = "MantoConvertPdf";
+/// The window title: the product name (T14c) - the one key of
+/// §3.1 (app_name).
+pub const TITLE: &str = "MantoFlashPdf";
 
 /// The product name (§3.1 of the agent instructions): ONE key, read
 /// by the title bar, the About popover and the window title - never

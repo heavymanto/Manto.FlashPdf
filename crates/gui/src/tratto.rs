@@ -204,6 +204,31 @@ pub fn spunta_cerchio(pittore: &Painter, rett: Rect, colore: Color32) {
     t.linea(&[(8.0, 12.0), (11.0, 15.0), (16.0, 6.0)]);
 }
 
+/// The two columns (the view-switch toast).
+pub fn colonne(pittore: &Painter, rett: Rect, colore: Color32) {
+    let scala = rett.size() / 24.0;
+    let origine = rett.min;
+    let r = |x: f32, y: f32, l: f32, a: f32| {
+        Rect::from_min_size(
+            origine + Vec2::new(x * scala.x, y * scala.y),
+            Vec2::new(l * scala.x, a * scala.y),
+        )
+    };
+    let tratto = Stroke::new(1.8_f32, colore);
+    pittore.rect_stroke(
+        r(3.0, 4.0, 7.0, 16.0),
+        2.0,
+        tratto,
+        eframe::egui::StrokeKind::Middle,
+    );
+    pittore.rect_stroke(
+        r(14.0, 4.0, 7.0, 16.0),
+        2.0,
+        tratto,
+        eframe::egui::StrokeKind::Middle,
+    );
+}
+
 /// The waste bin (the Recycle Bin).
 pub fn cestino(pittore: &Painter, rett: Rect, colore: Color32) {
     let t = Tratto::nuovo(pittore, rett, colore, 1.8);

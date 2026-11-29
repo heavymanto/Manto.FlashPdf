@@ -48,7 +48,6 @@ use engine::{Engine, EngineOptions};
 
 use crate::core::{GuiError, OutputChoice, Session, SessionOptions, StatusState};
 use crate::fonti;
-use crate::icone;
 use crate::lang::Lang;
 use crate::settings::{Destinazione, Layout, ModoUscita, Settings};
 use crate::stato::{Fase, FiltroStato};
@@ -2382,88 +2381,119 @@ impl Finestra {
                     .fixed_pos(egui::pos2(10.0, 52.0))
                     .constrain(true)
                     .show(ctx, |ui| {
+                        // The mockup popover (light-07): radius 14,
+                        // 22 of padding, the 40 px logo square beside
+                        // the name and the version.
                         egui::Frame::NONE
                             .fill(self.token.card)
                             .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                            .corner_radius(10.0)
-                            .inner_margin(egui::Margin::same(16))
+                            .corner_radius(14.0)
+                            .inner_margin(egui::Margin::same(22))
                             .shadow(egui::Shadow {
-                                offset: [0, 4],
-                                blur: 16,
+                                offset: [0, 12],
+                                blur: 32,
                                 spread: 0,
-                                color: Color32::from_black_alpha(60),
+                                color: Color32::from_rgba_unmultiplied(16, 24, 40, 36),
                             })
                             .show(ui, |ui| {
                                 ui.set_width(340.0);
                                 ui.horizontal(|ui| {
-                                    let logo = egui::Frame::NONE
-                                        .fill(self.token.accent)
-                                        .corner_radius(9.0)
-                                        .inner_margin(egui::Margin::same(8));
-                                    logo.show(ui, |ui| {
-                                        let (rett, _) = ui.allocate_exact_size(
-                                            egui::vec2(18.0, 18.0),
-                                            egui::Sense::hover(),
+                                    let (quadrato, _) = ui.allocate_exact_size(
+                                        egui::vec2(40.0, 40.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    let pittore = ui.painter();
+                                    pittore.rect_filled(
+                                        quadrato,
+                                        11.0,
+                                        self.token.accent,
+                                    );
+                                    tratto::fulmine(
+                                        pittore,
+                                        egui::Rect::from_center_size(
+                                            quadrato.center(),
+                                            egui::vec2(20.0, 20.0),
+                                        ),
+                                        self.token.on_accent,
+                                    );
+                                    ui.add_space(12.0);
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            egui::RichText::new(crate::texts::app_name())
+                                                .family(egui::FontFamily::Name(
+                                                    "Inter-Bold".into(),
+                                                ))
+                                                .size(16.0),
                                         );
-                                        tratto::fulmine(
-                                            ui.painter(),
-                                            rett,
-                                            self.token.on_accent,
+                                        ui.label(
+                                            egui::RichText::new(
+                                                self.tr.about_version(
+                                                    env!("CARGO_PKG_VERSION"),
+                                                ),
+                                            )
+                                            .family(egui::FontFamily::Monospace)
+                                            .size(12.0)
+                                            .color(self.token.muted),
                                         );
                                     });
-                                    ui.label(
-                                        egui::RichText::new("MantoConvertPdf")
-                                            .family(egui::FontFamily::Name("Inter-Bold".into()))
-                                            .size(16.0),
-                                    );
                                 });
-                                ui.label(
-                                    egui::RichText::new(
-                                        self.tr
-                                            .about_version(env!("CARGO_PKG_VERSION")),
-                                    )
-                                    .family(egui::FontFamily::Monospace)
-                                    .size(12.0)
-                                    .color(self.token.muted),
-                                );
-                                ui.add_space(8.0);
+                                ui.add_space(18.0);
                                 ui.label(
                                     egui::RichText::new(self.tr.about_description())
-                                        .size(12.5)
+                                        .size(13.0)
                                         .color(self.token.muted),
                                 );
-                                ui.add_space(10.0);
+                                ui.add_space(18.0);
+                                // The info table (mockup: hairline
+                                // rows on the card, radius 10, the
+                                // values 500 at 13).
                                 egui::Frame::NONE
-                                    .fill(self.token.field)
-                                    .corner_radius(8.0)
-                                    .inner_margin(egui::Margin::same(10))
+                                    .stroke(egui::Stroke::new(
+                                        1.0_f32,
+                                        self.token.soft,
+                                    ))
+                                    .corner_radius(10.0)
+                                    .inner_margin(egui::Margin::same(0))
                                     .show(ui, |ui| {
+                                        ui.set_min_width(ui.available_width());
                                         ui.horizontal(|ui| {
                                             ui.label(
                                                 egui::RichText::new(self.tr.about_license())
-                                                    .size(12.5)
+                                                    .size(13.0)
                                                     .color(self.token.muted),
                                             );
                                             ui.with_layout(
-                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                egui::Layout::right_to_left(
+                                                    egui::Align::Center,
+                                                ),
                                                 |ui| {
                                                     ui.label(
                                                         egui::RichText::new("AGPL-3.0")
-                                                            .family(egui::FontFamily::Monospace)
-                                                            .size(12.0),
+                                                            .size(13.0),
                                                     );
                                                 },
                                             );
                                         });
-                                        ui.separator();
+                                        ui.painter().line_segment(
+                                            [
+                                                ui.cursor().min,
+                                                egui::pos2(
+                                                    ui.max_rect().right(),
+                                                    ui.cursor().min.y,
+                                                ),
+                                            ],
+                                            egui::Stroke::new(1.0_f32, self.token.soft),
+                                        );
                                         ui.horizontal(|ui| {
                                             ui.label(
                                                 egui::RichText::new(self.tr.about_source())
-                                                    .size(12.5)
+                                                    .size(13.0)
                                                     .color(self.token.muted),
                                             );
                                             ui.with_layout(
-                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                egui::Layout::right_to_left(
+                                                    egui::Align::Center,
+                                                ),
                                                 |ui| {
                                                     ui.hyperlink_to(
                                                         "GitHub \u{2197}",
@@ -2473,7 +2503,7 @@ impl Finestra {
                                             );
                                         });
                                     });
-                                ui.add_space(8.0);
+                                ui.add_space(18.0);
                                 ui.hyperlink_to(
                                     self.tr.about_third_party(),
                                     "https://github.com/heavymanto/Manto.RustPdf/blob/main/crates/gui/THIRD-PARTY-NOTICES.md",
@@ -2506,38 +2536,52 @@ impl Finestra {
                         egui::Frame::NONE
                             .fill(Color32::from_rgb(0x1F, 0x24, 0x2C))
                             .corner_radius(12.0)
-                            .inner_margin(egui::Margin::symmetric(14, 10))
+                            .inner_margin(egui::Margin {
+                                left: 16,
+                                right: 8,
+                                top: 12,
+                                bottom: 12,
+                            })
                             .shadow(egui::Shadow {
-                                offset: [0, 4],
-                                blur: 16,
+                                offset: [0, 8],
+                                blur: 24,
                                 spread: 0,
-                                color: Color32::from_black_alpha(90),
+                                color: Color32::from_rgba_unmultiplied(16, 24, 40, 56),
                             })
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label(
-                                        egui::RichText::new("\u{1F5D9}")
-                                            .family(egui::FontFamily::Name(icone::FAMIGLIA.into()))
-                                            .size(14.0)
-                                            .color(Color32::from_rgb(0x8E, 0xA6, 0xFF)),
+                                    // The mockup pill: the layout
+                                    // icon at 18, the word at 13,
+                                    // the 32 px dismiss with the
+                                    // stroke x.
+                                    let (icona, _) = ui.allocate_exact_size(
+                                        egui::vec2(18.0, 18.0),
+                                        egui::Sense::hover(),
                                     );
+                                    tratto::colonne(
+                                        ui.painter(),
+                                        icona,
+                                        Color32::from_rgb(0x8E, 0xA6, 0xFF),
+                                    );
+                                    ui.add_space(12.0);
                                     ui.label(
                                         egui::RichText::new(self.tr.toast_view_switch())
-                                            .size(12.5)
+                                            .size(13.0)
                                             .color(Color32::from_rgb(0xF1, 0xF3, 0xF7)),
                                     );
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new("\u{2715}")
-                                                    .size(11.0)
-                                                    .color(Color32::from_rgb(0xF1, 0xF3, 0xF7)),
-                                            )
-                                            .fill(Color32::TRANSPARENT),
-                                        )
-                                        .on_hover_text(self.tr.toast_dismiss())
-                                        .clicked()
-                                    {
+                                    let chiudi = ui.allocate_exact_size(
+                                        egui::vec2(32.0, 32.0),
+                                        egui::Sense::click(),
+                                    );
+                                    tratto::x(
+                                        ui.painter(),
+                                        egui::Rect::from_center_size(
+                                            chiudi.1.rect.center(),
+                                            egui::vec2(14.0, 14.0),
+                                        ),
+                                        Color32::from_rgb(0xC3, 0xCA, 0xD6),
+                                    );
+                                    if chiudi.1.clicked() {
                                         self.toast_da = None;
                                     }
                                 });
@@ -2782,10 +2826,17 @@ impl Finestra {
                             }
                         };
                         let mut pulisce = self.pulisce_destinazione;
+                        // The disabled label speaks the faint color
+                        // (the mockup: #687080).
+                        let etichetta_pulisce = if accanto {
+                            egui::RichText::new(self.tr.existing_clear()).color(self.token.faint)
+                        } else {
+                            egui::RichText::new(self.tr.existing_clear())
+                        };
                         let casella = ui
                             .add_enabled(
                                 !accanto,
-                                egui::Checkbox::new(&mut pulisce, self.tr.existing_clear()),
+                                egui::Checkbox::new(&mut pulisce, etichetta_pulisce),
                             )
                             .on_hover_text(self.tr.existing_clear_desc());
                         if casella.changed() {
@@ -2797,12 +2848,27 @@ impl Finestra {
                                 .color(self.token.muted),
                         );
                         if accanto {
-                            ui.add_space(2.0);
-                            ui.label(
-                                egui::RichText::new(self.tr.existing_clear_disabled())
-                                    .size(11.5)
-                                    .color(self.token.faint),
-                            );
+                            // The mockup note: the info circle at 14
+                            // beside the 12 px muted word. The row
+                            // WRAPS (a bare horizontal would stretch
+                            // the panel and cull the list rows).
+                            ui.add_space(6.0);
+                            ui.horizontal_wrapped(|ui| {
+                                let (info, _) = ui.allocate_exact_size(
+                                    egui::vec2(14.0, 14.0),
+                                    egui::Sense::hover(),
+                                );
+                                tratto::info(ui.painter(), info, self.token.muted);
+                                ui.add_space(6.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(self.tr.existing_clear_disabled())
+                                            .size(12.0)
+                                            .color(self.token.muted),
+                                    )
+                                    .wrap(),
+                                );
+                            });
                         }
                     });
             });
