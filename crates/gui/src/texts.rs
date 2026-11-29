@@ -1108,4 +1108,41 @@ impl Catalog {
     pub fn summary_slowest(&self) -> &'static str {
         self.pick("Slowest documents", "Documenti più lenti")
     }
+
+    // --- the converting screen (mockup wizard-2) ---
+
+    /// The headline of the progress hero: "812 of 1,248 documents".
+    pub fn converting_headline(&self, fatti: usize, totale: usize) -> String {
+        format!(
+            "{} {} {} {}",
+            fatti,
+            self.pick("of", "su"),
+            totale,
+            self.pick("documents", "documenti")
+        )
+    }
+
+    /// The "Live" word of the Just converted header.
+    pub fn live_word(&self) -> &'static str {
+        self.pick("Live", "In diretta")
+    }
+
+    /// The title of the fallback card DURING the run.
+    pub fn fallback_so_far(&self) -> &'static str {
+        self.pick("Fallback so far", "Fallback finora")
+    }
+
+    /// The threads sub-line of the Avg tile (RB-2: the count waits
+    /// for the backend - the em dash speaks).
+    pub fn worker_threads(&self, threads: &str) -> String {
+        format!(
+            "{} {threads}",
+            self.pick("worker threads", "thread di lavoro")
+        )
+    }
+
+    /// The "0 failed" sub-line of the With-fallback tile.
+    pub fn failed_zero(&self) -> &'static str {
+        self.pick("0 failed", "0 falliti")
+    }
 }

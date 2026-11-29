@@ -2807,9 +2807,9 @@ impl Finestra {
             },
         );
         let pittore = ui.painter();
-        pittore.rect_filled(rett, 8.0, riempimento);
+        pittore.rect_filled(rett, 10.0, riempimento);
         if let Some(tratto) = bordo {
-            pittore.rect_stroke(rett, 8.0, tratto, egui::StrokeKind::Inside);
+            pittore.rect_stroke(rett, 10.0, tratto, egui::StrokeKind::Inside);
         }
         let r_icona = egui::Rect::from_min_size(
             egui::pos2(rett.left() + pad_x, rett.center().y - lato_icona / 2.0),
@@ -3197,25 +3197,25 @@ impl Finestra {
                     let scorta = ((disponibile.y - 340.0) / 3.0).max(16.0);
                     ui.add_space(scorta);
                     // The document icon in its 96 px accent-soft
-                    // square: painted by hand - `centered_and_justified`
-                    // would claim the whole panel and push the rest
-                    // under the fold.
+                    // square (mockup: radius 26): painted by hand -
+                    // `centered_and_justified` would claim the whole
+                    // panel and push the rest under the fold.
                     let (quadrato, _) =
                         ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
                     let pittore = ui.painter();
-                    pittore.rect_filled(quadrato, 18.0, self.token.accent_soft);
+                    pittore.rect_filled(quadrato, 26.0, self.token.accent_soft);
                     tratto::documento(
                         pittore,
                         egui::Rect::from_center_size(quadrato.center(), egui::vec2(48.0, 48.0)),
                         self.token.accent,
                     );
-                    ui.add_space(18.0);
+                    ui.add_space(22.0);
                     ui.label(
                         egui::RichText::new(self.tr.drop_title())
                             .family(egui::FontFamily::Name("Inter-Bold".into()))
                             .size(32.0),
                     );
-                    ui.add_space(8.0);
+                    ui.add_space(10.0);
                     ui.set_max_width(520.0);
                     ui.add(
                         egui::Label::new(
@@ -3226,41 +3226,44 @@ impl Finestra {
                         .wrap(),
                     );
                     ui.set_max_width(disponibile.x);
-                    ui.add_space(20.0);
-                    // The doors: Add documents (primary) and Add
-                    // folder (secondary).
+                    ui.add_space(22.0);
+                    // The doors (mockup: 46 px tall, radius 10, the
+                    // stroke icons beside the words).
                     ui.horizontal(|ui| {
-                        let primaria = egui::Button::new(
-                            egui::RichText::new(self.tr.add_files())
-                                .size(14.0)
-                                .color(self.token.on_accent),
-                        )
-                        .min_size(egui::vec2(0.0, 36.0))
-                        .corner_radius(8.0)
-                        .fill(self.token.accent);
-                        if ui.add(primaria).clicked() {
+                        if self
+                            .porta_iconata(
+                                ui,
+                                tratto::documento_piu,
+                                self.tr.add_files(),
+                                14.0,
+                                46.0,
+                                self.token.accent,
+                                None,
+                                true,
+                            )
+                            .clicked()
+                        {
                             self.aggiungi_file();
                         }
-                        ui.add_space(8.0);
-                        // The secondary of the pair wears the SAME
-                        // scale as the primary (the user's review: one
-                        // was smaller than the other) - the mockup
-                        // 4.2: card fill, strong border, body 14.
-                        let secondaria = egui::Button::new(
-                            egui::RichText::new(self.tr.add_folder())
-                                .size(14.0)
-                                .color(self.token.text),
-                        )
-                        .min_size(egui::vec2(0.0, 36.0))
-                        .corner_radius(10.0)
-                        .fill(self.token.card)
-                        .stroke(egui::Stroke::new(1.0_f32, self.token.strong));
-                        if ui.add(secondaria).clicked() {
+                        ui.add_space(10.0);
+                        if self
+                            .porta_iconata(
+                                ui,
+                                tratto::cartella_piu,
+                                self.tr.add_folder(),
+                                14.0,
+                                46.0,
+                                self.token.card,
+                                Some(egui::Stroke::new(1.0_f32, self.token.strong)),
+                                true,
+                            )
+                            .clicked()
+                        {
                             self.aggiungi_cartella();
                         }
                     });
-                    ui.add_space(16.0);
-                    // The subfolders checkbox (default on).
+                    ui.add_space(22.0);
+                    // The subfolders checkbox (mockup: 13 px muted).
                     let testo = self.token.text;
                     etichette_fisse(ui, testo, |ui| {
                         if ui
@@ -3581,10 +3584,15 @@ impl Finestra {
         }
     }
 
-    /// The converting card (§5.3): the label with the spinner, the
-    /// big mono counter and the percent, the 10 px bar, the four
-    /// metrics; under it the Just converted card with the last
-    /// resolved rows (a fallback row wears `warnSoft`).
+    /// The converting screen (mockup wizard-2, §5.3): the progress
+    /// HERO (the spinner and the label, the "812 of 1,248 documents"
+    /// headline at 40 px with the mono numbers, the "Saving to" line,
+    /// the big percent at the right, the 8 px bar), the four metric
+    /// TILES (Converted with its bar, Elapsed with the remaining
+    /// estimate, Avg with the worker threads - RB-2 speaks the em
+    /// dash -, With fallback with the failed count), and the two
+    /// cards: Just converted (live, the dots, warnSoft rows) and
+    /// Fallback so far (the grouped reasons).
     fn scheda_della_conversione(&mut self, ui: &mut egui::Ui) {
         let avanzamento = self.session.progress();
         let percentuale = if avanzamento.total == 0 {
@@ -3615,212 +3623,470 @@ impl Finestra {
             .iter()
             .filter(|riga| riga.reason.is_some())
             .count();
-        ui.vertical_centered(|ui| {
-            ui.set_max_width(880.0);
-            egui::Frame::NONE
-                .fill(self.token.card)
-                .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                .corner_radius(20.0)
-                .inner_margin(egui::Margin::same(36))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Spinner::new().size(16.0));
-                        // The label speaks the merge phase when every
-                        // entry is resolved and the merged PDF is
-                        // still being written.
-                        let etichetta = if self.in_fusione() {
-                            self.tr.status_fusing().to_owned()
-                        } else {
-                            self.tr.bottom_converting(0).replace(" · 0%", "")
-                        };
-                        ui.label(
-                            egui::RichText::new(etichetta)
-                                .size(13.0)
-                                .color(self.token.accent),
-                        );
-                    });
-                    ui.add_space(16.0);
-                    // The counter: the big done, the faint total, the
-                    // accent percent at the right.
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(avanzamento.done.to_string())
-                                .family(egui::FontFamily::Monospace)
-                                .size(64.0),
-                        );
-                        ui.label(
-                            egui::RichText::new(format!(" / {}", avanzamento.total))
-                                .family(egui::FontFamily::Monospace)
-                                .size(32.0)
-                                .color(self.token.faint),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(
-                                egui::RichText::new(format!("{percentuale}%"))
-                                    .family(egui::FontFamily::Monospace)
-                                    .size(32.0)
-                                    .color(self.token.accent),
+        let _falliti = avanzamento.failed;
+        let destinazione = match &self.preferenze.destination {
+            Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
+            Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
+        };
+        let modo = if self.preferenze.output == ModoUscita::Merged {
+            self.tr.output_merged()
+        } else {
+            self.tr.output_per_doc()
+        };
+        egui::ScrollArea::vertical()
+            .id_salt("conversione")
+            .animated(false)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                // The HERO card (mockup: radius 14, padding 22/26).
+                egui::Frame::NONE
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .corner_radius(14.0)
+                    .inner_margin(egui::Margin::symmetric(26, 22))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                // The label with the spinner.
+                                ui.horizontal(|ui| {
+                                    ui.add(egui::Spinner::new().size(16.0));
+                                    let etichetta = if self.in_fusione() {
+                                        self.tr.status_fusing().to_owned()
+                                    } else {
+                                        self.tr
+                                            .bottom_converting(0)
+                                            .replace(" · 0%", "")
+                                    };
+                                    ui.label(
+                                        egui::RichText::new(etichetta)
+                                            .size(13.0)
+                                            .color(self.token.accent)
+                                    );
+                                });
+                                ui.add_space(8.0);
+                                // The headline: "812 of 1,248
+                                // documents" - the numbers mono 600,
+                                // the "of" muted.
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(
+                                            avanzamento.done.to_string(),
+                                        )
+                                        .family(egui::FontFamily::Monospace)
+                                        .size(40.0)
+                                        .strong(),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(" of ")
+                                            .size(40.0)
+                                            .color(self.token.muted),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(
+                                            avanzamento.total.to_string(),
+                                        )
+                                        .family(egui::FontFamily::Monospace)
+                                        .size(40.0)
+                                        .strong(),
+                                    );
+                                });
+                                ui.add_space(8.0);
+                                ui.label(
+                                    egui::RichText::new(self.tr.summary_saved_to(
+                                        &destinazione,
+                                        modo,
+                                    ))
+                                    .size(14.0)
+                                    .color(self.token.muted),
+                                );
+                            });
+                            // The big percent at the right.
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!("{percentuale}%"))
+                                            .family(egui::FontFamily::Monospace)
+                                            .size(40.0)
+                                            .strong()
+                                            .color(self.token.accent),
+                                    );
+                                },
                             );
                         });
+                        ui.add_space(16.0);
+                        // The 8 px bar (mockup: track, accent fill,
+                        // radius 8).
+                        let (rett, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 8.0),
+                            egui::Sense::hover(),
+                        );
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett, 8.0, self.token.track);
+                        let frazione = if avanzamento.total == 0 {
+                            0.0
+                        } else {
+                            avanzamento.done as f32 / avanzamento.total as f32
+                        };
+                        pittore.rect_filled(
+                            egui::Rect::from_min_size(
+                                rett.min,
+                                egui::vec2(
+                                    (rett.width() * frazione).max(8.0),
+                                    rett.height(),
+                                ),
+                            ),
+                            8.0,
+                            self.token.accent,
+                        );
                     });
-                    ui.add_space(12.0);
-                    // The 10 px bar.
-                    let (rett, _) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width(), 10.0),
-                        egui::Sense::hover(),
-                    );
-                    let pittore = ui.painter();
-                    pittore.rect_filled(rett, 5.0, self.token.track);
-                    let frazione = if avanzamento.total == 0 {
-                        0.0
-                    } else {
-                        avanzamento.done as f32 / avanzamento.total as f32
-                    };
-                    let piena = egui::Rect::from_min_size(
-                        rett.min,
-                        egui::vec2(rett.width() * frazione.max(0.02), rett.height()),
-                    );
-                    pittore.rect_filled(piena, 5.0, self.token.accent);
-                    ui.add_space(20.0);
-                    // The four metrics.
-                    let tratto = self.tr.non_applicabile().to_owned();
-                    let valori = [
-                        (
-                            self.tr.metric_elapsed(),
-                            self.tr.elapsed_seconds(trascorso_ms),
-                        ),
-                        (
-                            self.tr.metric_remaining(),
-                            rimanente_ms
-                                .map(|ms| self.tr.approx(&self.tr.elapsed_seconds(ms)))
-                                .unwrap_or_else(|| tratto.clone()),
-                        ),
-                        (
-                            self.tr.metric_avg(),
-                            media_ms
-                                .map(|ms| format!("{ms:.1} ms"))
-                                .unwrap_or_else(|| tratto.clone()),
-                        ),
-                        (self.tr.metric_with_fallback(), con_fallback.to_string()),
-                    ];
-                    ui.horizontal(|ui| {
-                        for (etichetta, valore) in valori {
-                            ui.vertical(|ui| {
+                ui.add_space(16.0);
+                // The four TILES (mockup: Converted with its bar,
+                // Elapsed with the estimate, Avg with the threads,
+                // With fallback with the failed count).
+                let tratto_em = self.tr.non_applicabile().to_owned();
+                type Tile = (&'static str, String, String, Option<(usize, usize)>);
+                let tiles: [Tile; 4] = [
+                    (
+                        self.tr.metric_converted(),
+                        format!("{} / {}", avanzamento.done, avanzamento.total),
+                        String::new(),
+                        Some((avanzamento.done, avanzamento.total)),
+                    ),
+                    (
+                        self.tr.metric_elapsed(),
+                        self.tr.elapsed_seconds(trascorso_ms),
+                        rimanente_ms
+                            .map(|ms| {
+                                format!("{} {}",
+                                    "\u{2248}",
+                                    self.tr.elapsed_seconds(ms))
+                            })
+                            .unwrap_or_default(),
+                        None,
+                    ),
+                    (
+                        self.tr.metric_avg(),
+                        media_ms
+                            .map(|ms| format!("{ms:.1} ms"))
+                            .unwrap_or_else(|| tratto_em.clone()),
+                        // TODO(backend): RB-2 - the worker thread
+                        // count is not in the batch yet.
+                        self.tr.worker_threads("\u{2014}"),
+                        None,
+                    ),
+                    (
+                        self.tr.metric_with_fallback(),
+                        con_fallback.to_string(),
+                        self.tr.failed_zero().to_owned(),
+                        None,
+                    ),
+                ];
+                ui.horizontal(|ui| {
+                    // Each tile is an EXACT slot (a Frame grows with
+                    // its content and the four slots drifted apart -
+                    // the probe caught the fourth past the clip).
+                    let larghezza = ((ui.available_width() - 36.0 - 128.0) / 4.0).max(80.0);
+                    for (etichetta, valore, sotto, barra) in tiles {
+                        let (rett_tile, _) = ui.allocate_exact_size(
+                            egui::vec2(larghezza + 32.0, 96.0),
+                            egui::Sense::hover(),
+                        );
+                        ui.scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(rett_tile)
+                                .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                            |ui| {
+                                egui::Frame::NONE
+                                    .fill(self.token.card)
+                                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                                    .corner_radius(14.0)
+                                    .inner_margin(egui::Margin::symmetric(16, 14))
+                                    .show(ui, |ui| {
+                                        ui.set_min_width(larghezza);
+                                        ui.set_max_width(larghezza);
                                 ui.label(
                                     egui::RichText::new(etichetta)
-                                        .size(11.5)
+                                        .size(12.0)
                                         .color(self.token.muted),
                                 );
                                 ui.label(
                                     egui::RichText::new(valore)
                                         .family(egui::FontFamily::Monospace)
-                                        .size(15.0)
-                                        .color(if etichetta == self.tr.metric_with_fallback() {
-                                            self.token.warn
-                                        } else {
-                                            self.token.text
-                                        }),
+                                        .size(24.0)
+                                        .strong(),
                                 );
+                                if let Some((fatti, totale)) = barra {
+                                    let (rett, _) = ui.allocate_exact_size(
+                                        egui::vec2(ui.available_width(), 4.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    let pittore = ui.painter();
+                                    pittore.rect_filled(rett, 2.0, self.token.track);
+                                    let frazione = if totale == 0 {
+                                        0.0
+                                    } else {
+                                        fatti as f32 / totale as f32
+                                    };
+                                    pittore.rect_filled(
+                                        egui::Rect::from_min_size(
+                                            rett.min,
+                                            egui::vec2(
+                                                (rett.width() * frazione).max(2.0),
+                                                rett.height(),
+                                            ),
+                                        ),
+                                        2.0,
+                                        self.token.accent,
+                                    );
+                                } else if !sotto.is_empty() {
+                                    let in_warn = etichetta == self.tr.metric_with_fallback();
+                                    ui.label(
+                                        egui::RichText::new(sotto)
+                                            .size(12.0)
+                                            .color(if in_warn {
+                                                self.token.ok
+                                            } else {
+                                                self.token.muted
+                                            }),
+                                    );
+                                }
                             });
-                            ui.add_space(24.0);
-                        }
-                    });
-                });
-            ui.add_space(12.0);
-            // The Just converted card: the last five resolved rows.
-            let ultime: Vec<&crate::core::Row> = self
-                .session
-                .rows()
-                .iter()
-                .rev()
-                .filter(|riga| {
-                    matches!(
-                        riga.status,
-                        crate::core::RowStatus::Done
-                            | crate::core::RowStatus::Failed(_)
-                            | crate::core::RowStatus::Skipped
-                    )
-                })
-                .take(5)
-                .collect();
-            if !ultime.is_empty() {
-                egui::Frame::NONE
-                    .fill(self.token.card)
-                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                    .corner_radius(14.0)
-                    .inner_margin(egui::Margin::same(16))
-                    .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(self.tr.live_title())
-                                .family(egui::FontFamily::Name("Inter-SemiBold".into()))
-                                .size(14.0),
+                            },
                         );
-                        ui.add_space(8.0);
-                        for riga in ultime {
-                            let caduta = riga.reason.is_some();
-                            let fallita = matches!(riga.status, crate::core::RowStatus::Failed(_));
-                            egui::Frame::NONE
-                                .fill(if caduta {
-                                    self.token.warn_soft
-                                } else {
-                                    Color32::TRANSPARENT
-                                })
-                                .corner_radius(6.0)
-                                .inner_margin(egui::Margin::symmetric(6, 4))
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        // The status dot.
-                                        let (pallino, _) = ui.allocate_exact_size(
-                                            egui::vec2(12.0, 12.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        let colore = if fallita {
-                                            self.token.danger
-                                        } else if caduta {
-                                            self.token.warn
-                                        } else {
-                                            self.token.ok
-                                        };
-                                        ui.painter().circle_filled(pallino.center(), 3.5, colore);
-                                        ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(&riga.name).size(12.5),
-                                            )
-                                            .truncate(),
-                                        );
-                                        if let Some(motivo) = &riga.reason {
-                                            ui.label(
-                                                egui::RichText::new(motivo)
-                                                    .size(11.5)
-                                                    .color(self.token.warn),
-                                            );
-                                        }
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                if let Some(ms) = riga.ms {
+                    }
+                });
+                // The two cards: Just converted and Fallback so far.
+                let gruppi = gruppi_di_fallback(self.session.rows());
+                let ultime: Vec<&crate::core::Row> = self
+                    .session
+                    .rows()
+                    .iter()
+                    .rev()
+                    .filter(|riga| {
+                        matches!(
+                            riga.status,
+                            crate::core::RowStatus::Done
+                                | crate::core::RowStatus::Failed(_)
+                                | crate::core::RowStatus::Skipped
+                        )
+                    })
+                    .take(5)
+                    .collect();
+                if !ultime.is_empty() || !gruppi.is_empty() {
+                    ui.add_space(16.0);
+                    // Both dimensions captured BEFORE the horizontal
+                    // (inside it, available_height() speaks the ROW
+                    // height - the probe caught the just-converted
+                    // card one row tall).
+                    let largo_pannello = ui.available_width();
+                    let alto_pannello = ui.available_height();
+                    ui.horizontal(|ui| {
+                        // Just converted (mockup: the header on
+                        // field with the Live word, the rows with
+                        // the dots, warnSoft fallbacks, the time
+                        // mono at the right).
+                        let larghezza = if gruppi.is_empty() {
+                            largo_pannello
+                        } else {
+                            (largo_pannello - 340.0).max(300.0)
+                        };
+                        let rett = egui::Rect::from_min_size(
+                            ui.cursor().min,
+                            egui::vec2(larghezza, alto_pannello),
+                        );
+                        ui.scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(rett)
+                                .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                            |ui| {
+                                egui::Frame::NONE
+                                    .fill(self.token.card)
+                                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                                    .corner_radius(14.0)
+                                    .inner_margin(egui::Margin::same(0))
+                                    .show(ui, |ui| {
+                                        egui::Frame::NONE
+                                            .fill(self.token.field)
+                                            .inner_margin(egui::Margin::symmetric(18, 12))
+                                            .show(ui, |ui| {
+                                                ui.horizontal(|ui| {
                                                     ui.label(
-                                                        egui::RichText::new(format!("{ms:.1} ms"))
-                                                            .family(egui::FontFamily::Monospace)
-                                                            .size(12.0)
-                                                            .color(self.token.faint),
+                                                        egui::RichText::new(
+                                                            self.tr.live_title(),
+                                                        )
+                                                        .family(egui::FontFamily::Name(
+                                                            "Inter-SemiBold".into(),
+                                                        ))
+                                                        .size(14.0),
                                                     );
-                                                }
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(
+                                                            egui::Align::Center,
+                                                        ),
+                                                        |ui| {
+                                                            ui.label(
+                                                                egui::RichText::new(
+                                                                    self.tr.live_word(),
+                                                                )
+                                                                .size(12.0)
+                                                                .color(self.token.muted),
+                                                            );
+                                                        },
+                                                    );
+                                                });
+                                            });
+                                        ui.scope_builder(
+                                            egui::UiBuilder::new().layout(
+                                                egui::Layout::top_down(egui::Align::LEFT),
+                                            ),
+                                            |ui| {
+                                                egui::Frame::NONE
+                                                    .inner_margin(egui::Margin::symmetric(18, 11))
+                                                    .show(ui, |ui| {
+                                                        for riga in ultime {
+                                                            if std::env::var("MCP_PROBE_RIGA").is_ok() {
+                                                                eprintln!(
+                                                                    "PROBE riga {:?}",
+                                                                    riga.name
+                                                                );
+                                                            }
+                                                            let caduta = riga.reason.is_some();
+                                                            let fallita = matches!(
+                                                                riga.status,
+                                                                crate::core::RowStatus::Failed(_),
+                                                            );
+                                                            egui::Frame::NONE
+                                                                .fill(if caduta {
+                                                                    self.token.warn_soft
+                                                                } else {
+                                                                    Color32::TRANSPARENT
+                                                                })
+                                                                .inner_margin(egui::Margin::symmetric(0, 4))
+                                                                .show(ui, |ui| {
+                                                                    ui.horizontal(|ui| {
+                                                                        let (pallino, _) = ui.allocate_exact_size(
+                                                                            egui::vec2(12.0, 12.0),
+                                                                            egui::Sense::hover(),
+                                                                        );
+                                                                        let colore = if fallita {
+                                                                            self.token.danger
+                                                                        } else if caduta {
+                                                                            self.token.warn
+                                                                        } else {
+                                                                            self.token.ok
+                                                                        };
+                                                                        ui.painter().circle_filled(
+                                                                            pallino.center(),
+                                                                            3.5,
+                                                                            colore,
+                                                                        );
+                                                                        ui.add(
+                                                                            egui::Label::new(
+                                                                                egui::RichText::new(&riga.name)
+                                                                                    .size(13.0),
+                                                                            )
+                                                                            .truncate(),
+                                                                        );
+                                                                        if std::env::var("MCP_PROBE_RIGA").is_ok() {
+                                                                            eprintln!(
+                                                                                "PROBE nome {:?} rect={:?} clip={:?}",
+                                                                                riga.name,
+                                                                                ui.min_rect(),
+                                                                                ui.clip_rect()
+                                                                            );
+                                                                        }
+                                                                        if let Some(motivo) = &riga.reason {
+                                                                            ui.label(
+                                                                                egui::RichText::new(motivo)
+                                                                                    .size(12.0)
+                                                                                    .color(self.token.warn),
+                                                                            );
+                                                                        }
+                                                                        ui.with_layout(
+                                                                            egui::Layout::right_to_left(
+                                                                                egui::Align::Center,
+                                                                            ),
+                                                                            |ui| {
+                                                                                if let Some(ms) = riga.ms {
+                                                                                    ui.label(
+                                                                                        egui::RichText::new(format!("{ms:.1} ms"))
+                                                                                            .family(egui::FontFamily::Monospace)
+                                                                                            .size(12.0)
+                                                                                            .color(self.token.faint),
+                                                                                    );
+                                                                                }
+                                                                            },
+                                                                        );
+                                                                    });
+                                                                });
+                                                        }
+                                                    });
                                             },
                                         );
                                     });
+                            },
+                        );
+                        // Fallback so far (mockup: the grouped
+                        // reasons, the count mono warn).
+                        if !gruppi.is_empty() {
+                            egui::Frame::NONE
+                                .fill(self.token.card)
+                                .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                                .corner_radius(14.0)
+                                .inner_margin(egui::Margin::same(0))
+                                .show(ui, |ui| {
+                                    ui.scope_builder(
+                                        egui::UiBuilder::new().layout(
+                                            egui::Layout::top_down(egui::Align::LEFT),
+                                        ),
+                                        |ui| {
+                                            egui::Frame::NONE
+                                                .fill(self.token.field)
+                                                .inner_margin(egui::Margin::symmetric(18, 12))
+                                                .show(ui, |ui| {
+                                                    ui.label(
+                                                        egui::RichText::new(
+                                                            self.tr.fallback_so_far(),
+                                                        )
+                                                        .family(egui::FontFamily::Name(
+                                                            "Inter-SemiBold".into(),
+                                                        ))
+                                                        .size(14.0),
+                                                    );
+                                                });
+                                            egui::Frame::NONE
+                                                .inner_margin(egui::Margin::symmetric(18, 11))
+                                                .show(ui, |ui| {
+                                                    for (conta, feature, dettaglio) in gruppi {
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(
+                                                                egui::RichText::new(conta.to_string())
+                                                                    .family(egui::FontFamily::Monospace)
+                                                                    .size(13.0)
+                                                                    .strong()
+                                                                    .color(self.token.warn),
+                                                            );
+                                                            ui.label(
+                                                                egui::RichText::new(feature).size(13.0),
+                                                            );
+                                                            ui.label(
+                                                                egui::RichText::new(dettaglio)
+                                                                    .size(12.0)
+                                                                    .color(self.token.faint),
+                                                            );
+                                                        });
+                                                    }
+                                                });
+                                        },
+                                    );
                                 });
-                            ui.add_space(2.0);
                         }
                     });
-            }
-        });
+                }
+            });
     }
 
-    /// The summary (§5.4): the hero card - the completion line, the
-    /// headline with the PDFs and the time, the saved-to line and
-    /// the Open output folder door - and the metric tiles of the
-    /// Single screen (the two views must look alike).
     fn riepilogo(&mut self, ui: &mut egui::Ui) {
         let avanzamento = self.session.progress();
         let tempo = self

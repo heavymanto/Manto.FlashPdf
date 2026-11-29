@@ -419,16 +419,24 @@ fn the_converting_step_paints_the_progress_card() {
         );
         std::thread::sleep(Duration::from_millis(2));
     }
-    let out = giro(&mut f, &ctx);
+    std::thread::sleep(Duration::from_millis(300));
+    // The mockup window (1280x800): the converting screen is taller
+    // than the old 700 px test screen - the Just converted rows sat
+    // below the fold.
+    let out = giro_largo(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
         "Converting",
-        " / 3",
+        " of ",
         "66%",
+        "Converted",
+        "2 / 3",
         "Elapsed",
-        "Remaining",
+        "\u{2248}",
         "Avg per document",
+        "worker threads",
         "With fallback",
+        "0 failed",
         "Just converted",
         "alpha.docx",
         "beta.docx",

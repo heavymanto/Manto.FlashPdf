@@ -249,6 +249,40 @@ pub fn documento(pittore: &Painter, rett: Rect, colore: Color32) {
     t.linea(&[(9.5, 13.5), (12.0, 16.0), (14.5, 13.5)]);
 }
 
+/// The document with a plus (Add documents).
+pub fn documento_piu(pittore: &Painter, rett: Rect, colore: Color32) {
+    let t = Tratto::nuovo(pittore, rett, colore, 2.0);
+    t.linea(&[
+        (14.0, 3.0),
+        (7.0, 3.0),
+        (5.0, 3.0),
+        (5.0, 21.0),
+        (19.0, 21.0),
+        (19.0, 8.0),
+        (14.0, 8.0),
+        (14.0, 3.0),
+    ]);
+    t.linea(&[(14.0, 3.0), (19.0, 8.0)]);
+    t.linea(&[(12.0, 11.0), (12.0, 17.0)]);
+    t.linea(&[(9.0, 14.0), (15.0, 14.0)]);
+}
+
+/// The folder with a plus (Add folder).
+pub fn cartella_piu(pittore: &Painter, rett: Rect, colore: Color32) {
+    let t = Tratto::nuovo(pittore, rett, colore, 2.0);
+    t.linea(&[
+        (3.0, 19.0),
+        (3.0, 7.0),
+        (9.0, 7.0),
+        (11.0, 9.0),
+        (21.0, 9.0),
+        (21.0, 19.0),
+        (3.0, 19.0),
+    ]);
+    t.linea(&[(12.0, 11.0), (12.0, 16.0)]);
+    t.linea(&[(9.5, 13.5), (14.5, 13.5)]);
+}
+
 /// The small dot of a status line (pills, Just converted).
 pub fn pallino(pittore: &Painter, centro: Pos2, raggio: f32, colore: Color32) {
     pittore.circle_filled(centro, raggio, colore);
