@@ -197,6 +197,13 @@ pub fn spunta(pittore: &Painter, rett: Rect, colore: Color32) {
     t.linea(&[(20.0, 6.0), (9.0, 17.0), (4.0, 12.0)]);
 }
 
+/// The check inside a circle (the Conversion complete word).
+pub fn spunta_cerchio(pittore: &Painter, rett: Rect, colore: Color32) {
+    let t = Tratto::nuovo(pittore, rett, colore, 2.2);
+    t.cerchio(12.0, 12.0, 9.0);
+    t.linea(&[(8.0, 12.0), (11.0, 15.0), (16.0, 6.0)]);
+}
+
 /// The waste bin (the Recycle Bin).
 pub fn cestino(pittore: &Painter, rett: Rect, colore: Color32) {
     let t = Tratto::nuovo(pittore, rett, colore, 1.8);

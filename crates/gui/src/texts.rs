@@ -1015,6 +1015,17 @@ impl Catalog {
         )
     }
 
+    /// The lead word of the saved-to line (the mockup paints the
+    /// path mono in the text color between two muted runs).
+    pub fn summary_saved_to_lead(&self) -> &'static str {
+        self.pick("Saved to ", "Salvato in ")
+    }
+
+    /// The tail (the dot and the mode) of the saved-to line.
+    pub fn summary_saved_to_tail(&self, modo: &str) -> String {
+        format!(" \u{00B7} {modo}")
+    }
+
     /// The Convert again door of the summary bar.
     pub fn convert_again(&self) -> &'static str {
         self.pick("Convert again", "Riconverti")
@@ -1034,13 +1045,23 @@ impl Catalog {
     /// happens, what is never touched.
     pub fn confirm_clear_body(&self, n: usize) -> String {
         format!(
-            "{} {} {}",
-            n,
-            self.pick("PDF files", "file PDF"),
-            self.pick(
-                "will be moved to the Recycle Bin before converting. Subfolders and other file types are not touched.",
-                "verranno spostati nel Cestino prima di convertire. Le sottocartelle e gli altri tipi di file non vengono toccati.",
-            )
+            "{} {}",
+            self.confirm_clear_lead(n),
+            self.confirm_clear_tail()
+        )
+    }
+
+    /// The bold lead of the §8.2 body (the mockup paints the count
+    /// in the text color, the rest muted).
+    pub fn confirm_clear_lead(&self, n: usize) -> String {
+        format!("{} {}", n, self.pick("PDF files", "file PDF"))
+    }
+
+    /// The muted tail of the §8.2 body.
+    pub fn confirm_clear_tail(&self) -> &'static str {
+        self.pick(
+            " will be moved to the Recycle Bin before converting. Subfolders and other file types are not touched.",
+            " verranno spostati nel Cestino prima di convertire. Le sottocartelle e gli altri tipi di file non vengono toccati.",
         )
     }
 

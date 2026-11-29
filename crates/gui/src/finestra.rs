@@ -1088,10 +1088,9 @@ impl Finestra {
                 .frame(
                     egui::Frame::NONE
                         .fill(self.token.chrome)
-                        .inner_margin(egui::Margin::symmetric(16, 6)),
+                        .inner_margin(egui::Margin::symmetric(24, 12)),
                 )
                 .show(ctx, |ui| {
-                    ui.set_min_height(40.0);
                     ui.horizontal(|ui| {
                         // The left: the state of the phase.
                         let fase = Fase::di(
@@ -1134,9 +1133,14 @@ impl Finestra {
                                 );
                             }
                             Fase::Converting => {
+                                // The mockup: the spinner beside a
+                                // 13 px muted word (the thread count
+                                // waits for RB-2).
+                                ui.add(egui::Spinner::new().size(14.0));
+                                ui.add_space(8.0);
                                 ui.label(
                                     egui::RichText::new(self.tr.row_working())
-                                        .size(12.5)
+                                        .size(13.0)
                                         .color(self.token.muted),
                                 );
                             }
@@ -1193,7 +1197,9 @@ impl Finestra {
                                 }
                                 Fase::Converting => {
                                     // The primary is not clickable while
-                                    // the run is open (§6.5).
+                                    // the run is open (§6.5). The
+                                    // mockup: min 220 wide, 44 tall,
+                                    // radius 10.
                                     let percen = if avanzamento.total == 0 {
                                         0
                                     } else {
@@ -1201,25 +1207,56 @@ impl Finestra {
                                     };
                                     ui.add_enabled(
                                         false,
-                                        egui::Button::new(self.tr.bottom_converting(percen)),
+                                        egui::Button::new(
+                                            egui::RichText::new(self.tr.bottom_converting(percen))
+                                                .size(14.0),
+                                        )
+                                        .min_size(egui::vec2(220.0, 44.0))
+                                        .corner_radius(10.0),
                                     );
+                                    ui.add_space(12.0);
                                     // TODO(backend): RB-3 - the run
                                     // cancellation is not in the batch
                                     // yet, the door stays disabled.
-                                    ui.add_enabled(false, self.porta(self.tr.cancel()));
+                                    ui.add_enabled(
+                                        false,
+                                        egui::Button::new(
+                                            egui::RichText::new(self.tr.cancel()).size(14.0),
+                                        )
+                                        .min_size(egui::vec2(0.0, 44.0))
+                                        .corner_radius(10.0)
+                                        .fill(self.token.card)
+                                        .stroke(egui::Stroke::new(1.0_f32, self.token.border)),
+                                    );
                                 }
                                 Fase::Done => {
-                                    if ui
-                                        .add_enabled(
+                                    if self
+                                        .porta_iconata(
+                                            ui,
+                                            tratto::cartella,
+                                            self.tr.action_open_output(),
+                                            14.0,
+                                            44.0,
+                                            self.token.accent,
+                                            None,
                                             self.rivela.is_some(),
-                                            egui::Button::new(self.tr.action_open_output()),
                                         )
                                         .clicked()
                                     {
                                         self.apri_uscita();
                                     }
-                                    if ui
-                                        .add(egui::Button::new(self.tr.action_new_batch()))
+                                    ui.add_space(10.0);
+                                    if self
+                                        .porta_iconata(
+                                            ui,
+                                            tratto::piu,
+                                            self.tr.action_new_batch(),
+                                            14.0,
+                                            44.0,
+                                            self.token.text,
+                                            None,
+                                            true,
+                                        )
                                         .clicked()
                                     {
                                         self.nuovo_batch();
@@ -1573,16 +1610,6 @@ impl Finestra {
                             egui::vec2(ui.available_width().max(0.0), 32.0),
                             egui::Sense::click_and_drag(),
                         );
-                        if std::env::var("MCP_PROBE_DRAG").is_ok() {
-                            eprintln!(
-                                "PROBE zona={:?} started={} dragged={} clicked={} hover={}",
-                                zona.0,
-                                zona.1.drag_started(),
-                                zona.1.dragged(),
-                                zona.1.clicked(),
-                                zona.1.hovered(),
-                            );
-                        }
                         if zona.1.drag_started() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                         }
@@ -1744,12 +1771,6 @@ impl Finestra {
                                         for filtro in FiltroStato::ALL {
                                             let attivo = self.filtro_stato == filtro;
                                             let conteggio = self.conteggio(filtro);
-                                            if std::env::var("MCP_PROBE_PILL").is_ok() {
-                                                eprintln!(
-                                                    "PROBE pill {:?} conta={conteggio}",
-                                                    filtro
-                                                );
-                                            }
                                             let voce = egui::Button::new(
                                                 egui::RichText::new(format!(
                                                     "{} {conteggio}",
@@ -1772,13 +1793,6 @@ impl Finestra {
                                             .stroke(egui::Stroke::NONE);
                                             if ui.add(voce).clicked() {
                                                 self.imposta_filtro_stato(filtro);
-                                            }
-                                            if std::env::var("MCP_PROBE_PILL").is_ok() {
-                                                let r = ui.min_rect();
-                                                eprintln!(
-                                                    "PROBE pill-rect {:?} min_rect={:?} clip={:?}",
-                                                    filtro, r, ui.clip_rect()
-                                                );
                                             }
                                         }
                                         // The filter flows after the
@@ -1954,14 +1968,6 @@ impl Finestra {
                                                                             )
                                                                         },
                                                                     );
-                                                                    if std::env::var("MCP_PROBE_NOME").is_ok() {
-                                                                        eprintln!(
-                                                                            "PROBE nome: gal={:?} slot={:?} disponibile={:?}",
-                                                                            gal.size(),
-                                                                            rett_doc.width(),
-                                                                            slot_documento
-                                                                        );
-                                                                    }
                                                                     if gal.size().x
                                                                         > rett_doc.width()
                                                                     {
@@ -2182,149 +2188,180 @@ impl Finestra {
                             Color32::from_rgba_unmultiplied(21, 23, 28, 115),
                         );
                     });
+                // The mockup dialog (light-03): max 480 wide, radius
+                // 16, the deep drop shadow, 28 of padding.
                 egui::Window::new("conferma")
                     .title_bar(false)
                     .collapsible(false)
                     .resizable(false)
-                    .min_width(440.0)
+                    .min_width(480.0)
                     .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                    .show(ctx, |ui| {
+                    .frame(
                         egui::Frame::NONE
-                            .inner_margin(egui::Margin::same(28))
-                            .show(ui, |ui| match self.conferma.clone() {
-                                Some(Conferma::ChiarisciDestinazione { cartella }) => {
-                                    // The trash icon in its warn-soft
-                                    // square, the title beside it.
+                            .fill(self.token.card)
+                            .corner_radius(16.0)
+                            .shadow(egui::Shadow {
+                                offset: [0, 10],
+                                blur: 40,
+                                spread: 0,
+                                color: Color32::from_rgba_unmultiplied(16, 24, 40, 71),
+                            })
+                            .inner_margin(egui::Margin::same(28)),
+                    )
+                    .show(ctx, |ui| match self.conferma.clone() {
+                        Some(Conferma::ChiarisciDestinazione { cartella }) => {
+                            // The mockup column (light-03): the
+                            // warn square on its own row, then
+                            // title and body, 18 between blocks.
+                            let (quadrato, _) = ui
+                                .allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+                            let pittore = ui.painter();
+                            pittore.rect_filled(quadrato, 12.0, self.token.warn_soft);
+                            tratto::cestino(
+                                pittore,
+                                egui::Rect::from_center_size(
+                                    quadrato.center(),
+                                    egui::vec2(22.0, 22.0),
+                                ),
+                                self.token.warn,
+                            );
+                            ui.add_space(18.0);
+                            ui.label(
+                                egui::RichText::new(self.tr.confirm_clear_title())
+                                    .family(egui::FontFamily::Name("Inter-Bold".into()))
+                                    .size(20.0),
+                            );
+                            ui.add_space(8.0);
+                            // The body: the count bold in the
+                            // text color, the tail muted - one
+                            // job, one wrapped paragraph.
+                            let mut corpo = egui::text::LayoutJob::default();
+                            corpo.append(
+                                &self
+                                    .tr
+                                    .confirm_clear_lead(pdf_primo_livello(&cartella).len()),
+                                0.0,
+                                egui::TextFormat {
+                                    font_id: egui::FontId::new(
+                                        14.0,
+                                        egui::FontFamily::Name("Inter-Bold".into()),
+                                    ),
+                                    color: self.token.text,
+                                    ..Default::default()
+                                },
+                            );
+                            corpo.append(
+                                self.tr.confirm_clear_tail(),
+                                0.0,
+                                egui::TextFormat {
+                                    font_id: egui::FontId::new(
+                                        14.0,
+                                        egui::FontFamily::Proportional,
+                                    ),
+                                    color: self.token.muted,
+                                    ..Default::default()
+                                },
+                            );
+                            ui.add(egui::Label::new(corpo).wrap());
+                            ui.add_space(18.0);
+                            // The destination box: the folder
+                            // stroke icon and the mono path
+                            // (mockup: radius 10, 12/10).
+                            egui::Frame::NONE
+                                .fill(self.token.field)
+                                .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                                .corner_radius(10.0)
+                                .inner_margin(egui::Margin::symmetric(12, 10))
+                                .show(ui, |ui| {
                                     ui.horizontal(|ui| {
-                                        let (quadrato, _) = ui.allocate_exact_size(
-                                            egui::vec2(44.0, 44.0),
+                                        let (icona, _) = ui.allocate_exact_size(
+                                            egui::vec2(16.0, 16.0),
                                             egui::Sense::hover(),
                                         );
-                                        let pittore = ui.painter();
-                                        pittore.rect_filled(quadrato, 10.0, self.token.warn_soft);
-                                        tratto::cestino(
-                                            pittore,
-                                            egui::Rect::from_center_size(
-                                                quadrato.center(),
-                                                egui::vec2(24.0, 24.0),
-                                            ),
-                                            self.token.warn,
-                                        );
-                                        ui.add_space(10.0);
-                                        ui.label(
-                                            egui::RichText::new(self.tr.confirm_clear_title())
-                                                .family(egui::FontFamily::Name("Inter-Bold".into()))
-                                                .size(20.0),
+                                        tratto::cartella(ui.painter(), icona, self.token.muted);
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(cartella.to_string_lossy())
+                                                    .family(egui::FontFamily::Monospace)
+                                                    .size(12.0),
+                                            )
+                                            .truncate(),
                                         );
                                     });
-                                    ui.add_space(12.0);
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(self.tr.confirm_clear_body(
-                                                pdf_primo_livello(&cartella).len(),
-                                            ))
-                                            .size(13.5)
-                                            .color(self.token.muted),
-                                        )
-                                        .wrap(),
-                                    );
-                                    ui.add_space(12.0);
-                                    // The destination box: folder icon
-                                    // and the mono path.
-                                    egui::Frame::NONE
-                                        .fill(self.token.field)
-                                        .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                                        .corner_radius(8.0)
-                                        .inner_margin(egui::Margin::symmetric(10, 8))
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                ui.label(
-                                                    egui::RichText::new(icone::CHOOSE_OUTPUT)
-                                                        .family(egui::FontFamily::Name(
-                                                            icone::FAMIGLIA.into(),
-                                                        ))
-                                                        .size(14.0)
-                                                        .color(self.token.muted),
-                                                );
-                                                ui.add(
-                                                    egui::Label::new(
-                                                        egui::RichText::new(
-                                                            cartella.to_string_lossy(),
-                                                        )
-                                                        .family(egui::FontFamily::Monospace)
-                                                        .size(12.0),
-                                                    )
-                                                    .truncate(),
-                                                );
-                                            });
-                                        });
-                                    ui.add_space(18.0);
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            let via = egui::Button::new(
-                                                egui::RichText::new(self.tr.confirm_clear_ok())
-                                                    .color(Color32::WHITE),
-                                            )
-                                            .min_size(egui::vec2(0.0, 34.0))
-                                            .corner_radius(8.0)
-                                            .fill(self.token.danger);
-                                            if ui.add(via).clicked() {
-                                                self.conferma_svuotamento(ctx);
-                                            }
-                                            ui.add_space(8.0);
-                                            let resta = egui::Button::new(self.tr.cancel())
-                                                .min_size(egui::vec2(0.0, 34.0))
-                                                .corner_radius(8.0)
-                                                .stroke(egui::Stroke::new(
-                                                    2.0_f32,
-                                                    self.token.accent,
-                                                ));
-                                            let risposta = ui.add(resta);
-                                            // §8.2: Cancel wears the
-                                            // DEFAULT FOCUS - Esc
-                                            // and Enter both speak
-                                            // the safe way out.
-                                            risposta.request_focus();
-                                            if risposta.clicked() {
-                                                self.annulla_conferma();
-                                            }
-                                        },
-                                    );
-                                }
-                                Some(Conferma::SvuotaLista { documenti }) => {
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(
-                                                self.tr.confirm_remove_body(documenti),
-                                            )
-                                            .size(15.0),
-                                        )
-                                        .wrap(),
-                                    );
-                                    ui.add_space(18.0);
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            let via = egui::Button::new(
-                                                egui::RichText::new(self.tr.confirm_remove_ok())
-                                                    .color(Color32::WHITE),
-                                            )
-                                            .min_size(egui::vec2(0.0, 32.0))
-                                            .corner_radius(8.0)
-                                            .fill(self.token.danger);
-                                            if ui.add(via).clicked() {
-                                                self.conferma_rimozione_lista();
-                                            }
-                                            ui.add_space(8.0);
-                                            if ui.button(self.tr.cancel()).clicked() {
-                                                self.annulla_conferma();
-                                            }
-                                        },
-                                    );
-                                }
-                                None => {}
-                            });
+                                });
+                            ui.add_space(18.0);
+                            // The doors (mockup: 44 tall, radius
+                            // 10, 10 between; Cancel wears the
+                            // 2 px accent border).
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let via = egui::Button::new(
+                                        egui::RichText::new(self.tr.confirm_clear_ok())
+                                            .family(egui::FontFamily::Name("Inter-Bold".into()))
+                                            .size(14.0)
+                                            .color(self.token.on_accent),
+                                    )
+                                    .min_size(egui::vec2(0.0, 44.0))
+                                    .corner_radius(10.0)
+                                    .fill(self.token.danger);
+                                    if ui.add(via).clicked() {
+                                        self.conferma_svuotamento(ctx);
+                                    }
+                                    ui.add_space(10.0);
+                                    let resta = egui::Button::new(
+                                        egui::RichText::new(self.tr.cancel())
+                                            .family(egui::FontFamily::Name("Inter-Bold".into()))
+                                            .size(14.0),
+                                    )
+                                    .min_size(egui::vec2(0.0, 44.0))
+                                    .corner_radius(10.0)
+                                    .fill(self.token.card)
+                                    .stroke(egui::Stroke::new(2.0_f32, self.token.accent));
+                                    let risposta = ui.add(resta);
+                                    // §8.2: Cancel wears the
+                                    // DEFAULT FOCUS - Esc
+                                    // and Enter both speak
+                                    // the safe way out.
+                                    risposta.request_focus();
+                                    if risposta.clicked() {
+                                        self.annulla_conferma();
+                                    }
+                                },
+                            );
+                        }
+                        Some(Conferma::SvuotaLista { documenti }) => {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(self.tr.confirm_remove_body(documenti))
+                                        .size(15.0),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(18.0);
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let via = egui::Button::new(
+                                        egui::RichText::new(self.tr.confirm_remove_ok())
+                                            .family(egui::FontFamily::Name("Inter-Bold".into()))
+                                            .size(14.0)
+                                            .color(self.token.on_accent),
+                                    )
+                                    .min_size(egui::vec2(0.0, 44.0))
+                                    .corner_radius(10.0)
+                                    .fill(self.token.danger);
+                                    if ui.add(via).clicked() {
+                                        self.conferma_rimozione_lista();
+                                    }
+                                    ui.add_space(10.0);
+                                    if ui.button(self.tr.cancel()).clicked() {
+                                        self.annulla_conferma();
+                                    }
+                                },
+                            );
+                        }
+                        None => {}
                     });
             }
         }
@@ -2789,11 +2826,24 @@ impl Finestra {
         attivo: bool,
     ) -> egui::Response {
         let colore_testo = if attivo {
-            self.token.text
+            // The primary fills (accent, and the dark New batch)
+            // speak WHITE and wear the semibold cut (the mockups).
+            if riempimento == self.token.accent || riempimento == self.token.text {
+                self.token.on_accent
+            } else {
+                self.token.text
+            }
         } else {
             self.token.faint
         };
-        let font = egui::FontId::new(corpo, egui::FontFamily::Proportional);
+        let primaria =
+            attivo && (riempimento == self.token.accent || riempimento == self.token.text);
+        let famiglia = if primaria {
+            egui::FontFamily::Name("Inter-SemiBold".into())
+        } else {
+            egui::FontFamily::Proportional
+        };
+        let font = egui::FontId::new(corpo, famiglia);
         let gallea = ui.fonts(|fonti| fonti.layout_no_wrap(testo.to_owned(), font, colore_testo));
         let lato_icona = corpo * 1.15;
         let pad_x = 14.0;
@@ -2826,27 +2876,9 @@ impl Finestra {
         );
         // The hover speaks: a soft veil over the door.
         if attivo && risposta.hovered() {
-            pittore.rect_filled(rett, 8.0, Color32::from_black_alpha(12));
+            pittore.rect_filled(rett, 10.0, Color32::from_black_alpha(12));
         }
         risposta
-    }
-
-    /// A NORMAL door of the surface (the user's review, 28 nov 2026):
-    /// one scale for every door that is not the primary - 32 px tall,
-    /// body 13, the same corner. Add folder, Back, Next, Add more,
-    /// Clear all, Choose... all wear it.
-    fn porta(&self, testo: &str) -> egui::Button<'_> {
-        egui::Button::new(egui::RichText::new(testo).size(13.0).color(self.token.text))
-            .min_size(egui::vec2(0.0, 32.0))
-            .corner_radius(8.0)
-    }
-
-    /// A SECONDARY door: the normal scale with an outline, no fill -
-    /// the quiet alternative to the primary on the same row.
-    fn porta_secondaria(&self, testo: &str) -> egui::Button<'_> {
-        self.porta(testo)
-            .fill(Color32::TRANSPARENT)
-            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
     }
 
     /// The navigation bar of the wizard (§5): Back at the left edge,
@@ -3002,7 +3034,20 @@ impl Finestra {
                     }
                 }
                 PassoWizard::Conversione => {
-                    ui.add_enabled(false, self.porta(self.tr.nav_next()));
+                    // The disabled Next of the mockup bar: 44 tall,
+                    // radius 10, field fill, the quiet border.
+                    ui.add_enabled(
+                        false,
+                        egui::Button::new(
+                            egui::RichText::new(self.tr.nav_next())
+                                .size(14.0)
+                                .color(self.token.faint),
+                        )
+                        .min_size(egui::vec2(0.0, 44.0))
+                        .corner_radius(10.0)
+                        .fill(self.token.field)
+                        .stroke(egui::Stroke::new(1.0_f32, self.token.border)),
+                    );
                     ui.add_space(10.0);
                     ui.label(
                         egui::RichText::new(self.tr.auto_next())
@@ -3012,22 +3057,33 @@ impl Finestra {
                 }
                 PassoWizard::Riepilogo => {
                     // The primary of the summary is the dark New
-                    // batch (§5.4): the inverse of the accent door.
-                    let nuova = egui::Button::new(
-                        egui::RichText::new(format!("+ {}", self.tr.action_new_batch()))
-                            .color(self.token.bg),
-                    )
-                    .min_size(egui::vec2(0.0, 34.0))
-                    .corner_radius(8.0)
-                    .fill(self.token.text);
-                    if ui.add(nuova).clicked() {
-                        self.nuovo_batch();
-                    }
-                    ui.add_space(8.0);
-                    if ui
-                        .add(self.porta_secondaria(self.tr.convert_again()))
+                    // batch (§5.4): the inverse of the accent door,
+                    // the plus stroke icon beside the word.
+                    if self
+                        .porta_iconata(
+                            ui,
+                            tratto::piu,
+                            self.tr.action_new_batch(),
+                            14.0,
+                            44.0,
+                            self.token.text,
+                            None,
+                            true,
+                        )
                         .clicked()
                     {
+                        self.nuovo_batch();
+                    }
+                    ui.add_space(10.0);
+                    // Convert again: the outlined 44 px door of the
+                    // mockup bar (card fill, strong border).
+                    let ancora =
+                        egui::Button::new(egui::RichText::new(self.tr.convert_again()).size(14.0))
+                            .min_size(egui::vec2(0.0, 44.0))
+                            .corner_radius(10.0)
+                            .fill(self.token.card)
+                            .stroke(egui::Stroke::new(1.0_f32, self.token.strong));
+                    if ui.add(ancora).clicked() {
                         self.converti(ctx);
                     }
                 }
@@ -3945,12 +4001,6 @@ impl Finestra {
                                                     .inner_margin(egui::Margin::symmetric(18, 11))
                                                     .show(ui, |ui| {
                                                         for riga in ultime {
-                                                            if std::env::var("MCP_PROBE_RIGA").is_ok() {
-                                                                eprintln!(
-                                                                    "PROBE riga {:?}",
-                                                                    riga.name
-                                                                );
-                                                            }
                                                             let caduta = riga.reason.is_some();
                                                             let fallita = matches!(
                                                                 riga.status,
@@ -3988,14 +4038,6 @@ impl Finestra {
                                                                             )
                                                                             .truncate(),
                                                                         );
-                                                                        if std::env::var("MCP_PROBE_RIGA").is_ok() {
-                                                                            eprintln!(
-                                                                                "PROBE nome {:?} rect={:?} clip={:?}",
-                                                                                riga.name,
-                                                                                ui.min_rect(),
-                                                                                ui.clip_rect()
-                                                                            );
-                                                                        }
                                                                         if let Some(motivo) = &riga.reason {
                                                                             ui.label(
                                                                                 egui::RichText::new(motivo)
@@ -4117,26 +4159,30 @@ impl Finestra {
                     .fill(self.token.card)
                     .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                     .corner_radius(14.0)
-                    .inner_margin(egui::Margin::same(24))
+                    .inner_margin(egui::Margin::symmetric(26, 22))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.horizontal(|ui| {
-                                    // The check, painted (mockup: stroke
-                                    // spunta in the ok green).
+                                    // The check in its circle (mockup:
+                                    // stroke check-circle 18, the ok
+                                    // green).
                                     let (rett, _) = ui.allocate_exact_size(
-                                        egui::vec2(16.0, 16.0),
+                                        egui::vec2(18.0, 18.0),
                                         egui::Sense::hover(),
                                     );
-                                    tratto::spunta(ui.painter(), rett, self.token.ok);
-                                    ui.add_space(6.0);
+                                    tratto::spunta_cerchio(ui.painter(), rett, self.token.ok);
+                                    ui.add_space(8.0);
                                     ui.label(
                                         egui::RichText::new(self.tr.summary_complete())
+                                            .family(egui::FontFamily::Name(
+                                                "Inter-SemiBold".into(),
+                                            ))
                                             .size(13.0)
                                             .color(self.token.ok),
                                     );
                                 });
-                                ui.add_space(6.0);
+                                ui.add_space(8.0);
                                 ui.horizontal(|ui| {
                                     ui.label(
                                         egui::RichText::new(
@@ -4147,38 +4193,72 @@ impl Finestra {
                                     );
                                     ui.label(
                                         egui::RichText::new(self.tr.summary_in())
-                                            .size(18.0)
+                                            .size(40.0)
                                             .color(self.token.muted),
                                     );
                                     ui.label(
                                         egui::RichText::new(&tempo)
                                             .family(egui::FontFamily::Monospace)
-                                            .size(32.0)
+                                            .size(40.0)
                                             .color(self.token.accent),
                                     );
                                 });
                                 ui.add_space(6.0);
-                                ui.label(
-                                    egui::RichText::new(
-                                        self.tr.summary_saved_to(&destinazione, modo),
-                                    )
-                                    .size(12.5)
-                                    .color(self.token.muted),
+                                // The saved-to line: the path mono in
+                                // the text color, the words muted
+                                // (mockup: 14 px).
+                                let mut salvato = egui::text::LayoutJob::default();
+                                salvato.append(
+                                    self.tr.summary_saved_to_lead(),
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Proportional,
+                                        ),
+                                        color: self.token.muted,
+                                        ..Default::default()
+                                    },
                                 );
+                                salvato.append(
+                                    &destinazione,
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            12.0,
+                                            egui::FontFamily::Monospace,
+                                        ),
+                                        color: self.token.text,
+                                        ..Default::default()
+                                    },
+                                );
+                                salvato.append(
+                                    &self.tr.summary_saved_to_tail(modo),
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Proportional,
+                                        ),
+                                        color: self.token.muted,
+                                        ..Default::default()
+                                    },
+                                );
+                                ui.add(egui::Label::new(salvato).wrap());
                                 // §5.4: the bin line speaks only when
                                 // the bin was used.
                                 if let Some(n) = self.cestinati.filter(|n| *n > 0) {
-                                    ui.add_space(4.0);
+                                    ui.add_space(8.0);
                                     ui.horizontal(|ui| {
                                         let (rett, _) = ui.allocate_exact_size(
                                             egui::vec2(14.0, 14.0),
                                             egui::Sense::hover(),
                                         );
                                         tratto::cestino(ui.painter(), rett, self.token.muted);
-                                        ui.add_space(6.0);
+                                        ui.add_space(8.0);
                                         ui.label(
                                             egui::RichText::new(self.tr.summary_trashed(n))
-                                                .size(12.5)
+                                                .size(13.0)
                                                 .color(self.token.muted),
                                         );
                                     });
@@ -4187,15 +4267,21 @@ impl Finestra {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let apri = egui::Button::new(
-                                        egui::RichText::new(self.tr.action_open_output())
-                                            .size(13.0)
-                                            .color(self.token.on_accent),
-                                    )
-                                    .min_size(egui::vec2(0.0, 34.0))
-                                    .corner_radius(8.0)
-                                    .fill(self.token.accent);
-                                    if ui.add_enabled(rivela.is_some(), apri).clicked() {
+                                    // The mockup door: 46 tall, radius
+                                    // 10, the folder stroke icon.
+                                    if self
+                                        .porta_iconata(
+                                            ui,
+                                            tratto::cartella,
+                                            self.tr.action_open_output(),
+                                            14.0,
+                                            46.0,
+                                            self.token.accent,
+                                            None,
+                                            rivela.is_some(),
+                                        )
+                                        .clicked()
+                                    {
                                         self.apri_uscita();
                                     }
                                 },
@@ -4243,66 +4329,118 @@ impl Finestra {
                                     .max_rect(rett)
                                     .layout(egui::Layout::top_down(egui::Align::LEFT)),
                                 |ui| {
+                                    // The mockup card: the header strip
+                                    // on field (the title left, the
+                                    // Show <n> link right), the rows
+                                    // below with the mono count 28
+                                    // wide, the reason, the detail at
+                                    // the right edge.
                                     egui::Frame::NONE
-                                    .fill(self.token.card)
-                                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                                    .corner_radius(14.0)
-                                    .inner_margin(egui::Margin::same(16))
-                                    .show(ui, |ui| {
-                                        ui.set_min_width(ui.available_width());
-                                        ui.label(
-                                            egui::RichText::new(self.tr.summary_fallback_reasons())
-                                                .family(egui::FontFamily::Name(
-                                                    "Inter-SemiBold".into(),
-                                                ))
-                                                .size(14.0),
-                                        );
-                                        ui.add_space(8.0);
-                                        for (conta, feature, luoghi) in gruppi {
-                                            ui.horizontal(|ui| {
-                                                ui.label(
-                                                    egui::RichText::new(conta.to_string())
-                                                        .family(egui::FontFamily::Monospace)
-                                                        .size(14.0)
-                                                        .color(self.token.warn),
-                                                );
-                                                ui.label(egui::RichText::new(feature).size(13.0));
-                                                ui.label(
-                                                    egui::RichText::new(luoghi)
-                                                        .size(12.0)
-                                                        .color(self.token.faint),
-                                                );
-                                            });
-                                            ui.add_space(4.0);
-                                        }
-                                        ui.add_space(6.0);
-                                        // The link: the list,
-                                        // filtered on the
-                                        // fallbacks.
-                                        if ui
-                                            .add(
-                                                egui::Button::new(
-                                                    egui::RichText::new(self.tr.summary_show_n(
-                                                        self.conteggio(FiltroStato::Fallback),
-                                                    ))
-                                                    .size(12.5)
-                                                    .color(self.token.accent),
-                                                )
-                                                .frame(false),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.mostra_i_fallback();
-                                        }
-                                    });
-                            });
+                                        .fill(self.token.card)
+                                        .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                                        .corner_radius(14.0)
+                                        .inner_margin(egui::Margin::same(0))
+                                        .show(ui, |ui| {
+                                            ui.set_min_width(ui.available_width());
+                                            egui::Frame::NONE
+                                                .fill(self.token.field)
+                                                .inner_margin(egui::Margin::symmetric(18, 12))
+                                                .show(ui, |ui| {
+                                                    ui.horizontal(|ui| {
+                                                        ui.label(
+                                                            egui::RichText::new(
+                                                                self.tr.summary_fallback_reasons(),
+                                                            )
+                                                            .family(egui::FontFamily::Name(
+                                                                "Inter-SemiBold".into(),
+                                                            ))
+                                                            .size(14.0),
+                                                        );
+                                                        ui.with_layout(
+                                                            egui::Layout::right_to_left(
+                                                                egui::Align::Center,
+                                                            ),
+                                                            |ui| {
+                                                                // The link: the
+                                                                // list, filtered
+                                                                // on the
+                                                                // fallbacks.
+                                                                if ui
+                                                                    .add(
+                                                                        egui::Button::new(
+                                                                            egui::RichText::new(
+                                                                                self.tr
+                                                                                    .summary_show_n(
+                                                                                        self.conteggio(
+                                                                                            FiltroStato::Fallback,
+                                                                                        ),
+                                                                                    ),
+                                                                            )
+                                                                            .size(13.0)
+                                                                            .color(
+                                                                                self.token.accent,
+                                                                            ),
+                                                                        )
+                                                                        .frame(false),
+                                                                    )
+                                                                    .clicked()
+                                                                {
+                                                                    self.mostra_i_fallback();
+                                                                }
+                                                            },
+                                                        );
+                                                    });
+                                                });
+                                            egui::Frame::NONE
+                                                .inner_margin(egui::Margin::symmetric(18, 11))
+                                                .show(ui, |ui| {
+                                                    for (conta, feature, luoghi) in gruppi {
+                                                        ui.horizontal(|ui| {
+                                                            ui.add_sized(
+                                                                [28.0, 18.0],
+                                                                egui::Label::new(
+                                                                    egui::RichText::new(
+                                                                        conta.to_string(),
+                                                                    )
+                                                                    .family(
+                                                                        egui::FontFamily::Monospace,
+                                                                    )
+                                                                    .size(13.0)
+                                                                    .color(self.token.warn),
+                                                                ),
+                                                            );
+                                                            ui.label(
+                                                                egui::RichText::new(feature)
+                                                                    .size(13.0),
+                                                            );
+                                                            ui.with_layout(
+                                                                egui::Layout::right_to_left(
+                                                                    egui::Align::Center,
+                                                                ),
+                                                                |ui| {
+                                                                    ui.label(
+                                                                        egui::RichText::new(
+                                                                            luoghi,
+                                                                        )
+                                                                        .size(12.0)
+                                                                        .color(
+                                                                            self.token.muted,
+                                                                        ),
+                                                                    );
+                                                                },
+                                                            );
+                                                        });
+                                                    }
+                                                });
+                                        });
+                                });
                         }
                         if !lente.is_empty() {
                             egui::Frame::NONE
                                 .fill(self.token.card)
                                 .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                                 .corner_radius(14.0)
-                                .inner_margin(egui::Margin::same(16))
+                                .inner_margin(egui::Margin::same(0))
                                 .show(ui, |ui| {
                                     // The card sits in a HORIZONTAL
                                     // row (the two detail cards side
@@ -4324,57 +4462,71 @@ impl Finestra {
                                             // window and the times
                                             // land outside the clip.
                                             ui.set_max_width(300.0);
-                                    ui.label(
-                                        egui::RichText::new(self.tr.summary_slowest())
-                                            .family(egui::FontFamily::Name("Inter-SemiBold".into()))
-                                            .size(14.0),
-                                    );
-                                    ui.add_space(8.0);
-                                    if std::env::var("MCP_PROBE_LENTE").is_ok() {
-                                        eprintln!("PROBE lente: {:?}", lente);
-                                    }
-                                    for (nome, ms) in lente {
-                                        if std::env::var("MCP_PROBE_LENTE").is_ok() {
-                                            eprintln!(
-                                                "PROBE riga {nome:?}: cursor={:?} clip={:?} avail={:?}",
-                                                ui.cursor(),
-                                                ui.clip_rect(),
-                                                ui.available_size()
-                                            );
-                                        }
-                                        ui.horizontal(|ui| {
-                                            // The name takes a
-                                            // BOUNDED share (a bare
-                                            // truncate label eats the
-                                            // whole row and culls the
-                                            // time).
-                                            ui.add_sized(
-                                                [
-                                                    (ui.available_width() - 80.0).max(60.0),
-                                                    18.0,
-                                                ],
-                                                egui::Label::new(
-                                                    egui::RichText::new(nome).size(12.5),
-                                                )
-                                                .truncate(),
-                                            );
-                                            ui.with_layout(
-                                                egui::Layout::right_to_left(egui::Align::Center),
-                                                |ui| {
+                                            // The mockup header strip
+                                            // on field, then the rows.
+                                            egui::Frame::NONE
+                                                .fill(self.token.field)
+                                                .inner_margin(egui::Margin::symmetric(18, 12))
+                                                .show(ui, |ui| {
+                                                    ui.set_min_width(ui.available_width());
                                                     ui.label(
-                                                        egui::RichText::new(format!(
-                                                            "{:.1} ms",
-                                                            ms as f64
+                                                        egui::RichText::new(
+                                                            self.tr.summary_slowest(),
+                                                        )
+                                                        .family(egui::FontFamily::Name(
+                                                            "Inter-SemiBold".into(),
                                                         ))
-                                                        .family(egui::FontFamily::Monospace)
-                                                        .size(12.0)
-                                                        .color(self.token.faint),
+                                                        .size(14.0),
                                                     );
-                                                },
-                                            );
-                                        });
-                                        ui.add_space(4.0);
-                                    }
+                                                });
+                                            egui::Frame::NONE
+                                                .inner_margin(egui::Margin::symmetric(18, 11))
+                                                .show(ui, |ui| {
+                                                    for (nome, ms) in lente {
+                                                        ui.horizontal(|ui| {
+                                                            // The name takes a
+                                                            // BOUNDED share (a bare
+                                                            // truncate label eats the
+                                                            // whole row and culls the
+                                                            // time).
+                                                            ui.add_sized(
+                                                                [
+                                                                    (ui.available_width()
+                                                                        - 80.0)
+                                                                        .max(60.0),
+                                                                    18.0,
+                                                                ],
+                                                                egui::Label::new(
+                                                                    egui::RichText::new(nome)
+                                                                        .size(12.5),
+                                                                )
+                                                                .truncate(),
+                                                            );
+                                                            ui.with_layout(
+                                                                egui::Layout::right_to_left(
+                                                                    egui::Align::Center,
+                                                                ),
+                                                                |ui| {
+                                                                    ui.label(
+                                                                        egui::RichText::new(
+                                                                            format!(
+                                                                                "{:.1} ms",
+                                                                                ms as f64
+                                                                            ),
+                                                                        )
+                                                                        .family(
+                                                                            egui::FontFamily::Monospace,
+                                                                        )
+                                                                        .size(12.0)
+                                                                        .color(
+                                                                            self.token.faint,
+                                                                        ),
+                                                                    );
+                                                                },
+                                                            );
+                                                        });
+                                                    }
+                                                });
                                         },
                                     );
                                 });
