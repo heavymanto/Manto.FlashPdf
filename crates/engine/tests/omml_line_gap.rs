@@ -15,14 +15,25 @@
 // <https://www.gnu.org/licenses/>.
 
 //! L1 tests of the line gap in the math zone's line rooms (T31f,
-//! Phase 2): every room of a math zone - the L8 pavement and the
-//! per-row flat boxes of the T27c errata - reads the hhea ascent
-//! WITH the line gap, the same R-02 convention the text lines use
-//! (the plain 11 pt lines sit at 12.65 = (1825+443+87)/2048 x 11 in
-//! BOTH engines; the parametric probe `pad-probe.txt` measures
-//! LibreOffice's flat zone line box at 13.82 = 2355/2048 x 12,
-//! gap included, where the bare-hhea reading gives 13.29 - the
-//! missing 0.53 pt per room is part of the paper flow drift).
+//! Phase 2): the main-baseline pavement of a math zone reads the
+//! hhea ascent WITH the line gap, the same R-02 convention the
+//! text lines use (the plain 11 pt lines sit at 12.65 = (1825+443+
+//! 87)/2048 x 11 in BOTH engines; the parametric probe
+//! `pad-probe.txt` measures LibreOffice's flat zone line box at
+//! 13.82 = 2355/2048 x 12, gap included, where the bare-hhea
+//! reading gives 13.29 - the missing 0.53 pt per room is part of
+//! the paper flow drift).
+//!
+//! ERRATA (T31r, the sci-10 clips): the per-row flat rooms of the
+//! T27c errata read the BARE hhea ascent whenever the row sits OFF
+//! the main baseline (a fraction's num, a script's sup) - the line
+//! gap belongs to the zone line ONCE, through the main-baseline
+//! pavement. The golden master's own Formula clips measure the
+//! rooms: the sci-10 fraction box tops out at 6.839 + 10.693 =
+//! 17.53 pt above the line baseline (the gapped reading gives
+//! 18.04) and the E=mc2 sSup at 6.0 + 6.416 = 12.42 (gapped
+//! 12.72) - the two line-advance excesses (9.2 and 4.8 tw) that
+//! dragged sci-10 page 5 down by a constant 0.7 pt.
 //!
 //! Fixture: the math faces carry hhea (1825, -443, 87) - the real
 //! Liberation Serif gap. The flat zone's line baseline lands at
@@ -183,4 +194,71 @@ fn the_row_rooms_carry_one_gap() {
     // gap of the zone line, in the ascent per R-02).
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
     assert_eq!(baseline, 944, "the pavement keeps the single gap");
+}
+
+/// The sci-10 errata (T31r), case 1 - the script's sup room: a row
+/// off the main baseline reserves the BARE hhea ascent, never the
+/// gapped one. The E=mc2 zone of the real document measures the
+/// law: the sup sits 6.0 pt above the line baseline at the 0.60x
+/// size, and the golden's Formula clip tops out at 12.45 pt
+/// (6.0 + 0.8911 x 7.2 = 12.42 up to the clip's own rounding)
+/// where the gapped reading gives 12.72 - the 4.8-tw line-advance
+/// excess. The line baseline: 720 + round(12.416 x 20) = 968 (the
+/// gapped reading gives 974).
+#[test]
+fn the_script_sup_room_reads_the_bare_ascent() {
+    let dir = TempDir::new("gap-sup-room");
+    let composed = compose(
+        &dir,
+        concat!(
+            "<w:p><m:oMath><m:sSup>",
+            "<m:e><m:r><m:t>x</m:t></m:r></m:e>",
+            "<m:sup><m:r><m:t>x</m:t></m:r></m:sup>",
+            "</m:sSup></m:oMath></w:p>",
+        ),
+    );
+    assert_eq!(composed.document.pages.len(), 1, "one page");
+    assert_eq!(
+        composed.document.pages[0].lines.len(),
+        1,
+        "the math paragraph is one line"
+    );
+    let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
+    assert_eq!(
+        baseline, 968,
+        "the sup room at the bare ascent (the gapped reading gives 974)"
+    );
+}
+
+/// The sci-10 errata (T31r), case 2 - the fraction's num room: the
+/// num row sits 6.835 pt above the line baseline and reserves its
+/// flat room at the BARE ascent, 6.835 + 0.8911 x 12 = 17.53 pt
+/// (the golden's Formula clip measures 17.54 up to its own 0.01
+/// rounding) where the gapped reading gives 18.04 - the 9.2-tw
+/// line-advance excess that opened sci-10 page 5's constant
+/// 0.7-pt drag. The line baseline: 720 + round(17.529 x 20) = 1071
+/// (the gapped reading gives 1081).
+#[test]
+fn the_fraction_num_room_reads_the_bare_ascent() {
+    let dir = TempDir::new("gap-num-room");
+    let composed = compose(
+        &dir,
+        concat!(
+            "<w:p><m:oMath><m:f>",
+            "<m:num><m:r><m:t>b</m:t></m:r></m:num>",
+            "<m:den><m:r><m:t>b</m:t></m:r></m:den>",
+            "</m:f></m:oMath></w:p>",
+        ),
+    );
+    assert_eq!(composed.document.pages.len(), 1, "one page");
+    assert_eq!(
+        composed.document.pages[0].lines.len(),
+        1,
+        "the math paragraph is one line"
+    );
+    let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
+    assert_eq!(
+        baseline, 1071,
+        "the num room at the bare ascent (the gapped reading gives 1081)"
+    );
 }
