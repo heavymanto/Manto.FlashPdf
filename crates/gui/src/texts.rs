@@ -31,11 +31,20 @@ use crate::lang::Lang;
 /// The window title: the product name (T14c).
 pub const TITLE: &str = "MantoConvertPdf";
 
+/// The product name (§3.1 of the agent instructions): ONE key, read
+/// by the title bar, the About popover and the window title - never
+/// written by hand elsewhere. The repository, the crates and the
+/// binary keep their current names (the full rename is a separate,
+/// post-merge operation of the user).
+pub fn app_name() -> &'static str {
+    "MantoFlashPdf"
+}
+
 /// The window title with the product name and its version (T15h):
 /// the version is single-sourced - the workspace package version,
 /// the same one the Producer writes into the PDFs.
 pub fn window_title() -> String {
-    concat!("MantoConvertPdf ", env!("CARGO_PKG_VERSION")).to_owned()
+    format!("{} {}", app_name(), env!("CARGO_PKG_VERSION"))
 }
 
 // --- status line colors (D5) ---

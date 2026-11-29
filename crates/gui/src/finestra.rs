@@ -42,7 +42,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
 use batch::{BatchEvent, BatchPlan, Progress};
-use eframe::egui::{self, Color32, Context, Stroke};
+use eframe::egui::{self, Align2, Color32, Context, Stroke};
 
 use engine::{Engine, EngineOptions};
 
@@ -1238,7 +1238,7 @@ impl Finestra {
             egui::TopBottomPanel::bottom("navigazione")
                 .frame(
                     egui::Frame::NONE
-                        .fill(self.token.chrome)
+                        .fill(self.token.card)
                         .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                         .inner_margin(egui::Margin::symmetric(24, 14)),
                 )
@@ -1266,11 +1266,12 @@ impl Finestra {
         egui::TopBottomPanel::top("titolo")
             .frame(
                 egui::Frame::NONE
-                    .fill(self.token.chrome)
-                    .inner_margin(egui::Margin::symmetric(14, 0)),
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .inner_margin(egui::Margin::symmetric(10, 0)),
             )
             .show(ctx, |ui| {
-                ui.set_min_height(48.0);
+                ui.set_min_height(52.0);
                 // The three zones of the bar: the left group (logo,
                 // name, layout selector), the right cluster (language,
                 // theme, window commands) and the free center between
@@ -1279,24 +1280,47 @@ impl Finestra {
                 let mut fine_sinistra = 0.0;
                 let mut bordo_cluster = 1_000.0_f32;
                 ui.horizontal(|ui| {
-                    // The logo: a rounded accent square with the bolt
-                    // (§2.3), the door of the About popover.
-                    // The logo: a rounded accent square with the
-                    // stroke bolt (§2.3), the door of the About
-                    // popover - painted, not a glyph.
+                    // The About door (mockup): ONE 34 px transparent
+                    // button - the 22 px accent square with the stroke
+                    // bolt, the product name 600/13 beside it (the name
+                    // speaks the app_name key of §3.1 - never written
+                    // by hand).
                     let risposta_logo = {
                         let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
+                            ui.allocate_exact_size(egui::vec2(186.0, 34.0), egui::Sense::click());
                         let pittore = ui.painter();
-                        pittore.rect_filled(rett, 7.0, self.token.accent);
+                        if risposta.hovered() {
+                            pittore.rect_filled(rett, 8.0, self.token.field);
+                        }
+                        let quadrato = egui::Rect::from_min_size(
+                            egui::pos2(rett.left() + 6.0, rett.center().y - 11.0),
+                            egui::vec2(22.0, 22.0),
+                        );
+                        pittore.rect_filled(quadrato, 6.0, self.token.accent);
                         tratto::fulmine(
                             pittore,
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(16.0, 16.0)),
+                            egui::Rect::from_center_size(quadrato.center(), egui::vec2(12.0, 12.0)),
                             self.token.on_accent,
                         );
-                        if risposta.hovered() {
-                            pittore.rect_filled(rett, 7.0, Color32::from_black_alpha(20));
-                        }
+                        let font = egui::FontId::new(
+                            13.0,
+                            egui::FontFamily::Name("Inter-SemiBold".into()),
+                        );
+                        let nome = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                crate::texts::app_name().to_owned(),
+                                font,
+                                self.token.text,
+                            )
+                        });
+                        pittore.galley(
+                            egui::pos2(
+                                quadrato.right() + 10.0,
+                                rett.center().y - nome.size().y / 2.0,
+                            ),
+                            nome,
+                            self.token.text,
+                        );
                         risposta
                     };
                     // The logo TOGGLES the About popover (§9.3): the
@@ -1308,24 +1332,18 @@ impl Finestra {
                     // The popover closes on a click outside BOTH its
                     // rect and the logo (the About block reads this).
                     rett_logo = risposta_logo.rect;
-                    ui.label(
-                        egui::RichText::new("MantoConvertPdf")
-                            .family(egui::FontFamily::Name("Inter-SemiBold".into()))
-                            .size(14.0),
-                    );
-                    ui.add_space(20.0);
-                    // The layout selector (§3): ONE segmented control -
-                    // a single bordered container, the voices share it,
-                    // the active one filled. Two free-standing buttons
-                    // read as two unrelated doors (the user's review,
-                    // 28 nov 2026); the pill speaks the mutual
-                    // exclusion.
+                    ui.add_space(12.0);
+                    // The layout selector (§3): ONE segmented control
+                    // (mockup: container radius 9, field fill, border,
+                    // 3 px padding; the voices 28 px, radius 6; the
+                    // active one filled with card and a hairline).
                     egui::Frame::NONE
-                        .fill(self.token.chrome)
+                        .fill(self.token.field)
                         .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                        .corner_radius(999.0)
+                        .corner_radius(9.0)
                         .inner_margin(egui::Margin::same(3))
                         .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
                             ui.horizontal(|ui| {
                                 for (layout, nome) in [
                                     (Layout::StepByStep, self.tr.layout_step_by_step()),
@@ -1333,16 +1351,16 @@ impl Finestra {
                                 ] {
                                     let attivo = self.preferenze.layout == layout;
                                     let voce = egui::Button::new(
-                                        egui::RichText::new(nome).size(12.5).color(if attivo {
+                                        egui::RichText::new(nome).size(12.0).color(if attivo {
                                             self.token.text
                                         } else {
                                             self.token.muted
                                         }),
                                     )
-                                    .min_size(egui::vec2(0.0, 26.0))
-                                    .corner_radius(999.0)
+                                    .min_size(egui::vec2(0.0, 28.0))
+                                    .corner_radius(6.0)
                                     .fill(if attivo {
-                                        self.token.bg
+                                        self.token.card
                                     } else {
                                         Color32::TRANSPARENT
                                     })
@@ -1633,11 +1651,13 @@ impl Finestra {
                 .frame(
                     egui::Frame::NONE
                         .fill(self.token.bg)
-                        .inner_margin(egui::Margin::symmetric(12, 12)),
+                        .inner_margin(egui::Margin::symmetric(24, 20)),
                 )
                 .resizable(false)
                 .show(ctx, |ui| {
-                    ui.set_min_width(320.0);
+                    // The mockup Output panel: 340 px wide (max 380).
+                    ui.set_min_width(340.0);
+                    ui.set_max_width(380.0);
                     self.pannello_output(ui);
                 });
         }
@@ -2069,143 +2089,255 @@ impl Finestra {
     /// both views - the Single screen keeps it at the right of the
     /// list, the wizard shows it beside the review.
     fn pannello_output(&mut self, ui: &mut egui::Ui) {
-        egui::Frame::NONE
-            .fill(self.token.card)
-            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-            .corner_radius(14.0)
-            .inner_margin(egui::Margin::same(16))
+        // The panel SCROLLS: the mockup content (radio cards with
+        // their descriptions, the destination box, the flags with
+        // their notes) is taller than a small window - the clip was
+        // eating the bottom (the disabled-note probe caught it).
+        egui::ScrollArea::vertical()
+            .id_salt("pannello-output")
+            .animated(false)
+            .auto_shrink([false, false])
             .show(ui, |ui| {
-                // The title.
-                ui.label(
-                    egui::RichText::new(self.tr.output_title())
-                        .family(egui::FontFamily::Name("Inter-SemiBold".into()))
-                        .size(16.0),
-                );
-                ui.add_space(10.0);
-                // The mode: two selectable cards (┬º5.2).
-                ui.label(
-                    egui::RichText::new(self.tr.output_mode())
-                        .size(12.0)
-                        .color(self.token.muted),
-                );
-                ui.add_space(4.0);
-                let carte = [
-                    (
-                        false,
-                        self.tr.output_per_doc(),
-                        self.tr.output_per_doc_desc(),
-                    ),
-                    (true, self.tr.output_merged(), self.tr.output_merged_desc()),
-                ];
-                for (unito, titolo, descrizione) in carte {
-                    let scelto = self.unione == unito;
-                    egui::Frame::NONE
-                        .fill(if scelto {
-                            self.token.accent_soft
-                        } else {
-                            self.token.field
-                        })
-                        .stroke(egui::Stroke::new(
-                            if scelto { 1.5_f32 } else { 1.0_f32 },
-                            if scelto {
-                                self.token.accent
-                            } else {
-                                self.token.border
-                            },
-                        ))
-                        .corner_radius(10.0)
-                        .inner_margin(egui::Margin::same(10))
-                        .show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            // The description speaks on hover only
-                            // (the user's review: the panel breathes,
-                            // the details live in the tooltip).
-                            let carta = egui::Button::new(
-                                egui::RichText::new(titolo).size(13.0).color(if scelto {
-                                    self.token.text
+                egui::Frame::NONE
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .corner_radius(16.0)
+                    .inner_margin(egui::Margin::same(22))
+                    .show(ui, |ui| {
+                        // The title.
+                        ui.label(
+                            egui::RichText::new(self.tr.output_title())
+                                .family(egui::FontFamily::Name("Inter-SemiBold".into()))
+                                .size(16.0),
+                        );
+                        ui.add_space(10.0);
+                        // The mode: two selectable cards (┬º5.2).
+                        ui.label(
+                            egui::RichText::new(self.tr.output_mode())
+                                .size(12.0)
+                                .color(self.token.muted),
+                        );
+                        ui.add_space(4.0);
+                        let carte = [
+                            (
+                                false,
+                                self.tr.output_per_doc(),
+                                self.tr.output_per_doc_desc(),
+                            ),
+                            (true, self.tr.output_merged(), self.tr.output_merged_desc()),
+                        ];
+                        for (unito, titolo, descrizione) in carte {
+                            let scelto = self.unione == unito;
+                            // The radio card (mockup 4.4): padding 14,
+                            // radius 12, the 16 px radio circle at the left,
+                            // the title 600 and the description 12 muted
+                            // BELOW it (the designer line - visible, not a
+                            // tooltip). The whole card is the door.
+                            let (rett, risposta) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 64.0),
+                                egui::Sense::click(),
+                            );
+                            let pittore = ui.painter();
+                            pittore.rect_filled(
+                                rett,
+                                12.0,
+                                if scelto {
+                                    self.token.accent_soft
+                                } else {
+                                    self.token.field
+                                },
+                            );
+                            pittore.rect_stroke(
+                                rett,
+                                12.0,
+                                egui::Stroke::new(
+                                    if scelto { 1.5_f32 } else { 1.0_f32 },
+                                    if scelto {
+                                        self.token.accent
+                                    } else {
+                                        self.token.border
+                                    },
+                                ),
+                                egui::StrokeKind::Inside,
+                            );
+                            tratto::radio(
+                                pittore,
+                                egui::Rect::from_min_size(
+                                    egui::pos2(rett.left() + 14.0, rett.center().y - 8.0),
+                                    egui::vec2(16.0, 16.0),
+                                ),
+                                if scelto {
+                                    self.token.accent
                                 } else {
                                     self.token.muted
-                                }),
-                            )
-                            .min_size(egui::vec2(0.0, 26.0))
-                            .fill(Color32::TRANSPARENT);
-                            if ui.add(carta).on_hover_text(descrizione).clicked() {
+                                },
+                                scelto,
+                            );
+                            let zona_testo = egui::Rect::from_min_max(
+                                egui::pos2(rett.left() + 42.0, rett.top() + 12.0),
+                                egui::pos2(rett.right() - 14.0, rett.bottom() - 12.0),
+                            );
+                            pittore.text(
+                                zona_testo.left_top(),
+                                Align2::LEFT_TOP,
+                                titolo,
+                                egui::FontId::new(
+                                    13.0,
+                                    egui::FontFamily::Name("Inter-SemiBold".into()),
+                                ),
+                                self.token.text,
+                            );
+                            pittore.text(
+                                egui::pos2(zona_testo.left_top().x, zona_testo.left_top().y + 20.0),
+                                Align2::LEFT_TOP,
+                                descrizione,
+                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                self.token.muted,
+                            );
+                            if risposta.clicked() {
                                 self.imposta_unione(unito);
                             }
-                        });
-                    ui.add_space(6.0);
-                }
-                ui.add_space(6.0);
-                // The destination row (┬º5.2): the choice in
-                // mono, the Choose door on the right.
-                ui.label(
-                    egui::RichText::new(self.tr.output_destination())
-                        .size(12.0)
-                        .color(self.token.muted),
-                );
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let percorso = match &self.preferenze.destination {
-                        Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
-                        Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
-                    };
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(percorso)
-                                .family(egui::FontFamily::Monospace)
-                                .size(11.5)
-                                .color(self.token.text),
-                        )
-                        .truncate(),
-                    );
-                    if ui.add(self.porta(self.tr.action_choose())).clicked() {
-                        self.scegli_uscita();
-                    }
-                });
-                ui.add_space(10.0);
-                // The existing-files flags (┬º5.2/┬º8.1).
-                ui.label(
-                    egui::RichText::new(self.tr.existing_title())
-                        .size(12.0)
-                        .color(self.token.muted),
-                );
-                ui.add_space(4.0);
-                let mut sovrascrive = !self.salta_esistenti;
-                // The description speaks on hover only (the user's
-                // review, 28 nov 2026).
-                if ui
-                    .checkbox(&mut sovrascrive, self.tr.existing_overwrite())
-                    .on_hover_text(self.tr.existing_overwrite_desc())
-                    .changed()
-                {
-                    self.imposta_salta_esistenti(!sovrascrive);
-                }
-                ui.add_space(6.0);
-                // §8.1: the clear flag refuses next to the documents
-                // AND when the destination holds one of the sources
-                // (the bin would eat them).
-                let accanto = match &self.preferenze.destination {
-                    Destinazione::StessaCartella => true,
-                    Destinazione::Cartella(cartella) => self.session.contiene_un_input(cartella),
-                };
-                let mut pulisce = self.pulisce_destinazione;
-                let casella = ui
-                    .add_enabled(
-                        !accanto,
-                        egui::Checkbox::new(&mut pulisce, self.tr.existing_clear()),
-                    )
-                    .on_hover_text(self.tr.existing_clear_desc());
-                if casella.changed() {
-                    self.imposta_svuota_destinazione(pulisce);
-                }
-                if accanto {
-                    ui.add_space(2.0);
-                    ui.label(
-                        egui::RichText::new(self.tr.existing_clear_disabled())
-                            .size(11.5)
-                            .color(self.token.faint),
-                    );
-                }
+                            ui.add_space(8.0);
+                        }
+                        ui.add_space(12.0);
+                        // The destination (mockup): a bordered field box -
+                        // the folder icon, the mono path with its ellipsis,
+                        // the Choose door INSIDE at the right.
+                        ui.label(
+                            egui::RichText::new(self.tr.output_destination())
+                                .size(12.0)
+                                .color(self.token.muted),
+                        );
+                        ui.add_space(8.0);
+                        let percorso = match &self.preferenze.destination {
+                            Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
+                            Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
+                        };
+                        let (box_dest, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 40.0),
+                            egui::Sense::hover(),
+                        );
+                        {
+                            let pittore = ui.painter();
+                            pittore.rect_filled(box_dest, 10.0, self.token.field);
+                            pittore.rect_stroke(
+                                box_dest,
+                                10.0,
+                                egui::Stroke::new(1.0_f32, self.token.border),
+                                egui::StrokeKind::Inside,
+                            );
+                            tratto::cartella(
+                                pittore,
+                                egui::Rect::from_min_size(
+                                    egui::pos2(box_dest.left() + 12.0, box_dest.center().y - 8.0),
+                                    egui::vec2(16.0, 16.0),
+                                ),
+                                self.token.muted,
+                            );
+                            let zona_percorso = egui::Rect::from_min_max(
+                                egui::pos2(box_dest.left() + 34.0, box_dest.top()),
+                                egui::pos2(box_dest.right() - 100.0, box_dest.bottom()),
+                            );
+                            let gallea = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    percorso,
+                                    egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                                    self.token.text,
+                                )
+                            });
+                            // The ellipsis: the galley starts at the left of
+                            // its zone; what overflows is cut by the box.
+                            let x = if gallea.size().x > zona_percorso.width() {
+                                zona_percorso.right() - gallea.size().x
+                            } else {
+                                zona_percorso.left()
+                            };
+                            pittore.with_clip_rect(zona_percorso).galley(
+                                egui::pos2(x, box_dest.center().y - gallea.size().y / 2.0),
+                                gallea,
+                                self.token.text,
+                            );
+                        }
+                        // The Choose door, inside the box at the right.
+                        ui.scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(egui::Rect::from_min_size(
+                                    egui::pos2(box_dest.right() - 92.0, box_dest.center().y - 16.0),
+                                    egui::vec2(84.0, 32.0),
+                                ))
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            |ui| {
+                                let scegli = egui::Button::new(
+                                    egui::RichText::new(self.tr.action_choose())
+                                        .size(12.0)
+                                        .color(self.token.text),
+                                )
+                                .min_size(egui::vec2(84.0, 32.0))
+                                .corner_radius(7.0)
+                                .fill(self.token.card)
+                                .stroke(egui::Stroke::new(1.0_f32, self.token.border));
+                                if ui.add(scegli).clicked() {
+                                    self.scegli_uscita();
+                                }
+                            },
+                        );
+                        // The existing-files flags (┬º5.2/┬º8.1).
+                        ui.label(
+                            egui::RichText::new(self.tr.existing_title())
+                                .size(12.0)
+                                .color(self.token.muted),
+                        );
+                        ui.add_space(4.0);
+                        let mut sovrascrive = !self.salta_esistenti;
+                        // The descriptions stay VISIBLE (the designer line,
+                        // mockup 4.5: title 500/13, description 12 muted
+                        // below) - the tooltip experiment is over.
+                        if ui
+                            .checkbox(&mut sovrascrive, self.tr.existing_overwrite())
+                            .on_hover_text(self.tr.existing_overwrite_desc())
+                            .changed()
+                        {
+                            self.imposta_salta_esistenti(!sovrascrive);
+                        }
+                        ui.label(
+                            egui::RichText::new(self.tr.existing_overwrite_desc())
+                                .size(12.0)
+                                .color(self.token.muted),
+                        );
+                        ui.add_space(12.0);
+                        // §8.1: the clear flag refuses next to the documents
+                        // AND when the destination holds one of the sources
+                        // (the bin would eat them).
+                        let accanto = match &self.preferenze.destination {
+                            Destinazione::StessaCartella => true,
+                            Destinazione::Cartella(cartella) => {
+                                self.session.contiene_un_input(cartella)
+                            }
+                        };
+                        let mut pulisce = self.pulisce_destinazione;
+                        let casella = ui
+                            .add_enabled(
+                                !accanto,
+                                egui::Checkbox::new(&mut pulisce, self.tr.existing_clear()),
+                            )
+                            .on_hover_text(self.tr.existing_clear_desc());
+                        if casella.changed() {
+                            self.imposta_svuota_destinazione(pulisce);
+                        }
+                        ui.label(
+                            egui::RichText::new(self.tr.existing_clear_desc())
+                                .size(12.0)
+                                .color(self.token.muted),
+                        );
+                        if accanto {
+                            ui.add_space(2.0);
+                            ui.label(
+                                egui::RichText::new(self.tr.existing_clear_disabled())
+                                    .size(11.5)
+                                    .color(self.token.faint),
+                            );
+                        }
+                    });
             });
     }
 
@@ -2294,20 +2426,11 @@ impl Finestra {
         let passo = self.passo_corrente();
         let in_corso = self.in_corsa;
         // The left door (mockup: 44 px tall, radius 10, the stroke
-        // chevron beside the word).
+        // chevron beside the word). In the FIRST step no door speaks:
+        // there is nothing before it (the user's review: doors that
+        // do nothing are noise).
         match passo {
-            PassoWizard::Uno => {
-                self.porta_iconata(
-                    ui,
-                    tratto::chevron_sinistra,
-                    self.tr.nav_back(),
-                    14.0,
-                    44.0,
-                    self.token.card,
-                    Some(egui::Stroke::new(1.0_f32, self.token.strong)),
-                    false,
-                );
-            }
+            PassoWizard::Uno => {}
             PassoWizard::Revisione => {
                 if self
                     .porta_iconata(
@@ -2356,7 +2479,7 @@ impl Finestra {
                     self.torna_alla_revisione();
                 }
             }
-        }
+        };
         ui.add_space(14.0);
         // The state of the step, muted.
         let riepilogo = match passo {
@@ -2400,8 +2523,29 @@ impl Finestra {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             match passo {
                 PassoWizard::Uno => {
-                    ui.add_enabled(false, self.porta(self.tr.nav_next()));
-                    ui.add_space(10.0);
+                    // Next speaks ONLY when there is a review to
+                    // return to (the Back door of 1b): on a fresh
+                    // empty step the hint alone carries the bar (the
+                    // user's review: doors that do nothing are
+                    // noise).
+                    if !self.session.rows().is_empty() {
+                        if self
+                            .porta_iconata(
+                                ui,
+                                tratto::chevron_destra,
+                                self.tr.nav_next(),
+                                14.0,
+                                44.0,
+                                self.token.accent,
+                                None,
+                                true,
+                            )
+                            .clicked()
+                        {
+                            self.torna_alla_revisione();
+                        }
+                        ui.add_space(10.0);
+                    }
                     ui.label(
                         egui::RichText::new(self.tr.add_to_continue())
                             .size(12.5)
@@ -2496,6 +2640,10 @@ impl Finestra {
             ),
         ];
         ui.horizontal(|ui| {
+            // The four tiles SHARE the width they get (the single
+            // screen leaves ~630 px next to the Output panel - fixed
+            // 150 px tiles would push the fourth under the fold).
+            let larghezza = ((ui.available_width() - 36.0) / 4.0).max(96.0);
             for (etichetta, valore) in casi {
                 egui::Frame::NONE
                     .fill(self.token.card)
@@ -2503,7 +2651,7 @@ impl Finestra {
                     .corner_radius(10.0)
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| {
-                        ui.set_min_width(150.0);
+                        ui.set_min_width(larghezza);
                         ui.label(
                             egui::RichText::new(etichetta)
                                 .size(12.0)
@@ -2586,10 +2734,20 @@ impl Finestra {
                             self.aggiungi_file();
                         }
                         ui.add_space(8.0);
-                        if ui
-                            .add(self.porta_secondaria(self.tr.add_folder()))
-                            .clicked()
-                        {
+                        // The secondary of the pair wears the SAME
+                        // scale as the primary (the user's review: one
+                        // was smaller than the other) - the mockup
+                        // 4.2: card fill, strong border, body 14.
+                        let secondaria = egui::Button::new(
+                            egui::RichText::new(self.tr.add_folder())
+                                .size(14.0)
+                                .color(self.token.text),
+                        )
+                        .min_size(egui::vec2(0.0, 36.0))
+                        .corner_radius(10.0)
+                        .fill(self.token.card)
+                        .stroke(egui::Stroke::new(1.0_f32, self.token.strong));
+                        if ui.add(secondaria).clicked() {
                             self.aggiungi_cartella();
                         }
                     });
@@ -2721,16 +2879,55 @@ impl Finestra {
                         {
                             self.aggiungi_file();
                         }
-                        let campo = ui.add(
-                            egui::TextEdit::singleline(&mut self.filtro)
-                                .hint_text(self.tr.filter_placeholder())
-                                .desired_width(150.0),
+                        // The filter (mockup: a 220x36 field, radius
+                        // 8, field fill, border, the LENS painted
+                        // inside at the left; the TextEdit rides in
+                        // the rest of the box).
+                        let (box_filtro, _) =
+                            ui.allocate_exact_size(egui::vec2(220.0, 36.0), egui::Sense::click());
+                        let pittore = ui.painter();
+                        pittore.rect_filled(box_filtro, 8.0, self.token.field);
+                        pittore.rect_stroke(
+                            box_filtro,
+                            8.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
                         );
-                        if campo.changed() {
-                            self.applica_opzioni();
-                        }
-                        if campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                            self.conferma_filtro();
+                        tratto::lente(
+                            pittore,
+                            egui::Rect::from_min_size(
+                                egui::pos2(box_filtro.left() + 10.0, box_filtro.center().y - 8.0),
+                                egui::vec2(16.0, 16.0),
+                            ),
+                            self.token.muted,
+                        );
+                        let zona_testo = egui::Rect::from_min_max(
+                            egui::pos2(box_filtro.left() + 32.0, box_filtro.top()),
+                            egui::pos2(box_filtro.right() - 8.0, box_filtro.bottom()),
+                        );
+                        let mut campo = None;
+                        ui.scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(zona_testo)
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            |ui| {
+                                let risposta = ui.add(
+                                    egui::TextEdit::singleline(&mut self.filtro)
+                                        .hint_text(self.tr.filter_placeholder())
+                                        .desired_width(zona_testo.width())
+                                        .background_color(Color32::TRANSPARENT)
+                                        .frame(false),
+                                );
+                                campo = Some(risposta);
+                            },
+                        );
+                        if let Some(campo) = campo {
+                            if campo.changed() {
+                                self.applica_opzioni();
+                            }
+                            if campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                self.conferma_filtro();
+                            }
                         }
                     });
                 });
@@ -3065,6 +3262,12 @@ impl Finestra {
             self.tr.output_per_doc()
         };
         let rivela = self.rivela.clone();
+        // The panel width captured BEFORE the scroll area: the
+        // content ui of an auto-shrink-less ScrollArea feeds on its
+        // own overflow (a wide row widens the available width on the
+        // next pass) - the two detail cards row must speak the REAL
+        // panel width or the slowest card lands past the right edge.
+        let largo_pannello = ui.available_width();
         egui::ScrollArea::vertical()
             .id_salt("riepilogo")
             .animated(false)
@@ -3182,12 +3385,25 @@ impl Finestra {
                     ui.horizontal(|ui| {
                         if !gruppi.is_empty() {
                             let larghezza = if lente.is_empty() {
-                                ui.available_width()
+                                largo_pannello
                             } else {
-                                (ui.available_width() - 320.0).max(280.0)
+                                (largo_pannello - 320.0).max(280.0)
                             };
-                            ui.allocate_ui(egui::vec2(larghezza, 0.0), |ui| {
-                                egui::Frame::NONE
+                            // The fallback card rides a scope with a
+                            // REAL rect (an allocate_ui of height 0
+                            // collapsed the row and culled the slowest
+                            // card below it - the probe caught only
+                            // its first row painting).
+                            let rett = egui::Rect::from_min_size(
+                                ui.cursor().min,
+                                egui::vec2(larghezza, ui.available_height()),
+                            );
+                            ui.scope_builder(
+                                egui::UiBuilder::new()
+                                    .max_rect(rett)
+                                    .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                                |ui| {
+                                    egui::Frame::NONE
                                     .fill(self.token.card)
                                     .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                                     .corner_radius(14.0)
@@ -3248,16 +3464,55 @@ impl Finestra {
                                 .corner_radius(14.0)
                                 .inner_margin(egui::Margin::same(16))
                                 .show(ui, |ui| {
-                                    ui.set_min_width(280.0);
+                                    // The card sits in a HORIZONTAL
+                                    // row (the two detail cards side
+                                    // by side): the Frame inherits
+                                    // that layout and its rows would
+                                    // stack SIDE BY SIDE, off the
+                                    // clip - the probe caught them at
+                                    // x=1269..1585. The card speaks
+                                    // top-down.
+                                    ui.scope_builder(
+                                        egui::UiBuilder::new().layout(egui::Layout::top_down(
+                                            egui::Align::LEFT,
+                                        )),
+                                        |ui| {
+                                            ui.set_min_width(280.0);
+                                            // And a MAX: without it
+                                            // the card grows past
+                                            // the right edge of the
+                                            // window and the times
+                                            // land outside the clip.
+                                            ui.set_max_width(300.0);
                                     ui.label(
                                         egui::RichText::new(self.tr.summary_slowest())
                                             .family(egui::FontFamily::Name("Inter-SemiBold".into()))
                                             .size(14.0),
                                     );
                                     ui.add_space(8.0);
+                                    if std::env::var("MCP_PROBE_LENTE").is_ok() {
+                                        eprintln!("PROBE lente: {:?}", lente);
+                                    }
                                     for (nome, ms) in lente {
+                                        if std::env::var("MCP_PROBE_LENTE").is_ok() {
+                                            eprintln!(
+                                                "PROBE riga {nome:?}: cursor={:?} clip={:?} avail={:?}",
+                                                ui.cursor(),
+                                                ui.clip_rect(),
+                                                ui.available_size()
+                                            );
+                                        }
                                         ui.horizontal(|ui| {
-                                            ui.add(
+                                            // The name takes a
+                                            // BOUNDED share (a bare
+                                            // truncate label eats the
+                                            // whole row and culls the
+                                            // time).
+                                            ui.add_sized(
+                                                [
+                                                    (ui.available_width() - 80.0).max(60.0),
+                                                    18.0,
+                                                ],
                                                 egui::Label::new(
                                                     egui::RichText::new(nome).size(12.5),
                                                 )
@@ -3280,6 +3535,8 @@ impl Finestra {
                                         });
                                         ui.add_space(4.0);
                                     }
+                                        },
+                                    );
                                 });
                         }
                     });

@@ -159,7 +159,7 @@ fn contiene(testi: &[(String, Rect, f32)], atteso: &str) -> Rect {
 /// The rect of the window-name text of the title bar (the top-most
 /// fixed reference of every screen).
 fn riferimento_barra(testi: &[(String, Rect, f32)]) -> Rect {
-    contiene(testi, "MantoConvertPdf")
+    contiene(testi, "MantoFlashPdf")
 }
 
 #[test]
@@ -176,7 +176,9 @@ fn the_first_step_is_one_drop_zone_between_the_bars() {
     let testi_passo = testi(&out);
     let barra = riferimento_barra(&testi_passo);
     let (titolo, corpo) = esatto(&testi_passo, "Drop Word documents here");
-    let (indietro, _) = esatto(&testi_passo, "Back");
+    // The navigation bar below (the step carries no Back door since
+    // the fidelity round - the hint is the bar's left anchor).
+    let indietro = contiene(&testi_passo, "Add documents to continue");
     assert_eq!(
         corpo, 32.0,
         "the drop title wears the 32 px hero body (§5.1)"

@@ -235,7 +235,7 @@ fn the_title_bar_speaks_the_chrome_of_the_window() {
         let _ = giro(&mut f, &ctx);
         let out = giro(&mut f, &ctx);
         let barra = testi_della_barra(&out);
-        for atteso in ["MantoConvertPdf", "Step by step", "Single screen", "EN"] {
+        for atteso in ["MantoFlashPdf", "Step by step", "Single screen", "EN"] {
             assert!(
                 barra.iter().any(|t| t.contains(atteso)),
                 "{theme:?}: the bar carries {atteso:?}: {barra:?}"
@@ -411,7 +411,7 @@ fn the_about_popover_speaks_from_the_logo() {
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
-        "MantoConvertPdf",
+        "MantoFlashPdf",
         "Version",
         "AGPL-3.0",
         "GitHub",

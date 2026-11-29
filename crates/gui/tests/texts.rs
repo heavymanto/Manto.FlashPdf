@@ -347,6 +347,9 @@ fn the_window_title_is_language_independent() {
     // The product name and its version do not translate.
     assert_eq!(
         gui::texts::window_title(),
-        concat!("MantoConvertPdf ", env!("CARGO_PKG_VERSION"))
+        format!("{} {}", gui::texts::app_name(), env!("CARGO_PKG_VERSION"))
     );
+    // §3.1: the product name of the interface is MantoFlashPdf, ONE
+    // key - the binary and the crates keep their names.
+    assert_eq!(gui::texts::app_name(), "MantoFlashPdf");
 }

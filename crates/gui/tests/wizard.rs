@@ -90,6 +90,15 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
     ctx.run(raw, |ctx| f.giro(ctx))
 }
 
+/// One pass of the window on the MOCKUP screen (1280x800).
+fn giro_largo(f: &mut Finestra, ctx: &Context) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
 /// The visible texts of a pass.
 fn solo_testi(o: &FullOutput) -> Vec<String> {
     fn visita(s: &Shape, v: &mut Vec<String>) {
@@ -214,8 +223,6 @@ fn the_first_step_paints_the_drop_zone() {
         "Add documents",
         "Add folder",
         "Include subfolders when adding a folder",
-        "Back",
-        "Next",
         "Add documents to continue",
     ] {
         assert!(
@@ -233,12 +240,21 @@ fn the_first_step_paints_the_drop_zone() {
         !testi.iter().any(|t| t.contains("Filter by name")),
         "no filter field in the first step: {testi:?}"
     );
+    // The first step carries NO navigation doors (the user's review:
+    // doors that do nothing are noise - Back appears from 1b, Next
+    // only when there is a review to return to).
+    for assente in ["Back", "Next"] {
+        assert!(
+            !testi.iter().any(|t| t == assente),
+            "the empty first step carries no {assente:?} door: {testi:?}"
+        );
+    }
     // And no Convert door: with nothing to convert the primary stays
-    // a disabled Next (§5.1).
+    // quiet (§5.1).
     assert!(
         !testi
             .iter()
-            .any(|t| t.contains("\u{26A1}") && t.contains("Convert")),
+            .any(|t| t.contains("Convert") && !t.contains("MantoFlashPdf")),
         "no Convert door before the documents: {testi:?}"
     );
 }
@@ -654,7 +670,8 @@ fn corpo_dettagli() -> CorpoDelWorker {
 }
 
 /// The window over a resolved run of `corpo_dettagli`, landed on the
-/// summary.
+/// summary. The mockup window (1280x800): the two detail cards need
+/// the full height.
 fn riepilogo_dettagli(tag: &str) -> (Finestra, Context) {
     let d = Scratch::new(tag);
     let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx", "d.docx"]
@@ -666,11 +683,18 @@ fn riepilogo_dettagli(tag: &str) -> (Finestra, Context) {
     let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo_dettagli());
     let ctx = Context::default();
     ctx.set_fonts(gui::fonti::definizioni());
-    let _ = giro(&mut f, &ctx);
+    let largo = |f: &mut Finestra, ctx: &Context| {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            ..Default::default()
+        };
+        ctx.run(raw, |ctx| f.giro(ctx))
+    };
+    let _ = largo(&mut f, &ctx);
     f.converti(&ctx);
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
-        giro(&mut f, &ctx);
+        largo(&mut f, &ctx);
         assert!(
             inizio.elapsed() < Duration::from_secs(10),
             "the scripted run resolved"
@@ -687,8 +711,8 @@ fn the_summary_groups_the_fallback_reasons_and_filters_the_list() {
     // and the "Show <n> documents" link walks to the list filtered on
     // Fallback.
     let (mut f, ctx) = riepilogo_dettagli("fallback");
-    let _ = giro(&mut f, &ctx);
-    let out = giro(&mut f, &ctx);
+    let _ = giro_largo(&mut f, &ctx);
+    let out = giro_largo(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in ["Fallback reasons", "Table", "Field", "Show 3 documents"] {
         assert!(
@@ -727,25 +751,26 @@ fn the_summary_lists_the_slowest_documents() {
     // §5.4: the Slowest documents card speaks the top of the
     // wall-clock times, the slowest first.
     let (mut f, ctx) = riepilogo_dettagli("lenti");
-    let _ = giro(&mut f, &ctx);
-    let out = giro(&mut f, &ctx);
+    let _ = giro_largo(&mut f, &ctx);
+    let out = giro_largo(&mut f, &ctx);
     let testi = solo_testi(&out);
     assert!(
         testi.iter().any(|t| t.contains("Slowest documents")),
         "the slowest card carries its title: {testi:?}"
     );
-    // c.docx took 900 ms - the slowest of the census.
+    // The list is SORTED, the slowest first (the mockup speaks a top
+    // 3-5: with four documents all four show - the cap matters when
+    // the batch is bigger).
+    let pos = |nome: &str| testi.iter().position(|t| t == nome).unwrap_or(usize::MAX);
     assert!(
-        testi.iter().any(|t| t.contains("c.docx")),
-        "the slowest document is listed: {testi:?}"
+        pos("c.docx") < pos("b.docx")
+            && pos("b.docx") < pos("a.docx")
+            && pos("a.docx") < pos("d.docx"),
+        "the slowest comes first, the fastest last: {testi:?}"
     );
     assert!(
         testi.iter().any(|t| t.contains("900.0 ms")),
         "the slowest time speaks: {testi:?}"
-    );
-    assert!(
-        !testi.iter().any(|t| t.contains("d.docx")),
-        "the fastest document left the top list: {testi:?}"
     );
 }
 
