@@ -323,12 +323,17 @@ impl<'a> Composer<'a> {
         self.ink_x1 = self.ink_x1.max(ink_x1);
         self.top_pt = self.top_pt.max(-baseline_pt + ink.ink_y1_em * size_pt);
         self.bottom_pt = self.bottom_pt.max(baseline_pt - ink.ink_y0_em * size_pt);
-        // The T27c errata of L8: every row reserves its flat hhea box
-        // at its own baseline and size, ink or not - the den row's
-        // descent and the script rows' ascent are hhea rooms.
+        // The T27c errata of L8 with the T31r errata (the sci-10
+        // clips): every row reserves its flat hhea box at its own
+        // baseline and size, ink or not - the den row's descent and
+        // the script rows' ascent are hhea rooms - but a row OFF the
+        // main baseline reads the BARE ascent: the line gap belongs
+        // to the zone line once, through the main-baseline pavement
+        // (a main-baseline row's bare room is always covered by the
+        // gapped pavement of `finish`).
         self.row_top_pt = self
             .row_top_pt
-            .max(-baseline_pt + self.faces.ascent_em * size_pt);
+            .max(-baseline_pt + self.faces.bare_ascent_em * size_pt);
         self.row_bottom_pt = self
             .row_bottom_pt
             .max(baseline_pt + self.faces.descent_em * size_pt);
@@ -732,7 +737,10 @@ impl<'a> Composer<'a> {
                     // height is the BARE room (the line gap is not
                     // a row height - one gap per zone line, in the
                     // closing room).
-                    let gap_room = self.faces.gap_em * size_pt;
+                    // T31g-1 + T31r: the row height is the BARE room
+                    // (the line gap is not a row height - one gap per
+                    // zone line, in the closing pavement); `track`
+                    // reads the bare ascent now, no subtraction.
                     let gap_tw_value = gap_tw(size_tw);
                     let gap = MATRIX_ROW_GAP_EM * size_pt;
                     let mut row_heights: Vec<f64> = Vec::new();
@@ -741,7 +749,7 @@ impl<'a> Composer<'a> {
                             .iter()
                             .map(|cell| {
                                 if cell.row_top_pt.is_finite() {
-                                    cell.row_top_pt + cell.row_bottom_pt - gap_room
+                                    cell.row_top_pt + cell.row_bottom_pt
                                 } else {
                                     cell.top_pt + cell.bottom_pt
                                 }
@@ -832,16 +840,16 @@ impl<'a> Composer<'a> {
                     // measured EQARR_ROW_GAP_EM. T31e (the anchoring
                     // law): the FIRST ROW rides the line baseline
                     // (the m:m law, one column) - the block extends
-                    // below, never centered. T31g-1: the row height
-                    // is the BARE room (the line gap is not a row
-                    // height).
-                    let gap_room = self.faces.gap_em * size_pt;
+                    // below, never centered. T31g-1 + T31r: the row
+                    // height is the BARE room (the line gap is not
+                    // a row height; `track` reads the bare ascent
+                    // now, no subtraction).
                     let gap = EQARR_ROW_GAP_EM * size_pt;
                     let row_heights: Vec<f64> = row_composers
                         .iter()
                         .map(|row| {
                             if row.row_top_pt.is_finite() {
-                                row.row_top_pt + row.row_bottom_pt - gap_room
+                                row.row_top_pt + row.row_bottom_pt
                             } else {
                                 row.top_pt + row.bottom_pt
                             }
