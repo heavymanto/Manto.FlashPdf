@@ -157,9 +157,7 @@ fn compose(dir: &TempDir) -> engine::Composed {
                 ),
                 fid = fid,
             )),
-            None => body.push_str(&format!(
-                r#"<w:p><w:r><w:t>f{i:03}</w:t></w:r></w:p>"#
-            )),
+            None => body.push_str(&format!(r#"<w:p><w:r><w:t>f{i:03}</w:t></w:r></w:p>"#)),
         }
     }
     let spec = DocxSpec::a4(&[])
@@ -179,8 +177,7 @@ fn compose(dir: &TempDir) -> engine::Composed {
 /// baselines.
 fn note_lines(page: &pdf_out::RenderPage) -> Vec<(String, i32)> {
     let face = notes_face();
-    let mut ids: std::collections::HashMap<u16, char> =
-        std::collections::HashMap::new();
+    let mut ids: std::collections::HashMap<u16, char> = std::collections::HashMap::new();
     for (character, _) in &face.glyphs {
         if let Some(id) = support::glyph_id(&face, *character) {
             ids.insert(id, *character);

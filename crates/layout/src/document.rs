@@ -114,6 +114,22 @@ struct ColumnCursor {
     start: usize,
 }
 
+/// The note-aggregation state of the walk (T31l, law L-NOTECONT;
+/// ratifica differita): the DEFERRED flows of the page under
+/// construction (they do not fit the aggregated stack and continue
+/// on the next page - committed only when the line that decided
+/// them places), the CARRY (the previous page's deferrals, riding
+/// at the top of this page's first column's stack), and the JOINED
+/// prefix per column (the aggregated notes whose stack renders
+/// there). One struct so `close_page` stays under the argument
+/// budget.
+#[derive(Debug, Default)]
+struct NoteState {
+    deferred: Vec<usize>,
+    carry: Vec<usize>,
+    joined: Vec<Vec<usize>>,
+}
+
 /// The effective text area of one page of the section (T20a, law
 /// L5; the variant selection T28d, laws HF-L1/HF-L2): the header
 /// extent pushes the top down, the footer extent pulls the bottom
@@ -678,12 +694,16 @@ fn note_baselines(doc: &Document, pairs: &[(usize, usize)]) -> (Vec<i32>, i32) {
 /// leg-10 p6: LO stops the body a note ascent above the rule and
 /// pushes the block MCP let slide under it). A collision the floor
 /// cannot resolve stays a declared gap.
-fn note_floor(doc: &Document, pairs: &[(usize, usize)], area_bottom: i32) -> Option<i32> {
-    let flows = page_footnotes(doc, pairs);
+/// The note-area floor over an explicit flow list (T31l, law
+/// L-NOTECONT): the same geometry as [`note_floor`], on the
+/// aggregated stack the caller hands in - the walk computes which
+/// notes join the page (a note that does not fit defers to the
+/// next page instead of raising the floor).
+fn note_floor_flows(doc: &Document, flows: &[usize], area_bottom: i32) -> Option<i32> {
     if flows.is_empty() {
         return None;
     }
-    let stack = footnote_pairs(doc, &flows);
+    let stack = footnote_pairs(doc, flows);
     let (_, bottom) = note_baselines(doc, &stack);
     let (fp, fl) = stack[0];
     let first = &doc.paragraphs[fp];
@@ -718,25 +738,18 @@ fn note_separator(first_line_top: i32, text_left: i32) -> PageRule {
 /// - the pre-T31j behavior unchanged.
 fn footnote_area(
     doc: &Document,
-    body_lines: &[PageLine],
+    flows_per_column: &[Vec<usize>],
     area_bottom: i32,
     frame: &SectionFrame,
 ) -> (Vec<PageLine>, Vec<PageRule>) {
     let mut notes = Vec::new();
     let mut separators = Vec::new();
-    for column in 0..frame.column_count {
-        let column_left = frame.column_left_tw(column);
-        let column_right = column_left + frame.column_width_tw;
-        let pairs: Vec<(usize, usize)> = body_lines
-            .iter()
-            .filter(|line| line.box_tw.x0_tw >= column_left && line.box_tw.x0_tw < column_right)
-            .map(|line| (line.paragraph, line.line))
-            .collect();
-        let flows = page_footnotes(doc, &pairs);
+    for (column, flows) in flows_per_column.iter().enumerate() {
         if flows.is_empty() {
             continue;
         }
-        let pairs = footnote_pairs(doc, &flows);
+        let column_left = frame.column_left_tw(column as u32);
+        let pairs = footnote_pairs(doc, flows);
         let (baselines, bottom) = note_baselines(doc, &pairs);
         let shift = area_bottom - bottom;
         for (&(pi, li), &relative) in pairs.iter().zip(&baselines) {
@@ -927,6 +940,7 @@ fn close_page(
     doc: &Document,
     first_page_of_section: &mut bool,
     column: &mut ColumnCursor,
+    notes: &mut NoteState,
 ) {
     if current.is_empty() {
         return;
@@ -962,7 +976,38 @@ fn close_page(
     let rules = page_rules(doc, &lines);
     let frame = &doc.sections[section];
     let (_, area_bottom) = effective_area(frame, page_first, page_number);
-    let (footnotes, footnote_separators) = footnote_area(doc, &lines, area_bottom, frame);
+    // T31l (law L-NOTECONT): each column renders the notes its own
+    // placed references bring, minus the deferred ones (they
+    // continue on the next page); the previous page's deferrals
+    // (the carry) ride at the top of the FIRST column's stack.
+    let mut flows_per_column: Vec<Vec<usize>> = Vec::new();
+    for col in 0..frame.column_count {
+        let column_left = frame.column_left_tw(col);
+        let column_right = column_left + frame.column_width_tw;
+        let pairs: Vec<(usize, usize)> = lines
+            .iter()
+            .filter(|line| line.box_tw.x0_tw >= column_left && line.box_tw.x0_tw < column_right)
+            .map(|line| (line.paragraph, line.line))
+            .collect();
+        let mut flows = page_footnotes(doc, &pairs);
+        flows.retain(|flow| !notes.deferred.contains(flow));
+        if col == 0 && !notes.carry.is_empty() {
+            let mut with_carry = notes.carry.clone();
+            for flow in flows {
+                if !with_carry.contains(&flow) {
+                    with_carry.push(flow);
+                }
+            }
+            flows = with_carry;
+        }
+        flows_per_column.push(flows);
+    }
+    let (footnotes, footnote_separators) =
+        footnote_area(doc, &flows_per_column, area_bottom, frame);
+    // The deferrals of THIS page become the next page's carry, and
+    // the next page's column 0 seeds its joined stack with them.
+    notes.carry = std::mem::take(&mut notes.deferred);
+    notes.joined = vec![notes.carry.clone()];
     // The endnote separator (laws L3/L4): only the page where the
     // endnote area opens carries it - the page whose first
     // endnote line is the first line of the first endnote flow.
@@ -2209,6 +2254,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     let mut first_page_of_section = true;
     // T22a: the column cursor of the page under construction.
     let mut column = ColumnCursor::default();
+    // T31l (law L-NOTECONT, ratifica differita): the note
+    // deferrals of the page under construction - the flows that do
+    // not fit the aggregated stack and continue on the NEXT page
+    // (they commit only when the line that decided them places).
+    // `note_carry` holds the previous page's deferrals: they ride
+    // at the top of this page's first column's stack.
+    // `note_joined` holds, per column, the committed joins (the
+    // aggregated prefix whose stack renders there).
+    let mut notes = NoteState::default();
 
     let mut bi = 0usize;
     // The line a re-entered paragraph block resumes from (the
@@ -2233,6 +2287,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             doc,
                             &mut first_page_of_section,
                             &mut column,
+                            &mut notes,
                         );
                         current_section = para.section;
                         first_page_of_section = true;
@@ -2250,6 +2305,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             doc,
                             &mut first_page_of_section,
                             &mut column,
+                            &mut notes,
                         );
                         last = None;
                     }
@@ -2357,6 +2413,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // box_left_tw).
                     let fit_bottom = area_bottom;
                     let mut note_floor_tw: Option<i32> = None;
+                    let mut tentative_defers: Vec<usize> = Vec::new();
+                    let mut tentative_joins: Vec<usize> = Vec::new();
                     if !doc.notes.refs.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
                         let col_lo = frame.column_left_tw(column.current);
@@ -2398,7 +2456,108 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 pairs.push((r.paragraph, r.line));
                             }
                         }
-                        note_floor_tw = note_floor(doc, &pairs, area_bottom);
+                        // T31l (law L-NOTECONT, ratifica differita):
+                        // the floor counts only the AGGREGATED notes.
+                        // The stack starts from the column's committed
+                        // joins (column 0 seeds with the previous
+                        // page's deferrals - the carry); each note of
+                        // the pairs joins while the floor with it
+                        // still admits the candidate's baseline. The
+                        // first note that does not admit DEFERS to
+                        // the next page - with every note after it
+                        // (the stack is a prefix in reference order)
+                        // - and the floor stays at the aggregated
+                        // value, so the line whose reference is
+                        // deferred can still place. Joins and
+                        // deferrals commit only when the line places
+                        // (and only for notes whose reference is
+                        // placed or rides the candidate - the
+                        // single-column lookahead notes raise the
+                        // floor, never the render).
+                        let flows_all = page_footnotes(doc, &pairs);
+                        let mut pairs_own: Vec<(usize, usize)> = Vec::new();
+                        for placed in &current {
+                            if let Placed::Line(line) = placed {
+                                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                                    continue;
+                                }
+                                for r in &doc.notes.refs {
+                                    if r.paragraph == line.paragraph && r.line == line.line {
+                                        pairs_own.push((r.paragraph, r.line));
+                                    }
+                                }
+                            }
+                        }
+                        for r in &doc.notes.refs {
+                            if r.paragraph == pi && r.line == li {
+                                pairs_own.push((r.paragraph, r.line));
+                            }
+                        }
+                        let flows_own: Vec<usize> = page_footnotes(doc, &pairs_own);
+                        while notes.joined.len() <= column.current as usize {
+                            notes.joined.push(Vec::new());
+                        }
+                        let mut stack = notes.joined[column.current as usize].clone();
+                        // The body extent the note area must not
+                        // collide with: the bottom of the last line
+                        // placed in THIS column (an empty column
+                        // admits everything).
+                        let body_bottom = current[column.start..]
+                            .iter()
+                            .rev()
+                            .find_map(|item| match item {
+                                Placed::Line(line)
+                                    if line.box_tw.x0_tw >= col_lo
+                                        && line.box_tw.x0_tw < col_hi =>
+                                {
+                                    Some(
+                                        line.baseline_tw + line.box_tw.height_tw
+                                            - (line.baseline_tw - line.box_tw.y0_tw),
+                                    )
+                                }
+                                _ => None,
+                            })
+                            .unwrap_or(area_top);
+                        let mut blocked = false;
+                        for flow in flows_all {
+                            if stack.contains(&flow) {
+                                continue;
+                            }
+                            if notes.deferred.contains(&flow) {
+                                blocked = true;
+                                continue;
+                            }
+                            let commitable = flows_own.contains(&flow);
+                            if blocked {
+                                if commitable {
+                                    tentative_defers.push(flow);
+                                }
+                                continue;
+                            }
+                            let mut trial = stack.clone();
+                            trial.push(flow);
+                            // T31l (law L-NOTECONT): a note joins the
+                            // page's stack while its area fits under
+                            // the body placed so far - the collision
+                            // test reads the body's extent, not the
+                            // candidate (a note that fits never
+                            // defers, however tight the line's own
+                            // fit).
+                            let admits = note_floor_flows(doc, &trial, area_bottom)
+                                .is_none_or(|floor| body_bottom <= floor);
+                            if admits {
+                                stack = trial;
+                                if commitable {
+                                    tentative_joins.push(flow);
+                                }
+                            } else {
+                                blocked = true;
+                                if commitable {
+                                    tentative_defers.push(flow);
+                                }
+                            }
+                        }
+                        note_floor_tw = note_floor_flows(doc, &stack, area_bottom);
                     }
                     // T31k stage 2a (law L-NOTEFLOOR, ratifica
                     // differita): the note-area floor tests the
@@ -2412,6 +2571,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     let fits_area = baseline + descent_tw(&eff) <= fit_bottom;
                     let fits_notes = note_floor_tw.is_none_or(|floor| baseline <= floor);
                     if (fits_area && fits_notes) || current.len() == column.start {
+                        if !tentative_joins.is_empty() {
+                            notes.joined[column.current as usize].extend(tentative_joins);
+                        }
+                        if !tentative_defers.is_empty() {
+                            notes.deferred.extend(tentative_defers);
+                        }
                         current.push(Placed::Line(PageLine {
                             paragraph: pi,
                             line: li,
@@ -2612,6 +2777,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         doc,
                         &mut first_page_of_section,
                         &mut column,
+                        &mut notes,
                     );
                     last = None;
                     moved = Some(moved_start);
@@ -2638,6 +2804,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         doc,
                         &mut first_page_of_section,
                         &mut column,
+                        &mut notes,
                     );
                     current_section = table.section;
                     first_page_of_section = true;
@@ -2655,6 +2822,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         doc,
                         &mut first_page_of_section,
                         &mut column,
+                        &mut notes,
                     );
                     last = None;
                 }
@@ -2907,7 +3075,23 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 }
                             }
                         }
-                        if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
+                        // T31l (law L-NOTECONT): the table row fit
+                        // reads the aggregated stack (the carry of
+                        // column 0 plus the placed references'
+                        // flows, minus the deferred ones) - bottom
+                        // form, the declared table-site gap.
+                        let mut flows = page_footnotes(doc, &pairs);
+                        flows.retain(|flow| !notes.deferred.contains(flow));
+                        if column.current == 0 && !notes.carry.is_empty() {
+                            let mut with_carry = notes.carry.clone();
+                            for flow in flows {
+                                if !with_carry.contains(&flow) {
+                                    with_carry.push(flow);
+                                }
+                            }
+                            flows = with_carry;
+                        }
+                        if let Some(floor) = note_floor_flows(doc, &flows, area_bottom) {
                             fit_bottom = fit_bottom.min(floor);
                         }
                     }
@@ -2961,6 +3145,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 doc,
                                 &mut first_page_of_section,
                                 &mut column,
+                                &mut notes,
                             );
                         }
                         last = None;
@@ -3155,6 +3340,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         doc,
                                         &mut first_page_of_section,
                                         &mut column,
+                                        &mut notes,
                                     );
                                 }
                                 last = None;
@@ -3219,6 +3405,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         doc,
                                         &mut first_page_of_section,
                                         &mut column,
+                                        &mut notes,
                                     );
                                 }
                                 last = None;
@@ -3289,6 +3476,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 doc,
                 &mut first_page_of_section,
                 &mut column,
+                &mut notes,
             );
             last = None;
         }
@@ -3379,6 +3567,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 doc,
                 &mut first_page_of_section,
                 &mut column,
+                &mut notes,
             );
             last = None;
         }
@@ -3390,6 +3579,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         doc,
         &mut first_page_of_section,
         &mut column,
+        &mut notes,
     );
     // T22d: assign anchored images to their pages
     assign_anchored_images(&mut pages, doc);
