@@ -1570,22 +1570,38 @@ impl Finestra {
                             deprecated,
                             reason = "the Popup API of 0.32 needs a builder rewrite; the old door works"
                         )]
-                        egui::popup_below_widget(
-                            ui,
-                            egui::Id::new("menu-lingua"),
-                            &risposta_lingua,
-                            egui::PopupCloseBehavior::CloseOnClickOutside,
-                            |ui: &mut egui::Ui| {
-                                for lingua in Lang::ALL {
-                                    if ui
-                                        .selectable_label(self.tr.lang() == lingua, lingua.name())
-                                        .clicked()
-                                    {
-                                        self.scegli_lingua(lingua);
+                        {
+                            // popup_below_widget RENDERS an open popup,
+                            // it does not OPEN one (the doc: "You must
+                            // open the popup with Memory::open_popup or
+                            // toggle_popup") - the door never spoke, the
+                            // menu read as blocked (the user's review,
+                            // 29 nov 2026). The click toggles the memory.
+                            if risposta_lingua.clicked() {
+                                ui.ctx().memory_mut(|m| {
+                                    m.toggle_popup(egui::Id::new("menu-lingua"))
+                                });
+                            }
+                            egui::popup_below_widget(
+                                ui,
+                                egui::Id::new("menu-lingua"),
+                                &risposta_lingua,
+                                egui::PopupCloseBehavior::CloseOnClickOutside,
+                                |ui: &mut egui::Ui| {
+                                    for lingua in Lang::ALL {
+                                        if ui
+                                            .selectable_label(
+                                                self.tr.lang() == lingua,
+                                                lingua.name(),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.scegli_lingua(lingua);
+                                        }
                                     }
-                                }
-                            },
-                        );
+                                },
+                            );
+                        }
                         bordo_cluster_locale = rett.left();
                     });
                     bordo_cluster = bordo_cluster_locale;

@@ -562,6 +562,62 @@ fn the_double_click_on_the_bar_toggles_maximized() {
     );
 }
 
+/// The rect of a painted text (exact match) - to click where a word
+/// really is.
+fn rettangolo_del_testo(o: &FullOutput, cercato: &str) -> Option<Rect> {
+    fn visita(s: &Shape, cercato: &str, trovato: &mut Option<Rect>) {
+        match s {
+            Shape::Text(t) => {
+                if t.galley.text() == cercato && trovato.is_none() {
+                    *trovato = Some(Rect::from_min_size(t.pos, t.galley.size()));
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, cercato, trovato)),
+            _ => {}
+        }
+    }
+    let mut r = None;
+    for c in &o.shapes {
+        visita(&c.shape, cercato, &mut r);
+    }
+    r
+}
+
+#[test]
+fn the_language_menu_opens_and_picks() {
+    // §9.1 and the user's report (29 nov 2026, "la combo della lingua
+    // è bloccata"): the EN door opens its popup, the voices paint,
+    // and a pick applies the language.
+    let (mut f, ctx) = finestra(Session::new(options()), ThemeId::Dark);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let en = rettangolo_del_testo(&out, "EN").expect("the code speaks on the bar");
+    // The click on the door opens the popup.
+    let _ = giro_con_click(&mut f, &ctx, en.center());
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    for voce in ["English", "Italiano"] {
+        assert!(
+            testi.iter().any(|t| t == voce),
+            "the popup carries {voce:?}: {testi:?}"
+        );
+    }
+    // Pick Italiano: the row of the voice, then the applied language.
+    let it = rettangolo_del_testo(&out, "Italiano").expect("the voice paints");
+    let _ = giro_con_click(&mut f, &ctx, it.center());
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t == "IT"),
+        "the code turns IT after the pick: {testi:?}"
+    );
+    assert!(
+        f.session().status_text().contains("Pronto"),
+        "the language applied: {}",
+        f.session().status_text()
+    );
+}
+
 #[test]
 fn the_window_commands_speak() {
     // The three hit areas of the bar ask the viewport for their
