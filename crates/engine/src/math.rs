@@ -577,8 +577,14 @@ impl<'a> Composer<'a> {
                     let top_before = self.top_pt;
                     let bottom_before = self.bottom_pt;
                     let (content_shift, after_content) = if !beg.is_empty() {
-                        let (beg_end, _) =
-                            self.delim_placement(beg, cover_top, cover_bottom, size_pt, slot, false);
+                        let (beg_end, _) = self.delim_placement(
+                            beg,
+                            cover_top,
+                            cover_bottom,
+                            size_pt,
+                            slot,
+                            false,
+                        );
                         if content_anchored {
                             let shift = beg_end + gap_tw(size_tw) - content_x0;
                             (shift, shift + content_x1)
