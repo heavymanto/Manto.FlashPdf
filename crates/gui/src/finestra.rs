@@ -2804,7 +2804,12 @@ impl Finestra {
                         // mockup 4.5: title 500/13, description 12 muted
                         // below) - the tooltip experiment is over.
                         if ui
-                            .checkbox(&mut sovrascrive, self.tr.existing_overwrite())
+                            .checkbox(
+                                &mut sovrascrive,
+                                egui::RichText::new(self.tr.existing_overwrite())
+                                    .size(13.0)
+                                    .color(self.token.text),
+                            )
                             .on_hover_text(self.tr.existing_overwrite_desc())
                             .changed()
                         {
@@ -2827,11 +2832,16 @@ impl Finestra {
                         };
                         let mut pulisce = self.pulisce_destinazione;
                         // The disabled label speaks the faint color
-                        // (the mockup: #687080).
+                        // (the mockup: #687080); the enabled one the
+                        // 500/13 text of its pair.
                         let etichetta_pulisce = if accanto {
-                            egui::RichText::new(self.tr.existing_clear()).color(self.token.faint)
+                            egui::RichText::new(self.tr.existing_clear())
+                                .size(13.0)
+                                .color(self.token.faint)
                         } else {
                             egui::RichText::new(self.tr.existing_clear())
+                                .size(13.0)
+                                .color(self.token.text)
                         };
                         let casella = ui
                             .add_enabled(
@@ -3386,13 +3396,13 @@ impl Finestra {
                         }
                     });
                     ui.add_space(22.0);
-                    // The subfolders checkbox (mockup: 13 px muted).
-                    let testo = self.token.text;
-                    etichette_fisse(ui, testo, |ui| {
-                        if ui
-                            .checkbox(&mut self.ricorsivo, self.tr.include_subfolders())
-                            .changed()
-                        {
+                    // The subfolders checkbox (mockup: the label
+                    // muted at 13).
+                    let etichetta = egui::RichText::new(self.tr.include_subfolders())
+                        .size(13.0)
+                        .color(self.token.muted);
+                    etichette_fisse(ui, self.token.text, |ui| {
+                        if ui.checkbox(&mut self.ricorsivo, etichetta).changed() {
                             self.applica_opzioni();
                         }
                     });

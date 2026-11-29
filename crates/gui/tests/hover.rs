@@ -121,11 +121,17 @@ fn colori_effettivi(t: &TextShape) -> Vec<Color32> {
 }
 
 /// The law: `needle` (the label of a frame-less widget) keeps the
-/// screen text color of the theme while the pointer hovers it.
-/// UX05: the frame-less labels of the wizard are the checkboxes of
-/// the drop zone (first step) and of the Output panel (review). The
-/// session is built fresh per theme (the seeds live on disk).
-fn la_scritta_resta_leggibile(needle: &str, costruisci: impl Fn() -> Session) {
+/// color the mockup paints while the pointer hovers it (the label
+/// must not fall to a washed-out hover tint). UX05: the frame-less
+/// labels of the wizard are the checkboxes of the drop zone (first
+/// step - MUTED in the mockup, #4F5766) and of the Output panel
+/// (review - the text color at 500/13). The session is built fresh
+/// per theme (the seeds live on disk).
+fn la_scritta_resta_leggibile(
+    needle: &str,
+    atteso: fn(&Token) -> Color32,
+    costruisci: impl Fn() -> Session,
+) {
     for theme in ThemeId::ALL {
         let (mut f, ctx) = finestra(costruisci(), theme);
         giro(&mut f, &ctx);
@@ -137,8 +143,9 @@ fn la_scritta_resta_leggibile(needle: &str, costruisci: impl Fn() -> Session) {
         let tav = Token::di(theme, Tinta::Cool);
         for colore in colori_effettivi(forma) {
             assert_eq!(
-                colore, tav.text,
-                "{theme:?}: the hovered label of {needle:?} keeps the text token color",
+                colore,
+                atteso(&tav),
+                "{theme:?}: the hovered label of {needle:?} keeps its mockup color",
             );
         }
     }
@@ -146,9 +153,11 @@ fn la_scritta_resta_leggibile(needle: &str, costruisci: impl Fn() -> Session) {
 
 #[test]
 fn the_hovered_checkbox_of_the_drop_zone_keeps_its_label_readable() {
-    la_scritta_resta_leggibile("Include subfolders when adding a folder", || {
-        Session::new(options())
-    });
+    la_scritta_resta_leggibile(
+        "Include subfolders when adding a folder",
+        |t| t.muted,
+        || Session::new(options()),
+    );
 }
 
 #[test]
@@ -157,11 +166,15 @@ fn the_hovered_checkbox_of_the_output_panel_keeps_its_label_readable() {
     std::fs::create_dir_all(&dir).expect("the scratch builds");
     let seed = dir.join("alpha.docx");
     std::fs::write(&seed, b"placeholder").expect("the seed writes");
-    la_scritta_resta_leggibile("Overwrite existing PDFs", || {
-        let mut session = Session::new(options());
-        session
-            .add_paths(std::slice::from_ref(&seed))
-            .expect("the add plans");
-        session
-    });
+    la_scritta_resta_leggibile(
+        "Overwrite existing PDFs",
+        |t| t.text,
+        || {
+            let mut session = Session::new(options());
+            session
+                .add_paths(std::slice::from_ref(&seed))
+                .expect("the add plans");
+            session
+        },
+    );
 }
