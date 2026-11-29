@@ -237,12 +237,28 @@ fn the_columns_keep_the_nwg_slots() {
     // the test screen) and sits inside its slot.
     let nome_lungo = testi
         .iter()
-        .find(|(t, _)| t.starts_with("documento-con-un-nome"))
-        .expect("the long name is painted");
+        .find(|(t, _)| t.starts_with("documento-con-un"))
+        .unwrap_or_else(|| {
+            eprintln!("VISIBILI: {testi:?}");
+            panic!("the long name is painted")
+        });
     assert!(
         nome_lungo.1.width() < 470.0,
         "the long name is cut at the column edge (width = {})",
         nome_lungo.1.width()
+    );
+    // The FULL path below the name (the user's review, 29 nov 2026):
+    // the parent directory of the file, cut in the middle when the
+    // slot is narrow - the head and the tail stay.
+    let percorsi: Vec<&String> = testi
+        .iter()
+        .map(|(t, _)| t)
+        .filter(|t| t.contains('\u{2026}') && (t.contains('\\') || t.contains('/')))
+        .collect();
+    assert_eq!(
+        percorsi.len(),
+        2,
+        "both rows speak the full path under the name, middle-ellipsized: {percorsi:?}"
     );
 }
 

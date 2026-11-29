@@ -1102,13 +1102,13 @@ fn a_row_carries_its_folder_and_its_size() {
         .expect("the nested file is a row");
     assert_eq!(
         session.row_folder(plain).as_deref(),
-        Some("."),
-        "a file in the root speaks the dot"
+        Some(d.root.to_string_lossy().as_ref()),
+        "a file in the root speaks the FULL root path (the user's review, 29 nov 2026)"
     );
     assert_eq!(
         session.row_folder(nested).as_deref(),
-        Some("sub"),
-        "the folder speaks relative to the dropped root"
+        Some(d.root.join("sub").to_string_lossy().as_ref()),
+        "the folder speaks the FULL path of the file's directory"
     );
     assert_eq!(
         session.rows()[plain].size,

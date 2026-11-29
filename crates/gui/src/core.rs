@@ -657,34 +657,16 @@ impl Session {
     }
 
     /// The folder a row speaks in the review table (UX05 §5.2): a
-    /// file discovered in a dropped folder speaks its path RELATIVE
-    /// to that root ("." when it sits in the root itself); a file
-    /// added by hand speaks its parent directory. `None` when the
-    /// index is out of range.
+    /// file discovered in a dropped folder speaks the FULL path of
+    /// its directory (the user's review, 29 nov 2026: the relative
+    /// fragment under the name read as a bug); a file added by hand
+    /// speaks its parent directory. `None` when the index is out of
+    /// range.
     pub fn row_folder(&self, indice: usize) -> Option<String> {
         let path = self.row_paths.get(indice)?;
-        for input in &self.inputs {
-            match input {
-                Input::File(mano) if mano == path => {
-                    return Some(
-                        mano.parent()
-                            .map(|dir| dir.to_string_lossy().into_owned())
-                            .unwrap_or_default(),
-                    );
-                }
-                Input::Folder { root, files, .. } if files.iter().any(|f| f == path) => {
-                    let relativo = path.strip_prefix(root).ok()?;
-                    let dir = relativo.parent()?;
-                    return Some(if dir.as_os_str().is_empty() {
-                        ".".to_owned()
-                    } else {
-                        dir.to_string_lossy().into_owned()
-                    });
-                }
-                _ => {}
-            }
-        }
-        None
+        path.parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.to_string_lossy().into_owned())
     }
 
     /// How many folder inputs feed the list (UX05 §5.2: the "{k}

@@ -285,11 +285,15 @@ fn the_column_headers_wear_the_screen_text_of_the_theme() {
             }
             let colori =
                 paint.unwrap_or_else(|| panic!("{theme:?}: the {header} header is not drawn"));
+            // The mockup (light-06, §6.3): the table headers paint
+            // 12/500 in the MUTED color on the field strip (the old
+            // nwg law spoke the text color - the redesign moved the
+            // headers onto the field and into the muted tone).
             assert!(
-                colori.iter().all(|c| *c == t.text),
-                "{theme:?}: the {header} header paints in {:?}, the text token is {:?}",
+                colori.iter().all(|c| *c == t.muted),
+                "{theme:?}: the {header} header paints in {:?}, the muted token is {:?}",
                 colori,
-                t.text
+                t.muted
             );
         }
     }

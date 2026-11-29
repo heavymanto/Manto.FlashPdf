@@ -1709,6 +1709,16 @@ impl Finestra {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.spacing_mut().item_spacing =
                                             egui::vec2(8.0, 8.0);
+                                        // The exact-size allocations (the
+                                        // doors, the hairline, the filter)
+                                        // never wrap by themselves - the
+                                        // card grew past the clip and
+                                        // CULLED the table columns (the
+                                        // user's review, 29 nov 2026:
+                                        // "la lista è tranciata"). Each
+                                        // piece is MEASURED first and
+                                        // carried to the next line when
+                                        // it does not fit.
                                         // Add documents (mockup: 34 px,
                                         // field fill, border, the plus).
                                         if self
@@ -1733,6 +1743,14 @@ impl Finestra {
                                         ui.add_space(8.0);
                                         // Add folder (same door, the
                                         // folder icon).
+                                        let largo_cartella = larghezza_della_porta(
+                                            ui,
+                                            self.tr.add_folder(),
+                                            13.0,
+                                        );
+                                        if !ci_sta_nella_riga(ui, largo_cartella) {
+                                            ui.end_row();
+                                        }
                                         if self
                                             .porta_iconata(
                                                 ui,
@@ -1754,6 +1772,9 @@ impl Finestra {
                                         }
                                         ui.add_space(4.0);
                                         // The hairline (mockup: 1×22).
+                                        if !ci_sta_nella_riga(ui, 13.0) {
+                                            ui.end_row();
+                                        }
                                         let (rett, _) = ui.allocate_exact_size(
                                             egui::vec2(1.0, 22.0),
                                             egui::Sense::hover(),
@@ -1799,6 +1820,9 @@ impl Finestra {
                                         // the lens; the wrapped row
                                         // carries it to the next line
                                         // when narrow).
+                                        if !ci_sta_nella_riga(ui, 198.0) {
+                                            ui.end_row();
+                                        }
                                         let (box_filtro, _) = ui.allocate_exact_size(
                                             egui::vec2(190.0, 34.0),
                                             egui::Sense::click(),
@@ -1876,20 +1900,67 @@ impl Finestra {
                             // rows two-line (name + folder), the status
                             // as a 7 px dot + word, the time mono right,
                             // the reason in warn; the fallback rows wear
-                            // warnSoft.
+                            // warnSoft. The header speaks the SAME
+                            // flexible slots as the rows (the retired
+                            // fixed nwg slots summed 880 px and
+                            // overflowed the narrow centre beside the
+                            // Output panel - the user's review, 29 nov
+                            // 2026: the list read as cut).
                             egui::Frame::NONE
                                 .fill(self.token.field)
                                 .inner_margin(egui::Margin::symmetric(16, 9))
                                 .show(ui, |ui| {
-                                    riga_della_lista(
-                                        ui,
-                                        [
-                                            self.tr.column_document(),
-                                            self.tr.column_status(),
-                                            self.tr.column_time(),
-                                            self.tr.column_reasons(),
-                                        ],
-                                    );
+                                    ui.horizontal(|ui| {
+                                        // The slots speak the CLIP, not
+                                        // the available width - a wide
+                                        // row inflates the available
+                                        // width of what follows (the
+                                        // lesson of the summary cards)
+                                        // and the columns would feed
+                                        // the overflow forever.
+                                        let base = ui
+                                            .available_width()
+                                            .min(ui.clip_rect().width() - 80.0);
+                                        let slot_documento =
+                                            ((base - 220.0) * 0.55).max(120.0);
+                                        ui.add_sized(
+                                            [slot_documento, 18.0],
+                                            egui::Label::new(
+                                                egui::RichText::new(self.tr.column_document())
+                                                    .size(12.0)
+                                                    .color(self.token.muted),
+                                            )
+                                            .truncate(),
+                                        );
+                                        ui.add_sized(
+                                            [120.0, 18.0],
+                                            egui::Label::new(
+                                                egui::RichText::new(self.tr.column_status())
+                                                    .size(12.0)
+                                                    .color(self.token.muted),
+                                            )
+                                            .truncate(),
+                                        );
+                                        ui.allocate_ui_with_layout(
+                                            egui::vec2(80.0, 18.0),
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.label(
+                                                    egui::RichText::new(self.tr.column_time())
+                                                        .size(12.0)
+                                                        .color(self.token.muted),
+                                                );
+                                            },
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(self.tr.column_reasons())
+                                                    .size(12.0)
+                                                    .color(self.token.muted),
+                                            )
+                                            .truncate(),
+                                        );
+                                    });
                                 });
                             egui::ScrollArea::vertical()
                                 .id_salt("lista-documenti")
@@ -1929,9 +2000,19 @@ impl Finestra {
                                                             // never pushes Status). The
                                                             // slot is ALLOCATED whole
                                                             // (a scope would only take
-                                                            // its content width).
-                                                            let slot_documento = ((ui
+                                                            // its content width). The
+                                                            // basis is the CLIP: a wide
+                                                            // row inflates the available
+                                                            // width of the next pass and
+                                                            // the slots would feed the
+                                                            // overflow.
+                                                            let base = ui
                                                                 .available_width()
+                                                                .min(
+                                                                    ui.clip_rect().width()
+                                                                        - 80.0,
+                                                                );
+                                                            let slot_documento = ((base
                                                                 - 220.0)
                                                                 * 0.55)
                                                                 .max(120.0);
@@ -1948,65 +2029,23 @@ impl Finestra {
                                                                     ui.painter().with_clip_rect(
                                                                         rett_doc,
                                                                     );
-                                                                // The name, cut with an
-                                                                // ellipsis when longer
-                                                                // than its slot (the
-                                                                // painter does not
-                                                                // truncate by itself).
-                                                                let nome = {
-                                                                    let font = egui::FontId::new(
-                                                                        13.0,
-                                                                        egui::FontFamily::Proportional,
-                                                                    );
-                                                                let mut gal = ui.fonts(
-                                                                        |fonti| {
-                                                                            fonti.layout_no_wrap(
-                                                                                row.name.clone(),
-                                                                                font.clone(),
-                                                                                self.token.text,
-                                                                            )
-                                                                        },
-                                                                    );
-                                                                    if gal.size().x
-                                                                        > rett_doc.width()
-                                                                    {
-                                                                        let mut testo: String =
-                                                                            row.name.chars().take(10).collect();
-                                                                        while ui.fonts(|fonti| {
-                                                                            fonti
-                                                                                .layout_no_wrap(
-                                                                                    format!("{testo}\u{2026}"),
-                                                                                    font.clone(),
-                                                                                    self.token.text,
-                                                                                )
-                                                                                .size()
-                                                                                .x
-                                                                        }) < rett_doc.width()
-                                                                            && testo.len()
-                                                                                < row.name.len()
-                                                                        {
-                                                                            testo.push(
-                                                                                row.name
-                                                                                    .chars()
-                                                                                    .nth(testo.chars().count())
-                                                                                    .unwrap_or('…'),
-                                                                            );
-                                                                        }
-                                                                        // The loop exits when the
-                                                                        // ellipsized name OVERFLOWS
-                                                                        // the slot by one char:
-                                                                        // give that char back.
-                                                                        testo.pop();
-                                                                        gal = ui.fonts(|fonti| {
-                                                                            fonti.layout_no_wrap(
-                                                                                format!("{testo}\u{2026}"),
-                                                                                font,
-                                                                                self.token.text,
-                                                                            )
-                                                                        });
-                                                                    }
-                                                                    gal
-                                                                };
+                                                                // The name and the FULL path
+                                                                // below it, both cut with an
+                                                                // ellipsis when longer than
+                                                                // the slot (the user's review,
+                                                                // 29 nov 2026: the path under
+                                                                // the name).
+                                                                let font_nome = egui::FontId::new(
+                                                                    13.0,
+                                                                    egui::FontFamily::Proportional,
+                                                                );
+                                                                let nome = galley_con_puntini(
+                                                                    ui,
+                                                                    row.name.clone(),
+                                                                    font_nome,
+                                                                    self.token.text,
+                                                                    rett_doc.width(),
+                                                                );
                                                                 pittore_doc.galley(
                                                                     rett_doc.left_top(),
                                                                     nome,
@@ -2016,29 +2055,29 @@ impl Finestra {
                                                                     .session
                                                                     .rows()
                                                                     .iter()
-                                                                    .position(|r| {
-                                                                        r.name == row.name
-                                                                    })
+                                                                    .position(|r| r.name == row.name)
                                                                     .unwrap_or(0);
-                                                                if let Some(cartella) =
-                                                                    self.session.row_folder(indice)
-                                                                {
-                                                                    pittore_doc.text(
-                                                                        egui::pos2(
-                                                                            rett_doc.left(),
-                                                                            rett_doc.top()
-                                                                                + 18.0,
-                                                                        ),
-                                                                        Align2::LEFT_TOP,
+                                                                if let Some(cartella) = self.session.row_folder(indice) {
+                                                                    let percorso = galley_con_puntini_in_mezzo(
+                                                                        ui,
                                                                         cartella,
                                                                         egui::FontId::new(
                                                                             12.0,
                                                                             egui::FontFamily::Proportional,
                                                                         ),
                                                                         self.token.muted,
+                                                                        rett_doc.width(),
+                                                                    );
+                                                                    pittore_doc.galley(
+                                                                        egui::pos2(
+                                                                            rett_doc.left(),
+                                                                            rett_doc.top() + 18.0,
+                                                                        ),
+                                                                        percorso,
+                                                                        self.token.muted,
                                                                     );
                                                                 }
-                                                            }                                                            // The status cell: the
+                                                            }
                                                             // dot and the word.
                                                             let (rett, _) =
                                                                 ui.allocate_exact_size(
@@ -3087,8 +3126,8 @@ impl Finestra {
                     }
                     ui.label(
                         egui::RichText::new(self.tr.add_to_continue())
-                            .size(12.5)
-                            .color(self.token.faint),
+                            .size(12.0)
+                            .color(self.token.muted),
                     );
                 }
                 PassoWizard::Revisione => {
@@ -3244,10 +3283,18 @@ impl Finestra {
             ),
         ];
         ui.horizontal(|ui| {
-            // The four tiles SHARE the width they get (the single
-            // screen leaves ~630 px next to the Output panel - fixed
-            // 150 px tiles would push the fourth under the fold).
-            let larghezza = ((ui.available_width() - 36.0 - 128.0) / 4.0).max(80.0);
+            // The four tiles FILL the row they get (mockup: a grid of
+            // four equal columns, 12 of gap). The OUTER width is what
+            // shares the row: set_min_width speaks the CONTENT and
+            // does not count the frame margins (the probe caught the
+            // tiles 32 px wider than planned - the fourth past the
+            // clip and the overflow inflating the card below, the
+            // user's review: "la lista è tranciata, anche media per
+            // documento").
+            let esterno = ((ui.available_width() - 3.0 * ui.spacing().item_spacing.x) / 4.0)
+                .min((ui.clip_rect().width() - 48.0 - 3.0 * ui.spacing().item_spacing.x) / 4.0)
+                .max(114.0);
+            let larghezza = esterno - 34.0; // 32 of margins + the hairline stroke
             for (i, (etichetta, valore)) in casi.into_iter().enumerate() {
                 egui::Frame::NONE
                     .fill(self.token.card)
@@ -3304,7 +3351,10 @@ impl Finestra {
                             }));
                         }
                     });
-                ui.add_space(12.0);
+                // The gap between the tiles speaks the item_spacing
+                // alone (an add_space here would DOUBLE it - the
+                // tiles rode 24 px apart and the fourth past the
+                // edge).
             }
         });
     }
@@ -4776,11 +4826,6 @@ impl eframe::App for Finestra {
     }
 }
 
-/// The column widths of the retired nwg ListView (the T15e shell),
-/// in pixels: the reviser asked the list back "as it was" and the
-/// nwg drawing IS the fixed-slot detailed list.
-const COLONNE_DELLA_LISTA: [f32; 4] = [280.0, 110.0, 90.0, 400.0];
-
 /// The T15v law, as a scope (the reviser's report on the real
 /// window): the frame-less widgets (radios, checkboxes) paint no
 /// background of their own - egui allocates them a transparent
@@ -4802,16 +4847,109 @@ fn etichette_fisse(ui: &mut egui::Ui, schermo_fg: Color32, contenuto: impl FnOnc
     });
 }
 
-/// One row of the document list (the header included): four cells in
-/// the fixed nwg slots. A cell longer than its slot is cut at the
-/// slot edge - it never pushes the next column away.
-fn riga_della_lista(ui: &mut egui::Ui, celle: [&str; 4]) {
-    ui.horizontal(|ui| {
-        let altezza = ui.spacing().interact_size.y;
-        for (testo, larghezza) in celle.iter().zip(COLONNE_DELLA_LISTA) {
-            ui.add_sized([larghezza, altezza], egui::Label::new(*testo).truncate());
+/// A no-wrap galley cut with a trailing ellipsis when wider than
+/// `largo` (the painter does not truncate by itself). The name of
+/// a row and the FULL path below it both wear it.
+fn galley_con_puntini(
+    ui: &mut egui::Ui,
+    testo: String,
+    font: egui::FontId,
+    colore: Color32,
+    largo: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let gal = ui.fonts(|fonti| fonti.layout_no_wrap(testo.clone(), font.clone(), colore));
+    if gal.size().x <= largo {
+        return gal;
+    }
+    let caratteri: Vec<char> = testo.chars().collect();
+    let mut prefisso: String = caratteri.iter().take(10).collect();
+    while ui.fonts(|fonti| {
+        fonti
+            .layout_no_wrap(format!("{prefisso}\u{2026}"), font.clone(), colore)
+            .size()
+            .x
+    }) < largo
+        && prefisso.chars().count() < caratteri.len()
+    {
+        let prossimo = caratteri[prefisso.chars().count()];
+        prefisso.push(prossimo);
+    }
+    // The loop exits when the ellipsized text overflows the slot by
+    // one char: give that char back.
+    prefisso.pop();
+    ui.fonts(|fonti| fonti.layout_no_wrap(format!("{prefisso}\u{2026}"), font, colore))
+}
+
+/// A no-wrap galley cut in the MIDDLE when wider than `largo`: the
+/// head and the tail stay, the ellipsis speaks the cut (the way
+/// Windows truncates long paths - the scratch folder at the end
+/// matters more than the middle of "C:\Users\...\AppData").
+fn galley_con_puntini_in_mezzo(
+    ui: &mut egui::Ui,
+    testo: String,
+    font: egui::FontId,
+    colore: Color32,
+    largo: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let intero = ui.fonts(|fonti| fonti.layout_no_wrap(testo.clone(), font.clone(), colore));
+    if intero.size().x <= largo || testo.chars().count() < 16 {
+        return intero;
+    }
+    let caratteri: Vec<char> = testo.chars().collect();
+    let lungo = caratteri.len();
+    let mut testa = 6;
+    let mut coda = 6;
+    let ricomponi = |testa: usize, coda: usize| -> String {
+        caratteri[..testa].iter().collect::<String>()
+            + "\u{2026}"
+            + &caratteri[lungo - coda..].iter().collect::<String>()
+    };
+    loop {
+        let larghezza = ui.fonts(|fonti| {
+            fonti
+                .layout_no_wrap(ricomponi(testa, coda), font.clone(), colore)
+                .size()
+                .x
+        });
+        if larghezza >= largo {
+            // One char too far: give it back from the tail.
+            coda = coda.saturating_sub(1).max(2);
+            return ui.fonts(|fonti| fonti.layout_no_wrap(ricomponi(testa, coda), font, colore));
         }
+        if larghezza >= largo - 7.0 || testa + coda >= lungo {
+            return ui.fonts(|fonti| fonti.layout_no_wrap(ricomponi(testa, coda), font, colore));
+        }
+        // Grow the shorter side.
+        if testa <= coda {
+            testa += 1;
+        } else {
+            coda += 1;
+        }
+    }
+}
+
+/// The natural width of an iconed door (the porta_iconata math:
+/// padding, icon, gap, text, padding) - measured BEFORE the
+/// allocation so a wrapping row can decide.
+fn larghezza_della_porta(ui: &mut egui::Ui, testo: &str, corpo: f32) -> f32 {
+    let font = egui::FontId::new(corpo, egui::FontFamily::Proportional);
+    let largo_testo = ui.fonts(|fonti| {
+        fonti
+            .layout_no_wrap(testo.to_owned(), font, Color32::WHITE)
+            .size()
+            .x
     });
+    (14.0 + corpo * 1.15 + 8.0 + largo_testo + 14.0).max(52.0)
+}
+
+/// Whether the current wrapped line still has room for a piece
+/// `largo` wide. The exact-size allocations never wrap by
+/// themselves - the caller carries the piece to the next line.
+/// The position speaks `cursor().left()` (in a wrapped row the
+/// cursor rect runs to infinity on the right).
+fn ci_sta_nella_riga(ui: &egui::Ui, largo: f32) -> bool {
+    let spazio = ui.spacing().item_spacing.x;
+    ui.cursor().left() + spazio + largo <= ui.max_rect().right() + 0.5
 }
 
 /// One row of the review table (UX05 §5.2): Document, Folder (muted),
