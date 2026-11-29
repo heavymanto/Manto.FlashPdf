@@ -206,11 +206,6 @@ pub struct Finestra {
     messaggio: Option<String>,
     /// The About popover is open (§9.3: the logo door).
     about_aperto: bool,
-    /// Whether the startup sizing command already spoke (once): the
-    /// viewport builder speaks PHYSICAL pixels on some backends, so a
-    /// high-DPI machine opened at half the intended logical size and
-    /// the whole layout read as cut (the user's review, 29 nov 2026).
-    finestra_dimensionata: bool,
     /// When the view-switch toast started speaking (§7): `None` when
     /// silent; it dismisses itself after five seconds.
     toast_da: Option<Instant>,
@@ -291,7 +286,6 @@ impl Finestra {
             rivela: None,
             messaggio: None,
             about_aperto: false,
-            finestra_dimensionata: false,
             toast_da: None,
             filtro_stato: FiltroStato::All,
             pulisce_destinazione: false,
@@ -1023,18 +1017,12 @@ impl Finestra {
     /// One pass of the window: the same `update` eframe calls on
     /// every frame, and what the tests call headless.
     pub fn giro(&mut self, ctx: &Context) {
-        // The startup sizing (once): the viewport builder's
-        // with_inner_size speaks PHYSICAL pixels on some backends - a
-        // machine at 200% scaling opened at 640×400 LOGICAL and the
-        // whole Single screen read as cut (the probe caught the
-        // screen rect). The command speaks POINTS: 1280×800 logical,
-        // clamped by the OS when the screen is smaller.
-        if !self.finestra_dimensionata {
-            self.finestra_dimensionata = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(
-                760.0, 520.0,
-            )));
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(1280.0, 800.0)));
+        if std::env::var("MCP_PROBE_SCHERMO").is_ok() {
+            eprintln!(
+                "PROBE schermo={:?} ppp={:?}",
+                ctx.screen_rect(),
+                ctx.pixels_per_point()
+            );
         }
         // The colors of egui (panels, menus, popups) are those of the
         // tokens: recomputed only when the theme changes.
