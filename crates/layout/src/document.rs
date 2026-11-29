@@ -2355,7 +2355,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // to the column of the reference; a range match,
                     // because indented lines carry their own
                     // box_left_tw).
-                    let mut fit_bottom = area_bottom;
+                    let fit_bottom = area_bottom;
+                    let mut note_floor_tw: Option<i32> = None;
                     if !doc.notes.refs.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
                         let col_lo = frame.column_left_tw(column.current);
@@ -2397,11 +2398,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 pairs.push((r.paragraph, r.line));
                             }
                         }
-                        if let Some(floor) = note_floor(doc, &pairs, area_bottom) {
-                            fit_bottom = fit_bottom.min(floor);
-                        }
+                        note_floor_tw = note_floor(doc, &pairs, area_bottom);
                     }
-                    if baseline + descent_tw(&eff) <= fit_bottom || current.len() == column.start {
+                    // T31k stage 2a (law L-NOTEFLOOR, ratifica
+                    // differita): the note-area floor tests the
+                    // BASELINE - LO places a line whose bottom
+                    // crosses the floor while its baseline stays
+                    // under it (the real 07725 p3 evidence: the
+                    // 44-twip miss was exactly one body descent,
+                    // amplified by the widow rule into two moved
+                    // lines). The raw area bottom keeps the R-12
+                    // D2 bottom form.
+                    let fits_area = baseline + descent_tw(&eff) <= fit_bottom;
+                    let fits_notes = note_floor_tw.is_none_or(|floor| baseline <= floor);
+                    if (fits_area && fits_notes) || current.len() == column.start {
                         current.push(Placed::Line(PageLine {
                             paragraph: pi,
                             line: li,
