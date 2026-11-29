@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the cell-image law (T31o, paper-quality series; verbale
+//! `TMP\t31\t31n\verbale-t31o.md`): the arXiv figure tables carry
+//! their panels as INLINE images inside table cells — 06399 has 8 of
+//! them in 4 full-width tables and the T19 walk dropped every one
+//! with the blind `image in table cell` reason (our PDF: zero
+//! images; LO: 8 panels on pages 36-37). The law is the body's own
+//! T19 image line, verbatim, placed on the cell content box:
+//!
+//! - the image composes its own unbreakable line — bottom on the
+//!   baseline, ascent = max(pilcrow, image height), the pilcrow's
+//!   descent, single 0 (the `image_line` metrics law);
+//! - the placement honors `w:jc` on the cell box (place_images);
+//! - the interning dedups per part in the WALK's table (one
+//!   XObject however many cells carry the same part);
+//! - the blind T19 reason discharges when the table composes: the
+//!   reasons that stay are the TYPED ones (the intern rejection
+//!   names the PNG channel; a non-inline wrap keeps the cell
+//!   reason — the anchored-shape laws are body-only);
+//! - a rejected channel composes the pilcrow line (the body law).
+//!
+//! Errata T31c (discovered at the T31o passo 0): the cell-line
+//! render in `assemble_document` dropped `images` AND `math` — the
+//! T31c cell zones composed but never drew (30231: LO renders 46
+//! U+2192 arrows, we rendered 33; the T31c tests stopped at the
+//! composed level). The third test pins the render half.
+//!
+//! RED stage: runtime — today the cell image places no line, the
+//! blind reason stands, and the cell math renders nothing.
+
+mod support;
+
+use docx_model::Feature;
+use engine::{Composed, Engine, EngineOptions, FallbackDecision};
+use mantoconvert_units::Twips;
+use pdf_out::{RenderImage, RenderImagePixels, RenderImageXObject};
+
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, png_idat, ttf};
+
+/// The images.rs corpus styles: docDefaults (Probe 11 pt, after=200,
+/// line=276), the Grigliatabella chain with the cell pPr rhythm
+/// (after=0, line=240).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr>"#,
+            r#"<w:spacing w:after="200" w:line="276" w:lineRule="auto"/>"#,
+            r#"</w:pPr></w:pPrDefault></w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="table" w:default="1" w:styleId="Tabellanormale">"#,
+            r#"<w:name w:val="Normal Table"/>"#,
+            r#"<w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar>"#,
+            r#"<w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>"#,
+            r#"<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>"#,
+            r#"</w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="Grigliatabella">"#,
+            r#"<w:name w:val="Table Grid"/><w:basedOn w:val="Tabellanormale"/>"#,
+            r#"<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#,
+            r#"</w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// One inline drawing referencing `embed` (the campaign figure:
+/// 1905000 x 952500 EMU = 3000 x 1500 tw).
+fn inline_drawing(embed: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:r><w:drawing>"#,
+            r#"<wp:inline distT="0" distB="0" distL="0" distR="0">"#,
+            r#"<wp:extent cx="1905000" cy="952500"/>"#,
+            r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+            r#"<wp:docPr id="1" name="Immagine 1"/>"#,
+            r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<pic:pic>"#,
+            r#"<pic:nvPicPr><pic:cNvPr id="1" name="immagine.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+            r#"<pic:blipFill><a:blip r:embed="{}"/>"#,
+            r#"<a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+            r#"</pic:pic></a:graphicData></a:graphic>"#,
+            r#"</wp:inline></w:drawing></w:r>"#,
+        ),
+        embed
+    )
+}
+
+/// One centered image paragraph.
+fn image_paragraph(embed: &str) -> String {
+    format!(
+        r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{}</w:p>"#,
+        inline_drawing(embed)
+    )
+}
+
+/// One caption paragraph at 9 pt (sz 18).
+fn caption_paragraph() -> String {
+    concat!(
+        r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+        r#"<w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>"#,
+        r#"<w:t xml:space="preserve">didascalia</w:t></w:r></w:p>"#
+    )
+    .to_string()
+}
+
+/// One in-vocabulary single-cell table (grid 4675) whose cell
+/// carries the given content.
+fn table_with_cell(content: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
+            r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="4675"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4675" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl>"#,
+        ),
+        content
+    )
+}
+
+/// Composes a document whose body carries one paragraph ("Body
+/// text", body[0]) and the raw `body` XML (body[1] on) against the
+/// corpus styles, with `media` parts reachable via `rIdMedia<n>`.
+fn fixture(dir: &TempDir, media: Vec<(String, Vec<u8>)>, body: &str) -> Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(&DocxSpec {
+            page: (11906, 16838),
+            paragraphs: vec!["Body text".to_string()],
+            extra_body: body.to_string(),
+            styles_xml: Some(styles()),
+            numbering_xml: None,
+            media,
+            ..DocxSpec::a4(&[])
+        }),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The baselines of every line of page `index`.
+fn baselines(composed: &Composed, index: usize) -> Vec<i32> {
+    composed.document.pages[index]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect()
+}
+
+#[test]
+fn a_cell_image_composes_and_renders_its_line() {
+    // The 06399 FigureTable shape: a cell carrying a centered image
+    // paragraph and a 9 pt caption. The image is the body's own T19
+    // line on the cell box: the table opens at the body content
+    // bottom 940 + after 200 + the departing paragraph's boundary
+    // extra 33 (the R-04 §4.1 errata term - fixture correction: the
+    // first draft omitted it) = 1173, the image line anchors at
+    // 1173 + A 1500 = 2673, the caption at 2673 + round(D 44 + A
+    // 144) + max(0, 0) = 2861 (the cell pPr rhythm: after=0,
+    // line=240 -> boundary extra 0). The centered 3000-tw image
+    // starts at 720 + 730 = 1450 in the 4459-tw content box (the
+    // border edge sits at 720 + tblInd 0 - cellMar 108 = 612, the
+    // T28j law, so the content box starts at 612 + 108 = 720).
+    let dir = TempDir::new("cell-image-line");
+    let media = flat_png(6, 3, 2, 0x7B);
+    let cell = image_paragraph("rIdMedia1") + &caption_paragraph();
+    let body = table_with_cell(&cell);
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media.clone())],
+        &body,
+    );
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a resolvable inline cell image is no fallback reason: {:?}",
+        composed.decision
+    );
+    assert_eq!(composed.document.pages.len(), 1);
+    assert_eq!(baselines(&composed, 0), vec![896, 2673, 2861]);
+
+    let image_line = &composed.document.pages[0].lines[1];
+    assert!(
+        image_line.runs.is_empty(),
+        "the image sits alone on its line"
+    );
+    assert_eq!(
+        image_line.images,
+        vec![RenderImage {
+            image: 0,
+            x_tw: Twips::new(1450),
+            y_tw: Twips::new(0),
+            width_tw: Twips::new(3000),
+            height_tw: Twips::new(1500),
+            floating: false,
+            behind_doc: false,
+        }],
+        "the centered figure on the cell content box"
+    );
+    assert_eq!(
+        composed.document.images,
+        vec![RenderImageXObject {
+            width_px: 6,
+            height_px: 3,
+            pixels: RenderImagePixels::PassthroughIdat(png_idat(&media)),
+        }],
+        "the PNG bytes intern as one walk XObject"
+    );
+}
+
+#[test]
+fn a_rejected_cell_image_keeps_the_typed_reason() {
+    // Color type 4 (grayscale + alpha): outside the PNG vocabulary,
+    // so the cell image falls to its pilcrow line (the body law) and
+    // the reason names the channel — the BLIND "image in table
+    // cell" of T19 is gone (a table that composed reports what its
+    // cells could not resolve). The pilcrow anchors at 1173 + 176 =
+    // 1349 (the 1173 table top of the first test), the caption at
+    // 1349 + 188 = 1537.
+    let dir = TempDir::new("cell-image-alpha");
+    let media = flat_png(4, 2, 4, 0x42);
+    let cell = image_paragraph("rIdMedia1") + &caption_paragraph();
+    let body = table_with_cell(&cell);
+    let composed = fixture(
+        &dir,
+        vec![("word/media/image1.png".to_string(), media)],
+        &body,
+    );
+    let reasons = match &composed.decision {
+        FallbackDecision::Convert => Vec::new(),
+        FallbackDecision::Fallback(list) => list.clone(),
+    };
+    assert!(
+        !reasons.is_empty(),
+        "a rejected cell image must report a fallback reason"
+    );
+    assert!(
+        reasons.iter().any(|reason| matches!(
+            &reason.feature,
+            Feature::Other(text) if text == "png: color type 4"
+        )),
+        "the reason names the PNG channel, got {reasons:?}"
+    );
+    assert!(
+        !reasons.iter().any(|reason| matches!(
+            &reason.feature,
+            Feature::Other(text) if text == "image in table cell"
+        )),
+        "the blind cell reason discharged (the table composed): {reasons:?}"
+    );
+    assert!(
+        composed.document.images.is_empty(),
+        "no XObject for a rejected PNG"
+    );
+    assert_eq!(baselines(&composed, 0), vec![896, 1349, 1537]);
+}
+
+#[test]
+fn cell_math_renders_its_atoms() {
+    // Errata T31c: the zones inside cells COMPOSED since T31c but
+    // the cell-line render dropped them (math: Vec::new()) — the
+    // atoms never drew (30231: LO 46 U+2192 arrows, we 33). The
+    // rendered line now carries the placed zone, its atoms on the
+    // cell box and their fonts remapped onto the MERGED table (the
+    // atom's font must be the italic face, not the body probe).
+    let dir = TempDir::new("cell-math-render");
+    let italic = ttf(&FaceSpec::math_italic());
+    let regular = ttf(&FaceSpec::math_regular());
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    dir.write("LiberationSerif-Italic.ttf", &italic);
+    dir.write("LiberationSerif.ttf", &regular);
+    let paragraph = r#"<w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p>"#;
+    let table = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
+            r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr></w:tbl>"#,
+        ),
+        paragraph
+    );
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(
+            &DocxSpec::a4(&["Body text"])
+                .with_extra_body(&table)
+                .with_styles(&styles()),
+        ),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the zone composes: {:?}",
+        composed.decision
+    );
+    let math_lines: Vec<_> = composed.document.pages[0]
+        .lines
+        .iter()
+        .filter(|line| !line.math.is_empty())
+        .collect();
+    assert_eq!(
+        math_lines.len(),
+        1,
+        "the cell zone renders on its line (the T31c errata)"
+    );
+    let zone = &math_lines[0].math[0];
+    assert!(!zone.atoms.is_empty(), "the zone carries its atoms");
+    for atom in &zone.atoms {
+        // The remap: the atom's font index must resolve to the
+        // italic face of the merged table, byte for byte.
+        assert_eq!(
+            composed.document.fonts[atom.font].bytes.as_ref(),
+            italic.as_slice(),
+            "the atom font is the remapped math-italic face"
+        );
+        assert!(
+            atom.x_tw.get() >= 700 && atom.x_tw.get() < 720 + 4000,
+            "the atom places in the cell box (the 720 content left \
+             carries the italic glyph's ink-origin bias), got {}",
+            atom.x_tw.get()
+        );
+    }
+}

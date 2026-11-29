@@ -425,15 +425,30 @@ pub fn assemble_document(
                         for run in &mut runs {
                             run.font = remap[run.font];
                         }
+                        // T31o (the cell-image law): the cell's image
+                        // line places through the same `w:jc` law as
+                        // the body figures. T31c errata (discovered
+                        // at the T31o passo 0): the cell's math
+                        // zones place too - they had composed since
+                        // T31c but this site dropped them, so the
+                        // zones never drew (30231: LO renders 46
+                        // U+2192 arrows, we rendered 33).
+                        let mut math =
+                            place_math(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw);
+                        for zone in &mut math {
+                            for atom in &mut zone.atoms {
+                                atom.font = remap[atom.font];
+                            }
+                        }
                         lines.push(RenderLine {
                             baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
                             runs,
-                            // T19: cell composition places no image
-                            // (the table-level reason already says so).
-                            images: Vec::new(),
-                            // T27b: nor a math zone (the table-level
-                            // reason of T27a owns it).
-                            math: Vec::new(),
+                            images: place_images(
+                                composed,
+                                placed.box_tw.x0_tw,
+                                placed.box_tw.width_tw,
+                            ),
+                            math,
                         });
                     }
                 }
@@ -1462,6 +1477,17 @@ pub(crate) fn compose_document(
                     // constructs) instead of the blind T27a walk - a
                     // zone that composes discharges its reason.
                     let mut cell_math: Vec<String> = Vec::new();
+                    // T31o: the image services - the cell images
+                    // intern into the WALK's XObject table (the
+                    // dedup law of the body) and their honest
+                    // reasons (the intern rejections, the non-inline
+                    // wraps) surface here, once per top-level table.
+                    let mut cell_images = CellImages {
+                        package,
+                        table: &mut images,
+                        reasons: Vec::new(),
+                        location: format!("body[{block_index}]"),
+                    };
                     let table_index = compose_table(
                         docx_table,
                         section_index,
@@ -1475,6 +1501,7 @@ pub(crate) fn compose_document(
                         Some(filo),
                         &mut tables,
                         &mut cell_math,
+                        &mut cell_images,
                     )?;
                     if let Some(index) = table_index {
                         if let Some(props) = &docx_table.props.floating {
@@ -1504,15 +1531,23 @@ pub(crate) fn compose_document(
                             location: format!("body[{block_index}]"),
                         });
                     }
-                }
-                // T19: an image inside a cell does not place (the
-                // declared perimeter) - the honest reason, once per
-                // table that carries one, nested tables included.
-                if table_carries_image(block) {
-                    fallback_reasons.push(FallbackReason {
-                        feature: Feature::Other("image in table cell".to_string()),
-                        location: format!("body[{block_index}]"),
-                    });
+                    // T31o (law L-CELLIMG): an inline image inside a
+                    // cell composes its own line - the body's own T19
+                    // law on the cell box - so the blind T19 reason
+                    // DISCHARGES when the table composed: the reasons
+                    // that stay are the cell composition's own (the
+                    // intern rejections and the non-inline wraps). A
+                    // table that did not compose at all (no grid)
+                    // keeps the blind reason - the model walk owns
+                    // it.
+                    if table_index.is_some() {
+                        fallback_reasons.append(&mut cell_images.reasons);
+                    } else if table_carries_image(block) {
+                        fallback_reasons.push(FallbackReason {
+                            feature: Feature::Other("image in table cell".to_string()),
+                            location: format!("body[{block_index}]"),
+                        });
+                    }
                 }
                 // T21a: a fn/en reference inside a cell renders
                 // nothing yet - the walk owns the honest reason at
@@ -3825,11 +3860,25 @@ impl ImageTable {
     }
 }
 
+/// T31o (law L-CELLIMG, the arXiv figure tables): the image services
+/// the cell composition shares with the body walk - the package the
+/// interning reads, the XObject table it interns into, and the
+/// honest reasons a cell image keeps (an intern rejection names its
+/// channel; a non-inline wrap keeps the cell reason, the
+/// anchored-shape laws being body-only). The location the reasons
+/// carry, once per top-level table.
+struct CellImages<'a> {
+    package: &'a Package,
+    table: &'a mut ImageTable,
+    reasons: Vec<FallbackReason>,
+    location: String,
+}
+
 /// The walk services a cell composition needs (T17c): what
 /// `compose_table` already holds, with the cell font table the
 /// isolation law keeps apart from the render fonts and the table
 /// vector the T22b nested tables intern into.
-struct CellContext<'a> {
+struct CellContext<'a, 'i, 'c> {
     styles: &'a Styles,
     store: &'a FontStore,
     shaper: &'a Shaper,
@@ -3840,6 +3889,13 @@ struct CellContext<'a> {
     /// out-of-perimeter constructs of every zone - composed or not -
     /// nested tables included. The table-level reason reads it.
     math_names: &'a mut Vec<String>,
+    /// T31o: the image services shared with the body walk - the
+    /// package, the XObject table and the honest reasons a cell
+    /// image keeps (the intern rejections and the non-inline wraps).
+    /// Two own lifetimes: the context borrows the services ('i) for
+    /// one composition while the services themselves borrow the
+    /// walk ('c - the inner lifetime is invariant, `&'c mut`).
+    images: &'i mut CellImages<'c>,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -3867,7 +3923,10 @@ struct CellContext<'a> {
 // intern-before-host law writes into (the T19 precedent on
 // `assemble_document`). T28h: the clamp frame and the floating
 // pair join (laws L1-L3). T28n: the pct base (the section's text
-// column) joins - the scaling law is top-level only.
+// column) joins - the scaling law is top-level only. T31o: the
+// image services join (the package, the XObject table and the
+// honest reasons - the cell images intern into the WALK's table,
+// the dedup law of the body).
 fn compose_table(
     table: &Table,
     section: usize,
@@ -3881,6 +3940,7 @@ fn compose_table(
     available_tw: Option<i32>,
     tables: &mut Vec<ComposedTable>,
     math_names: &mut Vec<String>,
+    images: &mut CellImages<'_>,
 ) -> Result<Option<usize>, EngineError> {
     if table.grid.is_empty() {
         return Ok(None);
@@ -4003,6 +4063,7 @@ fn compose_table(
                         fonts,
                         tables,
                         math_names,
+                        images,
                     },
                     section,
                     start_tw,
@@ -4267,7 +4328,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
 fn compose_cell_blocks(
     table: &Table,
     cell: &TableCell,
-    ctx: &mut CellContext<'_>,
+    ctx: &mut CellContext<'_, '_, '_>,
     section: usize,
     start_tw: i32,
     width_tw: i32,
@@ -4330,6 +4391,7 @@ fn compose_cell_blocks(
                     None,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
+                    &mut *ctx.images,
                 )? {
                     blocks.push(layout::CellBlock::Table(index));
                     // T28o law O1 (errata of the T28m M3c): the
@@ -4380,6 +4442,7 @@ fn compose_cell_blocks(
                     None,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
+                    &mut *ctx.images,
                 )? {
                     Some(index) => {
                         blocks.push(layout::CellBlock::Table(index));
@@ -4415,7 +4478,7 @@ fn paragraph_collapses(paragraph: &Paragraph) -> bool {
 fn compose_cell_paragraph(
     table: &Table,
     paragraph: &Paragraph,
-    ctx: &mut CellContext<'_>,
+    ctx: &mut CellContext<'_, '_, '_>,
     box_left_tw: i32,
     box_width_tw: i32,
     width_pt: f64,
@@ -4472,7 +4535,16 @@ fn compose_cell_paragraph(
     let segment_list = segments(paragraph);
     let mut graft: Option<(usize, i32)> = None;
     let mut produced = false;
+    // T31o: whether the PREVIOUS segment was an image that produced
+    // a line (its own image line, or the rejection pilcrow) - the
+    // trailing-empty skip below fires only then. A non-inline wrap
+    // produces nothing, so the empty segment that follows stays and
+    // keeps the paragraph in the layout (the T22f pattern).
+    let mut image_produced = false;
+    let mut prev_image_produced;
     for (number, segment) in segment_list.iter().enumerate() {
+        prev_image_produced = image_produced;
+        image_produced = false;
         // T28r law L-A: the empty segment a LEADING hard page break
         // opens costs no line - when the row lands whole on the page
         // the break opens (the real DDS1 INTERESSI shape, the fit
@@ -4485,18 +4557,21 @@ fn compose_cell_paragraph(
         {
             continue;
         }
-        // The body's trailing-empty-segment law, narrowed to the
-        // cell: an empty segment after a COMPOSED ZONE owns no line
-        // (the pilcrow would ride below the zone). After an image
-        // segment the empty segment stays - unlike the body, a cell
-        // image places no line of its own (T19), so the trailing
-        // segment is the paragraph's only line.
+        // The body's trailing-empty-segment law, mirrored to the
+        // cell: an empty segment after a COMPOSED ZONE or a PLACED
+        // IMAGE owns no line (the pilcrow would ride below the
+        // content). (T31c narrowed this to zones only because a
+        // cell image placed no line; T31o abrogates that narrowing -
+        // the image now owns its line. A non-inline wrap produces
+        // nothing: its trailing segment stays, keeping the paragraph
+        // in the layout - the T22f pattern.)
         if segment.chunks.is_empty()
             && segment.image.is_none()
             && segment.math.is_none()
             && !segment.closes_page
             && number > 0
-            && segment_list[number - 1].math.is_some()
+            && (segment_list[number - 1].math.is_some()
+                || (segment_list[number - 1].image.is_some() && prev_image_produced))
         {
             continue;
         }
@@ -4598,10 +4673,55 @@ fn compose_cell_paragraph(
             }
             continue;
         }
-        // T19: cell composition places no image - the
-        // table-level reason already says so, the segment
-        // contributes no line of its own.
-        if segment.image.is_some() {
+        // T31o (law L-CELLIMG, the arXiv figure tables): an INLINE
+        // image inside a cell composes its own line - the body's own
+        // T19 law verbatim (the unbreakable box, bottom on the
+        // baseline, the pilcrow's descent, single 0), the first line
+        // honoring the first-line box. The interning goes to the
+        // WALK's XObject table (the dedup law). A non-inline wrap
+        // (floating, textbox) keeps the honest cell reason - the
+        // anchored-shape laws are body-only, a declared lacuna with
+        // zero real instances. A rejected channel keeps the pilcrow
+        // line and the intern's typed reason (the body law).
+        if let Some(image_ref) = &segment.image {
+            match &image_ref.wrap {
+                WrapKind::Inline => {
+                    let width_tw = emu_to_twips(image_ref.dimensions.width.get());
+                    let height_tw = emu_to_twips(image_ref.dimensions.height.get());
+                    let first = if number == 0 {
+                        first_box.as_ref()
+                    } else {
+                        None
+                    };
+                    let found = ctx.images.table.intern(
+                        ctx.images.package,
+                        &image_ref.part,
+                        &ctx.images.location,
+                        &mut ctx.images.reasons,
+                    )?;
+                    match found {
+                        Some(index) => {
+                            let (flow, placed) =
+                                walk.image_line(index, width_tw, height_tw, first, fonts)?;
+                            flow_lines.push(flow);
+                            placed_lines.push(placed);
+                            image_produced = true;
+                        }
+                        None => {
+                            let (flow, placed) = walk.pilcrow(fonts)?;
+                            flow_lines.push(flow);
+                            placed_lines.push(placed);
+                            image_produced = true;
+                        }
+                    }
+                }
+                _ => {
+                    ctx.images.reasons.push(FallbackReason {
+                        feature: Feature::Other("image in table cell".to_string()),
+                        location: ctx.images.location.clone(),
+                    });
+                }
+            }
             continue;
         }
         // T18c: tabs inside cells keep the space mirror (a

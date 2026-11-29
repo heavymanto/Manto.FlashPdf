@@ -282,13 +282,38 @@ fn a_gray_alpha_png_is_an_honest_fallback() {
 }
 
 #[test]
-fn an_image_inside_a_table_cell_is_an_honest_fallback() {
-    // Cell composition (T17c) does not place images: the walk says
-    // so honestly instead of dropping the figure in silence. The
+fn an_anchored_image_inside_a_table_cell_is_an_honest_fallback() {
+    // T31o errata of the T19 pin: an INLINE image inside a cell now
+    // composes its own line (the body T19 law on the cell box) and
+    // converts — the old blind reason is gone. What stays honest is
+    // the non-inline wrap: the anchored-shape laws (T22d/T22f) are
+    // body-only, a declared lacuna with zero real instances. The
     // table itself is in vocabulary (no Feature::Table reason).
     let dir = TempDir::new("image-in-cell");
     let media = flat_png(2, 2, 2, 0x99);
-    let cell = format!(r#"<w:p>{}</w:p>"#, inline_drawing("rIdMedia1"));
+    let cell = concat!(
+        r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
+        r#"<w:r><w:drawing>"#,
+        r#"<wp:anchor behindDoc="0" distT="0" distB="0" distL="0" distR="0" "#,
+        r#"simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+        r#"<wp:simplePos x="0" y="0"/>"#,
+        r#"<wp:positionH relativeFrom="column"><wp:posOffset>2011680</wp:posOffset></wp:positionH>"#,
+        r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>822960</wp:posOffset></wp:positionV>"#,
+        r#"<wp:extent cx="1905000" cy="952500"/>"#,
+        r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+        r#"<wp:docPr id="2" name="Logo 2"/>"#,
+        r#"<wp:wrapNone/>"#,
+        r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+        r#"<pic:pic>"#,
+        r#"<pic:nvPicPr><pic:cNvPr id="2" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+        r#"<pic:blipFill><a:blip r:embed="rIdMedia1"/>"#,
+        r#"<a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+        r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/></a:xfrm>"#,
+        r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
+        r#"</pic:pic></a:graphicData></a:graphic>"#,
+        r#"</wp:anchor></w:drawing></w:r></w:p>"#,
+    )
+    .to_string();
     let body = table_with_cell(&cell);
     let composed = fixture(
         &dir,
@@ -296,19 +321,19 @@ fn an_image_inside_a_table_cell_is_an_honest_fallback() {
         &body,
     );
     let FallbackDecision::Fallback(reasons) = composed.decision else {
-        panic!("an image inside a table cell must report a fallback reason");
+        panic!("an anchored image inside a table cell must report a fallback reason");
     };
     assert!(
         reasons.iter().any(|reason| matches!(
             &reason.feature,
             Feature::Other(text) if text == "image in table cell"
         )),
-        "the reason names the cell image, got {reasons:?}"
+        "the reason names the non-inline cell image, got {reasons:?}"
     );
     assert!(
         !reasons
             .iter()
             .any(|reason| matches!(reason.feature, Feature::Table)),
-        "the table itself converts: only the image is out of perimeter"
+        "the table itself converts: only the anchored image is out of perimeter"
     );
 }
