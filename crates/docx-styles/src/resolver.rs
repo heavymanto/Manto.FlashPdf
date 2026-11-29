@@ -889,11 +889,19 @@ fn scan_references(pkg: &Package) -> Result<Vec<(RefKind, String)>, StylesError>
     // The header/footer parts, each once, in relationship order. A
     // referenced part missing from the package is the parser's
     // documented gap (the section renders nothing there): skipped
-    // here as well, never an error.
+    // here as well, never an error. The NOTES parts join them
+    // (T31k, law: the note paragraphs are document content - a
+    // style referenced only from `word/footnotes.xml` /
+    // `word/endnotes.xml` belongs to the closure; the certified
+    // corpus reaches its note styles through `w:link` edges or
+    // body references, the gap surfaced on the synthetic probes of
+    // the paper campaign).
     let mut seen = vec![document.name.clone()];
     for rel in pkg.relationships(&document.name)? {
-        if !matches!(rel.kind, RelKind::Header | RelKind::Footer)
-            || rel.mode != TargetMode::Internal
+        if !matches!(
+            rel.kind,
+            RelKind::Header | RelKind::Footer | RelKind::Footnotes | RelKind::Endnotes
+        ) || rel.mode != TargetMode::Internal
             || seen.contains(&rel.target)
         {
             continue;

@@ -29,7 +29,7 @@
 
 mod common;
 
-use common::{PACKAGE_RELS, STYLES_REL, THEME_REL, W_NS, zip_bytes};
+use common::{PACKAGE_RELS, STYLES_REL, W_NS, zip_bytes};
 use docx_model::{LineSpacing, parse};
 use docx_styles::Styles;
 use ooxml_pkg::Package;
