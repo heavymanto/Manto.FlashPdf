@@ -373,6 +373,50 @@ fn note_area_pulls_the_body_fit_floor_up() {
 }
 
 #[test]
+fn the_note_floor_reads_the_separator_ascent_not_the_notes() {
+    // T31m (law L-SEPASCENT, ratifica differita): the note-area
+    // floor sits one SEPARATOR-line ascent below the band - the
+    // separator paragraph renders at LibreOffice's built-in
+    // Footnote style (10 pt of the default serif, A = 178 tw),
+    // NOT at the first note's own effective ascent. Measured on
+    // the real 07725 (content stream: the 12 pt note lines with
+    // 7 pt superscript marks, the band 104 tw above the note box
+    // top - our band position is already the law - and the floor
+    // bracket band - (149..221] tw) crossing the real-shape
+    // probe's (163..187] at exactly A(10 pt) = 178; the driver of
+    // the p4/p5 residual (our floor ~80 tw below LO's flipped
+    // the deferral decisions on ~50-tw margins).
+    //
+    // Discriminator: the host paragraph (before 210, widow
+    // control off) walks baselines 1410..4710; the reference on
+    // line 0 brings a single-line note whose effective ascent is
+    // 200 tw (the probe face). The old law's floor is
+    // 4596 - 200 = 4396; the law's is 4596 - 178 = 4418. The
+    // eleventh line (baseline 4410) crosses the old floor but not
+    // the new one: it PLACES. The twelfth (4710) fails both.
+    let mut host = para_widow_off(lines(12));
+    host.spacing_before_tw = 210;
+    let doc = note_document(
+        vec![host],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        vec![reference(0, 0, 0)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(
+        baselines(&pages[0]),
+        vec![
+            1410, 1710, 2010, 2310, 2610, 2910, 3210, 3510, 3810, 4110, 4410
+        ],
+        "the eleventh line's baseline (4410) fits the separator-ascent floor (4418), not the note-ascent one (4396)"
+    );
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+}
+
+#[test]
 fn body_floor_lifts_one_note_ascent_above_the_separator() {
     // T21c law (leg-10 p6 diagnosis, `TMP\t22\fix3`), RE-PINNED by
     // the T31k stage 2a errata: the separator is itself a line of
