@@ -252,7 +252,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         rules: Vec::new(),
         tables: Vec::new(),
         footnotes: Vec::new(),
-        footnote_separator: None,
+        footnote_separators: Vec::new(),
         endnotes: Vec::new(),
         endnote_separator: None,
     };
@@ -323,7 +323,7 @@ fn every_page_takes_the_size_of_its_section() {
         rules: Vec::new(),
         tables: Vec::new(),
         footnotes: Vec::new(),
-        footnote_separator: None,
+        footnote_separators: Vec::new(),
         endnotes: Vec::new(),
         endnote_separator: None,
     };

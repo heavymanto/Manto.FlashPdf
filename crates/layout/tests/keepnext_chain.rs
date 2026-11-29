@@ -202,16 +202,21 @@ fn keepnext_chain_never_empties_the_page() {
 fn keepnext_follows_across_the_column_boundary() {
     // The legitimate half of the law (a pin: this must NOT change
     // with the fix). Two columns; the note reference rides the
-    // filler's line 5, so the fit floor is 4396 from there on.
-    // Column 0: the widow-off filler places 11 lines (line 10 at
-    // 4200; line 11 at 4500 goes over the floor) and the geometric
-    // break opens column 1. A (keepNext heading) re-anchors at the
-    // column-1 top (1200), B (keepLines, 11 lines) walks down until
-    // line 10 fails the floor again - the whole-move retreat fires
-    // and the chain pulls A out of column 0: the heading FOLLOWS
-    // its paragraph across the column boundary, and the block lands
-    // whole on page 2. Column 0 ends short with the filler; the
-    // page never empties.
+    // filler's line 5, so COLUMN 0's fit floor is 4396 from there
+    // on. Column 0: the widow-off filler places 11 lines (line 10
+    // at 4200; line 11 at 4500 goes over the floor) and the
+    // geometric break opens column 1.
+    //
+    // ERRATA (T31j, law L-NOTECOL): the note floor now applies
+    // ONLY to column 0 - the column of the reference. Column 1
+    // carries no note and keeps its full depth, so A (keepNext
+    // heading) re-anchors at the column-1 top (1200) and B
+    // (keepLines, 11 lines) fits whole below it (1800..4800): NO
+    // retreat fires, the block stays, and the page does not turn.
+    // (The pre-T31j reading had the floor on both columns, B's
+    // line 10 failing in column 1 too, the whole-move chain
+    // pulling A out - the heading following across the boundary
+    // to page 2.)
     let doc = note_document(
         vec![
             para_widow_off(lines(12)), // P1: filler, 11 lines fit
@@ -230,27 +235,23 @@ fn keepnext_follows_across_the_column_boundary() {
         vec![two_column_frame()],
     );
     let pages = run(&doc);
-    assert_eq!(pages.len(), 2);
-    // Page 1: the filler only - eleven lines in column 0 (last at
-    // 4200; line 11 goes over the note floor at 4396) plus line 11
-    // re-anchored at the column-1 top (1200) - and the footnote
-    // area of its reference.
+    assert_eq!(pages.len(), 1, "the freed column 1 holds the block");
+    // Page 1: the filler - eleven lines in column 0 (last at 4200;
+    // line 11 goes over column 0's note floor at 4396) re-anchored
+    // at the column-1 top (1200) - then A and B whole.
     let first = &pages[0];
-    assert_eq!(first.lines.len(), 12);
-    assert!(first.lines.iter().all(|l| l.paragraph == 0));
+    assert_eq!(first.lines.len(), 24);
+    assert!(first.lines.iter().all(|l| l.paragraph != 3));
     assert_eq!(first.lines[10].baseline_tw, 4200);
     assert_eq!(
         first.lines[11].baseline_tw, 1200,
         "line 11 re-anchors at the column-1 top"
     );
+    assert_eq!(first.lines[12].paragraph, 1, "A follows in column 1");
+    assert_eq!(first.lines[12].baseline_tw, 1500);
+    assert!(first.lines[13..].iter().all(|l| l.paragraph == 2));
+    assert_eq!(first.lines.last().unwrap().baseline_tw, 4800);
     assert_eq!(first.footnotes.len(), 1);
-    // Page 2: A followed the retreat - the heading tops the page
-    // and B is whole.
-    assert_eq!(pages[1].lines.len(), 12);
-    assert_eq!(pages[1].lines[0].paragraph, 1);
-    assert_eq!(pages[1].lines[0].baseline_tw, 1200);
-    assert!(pages[1].lines[1..].iter().all(|l| l.paragraph == 2));
-    assert_eq!(pages[1].lines.last().unwrap().baseline_tw, 4500);
 }
 
 /// The widow-off variant of the plain paragraph (clean geometric

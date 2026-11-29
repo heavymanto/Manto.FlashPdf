@@ -48,10 +48,12 @@ pub struct Page {
     /// output: the stack never re-enters the fit (the floor of
     /// the lacuna 1 law is computed at placement time, before).
     pub footnotes: Vec<PageLine>,
-    /// The footnote separator (I-06 amendment, T21b, laws L3/L4):
-    /// the black band above the first footnote line. `None` on a
-    /// page whose lines bring no footnote.
-    pub footnote_separator: Option<PageRule>,
+    /// The footnote separators (T21b laws L3/L4; the T31j
+    /// amendment, ratifica differita): one per NOTING COLUMN - in a
+    /// multi-column section each column that carries references
+    /// anchors its own note stack at its own bottom with its own
+    /// separator. Single-column pages carry at most one.
+    pub footnote_separators: Vec<PageRule>,
     /// The endnote lines of the page (I-06 amendment, T21b, law
     /// L7): the endnote area in flow after the last body block,
     /// possibly split across pages.

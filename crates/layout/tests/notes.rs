@@ -245,7 +245,7 @@ fn footnote_area_is_bottom_anchored_with_separator() {
     assert_eq!(note.box_tw.x0_tw, 1000);
     assert_eq!(note.box_tw.y0_tw, 4700);
     assert_eq!(note.box_tw.height_tw, 300);
-    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    assert_eq!(pages[0].footnote_separators, vec![separator(4596)]);
     assert!(pages[0].endnotes.is_empty());
     assert_eq!(pages[0].endnote_separator, None);
 }
@@ -273,7 +273,7 @@ fn footnote_stack_follows_the_body_rhythm() {
         footnote_triples(&pages[0]),
         vec![(2, 0, 4100), (2, 1, 4400), (3, 0, 4900)]
     );
-    assert_eq!(pages[0].footnote_separator, Some(separator(3796)));
+    assert_eq!(pages[0].footnote_separators, vec![separator(3796)]);
 }
 
 // --- L1: the page of the reference -----------------------------------------
@@ -296,10 +296,10 @@ fn footnote_lands_on_the_reference_page() {
     assert_eq!(baselines(&pages[0]).len(), 13);
     assert_eq!(baselines(&pages[0])[12], 4800);
     assert!(pages[0].footnotes.is_empty());
-    assert_eq!(pages[0].footnote_separator, None);
+    assert_eq!(pages[0].footnote_separators, Vec::new());
     assert_eq!(baselines(&pages[1]), vec![1200]);
     assert_eq!(footnote_triples(&pages[1]), vec![(1, 0, 4900)]);
-    assert_eq!(pages[1].footnote_separator, Some(separator(4596)));
+    assert_eq!(pages[1].footnote_separators, vec![separator(4596)]);
 }
 
 // --- lacuna 1: the dynamic floor -------------------------------------------
@@ -325,10 +325,10 @@ fn note_area_pulls_the_body_fit_floor_up() {
     assert_eq!(baselines(&pages[0]).len(), 11);
     assert_eq!(baselines(&pages[0])[10], 4200);
     assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
-    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    assert_eq!(pages[0].footnote_separators, vec![separator(4596)]);
     assert_eq!(baselines(&pages[1]), vec![1200]);
     assert!(pages[1].footnotes.is_empty());
-    assert_eq!(pages[1].footnote_separator, None);
+    assert_eq!(pages[1].footnote_separators, Vec::new());
 }
 
 #[test]
@@ -366,12 +366,12 @@ fn body_floor_lifts_one_note_ascent_above_the_separator() {
     // The note area itself is unchanged: bottom-anchored, separator
     // at 4596 (the law lifts the floor, never the separator).
     assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
-    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    assert_eq!(pages[0].footnote_separators, vec![separator(4596)]);
     // Page 2: the two moved lines, fresh-page anchor (the before is
     // suppressed at page start), no note area.
     assert_eq!(baselines(&pages[1]), vec![1200, 1500]);
     assert!(pages[1].footnotes.is_empty());
-    assert_eq!(pages[1].footnote_separator, None);
+    assert_eq!(pages[1].footnote_separators, Vec::new());
 }
 
 #[test]
@@ -391,7 +391,7 @@ fn body_fit_is_unchanged_without_references() {
     assert_eq!(baselines(&pages[0]).len(), 12);
     assert_eq!(baselines(&pages[0])[11], 4500);
     assert!(pages[0].footnotes.is_empty());
-    assert_eq!(pages[0].footnote_separator, None);
+    assert_eq!(pages[0].footnote_separators, Vec::new());
 }
 
 #[test]
@@ -427,7 +427,7 @@ fn table_placement_respects_the_note_floor() {
     assert_eq!(pages[0].tables[0].rows[0].top_tw, 1300);
     assert_eq!(pages[0].tables[0].rows[0].height_tw, 310);
     assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
-    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    assert_eq!(pages[0].footnote_separators, vec![separator(4596)]);
     // Page 2: the re-opened row at the page top, no note area
     // (the reference line stayed on page 1).
     assert!(pages[1].lines.is_empty());
@@ -438,7 +438,7 @@ fn table_placement_respects_the_note_floor() {
     assert!(row.continuation);
     assert_eq!(row.lines[0].baseline_tw, 1210);
     assert!(pages[1].footnotes.is_empty());
-    assert_eq!(pages[1].footnote_separator, None);
+    assert_eq!(pages[1].footnote_separators, Vec::new());
 }
 
 /// The table fixture of the tables.rs suite: border 10 tw, left
@@ -514,7 +514,7 @@ fn endnote_area_flows_after_the_body() {
     assert_eq!(note.box_tw.y0_tw, 1600);
     assert_eq!(pages[0].endnote_separator, Some(separator(1496)));
     assert!(pages[0].footnotes.is_empty());
-    assert_eq!(pages[0].footnote_separator, None);
+    assert_eq!(pages[0].footnote_separators, Vec::new());
 }
 
 #[test]
@@ -556,7 +556,7 @@ fn footnote_and_endnote_areas_coexist() {
     let pages = run(&doc);
     assert_eq!(pages.len(), 1);
     assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
-    assert_eq!(pages[0].footnote_separator, Some(separator(4596)));
+    assert_eq!(pages[0].footnote_separators, vec![separator(4596)]);
     assert_eq!(endnote_triples(&pages[0]), vec![(2, 0, 1800)]);
     assert_eq!(pages[0].endnote_separator, Some(separator(1496)));
 }

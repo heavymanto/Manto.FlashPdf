@@ -454,10 +454,12 @@ pub fn assemble_document(
             let mut rules: Vec<RenderRule> = page.rules.iter().map(to_render_rule).collect();
             // T21b (laws L3/L4): the separator bands of the note
             // areas ride the same rule channel as the pBdr strokes
-            // - a 10-twip black band is a rule like any other.
-            for rule in [&page.footnote_separator, &page.endnote_separator]
-                .into_iter()
-                .flatten()
+            // - a 10-twip black band is a rule like any other. The
+            // T31j amendment: one separator per NOTING column.
+            for rule in page
+                .footnote_separators
+                .iter()
+                .chain([&page.endnote_separator].into_iter().flatten())
             {
                 rules.push(to_render_rule(rule));
             }

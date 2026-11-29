@@ -35,8 +35,7 @@
 //! column's left edge with one page-wide floor.
 
 use layout::{
-    CellParagraphFlow, Document, FlowBlock, LineFlow, LineNoteRef, NoteFlow, Notes,
-    ParagraphFlow, SectionFrame, paginate,
+    Document, LineFlow, LineNoteRef, NoteFlow, Notes, ParagraphFlow, SectionFrame, paginate,
 };
 use shaping::{LineMetrics, LineRule};
 
@@ -98,29 +97,47 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     }
 }
 
-/// A 24-line body paragraph (widow control off): line 3 carries
-/// the col1 reference, line 16 the col2 one. One one-line note
-/// each, numbered by reference order.
-fn document() -> Document {
-    let body = vec![para(lines(24))];
-    let tail = vec![para(lines(1)), para(lines(1))];
+/// The note-carrying document: a `body_lines`-line paragraph
+/// (widow control off) whose refs ride `col1_line` (column 1) and,
+/// when `col2_line` is Some, a later line (column 2). One one-line
+/// note per reference, numbered by reference order.
+fn document(body_lines: usize, col1_line: usize, col2_line: Option<usize>) -> Document {
+    let body = vec![para(lines(body_lines))];
     let start = body.len();
     let mut paragraphs = body;
-    paragraphs.extend(tail);
+    let mut footnotes = Vec::new();
+    let mut refs = Vec::new();
+    let mut tail = 0;
+    refs.push(LineNoteRef {
+        paragraph: 0,
+        line: col1_line,
+        footnote: 0,
+    });
+    footnotes.push(NoteFlow {
+        paragraphs: vec![start],
+    });
+    paragraphs.push(para(lines(1)));
+    tail += 1;
+    if let Some(line) = col2_line {
+        refs.push(LineNoteRef {
+            paragraph: 0,
+            line,
+            footnote: tail,
+        });
+        footnotes.push(NoteFlow {
+            paragraphs: vec![start + tail],
+        });
+        paragraphs.push(para(lines(1)));
+    }
     Document {
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
         notes: Notes {
             start,
-            footnotes: vec![NoteFlow { paragraphs: vec![start] }, NoteFlow {
-                paragraphs: vec![start + 1],
-            }],
+            footnotes,
             endnotes: Vec::new(),
-            refs: vec![
-                LineNoteRef { paragraph: 0, line: 3, footnote: 0 },
-                LineNoteRef { paragraph: 0, line: 16, footnote: 1 },
-            ],
+            refs,
         },
         paragraphs,
         tables: Vec::new(),
@@ -134,15 +151,18 @@ fn run(doc: &Document) -> Vec<layout::Page> {
 
 #[test]
 fn each_note_lands_in_the_column_of_its_reference() {
-    // Col1 carries the reference on line 3, col2 the one on line
-    // 16 (col1 holds 11 lines above the note floor, so line 16 is
-    // col2's 6th line). The law: note 0 (1 line) bottom-anchors
+    // Both columns carry a reference (line 3 in col1, line 16 in
+    // col2 - col1 holds 11 lines above its note floor, so line 16
+    // is col2's 6th line). The law: note 0 (1 line) bottom-anchors
     // in COL1 - x0 1000, baseline 4900 - and note 1 in COL2 - x0
-    // 4200, baseline 4900.
-    let mut doc = document();
+    // 4200, baseline 4900. Col1 fills 11 lines (the 12th bottom
+    // 4600 crosses the floor 4396) and col2, whose own reference
+    // raises its floor from line 16 on, fills its own 11 lines:
+    // 22 body lines, one page.
+    let mut doc = document(22, 3, Some(16));
     doc.paragraphs[0].widow_control = false;
     let pages = run(&doc);
-    assert_eq!(pages.len(), 1, "24 lines fit one 2-column page");
+    assert_eq!(pages.len(), 1, "22 lines fit one 2-column page");
     let page = &pages[0];
     let notes: Vec<(i32, i32)> = page
         .footnotes
@@ -154,17 +174,24 @@ fn each_note_lands_in_the_column_of_its_reference() {
         vec![(1000, 4900), (4200, 4900)],
         "each note bottom-anchors in its reference's column"
     );
+    assert_eq!(
+        page.footnote_separators.len(),
+        2,
+        "one separator per noting column"
+    );
 }
 
 #[test]
 fn the_body_floor_rises_only_on_the_noting_column() {
-    // Col1's note stack (1 line + separator, the separator top at
-    // 4596) leaves room for 11 body lines (the 12th baseline 4500
-    // + D 100 = 4600 exceeds it); col2 carries NO note and fills
-    // to its full 13 lines (baselines 1200..4800).
-    let mut doc = document();
+    // Only col1 carries a reference (line 3): col1's note stack (1
+    // line + separator, the floor at 4396) leaves room for 11 body
+    // lines (the 12th baseline 4500 + D 100 = 4600 crosses it);
+    // col2 carries NO note and keeps its full depth - 13 lines
+    // (baselines 1200..4800). All 24 lines place on one page.
+    let mut doc = document(24, 3, None);
     doc.paragraphs[0].widow_control = false;
     let pages = run(&doc);
+    assert_eq!(pages.len(), 1, "the freed column 2 holds the rest");
     let page = &pages[0];
     let col1: Vec<i32> = page
         .lines
@@ -182,9 +209,10 @@ fn the_body_floor_rises_only_on_the_noting_column() {
     assert_eq!(*col1.last().unwrap(), 4200, "the 11th line at 4200");
     assert_eq!(col2.len(), 13, "col2 fills to the full bottom");
     assert_eq!(*col2.last().unwrap(), 4800, "the 13th line at 4800");
+    assert_eq!(page.lines.len(), 24, "all 24 lines place on the page");
     assert_eq!(
-        page.lines.len(),
-        24,
-        "all 24 lines place on the page"
+        page.footnote_separators.len(),
+        1,
+        "only the noting column carries a separator"
     );
 }

@@ -709,42 +709,60 @@ fn note_separator(first_line_top: i32, text_left: i32) -> PageRule {
 /// the notes the page's surviving references bring, bottom-
 /// anchored so the last line's content bottom sits on the
 /// effective area bottom (L2), plus the separator above it.
+/// The footnote areas of one page (T21b laws L1-L4, the T31j
+/// per-column amendment): the notes grouped by the COLUMN that
+/// carries their reference, each stack bottom-anchored in its own
+/// column so the last line's content bottom sits on that column's
+/// effective area bottom (L2), plus one separator per noting
+/// column above its stack. Single-column sections have one column
+/// - the pre-T31j behavior unchanged.
 fn footnote_area(
     doc: &Document,
-    body_pairs: &[(usize, usize)],
+    body_lines: &[PageLine],
     area_bottom: i32,
-    text_left: i32,
-) -> (Vec<PageLine>, Option<PageRule>) {
-    let flows = page_footnotes(doc, body_pairs);
-    if flows.is_empty() {
-        return (Vec::new(), None);
+    frame: &SectionFrame,
+) -> (Vec<PageLine>, Vec<PageRule>) {
+    let mut notes = Vec::new();
+    let mut separators = Vec::new();
+    for column in 0..frame.column_count {
+        let column_left = frame.column_left_tw(column);
+        let column_right = column_left + frame.column_width_tw;
+        let pairs: Vec<(usize, usize)> = body_lines
+            .iter()
+            .filter(|line| line.box_tw.x0_tw >= column_left && line.box_tw.x0_tw < column_right)
+            .map(|line| (line.paragraph, line.line))
+            .collect();
+        let flows = page_footnotes(doc, &pairs);
+        if flows.is_empty() {
+            continue;
+        }
+        let pairs = footnote_pairs(doc, &flows);
+        let (baselines, bottom) = note_baselines(doc, &pairs);
+        let shift = area_bottom - bottom;
+        for (&(pi, li), &relative) in pairs.iter().zip(&baselines) {
+            let para = &doc.paragraphs[pi];
+            let line = &para.lines[li];
+            let eff = effective_metrics(&para.line_rule, line);
+            let baseline = relative + shift;
+            notes.push(PageLine {
+                paragraph: pi,
+                line: li,
+                baseline_tw: baseline,
+                box_tw: Box {
+                    x0_tw: column_left + line.box_left_tw,
+                    y0_tw: baseline - ascent_tw(&eff),
+                    width_tw: line.box_width_tw,
+                    height_tw: ascent_tw(&eff) + descent_tw(&eff),
+                },
+            });
+        }
+        let (fp, fl) = pairs[0];
+        let first_para = &doc.paragraphs[fp];
+        let first_eff = effective_metrics(&first_para.line_rule, &first_para.lines[fl]);
+        let first_top = baselines[0] + shift - ascent_tw(&first_eff);
+        separators.push(note_separator(first_top, column_left));
     }
-    let pairs = footnote_pairs(doc, &flows);
-    let (baselines, bottom) = note_baselines(doc, &pairs);
-    let shift = area_bottom - bottom;
-    let mut lines = Vec::with_capacity(pairs.len());
-    for (&(pi, li), &relative) in pairs.iter().zip(&baselines) {
-        let para = &doc.paragraphs[pi];
-        let line = &para.lines[li];
-        let eff = effective_metrics(&para.line_rule, line);
-        let baseline = relative + shift;
-        lines.push(PageLine {
-            paragraph: pi,
-            line: li,
-            baseline_tw: baseline,
-            box_tw: Box {
-                x0_tw: text_left + line.box_left_tw,
-                y0_tw: baseline - ascent_tw(&eff),
-                width_tw: line.box_width_tw,
-                height_tw: ascent_tw(&eff) + descent_tw(&eff),
-            },
-        });
-    }
-    let (fp, fl) = pairs[0];
-    let first_para = &doc.paragraphs[fp];
-    let first_eff = effective_metrics(&first_para.line_rule, &first_para.lines[fl]);
-    let first_top = baselines[0] + shift - ascent_tw(&first_eff);
-    (lines, Some(note_separator(first_top, text_left)))
+    (notes, separators)
 }
 
 /// The physical number of the fresh page a retreated block lands
@@ -944,12 +962,7 @@ fn close_page(
     let rules = page_rules(doc, &lines);
     let frame = &doc.sections[section];
     let (_, area_bottom) = effective_area(frame, page_first, page_number);
-    let body_pairs: Vec<(usize, usize)> = lines
-        .iter()
-        .map(|placed| (placed.paragraph, placed.line))
-        .collect();
-    let (footnotes, footnote_separator) =
-        footnote_area(doc, &body_pairs, area_bottom, frame.text_left_tw);
+    let (footnotes, footnote_separators) = footnote_area(doc, &lines, area_bottom, frame);
     // The endnote separator (laws L3/L4): only the page where the
     // endnote area opens carries it - the page whose first
     // endnote line is the first line of the first endnote flow.
@@ -976,7 +989,7 @@ fn close_page(
         rules,
         tables,
         footnotes,
-        footnote_separator,
+        footnote_separators,
         endnotes,
         endnote_separator,
         anchored_images: Vec::new(),
@@ -2336,12 +2349,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // T21b fix: include refs from the current paragraph
                     // at or before the current line (fixes leg-10 late
                     // [S9] jump without breaking early-line floor).
+                    // T31j (law L-NOTECOL): the floor is per COLUMN -
+                    // only the references whose line sits in the
+                    // current column raise it (the note area anchors
+                    // to the column of the reference; a range match,
+                    // because indented lines carry their own
+                    // box_left_tw).
                     let mut fit_bottom = area_bottom;
                     if !doc.notes.refs.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
-                        // Add refs from already-placed lines on this page.
+                        let col_lo = frame.column_left_tw(column.current);
+                        let col_hi = col_lo + frame.column_width_tw;
+                        // Refs from the lines already placed in THIS
+                        // column of the page.
                         for placed in &current {
                             if let Placed::Line(line) = placed {
+                                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                                    continue;
+                                }
                                 for r in &doc.notes.refs {
                                     if r.paragraph == line.paragraph && r.line == line.line {
                                         pairs.push((r.paragraph, r.line));
@@ -2349,15 +2374,26 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 }
                             }
                         }
-                        // Add refs from the current paragraph: if this is the
-                        // first line (li == 0), include ALL refs for this
-                        // paragraph (host paragraph law); otherwise only up to
-                        // the current line (incremental within paragraph).
+                        // Refs of the current paragraph. Single-column
+                        // (T21b): the lookahead - if this is the first
+                        // line (li == 0), ALL the paragraph's refs
+                        // count (host paragraph law, leg-10 [S9]);
+                        // otherwise the refs up to the current line
+                        // (incremental within paragraph). Multi-column
+                        // (T31j): only the candidate's own line counts
+                        // here - the paragraph's earlier lines of THIS
+                        // column are collected above, and the lines of
+                        // the other columns own their own floor.
                         for r in &doc.notes.refs {
-                            if r.paragraph == pi
-                                && (li == 0 || r.line <= li)
-                                && !pairs.contains(&(r.paragraph, r.line))
-                            {
+                            if r.paragraph != pi {
+                                continue;
+                            }
+                            let counts = if frame.column_count == 1 {
+                                li == 0 || r.line <= li
+                            } else {
+                                r.line == li
+                            };
+                            if counts && !pairs.contains(&(r.paragraph, r.line)) {
                                 pairs.push((r.paragraph, r.line));
                             }
                         }
@@ -2843,8 +2879,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     let mut fit_bottom = area_bottom;
                     if !doc.notes.refs.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
+                        // T31j (law L-NOTECOL): only the current
+                        // column's references raise this column's
+                        // floor (a range match - indented lines carry
+                        // their own box_left_tw).
+                        let col_lo = frame.column_left_tw(column.current);
+                        let col_hi = col_lo + frame.column_width_tw;
                         for placed in &current {
                             if let Placed::Line(line) = placed {
+                                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                                    continue;
+                                }
                                 for r in &doc.notes.refs {
                                     if r.paragraph == line.paragraph && r.line == line.line {
                                         pairs.push((r.paragraph, r.line));
