@@ -1929,6 +1929,13 @@ impl Finestra {
                                 .fill(self.token.field)
                                 .inner_margin(egui::Margin::symmetric(16, 9))
                                 .show(ui, |ui| {
+                                    // The strip speaks the WHOLE card
+                                    // width (a Frame sizes on its
+                                    // content - without this the
+                                    // field ended where the columns
+                                    // ended and the rest of the row
+                                    // read white).
+                                    ui.set_min_width(ui.available_width());
                                     ui.horizontal(|ui| {
                                         // The slots speak the CLIP, not
                                         // the available width - a wide
@@ -2010,6 +2017,11 @@ impl Finestra {
                                                         0, 6,
                                                     ))
                                                     .show(ui, |ui| {
+                                                        // The warnSoft rides the
+                                                        // whole card width too.
+                                                        ui.set_min_width(
+                                                            ui.available_width(),
+                                                        );
                                                         ui.horizontal(|ui| {
                                                             // The document cell: the
                                                             // name 500 and the folder
@@ -2864,7 +2876,13 @@ impl Finestra {
                         ui.add_space(8.0);
                         let mut sovrascrive = !self.salta_esistenti;
                         ui.scope(|ui| {
+                            // The mockup column: the title and the
+                            // description 2 px apart - the checkbox
+                            // row rides a COMPACT height (the default
+                            // 36 px interact_size read as a distant
+                            // description in the user review).
                             ui.style_mut().spacing.item_spacing.y = 2.0;
+                            ui.style_mut().spacing.interact_size.y = 20.0;
                             let casella = ui
                                 .checkbox(
                                     &mut sovrascrive,
@@ -2919,6 +2937,7 @@ impl Finestra {
                         };
                         ui.scope(|ui| {
                             ui.style_mut().spacing.item_spacing.y = 2.0;
+                            ui.style_mut().spacing.interact_size.y = 20.0;
                             let casella = ui
                                 .add_enabled(
                                     !accanto,
