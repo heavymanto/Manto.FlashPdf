@@ -92,7 +92,7 @@ fn content_types(styles: bool, theme: bool, numbering: bool) -> String {
     xml
 }
 
-const PACKAGE_RELS: &str = concat!(
+pub const PACKAGE_RELS: &str = concat!(
     r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
     r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
     r#"<Relationship Id="rId1" "#,
