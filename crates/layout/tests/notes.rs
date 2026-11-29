@@ -220,6 +220,47 @@ fn separator(top: i32) -> PageRule {
 // --- L2/L3/L4: the bottom anchor and the separator -------------------------
 
 #[test]
+fn the_note_floor_tests_the_baseline_not_the_bottom() {
+    // T31k stage 2a (law L-NOTEFLOOR, ratifica differita): LO's
+    // fit against the note-area floor reads the BASELINE, not
+    // `baseline + descent` - measured on the real 2512.07725v1 p3
+    // (content stream, `rhythm_both.py`): LO places the line whose
+    // BOTTOM crosses the floor while its baseline stays under it;
+    // our bottom-form test dropped exactly one body descent (the
+    // 44-twip miss that the widow rule then amplified into two
+    // moved lines). The probe sweep confirms the baseline-form
+    // bracket (`floor_exact.py`: floor = band top - the separator
+    // line's ascent, in baseline form).
+    //
+    // Discriminator: the host paragraph (before 150, widow control
+    // off) walks baselines 1350..4650; the reference on line 0
+    // pulls the floor to 4396 from the start. The eleventh line
+    // (baseline 4350, bottom 4450) crosses the floor with its
+    // bottom but not with its baseline: it PLACES. The twelfth
+    // (4650) fails both and moves to page 2.
+    let mut host = para_widow_off(lines(12));
+    host.spacing_before_tw = 150;
+    let doc = note_document(
+        vec![host],
+        vec![note_para(lines(1), 0)],
+        vec![flow(&[1])],
+        Vec::new(),
+        vec![reference(0, 0, 0)],
+    );
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(
+        baselines(&pages[0]),
+        vec![
+            1350, 1650, 1950, 2250, 2550, 2850, 3150, 3450, 3750, 4050, 4350
+        ],
+        "the line whose baseline fits the floor places (bottom-form would stop at 4050)"
+    );
+    assert_eq!(baselines(&pages[1]), vec![1200]);
+    assert_eq!(footnote_triples(&pages[0]), vec![(1, 0, 4900)]);
+}
+
+#[test]
 fn footnote_area_is_bottom_anchored_with_separator() {
     // One body line (baseline 1200) carrying one reference to a
     // single-line footnote. The stack laid from a virtual top of 0
