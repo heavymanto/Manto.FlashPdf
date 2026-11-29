@@ -1698,7 +1698,12 @@ impl Finestra {
                 .frame(
                     egui::Frame::NONE
                         .fill(self.token.bg)
-                        .inner_margin(egui::Margin::symmetric(24, 20)),
+                        .inner_margin(egui::Margin {
+                            left: 20,
+                            right: 24,
+                            top: 20,
+                            bottom: 20,
+                        }),
                 )
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1722,48 +1727,56 @@ impl Finestra {
         // a detailed list with four fixed slots (280/110/90/400, the
         // T15e column widths). A cell longer than its slot is cut at
         // the slot edge (truncate), it cannot push the next column.
-        egui::CentralPanel::default().show(ctx, |ui| {
-            if self.preferenze.layout == Layout::SingleScreen {
-                // The metric tiles of the Single screen (§6.2), then
-                // the four-column carving of the list.
-                self.le_metriche(ui);
-                ui.add_space(6.0);
-                riga_della_lista(
-                    ui,
-                    [
-                        self.tr.column_document(),
-                        self.tr.column_status(),
-                        self.tr.column_time(),
-                        self.tr.column_reasons(),
-                    ],
-                );
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .id_salt("lista-documenti")
-                    .animated(false)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        for row in self.session.rows() {
-                            if !self.riga_visibile(row) {
-                                continue;
+        // The body (mockup): padding 20/24 around the cards, gap 20
+        // between the list and the Output panel.
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(self.token.bg)
+                    .inner_margin(egui::Margin::symmetric(24, 20)),
+            )
+            .show(ctx, |ui| {
+                if self.preferenze.layout == Layout::SingleScreen {
+                    // The metric tiles of the Single screen (§6.2), then
+                    // the four-column carving of the list.
+                    self.le_metriche(ui);
+                    ui.add_space(6.0);
+                    riga_della_lista(
+                        ui,
+                        [
+                            self.tr.column_document(),
+                            self.tr.column_status(),
+                            self.tr.column_time(),
+                            self.tr.column_reasons(),
+                        ],
+                    );
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .id_salt("lista-documenti")
+                        .animated(false)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            for row in self.session.rows() {
+                                if !self.riga_visibile(row) {
+                                    continue;
+                                }
+                                let tempo = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
+                                let motivo = row.reason.clone().unwrap_or_default();
+                                let stato = self.tr.row_status(&row.status);
+                                riga_della_lista(ui, [&row.name, stato, &tempo, &motivo]);
                             }
-                            let tempo = row.ms.map(|ms| format!("{ms} ms")).unwrap_or_default();
-                            let motivo = row.reason.clone().unwrap_or_default();
-                            let stato = self.tr.row_status(&row.status);
-                            riga_della_lista(ui, [&row.name, stato, &tempo, &motivo]);
-                        }
-                    });
-            } else {
-                // The wizard (UX05 §5): one step at a time over the
-                // same state.
-                match self.passo_corrente() {
-                    PassoWizard::Uno => self.zona_del_drop(ui),
-                    PassoWizard::Revisione => self.revisione(ui, schermo_stretto),
-                    PassoWizard::Conversione => self.scheda_della_conversione(ui),
-                    PassoWizard::Riepilogo => self.riepilogo(ui),
+                        });
+                } else {
+                    // The wizard (UX05 §5): one step at a time over the
+                    // same state.
+                    match self.passo_corrente() {
+                        PassoWizard::Uno => self.zona_del_drop(ui),
+                        PassoWizard::Revisione => self.revisione(ui, schermo_stretto),
+                        PassoWizard::Conversione => self.scheda_della_conversione(ui),
+                        PassoWizard::Riepilogo => self.riepilogo(ui),
+                    }
                 }
-            }
-        });
+            });
         // The typed message of the popup, if one is open.
         if let Some(testo) = self.messaggio.clone() {
             egui::Window::new(crate::texts::TITLE)
