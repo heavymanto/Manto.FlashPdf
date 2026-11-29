@@ -65,6 +65,17 @@ impl Scratch {
         fs::write(&path, b"placeholder").expect("the seed writes");
         path
     }
+
+    /// A separate destination folder (optionally carrying one PDF
+    /// seed - the clear-destination cases).
+    fn destinazione(&self, pdf: Option<&str>) -> PathBuf {
+        let dir = self.root.join("dest");
+        fs::create_dir_all(&dir).expect("the destination builds");
+        if let Some(nome) = pdf {
+            fs::write(dir.join(nome), b"pdf").expect("the seed writes");
+        }
+        dir
+    }
 }
 
 impl Drop for Scratch {
@@ -396,13 +407,30 @@ fn the_output_panel_speaks_on_the_right() {
         "Overwrite existing PDFs",
         "If off, files with the same name are skipped",
         "Clear destination folder first",
-        "Existing PDFs are moved to the Recycle Bin",
+        // §8.1/light-07: next to the documents the DESCRIPTION gives
+        // way to the info note (the oracle follows the mockup).
+        "Not available when PDFs are saved next to their documents",
     ] {
         assert!(
-            testi.iter().any(|t| t == atteso),
+            testi.iter().any(|t| t.contains(atteso)),
             "the Output panel carries {atteso:?}: {testi:?}"
         );
     }
+    // The separate destination brings the description BACK (the
+    // options speak in their cases - the user's review, 29 nov 2026).
+    let destinazione = d.destinazione(Some("vecchio.pdf"));
+    f.uscita_scelta(&destinazione);
+    let out = largo(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    let descrizione = testi.iter().any(|t| t.contains("Existing PDFs are moved"));
+    assert!(
+        descrizione,
+        "a separate destination speaks the clear description: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t.contains("Not available")),
+        "the note leaves when the flag can speak: {testi:?}"
+    );
 }
 
 #[test]

@@ -2831,34 +2831,50 @@ impl Finestra {
                                 }
                             },
                         );
-                        // The existing-files flags (┬º5.2/┬º8.1).
+                        // The existing-files flags (§5.2/§8.1). The
+                        // mockup (light-02): each flag is a flex
+                        // column - the title at 500/13, the
+                        // description 12 muted TWO PIXELS below it,
+                        // INDENTED past the checkbox (aligned with
+                        // the title text, not with the box).
                         ui.label(
                             egui::RichText::new(self.tr.existing_title())
                                 .size(12.0)
                                 .color(self.token.muted),
                         );
-                        ui.add_space(4.0);
+                        ui.add_space(8.0);
                         let mut sovrascrive = !self.salta_esistenti;
-                        // The descriptions stay VISIBLE (the designer line,
-                        // mockup 4.5: title 500/13, description 12 muted
-                        // below) - the tooltip experiment is over.
-                        if ui
-                            .checkbox(
-                                &mut sovrascrive,
-                                egui::RichText::new(self.tr.existing_overwrite())
-                                    .size(13.0)
-                                    .color(self.token.text),
-                            )
-                            .on_hover_text(self.tr.existing_overwrite_desc())
-                            .changed()
-                        {
-                            self.imposta_salta_esistenti(!sovrascrive);
-                        }
-                        ui.label(
-                            egui::RichText::new(self.tr.existing_overwrite_desc())
-                                .size(12.0)
-                                .color(self.token.muted),
-                        );
+                        ui.scope(|ui| {
+                            ui.style_mut().spacing.item_spacing.y = 2.0;
+                            let casella = ui
+                                .checkbox(
+                                    &mut sovrascrive,
+                                    egui::RichText::new(self.tr.existing_overwrite())
+                                        .size(13.0)
+                                        .color(self.token.text),
+                                )
+                                .on_hover_text(self.tr.existing_overwrite_desc());
+                            // The indent past the checkbox: the icon
+                            // and its gap (the rect of the checkbox
+                            // speaks SCREEN coordinates - using its
+                            // left would demand a screen-wide row and
+                            // blow up the panel).
+                            let rientro = ui.spacing().icon_width + ui.spacing().icon_spacing;
+                            if casella.changed() {
+                                self.imposta_salta_esistenti(!sovrascrive);
+                            }
+                            ui.horizontal_wrapped(|ui| {
+                                ui.add_space(rientro);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(self.tr.existing_overwrite_desc())
+                                            .size(12.0)
+                                            .color(self.token.muted),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                        });
                         ui.add_space(12.0);
                         // §8.1: the clear flag refuses next to the documents
                         // AND when the destination holds one of the sources
@@ -2882,43 +2898,53 @@ impl Finestra {
                                 .size(13.0)
                                 .color(self.token.text)
                         };
-                        let casella = ui
-                            .add_enabled(
-                                !accanto,
-                                egui::Checkbox::new(&mut pulisce, etichetta_pulisce),
-                            )
-                            .on_hover_text(self.tr.existing_clear_desc());
-                        if casella.changed() {
-                            self.imposta_svuota_destinazione(pulisce);
-                        }
-                        ui.label(
-                            egui::RichText::new(self.tr.existing_clear_desc())
-                                .size(12.0)
-                                .color(self.token.muted),
-                        );
-                        if accanto {
-                            // The mockup note: the info circle at 14
-                            // beside the 12 px muted word. The row
-                            // WRAPS (a bare horizontal would stretch
-                            // the panel and cull the list rows).
-                            ui.add_space(6.0);
+                        ui.scope(|ui| {
+                            ui.style_mut().spacing.item_spacing.y = 2.0;
+                            let casella = ui
+                                .add_enabled(
+                                    !accanto,
+                                    egui::Checkbox::new(&mut pulisce, etichetta_pulisce),
+                                )
+                                .on_hover_text(self.tr.existing_clear_desc());
+                            let rientro = ui.spacing().icon_width + ui.spacing().icon_spacing;
+                            if casella.changed() {
+                                self.imposta_svuota_destinazione(pulisce);
+                            }
+                            // When the flag refuses, the mockup note
+                            // REPLACES the description (light-07): the
+                            // info circle at 14 beside the 12 px muted
+                            // word. The row WRAPS (a bare horizontal
+                            // would stretch the panel and cull the
+                            // list rows).
                             ui.horizontal_wrapped(|ui| {
-                                let (info, _) = ui.allocate_exact_size(
-                                    egui::vec2(14.0, 14.0),
-                                    egui::Sense::hover(),
-                                );
-                                tratto::info(ui.painter(), info, self.token.muted);
-                                ui.add_space(6.0);
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(self.tr.existing_clear_disabled())
-                                            .size(12.0)
-                                            .color(self.token.muted),
-                                    )
-                                    .wrap(),
-                                );
+                                ui.add_space(rientro);
+                                if accanto {
+                                    let (info, _) = ui.allocate_exact_size(
+                                        egui::vec2(14.0, 14.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    tratto::info(ui.painter(), info, self.token.muted);
+                                    ui.add_space(6.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(self.tr.existing_clear_disabled())
+                                                .size(12.0)
+                                                .color(self.token.muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                } else {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(self.tr.existing_clear_desc())
+                                                .size(12.0)
+                                                .color(self.token.muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
                             });
-                        }
+                        });
                     });
             });
     }
