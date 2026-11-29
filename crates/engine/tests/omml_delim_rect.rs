@@ -107,10 +107,15 @@ fn the_delimiter_rect_inflates_the_line_box() {
     );
 }
 
-/// The cover target reads the rect: the parenthesis scales to
-/// cover the inflated content plus the 0.1-em margins -
-/// y_size = (30.391 + 2.4) / 1.125 = 29.15 (the rooms-only
-/// reading gives 26.7).
+/// The cover target reads the rect SHRUNK by one rect-border per
+/// side - the measured law (the errata of part 1: my probe
+/// analysis had divided the v1 y_size by the BRACE span, but v1
+/// carries PARENTHESES - the glyph mix-up behind the false
+/// "coincidence"): across five zones LibreOffice's cover ink =
+/// the rect - 1.2 pt at the 12 pt parent (v1 29.22, the real
+/// cases zone 54.14, v8 50.32, v11 13.51, v5 45.04, all within
+/// 0.1 of rect - 2 x 0.05 em x parent). y_size = (30.391 - 1.2) /
+/// 1.125 = 25.95 (the rect+margin reading of part 1 gave 29.15).
 #[test]
 fn the_cover_target_reads_the_inflated_rect() {
     let dir = TempDir::new("delim-rect-cover");
@@ -123,8 +128,8 @@ fn the_cover_target_reads_the_inflated_rect() {
         .find(|atom| atom.text == '(')
         .expect("the opening parenthesis");
     assert!(
-        (paren.y_size_pt - 29.15).abs() < 1e-9,
-        "the cover over the inflated rect: {}",
+        (paren.y_size_pt - 25.95).abs() < 1e-9,
+        "the cover over the rect minus the border: {}",
         paren.y_size_pt
     );
 }

@@ -139,13 +139,16 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     let brace = &math.atoms[0];
     assert_eq!(brace.text, '(', "the opening delimiter");
     assert_eq!(brace.size_pt, 12.0, "the x size stays the parent size");
-    // The cover centers on the content's RECT (T31g-3 + the T31q-C
-    // errata): the rooms [10.693359375 up, 16.934765625 down]
-    // inflate to the rect [12.074765625 up, 18.316171875 down] +
-    // 2 x 0.1 em -> the y size 29.15, so the baseline sits
-    // 12.230078125 DOWN (the symmetric inflation keeps the center).
+    // The cover centers on the content's RECT shrunk by one
+    // rect-border per side (T31g-3 + the T31q-C errata of part 1:
+    // the cover ink = the rect - 2 x 0.05 em x parent, measured on
+    // five zones): the rooms [10.693359375 up, 16.934765625 down]
+    // inflate to the rect [12.074765625 up, 18.316171875 down],
+    // the cover box = the rect - 1.8 per side -> the y size 25.95,
+    // so the baseline sits 11.230078125 DOWN (every symmetric box
+    // keeps the content center).
     assert!(
-        (brace.baseline_pt - 12.230078125).abs() < 1e-9,
+        (brace.baseline_pt - 11.230078125).abs() < 1e-9,
         "the cover centers on the content: {}",
         brace.baseline_pt
     );
@@ -162,18 +165,18 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     assert_eq!(math.width_tw.get(), 170, "the zone width");
 }
 
-/// The y scale of the stretched delimiter (I-07 amendment): 29.15 pt
-/// from the cover target 32.7909375 pt (the content RECT - the
-/// rooms inflated 5% per side - plus margins) over the 1.125 em
-/// ink height.
+/// The y scale of the stretched delimiter (I-07 amendment): 25.95 pt
+/// from the cover target 29.191 pt (the content RECT - the rooms
+/// inflated 5% per side - shrunk by one rect-border per side, the
+/// measured law on five zones) over the 1.125 em ink height.
 #[test]
 fn the_stretched_delimiter_carries_its_y_scale() {
     let dir = TempDir::new("grow-yscale");
     let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
     let math = zone(&composed);
     assert_eq!(
-        math.atoms[0].y_size_pt, 29.15,
-        "the vertical cover scale over the inflated rect"
+        math.atoms[0].y_size_pt, 25.95,
+        "the vertical cover scale over the rect minus the border"
     );
     assert_eq!(
         math.atoms[1].y_size_pt, 12.0,

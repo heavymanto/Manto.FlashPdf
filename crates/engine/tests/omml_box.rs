@@ -546,18 +546,18 @@ fn unmapped_characters_are_transparent() {
 #[test]
 fn delimiter_zone_scales_the_parens_around_the_content() {
     // T29 (m:d, 226 instances on the papers) as amended by T31d,
-    // T31g-3 and the T31q-C RECT errata: the content `ac` composes
-    // at the parent size; the rooms (10.6934 up / 2.5957 down)
-    // inflate to the RECT (5% of the 13.2891 span per side ->
-    // 11.3578 up / 3.2602 down) and each paren covers the rect
-    // plus 2 x 0.1 em of margin VERTICALLY - target 17.018 pt over
-    // the 1.125 em glyph = the y size 15.15 pt - while the x
-    // geometry stays at the parent size (the golden master
-    // stretches its grown delimiters vertically only, the cases
-    // probe). The glyph center 0.3125 em above its baseline puts
-    // the paren baseline 4.7344 - 4.0488 = 0.685546875 pt BELOW
-    // the line (the ink centers coincide, down-positive; the
-    // symmetric inflation keeps the content center).
+    // T31g-3 and the T31q-C RECT errata (part 1 + its cover
+    // correction): the content `ac` composes at the parent size;
+    // the rooms (10.6934 up / 2.5957 down) inflate to the RECT
+    // (5% of the 13.2891 span per side -> 11.3578 up / 3.2602
+    // down), and each paren's ink covers the rect shrunk by one
+    // rect-border per side (the measured law on five zones: the
+    // cover ink = the rect - 2 x 0.05 em x parent) - target
+    // 13.418 pt over the 1.125 em glyph = the y size 11.95 pt -
+    // while the x geometry stays at the parent size. The glyph
+    // center 0.3125 em above its baseline puts the paren baseline
+    // 3.7344 - 4.0488 = -0.314453125 pt (0.31 pt ABOVE the line -
+    // every symmetric box keeps the content center).
     // Pen: '(' 0 (ink [15, 45] at 12 pt), the content shifted to
     // 45 + 50 - 15 = 80 ('a' 0 -> 80, 'c' +120 -> 200, ink end 305),
     // ')' at 305 + 50 - 15 = 340 (ink [355, 385]). Width 385 - 15
@@ -574,7 +574,7 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         '(',
         12.0,
         705,
-        0.685546875,
+        -0.314453125,
     );
     atom(
         &composed.document,
@@ -604,14 +604,13 @@ fn delimiter_zone_scales_the_parens_around_the_content() {
         ')',
         12.0,
         1045,
-        0.685546875,
+        -0.314453125,
     );
-    // The vertical cover scale (T31g-3 + the T31q-C rect): the
-    // parens stretch to 15.15 pt vertically (the content RECT - the
-    // rooms inflated 5% per side - plus margins), the letters stay
-    // flat.
-    assert_eq!(math.atoms[0].y_size_pt, 15.15, "the paren y scale");
-    assert_eq!(math.atoms[3].y_size_pt, 15.15, "the paren y scale");
+    // The vertical cover scale (T31g-3 + the T31q-C rect, cover
+    // errata): the parens stretch to 11.95 pt vertically (the rect
+    // shrunk by one border per side), the letters stay flat.
+    assert_eq!(math.atoms[0].y_size_pt, 11.95, "the paren y scale");
+    assert_eq!(math.atoms[3].y_size_pt, 11.95, "the paren y scale");
     assert_eq!(math.atoms[1].y_size_pt, 12.0, "the letters stay flat");
     assert!(math.bars.is_empty());
     assert!(math.unmapped.is_empty());

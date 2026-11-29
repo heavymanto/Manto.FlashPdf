@@ -563,12 +563,22 @@ impl<'a> Composer<'a> {
                     let rect_span = content_top + content_bottom;
                     let rect_top = content_top + DELIM_RECT_EM * rect_span;
                     let rect_bottom = content_bottom + DELIM_RECT_EM * rect_span;
+                    // The cover box (the errata of part 1, measured
+                    // on five zones): LibreOffice's cover ink = the
+                    // rect shrunk by one rect-border per side - the
+                    // placement's own 0.1-em margins then land the
+                    // ink at rect - 2 x 0.05 em x parent (the v1
+                    // 29.22, the real zone 54.14, all within 0.1).
+                    // The symmetric shrink keeps the center.
+                    let cover_slack = (DELIM_RECT_EM + DELIM_MARGIN_EM) * size_pt;
+                    let cover_top = rect_top - cover_slack;
+                    let cover_bottom = rect_bottom - cover_slack;
                     let (content_x0, content_x1) = (content.ink_x0, content.ink_x1);
                     let top_before = self.top_pt;
                     let bottom_before = self.bottom_pt;
                     let (content_shift, after_content) = if !beg.is_empty() {
                         let (beg_end, _) =
-                            self.delim_placement(beg, rect_top, rect_bottom, size_pt, slot, false);
+                            self.delim_placement(beg, cover_top, cover_bottom, size_pt, slot, false);
                         if content_anchored {
                             let shift = beg_end + gap_tw(size_tw) - content_x0;
                             (shift, shift + content_x1)
@@ -588,8 +598,8 @@ impl<'a> Composer<'a> {
                     let pen = if !end.is_empty() {
                         let (end_x, _) = self.delim_placement(
                             end,
-                            rect_top,
-                            rect_bottom,
+                            cover_top,
+                            cover_bottom,
                             size_pt,
                             after_content,
                             true,
