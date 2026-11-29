@@ -32,17 +32,25 @@
 //!   the margins. The atom carries an explicit y scale (I-07
 //!   amendment: `RenderMathAtom::y_size_pt`).
 //!
+//! ERRATA (T31q-C, the delimiter rect): the formula box around an
+//! `m:d` is the content rooms INFLATED by 5% of the content height
+//! per side - both the cover target and the zone line box read the
+//! rect, and the delimiter ink is a drawing CLIPPED to it (the
+//! golden's own Formula clip cuts the brace at the box), so the
+//! cover margin's overshoot never extends the line box.
+//!
 //! Fixture arithmetic (the omml probes, 12 pt math, italic `b` ink
 //! x [128,896] y [-256,1792] em/2048, regular `(` ink x [128,384] y
 //! [-512,1792]): the two-row matrix anchors its FIRST ROW on the
-//! line baseline (the T31e law: rows at 0 / +14.3390625). T31g-3:
-//! the cover target reads the content's ROOMS, not its ink - the
-//! rooms [10.693359375 up, 16.935546875 down] + 2 x 0.1 em margins
-//! = 30.025 -> the y size 26.7 pt at baseline 11.4625 DOWN (ink
-//! 11.9478125 up .. 18.1375 down); the line box ascent is the brace
-//! ink 11.9478125 -> baseline 958; the content starts at the
-//! natural brace ink end 45 tw + G 50 -> the first `b` pen 80 tw
-//! from the zone ink origin, zone width 170 tw.
+//! line baseline (the T31e law: rows at 0 / +14.3390625). T31q-C:
+//! the rooms [10.693359375 up, 16.934765625 down] inflate to the
+//! rect [12.074765625 up, 18.316171875 down] (the 5% pad 1.3814
+//! per side) + 2 x 0.1 em margins = 32.7909375 -> the y size
+//! 29.15 pt at baseline 12.230078125 DOWN; the line box ascent is
+//! the RECT 12.074765625 (the ink, clipped, never exceeds it) ->
+//! baseline 961; the content starts at the natural brace ink end
+//! 45 tw + G 50 -> the first `b` pen 80 tw from the zone ink
+//! origin, zone width 170 tw.
 
 mod support;
 
@@ -103,16 +111,20 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
     &page.lines[0].math[0]
 }
 
-/// L1: the scaled delimiter reserves no flat hhea room - the line
-/// box ascent is the ink (the brace's 11.7028125 pt at the T31e
-/// anchoring), not the brace's scaled font room.
+/// L1 (with the T31q-C errata): the line box ascent is the RECT -
+/// the content rooms inflated 5% per side - never the brace's
+/// scaled font room, and never the cover ink (a drawing clipped to
+/// the rect, like LibreOffice's own Formula clip).
 #[test]
 fn the_grown_delimiter_reserves_no_flat_room() {
     let dir = TempDir::new("grow-room");
     let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
     assert_eq!(composed.document.pages.len(), 1, "one page");
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(baseline, 958, "the line box is the ink, not the brace room");
+    assert_eq!(
+        baseline, 961,
+        "the line box is the rect (12.0748 up), not the brace room or ink"
+    );
 }
 
 /// L2: the x geometry stays at the parent size - the content starts
@@ -127,12 +139,13 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     let brace = &math.atoms[0];
     assert_eq!(brace.text, '(', "the opening delimiter");
     assert_eq!(brace.size_pt, 12.0, "the x size stays the parent size");
-    // The cover centers on the content's ROOMS (T31g-3): the rooms
-    // [10.693359375 up, 16.934765625 down] + 2 x 0.1 em -> the ink
-    // spans 11.898046875 up .. 18.139453125 down, so the baseline
-    // sits 11.464453125 DOWN.
+    // The cover centers on the content's RECT (T31g-3 + the T31q-C
+    // errata): the rooms [10.693359375 up, 16.934765625 down]
+    // inflate to the rect [12.074765625 up, 18.316171875 down] +
+    // 2 x 0.1 em -> the y size 29.15, so the baseline sits
+    // 12.230078125 DOWN (the symmetric inflation keeps the center).
     assert!(
-        (brace.baseline_pt - 11.464453125).abs() < 1e-9,
+        (brace.baseline_pt - 12.230078125).abs() < 1e-9,
         "the cover centers on the content: {}",
         brace.baseline_pt
     );
@@ -149,15 +162,19 @@ fn the_grown_delimiter_keeps_its_natural_width() {
     assert_eq!(math.width_tw.get(), 170, "the zone width");
 }
 
-/// The y scale of the stretched delimiter (I-07 amendment): 26.7 pt
-/// from the cover target 30.028125 pt (the content ROOMS plus
-/// margins) over the 1.125 em ink height.
+/// The y scale of the stretched delimiter (I-07 amendment): 29.15 pt
+/// from the cover target 32.7909375 pt (the content RECT - the
+/// rooms inflated 5% per side - plus margins) over the 1.125 em
+/// ink height.
 #[test]
 fn the_stretched_delimiter_carries_its_y_scale() {
     let dir = TempDir::new("grow-yscale");
     let composed = compose(&dir, &format!("<w:p>{ZONE_CASES}</w:p>"));
     let math = zone(&composed);
-    assert_eq!(math.atoms[0].y_size_pt, 26.7, "the vertical cover scale");
+    assert_eq!(
+        math.atoms[0].y_size_pt, 29.15,
+        "the vertical cover scale over the inflated rect"
+    );
     assert_eq!(
         math.atoms[1].y_size_pt, 12.0,
         "the plain atoms are unstretched"

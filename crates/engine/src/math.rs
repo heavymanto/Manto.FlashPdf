@@ -95,6 +95,17 @@ const SCRIPT_SIZE_FACTOR: f64 = 0.60;
 /// ladder).
 const DELIM_MARGIN_EM: f64 = 0.1;
 
+/// The delimiter rect inflation (T31q-C): LibreOffice's formula
+/// box around an `m:d` is the content rooms inflated by 5% of the
+/// content height PER SIDE (the measured pads of the golden's own
+/// Formula clips: 4.8-5.3% across seven zones, the real cases
+/// zone at 5.11/5.07% - the even split; the same clip with and
+/// without `m:grow`, a union never additive with two naries, and
+/// the flat zones WITHOUT `m:d` keep T31f's exact rooms - the
+/// rect belongs to the delimiter node). Both the cover target and
+/// the zone line box read the rect.
+const DELIM_RECT_EM: f64 = 0.05;
+
 /// The n-ary operator scale of `m:nary` (T29, amended T31g-2): the
 /// operator renders at this multiple of the parent size - the Tm
 /// probe of the golden's own PDF measures **17.5 pt on the 12 pt
@@ -542,12 +553,24 @@ impl<'a> Composer<'a> {
                     } else {
                         0.0
                     };
+                    // T31q-C (the delimiter rect): LibreOffice's
+                    // formula box around an `m:d` is the content
+                    // rooms inflated by 5% of the content height
+                    // per side, even split - the cover target AND
+                    // the zone line box read the rect (the
+                    // symmetric inflation keeps the content center,
+                    // so the placement law is unchanged).
+                    let rect_span = content_top + content_bottom;
+                    let rect_top = content_top + DELIM_RECT_EM * rect_span;
+                    let rect_bottom = content_bottom + DELIM_RECT_EM * rect_span;
                     let (content_x0, content_x1) = (content.ink_x0, content.ink_x1);
+                    let top_before = self.top_pt;
+                    let bottom_before = self.bottom_pt;
                     let (content_shift, after_content) = if !beg.is_empty() {
                         let (beg_end, _) = self.delim_placement(
                             beg,
-                            content_top,
-                            content_bottom,
+                            rect_top,
+                            rect_bottom,
                             size_pt,
                             slot,
                             false,
@@ -571,8 +594,8 @@ impl<'a> Composer<'a> {
                     let pen = if !end.is_empty() {
                         let (end_x, _) = self.delim_placement(
                             end,
-                            content_top,
-                            content_bottom,
+                            rect_top,
+                            rect_bottom,
                             size_pt,
                             after_content,
                             true,
@@ -581,6 +604,20 @@ impl<'a> Composer<'a> {
                     } else {
                         after_content
                     };
+                    // T31q-C: the rect IS the zone's line box - the
+                    // delimiter ink is a DRAWING clipped to the rect
+                    // (LibreOffice's own Formula clip cuts the brace
+                    // at the box), so the cover margin's overshoot
+                    // never extends the box: the box reads
+                    // max(prior ink, the rect), never the scaled
+                    // delimiters' ink (which covers the rect plus
+                    // the margins by law). Only with real content -
+                    // the transparent degeneration keeps the
+                    // parent-size pair's own ink.
+                    if content_anchored {
+                        self.top_pt = top_before.max(rect_top);
+                        self.bottom_pt = bottom_before.max(rect_bottom);
+                    }
                     // The zone ink comes from the atoms (the opening
                     // delimiter's lsb is the left edge - never the
                     // slot, which sits left of it).
