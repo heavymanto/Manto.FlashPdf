@@ -279,6 +279,77 @@ fn a_line_whose_note_cannot_fit_defers_with_it() {
     assert_eq!(pages[1].lines.len(), 2, "the last two lines on page 2");
 }
 
+/// T31w law 1 (the 07725 p5c2 surgery, ratifica differita): a
+/// MID-PARAGRAPH noting line tests only against the COMMITTED
+/// note floor - its own notes never raise its own fit. The
+/// surgery: the "Proton Lumo" line stays at y665 in
+/// ctrl/nodia/nolumo (its placement never depends on its own
+/// notes) while its note lumo ADMITS the join (the lumofirst
+/// variant pins floor_12 in [665.6, 675.5) >= the body bottom
+/// 664.3) - LibreOffice places the line against the committed
+/// [brave] floor and lumo defers at commit time (it no longer
+/// fits under the grown body). The paragraph-lead reservation
+/// (all-own) belongs to the FIRST line of the paragraph only.
+#[test]
+fn a_mid_paragraph_noting_line_places_on_the_committed_floor() {
+    // Note A (1 line) rides line 3 and commits. Note N (1 line)
+    // rides line 10 (baseline 4200): its join ADMITS (body
+    // bottom 4000 <= floor with it 4096) but the line sits above
+    // that floor - the line must still PLACE against the
+    // committed floor 4396 (the all-own/admitting reading moves
+    // it, which is the p5c2 bug).
+    let mut body = para(lines(25));
+    body.widow_control = false;
+    let doc = Document {
+        textboxes: Vec::new(),
+        anchored_images: Vec::new(),
+        sections: vec![frame()],
+        notes: Notes {
+            start: 1,
+            footnotes: vec![
+                NoteFlow { paragraphs: vec![1] },
+                NoteFlow { paragraphs: vec![2] },
+            ],
+            endnotes: Vec::new(),
+            refs: vec![
+                LineNoteRef { paragraph: 0, line: 3, footnote: 0 },
+                LineNoteRef { paragraph: 0, line: 10, footnote: 1 },
+            ],
+        },
+        paragraphs: vec![body, para(lines(1)), para(lines(1))],
+        tables: Vec::new(),
+        blocks: Vec::new(),
+    };
+    let pages = run(&doc);
+    let p1 = &pages[0];
+    let col1: Vec<i32> = p1
+        .lines
+        .iter()
+        .filter(|l| l.box_tw.x0_tw == 1000)
+        .map(|l| l.baseline_tw)
+        .collect();
+    assert_eq!(
+        col1.len(),
+        11,
+        "the mid-paragraph noting line places (11 lines)"
+    );
+    assert_eq!(*col1.last().unwrap(), 4200, "line 10 at 4200");
+    let noting = p1
+        .lines
+        .iter()
+        .find(|l| l.box_tw.x0_tw == 1000 && l.line == 10)
+        .expect("the noting line places in col1");
+    assert_eq!(noting.baseline_tw, 4200);
+    // Only the committed note renders on page 1; note N defers
+    // (it cannot fit under the grown body 4300 > 4096).
+    assert_eq!(
+        p1.footnotes.len(),
+        1,
+        "only the committed note renders on page 1"
+    );
+    assert_eq!(p1.footnotes[0].box_tw.x0_tw, 1000, "note A in col1");
+}
+
 /// T31v refinement (the 07725 p5c2 measurement): once a column
 /// has a committed note (its area exists), a later line whose own
 /// note cannot fit PLACES against the committed floor - the note
