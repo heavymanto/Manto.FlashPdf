@@ -3596,11 +3596,30 @@ fn compose_hf_lines(
     // walk, one (rhythm, image, v-offset) per anchor - the y resolves
     // after the stack placement knows every paragraph's top.
     let mut floats_pending: Vec<(usize, HfFloatingImage, i32)> = Vec::new();
-    for paragraph in &part.paragraphs {
+    // DOCX-NEW causa 3b stage A: the part composes from the blocks
+    // view (paragraphs and tables in document order). A table keeps
+    // an honest typed reason until stage B composes it - more
+    // specific than the parser's old generic `Other(w:tbl)`, so the
+    // fallback census names the channel.
+    for block in &part.blocks {
         // Each paragraph composes on the section's column box - the
         // same walk the cell composition follows (the cell twin of
         // the body rhythm): the style chain resolves, tabs mirror
         // as spaces, no numbering markers, no first-line box.
+        let paragraph = match block {
+            docx_model::Block::Paragraph(paragraph) => paragraph,
+            docx_model::Block::Table(_) => {
+                push_reason_once(
+                    fallback_reasons,
+                    Feature::Other("table in header/footer".to_string()),
+                    name,
+                );
+                continue;
+            }
+            // The enum is non-exhaustive (I-02 style): a future
+            // block carries no part line by construction.
+            _ => continue,
+        };
         let resolved = styles.resolve_paragraph(paragraph);
         // T22a: the header/footer threads wrap at the full filo.
         let (filo_tw, filo_pt) = filo(section);

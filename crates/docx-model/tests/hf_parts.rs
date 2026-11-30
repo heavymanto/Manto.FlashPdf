@@ -306,8 +306,7 @@ fn table_in_part_parses_with_the_table_walker() {
         vec!["word/header1.xml"]
     );
     assert!(
-        !locations(&document, &Feature::Other("w:tbl".to_owned()))
-            .contains(&"word/header1.xml"),
+        !locations(&document, &Feature::Other("w:tbl".to_owned())).contains(&"word/header1.xml"),
         "the generic part-table reason is gone"
     );
     // The part is still in the table, with no paragraph - and the
