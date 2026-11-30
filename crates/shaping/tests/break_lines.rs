@@ -161,6 +161,28 @@ fn exclamation_and_question_offer_mid_token_breaks() {
     assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
 }
 
+/// T31t-bis (the deferred twins, phantom cleared): `:` and `;`
+/// offer the same mid-token break. The original T31t census
+/// counted 43+12 "corpus instances" - ALL phantoms: the counter
+/// concatenated paragraphs with no separator, so a ':' ending one
+/// paragraph before a letter opening the next counted as
+/// mid-token (`TMP\t31\t7725\punct_census2.py`, per-paragraph
+/// census: ZERO on corpus and campaign). The probe measures the
+/// twins breaking on the golden master exactly like `!`/`?`.
+#[test]
+fn colon_and_semicolon_offer_mid_token_breaks() {
+    let lines = break_uniform("aaaa:bbbb:cccc", 11.5);
+    assert_eq!(lines.len(), 2, "one break");
+    assert_eq!(lines[0].text, "aaaa:bbbb:");
+    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
+    assert_eq!(lines[1].text, "cccc");
+    assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
+
+    let lines = break_uniform("aaaa;bbbb;cccc", 11.5);
+    assert_eq!(lines[0].text, "aaaa;bbbb;");
+    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
+}
+
 /// The punctuation break needs no division threshold (it is not a
 /// hyphen split): even a 40-glyph tail after the `!` breaks there,
 /// where a hyphen division would be rejected by the slack rule.
