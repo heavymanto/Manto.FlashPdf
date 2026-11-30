@@ -362,6 +362,86 @@ fn a_mid_paragraph_noting_line_places_on_the_committed_floor() {
     assert_eq!(p1.footnotes[0].box_tw.x0_tw, 1000, "note A in col1");
 }
 
+/// T31w-bis (the 07725 p6c2 empty column, ratifica differita):
+/// the T31v pairing's "committed" check is PAGE-scoped, not
+/// column-scoped. The real case: p6 col1 carries the carry
+/// notes (joined[0] non-empty), a note deferred in col1 (the
+/// law-3 re-check) blocks the first col2 line's own note - the
+/// column-scoped reading (joined[1] empty) fired the pairing
+/// and the line FLED to the next page, leaving p6c2 EMPTY (210
+/// words vs LO's 41 lines). LibreOffice fills the column: once
+/// ANY column of the page has a committed note area, the
+/// pairing never fires.
+#[test]
+fn a_page_with_committed_notes_never_pairs_later_columns() {
+    // Col1: para A (8 lines, note A commits on line 3) + para B
+    // lines 0-2. Note E (4 lines) is referenced TWICE: on para B
+    // line 1 (col1, mid-paragraph: the law-1 committed floor
+    // places the line while E's join fails - E defers) and again
+    // on para B line 3, the col2 OPENER. The column-scoped
+    // "committed" reading (joined[1] empty) fires the pairing and
+    // the opener flees to the next page - the real 07725 p6c2
+    // empty column. The page-scoped law (col1 carries A's
+    // committed area) keeps the line in col2.
+    let mut para_a = para(lines(8));
+    para_a.widow_control = false;
+    let mut para_b = para(lines(10));
+    para_b.widow_control = false;
+    let doc = Document {
+        textboxes: Vec::new(),
+        anchored_images: Vec::new(),
+        sections: vec![frame()],
+        notes: Notes {
+            start: 2,
+            footnotes: vec![
+                NoteFlow { paragraphs: vec![2] },
+                NoteFlow { paragraphs: vec![3] },
+            ],
+            endnotes: Vec::new(),
+            refs: vec![
+                LineNoteRef { paragraph: 0, line: 3, footnote: 0 },
+                LineNoteRef { paragraph: 1, line: 1, footnote: 1 },
+                LineNoteRef { paragraph: 1, line: 3, footnote: 1 },
+            ],
+        },
+        paragraphs: vec![
+            para_a,
+            para_b,
+            para(lines(1)),
+            para(lines(4)),
+        ],
+        tables: Vec::new(),
+        blocks: Vec::new(),
+    };
+    let pages = run(&doc);
+    let p1 = &pages[0];
+    let col1: Vec<i32> = p1
+        .lines
+        .iter()
+        .filter(|l| l.box_tw.x0_tw == 1000)
+        .map(|l| l.baseline_tw)
+        .collect();
+    assert_eq!(col1.len(), 11, "col1 fills to its note floor");
+    let col2: Vec<usize> = p1
+        .lines
+        .iter()
+        .filter(|l| l.box_tw.x0_tw == 4200)
+        .map(|l| l.line)
+        .collect();
+    assert_eq!(
+        col2.first(),
+        Some(&3),
+        "para B line 3 opens col2 (it does not flee the page)"
+    );
+    assert!(
+        !col2.is_empty(),
+        "col2 carries the paragraph's continuation"
+    );
+    // Note A renders in col1; E rides the next page's carry.
+    assert_eq!(p1.footnotes.len(), 1, "only note A renders on p1");
+    assert_eq!(p1.footnotes[0].box_tw.x0_tw, 1000, "in col1");
+}
+
 /// T31v refinement (the 07725 p5c2 measurement): once a column
 /// has a committed note (its area exists), a later line whose own
 /// note cannot fit PLACES against the committed floor - the note
