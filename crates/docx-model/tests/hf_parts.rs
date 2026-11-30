@@ -284,10 +284,15 @@ fn field_in_part_reports_at_the_part_location() {
 }
 
 #[test]
-fn table_in_part_is_an_honest_reason_at_the_part_location() {
-    // A `w:tbl` inside a part is outside the part vocabulary (one
-    // paragraph, the campaign shape): the default arm reports it
-    // with the raw name, located at the part.
+fn table_in_part_parses_with_the_table_walker() {
+    // DOCX-NEW causa 3b re-pin (errata of the T20a law): a `w:tbl`
+    // inside a part is no longer an honest `Other(w:tbl)` reason -
+    // the part vocabulary carries blocks, and the table parses with
+    // the body's table walker. The old pin asserted the dropped
+    // shape (locations == the part, paragraphs empty); the table
+    // now lives in `blocks` (the hf_tables suite pins the geometry
+    // and the discharged reason). What the walker itself reports -
+    // a table without a grid - stays honest, still at the part.
     let body = r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rId7"/><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#;
     let header = hdr(r#"<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#);
     let document = parse_parts(
@@ -295,14 +300,23 @@ fn table_in_part_is_an_honest_reason_at_the_part_location() {
         &rels(&[("rId7", "header", "header1.xml")]),
         &[("word/header1.xml", header.as_str())],
     );
+    // The gridless table keeps the walker's own honest reason.
     assert_eq!(
-        locations(&document, &Feature::Other("w:tbl".to_owned())),
+        locations(&document, &Feature::Table),
         vec!["word/header1.xml"]
     );
-    // The part is still in the table, with no paragraph.
+    assert!(
+        !locations(&document, &Feature::Other("w:tbl".to_owned()))
+            .contains(&"word/header1.xml"),
+        "the generic part-table reason is gone"
+    );
+    // The part is still in the table, with no paragraph - and the
+    // table is in the blocks view.
     let part = document
         .header_footer_parts
         .get("word/header1.xml")
         .expect("the part is parsed up to the table");
     assert!(part.paragraphs.is_empty());
+    assert_eq!(part.blocks.len(), 1);
+    assert!(matches!(part.blocks[0], docx_model::Block::Table(_)));
 }

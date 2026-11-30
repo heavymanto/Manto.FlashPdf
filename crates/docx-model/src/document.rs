@@ -249,13 +249,19 @@ impl HeadersFooters {
 }
 
 /// The content of one header/footer part (T20a, R-09 slice): the
-/// part's paragraphs, parsed with the run vocabulary. The part
-/// vocabulary carries whole paragraphs only - a table inside a part
-/// is an honest `Feature::Other` at the part location, not an error.
+/// part's content, parsed with the run vocabulary. DOCX-NEW causa
+/// 3b adds the `blocks` composition view - the same `Block`
+/// vocabulary as the body, paragraphs and tables in document order
+/// (a table inside a part parses with the table walker). The
+/// `paragraphs` field stays the report view the note/math/f field
+/// scans read (the top-level paragraphs only).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct HeaderFooterPart {
-    /// The part's paragraphs, in order.
+    /// The part's paragraphs, in order (the report view).
     pub paragraphs: Vec<Paragraph>,
+    /// The part's blocks, in document order (the composition view,
+    /// DOCX-NEW causa 3b): paragraphs and tables.
+    pub blocks: Vec<Block>,
 }
 
 /// The kind of one footnote/endnote part entry (I-02, T21a): Word
