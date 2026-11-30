@@ -157,6 +157,48 @@ enum Conferma {
     SvuotaLista { documenti: usize },
 }
 
+/// The element registry of the mockup NRT (PIANO-NRT.md): during a
+/// `mockup`-feature paint every component registers its final rect
+/// with the ID of the measured census (`manuale/dati/<screen>.json`).
+/// The tests compare that registry against the census 1:1 with the
+/// manual tolerances (§7: ±1 pt FISSA, ±2 pt dal contenuto).
+#[cfg(feature = "mockup")]
+pub mod registro {
+    use eframe::egui::Rect;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    thread_local! {
+        static MAPPA: RefCell<HashMap<String, Rect>> =
+            RefCell::new(HashMap::new());
+    }
+
+    /// Register the rect of a manual element (e.g. "2.2.1" = the
+    /// Converted tile of screen 04).
+    pub fn registra(id: &str, rect: Rect) {
+        MAPPA.with(|m| {
+            m.borrow_mut().insert(id.to_owned(), rect);
+        });
+    }
+
+    /// The whole registry (the tests read it after a pass).
+    pub fn copia() -> HashMap<String, Rect> {
+        MAPPA.with(|m| m.borrow().clone())
+    }
+
+    /// Reset before a fresh pass.
+    pub fn svuota() {
+        MAPPA.with(|m| m.borrow_mut().clear());
+    }
+}
+
+/// The no-op twin for the production build: the calls compile away.
+#[cfg(not(feature = "mockup"))]
+pub mod registro {
+    use eframe::egui::Rect;
+    pub fn registra(_id: &str, _rect: Rect) {}
+}
+
 /// The window of `MantoConvertPdf-GUI.exe`.
 pub struct Finestra {
     /// The session this window presents (I-13 layer 1, injected).
@@ -1299,11 +1341,18 @@ impl Finestra {
             egui::TopBottomPanel::bottom("navigazione")
                 .frame(
                     egui::Frame::NONE
-                        .fill(self.token.card)
+                        .fill(self.token.chrome)
                         .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                         .inner_margin(egui::Margin::symmetric(24, 14)),
                 )
                 .show(ctx, |ui| {
+                    crate::finestra::registro::registra(
+                        "3",
+                        egui::Rect::from_min_max(
+                            egui::pos2(0.0, ui.max_rect().top()),
+                            egui::pos2(1280.0, ui.max_rect().bottom()),
+                        ),
+                    );
                     ui.horizontal(|ui| {
                         self.barra_di_navigazione(ui, ctx);
                     });
@@ -1327,13 +1376,10 @@ impl Finestra {
         egui::TopBottomPanel::top("titolo")
             .frame(
                 egui::Frame::NONE
-                    // The mockups: the WIZARD bar sits on card (white),
-                    // the SINGLE screen bar on chrome.
-                    .fill(if self.preferenze.layout == Layout::SingleScreen {
-                        self.token.chrome
-                    } else {
-                        self.token.card
-                    })
+                    // Manual §8 (30 nov 2026): "barre del titolo e di
+                    // navigazione del wizard su `chrome`" - both bars
+                    // speak chrome now, single and wizard alike.
+                    .fill(self.token.chrome)
                     .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                     .inner_margin(egui::Margin::symmetric(10, 0)),
             )
@@ -1350,6 +1396,15 @@ impl Finestra {
                 // review: the name and the selector "spiccicati in
                 // alto", 29 nov 2026).
                 let striscia_barra = ui.max_rect();
+                // The NRT registry: the bar rect (manual "1", border
+                // included in the height).
+                crate::finestra::registro::registra(
+                    "1",
+                    egui::Rect::from_min_max(
+                        egui::pos2(0.0, striscia_barra.top()),
+                        egui::pos2(1280.0, striscia_barra.bottom()),
+                    ),
+                );
                 let riga_barra = egui::Rect::from_min_max(
                     egui::pos2(striscia_barra.left(), striscia_barra.center().y - 24.0),
                     egui::pos2(striscia_barra.right(), striscia_barra.center().y + 24.0),
@@ -1367,28 +1422,14 @@ impl Finestra {
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     |ui| {
                         ui.horizontal(|ui| {
-                    // The About door (mockup): ONE 34 px transparent
-                    // button - the 22 px accent square with the stroke
-                    // bolt, the product name 600/13 beside it (the name
-                    // speaks the app_name key of §3.1 - never written
-                    // by hand).
+                    // The About door (manual 1.1.1: content-sized
+                    // 142.9x34 - padding 0/8, the 22 px square, gap
+                    // 10, the name 600/13; the fixed 186 was a
+                    // phantom). ONE 34 px transparent button - the
+    // 22 px accent square with the stroke bolt, the product name
+    // 600/13 beside it (the name speaks the app_name key of §3.1 -
+    // never written by hand).
                     let risposta_logo = {
-                        let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(186.0, 34.0), egui::Sense::click());
-                        let pittore = ui.painter();
-                        if risposta.hovered() {
-                            pittore.rect_filled(rett, 8.0, self.token.field);
-                        }
-                        let quadrato = egui::Rect::from_min_size(
-                            egui::pos2(rett.left() + 6.0, rett.center().y - 11.0),
-                            egui::vec2(22.0, 22.0),
-                        );
-                        pittore.rect_filled(quadrato, 6.0, self.token.accent);
-                        tratto::fulmine(
-                            pittore,
-                            egui::Rect::from_center_size(quadrato.center(), egui::vec2(12.0, 12.0)),
-                            self.token.on_accent,
-                        );
                         let font = egui::FontId::new(
                             13.0,
                             egui::FontFamily::Name("Inter-SemiBold".into()),
@@ -1400,6 +1441,23 @@ impl Finestra {
                                 self.token.text,
                             )
                         });
+                        let largo_about = 8.0 + 22.0 + 10.0 + nome.size().x + 8.0;
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(largo_about, 34.0), egui::Sense::click());
+                        let pittore = ui.painter();
+                        if risposta.hovered() {
+                            pittore.rect_filled(rett, 8.0, self.token.field);
+                        }
+                        let quadrato = egui::Rect::from_min_size(
+                            egui::pos2(rett.left() + 8.0, rett.center().y - 11.0),
+                            egui::vec2(22.0, 22.0),
+                        );
+                        pittore.rect_filled(quadrato, 6.0, self.token.accent);
+                        tratto::fulmine(
+                            pittore,
+                            egui::Rect::from_center_size(quadrato.center(), egui::vec2(12.0, 12.0)),
+                            self.token.on_accent,
+                        );
                         pittore.galley(
                             egui::pos2(
                                 quadrato.right() + 10.0,
@@ -1408,6 +1466,8 @@ impl Finestra {
                             nome,
                             self.token.text,
                         );
+                        crate::finestra::registro::registra("1.1.1", rett);
+                        crate::finestra::registro::registra("1.1.1.1", quadrato);
                         risposta
                     };
                     // The logo TOGGLES the About popover (§9.3): the
@@ -1420,11 +1480,12 @@ impl Finestra {
                     // rect and the logo (the About block reads this).
                     rett_logo = risposta_logo.rect;
                     ui.add_space(12.0);
-                    // The layout selector (§3): ONE segmented control
-                    // (mockup: container radius 9, field fill, border,
-                    // 3 px padding; the voices 28 px, radius 6; the
-                    // active one filled with card and a hairline).
-                    egui::Frame::NONE
+                    // The layout selector (manual 1.1.2: 206x36,
+                    // content-sized): ONE segmented control (mockup:
+                    // container radius 9, field fill, border, 3 px
+                    // padding; the voices 28 px, radius 6; the active
+                    // one filled with card and a hairline).
+                    let selettore = egui::Frame::NONE
                         .fill(self.token.field)
                         .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                         .corner_radius(9.0)
@@ -1458,6 +1519,7 @@ impl Finestra {
                                 }
                             });
                         });
+                    crate::finestra::registro::registra("1.1.2", selettore.response.rect);
                     // Where the left group ends. The `right()` of the
                     // cursor is INFINITE in an unwrapped horizontal
                     // row - the LEFT edge of the next free slot is the
@@ -1472,13 +1534,19 @@ impl Finestra {
                     let mut bordo_cluster_locale = ui.max_rect().right();
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Close: a 46×52 hit area with the stroke ×
-                        // (mockup §4.10 - plain typography is gone).
+                        // (mockup §4.10 - plain typography is gone;
+                        // manual 1.3.5: 46 x the full bar height).
                         let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, 48.0), egui::Sense::click());
+                            ui.allocate_exact_size(egui::vec2(46.0, riga_barra.height()), egui::Sense::click());
+                        crate::finestra::registro::registra("1.3.5", rett);
                         tratto::x(
                             ui.painter(),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(12.0, 12.0)),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
                             self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "1.3.5.1",
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
                         );
                         if risposta.hovered() {
                             ui.painter().rect_filled(
@@ -1503,11 +1571,16 @@ impl Finestra {
                             tratto::massimizza
                         };
                         let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, 48.0), egui::Sense::click());
+                            ui.allocate_exact_size(egui::vec2(46.0, riga_barra.height()), egui::Sense::click());
+                        crate::finestra::registro::registra("1.3.4", rett);
                         icona_max(
                             ui.painter(),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(13.0, 13.0)),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
                             self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "1.3.4.1",
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
                         );
                         if risposta.hovered() {
                             ui.painter()
@@ -1518,13 +1591,18 @@ impl Finestra {
                                 ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
                         }
-                        // Minimize.
+                        // Minimize (manual 1.3.3).
                         let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, 48.0), egui::Sense::click());
+                            ui.allocate_exact_size(egui::vec2(46.0, riga_barra.height()), egui::Sense::click());
+                        crate::finestra::registro::registra("1.3.3", rett);
                         tratto::minimizza(
                             ui.painter(),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(13.0, 13.0)),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
                             self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "1.3.3.1",
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
                         );
                         if risposta.hovered() {
                             ui.painter()
@@ -1549,6 +1627,7 @@ impl Finestra {
                         };
                         let (rett, risposta) =
                             ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::click());
+                        crate::finestra::registro::registra("1.3.2", rett);
                         let pittore = ui.painter();
                         pittore.rect_filled(rett, 8.0, self.token.field);
                         pittore.rect_stroke(
@@ -1567,22 +1646,13 @@ impl Finestra {
                         }
                         risposta.on_hover_text(consiglio);
                         ui.add_space(6.0);
-                        // The language menu (mockup: a bordered 34 px
-                        // door, the code 600/12 and the stroke chevron
-                        // - a real popup under it). It is the leftmost
-                        // voice of the cluster - its left edge bounds
-                        // the center.
-                        let (rett, risposta_lingua) =
-                            ui.allocate_exact_size(egui::vec2(64.0, 34.0), egui::Sense::click());
-                        {
-                            let pittore = ui.painter();
-                            pittore.rect_filled(rett, 8.0, self.token.field);
-                            pittore.rect_stroke(
-                                rett,
-                                8.0,
-                                egui::Stroke::new(1.0_f32, self.token.border),
-                                egui::StrokeKind::Inside,
-                            );
+                        // The language menu (manual 1.3.1: 54.4x34,
+                        // content-sized - padding 0/8/0/10, the code
+                        // 600/12, gap 6, chevron 12): a bordered 34 px
+                        // door with a real popup under it. It is the
+                        // leftmost voice of the cluster - its left
+                        // edge bounds the center.
+                        let (rett, risposta_lingua) = {
                             let codice = self.tr.lang().code().to_uppercase();
                             let gallea = ui.fonts(|fonti| {
                                 fonti.layout_no_wrap(
@@ -1594,6 +1664,19 @@ impl Finestra {
                                     self.token.text,
                                 )
                             });
+                            let largo_lingua = 10.0 + gallea.size().x + 6.0 + 12.0 + 8.0;
+                            let (rett, risposta) = ui.allocate_exact_size(
+                                egui::vec2(largo_lingua, 34.0),
+                                egui::Sense::click(),
+                            );
+                            let pittore = ui.painter();
+                            pittore.rect_filled(rett, 8.0, self.token.field);
+                            pittore.rect_stroke(
+                                rett,
+                                8.0,
+                                egui::Stroke::new(1.0_f32, self.token.border),
+                                egui::StrokeKind::Inside,
+                            );
                             pittore.galley(
                                 egui::pos2(
                                     rett.left() + 10.0,
@@ -1605,12 +1688,21 @@ impl Finestra {
                             tratto::chevron_giu(
                                 pittore,
                                 egui::Rect::from_center_size(
-                                    egui::pos2(rett.right() - 16.0, rett.center().y),
+                                    egui::pos2(rett.right() - 14.0, rett.center().y),
                                     egui::vec2(12.0, 12.0),
                                 ),
                                 self.token.text,
                             );
-                        }
+                            crate::finestra::registro::registra("1.3.1", rett);
+                            crate::finestra::registro::registra(
+                                "1.3.1.1",
+                                egui::Rect::from_center_size(
+                                    egui::pos2(rett.right() - 14.0, rett.center().y),
+                                    egui::vec2(12.0, 12.0),
+                                ),
+                            );
+                            (rett, risposta)
+                        };
                         #[expect(
                             deprecated,
                             reason = "the Popup API of 0.32 needs a builder rewrite; the old door works"
@@ -3586,12 +3678,17 @@ impl Finestra {
                     // panel and push the rest under the fold.
                     let (quadrato, _) =
                         ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
+                    crate::finestra::registro::registra("2.1", quadrato);
                     let pittore = ui.painter();
                     pittore.rect_filled(quadrato, 26.0, self.token.accent_soft);
                     tratto::documento(
                         pittore,
-                        egui::Rect::from_center_size(quadrato.center(), egui::vec2(48.0, 48.0)),
+                        egui::Rect::from_center_size(quadrato.center(), egui::vec2(44.0, 44.0)),
                         self.token.accent,
+                    );
+                    crate::finestra::registro::registra(
+                        "2.1.1",
+                        egui::Rect::from_center_size(quadrato.center(), egui::vec2(44.0, 44.0)),
                     );
                     ui.add_space(22.0);
                     ui.label(
@@ -3614,35 +3711,33 @@ impl Finestra {
                     // The doors (mockup: 46 px tall, radius 10, the
                     // stroke icons beside the words).
                     ui.horizontal(|ui| {
-                        if self
-                            .porta_iconata(
-                                ui,
-                                tratto::documento_piu,
-                                self.tr.add_files(),
-                                14.0,
-                                46.0,
-                                self.token.accent,
-                                None,
-                                true,
-                            )
-                            .clicked()
-                        {
+                        let porta_doc = self.porta_iconata(
+                            ui,
+                            tratto::documento_piu,
+                            self.tr.add_files(),
+                            14.0,
+                            46.0,
+                            self.token.accent,
+                            None,
+                            true,
+                        );
+                        crate::finestra::registro::registra("2.3.1", porta_doc.rect);
+                        if porta_doc.clicked() {
                             self.aggiungi_file();
                         }
                         ui.add_space(10.0);
-                        if self
-                            .porta_iconata(
-                                ui,
-                                tratto::cartella_piu,
-                                self.tr.add_folder(),
-                                14.0,
-                                46.0,
-                                self.token.card,
-                                Some(egui::Stroke::new(1.0_f32, self.token.strong)),
-                                true,
-                            )
-                            .clicked()
-                        {
+                        let porta_cart = self.porta_iconata(
+                            ui,
+                            tratto::cartella_piu,
+                            self.tr.add_folder(),
+                            14.0,
+                            46.0,
+                            self.token.card,
+                            Some(egui::Stroke::new(1.0_f32, self.token.strong)),
+                            true,
+                        );
+                        crate::finestra::registro::registra("2.3.2", porta_cart.rect);
+                        if porta_cart.clicked() {
                             self.aggiungi_cartella();
                         }
                     });
@@ -3668,6 +3763,7 @@ impl Finestra {
             self.token.strong,
             2.0_f32,
         );
+        crate::finestra::registro::registra("2", risposta.response.rect);
     }
 
     /// The review (§5.2): the list card - its header (count,

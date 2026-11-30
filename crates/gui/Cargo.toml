@@ -69,3 +69,10 @@ png = "0.18"
 # UX01 (ADR-0019): the ratatui dependency of the MantoPad theme port
 # (`src/temi/term.rs`, ADR-0014) left with the port itself - the
 # redesign tokens (`src/tema.rs`) speak egui only.
+
+# The mockup NRT (PIANO-NRT.md, 30 nov 2026): the tests read the
+# measured element census `manuale/dati/<screen>.json`. serde_json is
+# ALREADY in the workspace graph (ADR-0008, the `cli` report): zero
+# new crates, test-only.
+[dev-dependencies]
+serde_json = "1"
