@@ -412,7 +412,10 @@ fn f07_dropped_counts() {
     );
     // T11b: w:keepLines left the dropped epilogue too - it is
     // modeled in the cascade now (Heading1-4 resolve it onto their
-    // paragraphs), no KeepLines drop anymore.
-    assert_eq!(dropped_count(&styles, &Property::OutlineLevel), Some(4));
+    // paragraphs), no KeepLines drop anymore. T31s re-pin: the
+    // outline level joined the cascade too (the chapter
+    // classification the note-numbering restart reads) - no
+    // OutlineLevel drop anymore either.
+    assert_eq!(dropped_count(&styles, &Property::OutlineLevel), None);
     let _ = paragraph(&document, 0);
 }
