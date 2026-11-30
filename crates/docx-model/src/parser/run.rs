@@ -23,8 +23,9 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef};
 use crate::run::{
-    BreakKind, Color, FieldRef, FootnoteId, Run, RunContent, Textbox, TextboxPosition,
-    TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign,
+    BreakKind, Color, FieldRef, FootnoteId, PositionalTab, PtabAlignment, PtabRelative, Run,
+    RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle,
+    VertAlign,
 };
 use crate::{
     AnchorAxis, AnchorPosition, Feature, Paragraph, RelativeFrom, WrapKind, image::PosOrAlign,
@@ -285,6 +286,36 @@ pub(crate) fn parse_run(
                     // T22e: VML textbox (w:pict with v:shape + v:textbox)
                     "w:pict" => {
                         parse_pict(scanner, context, empty, &mut run)?;
+                    }
+                    // DOCX-NEW causa 3a (law L-PTAB): the positional
+                    // tab enters the vocabulary for the measured
+                    // shape only - `relativeTo=margin` with a `center`
+                    // or `right` alignment. Every other attribute
+                    // value keeps the honest generic reason.
+                    "w:ptab" => {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
+                            let alignment = scanner.attribute(&element, "w:alignment")?;
+                            let relative = scanner.attribute(&element, "w:relativeTo")?;
+                            match (alignment.as_deref(), relative.as_deref()) {
+                                (Some("center"), Some("margin")) => {
+                                    run.content.push(RunContent::PositionalTab(PositionalTab {
+                                        alignment: PtabAlignment::Center,
+                                        relative_to: PtabRelative::Margin,
+                                    }));
+                                }
+                                (Some("right"), Some("margin")) => {
+                                    run.content.push(RunContent::PositionalTab(PositionalTab {
+                                        alignment: PtabAlignment::Right,
+                                        relative_to: PtabRelative::Margin,
+                                    }));
+                                }
+                                _ => {
+                                    context.note_unsupported(feature_other("w:ptab"));
+                                }
+                            }
+                        }
+                        scanner.skip_content(empty)?;
                     }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);

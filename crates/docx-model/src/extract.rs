@@ -75,6 +75,10 @@ fn run_text(run: &Run, text: &mut String) {
         match content {
             RunContent::Text(value) => text.push_str(value),
             RunContent::Tab | RunContent::Break(_) => text.push(' '),
+            // DOCX-NEW causa 3a: the positional tab mirrors as one
+            // space, like the plain tab - the segments of the part
+            // line stay separated words in the text channel.
+            RunContent::PositionalTab(_) => text.push(' '),
             RunContent::Hyperlink(hyperlink) => {
                 for run in &hyperlink.runs {
                     run_text(run, text);

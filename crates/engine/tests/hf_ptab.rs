@@ -142,9 +142,7 @@ fn three_segments_header_places_center_and_right() {
     // (10466 - 880 = 9586).
     let dir = TempDir::new("hf-ptab-3seg");
     let header = hdr(&format!(
-        concat!(
-            r#"<w:p>{}{}{}{}{}</w:p>"#,
-        ),
+        concat!(r#"<w:p>{}{}{}{}{}</w:p>"#,),
         text_run("aaaa"),
         ptab("center"),
         text_run("bbbbbb"),
@@ -181,7 +179,11 @@ fn leading_ptab_composes_on_the_pilcrow_line() {
     let composed = compose(&dir, &spec);
     assert_eq!(composed.decision, FallbackDecision::Convert);
     let xs = line_xs(&composed.document.pages[0], 536);
-    assert_eq!(xs, vec![5623], "the centered segment rides the pilcrow line");
+    assert_eq!(
+        xs,
+        vec![5623],
+        "the centered segment rides the pilcrow line"
+    );
 }
 
 #[test]
@@ -193,9 +195,7 @@ fn body_ptab_stays_honest() {
     // census, so the reason is the whole contract.
     let dir = TempDir::new("hf-ptab-body");
     let body = format!(
-        concat!(
-            r#"<w:p>{}{}{}</w:p>"#,
-        ),
+        concat!(r#"<w:p>{}{}{}</w:p>"#,),
         text_run("aaaa"),
         ptab("center"),
         text_run("bbbbbb"),

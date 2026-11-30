@@ -2059,8 +2059,21 @@ pub(crate) fn compose_document(
                 // tab path (a declared lacuna, zero instances - the
                 // mirror path composes the number like any text).
                 let takes_tab_path = segment.chunks.iter().any(|chunk| chunk.tab)
+                    && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
                     && (!right_stops.is_empty() || !left_stops.is_empty())
                     && segment.chunks.iter().all(|chunk| chunk.note.is_none());
+                // DOCX-NEW causa 3a: the ptab law owns the
+                // header/footer parts; in the body a modeled ptab
+                // keeps its own honest reason at the carrying block
+                // (zero instances in the park census) and its chunk
+                // renders nothing - the text flows on unsegmented.
+                if segment.chunks.iter().any(|chunk| chunk.ptab.is_some()) {
+                    push_reason_once(
+                        &mut fallback_reasons,
+                        Feature::Other("w:ptab in body".to_string()),
+                        &format!("body[{block_index}]"),
+                    );
+                }
                 let base_line = flow_lines.len();
                 // The note chunks of this segment by shape-run index
                 // (T21b): `runs` skips the empty chunks on both
@@ -3422,7 +3435,99 @@ pub(crate) fn resolve_hf_pages(
 /// parser's `Feature::Field` at the part location already carries
 /// the reason); a part with no paragraphs is blank; a referenced
 /// part missing from the package is the parser's documented gap.
-#[allow(clippy::too_many_arguments)] // the composition consumes the
+/// DOCX-NEW causa 3a (law L-PTAB): the positional-tab line of a
+/// header/footer part - one line segmented by the ptab chunks. The
+/// pre text composes unbreakable from the line origin (anchored at
+/// the +2 tw calibration of the emission law - the golden puts the
+/// first segment at the margin plus 0.1 pt, like every plain
+/// line); every post segment shapes unbreakable and anchors
+/// box-relative: a `center` ptab centers the segment on the part
+/// filo, a `right` ptab ends it at the filo's right edge. The ptab
+/// itself renders nothing.
+///
+/// Declared lacunae (zero instances in the park census): a segment
+/// wider than the filo overflows instead of breaking, a plain tab
+/// mixed with a ptab mirrors to nothing, and `w:jc` does not shift
+/// the pre (the anchored-span law of the legacy placement).
+fn ptab_hf_line(
+    walk: &Walk<'_>,
+    chunks: &[Chunk<'_>],
+    table: &mut FontTable,
+) -> Result<(LineFlow, ComposedLine), EngineError> {
+    // Split at the ptab chunks: the pre text, then one (ptab, post)
+    // group per ptab - a post runs up to the next ptab.
+    let mut pre: Vec<Chunk<'_>> = Vec::new();
+    let mut groups: Vec<(docx_model::PtabAlignment, Vec<Chunk<'_>>)> = Vec::new();
+    for chunk in chunks {
+        if let Some(spec) = chunk.ptab {
+            groups.push((spec.alignment, Vec::new()));
+        } else if let Some((_, post)) = groups.last_mut() {
+            post.push(chunk.clone());
+        } else {
+            pre.push(chunk.clone());
+        }
+    }
+    // The line base: the pre as one unbreakable line, or the
+    // pilcrow line when a ptab leads (the tab-path precedent).
+    let (mut flow, mut composed) = if pre.is_empty() {
+        walk.pilcrow(table)?
+    } else {
+        let (shape_runs, line_runs) = walk.runs(&pre, table)?;
+        if shape_runs.is_empty() {
+            walk.pilcrow(table)?
+        } else {
+            let shaped = walk.shaper.shape(&shape_runs)?;
+            let broken = shaped
+                .break_lines(f64::INFINITY)
+                .into_iter()
+                .next()
+                .ok_or_else(|| {
+                    EngineError::Incoherent("the ptab pre produced no line".to_string())
+                })?;
+            walk.line(&shaped, &broken, &line_runs, None, table)?
+        }
+    };
+    let mut metrics = flow.metrics;
+    // The pre anchors at the line origin: the emission law's +2 tw
+    // calibration. An empty pre (the pilcrow base) carries no
+    // glyphs, so no anchor.
+    if !composed.glyphs.is_empty() {
+        composed.anchors.push(LineAnchor {
+            glyph_index: 0,
+            x_offset_tw: 2,
+        });
+    }
+    let box_width_tw = walk.box_width_tw;
+    for (alignment, post_chunks) in groups {
+        let (shape_runs, line_runs) = walk.runs(&post_chunks, table)?;
+        if shape_runs.is_empty() {
+            continue;
+        }
+        let shaped = walk.shaper.shape(&shape_runs)?;
+        let broken = shaped
+            .break_lines(f64::INFINITY)
+            .into_iter()
+            .next()
+            .ok_or_else(|| EngineError::Incoherent("the ptab post produced no line".to_string()))?;
+        let width_tw = round_twips(broken.width_pt);
+        let x_offset_tw = if alignment == docx_model::PtabAlignment::Right {
+            box_width_tw - width_tw
+        } else {
+            (box_width_tw - width_tw) / 2
+        };
+        let start = push_post(&mut composed, table, &shaped, &broken, &line_runs)?;
+        composed.anchors.push(LineAnchor {
+            glyph_index: start,
+            x_offset_tw,
+        });
+        metrics = merge_metrics(metrics, broken.metrics);
+    }
+    flow.metrics = metrics;
+    Ok((flow, composed))
+}
+
+#[allow(clippy::too_many_arguments)]
+// the composition consumes the
 // walk services one by one (document, styles, store, shaper, table,
 // reasons, package, images): bundling them would hide that only the
 // table and the image table mutate.
@@ -3657,6 +3762,14 @@ fn compose_hf_lines(
                 && number > 0
                 && (kept[number - 1].image.is_some() || kept[number - 1].math.is_some())
             {
+                continue;
+            }
+            // DOCX-NEW causa 3a (law L-PTAB): the positional-tab
+            // segment takes its own path - one line, the segments
+            // placed by the ptab law (pre / center / right).
+            if segment.chunks.iter().any(|chunk| chunk.ptab.is_some()) {
+                let (flow, placed) = ptab_hf_line(&walk, &segment.chunks, table)?;
+                stack.push((rhythm_index, flow, placed));
                 continue;
             }
             let chunks = mirror_tabs(&segment.chunks);
@@ -6041,6 +6154,10 @@ struct Chunk<'a> {
     run: &'a Run,
     text: String,
     tab: bool,
+    /// DOCX-NEW causa 3a (law L-PTAB): the positional tab the chunk
+    /// carries - `None` on every text chunk. The ptab chunk holds
+    /// no text: it only marks where the line's next segment starts.
+    ptab: Option<docx_model::PositionalTab>,
     note: Option<NoteMark>,
     image: Option<ImageRef>,
     /// T30e: the interned image of a tab flow - `(XObject index,
@@ -6168,6 +6285,7 @@ fn segments_with<'a>(
                             note: None,
                             image: None,
                             image_slot: None,
+                            ptab: None,
                         });
                 }
                 RunContent::Break(WordBreak::Page) => {
@@ -6200,6 +6318,25 @@ fn segments_with<'a>(
                             note: None,
                             image: None,
                             image_slot: None,
+                            ptab: None,
+                        });
+                }
+                // DOCX-NEW causa 3a (law L-PTAB): the positional
+                // tab is a chunk of its own - it closes no line
+                // (unlike a break) and renders nothing; the part
+                // composition reads it to place the next segment.
+                RunContent::PositionalTab(spec) => {
+                    out.last_mut()
+                        .expect("the first segment opens the list")
+                        .chunks
+                        .push(Chunk {
+                            run,
+                            text: String::new(),
+                            tab: false,
+                            ptab: Some(*spec),
+                            note: None,
+                            image: None,
+                            image_slot: None,
                         });
                 }
                 RunContent::Break(WordBreak::Column) => {
@@ -6213,6 +6350,7 @@ fn segments_with<'a>(
                             note: None,
                             image: None,
                             image_slot: None,
+                            ptab: None,
                         });
                 }
                 RunContent::Hyperlink(hyperlink) => {
@@ -6237,6 +6375,7 @@ fn segments_with<'a>(
                                 note: None,
                                 image: None,
                                 image_slot: None,
+                                ptab: None,
                             });
                     }
                 }
@@ -6259,6 +6398,7 @@ fn segments_with<'a>(
                                 note: Some(NoteMark::Footnote(number.flow)),
                                 image: None,
                                 image_slot: None,
+                                ptab: None,
                             });
                     }
                 }
@@ -6274,6 +6414,7 @@ fn segments_with<'a>(
                                 note: Some(NoteMark::Endnote),
                                 image: None,
                                 image_slot: None,
+                                ptab: None,
                             });
                     }
                 }
@@ -6298,6 +6439,7 @@ fn segments_with<'a>(
                                 note: None,
                                 image: Some(image.clone()),
                                 image_slot: None,
+                                ptab: None,
                             });
                         continue;
                     }
@@ -6389,6 +6531,7 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
                     run: chunk.run,
                     text: " ".to_string(),
                     tab: false,
+                    ptab: None,
                     note: None,
                     image: None,
                     image_slot: None,
