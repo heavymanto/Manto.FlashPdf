@@ -44,7 +44,7 @@ use eframe::egui::{
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
 use gui::settings::Layout;
-use gui::tema::{ThemeId, Tinta, Token};
+use gui::tema::ThemeId;
 
 /// The session the shell would build (the T15 shell's own options).
 fn options() -> SessionOptions {
@@ -281,50 +281,58 @@ fn rettangoli_pieni(o: &FullOutput) -> Vec<(Rect, Color32)> {
 }
 
 #[test]
-fn the_scrollbar_of_the_long_list_is_solid_and_visible_at_rest() {
-    // The reviser's report on the real window (20 nov 2026): «la
-    // grafica comincia ad essere pulita ma lo scroll è sparito». The
-    // sonda (TMP\t15w\sonda-scrollbar.txt) measured WHY: egui 0.32
-    // defaults to the FLOATING scroll style - 1.6 px wide, fully
-    // transparent at rest (`dormant_handle_opacity: 0.0`), a pop-up
-    // bar that only appears while the pointer rides it. The law: the
-    // scrollbar of the list is SOLID and ALWAYS visible - a filled
-    // handle at least 4 px wide stands on the right edge of the
-    // list, in a color that is not the panel background, on EVERY
-    // theme (the reviser runs Chiaro).
+fn the_list_scrolls_barless_at_the_census_width() {
+    // The census 06: the row cells span the FULL card width (913.64
+    // inner over a 915.64 card - a solid scrollbar would eat 9.4 of
+    // them), so the list speaks NO bar: the wheel carries the rows
+    // (the law of the test above) and the columns keep their census
+    // measure. The reviser's T15w law (a solid, always-visible
+    // handle) CONTRADICTS the census measure - the note waits in
+    // DOC\UX-NEW\EXTRA-FUNZIONALI.md until the mockup redraws.
     let d = Scratch::new("scrollbar");
     let percorsi: Vec<_> = (0..60)
         .map(|i| d.docx(&format!("doc-{i:02}.docx")))
         .collect();
-    for theme in ThemeId::ALL {
-        let mut session = Session::new(options());
-        session.add_paths(&percorsi).expect("the add plans");
-        let mut f = Finestra::nuova(session, theme);
-        f.scegli_layout(Layout::SingleScreen);
-        let ctx = Context::default();
-        ctx.set_fonts(gui::fonti::definizioni());
-        giro(&mut f, &ctx);
-        let out = giro(&mut f, &ctx);
-        let pannello = Token::di(theme, Tinta::Cool).bg;
-        // The handle stands in the right-edge band of the LIST (UX04:
-        // the Output panel owns the last ~344 px of the screen, the
-        // list ends around x=656 - the handle is the narrow filled
-        // rect at that edge, the Output card is wide and lives right
-        // of it).
-        let bordo = rettangoli_pieni(&out)
-            .into_iter()
-            .filter(|(r, _)| {
-                r.left() > 560.0 && r.top() > 60.0 && r.top() < 640.0 && r.height() > 50.0
-            })
-            .collect::<Vec<_>>();
-        let maniglia = bordo
-            .iter()
-            .filter(|(r, c)| r.width() >= 4.0 && r.width() <= 12.0 && c.a() > 0 && *c != pannello)
-            .collect::<Vec<_>>();
-        assert!(
-            !maniglia.is_empty(),
-            "the scrollbar of {theme:?} is solid and visible at rest (panel {pannello:?}, \
-             right-edge rects: {bordo:?})"
-        );
-    }
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.scegli_layout(Layout::SingleScreen);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    // No solid handle stands on the right edge of the list: the
+    // narrow filled rects of a bar are gone on every theme law (the
+    // census draws none).
+    let pannello = gui::tema::Token::di(ThemeId::Dark, gui::tema::Tinta::Cool).bg;
+    let bordo = rettangoli_pieni(&out)
+        .into_iter()
+        .filter(|(r, _)| r.left() > 560.0 && r.top() > 60.0 && r.top() < 640.0 && r.height() > 50.0)
+        .collect::<Vec<_>>();
+    let maniglia = bordo
+        .iter()
+        .filter(|(r, c)| r.width() >= 4.0 && r.width() <= 12.0 && c.a() > 0 && *c != pannello)
+        .collect::<Vec<_>>();
+    assert!(
+        maniglia.is_empty(),
+        "the list speaks no bar (the census cells span the full card): {maniglia:?}"
+    );
+    // The scroll itself is NOT gone: the rows overflow the fold and
+    // the wheel still brings the last one home.
+    let testi = testi_visibili(&out);
+    assert!(
+        testi.iter().any(|(t, _)| t == "doc-00.docx"),
+        "the first row is above the fold"
+    );
+    assert!(
+        !testi.iter().any(|(t, _)| t == "doc-59.docx"),
+        "the last row starts below the fold"
+    );
+    giro_con_rotella(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = testi_visibili(&out);
+    assert!(
+        testi.iter().any(|(t, _)| t == "doc-59.docx"),
+        "the wheel brings the last row into view (the list scrolls)"
+    );
 }

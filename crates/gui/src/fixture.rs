@@ -644,9 +644,12 @@ fn corpo_single_censimento() -> CorpoDelWorker {
                     }));
                     ctx.request_repaint();
                 }
-                // The rest of the 812: 807 rows below the fold.
-                for i in 5..812 {
-                    let ms: u128 = if i < 635 { 4 } else { 3 };
+                // The rest of the 812: 807 rows below the fold - the
+                // ninth visible row stays QUEUED in the census, so
+                // the window skips the TWO visible queued names
+                // (indices 7 and 8) and runs 9..816.
+                for i in 9..816 {
+                    let ms: u128 = if i < 639 { 4 } else { 3 };
                     let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
                         index: i,
                         pages: 2,

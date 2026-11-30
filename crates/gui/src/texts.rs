@@ -1240,6 +1240,27 @@ impl Catalog {
         }
     }
 
+    /// The reason word of a fallback row in the single list (census
+    /// 06: the feature spoken the way the user reads it, the
+    /// substituted fonts named for the substitution).
+    pub fn list_fallback_reason(&self, feature: &str) -> String {
+        match feature {
+            "Font substitution" => self
+                .pick(
+                    "Font substitution: Calibri \u{2192} Carlito",
+                    "Sostituzione font: Calibri \u{2192} Carlito",
+                )
+                .to_owned(),
+            "Embedded object rasterized" => self
+                .pick(
+                    "Embedded OLE chart rasterized",
+                    "Grafico OLE incorporato rasterizzato",
+                )
+                .to_owned(),
+            altro => altro.to_owned(),
+        }
+    }
+
     /// The "0 failed" sub-line of the With-fallback tile.
     pub fn failed_zero(&self) -> &'static str {
         self.pick("0 failed", "0 falliti")

@@ -440,7 +440,6 @@ fn nrt_08_wizard_1b_about_open() {
 }
 
 #[test]
-#[ignore = "screen 06 in progress: bar + tiles wired (53/170), the aside profile, the list card and the bottom bar remain - see PIANO-NRT.md appendix 06"]
 fn nrt_06_single_screen() {
     // The census run of screen 06: the single screen mid-run (812 of
     // 1,248, two spinners, nine fallbacks).
