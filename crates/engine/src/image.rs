@@ -45,26 +45,46 @@ pub(crate) struct PngImage {
     pub(crate) pixels: crate::image::PngPixels,
 }
 
-/// One media part of the image channel (T31h, law L1): a PNG or an
-/// embedded PDF figure - the raw bytes travel to the renderer in
-/// both cases.
+/// One media part of the image channel (T31h, law L1; DOCX-NEW
+/// causa 2 adds the JPEG): a PNG, a JPEG or an embedded PDF figure -
+/// the raw bytes travel to the renderer in all cases.
 pub(crate) enum MediaImage {
     Png(PngImage),
     /// A single-page vector PDF (the charts of the ADV1 papers):
     /// validated through `pdf_out::validate_pdf_form` (law L2) and
     /// carried verbatim (law L1).
     Pdf(Vec<u8>),
+    /// A JPEG (law L-JPEG): the SOF facts plus the file verbatim.
+    Jpeg(JpegImage),
+}
+
+/// The SOF facts of one JPEG (DOCX-NEW causa 2, law L-JPEG): the
+/// pixel dimensions and the component count the emission needs.
+pub(crate) struct JpegImage {
+    pub(crate) width_px: u32,
+    pub(crate) height_px: u32,
+    /// 1 = grayscale, 3 = RGB (4 = CMYK is an honest rejection).
+    pub(crate) components: u8,
+    /// The whole JPEG file, carried verbatim.
+    pub(crate) data: Vec<u8>,
 }
 
 /// The size guard of one embedded PDF part (law L6): the real
 /// figures are 18-365 KB; anything beyond this is not a figure.
 const MAX_PDF_BYTES: usize = 16 * 1024 * 1024;
 
-/// Reads one media part of the image channel (T31h law L1): a part
-/// whose bytes start with `%PDF-` is a PDF image - validated, never
-/// re-encoded; everything else goes through the PNG channel. The
-/// error string names the channel and becomes the `Feature::Other`
-/// payload of the honest reason.
+/// The size guard of the JPEG channel (law L-JPEG): the biggest
+/// sane corpus photograph is a few MB; anything beyond this is not
+/// a document, it is a bomb.
+const MAX_JPEG_BYTES: usize = 32 * 1024 * 1024;
+
+/// Reads one media part of the image channel (T31h law L1; causa 2
+/// adds the JPEG sniff): a part whose bytes start with `%PDF-` is a
+/// PDF image - validated, never re-encoded; a part starting with the
+/// SOI marker is a JPEG - the SOF facts and the verbatim bytes; the
+/// rest goes through the PNG channel. The error string names the
+/// channel and becomes the `Feature::Other` payload of the honest
+/// reason.
 pub(crate) fn parse_media(bytes: &[u8]) -> Result<MediaImage, String> {
     if bytes.starts_with(b"%PDF-") {
         if bytes.len() > MAX_PDF_BYTES {
@@ -72,7 +92,71 @@ pub(crate) fn parse_media(bytes: &[u8]) -> Result<MediaImage, String> {
         }
         return pdf_out::validate_pdf_form(bytes).map(|()| MediaImage::Pdf(bytes.to_vec()));
     }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return parse_jpeg(bytes).map(MediaImage::Jpeg);
+    }
     parse_png(bytes).map(MediaImage::Png)
+}
+
+/// Reads one JPEG header (law L-JPEG): the marker walk up to SOS
+/// finds the first SOF (baseline or progressive) and reads the
+/// precision, the pixel dimensions and the component count. Only
+/// 1 and 3 components enter the vocabulary - a CMYK photograph
+/// stays an honest rejection - and the walk never trusts a lying
+/// length past the end of the part.
+fn parse_jpeg(bytes: &[u8]) -> Result<JpegImage, String> {
+    if bytes.len() > MAX_JPEG_BYTES {
+        return Err("jpeg: the part is too large".to_string());
+    }
+    let mut i = 2usize; // past SOI
+    while i + 4 <= bytes.len() {
+        if bytes[i] != 0xFF {
+            return Err("jpeg: no marker where one was expected".to_string());
+        }
+        let marker = bytes[i + 1];
+        // Standalone markers without a length payload.
+        if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            i += 2;
+            continue;
+        }
+        if marker == 0xDA {
+            // Start of scan: the header ended without a SOF.
+            return Err("jpeg: no SOF before the scan".to_string());
+        }
+        let len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
+        let seg = i + 4;
+        let end = i + 2 + len;
+        if end > bytes.len() || len < 2 {
+            return Err("jpeg: a segment length runs past the part".to_string());
+        }
+        // SOF0..SOF15, skipping DHT (C4), JPG (C8) and DAC (CC).
+        let is_sof =
+            (0xC0..=0xCF).contains(&marker) && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+        if is_sof {
+            if seg + 6 > bytes.len() {
+                return Err("jpeg: a truncated SOF".to_string());
+            }
+            let height = u16::from_be_bytes([bytes[seg + 1], bytes[seg + 2]]);
+            let width = u16::from_be_bytes([bytes[seg + 3], bytes[seg + 4]]);
+            let components = bytes[seg + 5];
+            if width == 0 || height == 0 {
+                return Err("jpeg: a zero SOF dimension".to_string());
+            }
+            if components != 1 && components != 3 {
+                return Err(format!(
+                    "jpeg: {components} components are outside the vocabulary"
+                ));
+            }
+            return Ok(JpegImage {
+                width_px: width as u32,
+                height_px: height as u32,
+                components,
+                data: bytes.to_vec(),
+            });
+        }
+        i = end;
+    }
+    Err("jpeg: the header ended before any SOF".to_string())
 }
 
 /// The pixel payload of one parsed PNG (the engine-side mirror of
