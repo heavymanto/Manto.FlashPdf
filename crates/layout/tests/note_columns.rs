@@ -216,3 +216,52 @@ fn the_body_floor_rises_only_on_the_noting_column() {
         "only the noting column carries a separator"
     );
 }
+
+/// T31v (the 07725 p4c2 law, ratifica differita): when a note
+/// whose reference rides the CANDIDATE line cannot fit under the
+/// body already placed in the column, LibreOffice defers the LINE
+/// together with its note - the golden master stops p4 column 2 at
+/// "(including directly privacy-impacting ones" and moves "like
+/// the Storage Access API [3] ..." (plus its widow twin, R-12 D5)
+/// to the NEXT PAGE's first column, where note 3 bottom-anchors
+/// (`TMP\t31\t7725`, the p5c1 probe). The T31l wording "the line
+/// whose reference is deferred can still place" is corrected: it
+/// cannot - the line and the note travel together.
+#[test]
+fn a_line_whose_note_cannot_fit_defers_with_it() {
+    // 25 body lines, widow control off, the reference on line
+    // index 12 (the 13th, baseline 4800 - it fits the RAW bottom
+    // 5000). Lines 0..11 fill the column to baseline 4500 (bottom
+    // 4600); the note floor with one note is 4396, so the join
+    // test fails (4600 > 4396): the note defers AND THE LINE MUST
+    // DEFER TOO - not place at 4800 leaving the note behind.
+    let mut doc = document(25, 12, None);
+    doc.paragraphs[0].widow_control = false;
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2, "the noting line opens a second page");
+    let p1 = &pages[0];
+    let col1: Vec<i32> = p1
+        .lines
+        .iter()
+        .filter(|l| l.box_tw.x0_tw == 1000)
+        .map(|l| l.baseline_tw)
+        .collect();
+    assert_eq!(col1.len(), 12, "col1 stops before the noting line");
+    assert_eq!(*col1.last().unwrap(), 4500, "the 12th line at 4500");
+    assert_eq!(
+        p1.lines.len(),
+        12,
+        "col2 stays empty: the deferred note blocks every column"
+    );
+    assert!(p1.footnotes.is_empty(), "no note renders on page 1");
+    // Page 2: the carry seeds the first column's stack, the
+    // noting line places at the top and the note bottom-anchors
+    // under the 4396 floor (11 body lines fit above it).
+    let p2 = &pages[1];
+    let first = p2.lines.iter().find(|l| l.box_tw.x0_tw == 1000);
+    let first = first.expect("page 2 column 1 carries the noting line");
+    assert_eq!(first.line, 12, "the 13th line leads page 2");
+    assert_eq!(first.baseline_tw, 1200, "at the column top");
+    assert_eq!(p2.footnotes.len(), 1, "the note renders on page 2");
+    assert_eq!(p2.footnotes[0].box_tw.x0_tw, 1000, "in column 1");
+}
