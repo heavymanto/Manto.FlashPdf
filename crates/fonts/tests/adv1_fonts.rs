@@ -101,6 +101,74 @@ fn adv1_theme_families_substitute_like_libreoffice() {
     }
 }
 
+/// T31u (the 07725 p2 body-bold measurement): the style-qualified
+/// quirk is NOT display-only - the theme MINOR family (the body)
+/// reads the same LibreOffice mapping. The probe
+/// (`TMP\t31\t7725\bold_font_probe3.py`) pins the golden master's
+/// bold body run "in-depth evaluation..." at page 2 x187.4 drawn
+/// by /F3 = BodoniMTBlack 12pt, while the adjacent regular runs
+/// use /F2 = LiberationSerif; the widths explain the missing line
+/// (LO 'behaviors' 58.9pt vs our Liberation-Serif-Bold 49.9pt,
+/// the ~1.18 ratio on every bold word). Without the row our body
+/// bold reads Liberation Serif Bold and every bold-heavy
+/// paragraph wraps narrower than the golden.
+#[test]
+fn adv1_bold_body_reads_bodoni_mt_black() {
+    let bundle = TempDir::new("adv1-bold-body");
+    bundle.write(
+        "liberation-serif.ttf",
+        &ttf(&FontSpec::new("Liberation Serif", "Regular")),
+    );
+    bundle.write(
+        "liberation-serif-bold.ttf",
+        &ttf(&FontSpec::new("Liberation Serif", "Bold")),
+    );
+    bundle.write(
+        "bodoni-black.ttf",
+        &ttf(&FontSpec::new("Bodoni MT Black", "Bold")),
+    );
+    let store = open_store(Vec::new(), Some(bundle.path().to_path_buf()));
+
+    // Bold body: the style-qualified row wins over the real bold
+    // of the plain substitution.
+    let bold = store.select(
+        "Aptos",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
+    assert_eq!(bold.family, "Bodoni MT Black");
+    assert_eq!(
+        bold.style,
+        FontStyle {
+            bold: true,
+            italic: false
+        }
+    );
+    assert!(!bold.approximated, "the bold face is exact");
+    let Some(Substitution {
+        original,
+        replacement,
+    }) = &bold.substituted
+    else {
+        panic!("the style-qualified substitution must fire");
+    };
+    assert_eq!(original, "Aptos");
+    assert_eq!(replacement, "Bodoni MT Black");
+
+    // Regular body: the plain family row (Liberation Serif), the
+    // measured golden behavior.
+    let regular = store.select(
+        "Aptos",
+        FontStyle {
+            bold: false,
+            italic: false,
+        },
+    );
+    assert_eq!(regular.family, "Liberation Serif");
+}
+
 /// The style-qualified row: a BOLD selection of the absent display
 /// family reads Bodoni MT Black (the LibreOffice heading mapping),
 /// while the regular selection keeps the plain family row.
