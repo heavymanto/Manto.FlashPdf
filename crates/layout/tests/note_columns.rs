@@ -276,9 +276,94 @@ fn a_line_whose_note_cannot_fit_defers_with_it() {
         p1.footnotes[0].box_tw.x0_tw, 4200,
         "bottom-anchored in the column of its reference"
     );
-    assert_eq!(p2_lines(&pages[1]), 2, "the last two lines on page 2");
+    assert_eq!(pages[1].lines.len(), 2, "the last two lines on page 2");
 }
 
-fn p2_lines(page: &layout::Page) -> usize {
-    page.lines.len()
+/// T31v refinement (the 07725 p5c2 measurement): once a column
+/// has a committed note (its area exists), a later line whose own
+/// note cannot fit PLACES against the committed floor - the note
+/// overflows silently to the next page (T31l) and the line stays.
+/// The pairing fires only for the column's FIRST note (see
+/// a_line_whose_note_cannot_fit_defers_with_it): LibreOffice p5c2
+/// keeps "Proton Lumo, 2 and Dia 3 )." on the page while notes 2
+/// and 3 land on p6.
+#[test]
+fn a_committed_note_lets_later_noting_lines_place() {
+    // Body of 26 lines, widow off. Note 0 (1 line) rides line 3
+    // and joins early (the area opens). Note 1 (3 lines) rides
+    // line 10: its stack cannot fit under the body bottom 4000
+    // (floor with it 3496) so it defers - but the line places
+    // against the committed floor 4396 (baseline 4200). The 15
+    // remaining lines fill col2 (13) and open page 2 (2), where
+    // the overflowed note rides the carry.
+    let mut body = para(lines(26));
+    body.widow_control = false;
+    let mut note0 = para(lines(1));
+    note0.widow_control = false;
+    let mut note1 = para(lines(3));
+    note1.widow_control = false;
+    let doc = Document {
+        textboxes: Vec::new(),
+        anchored_images: Vec::new(),
+        sections: vec![frame()],
+        notes: Notes {
+            start: 1,
+            footnotes: vec![
+                NoteFlow {
+                    paragraphs: vec![1],
+                },
+                NoteFlow {
+                    paragraphs: vec![2],
+                },
+            ],
+            endnotes: Vec::new(),
+            refs: vec![
+                LineNoteRef {
+                    paragraph: 0,
+                    line: 3,
+                    footnote: 0,
+                },
+                LineNoteRef {
+                    paragraph: 0,
+                    line: 10,
+                    footnote: 1,
+                },
+            ],
+        },
+        paragraphs: vec![body, note0, note1],
+        tables: Vec::new(),
+        blocks: Vec::new(),
+    };
+    let pages = run(&doc);
+    assert_eq!(pages.len(), 2, "the overflow tail opens page 2");
+    let p1 = &pages[0];
+    let col1: Vec<i32> = p1
+        .lines
+        .iter()
+        .filter(|l| l.box_tw.x0_tw == 1000)
+        .map(|l| l.baseline_tw)
+        .collect();
+    assert_eq!(col1.len(), 11, "the noting line places (11 lines)");
+    assert_eq!(
+        *col1.last().unwrap(),
+        4200,
+        "line 10 (baseline 4200) stays under the committed floor"
+    );
+    assert_eq!(
+        p1.footnotes.len(),
+        1,
+        "only the committed note renders on page 1"
+    );
+    assert_eq!(p1.footnotes[0].box_tw.x0_tw, 1000, "in column 1");
+    // The overflowed note rides the next page's first column
+    // (three rendered lines, one entry per line).
+    assert_eq!(
+        pages[1].footnotes.len(),
+        3,
+        "note 1 lands on page 2 (3 lines)"
+    );
+    assert!(
+        pages[1].footnotes.iter().all(|n| n.box_tw.x0_tw == 1000),
+        "as the carry in column 1"
+    );
 }

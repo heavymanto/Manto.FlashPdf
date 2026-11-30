@@ -2584,17 +2584,25 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // placed in this column, or an earlier note
                         // in reference order already deferred on
                         // this page), the line defers too. The
-                        // 07725 p4c2 measurement: LibreOffice moves
-                        // the noting line to the next page's first
-                        // column together with its note; a line
-                        // staying behind on a page its note left
-                        // breaks the column pairing. Lookahead
-                        // notes (single-column, refs on later lines
-                        // of the paragraph) never block: they are
-                        // not in flows_own.
-                        note_blocked = flows_own
-                            .iter()
-                            .any(|f| notes.deferred.contains(f) || tentative_defers.contains(f));
+                        // refinement (the 07725 p5c2 measurement):
+                        // the pairing fires ONLY while the column
+                        // has no committed note - the FIRST note
+                        // opens the column's note area and its
+                        // reference may not land on a page whose
+                        // area could not open; once an area exists
+                        // (a committed note or the carry seed),
+                        // later notes overflow silently to the next
+                        // page (T31l) and their lines place against
+                        // the committed floor. Lookahead notes
+                        // (single-column, refs on later lines of
+                        // the paragraph) never block: they are not
+                        // in flows_own.
+                        let committed = !notes.joined[column.current as usize].is_empty();
+                        if !committed {
+                            note_blocked = flows_own.iter().any(|f| {
+                                notes.deferred.contains(f) || tentative_defers.contains(f)
+                            });
+                        }
                     }
                     // T31k stage 2a (law L-NOTEFLOOR, ratifica
                     // differita): the note-area floor tests the
