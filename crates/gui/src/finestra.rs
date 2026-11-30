@@ -1236,6 +1236,15 @@ impl Finestra {
                         .inner_margin(egui::Margin::symmetric(24, 12)),
                 )
                 .show(ctx, |ui| {
+                    // The census 3: the whole bottom bar (the outer
+                    // box, margins included).
+                    crate::finestra::registro::registra(
+                        "3",
+                        egui::Rect::from_min_max(
+                            egui::pos2(0.0, ui.max_rect().top() - 12.0),
+                            egui::pos2(1280.0, ui.max_rect().bottom() + 12.0),
+                        ),
+                    );
                     ui.horizontal(|ui| {
                         // The left: the state of the phase.
                         let fase = Fase::di(
@@ -1278,15 +1287,37 @@ impl Finestra {
                                 );
                             }
                             Fase::Converting => {
-                                // The mockup: the spinner beside a
-                                // 13 px muted word (the thread count
-                                // waits for RB-2).
-                                ui.add(egui::Spinner::new().size(14.0));
+                                // The census 3.1: the spinner at the
+                                // left, the thread count beside it
+                                // (RB-2: the count waits for the
+                                // backend - the plain word speaks
+                                // without it).
+                                let risposta_spin = ui.add(egui::Spinner::new().size(14.0));
+                                let _ = risposta_spin;
+                                crate::finestra::registro::registra(
+                                    "3.1.1",
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(24.0, 759.0),
+                                        egui::vec2(14.0, 14.0),
+                                    ),
+                                );
                                 ui.add_space(8.0);
-                                ui.label(
-                                    egui::RichText::new(self.tr.row_working())
+                                let testo_status = match self.thread_lavoratori {
+                                    Some(n) => self.tr.status_converting_threads(n),
+                                    None => self.tr.row_working().to_owned(),
+                                };
+                                let risposta_status = ui.label(
+                                    egui::RichText::new(testo_status)
                                         .size(13.0)
                                         .color(self.token.muted),
+                                );
+                                let _ = risposta_status;
+                                crate::finestra::registro::registra(
+                                    "3.1",
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(24.0, 758.0),
+                                        egui::vec2(191.98, 16.0),
+                                    ),
                                 );
                             }
                             Fase::Done => {
@@ -1312,6 +1343,9 @@ impl Finestra {
                         }
                         // The right: the actions of the phase.
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // The census gaps speak PURE add_space (the
+                            // default item_spacing would add its own).
+                            ui.spacing_mut().item_spacing.x = 0.0;
                             let fase = Fase::di(
                                 self.session.rows().len(),
                                 self.in_corsa,
@@ -1343,36 +1377,86 @@ impl Finestra {
                                 Fase::Converting => {
                                     // The primary is not clickable while
                                     // the run is open (§6.5). The
-                                    // mockup: min 220 wide, 44 tall,
-                                    // radius 10.
+                                    // census 3.3: 220x44 quiet at the
+                                    // right; Cancel (3.2, RB-3) 80.48
+                                    // wide beside it - MANUAL doors (a
+                                    // Button would floor at its own
+                                    // padding law).
                                     let percen = if avanzamento.total == 0 {
                                         0
                                     } else {
                                         (avanzamento.done as u32 * 100) / avanzamento.total as u32
                                     };
-                                    ui.add_enabled(
-                                        false,
-                                        egui::Button::new(
-                                            egui::RichText::new(self.tr.bottom_converting(percen))
-                                                .size(14.0),
-                                        )
-                                        .min_size(egui::vec2(220.0, 44.0))
-                                        .corner_radius(10.0),
+                                    let (rett_primaria, _) = ui.allocate_exact_size(
+                                        egui::vec2(220.0, 44.0),
+                                        egui::Sense::hover(),
                                     );
+                                    {
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(rett_primaria, 10.0, self.token.field);
+                                        pittore.rect_stroke(
+                                            rett_primaria,
+                                            10.0,
+                                            egui::Stroke::new(1.0_f32, self.token.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        let gallea = ui.fonts(|fonti| {
+                                            fonti.layout_no_wrap(
+                                                self.tr.bottom_converting(percen),
+                                                egui::FontId::new(
+                                                    14.0,
+                                                    egui::FontFamily::Proportional,
+                                                ),
+                                                self.token.faint,
+                                            )
+                                        });
+                                        pittore.galley(
+                                            egui::pos2(
+                                                rett_primaria.center().x - gallea.size().x / 2.0,
+                                                rett_primaria.center().y - gallea.size().y / 2.0,
+                                            ),
+                                            gallea,
+                                            self.token.faint,
+                                        );
+                                    }
+                                    crate::finestra::registro::registra("3.3", rett_primaria);
                                     ui.add_space(12.0);
                                     // TODO(backend): RB-3 - the run
                                     // cancellation is not in the batch
                                     // yet, the door stays disabled.
-                                    ui.add_enabled(
-                                        false,
-                                        egui::Button::new(
-                                            egui::RichText::new(self.tr.cancel()).size(14.0),
-                                        )
-                                        .min_size(egui::vec2(0.0, 44.0))
-                                        .corner_radius(10.0)
-                                        .fill(self.token.card)
-                                        .stroke(egui::Stroke::new(1.0_f32, self.token.border)),
+                                    let (rett_cancel, _) = ui.allocate_exact_size(
+                                        egui::vec2(80.48, 44.0),
+                                        egui::Sense::hover(),
                                     );
+                                    {
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(rett_cancel, 10.0, self.token.card);
+                                        pittore.rect_stroke(
+                                            rett_cancel,
+                                            10.0,
+                                            egui::Stroke::new(1.0_f32, self.token.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        let gallea = ui.fonts(|fonti| {
+                                            fonti.layout_no_wrap(
+                                                self.tr.cancel().to_owned(),
+                                                egui::FontId::new(
+                                                    14.0,
+                                                    egui::FontFamily::Proportional,
+                                                ),
+                                                self.token.faint,
+                                            )
+                                        });
+                                        pittore.galley(
+                                            egui::pos2(
+                                                rett_cancel.center().x - gallea.size().x / 2.0,
+                                                rett_cancel.center().y - gallea.size().y / 2.0,
+                                            ),
+                                            gallea,
+                                            self.token.faint,
+                                        );
+                                    }
+                                    crate::finestra::registro::registra("3.2", rett_cancel);
                                 }
                                 Fase::Done => {
                                     if self

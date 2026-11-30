@@ -1005,6 +1005,16 @@ impl Catalog {
         self.pick("With fallback", "Con fallback")
     }
 
+    /// The busy word of the single-screen status bar when the worker
+    /// count is known (census 06: «Converting with 8 threads.»).
+    pub fn status_converting_threads(&self, n: u8) -> String {
+        format!(
+            "{} {n} {}",
+            self.pick("Converting with", "Conversione con"),
+            self.pick("threads.", "thread.")
+        )
+    }
+
     /// The estimate mark of the Remaining metric.
     pub fn approx(&self, testo: &str) -> String {
         format!("\u{2248} {testo}")
