@@ -1042,13 +1042,6 @@ impl Finestra {
     /// One pass of the window: the same `update` eframe calls on
     /// every frame, and what the tests call headless.
     pub fn giro(&mut self, ctx: &Context) {
-        if std::env::var("MCP_PROBE_SCHERMO").is_ok() {
-            eprintln!(
-                "PROBE schermo={:?} ppp={:?}",
-                ctx.screen_rect(),
-                ctx.pixels_per_point()
-            );
-        }
         // The colors of egui (panels, menus, popups) are those of the
         // tokens: recomputed only when the theme changes.
         if self.tema_applicato != Some(self.theme) {
