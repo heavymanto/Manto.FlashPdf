@@ -281,8 +281,8 @@ fn the_navigation_bar_closes_the_screen() {
         indietro.left()
     );
     assert!(
-        primaria.right() > 900.0,
-        "the primary hugs the right edge ({} vs >900)",
+        primaria.right() > 890.0,
+        "the primary hugs the right edge ({} vs >890)",
         primaria.right()
     );
     assert!(

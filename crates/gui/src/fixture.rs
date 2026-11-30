@@ -87,6 +87,7 @@ pub const SCHEMI: &[&str] = &[
     "single",
     "converting",
     "summary",
+    "review",
 ];
 
 /// A fixture command parsed from the command line:
@@ -170,6 +171,13 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
         "summary" => {
             sessione
                 .add_paths(&pianta_summary())
+                .expect("the census joins");
+        }
+        // The census dataset of screen 02: 1,248 documents across 3
+        // folder inputs, the nine census names as the FIRST rows.
+        "review" => {
+            sessione
+                .add_paths(&pianta_review())
                 .expect("the census joins");
         }
         // The review (and its confirm modal), the single screen, the
@@ -471,4 +479,93 @@ fn corpo_summary_censimento() -> CorpoDelWorker {
             }
         });
     })
+}
+
+/// The census dataset of screen 02 (the review): the NINE census
+/// names ride as the first rows (added as individual files, in row
+/// order), then three folder inputs carry the numbered filler to the
+/// census 1,248 - the header reads «3 folders · 412 MB». The byte
+/// sizes land every census text: 184 KB, 96 KB, 2.4 MB, 212 KB,
+/// 1.1 MB, 88 KB, 91 KB, 64 KB, 61 KB (binary units, one decimal
+/// under ten).
+fn pianta_review() -> Vec<std::path::PathBuf> {
+    let radice = std::env::temp_dir().join(format!("manto-review-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&radice);
+    std::fs::create_dir_all(&radice).expect("the review fixture builds");
+    // (name, folder, bytes): the sizes speak the census Size column.
+    let nove: &[(&str, &str, u64)] = &[
+        (
+            "Contratto_fornitura_2026_041.docx",
+            r"Archivio\Contratti\2026",
+            184 * 1024,
+        ),
+        (
+            "Verbale_assemblea_ottobre.docx",
+            r"Archivio\Verbali",
+            96 * 1024,
+        ),
+        (
+            "Relazione_tecnica_impianto_B.docx",
+            r"Archivio\Progetti\Impianto B",
+            2_500_000,
+        ),
+        (
+            "Offerta_cliente_Rossi_v3.docx",
+            r"Archivio\Offerte",
+            212 * 1024,
+        ),
+        (
+            "Manuale_operativo_rev7.docx",
+            "Archivio\\Qualit\u{00E0}",
+            1_150_000,
+        ),
+        ("Preventivo_2026_118.docx", r"Archivio\Offerte", 88 * 1024),
+        ("Preventivo_2026_119.docx", r"Archivio\Offerte", 91 * 1024),
+        (
+            "Lettera_incarico_Bianchi.docx",
+            r"Archivio\Incarichi",
+            64 * 1024,
+        ),
+        (
+            "Lettera_incarico_Verdi.docx",
+            r"Archivio\Incarichi",
+            61 * 1024,
+        ),
+    ];
+    let mut percorsi = Vec::with_capacity(1248);
+    for (nome, cartella, byte) in nove {
+        let dir = radice.join(cartella);
+        std::fs::create_dir_all(&dir).expect("the fixture folder builds");
+        let percorso = dir.join(nome);
+        let file = std::fs::File::create(&percorso).expect("the seed opens");
+        file.set_len(*byte).expect("the seed takes its mockup size");
+        percorsi.push(percorso);
+    }
+    // The three folder inputs: 1,239 numbered fillers whose sizes sum
+    // the census total (412 MB binary, exactly 432,013,312 bytes).
+    let riempitivi = 1248 - nove.len();
+    let somma_nove: u64 = nove.iter().map(|(_, _, b)| *b).sum();
+    let base: u64 = 344_064;
+    let ultimo = 412 * 1024 * 1024 - somma_nove - base * (riempitivi as u64 - 1);
+    let mut resta = riempitivi;
+    for (numero, nome_cartella) in ["Lotto_A", "Lotto_B", "Lotto_C"].iter().enumerate() {
+        let dir = radice.join(nome_cartella);
+        std::fs::create_dir_all(&dir).expect("the fixture folder builds");
+        let qui = (resta + 2 - numero) / 3;
+        resta -= qui;
+        for i in 0..qui {
+            let percorso = dir.join(format!("Documento_{:04}.docx", numero * 500 + i));
+            let file = std::fs::File::create(&percorso).expect("the seed opens");
+            let byte = if *nome_cartella == "Lotto_C" && i == qui - 1 {
+                ultimo
+            } else {
+                base
+            };
+            file.set_len(byte).expect("the seed takes its mockup size");
+        }
+    }
+    for nome_cartella in ["Lotto_A", "Lotto_B", "Lotto_C"] {
+        percorsi.push(radice.join(nome_cartella));
+    }
+    percorsi
 }

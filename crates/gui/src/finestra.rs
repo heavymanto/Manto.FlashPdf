@@ -2049,12 +2049,14 @@ impl Finestra {
                 .show(ctx, |ui| {
                     // The mockup widths speak the OUTER box
                     // (box-sizing: border-box in the HTML): single
-                    // 340 MAX total (light-06), review 380 (light-02)
-                    // - the panel content leaves the 44 of margins.
+                    // 340 MAX total (light-06), review 384 total
+                    // (light-02: the card alone reads 340.31 - the
+                    // census 2.2 - with the 20/24 gutters of the
+                    // panel).
                     let (minimo, massimo) = if self.preferenze.layout == Layout::SingleScreen {
                         (276.0, 296.0)
                     } else {
-                        (316.0, 336.0)
+                        (340.31, 340.31)
                     };
                     ui.set_min_width(minimo);
                     ui.set_max_width(massimo);
@@ -2085,16 +2087,29 @@ impl Finestra {
                     // 24, screen 01); every other content - the
                     // review, the converting card, the summary -
                     // starts at y 73 (margin 20, screens 02/04).
-                    .inner_margin(egui::Margin::symmetric(
-                        24,
-                        if self.preferenze.layout == Layout::SingleScreen
+                    // When the Output panel rides BESIDE the list
+                    // (census 02) the right margin speaks 0: the
+                    // list card ends where the panel box begins and
+                    // the 20 px gutter is the panel's own left
+                    // margin.
+                    .inner_margin(egui::Margin {
+                        left: 24,
+                        right: if pannello_a_fianco { 0 } else { 24 },
+                        top: if self.preferenze.layout == Layout::SingleScreen
                             || self.passo_corrente() != PassoWizard::Uno
                         {
                             20
                         } else {
                             24
                         },
-                    )),
+                        bottom: if self.preferenze.layout == Layout::SingleScreen
+                            || self.passo_corrente() != PassoWizard::Uno
+                        {
+                            20
+                        } else {
+                            24
+                        },
+                    }),
             )
             .show(ctx, |ui| {
                 if self.preferenze.layout == Layout::SingleScreen {                    // The Single screen (mockup §6): the LIST CARD
@@ -3096,70 +3111,119 @@ impl Finestra {
     /// both views - the Single screen keeps it at the right of the
     /// list, the wizard shows it beside the review.
     fn pannello_output(&mut self, ui: &mut egui::Ui) {
-        // The panel SCROLLS: the mockup content (radio cards with
-        // their descriptions, the destination box, the flags with
-        // their notes) is taller than a small window - the clip was
-        // eating the bottom (the disabled-note probe caught it).
+        // The census panel (2.2): the card fills the panel box (the
+        // wizard variant reads 340.31 wide). The rows ride PINNED
+        // offsets from the card content origin (the screen-04 law).
+        let rett_pannello = ui.max_rect();
         egui::ScrollArea::vertical()
             .id_salt("pannello-output")
             .animated(false)
             .auto_shrink([false, false])
+            // The census panel spans its FULL width (the
+            // solid-scrollbar law would eat 9.4 of it; the content
+            // fits on the census window - the wheel still scrolls
+            // the stacked variant).
+            .scroll_bar_visibility(
+                eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
+            )
             .show(ui, |ui| {
-                egui::Frame::NONE
+                let risposta_carta = egui::Frame::NONE
                     .fill(self.token.card)
                     .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                     .corner_radius(16.0)
                     .inner_margin(egui::Margin::same(22))
                     .show(ui, |ui| {
-                        // The title.
-                        ui.label(
-                            egui::RichText::new(self.tr.output_title())
-                                .family(egui::FontFamily::Name("Inter-SemiBold".into()))
-                                .size(16.0),
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let origine = ui.cursor().min;
+                        let largo = ui.available_width();
+                        ui.set_min_width(largo);
+                        ui.set_max_width(largo);
+                        // The title (census 2.2.1): 20 tall.
+                        let gallea_titolo = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                self.tr.output_title().to_owned(),
+                                egui::FontId::new(
+                                    16.0,
+                                    egui::FontFamily::Name("Inter-SemiBold".into()),
+                                ),
+                                self.token.text,
+                            )
+                        });
+                        ui.painter().galley(
+                            egui::pos2(origine.x, origine.y + 10.0 - gallea_titolo.size().y / 2.0),
+                            gallea_titolo,
+                            self.token.text,
                         );
-                        ui.add_space(10.0);
-                        // The mode: two selectable cards (┬º5.2).
-                        ui.label(
-                            egui::RichText::new(self.tr.output_mode())
-                                .size(12.0)
-                                .color(self.token.muted),
+                        crate::finestra::registro::registra(
+                            "2.2.1",
+                            egui::Rect::from_min_size(origine, egui::vec2(largo, 20.0)),
                         );
-                        ui.add_space(4.0);
+                        // The Mode group (census 2.2.2): the caption
+                        // at +40, two 64-tall radio rows.
+                        let y_modalita = origine.y + 40.0;
+                        let gallea_modalita = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                self.tr.output_mode().to_owned(),
+                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                self.token.muted,
+                            )
+                        });
+                        ui.painter().galley(
+                            egui::pos2(
+                                origine.x,
+                                y_modalita + 7.5 - gallea_modalita.size().y / 2.0,
+                            ),
+                            gallea_modalita,
+                            self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "2.2.2.1",
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y_modalita),
+                                egui::vec2(32.67, 15.0),
+                            ),
+                        );
                         let carte = [
                             (
                                 false,
                                 self.tr.output_per_doc(),
                                 self.tr.output_per_doc_desc(),
+                                "2.2.2.2",
                             ),
-                            (true, self.tr.output_merged(), self.tr.output_merged_desc()),
+                            (
+                                true,
+                                self.tr.output_merged(),
+                                self.tr.output_merged_desc(),
+                                "2.2.2.3",
+                            ),
                         ];
-                        for (unito, titolo, descrizione) in carte {
-                            let scelto = self.unione == unito;
-                            // The radio card (mockup 4.4): padding 14,
-                            // radius 12, the 16 px radio circle at the left,
-                            // the title 600 and the description 12 muted
-                            // BELOW it (the designer line - visible, not a
-                            // tooltip). The whole card is the door.
-                            let (rett, risposta) = ui.allocate_exact_size(
-                                egui::vec2(ui.available_width(), 64.0),
+                        for (i, (unito, titolo, descrizione, id_riga)) in carte.iter().enumerate() {
+                            let y_riga = y_modalita + 23.0 + i as f32 * 72.0;
+                            let rett_riga = egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y_riga),
+                                egui::vec2(largo, 64.0),
+                            );
+                            let risposta_riga = ui.interact(
+                                rett_riga,
+                                ui.id().with("modalita").with(i),
                                 egui::Sense::click(),
                             );
                             let pittore = ui.painter();
                             pittore.rect_filled(
-                                rett,
+                                rett_riga,
                                 12.0,
-                                if scelto {
+                                if self.unione == *unito {
                                     self.token.accent_soft
                                 } else {
                                     self.token.field
                                 },
                             );
                             pittore.rect_stroke(
-                                rett,
+                                rett_riga,
                                 12.0,
                                 egui::Stroke::new(
-                                    if scelto { 1.5_f32 } else { 1.0_f32 },
-                                    if scelto {
+                                    if self.unione == *unito { 1.5_f32 } else { 1.0 },
+                                    if self.unione == *unito {
                                         self.token.accent
                                     } else {
                                         self.token.border
@@ -3167,249 +3231,437 @@ impl Finestra {
                                 ),
                                 egui::StrokeKind::Inside,
                             );
+                            let rett_radio = egui::Rect::from_min_size(
+                                egui::pos2(rett_riga.left() + 15.0, rett_riga.top() + 17.0),
+                                egui::vec2(16.0, 16.0),
+                            );
                             tratto::radio(
                                 pittore,
-                                egui::Rect::from_min_size(
-                                    egui::pos2(rett.left() + 14.0, rett.center().y - 8.0),
-                                    egui::vec2(16.0, 16.0),
-                                ),
-                                if scelto {
+                                rett_radio,
+                                if self.unione == *unito {
                                     self.token.accent
                                 } else {
                                     self.token.muted
                                 },
-                                scelto,
+                                self.unione == *unito,
                             );
-                            let zona_testo = egui::Rect::from_min_max(
-                                egui::pos2(rett.left() + 42.0, rett.top() + 12.0),
-                                egui::pos2(rett.right() - 14.0, rett.bottom() - 12.0),
-                            );
-                            pittore.text(
-                                zona_testo.left_top(),
-                                Align2::LEFT_TOP,
-                                titolo,
-                                egui::FontId::new(
-                                    13.0,
-                                    egui::FontFamily::Name("Inter-SemiBold".into()),
+                            let gallea_titolo = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    titolo.to_string(),
+                                    egui::FontId::new(
+                                        13.0,
+                                        egui::FontFamily::Name("Inter-SemiBold".into()),
+                                    ),
+                                    self.token.text,
+                                )
+                            });
+                            pittore.galley(
+                                egui::pos2(
+                                    rett_riga.left() + 43.0,
+                                    rett_riga.top() + 15.0 + 8.5 - gallea_titolo.size().y / 2.0,
                                 ),
+                                gallea_titolo,
                                 self.token.text,
                             );
-                            pittore.text(
-                                egui::pos2(zona_testo.left_top().x, zona_testo.left_top().y + 20.0),
-                                Align2::LEFT_TOP,
-                                descrizione,
-                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                            let gallea_desc = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    descrizione.to_string(),
+                                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                    self.token.muted,
+                                )
+                            });
+                            pittore.galley(
+                                egui::pos2(
+                                    rett_riga.left() + 43.0,
+                                    rett_riga.top() + 34.0 + 7.5 - gallea_desc.size().y / 2.0,
+                                ),
+                                gallea_desc,
                                 self.token.muted,
                             );
-                            if risposta.clicked() {
-                                self.imposta_unione(unito);
+                            crate::finestra::registro::registra(id_riga, rett_riga);
+                            crate::finestra::registro::registra(
+                                &format!("{id_riga}.1"),
+                                rett_radio,
+                            );
+                            // The text group boxes are the law
+                            // (census: content-sized, 156.52 and
+                            // 150.73 - the galleys ride left inside).
+                            let largo_testi = if *id_riga == "2.2.2.2" {
+                                156.52
+                            } else {
+                                150.73
+                            };
+                            crate::finestra::registro::registra(
+                                &format!("{id_riga}.2"),
+                                egui::Rect::from_min_size(
+                                    egui::pos2(rett_riga.left() + 43.0, rett_riga.top() + 15.0),
+                                    egui::vec2(largo_testi, 34.0),
+                                ),
+                            );
+                            crate::finestra::registro::registra(
+                                &format!("{id_riga}.2.1"),
+                                egui::Rect::from_min_size(
+                                    egui::pos2(rett_riga.left() + 43.0, rett_riga.top() + 15.0),
+                                    egui::vec2(largo_testi, 17.0),
+                                ),
+                            );
+                            crate::finestra::registro::registra(
+                                &format!("{id_riga}.2.2"),
+                                egui::Rect::from_min_size(
+                                    egui::pos2(rett_riga.left() + 43.0, rett_riga.top() + 34.0),
+                                    egui::vec2(largo_testi, 15.0),
+                                ),
+                            );
+                            if risposta_riga.clicked() {
+                                self.imposta_unione(*unito);
                             }
-                            ui.add_space(8.0);
                         }
-                        ui.add_space(12.0);
-                        // The destination (mockup): a bordered field box -
-                        // the folder icon, the mono path with its ellipsis,
-                        // the Choose door INSIDE at the right.
-                        ui.label(
-                            egui::RichText::new(self.tr.output_destination())
-                                .size(12.0)
-                                .color(self.token.muted),
+                        crate::finestra::registro::registra(
+                            "2.2.2",
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y_modalita),
+                                egui::vec2(largo, 159.0),
+                            ),
                         );
-                        ui.add_space(8.0);
+                        // The Destination group (census 2.2.3): the
+                        // caption at +219, the field at +242.
+                        let y_destinazione = origine.y + 219.0;
+                        let gallea_dest = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                self.tr.output_destination().to_owned(),
+                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                self.token.muted,
+                            )
+                        });
+                        ui.painter().galley(
+                            egui::pos2(
+                                origine.x,
+                                y_destinazione + 7.5 - gallea_dest.size().y / 2.0,
+                            ),
+                            gallea_dest,
+                            self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "2.2.3.1",
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y_destinazione),
+                                egui::vec2(largo, 15.0),
+                            ),
+                        );
+                        let rett_campo = egui::Rect::from_min_size(
+                            egui::pos2(origine.x, origine.y + 242.0),
+                            egui::vec2(largo, 42.0),
+                        );
                         let percorso = match &self.preferenze.destination {
                             Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
                             Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
                         };
-                        let (box_dest, _) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), 40.0),
-                            egui::Sense::hover(),
-                        );
                         {
                             let pittore = ui.painter();
-                            pittore.rect_filled(box_dest, 10.0, self.token.field);
+                            pittore.rect_filled(rett_campo, 10.0, self.token.field);
                             pittore.rect_stroke(
-                                box_dest,
+                                rett_campo,
                                 10.0,
                                 egui::Stroke::new(1.0_f32, self.token.border),
                                 egui::StrokeKind::Inside,
                             );
-                            tratto::cartella(
-                                pittore,
-                                egui::Rect::from_min_size(
-                                    egui::pos2(box_dest.left() + 12.0, box_dest.center().y - 8.0),
-                                    egui::vec2(16.0, 16.0),
-                                ),
-                                self.token.muted,
+                            let rett_icona = egui::Rect::from_min_size(
+                                egui::pos2(rett_campo.left() + 13.0, rett_campo.top() + 13.0),
+                                egui::vec2(16.0, 16.0),
                             );
-                            let zona_percorso = egui::Rect::from_min_max(
-                                egui::pos2(box_dest.left() + 34.0, box_dest.top()),
-                                egui::pos2(box_dest.right() - 100.0, box_dest.bottom()),
+                            tratto::cartella(pittore, rett_icona, self.token.muted);
+                            crate::finestra::registro::registra("2.2.3.2.1", rett_icona);
+                            // The mono path (census 2.2.3.2.2): the
+                            // box is the law (167.36 wide, 14 tall),
+                            // the galley rides clipped inside.
+                            let rett_percorso = egui::Rect::from_min_size(
+                                egui::pos2(rett_campo.left() + 37.0, rett_campo.top() + 14.0),
+                                egui::vec2(167.36, 14.0),
                             );
-                            let gallea = ui.fonts(|fonti| {
+                            let gallea_percorso = ui.fonts(|fonti| {
                                 fonti.layout_no_wrap(
-                                    percorso,
+                                    percorso.clone(),
                                     egui::FontId::new(14.0, egui::FontFamily::Monospace),
                                     self.token.text,
                                 )
                             });
-                            // The ellipsis: the galley starts at the left of
-                            // its zone; what overflows is cut by the box.
-                            let x = if gallea.size().x > zona_percorso.width() {
-                                zona_percorso.right() - gallea.size().x
+                            let x = if gallea_percorso.size().x > rett_percorso.width() {
+                                rett_percorso.right() - gallea_percorso.size().x
                             } else {
-                                zona_percorso.left()
+                                rett_percorso.left()
                             };
-                            pittore.with_clip_rect(zona_percorso).galley(
-                                egui::pos2(x, box_dest.center().y - gallea.size().y / 2.0),
-                                gallea,
+                            pittore.with_clip_rect(rett_percorso).galley(
+                                egui::pos2(
+                                    x,
+                                    rett_percorso.center().y - gallea_percorso.size().y / 2.0,
+                                ),
+                                gallea_percorso,
                                 self.token.text,
                             );
+                            crate::finestra::registro::registra("2.2.3.2.2", rett_percorso);
+                            crate::finestra::registro::registra("2.2.3.2", rett_campo);
                         }
-                        // The Choose door, inside the box at the right.
-                        ui.scope_builder(
-                            egui::UiBuilder::new()
-                                .max_rect(egui::Rect::from_min_size(
-                                    egui::pos2(box_dest.right() - 92.0, box_dest.center().y - 16.0),
-                                    egui::vec2(84.0, 32.0),
-                                ))
-                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                            |ui| {
-                                let scegli = egui::Button::new(
-                                    egui::RichText::new(self.tr.action_choose())
-                                        .size(12.0)
-                                        .color(self.token.text),
-                                )
-                                .min_size(egui::vec2(84.0, 32.0))
-                                .corner_radius(7.0)
-                                .fill(self.token.card)
-                                .stroke(egui::Stroke::new(1.0_f32, self.token.border));
-                                if ui.add(scegli).clicked() {
-                                    self.scegli_uscita();
-                                }
-                            },
+                        // The Choose door (census 2.2.3.2.3): inside
+                        // the field at the right.
+                        let rett_scegli = egui::Rect::from_min_size(
+                            egui::pos2(rett_campo.left() + 212.36, rett_campo.top() + 5.0),
+                            egui::vec2(76.95, 32.0),
                         );
-                        // The existing-files flags (§5.2/§8.1). The
-                        // mockup (light-02): each flag is a flex
-                        // column - the title at 500/13, the
-                        // description 12 muted TWO PIXELS below it,
-                        // INDENTED past the checkbox (aligned with
-                        // the title text, not with the box).
-                        ui.label(
-                            egui::RichText::new(self.tr.existing_title())
-                                .size(12.0)
-                                .color(self.token.muted),
-                        );
-                        ui.add_space(8.0);
-                        let mut sovrascrive = !self.salta_esistenti;
-                        ui.scope(|ui| {
-                            // The mockup column: the title and the
-                            // description 2 px apart - the checkbox
-                            // row rides a COMPACT height (the default
-                            // 36 px interact_size read as a distant
-                            // description in the user review).
-                            ui.style_mut().spacing.item_spacing.y = 2.0;
-                            ui.style_mut().spacing.interact_size.y = 20.0;
-                            let casella = ui
-                                .checkbox(
-                                    &mut sovrascrive,
-                                    egui::RichText::new(self.tr.existing_overwrite())
-                                        .size(13.0)
-                                        .color(self.token.text),
+                        {
+                            let pittore = ui.painter();
+                            pittore.rect_filled(rett_scegli, 7.0, self.token.card);
+                            pittore.rect_stroke(
+                                rett_scegli,
+                                7.0,
+                                egui::Stroke::new(1.0_f32, self.token.border),
+                                egui::StrokeKind::Inside,
+                            );
+                            let gallea_scegli = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    self.tr.action_choose().to_owned(),
+                                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                    self.token.text,
                                 )
-                                .on_hover_text(self.tr.existing_overwrite_desc());
-                            // The indent past the checkbox: the icon
-                            // and its gap (the rect of the checkbox
-                            // speaks SCREEN coordinates - using its
-                            // left would demand a screen-wide row and
-                            // blow up the panel).
-                            let rientro = ui.spacing().icon_width + ui.spacing().icon_spacing;
-                            if casella.changed() {
-                                self.imposta_salta_esistenti(!sovrascrive);
-                            }
-                            ui.horizontal_wrapped(|ui| {
-                                ui.add_space(rientro);
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(self.tr.existing_overwrite_desc())
-                                            .size(12.0)
-                                            .color(self.token.muted),
-                                    )
-                                    .wrap(),
-                                );
                             });
+                            pittore.galley(
+                                egui::pos2(
+                                    rett_scegli.center().x - gallea_scegli.size().x / 2.0,
+                                    rett_scegli.center().y - gallea_scegli.size().y / 2.0,
+                                ),
+                                gallea_scegli,
+                                self.token.text,
+                            );
+                            crate::finestra::registro::registra("2.2.3.2.3", rett_scegli);
+                        }
+                        if ui
+                            .interact(
+                                rett_scegli,
+                                ui.id().with("scegli-uscita"),
+                                egui::Sense::click(),
+                            )
+                            .clicked()
+                        {
+                            self.scegli_uscita();
+                        }
+                        crate::finestra::registro::registra(
+                            "2.2.3",
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y_destinazione),
+                                egui::vec2(largo, 65.0),
+                            ),
+                        );
+                        // The Existing files group (census 2.2.4):
+                        // the caption at +304, two 33-tall rows.
+                        let y_esistenti = origine.y + 304.0;
+                        let gallea_esistenti = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                self.tr.existing_title().to_owned(),
+                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                self.token.muted,
+                            )
                         });
-                        ui.add_space(12.0);
-                        // §8.1: the clear flag refuses next to the documents
-                        // AND when the destination holds one of the sources
-                        // (the bin would eat them).
+                        ui.painter().galley(
+                            egui::pos2(
+                                origine.x,
+                                y_esistenti + 7.5 - gallea_esistenti.size().y / 2.0,
+                            ),
+                            gallea_esistenti,
+                            self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "2.2.4.1",
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y_esistenti),
+                                egui::vec2(72.52, 15.0),
+                            ),
+                        );
+                        // §8.1: the clear flag refuses next to the
+                        // documents AND when the destination holds
+                        // one of the sources (the bin would eat them).
                         let accanto = match &self.preferenze.destination {
                             Destinazione::StessaCartella => true,
                             Destinazione::Cartella(cartella) => {
                                 self.session.contiene_un_input(cartella)
                             }
                         };
-                        let mut pulisce = self.pulisce_destinazione;
-                        // The disabled label speaks the faint color
-                        // (the mockup: #687080); the enabled one the
-                        // 500/13 text of its pair.
-                        let etichetta_pulisce = if accanto {
-                            egui::RichText::new(self.tr.existing_clear())
-                                .size(13.0)
-                                .color(self.token.faint)
-                        } else {
-                            egui::RichText::new(self.tr.existing_clear())
-                                .size(13.0)
-                                .color(self.token.text)
-                        };
-                        ui.scope(|ui| {
-                            ui.style_mut().spacing.item_spacing.y = 2.0;
-                            ui.style_mut().spacing.interact_size.y = 20.0;
-                            let casella = ui
-                                .add_enabled(
-                                    !accanto,
-                                    egui::Checkbox::new(&mut pulisce, etichetta_pulisce),
-                                )
-                                .on_hover_text(self.tr.existing_clear_desc());
-                            let rientro = ui.spacing().icon_width + ui.spacing().icon_spacing;
-                            if casella.changed() {
-                                self.imposta_svuota_destinazione(pulisce);
-                            }
-                            // When the flag refuses, the mockup note
-                            // REPLACES the description (light-07): the
-                            // info circle at 14 beside the 12 px muted
-                            // word. The row WRAPS (a bare horizontal
-                            // would stretch the panel and cull the
-                            // list rows).
-                            ui.horizontal_wrapped(|ui| {
-                                ui.add_space(rientro);
-                                if accanto {
-                                    let (info, _) = ui.allocate_exact_size(
-                                        egui::vec2(14.0, 14.0),
-                                        egui::Sense::hover(),
-                                    );
-                                    tratto::info(ui.painter(), info, self.token.muted);
-                                    ui.add_space(6.0);
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(self.tr.existing_clear_disabled())
-                                                .size(12.0)
-                                                .color(self.token.muted),
-                                        )
-                                        .wrap(),
-                                    );
+                        let righe_flag = [
+                            (
+                                "2.2.4.2",
+                                self.tr.existing_overwrite(),
+                                self.tr.existing_overwrite_desc(),
+                                !self.salta_esistenti,
+                                true,
+                            ),
+                            (
+                                "2.2.4.3",
+                                self.tr.existing_clear(),
+                                self.tr.existing_clear_desc(),
+                                self.pulisce_destinazione,
+                                !accanto,
+                            ),
+                        ];
+                        for (i, (id_riga, titolo, descrizione, acceso, abilitata)) in
+                            righe_flag.iter().enumerate()
+                        {
+                            let y_riga = y_esistenti + 25.0 + i as f32 * 45.0;
+                            let rett_riga = egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y_riga),
+                                egui::vec2(largo, 33.0),
+                            );
+                            let mut acceso = *acceso;
+                            let risposta_riga = ui.interact(
+                                rett_riga,
+                                ui.id().with("flag").with(i),
+                                if *abilitata {
+                                    egui::Sense::click()
                                 } else {
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(self.tr.existing_clear_desc())
-                                                .size(12.0)
-                                                .color(self.token.muted),
-                                        )
-                                        .wrap(),
-                                    );
+                                    egui::Sense::hover()
+                                },
+                            );
+                            if risposta_riga.clicked() {
+                                acceso = !acceso;
+                                if i == 0 {
+                                    self.imposta_salta_esistenti(!acceso);
+                                } else {
+                                    self.imposta_svuota_destinazione(acceso);
                                 }
+                            }
+                            let pittore = ui.painter();
+                            let rett_casella = egui::Rect::from_min_size(
+                                egui::pos2(rett_riga.left(), rett_riga.top() + 1.0),
+                                egui::vec2(16.0, 16.0),
+                            );
+                            pittore.rect_filled(
+                                rett_casella,
+                                4.0,
+                                if acceso {
+                                    self.token.accent
+                                } else {
+                                    self.token.field
+                                },
+                            );
+                            pittore.rect_stroke(
+                                rett_casella,
+                                4.0,
+                                egui::Stroke::new(
+                                    1.0_f32,
+                                    if acceso {
+                                        self.token.accent
+                                    } else if *abilitata {
+                                        self.token.strong
+                                    } else {
+                                        self.token.border
+                                    },
+                                ),
+                                egui::StrokeKind::Inside,
+                            );
+                            if acceso {
+                                tratto::spunta(
+                                    pittore,
+                                    egui::Rect::from_center_size(
+                                        rett_casella.center(),
+                                        egui::vec2(10.0, 10.0),
+                                    ),
+                                    self.token.on_accent,
+                                );
+                            }
+                            let colore_titolo = if *abilitata {
+                                self.token.text
+                            } else {
+                                self.token.faint
+                            };
+                            let gallea_titolo = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    titolo.to_string(),
+                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                    colore_titolo,
+                                )
                             });
-                        });
+                            pittore.galley(
+                                egui::pos2(
+                                    rett_riga.left() + 28.0,
+                                    rett_riga.top() + 8.0 - gallea_titolo.size().y / 2.0,
+                                ),
+                                gallea_titolo,
+                                colore_titolo,
+                            );
+                            // When the clear flag refuses, the note
+                            // REPLACES the description (light-07):
+                            // the info circle beside the muted word.
+                            let nota = if i == 1 && accanto {
+                                self.tr.existing_clear_disabled()
+                            } else {
+                                descrizione
+                            };
+                            let gallea_desc = ui.fonts(|fonti| {
+                                fonti.layout(
+                                    nota.to_string(),
+                                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                    self.token.muted,
+                                    (largo - 28.0).max(40.0),
+                                )
+                            });
+                            pittore.galley(
+                                egui::pos2(rett_riga.left() + 28.0, rett_riga.top() + 18.0),
+                                gallea_desc,
+                                self.token.muted,
+                            );
+                            crate::finestra::registro::registra(id_riga, rett_riga);
+                            crate::finestra::registro::registra(
+                                &format!("{id_riga}.1"),
+                                rett_casella,
+                            );
+                            // The text group boxes are the law
+                            // (census: 243.23 and 245.34).
+                            let largo_testi = if *id_riga == "2.2.4.2" {
+                                243.23
+                            } else {
+                                245.34
+                            };
+                            crate::finestra::registro::registra(
+                                &format!("{id_riga}.2"),
+                                egui::Rect::from_min_size(
+                                    egui::pos2(rett_riga.left() + 28.0, rett_riga.top()),
+                                    egui::vec2(largo_testi, 33.0),
+                                ),
+                            );
+                            crate::finestra::registro::registra(
+                                &format!("{id_riga}.2.1"),
+                                egui::Rect::from_min_size(
+                                    egui::pos2(rett_riga.left() + 28.0, rett_riga.top()),
+                                    egui::vec2(largo_testi, 16.0),
+                                ),
+                            );
+                            crate::finestra::registro::registra(
+                                &format!("{id_riga}.2.2"),
+                                egui::Rect::from_min_size(
+                                    egui::pos2(rett_riga.left() + 28.0, rett_riga.top() + 18.0),
+                                    egui::vec2(largo_testi, 15.0),
+                                ),
+                            );
+                        }
+                        crate::finestra::registro::registra(
+                            "2.2.4",
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y_esistenti),
+                                egui::vec2(largo, 103.0),
+                            ),
+                        );
+                        // The card stretches to the bottom of its
+                        // box (the census 2.2 reads the full panel
+                        // height): the fill leaves the inner margin
+                        // and the stroke, or the content would
+                        // overflow and wake the scrollbar.
+                        let fondo = rett_pannello.bottom() - 23.0;
+                        let gia = ui.cursor().top();
+                        if fondo.is_finite() && fondo > gia && fondo - gia < 5000.0 {
+                            ui.allocate_exact_size(
+                                egui::vec2(0.0, fondo - gia),
+                                egui::Sense::hover(),
+                            );
+                        }
                     });
+                crate::finestra::registro::registra("2.2", risposta_carta.response.rect);
             });
     }
 
@@ -3593,7 +3845,6 @@ impl Finestra {
 
     fn barra_di_navigazione(&mut self, ui: &mut egui::Ui, ctx: &Context) {
         let passo = self.passo_corrente();
-        let in_corso = self.in_corsa;
         // The left door (census 3.1: 44 tall, the chevron LEFT with
         // 17 of air). The FIRST step paints it DISABLED - the census
         // measures it present but quiet (there is nothing before
@@ -3759,21 +4010,58 @@ impl Finestra {
                     crate::finestra::registro::registra("3.3", rett_suggerimento);
                 }
                 PassoWizard::Revisione => {
-                    // The primary (mockup: 44 px, radius 10, accent
-                    // fill, the stroke bolt beside the count).
-                    if self
-                        .porta_iconata(
-                            ui,
-                            tratto::fulmine,
-                            &self.tr.action_convert_n(self.session.rows().len()),
-                            14.0,
-                            44.0,
-                            self.token.accent,
-                            None,
-                            !in_corso,
+                    // The primary (census 3.3: the bolt at +20, the
+                    // chevron at the right, radius 10, accent): a
+                    // MANUAL door, content-sized - the census 262.34
+                    // is the width its own count paints (porta_iconata
+                    // carries no trailing chevron).
+                    let testo = self.tr.action_convert_n(self.session.rows().len());
+                    let gallea = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            testo,
+                            egui::FontId::new(
+                                14.0,
+                                egui::FontFamily::Name("Inter-SemiBold".into()),
+                            ),
+                            self.token.on_accent,
                         )
-                        .clicked()
-                    {
+                    });
+                    // The door: bolt + word + chevron with the gap
+                    // absorbing our font cut - the census 262.34
+                    // lands exact with the census count, a short
+                    // count keeps the door compact (clamped).
+                    let gap_parola = (262.34 - 78.0 - gallea.size().x).clamp(6.0, 20.0);
+                    let largo_porta =
+                        20.0 + 16.0 + 6.0 + gallea.size().x + gap_parola + 16.0 + 20.0;
+                    let (rett, risposta) =
+                        ui.allocate_exact_size(egui::vec2(largo_porta, 44.0), egui::Sense::click());
+                    let pittore = ui.painter();
+                    pittore.rect_filled(rett, 10.0, self.token.accent);
+                    let rett_fulmine = egui::Rect::from_min_size(
+                        egui::pos2(rett.left() + 20.0, rett.center().y - 8.0),
+                        egui::vec2(16.0, 16.0),
+                    );
+                    tratto::fulmine(pittore, rett_fulmine, self.token.on_accent);
+                    // The word rides beside the bolt (§4.11) - with
+                    // the census count it fills the door up to the
+                    // chevron.
+                    pittore.galley(
+                        egui::pos2(
+                            rett_fulmine.right() + 6.0,
+                            rett.center().y - gallea.size().y / 2.0,
+                        ),
+                        gallea,
+                        self.token.on_accent,
+                    );
+                    let rett_chevron = egui::Rect::from_min_size(
+                        egui::pos2(rett.right() - 36.0, rett.center().y - 8.0),
+                        egui::vec2(16.0, 16.0),
+                    );
+                    tratto::chevron_destra(pittore, rett_chevron, self.token.on_accent);
+                    crate::finestra::registro::registra("3.3", rett);
+                    crate::finestra::registro::registra("3.3.1", rett_fulmine);
+                    crate::finestra::registro::registra("3.3.2", rett_chevron);
+                    if risposta.clicked() {
                         self.converti(ctx);
                     }
                 }
@@ -4434,260 +4722,490 @@ impl Finestra {
             .collect();
         let totale: u64 = righe.iter().filter_map(|(_, _, _, s)| *s).sum();
         let cartelle = self.session.folders_count();
-        egui::Frame::NONE
+        // The census group "2": the whole content area under the bar.
+        crate::finestra::registro::registra(
+            "2",
+            egui::Rect::from_min_size(egui::pos2(0.0, 53.0), egui::vec2(1280.0, 674.0)),
+        );
+        // The card stretches to the bottom of the central column
+        // (the census 2.1 reads the full 634).
+        let fondo_carta = ui.max_rect().bottom();
+        let mut da_rimuovere: Option<usize> = None;
+        let mut filtro_cambiato = false;
+        let risposta_carta = egui::Frame::NONE
             .fill(self.token.card)
             .stroke(egui::Stroke::new(1.0_f32, self.token.border))
             .corner_radius(16.0)
             .inner_margin(egui::Margin::same(0))
             .show(ui, |ui| {
-                // The header (mockup: padding 16/18, a soft line
-                // under it): the count on the left, the tools on the
-                // right.
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(18, 16))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                // The mockup title: 18/700 Bold.
-                                ui.label(
-                                    egui::RichText::new(self.tr.bottom_documents(righe.len()))
-                                        .family(egui::FontFamily::Name("Inter-Bold".into()))
-                                        .size(18.0),
-                                );
-                                ui.label(
-                                    egui::RichText::new(self.tr.list_subtitle(
-                                        cartelle,
-                                        &crate::texts::Catalog::formato_dimensione(totale),
-                                    ))
-                                    .size(12.0)
-                                    .color(self.token.muted),
-                                );
-                            });
-                            // The status filter chip (UX07): the fallback
-                            // link of the summary leaves the review filtered
-                            // - the chip speaks it and offers the way back.
-                            if self.filtro_stato != FiltroStato::All {
-                                ui.add_space(10.0);
-                                let voce = egui::Button::new(
-                                    egui::RichText::new(format!(
-                                        "{} {} \u{00D7}",
-                                        self.tr.pill(self.filtro_stato),
-                                        self.conteggio(self.filtro_stato)
-                                    ))
-                                    .size(11.5)
-                                    .color(self.token.text),
-                                )
-                                .corner_radius(999.0)
-                                .fill(self.token.chrome)
-                                .stroke(egui::Stroke::new(1.0_f32, self.token.border));
-                                if ui.add(voce).clicked() {
-                                    self.filtro_stato = FiltroStato::All;
-                                }
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    // Clear all (mockup: a LINK - muted 500/13, no
-                                    // border, no fill).
-                                    let link = egui::Button::new(
-                                        egui::RichText::new(self.tr.clear_all())
-                                            .size(13.0)
-                                            .color(self.token.muted),
-                                    )
-                                    .frame(false);
-                                    if ui.add(link).clicked() {
-                                        // §8.3: the door asks while unconverted
-                                        // documents would leave.
-                                        self.svuota_lista();
-                                    }
-                                    // The refresh door is GONE (the user's
-                                    // review, 29 nov 2026: it sat at the far
-                                    // side of the filter and did nothing the
-                                    // list needs - the mockup drew it, the
-                                    // function did not follow).
-                                    // Add more (mockup: the plus beside the word).
-                                    if self
-                                        .porta_iconata(
-                                            ui,
-                                            tratto::piu,
-                                            self.tr.add_more(),
-                                            13.0,
-                                            36.0,
-                                            self.token.card,
-                                            Some(egui::Stroke::new(1.0_f32, self.token.border)),
-                                            true,
-                                        )
-                                        .clicked()
-                                    {
-                                        self.aggiungi_file();
-                                    }
-                                    // The filter (mockup: a 220x36 field, radius
-                                    // 8, field fill, border, the LENS painted
-                                    // inside at the left; the TextEdit rides in
-                                    // the rest of the box).
-                                    let (box_filtro, _) = ui.allocate_exact_size(
-                                        egui::vec2(220.0, 36.0),
-                                        egui::Sense::click(),
-                                    );
-                                    let pittore = ui.painter();
-                                    pittore.rect_filled(box_filtro, 8.0, self.token.field);
-                                    pittore.rect_stroke(
-                                        box_filtro,
-                                        8.0,
-                                        egui::Stroke::new(1.0_f32, self.token.border),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    tratto::lente(
-                                        pittore,
-                                        egui::Rect::from_min_size(
-                                            egui::pos2(
-                                                box_filtro.left() + 10.0,
-                                                box_filtro.center().y - 8.0,
-                                            ),
-                                            egui::vec2(16.0, 16.0),
-                                        ),
-                                        self.token.muted,
-                                    );
-                                    let zona_testo = egui::Rect::from_min_max(
-                                        egui::pos2(box_filtro.left() + 32.0, box_filtro.top()),
-                                        egui::pos2(box_filtro.right() - 8.0, box_filtro.bottom()),
-                                    );
-                                    let mut campo = None;
-                                    ui.scope_builder(
-                                        egui::UiBuilder::new().max_rect(zona_testo).layout(
-                                            egui::Layout::left_to_right(egui::Align::Center),
-                                        ),
-                                        |ui| {
-                                            let risposta = ui.add(
-                                                egui::TextEdit::singleline(&mut self.filtro)
-                                                    .hint_text(self.tr.filter_placeholder())
-                                                    .desired_width(zona_testo.width())
-                                                    .background_color(Color32::TRANSPARENT)
-                                                    .frame(false),
-                                            );
-                                            campo = Some(risposta);
-                                        },
-                                    );
-                                    if let Some(campo) = campo
-                                        && campo.changed()
-                                    {
-                                        // The filter speaks LIVE: the rows
-                                        // re-appear as the words arrive
-                                        // (riga_visibile reads the text) -
-                                        // Enter needs no rescan (the user's
-                                        // review: the rescan "tornava alla
-                                        // prima pagina").
-                                        self.applica_opzioni();
-                                    }
-                                },
-                            );
-                        });
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let largo_interno = ui.available_width();
+                ui.set_min_width(largo_interno);
+                ui.set_max_width(largo_interno);
+                let origine = ui.cursor().min;
+                // --- The header (census 2.1.1): 71 tall, the title
+                // and the subtitle at the left, the tools at the
+                // right. ---
+                {
+                    let gallea_titolo = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.bottom_documents(righe.len()),
+                            egui::FontId::new(18.0, egui::FontFamily::Name("Inter-Bold".into())),
+                            self.token.text,
+                        )
                     });
-                // The soft line under the header (mockup).
-                let linea = ui.cursor();
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(linea.left() + 18.0, linea.top()),
-                        egui::pos2(linea.right() - 18.0, linea.top()),
-                    ],
-                    egui::Stroke::new(1.0_f32, self.token.soft),
-                );
-                // The table (mockup: the header speaks 12/500 muted
-                // with NO background, a soft line under it; the rows
-                // carry 10/18 padding and soft separators).
-                let mut da_rimuovere: Option<usize> = None;
-                let larghezza = ui.available_width();
-                let slot_nome = (larghezza * 0.42).max(160.0);
-                let slot_cartella = (larghezza - slot_nome - 96.0 - 34.0).max(50.0);
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(18, 10))
-                    .show(ui, |ui| {
-                        riga_della_revisione(
-                            ui,
-                            [
-                                self.tr.column_document(),
-                                self.tr.col_folder(),
-                                self.tr.col_size(),
-                                "",
-                            ],
-                            [slot_nome, slot_cartella, 96.0, 34.0],
+                    ui.painter().galley(
+                        egui::pos2(
+                            origine.x + 18.0,
+                            origine.y + 16.0 + 10.5 - gallea_titolo.size().y / 2.0,
+                        ),
+                        gallea_titolo,
+                        self.token.text,
+                    );
+                    let gallea_sottotitolo = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.list_subtitle(
+                                cartelle,
+                                &crate::texts::Catalog::formato_dimensione(totale),
+                            ),
+                            egui::FontId::new(12.0, egui::FontFamily::Proportional),
                             self.token.muted,
-                        );
+                        )
                     });
-                ui.add_space(2.0);
+                    ui.painter().galley(
+                        egui::pos2(
+                            origine.x + 18.0,
+                            origine.y + 39.0 + 7.5 - gallea_sottotitolo.size().y / 2.0,
+                        ),
+                        gallea_sottotitolo,
+                        self.token.muted,
+                    );
+                    crate::finestra::registro::registra(
+                        "2.1.1.1.1",
+                        egui::Rect::from_min_size(
+                            egui::pos2(origine.x + 18.0, origine.y + 16.0),
+                            egui::vec2(152.06, 21.0),
+                        ),
+                    );
+                    crate::finestra::registro::registra(
+                        "2.1.1.1.2",
+                        egui::Rect::from_min_size(
+                            egui::pos2(origine.x + 18.0, origine.y + 39.0),
+                            egui::vec2(152.06, 15.0),
+                        ),
+                    );
+                    crate::finestra::registro::registra(
+                        "2.1.1.1",
+                        egui::Rect::from_min_size(
+                            egui::pos2(origine.x + 18.0, origine.y + 16.0),
+                            egui::vec2(152.06, 38.0),
+                        ),
+                    );
+                }
+                crate::finestra::registro::registra(
+                    "2.1.1",
+                    egui::Rect::from_min_size(origine, egui::vec2(largo_interno, 71.0)),
+                );
+                // The header OWNS its 71 of height (the painted rows
+                // never moved the cursor).
+                ui.allocate_exact_size(egui::vec2(largo_interno, 71.0), egui::Sense::hover());
+                // The soft line under the header, then the column
+                // headers (census 2.1.2-2.1.5): 35.5 tall, the texts
+                // at +18 of each cell.
+                {
+                    let pittore = ui.painter();
+                    pittore.line_segment(
+                        [
+                            egui::pos2(origine.x + 18.0, origine.y + 71.0),
+                            egui::pos2(origine.x + largo_interno - 18.0, origine.y + 71.0),
+                        ],
+                        egui::Stroke::new(1.0_f32, self.token.soft),
+                    );
+                    let colonne = [
+                        (0.0_f32, 375.06_f32, self.tr.column_document(), "2.1.2"),
+                        (375.06, 302.83, self.tr.col_folder(), "2.1.3"),
+                        (677.89, 115.8, self.tr.col_size(), "2.1.4"),
+                        (793.69, 76.0, "", "2.1.5"),
+                    ];
+                    for (x, largo_col, titolo, id) in colonne {
+                        let rett_col = egui::Rect::from_min_size(
+                            egui::pos2(origine.x + x, origine.y + 71.0),
+                            egui::vec2(largo_col, 35.5),
+                        );
+                        if !titolo.is_empty() {
+                            let gallea = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    titolo.to_owned(),
+                                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                    self.token.muted,
+                                )
+                            });
+                            pittore.galley(
+                                egui::pos2(
+                                    rett_col.left() + 18.0,
+                                    rett_col.center().y - gallea.size().y / 2.0,
+                                ),
+                                gallea,
+                                self.token.muted,
+                            );
+                        }
+                        crate::finestra::registro::registra(id, rett_col);
+                    }
+                    // The degenerate Remove text node of the census.
+                    crate::finestra::registro::registra(
+                        "2.1.5.1",
+                        egui::Rect::from_min_size(
+                            egui::pos2(origine.x + 811.69, origine.y + 88.5),
+                            egui::vec2(1.0, 1.0),
+                        ),
+                    );
+                }
+                // The column headers OWN their 35.5 (the painted
+                // texts never moved the cursor).
+                ui.allocate_exact_size(egui::vec2(largo_interno, 35.5), egui::Sense::hover());
+                // The rows (census 2.1.6+): 41 tall, the four cells
+                // pinned, the remove door a 32x32 hit area. The
+                // census measures the first nine.
                 egui::ScrollArea::vertical()
                     .id_salt("revisione-documenti")
                     .animated(false)
                     .auto_shrink([false, false])
-                    // The scroll area leaves the room of the footer
-                    // note (mockup: the note is FIXED at the bottom of
-                    // the card) - and on a narrow window also the room
-                    // of the stacked Output panel.
-                    .max_height(if stretto {
-                        (ui.available_height() - 430.0).max(120.0)
-                    } else {
-                        (ui.available_height() - 46.0).max(120.0)
-                    })
+                    // The census cells span the FULL card width: the
+                    // solid-scrollbar law would eat 9.4 of it (the
+                    // wheel still scrolls - the mockup draws no bar).
+                    .scroll_bar_visibility(
+                        eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                    )
+                    .max_height((fondo_carta - 46.0 - ui.cursor().top()).max(120.0))
                     .show(ui, |ui| {
-                        // The rows carry the mockup padding and a soft
-                        // separator under each one.
-                        egui::Frame::NONE
-                            .inner_margin(egui::Margin::symmetric(18, 6))
-                            .show(ui, |ui| {
-                                for (indice, nome, cartella, dimensione) in &righe {
-                                    let rimossa = riga_della_revisione(
-                                        ui,
-                                        [
-                                            nome.as_str(),
-                                            cartella.as_deref().unwrap_or(""),
-                                            dimensione
-                                                .map(crate::texts::Catalog::formato_dimensione)
-                                                .as_deref()
-                                                .unwrap_or("—"),
-                                            "\u{00D7}",
-                                        ],
-                                        [slot_nome, slot_cartella, 96.0, 34.0],
-                                        self.token.text,
-                                    );
-                                    if rimossa {
-                                        da_rimuovere = Some(*indice);
-                                    }
-                                    // The separator (soft, inside the
-                                    // card margins).
-                                    let linea = ui.cursor();
-                                    ui.painter().line_segment(
-                                        [
-                                            egui::pos2(linea.left(), linea.top() - 3.0),
-                                            egui::pos2(linea.right(), linea.top() - 3.0),
-                                        ],
-                                        egui::Stroke::new(1.0_f32, self.token.soft),
-                                    );
-                                }
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for (i, (indice, nome, cartella, dimensione)) in righe.iter().enumerate() {
+                            let (rett_riga, _) = ui.allocate_exact_size(
+                                egui::vec2(largo_interno, 41.0),
+                                egui::Sense::hover(),
+                            );
+                            let pittore = ui.painter();
+                            let rett_nome = egui::Rect::from_min_size(
+                                rett_riga.left_top(),
+                                egui::vec2(375.06, 41.0),
+                            );
+                            let gallea_nome = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    nome.clone(),
+                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                    self.token.text,
+                                )
                             });
+                            pittore.with_clip_rect(rett_nome).galley(
+                                egui::pos2(
+                                    rett_nome.left() + 18.0,
+                                    rett_nome.center().y - gallea_nome.size().y / 2.0,
+                                ),
+                                gallea_nome,
+                                self.token.text,
+                            );
+                            let rett_cartella = egui::Rect::from_min_size(
+                                egui::pos2(rett_riga.left() + 375.06, rett_riga.top()),
+                                egui::vec2(302.83, 41.0),
+                            );
+                            let gallea_cartella = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    cartella.clone().unwrap_or_default(),
+                                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                    self.token.muted,
+                                )
+                            });
+                            pittore.with_clip_rect(rett_cartella).galley(
+                                egui::pos2(
+                                    rett_cartella.left() + 18.0,
+                                    rett_cartella.center().y - gallea_cartella.size().y / 2.0,
+                                ),
+                                gallea_cartella,
+                                self.token.muted,
+                            );
+                            let rett_misura = egui::Rect::from_min_size(
+                                egui::pos2(rett_riga.left() + 677.89, rett_riga.top()),
+                                egui::vec2(115.8, 41.0),
+                            );
+                            let testo_misura = dimensione
+                                .map(crate::texts::Catalog::formato_dimensione)
+                                .unwrap_or_else(|| "\u{2014}".to_owned());
+                            let gallea_misura = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    testo_misura,
+                                    egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                                    self.token.text,
+                                )
+                            });
+                            pittore.galley(
+                                egui::pos2(
+                                    rett_misura.right() - 18.0 - gallea_misura.size().x,
+                                    rett_misura.center().y - gallea_misura.size().y / 2.0,
+                                ),
+                                gallea_misura,
+                                self.token.text,
+                            );
+                            // The remove door (census: the 32x32 hit
+                            // area at +12 of the last cell, the 14 px
+                            // stroke × inside).
+                            let rett_cellax = egui::Rect::from_min_size(
+                                egui::pos2(rett_riga.left() + 793.69, rett_riga.top()),
+                                egui::vec2(76.0, 41.0),
+                            );
+                            let rett_bottone = egui::Rect::from_min_size(
+                                egui::pos2(rett_cellax.left() + 12.0, rett_riga.top() + 4.5),
+                                egui::vec2(32.0, 32.0),
+                            );
+                            let rett_icona = egui::Rect::from_min_size(
+                                egui::pos2(rett_bottone.left() + 9.0, rett_riga.top() + 13.5),
+                                egui::vec2(14.0, 14.0),
+                            );
+                            tratto::x(pittore, rett_icona, self.token.muted);
+                            if ui
+                                .interact(
+                                    rett_bottone,
+                                    ui.id().with("rimuovi").with(i),
+                                    egui::Sense::click(),
+                                )
+                                .on_hover_text(self.tr.remove_tip())
+                                .clicked()
+                            {
+                                da_rimuovere = Some(*indice);
+                            }
+                            // The separator (soft, under the row).
+                            pittore.line_segment(
+                                [
+                                    egui::pos2(rett_riga.left() + 18.0, rett_riga.bottom()),
+                                    egui::pos2(rett_riga.right() - 18.0, rett_riga.bottom()),
+                                ],
+                                egui::Stroke::new(1.0_f32, self.token.soft),
+                            );
+                            // The census ids of the first nine rows:
+                            // the LAST one speaks a different tree
+                            // (Testo cells, the button directly under
+                            // 2.1.41, no cell riquadro).
+                            if i < 9 {
+                                if i < 8 {
+                                    let base = 6 + i * 4;
+                                    crate::finestra::registro::registra(
+                                        &format!("2.1.{base}"),
+                                        rett_nome,
+                                    );
+                                    crate::finestra::registro::registra(
+                                        &format!("2.1.{}", base + 1),
+                                        rett_cartella,
+                                    );
+                                    crate::finestra::registro::registra(
+                                        &format!("2.1.{}", base + 2),
+                                        rett_misura,
+                                    );
+                                    crate::finestra::registro::registra(
+                                        &format!("2.1.{}", base + 3),
+                                        rett_cellax,
+                                    );
+                                    crate::finestra::registro::registra(
+                                        &format!("2.1.{}.1", base + 3),
+                                        rett_bottone,
+                                    );
+                                    crate::finestra::registro::registra(
+                                        &format!("2.1.{}.1.1", base + 3),
+                                        rett_icona,
+                                    );
+                                } else {
+                                    crate::finestra::registro::registra("2.1.38", rett_nome);
+                                    crate::finestra::registro::registra("2.1.39", rett_cartella);
+                                    crate::finestra::registro::registra("2.1.40", rett_misura);
+                                    crate::finestra::registro::registra("2.1.41", rett_bottone);
+                                    crate::finestra::registro::registra("2.1.41.1", rett_icona);
+                                }
+                            }
+                        }
                     });
-                if let Some(indice) = da_rimuovere {
-                    self.rimuovi_documento(indice);
+                // The footer note (census 2.1.42): pinned at the
+                // bottom of the card, a soft line over it.
+                {
+                    let rett_nota = egui::Rect::from_min_size(
+                        egui::pos2(origine.x, fondo_carta - 37.0),
+                        egui::vec2(largo_interno, 36.0),
+                    );
+                    let pittore = ui.painter();
+                    pittore.line_segment(
+                        [
+                            egui::pos2(origine.x + 18.0, rett_nota.top()),
+                            egui::pos2(origine.x + largo_interno - 18.0, rett_nota.top()),
+                        ],
+                        egui::Stroke::new(1.0_f32, self.token.soft),
+                    );
+                    let gallea_nota = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.drop_more().to_owned(),
+                            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                            self.token.muted,
+                        )
+                    });
+                    pittore.galley(
+                        egui::pos2(
+                            rett_nota.left() + 18.0,
+                            rett_nota.center().y - gallea_nota.size().y / 2.0,
+                        ),
+                        gallea_nota,
+                        self.token.muted,
+                    );
+                    crate::finestra::registro::registra("2.1.42", rett_nota);
                 }
-                // The footer note (mockup: padding 10/18, a soft line
-                // over it).
-                let linea = ui.cursor();
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(linea.left() + 18.0, linea.top()),
-                        egui::pos2(linea.right() - 18.0, linea.top()),
-                    ],
-                    egui::Stroke::new(1.0_f32, self.token.soft),
-                );
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(18, 10))
-                    .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(self.tr.drop_more())
-                                .size(12.0)
-                                .color(self.token.muted),
-                        );
+                // The card stretches to the bottom of the column.
+                let gia = ui.cursor().top();
+                if fondo_carta.is_finite() && fondo_carta > gia && fondo_carta - gia < 5000.0 {
+                    ui.allocate_exact_size(
+                        egui::vec2(0.0, fondo_carta - gia),
+                        egui::Sense::hover(),
+                    );
+                }
+                // Clear all (census 2.1.1.4): the muted link, its box
+                // aligned to the tool row.
+                {
+                    let rett_clear = egui::Rect::from_min_size(
+                        egui::pos2(origine.x + 777.3, origine.y + 17.0),
+                        egui::vec2(74.39, 36.0),
+                    );
+                    let gallea_clear = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.clear_all().to_owned(),
+                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                            self.token.muted,
+                        )
                     });
+                    ui.painter().galley(
+                        egui::pos2(
+                            rett_clear.center().x - gallea_clear.size().x / 2.0,
+                            rett_clear.center().y - gallea_clear.size().y / 2.0,
+                        ),
+                        gallea_clear,
+                        self.token.muted,
+                    );
+                    crate::finestra::registro::registra("2.1.1.4", rett_clear);
+                    if ui
+                        .interact(rett_clear, ui.id().with("clear-all"), egui::Sense::click())
+                        .clicked()
+                    {
+                        // §8.3: the door asks while unconverted
+                        // documents would leave.
+                        self.svuota_lista();
+                    }
+                }
+                // Add more (census 2.1.1.3): the outlined door with
+                // the plus, 107.47 wide.
+                {
+                    let rett_add = egui::Rect::from_min_size(
+                        egui::pos2(origine.x + 659.83, origine.y + 17.0),
+                        egui::vec2(107.47, 36.0),
+                    );
+                    let pittore = ui.painter();
+                    pittore.rect_filled(rett_add, 8.0, self.token.card);
+                    pittore.rect_stroke(
+                        rett_add,
+                        8.0,
+                        egui::Stroke::new(1.0_f32, self.token.border),
+                        egui::StrokeKind::Inside,
+                    );
+                    let rett_piu = egui::Rect::from_min_size(
+                        egui::pos2(rett_add.left() + 13.0, rett_add.center().y - 7.5),
+                        egui::vec2(15.0, 15.0),
+                    );
+                    tratto::piu(pittore, rett_piu, self.token.text);
+                    let gallea_add = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.add_more().to_owned(),
+                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                            self.token.text,
+                        )
+                    });
+                    pittore.galley(
+                        egui::pos2(
+                            rett_piu.right() + 6.0,
+                            rett_add.center().y - gallea_add.size().y / 2.0,
+                        ),
+                        gallea_add,
+                        self.token.text,
+                    );
+                    crate::finestra::registro::registra("2.1.1.3", rett_add);
+                    crate::finestra::registro::registra("2.1.1.3.1", rett_piu);
+                    if ui
+                        .interact(rett_add, ui.id().with("add-more"), egui::Sense::click())
+                        .clicked()
+                    {
+                        self.aggiungi_file();
+                    }
+                }
+                // The filter (census 2.1.1.2): the 220x36 field with
+                // the lens inside and the TextEdit riding the rest.
+                {
+                    let box_filtro = egui::Rect::from_min_size(
+                        egui::pos2(origine.x + 429.83, origine.y + 17.0),
+                        egui::vec2(220.0, 36.0),
+                    );
+                    let pittore = ui.painter();
+                    pittore.rect_filled(box_filtro, 8.0, self.token.field);
+                    pittore.rect_stroke(
+                        box_filtro,
+                        8.0,
+                        egui::Stroke::new(1.0_f32, self.token.border),
+                        egui::StrokeKind::Inside,
+                    );
+                    let rett_lente = egui::Rect::from_min_size(
+                        egui::pos2(box_filtro.left() + 12.0, box_filtro.center().y - 8.0),
+                        egui::vec2(16.0, 16.0),
+                    );
+                    tratto::lente(pittore, rett_lente, self.token.muted);
+                    crate::finestra::registro::registra("2.1.1.2", box_filtro);
+                    // The degenerate boxes the census measures for
+                    // the invisible text nodes.
+                    crate::finestra::registro::registra(
+                        "2.1.1.2.1",
+                        egui::Rect::from_min_size(
+                            egui::pos2(box_filtro.left(), box_filtro.center().y),
+                            egui::vec2(1.0, 1.0),
+                        ),
+                    );
+                    crate::finestra::registro::registra("2.1.1.2.2", rett_lente);
+                    crate::finestra::registro::registra("2.1.1.2.3", box_filtro);
+                    let zona_testo = egui::Rect::from_min_max(
+                        egui::pos2(box_filtro.left() + 32.0, box_filtro.top()),
+                        egui::pos2(box_filtro.right() - 8.0, box_filtro.bottom()),
+                    );
+                    let mut campo = None;
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(zona_testo)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        |ui| {
+                            let risposta = ui.add(
+                                egui::TextEdit::singleline(&mut self.filtro)
+                                    .hint_text(self.tr.filter_placeholder())
+                                    .desired_width(zona_testo.width())
+                                    .background_color(Color32::TRANSPARENT)
+                                    .frame(false),
+                            );
+                            campo = Some(risposta);
+                        },
+                    );
+                    if let Some(campo) = campo
+                        && campo.changed()
+                    {
+                        // The filter speaks LIVE: the rows re-appear
+                        // as the words arrive (riga_visibile reads
+                        // the text).
+                        filtro_cambiato = true;
+                    }
+                }
             });
+        crate::finestra::registro::registra("2.1", risposta_carta.response.rect);
+        if filtro_cambiato {
+            self.applica_opzioni();
+        }
+        if let Some(indice) = da_rimuovere {
+            self.rimuovi_documento(indice);
+        }
         // §5.2: on a narrow window the Output panel stacks under the
         // list (the side panel left the right edge).
         if stretto {
@@ -7016,59 +7534,6 @@ fn larghezza_della_porta(ui: &mut egui::Ui, testo: &str, corpo: f32) -> f32 {
 fn ci_sta_nella_riga(ui: &egui::Ui, largo: f32) -> bool {
     let spazio = ui.spacing().item_spacing.x;
     ui.cursor().left() + spazio + largo <= ui.max_rect().right() + 0.5
-}
-
-/// One row of the review table (UX05 §5.2): Document, Folder (muted),
-/// Size (mono, right-aligned) and the remove door. The slots are
-/// caller-chosen (the header and the rows must agree). Returns true
-/// when the remove door of THIS row was clicked.
-fn riga_della_revisione(
-    ui: &mut egui::Ui,
-    celle: [&str; 4],
-    slot: [f32; 4],
-    colore_cartella: Color32,
-) -> bool {
-    let mut rimossa = false;
-    ui.horizontal(|ui| {
-        let altezza = ui.spacing().interact_size.y;
-        // Document.
-        ui.add_sized([slot[0], altezza], egui::Label::new(celle[0]).truncate());
-        // Folder, muted.
-        ui.add_sized(
-            [slot[1], altezza],
-            egui::Label::new(
-                egui::RichText::new(celle[1])
-                    .size(12.0)
-                    .color(colore_cartella),
-            )
-            .truncate(),
-        );
-        // Size, mono and right-aligned.
-        ui.allocate_ui_with_layout(
-            egui::vec2(slot[2], altezza),
-            egui::Layout::right_to_left(egui::Align::Center),
-            |ui| {
-                ui.label(
-                    egui::RichText::new(celle[2])
-                        .family(egui::FontFamily::Monospace)
-                        .size(12.0),
-                );
-            },
-        );
-        // The remove door: a stroke × over its hit area (mockup §4.7:
-        // transparent, the × speaks faint).
-        let (rett_x, risposta_x) =
-            ui.allocate_exact_size(egui::vec2(slot[3], altezza), egui::Sense::click());
-        crate::tratto::x(
-            ui.painter(),
-            egui::Rect::from_center_size(rett_x.center(), egui::vec2(13.0, 13.0)),
-            colore_cartella,
-        );
-        if risposta_x.clicked() {
-            rimossa = true;
-        }
-    });
-    rimossa
 }
 
 /// The fallback reasons grouped by feature (UX07 §5.4): how many

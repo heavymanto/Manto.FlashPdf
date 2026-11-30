@@ -369,7 +369,7 @@ impl Catalog {
     pub fn bottom_documents(&self, n: usize) -> String {
         match n {
             1 => self.pick("1 document", "1 documento").to_owned(),
-            n => format!("{} {}", n, self.pick("documents", "documenti")),
+            n => format!("{} {}", migliaia(n), self.pick("documents", "documenti")),
         }
     }
 
@@ -409,8 +409,9 @@ impl Catalog {
                 .pick("Convert 1 document", "Converti 1 documento")
                 .to_owned(),
             n => format!(
-                "{} {n} {}",
+                "{} {} {}",
                 self.pick("Convert", "Converti"),
+                migliaia(n),
                 self.pick("documents", "documenti")
             ),
         }

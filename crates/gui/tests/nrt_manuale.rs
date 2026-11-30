@@ -146,6 +146,12 @@ const TOLLERATI: &[(&str, &str)] = &[
     ("05", "2.2.1.2.1"),
     ("05", "2.2.2.2.1"),
     ("05", "2.2.3.2.1"),
+    // The nav status of page 02: the census measures its box at
+    // 6.27 px/char while page 04 measures the SAME 12 px label at
+    // 5.90/char («Stopping keeps…» 230.3 over 39 chars) and our
+    // consistent cut (5.94/char here) lands page 01 and 04 - the 02
+    // box is the outlier.
+    ("02", "3.2"),
 ];
 
 /// The comparison: ±1 pt on position and size for the boxes the
@@ -369,4 +375,23 @@ fn nrt_05_wizard_3_summary() {
         f.fissa_reason(indice, motivo);
     }
     verifica(&mut f, &ctx, giro_mockup, "05-wizard-3-summary", "NRT-05");
+}
+
+#[test]
+fn nrt_02_wizard_1b_review_output() {
+    // The census review: 1,248 documents across 3 folder inputs
+    // (the nine census names as the first rows), the destination
+    // pinned by the fixture.
+    let ctx = contesto();
+    let mut f = gui::fixture::finestra("review", ThemeId::Light, &ctx);
+    // The folder scans of the fixture speak on the first pass; the
+    // second paints the census state.
+    giro_mockup(&mut f, &ctx);
+    verifica(
+        &mut f,
+        &ctx,
+        giro_mockup,
+        "02-wizard-1b-review-output",
+        "NRT-02",
+    );
 }
