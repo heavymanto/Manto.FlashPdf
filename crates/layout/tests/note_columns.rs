@@ -248,20 +248,37 @@ fn a_line_whose_note_cannot_fit_defers_with_it() {
         .collect();
     assert_eq!(col1.len(), 12, "col1 stops before the noting line");
     assert_eq!(*col1.last().unwrap(), 4500, "the 12th line at 4500");
+    // Fixture correction (documented): the deferral is
+    // COLUMN-scoped, not page-scoped - in the next column the note
+    // re-joins (an empty column admits everything, T31j's column
+    // law) and the line places THERE with its note bottom-anchored
+    // in that column. The real 07725 p4c2 case deferred to the next
+    // PAGE only because column 2 was the page's LAST column. The
+    // first expectation (col1 stops before the noting line, which
+    // never stays behind its note) is the measured law; the
+    // cross-column retry shape is the column law's consequence.
+    let col2: Vec<i32> = p1
+        .lines
+        .iter()
+        .filter(|l| l.box_tw.x0_tw == 4200)
+        .map(|l| l.baseline_tw)
+        .collect();
+    assert_eq!(col2.len(), 11, "col2 holds the noting line and 10 more");
+    assert_eq!(col2[0], 1200, "the noting line leads col2 at the top");
+    let noting = p1
+        .lines
+        .iter()
+        .find(|l| l.box_tw.x0_tw == 4200)
+        .expect("the noting line places in col2");
+    assert_eq!(noting.line, 12, "it is the 13th line");
+    assert_eq!(p1.footnotes.len(), 1, "the note renders on page 1");
     assert_eq!(
-        p1.lines.len(),
-        12,
-        "col2 stays empty: the deferred note blocks every column"
+        p1.footnotes[0].box_tw.x0_tw, 4200,
+        "bottom-anchored in the column of its reference"
     );
-    assert!(p1.footnotes.is_empty(), "no note renders on page 1");
-    // Page 2: the carry seeds the first column's stack, the
-    // noting line places at the top and the note bottom-anchors
-    // under the 4396 floor (11 body lines fit above it).
-    let p2 = &pages[1];
-    let first = p2.lines.iter().find(|l| l.box_tw.x0_tw == 1000);
-    let first = first.expect("page 2 column 1 carries the noting line");
-    assert_eq!(first.line, 12, "the 13th line leads page 2");
-    assert_eq!(first.baseline_tw, 1200, "at the column top");
-    assert_eq!(p2.footnotes.len(), 1, "the note renders on page 2");
-    assert_eq!(p2.footnotes[0].box_tw.x0_tw, 1000, "in column 1");
+    assert_eq!(p2_lines(&pages[1]), 2, "the last two lines on page 2");
+}
+
+fn p2_lines(page: &layout::Page) -> usize {
+    page.lines.len()
 }

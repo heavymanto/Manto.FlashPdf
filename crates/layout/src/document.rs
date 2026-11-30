@@ -2431,6 +2431,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // box_left_tw).
                     let fit_bottom = area_bottom;
                     let mut note_floor_tw: Option<i32> = None;
+                    let mut note_blocked = false;
                     let mut tentative_defers: Vec<usize> = Vec::new();
                     let mut tentative_joins: Vec<usize> = Vec::new();
                     if !doc.notes.refs.is_empty() {
@@ -2576,6 +2577,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             }
                         }
                         note_floor_tw = note_floor_flows(doc, &stack, area_bottom);
+                        // T31v (law L-NOTEPAIR, ratifica
+                        // differita): a note whose reference rides
+                        // the candidate travels WITH the line - if
+                        // it defers here (cannot fit under the body
+                        // placed in this column, or an earlier note
+                        // in reference order already deferred on
+                        // this page), the line defers too. The
+                        // 07725 p4c2 measurement: LibreOffice moves
+                        // the noting line to the next page's first
+                        // column together with its note; a line
+                        // staying behind on a page its note left
+                        // breaks the column pairing. Lookahead
+                        // notes (single-column, refs on later lines
+                        // of the paragraph) never block: they are
+                        // not in flows_own.
+                        note_blocked = flows_own
+                            .iter()
+                            .any(|f| notes.deferred.contains(f) || tentative_defers.contains(f));
                     }
                     // T31k stage 2a (law L-NOTEFLOOR, ratifica
                     // differita): the note-area floor tests the
@@ -2587,7 +2606,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // lines). The raw area bottom keeps the R-12
                     // D2 bottom form.
                     let fits_area = baseline + descent_tw(&eff) <= fit_bottom;
-                    let fits_notes = note_floor_tw.is_none_or(|floor| baseline <= floor);
+                    let fits_notes =
+                        !note_blocked && note_floor_tw.is_none_or(|floor| baseline <= floor);
                     if (fits_area && fits_notes) || current.len() == column.start {
                         if !tentative_joins.is_empty() {
                             notes.joined[column.current as usize].extend(tentative_joins);
