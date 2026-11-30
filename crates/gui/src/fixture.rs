@@ -90,6 +90,7 @@ pub const SCHEMI: &[&str] = &[
     "review",
     "confirm",
     "about",
+    "single-converting",
 ];
 
 /// A fixture command parsed from the command line:
@@ -197,6 +198,13 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
                 .add_paths(&pianta_review())
                 .expect("the census joins");
         }
+        // The census dataset of screen 06: the single screen mid-run
+        // (812 of 1,248, two documents converting).
+        "single-converting" => {
+            sessione
+                .add_paths(&pianta_review())
+                .expect("the census joins");
+        }
         // The review (and its confirm modal), the single screen, the
         // converting card and the summary all live over the census.
         _ => {
@@ -211,6 +219,7 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
         "wizard-3" => Finestra::con_corpo(sessione, tema, corpo_risolto()),
         "converting" => Finestra::con_corpo(sessione, tema, corpo_converting_censimento()),
         "summary" => Finestra::con_corpo(sessione, tema, corpo_summary_censimento()),
+        "single-converting" => Finestra::con_corpo(sessione, tema, corpo_single_censimento()),
         _ => Finestra::nuova(sessione, tema),
     };
     // The destination of the mockups, except on step 1.
@@ -268,6 +277,12 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
             // The census popover of screen 08: the About card over
             // the review of 02.
             f.apri_about();
+        }
+        "single-converting" => {
+            // The census run of screen 06: the single screen mid-run.
+            f.scegli_layout(Layout::SingleScreen);
+            f.imposta_soglia_passo_2(0);
+            f.converti(ctx);
         }
         _ => {}
     }
@@ -605,4 +620,56 @@ fn pianta_review() -> Vec<std::path::PathBuf> {
         percorsi.push(radice.join(nome_cartella));
     }
     percorsi
+}
+
+/// The census run of screen 06 (the single screen mid-run): 812 of
+/// 1,248 resolved, the first five rows carrying the census times
+/// (2.9/1.7/18.6/3.2/9.4 ms - the integer-ms honesty, RB-7), rows
+/// five and six CONVERTING (the census paints two spinners), the run
+/// held open. The ms sum calibrates the census average: the five
+/// visible (3+2+19+3+9 = 36) plus 630x4 + 177x3 over the remaining
+/// 807 = 3087, 3087/812 = 3.8.
+fn corpo_single_censimento() -> CorpoDelWorker {
+    Arc::new(|rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        std::thread::spawn(move || {
+            for piano in rx {
+                // The five visible census rows.
+                let visibili: [(usize, u128); 5] = [(0, 3), (1, 2), (2, 19), (3, 3), (4, 9)];
+                for (indice, ms) in visibili {
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: indice,
+                        pages: 2,
+                        ms,
+                    }));
+                    ctx.request_repaint();
+                }
+                // The rest of the 812: 807 rows below the fold.
+                for i in 5..812 {
+                    let ms: u128 = if i < 635 { 4 } else { 3 };
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 2,
+                        ms,
+                    }));
+                }
+                // Rows five and six speak: the census paints TWO
+                // converting spinners (eight threads at work).
+                for indice in [5_usize, 6] {
+                    if let Some(voce) = piano.entries.get(indice) {
+                        let _ = a_casa.send(ToUi::Event(BatchEvent::Started {
+                            index: indice,
+                            total: piano.entries.len(),
+                            input: voce.input.clone(),
+                        }));
+                    }
+                }
+                ctx.request_repaint();
+                // The hold (the same law of corpo_in_sospeso).
+                let fermo = AtomicBool::new(false);
+                while !fermo.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        });
+    })
 }

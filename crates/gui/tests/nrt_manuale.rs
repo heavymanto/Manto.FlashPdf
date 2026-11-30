@@ -433,3 +433,31 @@ fn nrt_08_wizard_1b_about_open() {
         "NRT-08",
     );
 }
+
+#[test]
+#[ignore = "screen 06 in progress: bar + tiles wired (53/170), the aside profile, the list card and the bottom bar remain - see PIANO-NRT.md appendix 06"]
+fn nrt_06_single_screen() {
+    // The census run of screen 06: the single screen mid-run (812 of
+    // 1,248, two spinners, nine fallbacks).
+    let ctx = contesto();
+    let mut f = gui::fixture::finestra("single-converting", ThemeId::Light, &ctx);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    giro_mockup(&mut f, &ctx);
+    // The census clock (elapsed 0.41 s) and the census fallbacks (9:
+    // the two visible reasons plus seven below the fold - RB-4).
+    f.fissa_corsa_iniziata(410);
+    for (indice, motivo) in [
+        (2_usize, "Embedded object rasterized@body[0]"),
+        (4, "Font substitution@p[1]"),
+        (10, "Font substitution@p[2]"),
+        (20, "Font substitution@p[3]"),
+        (30, "Embedded object rasterized@body[1]"),
+        (40, "Embedded object rasterized@body[2]"),
+        (50, "Unsupported field code@p[9]"),
+        (60, "Unsupported field code@p[10]"),
+        (70, "Font substitution@p[4]"),
+    ] {
+        f.fissa_reason(indice, motivo);
+    }
+    verifica(&mut f, &ctx, giro_mockup, "06-single-screen", "NRT-06");
+}
