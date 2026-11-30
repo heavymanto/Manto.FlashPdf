@@ -24,6 +24,7 @@ difference map per page (--html).
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -36,7 +37,14 @@ from PIL import Image
 import bench
 import ssim as ssim_mod
 
+# Realigned mode (campaign DOCX-NEW, TODO 0.6): the row-alignment logic
+# lives in the testbench tool compare_lines.py (M4, METRICHE par.2).
+sys.path.insert(0, str(bench.TESTBENCH / "tools"))
+import compare_lines as cl  # noqa: E402
+
 ENV_MANIFEST = bench.TESTBENCH / "manifest-ambiente.json"
+
+REALIGNED_LOW = 0.85  # METRICHE par.3: pages under this are counted
 
 
 def load_thresholds(env_manifest: Path | None = None) -> dict:
@@ -259,12 +267,135 @@ accettabile ≥ {summary['thresholds']['ssim_accettabile']}</p>
     html_path.write_text(html, encoding="utf-8")
 
 
+# ------------------------------------------- realigned mode (TODO 0.6)
+
+def _row_alignment(pdf_lo: Path, pdf_mcp: Path):
+    """Row-level alignment shared with M4: returns (rows_lo, rows_mcp,
+    b2a token map, token owners)."""
+    rows_a = cl.extract_rows(pdf_lo)
+    rows_b = cl.extract_rows(pdf_mcp)
+    ta = cl.build_tokens(rows_a)
+    tb = cl.build_tokens(rows_b)
+    sm = difflib.SequenceMatcher(None, ta.tokens, tb.tokens, autojunk=False)
+    b2a: list[int | None] = [None] * len(tb.tokens)
+    for ab in sm.get_matching_blocks():
+        for k in range(ab.size):
+            b2a[ab.b + k] = ab.a + k
+    return rows_a, rows_b, ta, tb, b2a
+
+
+def _page_pairs(rows_a, rows_b, ta, tb, b2a):
+    """MCP page -> (LO page, first common row in A, first common row in B).
+
+    The anchor of an MCP page is the LO page holding the words of its
+    first matchable row (METRICHE par.3).
+    """
+    b_row_first_match: dict[int, int] = {}   # B row -> first matched A row
+    for ti, (ri, _wi) in enumerate(tb.owner):
+        if b2a[ti] is not None and ri not in b_row_first_match:
+            b_row_first_match[ri] = ta.owner[b2a[ti]][0]
+    a_first_row_on_page: dict[int, int] = {}
+    for ri, r in enumerate(rows_a):
+        a_first_row_on_page.setdefault(r.page, ri)
+    b_first_row_on_page: dict[int, int] = {}
+    for ri, r in enumerate(rows_b):
+        b_first_row_on_page.setdefault(r.page, ri)
+    pairs: dict[int, tuple[int, int, int]] = {}
+    for ri, r in enumerate(rows_b):
+        if ri != b_first_row_on_page.get(r.page) or ri not in b_row_first_match:
+            continue
+        ra = b_row_first_match[ri]
+        pairs[r.page] = (rows_a[ra].page, ra, ri)
+    return pairs
+
+
+def _crop_from(img: np.ndarray, y_pt: float, dpi: int) -> np.ndarray:
+    return img[int(round(y_pt * dpi / 72)):]
+
+
+def compare_realigned(pdf_lo: Path, pdf_mcp: Path, dpi: int = 100) -> dict:
+    """SSIM riallineato (METRICHE par.3).
+
+    MCP page k is compared with the LO page containing its first row
+    (M4 alignment). When the two pages do not start with the same row,
+    both rasters are cropped from the first common row. Reports mean,
+    median and the number of pages under REALIGNED_LOW — never the
+    minimum. The ratified compare_pdfs() above is untouched.
+    """
+    rows_a, rows_b, ta, tb, b2a = _row_alignment(pdf_lo, pdf_mcp)
+    pairs = _page_pairs(rows_a, rows_b, ta, tb, b2a)
+    result: dict = {
+        "schema": "mrp-testbench/compare-realigned",
+        "version": 1,
+        "pages_lo": len({r.page for r in rows_a}) or bench.pdf_pages(pdf_lo),
+        "pages_mcp": len({r.page for r in rows_b}) or bench.pdf_pages(pdf_mcp),
+        "pairs": [],
+    }
+    if not pairs:
+        result.update({"mean_ssim": None, "median_ssim": None,
+                       "pages_under_low": None, "pages_compared": 0})
+        return result
+
+    import shutil
+    prefix = bench.TESTBENCH / ".tmp-raster-realign"
+    shutil.rmtree(prefix, ignore_errors=True)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fa = pool.submit(bench.rasterize, pdf_lo, prefix / "ref", dpi)
+            fb = pool.submit(bench.rasterize, pdf_mcp, prefix / "out", dpi)
+            pngs_a, pngs_b = fa.result(), fb.result()
+        scores = []
+        for page_b, (page_a, ra, rb) in sorted(pairs.items()):
+            if page_a > len(pngs_a) or page_b > len(pngs_b):
+                continue
+            img_a = ssim_mod.load_gray(pngs_a[page_a - 1])
+            img_b = ssim_mod.load_gray(pngs_b[page_b - 1])
+            same_start = (ra == next(
+                (i for i, r in enumerate(rows_a) if r.page == page_a), None)
+                and rb == next(
+                    (i for i, r in enumerate(rows_b) if r.page == page_b),
+                    None))
+            cropped = False
+            if not same_start:
+                img_a = _crop_from(img_a, rows_a[ra].y0, dpi)
+                img_b = _crop_from(img_b, rows_b[rb].y0, dpi)
+                h = min(img_a.shape[0], img_b.shape[0])
+                w = min(img_a.shape[1], img_b.shape[1])
+                img_a, img_b = img_a[:h, :w], img_b[:h, :w]
+                cropped = True
+            if img_a.size == 0 or img_a.shape != img_b.shape:
+                continue
+            s = float(ssim_mod.ssim(img_a, img_b))
+            scores.append(s)
+            result["pairs"].append({"page_mcp": page_b, "page_lo": page_a,
+                                    "ssim": round(s, 6), "cropped": cropped})
+        result["pages_compared"] = len(scores)
+        if scores:
+            scores_sorted = sorted(scores)
+            n = len(scores_sorted)
+            median = (scores_sorted[n // 2] if n % 2
+                      else (scores_sorted[n // 2 - 1]
+                            + scores_sorted[n // 2]) / 2)
+            result.update({
+                "mean_ssim": round(sum(scores) / n, 6),
+                "median_ssim": round(median, 6),
+                "pages_under_low": sum(1 for s in scores if s < REALIGNED_LOW),
+            })
+        else:
+            result.update({"mean_ssim": None, "median_ssim": None,
+                           "pages_under_low": None})
+    finally:
+        import shutil
+        shutil.rmtree(prefix, ignore_errors=True)
+    return result
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--refs", type=Path,
                     default=bench.TESTBENCH / "refs" / "synthetic",
                     help="reference directory (default: refs/synthetic)")
-    ap.add_argument("--out", type=Path, required=True,
+    ap.add_argument("--out", type=Path, default=None,
                     help="directory with the PDFs to compare")
     ap.add_argument("--dpi", type=int, default=100)
     ap.add_argument("--json", type=Path, default=None,
@@ -273,7 +404,34 @@ def main(argv=None) -> int:
                     help="save the HTML report here (needs --images)")
     ap.add_argument("--images", type=Path, default=None,
                     help="directory for report images")
+    ap.add_argument("--realigned-pair", nargs=2, type=Path, metavar=("LO", "MCP"),
+                    default=None,
+                    help="new mode (METRICHE par.3): realigned SSIM of one "
+                         "document pair; the set comparison is not run")
     args = ap.parse_args(argv)
+
+    if args.realigned_pair:
+        pdf_lo, pdf_mcp = args.realigned_pair
+        rep = compare_realigned(pdf_lo, pdf_mcp, args.dpi)
+        print(f"realigned SSIM: {pdf_lo.name} vs {pdf_mcp.name}")
+        print(f"  pages LO={rep['pages_lo']} MCP={rep['pages_mcp']} "
+              f"compared={rep['pages_compared']}")
+        if rep["mean_ssim"] is not None:
+            print(f"  mean={rep['mean_ssim']:.4f} "
+                  f"median={rep['median_ssim']:.4f} "
+                  f"under {REALIGNED_LOW}: {rep['pages_under_low']}")
+        else:
+            print("  no comparable pages")
+        if args.json:
+            args.json.parent.mkdir(parents=True, exist_ok=True)
+            args.json.write_text(json.dumps(rep, indent=2,
+                                            ensure_ascii=False),
+                                 encoding="utf-8")
+            print(f"summary written: {args.json}")
+        return 0
+
+    if not args.out:
+        ap.error("--out is required unless --realigned-pair is given")
 
     if not args.refs.is_dir():
         print(f"ERROR: reference directory not found: {args.refs}")
