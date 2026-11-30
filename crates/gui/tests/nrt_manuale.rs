@@ -1,8 +1,8 @@
-//! THE MANUAL NRT (PIANO-NRT.md, fase 1): the measured census
+//! THE MANUAL NRT (PIANO-NRT.md): the measured census
 //! `manuale/dati/<screen>.json` versus the painted geometry.
 //!
 //! Every component registers its final rect with the manual ID
-//! (`registro::registra`). This test paints the screen headless at
+//! (`registro::registra`). Each test paints its screen headless at
 //! 1280x800 (the mockup canvas), reads the registry, loads the JSON
 //! census and compares element by element with the manual
 //! tolerances (§7): ±1 pt for FISSA boxes, ±2 pt for content-sized
@@ -31,6 +31,14 @@ fn giro_mockup(f: &mut Finestra, ctx: &eframe::egui::Context) {
         ..Default::default()
     };
     let _full = ctx.run(raw, |ctx| f.giro(ctx));
+}
+
+fn giro_collage(f: &mut Finestra, ctx: &eframe::egui::Context) {
+    let raw = eframe::egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+        ..Default::default()
+    };
+    let _full = ctx.run(raw, |ctx| f.giro_collage_dettagli(ctx));
 }
 
 fn contesto() -> eframe::egui::Context {
@@ -120,30 +128,21 @@ fn confronta(
     }
 }
 
-#[test]
-fn nrt_01_wizard_1_documents() {
-    // The mockup light-01: the EMPTY drop zone at 1280x800.
-    let session = Session::new(options());
-    let mut f = Finestra::nuova(session, ThemeId::Dark);
-    let ctx = contesto();
+/// The shared verdict: two stable passes of `passo`, then the census
+/// comparison. Prints the wired count and every difference.
+fn verifica(
+    f: &mut Finestra,
+    ctx: &eframe::egui::Context,
+    passo: fn(&mut Finestra, &eframe::egui::Context),
+    schermata: &str,
+    etichetta: &str,
+) {
     registro::svuota();
-    giro_mockup(&mut f, &ctx);
+    passo(f, ctx);
     registro::svuota();
-    giro_mockup(&mut f, &ctx);
+    passo(f, ctx);
     let reg = registro::copia();
-    let mut chiavi: Vec<_> = reg.keys().cloned().collect();
-    chiavi.sort();
-    for chiave in &chiavi {
-        let r = reg[chiave];
-        eprintln!(
-            "REG {chiave}: x {:.1} y {:.1} w {:.1} h {:.1}",
-            r.left(),
-            r.top(),
-            r.width(),
-            r.height()
-        );
-    }
-    let censo = carica("01-wizard-1-documents");
+    let censo = carica(schermata);
     let mut differenze = Vec::new();
     let mut cablati = 0;
     for atteso in &censo {
@@ -154,11 +153,50 @@ fn nrt_01_wizard_1_documents() {
             }
         }
     }
-    eprintln!("NRT-01: {cablati}/{} elementi cablati", censo.len());
+    eprintln!("{etichetta}: {cablati}/{} elementi cablati", censo.len());
     assert!(
         differenze.is_empty(),
-        "nrt_01: {} differenze:\n{}",
+        "{etichetta}: {} differenze:\n{}",
         differenze.len(),
         differenze.join("\n")
+    );
+    // Every census element must be wired: the census is complete
+    // when the registry answers all its IDs.
+    assert!(
+        cablati == censo.len(),
+        "{etichetta}: {cablati}/{} wired - missing: {}",
+        censo.len(),
+        censo
+            .iter()
+            .filter(|a| !reg.contains_key(&a.id))
+            .map(|a| a.id.clone())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+}
+
+#[test]
+fn nrt_01_wizard_1_documents() {
+    // The mockup light-01: the EMPTY drop zone at 1280x800.
+    let session = Session::new(options());
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    let ctx = contesto();
+    verifica(&mut f, &ctx, giro_mockup, "01-wizard-1-documents", "NRT-01");
+}
+
+#[test]
+fn nrt_07_details_disabled_flag_toast_about() {
+    // The doc collage of screen 07: the Output panel in its doc
+    // variant, the view-switch toast, the About card. The census is
+    // Light-only - the tokens of the Light theme paint it.
+    let session = Session::new(options());
+    let mut f = Finestra::nuova(session, ThemeId::Light);
+    let ctx = contesto();
+    verifica(
+        &mut f,
+        &ctx,
+        giro_collage,
+        "07-details-disabled-flag-toast-about",
+        "NRT-07",
     );
 }

@@ -310,8 +310,9 @@ impl Catalog {
     /// The overwrite flag description.
     pub fn existing_overwrite_desc(&self) -> &'static str {
         self.pick(
-            "Same-name files are skipped",
-            "I file omonimi vengono saltati",
+            // The census text (screens 02/06/07): the long sentence.
+            "If off, files with the same name are skipped",
+            "Se disattivo, i file con lo stesso nome vengono saltati",
         )
     }
 
@@ -334,8 +335,10 @@ impl Catalog {
     /// The disabled note of the clear flag (§8.1).
     pub fn existing_clear_disabled(&self) -> &'static str {
         self.pick(
-            "Pick a separate destination folder to use it",
-            "Scegli una cartella di destinazione separata per usarlo",
+            // The census text (screen 07 JSON): the long note beside
+            // the info circle.
+            "Not available when PDFs are saved next to their documents. Choose a separate destination folder to use it.",
+            "Non disponibile quando i PDF vengono salvati accanto ai documenti. Scegli una cartella di destinazione separata per usarlo.",
         )
     }
 

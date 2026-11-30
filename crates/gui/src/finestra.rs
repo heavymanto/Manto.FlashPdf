@@ -55,6 +55,11 @@ use crate::tema::{self, ThemeId, Tinta, Token};
 use crate::texts::Catalog;
 use crate::tratto;
 
+/// The doc collages of the manual (screen 07): census pages that lay
+/// real components on a documentation grid - `mockup` only.
+#[cfg(feature = "mockup")]
+mod collage;
+
 /// What the worker thread tells the window (the I-13 stadio 3
 /// marshalling channel): the events and the report of a run, or the
 /// typed failure of the engine / of the run.
@@ -1083,7 +1088,11 @@ impl Finestra {
 
     /// One pass of the window: the same `update` eframe calls on
     /// every frame, and what the tests call headless.
-    pub fn giro(&mut self, ctx: &Context) {
+    /// The head of every paint: the tokens of the theme, the fonts,
+    /// the registry of the window. Shared by `giro` and the doc
+    /// collages of the manual (screen 07) so the census pages paint
+    /// under the SAME laws of the real passes.
+    fn prepara(&mut self, ctx: &Context) {
         // The colors of egui (panels, menus, popups) are those of the
         // tokens: recomputed only when the theme changes.
         if self.tema_applicato != Some(self.theme) {
@@ -1117,7 +1126,11 @@ impl Finestra {
         // The token set of the pass, registered for the popups.
         tema::registra(ctx, &self.token);
         // The NRT registry: the window itself (census "0").
-        crate::finestra::registro::registra("0", ctx.screen_rect());
+        registro::registra("0", ctx.screen_rect());
+    }
+
+    pub fn giro(&mut self, ctx: &Context) {
+        self.prepara(ctx);
         // The marshalling drain, first thing: what the worker sent
         // home since the last pass folds into the session now (the
         // repaint request is what woke the window).
