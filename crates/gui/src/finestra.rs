@@ -1373,7 +1373,14 @@ impl Finestra {
         // The logo rect of the pass: the About close reads it (the
         // logo toggles, its click must not close the popover).
         let mut rett_logo = egui::Rect::ZERO;
+        // The manual: wizard bar 52 + 1 border = 53; single screen 48 + 1 = 49.
+        let altezza_barra = if self.preferenze.layout == Layout::SingleScreen {
+            49.0
+        } else {
+            53.0
+        };
         egui::TopBottomPanel::top("titolo")
+            .exact_height(altezza_barra)
             .frame(
                 egui::Frame::NONE
                     // Manual §8 (30 nov 2026): "barre del titolo e di
@@ -1389,26 +1396,29 @@ impl Finestra {
                 } else {
                     52.0
                 };
-                ui.set_min_height(altezza_barra);
-                // The row rides the VERTICAL CENTER of the bar: a
-                // horizontal row places itself at the cursor top and
-                // the 48 px row in the 52 px bar sat high (the user's
-                // review: the name and the selector "spiccicati in
-                // alto", 29 nov 2026).
-                let striscia_barra = ui.max_rect();
                 // The NRT registry: the bar rect (manual "1", border
-                // included in the height).
+                // included in the height). exact_height speaks the
+                // total: 52 content + 1 border = 53.
                 crate::finestra::registro::registra(
                     "1",
                     egui::Rect::from_min_max(
-                        egui::pos2(0.0, striscia_barra.top()),
-                        egui::pos2(1280.0, striscia_barra.bottom()),
+                        egui::pos2(0.0, ui.max_rect().top()),
+                        egui::pos2(1280.0, ui.max_rect().bottom()),
                     ),
                 );
+                let striscia_barra = ui.max_rect();
+                // The manual: the left group and the language/theme
+                // cluster ride at y 9 (a 34-tall row in the 52-tall
+                // content); the window commands ride at y 0 for the
+                // FULL bar height. The scope pins the row.
                 let riga_barra = egui::Rect::from_min_max(
-                    egui::pos2(striscia_barra.left(), striscia_barra.center().y - 24.0),
-                    egui::pos2(striscia_barra.right(), striscia_barra.center().y + 24.0),
+                    egui::pos2(striscia_barra.left(), striscia_barra.top() + 9.0),
+                    egui::pos2(
+                        striscia_barra.right(),
+                        striscia_barra.top() + 9.0 + 34.0,
+                    ),
                 );
+                let altezza_contenuto = striscia_barra.height() - 1.0;
                 // The three zones of the bar: the left group (logo,
                 // name, layout selector), the right cluster (language,
                 // theme, window commands) and the free center between
@@ -1421,7 +1431,10 @@ impl Finestra {
                         .max_rect(riga_barra)
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     |ui| {
-                        ui.horizontal(|ui| {
+                        // The scope IS the horizontal row (a nested
+                        // ui.horizontal would add its own spacing and
+                        // push the items 2 px below the pinned y).
+                        {
                     // The About door (manual 1.1.1: content-sized
                     // 142.9x34 - padding 0/8, the 22 px square, gap
                     // 10, the name 600/13; the fixed 186 was a
@@ -1537,7 +1550,7 @@ impl Finestra {
                         // (mockup §4.10 - plain typography is gone;
                         // manual 1.3.5: 46 x the full bar height).
                         let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, riga_barra.height()), egui::Sense::click());
+                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
                         crate::finestra::registro::registra("1.3.5", rett);
                         tratto::x(
                             ui.painter(),
@@ -1571,7 +1584,7 @@ impl Finestra {
                             tratto::massimizza
                         };
                         let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, riga_barra.height()), egui::Sense::click());
+                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
                         crate::finestra::registro::registra("1.3.4", rett);
                         icona_max(
                             ui.painter(),
@@ -1593,7 +1606,7 @@ impl Finestra {
                         }
                         // Minimize (manual 1.3.3).
                         let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, riga_barra.height()), egui::Sense::click());
+                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
                         crate::finestra::registro::registra("1.3.3", rett);
                         tratto::minimizza(
                             ui.painter(),
@@ -1748,7 +1761,7 @@ impl Finestra {
                         bordo_cluster_locale = rett.left();
                     });
                     bordo_cluster = bordo_cluster_locale;
-                        });
+                        }
                     });
                 // The center, painted over what the two groups left
                 // free: the step indicator of the wizard (or nothing
