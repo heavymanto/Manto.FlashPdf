@@ -3852,10 +3852,12 @@ impl ImageTable {
                         // The form's own geometry is its BBox
                         // (T31h): the pixel fields stay unused.
                         crate::image::MediaImage::Pdf(_) => 0,
+                        crate::image::MediaImage::Jpeg(jpeg) => jpeg.width_px,
                     },
                     height_px: match &media {
                         crate::image::MediaImage::Png(png) => png.height_px,
                         crate::image::MediaImage::Pdf(_) => 0,
+                        crate::image::MediaImage::Jpeg(jpeg) => jpeg.height_px,
                     },
                     pixels: match media {
                         crate::image::MediaImage::Png(png) => match png.pixels {
@@ -3867,6 +3869,10 @@ impl ImageTable {
                             }
                         },
                         crate::image::MediaImage::Pdf(bytes) => RenderImagePixels::Pdf(bytes),
+                        crate::image::MediaImage::Jpeg(jpeg) => RenderImagePixels::Dct {
+                            data: jpeg.data,
+                            components: jpeg.components,
+                        },
                     },
                 });
                 Some(index)

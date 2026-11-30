@@ -359,6 +359,17 @@ pub enum RenderImagePixels {
     /// `width_px`/`height_px` fields of the XObject are unused
     /// (zero): the form's own geometry comes from the BBox.
     Pdf(Vec<u8>),
+    /// The whole JPEG file, verbatim (DOCX-NEW causa 2, law
+    /// L-JPEG, ratifica differita): baseline or progressive, 1 or 3
+    /// components - carried as a `/DCTDecode` stream, no decoding,
+    /// no re-encoding (PDF carries JPEG natively).
+    Dct {
+        /// The JPEG file bytes, verbatim.
+        data: Vec<u8>,
+        /// The SOF component count: 1 = DeviceGray, 3 = DeviceRGB
+        /// (4 = CMYK stays an honest rejection upstream).
+        components: u8,
+    },
 }
 
 /// One placed run (I-07): face, body size, origin, color, underline

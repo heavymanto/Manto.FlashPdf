@@ -551,6 +551,22 @@ fn write_image_xobject(
                 .map_err(PdfOutError::InvalidPdfForm)?;
             Ok(Some(bbox))
         }
+        // L-JPEG (DOCX-NEW causa 2): the whole file verbatim behind
+        // the native JPEG decoder, the colorspace from the SOF count.
+        RenderImagePixels::Dct { data, components } => {
+            let mut xobject = pdf.image_xobject(id, data);
+            xobject
+                .width(image.width_px as i32)
+                .height(image.height_px as i32)
+                .color_space_name(if *components == 1 {
+                    Name(b"DeviceGray")
+                } else {
+                    Name(b"DeviceRGB")
+                })
+                .bits_per_component(8)
+                .filter(Filter::DctDecode);
+            Ok(None)
+        }
     }
 }
 
