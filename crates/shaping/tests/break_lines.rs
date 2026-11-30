@@ -134,6 +134,46 @@ fn nbsp_is_never_a_break_opportunity() {
     assert_eq!(lines[1].text, "b");
 }
 
+/// T31t (the 07725 garbage-box law, measured on the golden master):
+/// LibreOffice breaks MID-TOKEN after `!` and `?` - the parametric
+/// probe (`TMP\t31\t7725\punct_probe.py`) shows the chain
+/// `aaaa!bbbb!...` breaking after the rightmost `!` that fits, the
+/// mark staying on the line; `?` behaves the same. The corpus and
+/// the campaign carry ZERO mid-token `!`/`?` (the census
+/// `punct_census.py`) - the extension is structurally immune; the
+/// `:` and `;` cases are measured too but deferred (43+12 corpus
+/// instances, declared lacuna).
+#[test]
+fn exclamation_and_question_offer_mid_token_breaks() {
+    // The thread fits 11 pt: the emergency cut would land at
+    // "aaaa!bbbb!c" (11 glyphs); the rightmost `!` opportunity
+    // breaks earlier, the mark riding the line.
+    let lines = break_uniform("aaaa!bbbb!cccc", 11.5);
+    assert_eq!(lines.len(), 2, "one break");
+    assert_eq!(lines[0].text, "aaaa!bbbb!");
+    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
+    assert_eq!(lines[0].width_pt, 10.0);
+    assert_eq!(lines[1].text, "cccc");
+    assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
+
+    let lines = break_uniform("aaaa?bbbb?cccc", 11.5);
+    assert_eq!(lines[0].text, "aaaa?bbbb?");
+    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
+}
+
+/// The punctuation break needs no division threshold (it is not a
+/// hyphen split): even a 40-glyph tail after the `!` breaks there,
+/// where a hyphen division would be rejected by the slack rule.
+#[test]
+fn the_punctuation_break_has_no_threshold() {
+    let tail = "d".repeat(40);
+    let text = format!("aaaa!bbbb{tail}");
+    let lines = break_uniform(&text, 11.5);
+    assert_eq!(lines[0].text, "aaaa!");
+    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
+    assert_eq!(lines[1].text, format!("bbbb{tail}"));
+}
+
 #[test]
 fn dot_and_slash_are_never_break_opportunities() {
     // R-03 par. 4.1: only the hyphen breaks inside a word.
