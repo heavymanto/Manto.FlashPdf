@@ -87,6 +87,20 @@ pub fn plural(count: usize, one: &str, many: &str) -> String {
     }
 }
 
+/// The thousands format of the census («1,248»): Rust integers
+/// speak raw, the mockups group every three digits.
+pub fn migliaia(n: usize) -> String {
+    let grezzo = n.to_string();
+    let mut gruppo = String::new();
+    for (i, carattere) in grezzo.chars().enumerate() {
+        if i > 0 && (grezzo.len() - i).is_multiple_of(3) {
+            gruppo.push(',');
+        }
+        gruppo.push(carattere);
+    }
+    gruppo
+}
+
 // --- the catalog ---
 
 /// The active language with every visible string (T15k). Cloned
@@ -926,7 +940,7 @@ impl Catalog {
         } else {
             format!(
                 "{} \u{00B7} {dimensione}",
-                plural(cartelle, "1 folder", "folders")
+                plural(cartelle, "folder", "folders")
             )
         }
     }
@@ -1005,9 +1019,10 @@ impl Catalog {
         self.pick("Conversion complete", "Conversione completata")
     }
 
-    /// The headline of the summary hero: the PDFs and the time.
+    /// The headline of the summary hero: the PDFs and the time. The
+    /// count speaks the thousands format of the census («1,248»).
     pub fn summary_pdfs(&self, n: usize) -> String {
-        format!("{} {}", n, self.pick("PDFs", "PDF"))
+        format!("{} {}", migliaia(n), self.pick("PDFs", "PDF"))
     }
 
     /// The "in" that joins the PDFs and the time of the headline.
@@ -1049,6 +1064,12 @@ impl Catalog {
     /// The Convert again door of the summary bar.
     pub fn convert_again(&self) -> &'static str {
         self.pick("Convert again", "Riconverti")
+    }
+
+    /// The Export report door of the summary bar (RB-6: the export
+    /// function waits for the backend - the door paints quiet).
+    pub fn action_export_report(&self) -> &'static str {
+        self.pick("Export report", "Esporta report")
     }
 
     // --- the existing-files law (UX06, section 8) ---
@@ -1141,7 +1162,7 @@ impl Catalog {
         format!(
             "{} {}",
             self.pick("Show", "Mostra"),
-            plural(n, "1 document", "documents")
+            plural(n, "document", "documents")
         )
     }
 
@@ -1173,13 +1194,39 @@ impl Catalog {
         self.pick("Fallback so far", "Fallback finora")
     }
 
-    /// The threads sub-line of the Avg tile (RB-2: the count waits
-    /// for the backend - the em dash speaks).
+    /// The threads sub-line (RB-2: the count waits for the backend -
+    /// the em dash speaks). The census reads «8 worker threads»:
+    /// the count leads.
     pub fn worker_threads(&self, threads: &str) -> String {
         format!(
-            "{} {threads}",
+            "{threads} {}",
             self.pick("worker threads", "thread di lavoro")
         )
+    }
+
+    /// The slowest sub-line of the Avg tile on the summary
+    /// (census 05: «Slowest 18.6 ms»).
+    pub fn slowest_inline(&self, ms: u128) -> String {
+        format!("{} {:.1} ms", self.pick("Slowest", "Più lento"), ms as f64)
+    }
+
+    /// The static detail of a fallback feature (census 05: the
+    /// right-aligned note of each reason row). The engine cannot
+    /// name the actual fonts yet (RB-7): the copy speaks the
+    /// typical case, empty for unknown features.
+    pub fn fallback_detail(&self, feature: &str) -> &'static str {
+        match feature {
+            "Font substitution" => self.pick(
+                "Calibri \u{2192} Carlito, Cambria \u{2192} Caladea",
+                "Calibri \u{2192} Carlito, Cambria \u{2192} Caladea",
+            ),
+            "Embedded object rasterized" => self.pick("OLE charts, Visio", "Grafici OLE, Visio"),
+            "Unsupported field code" => self.pick(
+                "Rendered as last cached value",
+                "Renderizzato con l'ultimo valore in cache",
+            ),
+            _ => "",
+        }
     }
 
     /// The "0 failed" sub-line of the With-fallback tile.

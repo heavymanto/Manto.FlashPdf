@@ -222,7 +222,7 @@ fn the_row_list_draws_the_session_rows() {
         "the pending outcome: {texts:?}"
     );
     assert!(
-        texts.iter().any(|t| t.contains("123 ms")),
+        texts.iter().any(|t| t.contains("123.0 ms")),
         "the conversion time: {texts:?}"
     );
 }

@@ -567,10 +567,12 @@ fn the_summary_shares_the_tiles_and_speaks_the_hero() {
         "PDFs",
         "Saved to",
         "Open output folder",
-        "Documents",
+        // The census tiles of the summary (screen 05): the same four
+        // of the converting screen - no Documents tile here.
         "Converted",
         "Elapsed",
         "Avg per document",
+        "With fallback",
         "Back to list",
         "Convert again",
         "New batch",

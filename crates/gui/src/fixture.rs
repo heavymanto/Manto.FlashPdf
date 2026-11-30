@@ -86,6 +86,7 @@ pub const SCHEMI: &[&str] = &[
     "wizard-3",
     "single",
     "converting",
+    "summary",
 ];
 
 /// A fixture command parsed from the command line:
@@ -163,6 +164,14 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
                 .add_paths(&pianta_converting())
                 .expect("the census joins");
         }
+        // The census dataset of screen 05: the same 1,248 documents,
+        // the three slowest names the summary card reads at the end
+        // of the row order.
+        "summary" => {
+            sessione
+                .add_paths(&pianta_summary())
+                .expect("the census joins");
+        }
         // The review (and its confirm modal), the single screen, the
         // converting card and the summary all live over the census.
         _ => {
@@ -176,6 +185,7 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
         "wizard-2" => Finestra::con_corpo(sessione, tema, corpo_in_sospeso()),
         "wizard-3" => Finestra::con_corpo(sessione, tema, corpo_risolto()),
         "converting" => Finestra::con_corpo(sessione, tema, corpo_converting_censimento()),
+        "summary" => Finestra::con_corpo(sessione, tema, corpo_summary_censimento()),
         _ => Finestra::nuova(sessione, tema),
     };
     // The destination of the mockups, except on step 1.
@@ -196,6 +206,9 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
             f.converti(ctx);
         }
         "wizard-3" => {
+            f.converti(ctx);
+        }
+        "summary" => {
             f.converti(ctx);
         }
         "wizard-1b-confirm" => {
@@ -372,6 +385,89 @@ fn corpo_converting_censimento() -> CorpoDelWorker {
                 while !fermo.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(50));
                 }
+            }
+        });
+    })
+}
+
+/// The census dataset of screen 05 (the summary of the same 1,248
+/// documents): the three slowest names the card reads ride as the
+/// LAST three rows, everything before them is the numbered filler.
+fn pianta_summary() -> Vec<std::path::PathBuf> {
+    let radice = std::env::temp_dir().join(format!("manto-summary-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&radice);
+    std::fs::create_dir_all(&radice).expect("the summary fixture builds");
+    let mut percorsi = Vec::with_capacity(1248);
+    for i in 0..1245 {
+        let percorso = radice.join(format!("Documento_{i:04}.docx"));
+        std::fs::File::create(&percorso).expect("the seed opens");
+        percorsi.push(percorso);
+    }
+    // The census order of the slowest card: Relazione, Capitolato
+    // (the census name the 04 fixture did not carry), Manuale.
+    for nome in [
+        "Relazione_tecnica_impianto_B.docx",
+        "Capitolato_lavori_2026.docx",
+        "Manuale_operativo_rev7.docx",
+    ] {
+        let percorso = radice.join(nome);
+        std::fs::File::create(&percorso).expect("the seed opens");
+        percorsi.push(percorso);
+    }
+    percorsi
+}
+
+/// The census run of screen 05: all 1,248 documents convert, the run
+/// RESOLVES (the summary speaks only after the Report lands). The ms
+/// sum calibrates the census average: 1088x4 + 157x3 + 19+16+9 =
+/// 4867, 4867/1248 = 3.9; the three slowest (the integer-ms honesty:
+/// the mockup reads 18.6/16.2/9.4, the batch speaks whole
+/// milliseconds - RB-7) ride the last rows. The fallback reasons
+/// arrive through `fissa_reason` in the test (RB-4: the fixture
+/// cannot name the census features - `Feature::Other` would wrap
+/// them).
+fn corpo_summary_censimento() -> CorpoDelWorker {
+    Arc::new(|rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        std::thread::spawn(move || {
+            for piano in rx {
+                for (i, _) in piano.entries.iter().enumerate() {
+                    let ms: u128 = match i {
+                        1245 => 19,
+                        1246 => 16,
+                        1247 => 9,
+                        _ if i < 1088 => 4,
+                        _ => 3,
+                    };
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 2,
+                        ms,
+                    }));
+                }
+                let righe = piano
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, voce)| {
+                        let ms: u128 = match i {
+                            1245 => 19,
+                            1246 => 16,
+                            1247 => 9,
+                            _ if i < 1088 => 4,
+                            _ => 3,
+                        };
+                        batch::FileReport {
+                            input: voce.input.clone(),
+                            status: batch::FileStatus::Converted { pages: 2, ms },
+                            decision: engine::FallbackDecision::Convert,
+                        }
+                    })
+                    .collect();
+                let _ = a_casa.send(ToUi::Report(batch::BatchReport {
+                    rows: righe,
+                    merged: None,
+                }));
+                ctx.request_repaint();
             }
         });
     })

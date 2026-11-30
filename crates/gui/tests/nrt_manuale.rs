@@ -114,6 +114,38 @@ const TOLLERATI: &[(&str, &str)] = &[
     ("04", "2.2.2.2.1"),
     ("04", "2.2.3.2.1"),
     ("04", "3.2"),
+    // The step group of page 05 repeats the page 04 numbers (sep1 at
+    // 568.42): the same three voices of the 04 contradiction.
+    ("05", "1.2.2"),
+    ("05", "1.2.3"),
+    ("05", "1.2.3.1"),
+    // The check icon of step 2 inherits the tolerated 1.2.3.1 circle
+    // shift (it rides at circle+5); page 04 does not even measure
+    // this icon, page 05 pins it at the contradicted circle position.
+    ("05", "1.2.3.1.1"),
+    // Pages 04 and 05 measure the SAME painted separator and step-3
+    // group at mutually exclusive positions: 1.2.4 reads 700.86 on
+    // 04 and 699.19 on 05 (our paint matches 04 within 0.3); 1.2.5
+    // reads 742.86/88.52 on 04 and 741.19/90.31 on 05.
+    ("05", "1.2.4"),
+    ("05", "1.2.5"),
+    ("05", "1.2.5.1"),
+    // RB-5: the completion HOUR is not in the batch - our «Completed
+    // · One PDF per document» runs shorter than the census «Completed
+    // at 23:41 · ...» box.
+    ("05", "3.2"),
+    // The mono ladder of the path run: page 05's 2.1.1.3.1 asks the
+    // same 168.58-wide «D:\Archivio\PDF\2026» that page 04's
+    // tolerated 2.1.1.1.3.1 already proved unreachable (our rung
+    // lands 160.2; no rung exists in the 166.6..170.6 window).
+    ("05", "2.1.1.3.1"),
+    // The tile codas: page 05 repeats the mono-16 contradiction of
+    // page 04's tolerated trio - the census boxes imply numero runs
+    // 1.3..2.2 wider than our mono-23.8 rung paints («1,248» 72.25
+    // vs our 70.1, «0.62» 57.8 vs 56.1, «3.9» 43.4 vs 42.1).
+    ("05", "2.2.1.2.1"),
+    ("05", "2.2.2.2.1"),
+    ("05", "2.2.3.2.1"),
 ];
 
 /// The comparison: ±1 pt on position and size for the boxes the
@@ -298,4 +330,43 @@ fn nrt_04_wizard_2_converting() {
         "04-wizard-2-converting",
         "NRT-04",
     );
+}
+
+#[test]
+fn nrt_05_wizard_3_summary() {
+    // The census run of screen 05: all 1,248 documents resolved, the
+    // scripted body lands the Report at once (the summary speaks
+    // after the drain).
+    let ctx = contesto();
+    let mut f = gui::fixture::finestra("summary", ThemeId::Light, &ctx);
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    giro_mockup(&mut f, &ctx);
+    // The census clock (elapsed 0.62 s), the census bin line (312
+    // old PDFs) and the census threads (8 - RB-2).
+    f.fissa_ultimo_tempo(620);
+    f.fissa_cestinati(312);
+    f.fissa_thread_lavoratori(8);
+    // The census fallbacks (14 documents: 8 Font substitution, 4
+    // Embedded object rasterized, 2 Unsupported field code - RB-4:
+    // the fixture cannot name them through the engine's Feature
+    // vocabulary).
+    for (indice, motivo) in [
+        (0_usize, "Font substitution@p[1]"),
+        (1, "Font substitution@p[2]"),
+        (2, "Font substitution@p[3]"),
+        (3, "Font substitution@p[4]"),
+        (4, "Font substitution@p[5]"),
+        (5, "Font substitution@p[6]"),
+        (6, "Font substitution@p[7]"),
+        (7, "Font substitution@p[8]"),
+        (8, "Embedded object rasterized@body[0]"),
+        (9, "Embedded object rasterized@body[1]"),
+        (10, "Embedded object rasterized@body[2]"),
+        (11, "Embedded object rasterized@body[3]"),
+        (12, "Unsupported field code@p[9]"),
+        (13, "Unsupported field code@p[10]"),
+    ] {
+        f.fissa_reason(indice, motivo);
+    }
+    verifica(&mut f, &ctx, giro_mockup, "05-wizard-3-summary", "NRT-05");
 }
