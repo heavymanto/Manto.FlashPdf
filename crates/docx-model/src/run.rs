@@ -113,6 +113,43 @@ pub enum RunContent {
     /// renders nothing and the engine walk owns the honest
     /// `Feature::Math` reasons at the host paragraph.
     Math(MathZone),
+    /// A positional tab (DOCX-NEW causa 3a, law L-PTAB): `w:ptab`
+    /// segments the line of a header/footer part - the text after
+    /// it sits centered on the text filo (`center`) or ends at its
+    /// right edge (`right`), `relativeTo=margin`. The ptab itself
+    /// renders nothing. Any other attribute value stays out of the
+    /// vocabulary and keeps the honest `Feature::Other("w:ptab")`
+    /// reason at the parser.
+    PositionalTab(PositionalTab),
+}
+
+/// One positional tab (I-02 amendment, DOCX-NEW causa 3a): the
+/// alignment of the segment the tab opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PositionalTab {
+    /// Where the segment after the tab sits.
+    pub alignment: PtabAlignment,
+    /// What the alignment measures against - `margin` is the only
+    /// vocabulary value (the text filo of the part).
+    pub relative_to: PtabRelative,
+}
+
+/// The alignment of a positional-tab segment (I-02 minor enum).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PtabAlignment {
+    /// Centered on the text filo.
+    Center,
+    /// Ending at the filo's right edge.
+    Right,
+}
+
+/// The reference of a positional tab (I-02 minor enum).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PtabRelative {
+    /// The text margin (the part's filo).
+    Margin,
 }
 
 /// Break kinds inside a run (I-02 minor enum, decision 6).
