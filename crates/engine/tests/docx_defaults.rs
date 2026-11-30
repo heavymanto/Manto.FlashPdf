@@ -36,7 +36,7 @@
 mod support;
 
 use engine::{Engine, EngineOptions};
-use support::{docx_bytes, font_config, write_probe_font, DocxSpec, TempDir};
+use support::{DocxSpec, TempDir, docx_bytes, font_config, write_probe_font};
 
 /// docDefaults with the probe family but NO size (the nine-document
 /// shape).

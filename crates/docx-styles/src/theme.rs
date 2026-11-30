@@ -150,6 +150,12 @@ impl Theme {
             _ => None,
         }
     }
+
+    /// The minor latin family, `None` when the slot is empty or the
+    /// theme is missing (DOCX-NEW causa 1, L-DEF emergency family).
+    pub(crate) fn minor_latin(&self) -> Option<&str> {
+        self.minor_latin.as_deref()
+    }
 }
 
 /// The `typeface` attribute of one font slot element, `None` when
