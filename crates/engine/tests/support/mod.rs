@@ -1098,6 +1098,10 @@ pub struct DocxSpec {
     /// settings, wired with their relationship from the document
     /// part - the `w:evenAndOddHeaders` switch of the variant laws.
     pub settings_xml: Option<String>,
+    /// Optional `word/theme/theme1.xml` part (DOCX-NEW causa 1,
+    /// L-DEF): the theme font scheme, found through the canonical
+    /// path (no relationship needed - `Package::theme_part`).
+    pub theme_xml: Option<String>,
     /// Header relationship targets, relative to `word/`: the n-th
     /// entry becomes `rIdH<n>` of the document part (T20a).
     pub header_refs: Vec<String>,
@@ -1126,6 +1130,7 @@ impl DocxSpec {
             footnotes_xml: None,
             endnotes_xml: None,
             settings_xml: None,
+            theme_xml: None,
             header_refs: Vec::new(),
             footer_refs: Vec::new(),
             part_rels: Vec::new(),
@@ -1191,6 +1196,13 @@ impl DocxSpec {
     /// Adds a `word/styles.xml` part (T12e).
     pub fn with_styles(mut self, styles: &str) -> Self {
         self.styles_xml = Some(styles.to_string());
+        self
+    }
+
+    /// Adds a `word/theme/theme1.xml` part (DOCX-NEW causa 1, L-DEF):
+    /// found through the canonical path, no relationship needed.
+    pub fn with_theme(mut self, xml: &str) -> Self {
+        self.theme_xml = Some(xml.to_string());
         self
     }
 
@@ -1417,6 +1429,12 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
             r#"<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>"#,
         );
     }
+    if spec.theme_xml.is_some() {
+        types_xml = types_xml.replace(
+            "</Types>",
+            r#"<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>"#,
+        );
+    }
     // One content-type default per distinct media extension.
     for (part, _) in &spec.media {
         let extension = part.rsplit('.').next().unwrap_or("bin");
@@ -1462,6 +1480,9 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         }
         if let Some(settings) = &spec.settings_xml {
             entries.push(("word/settings.xml", settings.as_bytes()));
+        }
+        if let Some(theme) = &spec.theme_xml {
+            entries.push(("word/theme/theme1.xml", theme.as_bytes()));
         }
         for (file, rels_xml) in &part_rels_files {
             entries.push((file.as_str(), rels_xml.as_bytes()));
