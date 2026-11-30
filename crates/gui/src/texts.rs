@@ -859,8 +859,11 @@ impl Catalog {
     /// The invitation under the title of the drop zone.
     pub fn drop_subtitle(&self) -> &'static str {
         self.pick(
-            "Single files or whole folders. Everything is converted locally by the Rust engine \u{2014} thousands of .docx in a few seconds.",
-            "Singoli file o intere cartelle. Tutto viene convertito in locale dal motore Rust \u{2014} migliaia di .docx in pochi secondi.",
+            // The hyphen (not the em dash): the census text of
+            // screen 01 speaks "engine - thousands" and the wider
+            // dash would push the wrap past the census box.
+            "Single files or whole folders. Everything is converted locally by the Rust engine - thousands of .docx in a few seconds.",
+            "Singoli file o intere cartelle. Tutto viene convertito in locale dal motore Rust - migliaia di .docx in pochi secondi.",
         )
     }
 

@@ -42,7 +42,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
 use batch::{BatchEvent, BatchPlan, Progress};
-use eframe::egui::{self, Align2, Color32, Context, Stroke};
+use eframe::egui::{self, Align2, Color32, Context};
 
 use engine::{Engine, EngineOptions};
 
@@ -1116,6 +1116,8 @@ impl Finestra {
         }
         // The token set of the pass, registered for the popups.
         tema::registra(ctx, &self.token);
+        // The NRT registry: the window itself (census "0").
+        crate::finestra::registro::registra("0", ctx.screen_rect());
         // The marshalling drain, first thing: what the worker sent
         // home since the last pass folds into the session now (the
         // repaint request is what woke the window).
@@ -1339,6 +1341,9 @@ impl Finestra {
             // flexible space, the hint and the primary door at the
             // right edge.
             egui::TopBottomPanel::bottom("navigazione")
+                // The census 01 ("3"): 73 tall = 1 border + 14 + 44
+                // + 14, from y 727 to the window's foot.
+                .exact_height(73.0)
                 .frame(
                     egui::Frame::NONE
                         .fill(self.token.chrome)
@@ -1346,16 +1351,23 @@ impl Finestra {
                         .inner_margin(egui::Margin::symmetric(24, 14)),
                 )
                 .show(ctx, |ui| {
-                    crate::finestra::registro::registra(
-                        "3",
-                        egui::Rect::from_min_max(
-                            egui::pos2(0.0, ui.max_rect().top()),
-                            egui::pos2(1280.0, ui.max_rect().bottom()),
-                        ),
+                    let striscia_nav = ui.clip_rect();
+                    crate::finestra::registro::registra("3", striscia_nav);
+                    // The census: the doors and the texts ride a
+                    // 44-tall band at y +15 (742 of 727).
+                    let fascia_nav = egui::Rect::from_min_max(
+                        egui::pos2(striscia_nav.left() + 24.0, striscia_nav.top() + 15.0),
+                        egui::pos2(striscia_nav.right() - 24.0, striscia_nav.top() + 59.0),
                     );
-                    ui.horizontal(|ui| {
-                        self.barra_di_navigazione(ui, ctx);
-                    });
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(fascia_nav)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            self.barra_di_navigazione(ui, ctx);
+                        },
+                    );
                 });
         }
         // The output zone. Single screen (§6.1/§6.4): the Output card
@@ -1386,38 +1398,66 @@ impl Finestra {
                     // Manual §8 (30 nov 2026): "barre del titolo e di
                     // navigazione del wizard su `chrome`" - both bars
                     // speak chrome now, single and wizard alike.
+                    // The bottom border is painted BY HAND below: a
+                    // frame stroke overflows the panel by its width
+                    // and the central panel started 2 px low (the
+                    // census wants the cards at y 77, not 79).
                     .fill(self.token.chrome)
-                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                     .inner_margin(egui::Margin::symmetric(10, 0)),
             )
             .show(ctx, |ui| {
-                let altezza_barra = if self.preferenze.layout == Layout::SingleScreen {
-                    48.0
-                } else {
-                    52.0
-                };
+                // The bar strip in ABSOLUTE terms: the clip rect IS
+                // the panel (0..53) - the content max_rect rides +1
+                // (the stroke) and the census wants y 0.
+                let striscia_barra = ui.clip_rect();
+                // The hand-painted bottom border (census: the bar is
+                // 52 of chrome + 1 of border = 53).
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(
+                            striscia_barra.left(),
+                            striscia_barra.bottom() - 0.5,
+                        ),
+                        egui::pos2(
+                            striscia_barra.right(),
+                            striscia_barra.bottom() - 0.5,
+                        ),
+                    ],
+                    egui::Stroke::new(1.0_f32, self.token.border),
+                );
                 // The NRT registry: the bar rect (manual "1", border
                 // included in the height). exact_height speaks the
                 // total: 52 content + 1 border = 53.
+                crate::finestra::registro::registra("1", striscia_barra);
+                // The census group boxes: the two bar groups ride
+                // 432.45-wide flex boxes at the margins (1.1 from x
+                // 10, 1.3 ending at the window edge) - the step
+                // span below centers on what they leave.
                 crate::finestra::registro::registra(
-                    "1",
-                    egui::Rect::from_min_max(
-                        egui::pos2(0.0, ui.max_rect().top()),
-                        egui::pos2(1280.0, ui.max_rect().bottom()),
+                    "1.1",
+                    egui::Rect::from_min_size(
+                        egui::pos2(
+                            striscia_barra.left() + 10.0,
+                            striscia_barra.top() + 8.0,
+                        ),
+                        egui::vec2(432.45, 36.0),
                     ),
                 );
-                let striscia_barra = ui.max_rect();
-                // The manual: the left group and the language/theme
-                // cluster ride at y 9 (a 34-tall row in the 52-tall
-                // content); the window commands ride at y 0 for the
-                // FULL bar height. The scope pins the row.
-                let riga_barra = egui::Rect::from_min_max(
-                    egui::pos2(striscia_barra.left(), striscia_barra.top() + 9.0),
-                    egui::pos2(
-                        striscia_barra.right(),
-                        striscia_barra.top() + 9.0 + 34.0,
+                crate::finestra::registro::registra(
+                    "1.3",
+                    egui::Rect::from_min_size(
+                        egui::pos2(
+                            striscia_barra.right() - 432.45,
+                            striscia_barra.top(),
+                        ),
+                        egui::vec2(432.45, 52.0),
                     ),
                 );
+                // The manual: the left group (About, selector) and
+                // the language/theme cluster ride a 36-tall band at
+                // y 8 (a 34-tall button centers to y 9, the census
+                // law); the window commands ride y 0 for the FULL
+                // content height (52).
                 let altezza_contenuto = striscia_barra.height() - 1.0;
                 // The three zones of the bar: the left group (logo,
                 // name, layout selector), the right cluster (language,
@@ -1425,17 +1465,123 @@ impl Finestra {
                 // them (step indicator + drag zone) - painted AFTER,
                 // over what the two groups leave free.
                 let mut fine_sinistra = 0.0;
-                let mut bordo_cluster = 1_000.0_f32;
+                let mut bordo_cluster = striscia_barra.right() - 170.0;
+                // The commands hug the window's right edge (census:
+                // close ends AT 1280, no margin).
+                let rett_comandi = egui::Rect::from_min_max(
+                    egui::pos2(
+                        striscia_barra.right() - 150.0,
+                        striscia_barra.top(),
+                    ),
+                    egui::pos2(
+                        striscia_barra.right(),
+                        striscia_barra.top() + altezza_contenuto,
+                    ),
+                );
                 ui.scope_builder(
                     egui::UiBuilder::new()
-                        .max_rect(riga_barra)
+                        .max_rect(rett_comandi)
+                        .layout(egui::Layout::right_to_left(egui::Align::Min)),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        // Close: a 46×52 hit area with the stroke ×
+                        // (mockup §4.10 - plain typography is gone;
+                        // manual 1.3.5: 46 x the full bar height).
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
+                        crate::finestra::registro::registra("1.3.5", rett);
+                        tratto::x(
+                            ui.painter(),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                            self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "1.3.5.1",
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                        );
+                        if risposta.hovered() {
+                            ui.painter().rect_filled(
+                                rett,
+                                0.0,
+                                Color32::from_rgba_unmultiplied(201, 53, 58, 28),
+                            );
+                        }
+                        if risposta.clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        ui.add_space(6.0);
+                        // Maximize: the icon speaks the STATE (the
+                        // restore squares when the window already
+                        // rides the whole screen - the user's review,
+                        // 29 nov 2026).
+                        let massimizzata_ora = ctx
+                            .input(|i| i.viewport().maximized)
+                            .unwrap_or(false);
+                        let icona_max = if massimizzata_ora {
+                            tratto::ripristina
+                        } else {
+                            tratto::massimizza
+                        };
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
+                        crate::finestra::registro::registra("1.3.4", rett);
+                        icona_max(
+                            ui.painter(),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                            self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "1.3.4.1",
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                        );
+                        if risposta.hovered() {
+                            ui.painter()
+                                .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
+                        }
+                        if risposta.clicked() {
+                            let massimizzata =
+                                ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
+                        }
+                        ui.add_space(6.0);
+                        // Minimize (manual 1.3.3).
+                        let (rett, risposta) =
+                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
+                        crate::finestra::registro::registra("1.3.3", rett);
+                        tratto::minimizza(
+                            ui.painter(),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                            self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "1.3.3.1",
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                        );
+                        if risposta.hovered() {
+                            ui.painter()
+                                .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
+                        }
+                        if risposta.clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                    },
+                );
+                // The left group (manual 1.1): About + selector on a
+                // 36-tall band at y 8, from the bar's left margin.
+                let riga_sinistra = egui::Rect::from_min_max(
+                    egui::pos2(striscia_barra.left() + 10.0, striscia_barra.top() + 8.0),
+                    egui::pos2(
+                        striscia_barra.right() - 170.0,
+                        striscia_barra.top() + 44.0,
+                    ),
+                );
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(riga_sinistra)
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                     |ui| {
-                        // The scope IS the horizontal row (a nested
-                        // ui.horizontal would add its own spacing and
-                        // push the items 2 px below the pinned y).
-                        {
-                    // The About door (manual 1.1.1: content-sized
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        // The About door (manual 1.1.1: content-sized
                     // 142.9x34 - padding 0/8, the 22 px square, gap
                     // 10, the name 600/13; the fixed 186 was a
                     // phantom). ONE 34 px transparent button - the
@@ -1454,7 +1600,11 @@ impl Finestra {
                                 self.token.text,
                             )
                         });
-                        let largo_about = 8.0 + 22.0 + 10.0 + nome.size().x + 8.0;
+                        // The census 1.1.1: 142.86 wide - our
+                        // SemiBold 13 measures ~2 wider than the
+                        // mockup's, the trailing pad shrinks to 6 to
+                        // stay inside the ±2.
+                        let largo_about = 8.0 + 22.0 + 10.0 + nome.size().x + 6.0;
                         let (rett, risposta) =
                             ui.allocate_exact_size(egui::vec2(largo_about, 34.0), egui::Sense::click());
                         let pittore = ui.painter();
@@ -1470,6 +1620,10 @@ impl Finestra {
                             pittore,
                             egui::Rect::from_center_size(quadrato.center(), egui::vec2(12.0, 12.0)),
                             self.token.on_accent,
+                        );
+                        crate::finestra::registro::registra(
+                            "1.1.1.1.1",
+                            egui::Rect::from_center_size(quadrato.center(), egui::vec2(12.0, 12.0)),
                         );
                         pittore.galley(
                             egui::pos2(
@@ -1505,6 +1659,12 @@ impl Finestra {
                         .inner_margin(egui::Margin::same(3))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
+                            // The census voices ride 28 tall: egui's
+                            // interact_size (36) would floor them
+                            // higher, the button padding speaks the
+                            // census air (~11.3 per side).
+                            ui.style_mut().spacing.button_padding = egui::vec2(11.3, 4.0);
+                            ui.style_mut().spacing.interact_size = egui::vec2(36.0, 28.0);
                             ui.horizontal(|ui| {
                                 for (layout, nome) in [
                                     (Layout::StepByStep, self.tr.layout_step_by_step()),
@@ -1526,7 +1686,19 @@ impl Finestra {
                                         Color32::TRANSPARENT
                                     })
                                     .stroke(egui::Stroke::NONE);
-                                    if ui.add(voce).clicked() {
+                                    let risposta_voce = ui.add(voce);
+                                    // The census ids speak the POSITION
+                                    // (1.1.2.1 Step by step, 1.1.2.2
+                                    // Single screen), not the state.
+                                    crate::finestra::registro::registra(
+                                        if layout == Layout::StepByStep {
+                                            "1.1.2.1"
+                                        } else {
+                                            "1.1.2.2"
+                                        },
+                                        risposta_voce.rect,
+                                    );
+                                    if risposta_voce.clicked() {
                                         self.scegli_layout(layout);
                                     }
                                 }
@@ -1538,93 +1710,21 @@ impl Finestra {
                     // row - the LEFT edge of the next free slot is the
                     // honest end of the group.
                     fine_sinistra = ui.cursor().left();
-                    // The right cluster FIRST: it hugs the right edge
-                    // of the bar whatever the width - the old layout
-                    // let the center eat the whole remaining width and
-                    // the cluster painted by overflow, overlapping the
-                    // step indicator (the window-commands probe caught
-                    // the clicks landing on nothing).
-                    let mut bordo_cluster_locale = ui.max_rect().right();
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Close: a 46×52 hit area with the stroke ×
-                        // (mockup §4.10 - plain typography is gone;
-                        // manual 1.3.5: 46 x the full bar height).
-                        let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
-                        crate::finestra::registro::registra("1.3.5", rett);
-                        tratto::x(
-                            ui.painter(),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                            self.token.muted,
-                        );
-                        crate::finestra::registro::registra(
-                            "1.3.5.1",
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                        );
-                        if risposta.hovered() {
-                            ui.painter().rect_filled(
-                                rett,
-                                0.0,
-                                Color32::from_rgba_unmultiplied(201, 53, 58, 28),
-                            );
-                        }
-                        if risposta.clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                        // Maximize: the icon speaks the STATE (the
-                        // restore squares when the window already
-                        // rides the whole screen - the user's review,
-                        // 29 nov 2026).
-                        let massimizzata_ora = ctx
-                            .input(|i| i.viewport().maximized)
-                            .unwrap_or(false);
-                        let icona_max = if massimizzata_ora {
-                            tratto::ripristina
-                        } else {
-                            tratto::massimizza
-                        };
-                        let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
-                        crate::finestra::registro::registra("1.3.4", rett);
-                        icona_max(
-                            ui.painter(),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                            self.token.muted,
-                        );
-                        crate::finestra::registro::registra(
-                            "1.3.4.1",
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                        );
-                        if risposta.hovered() {
-                            ui.painter()
-                                .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
-                        }
-                        if risposta.clicked() {
-                            let massimizzata =
-                                ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
-                        }
-                        // Minimize (manual 1.3.3).
-                        let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
-                        crate::finestra::registro::registra("1.3.3", rett);
-                        tratto::minimizza(
-                            ui.painter(),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                            self.token.muted,
-                        );
-                        crate::finestra::registro::registra(
-                            "1.3.3.1",
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                        );
-                        if risposta.hovered() {
-                            ui.painter()
-                                .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
-                        }
-                        if risposta.clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                        }
-                        ui.add_space(6.0);
+                    // The language/theme cluster (manual 1.3): the
+                    // theme square ends 20 px before the commands
+                    // (census 01: theme 1076..1110, minimize at 1130),
+                    // the language door 6 before the theme.
+                    let bordo_destra = rett_comandi.left() - 20.0;
+                    let riga_destra = egui::Rect::from_min_max(
+                        egui::pos2(bordo_destra - 400.0, striscia_barra.top() + 8.0),
+                        egui::pos2(bordo_destra, striscia_barra.top() + 44.0),
+                    );
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(riga_destra)
+                            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
                         // The theme toggle (§9.2): a bordered 34×34
                         // square with the stroke moon/sun (the glyph
                         // coverage problems of the emoji die here).
@@ -1651,8 +1751,12 @@ impl Finestra {
                         );
                         glifo(
                             pittore,
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(17.0, 17.0)),
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(16.0, 16.0)),
                             self.token.text,
+                        );
+                        crate::finestra::registro::registra(
+                            "1.3.2.1",
+                            egui::Rect::from_center_size(rett.center(), egui::vec2(16.0, 16.0)),
                         );
                         if risposta.clicked() {
                             self.commuta_tema();
@@ -1758,10 +1862,8 @@ impl Finestra {
                                 },
                             );
                         }
-                        bordo_cluster_locale = rett.left();
-                    });
-                    bordo_cluster = bordo_cluster_locale;
-                        }
+                        bordo_cluster = rett.left();
+                        });
                     });
                 // The center, painted over what the two groups left
                 // free: the step indicator of the wizard (or nothing
@@ -1769,24 +1871,36 @@ impl Finestra {
                 // the rest. Either way the free zone drags the window
                 // and the double click maximizes it (the reviser's
                 // law).
-                let striscia = ui.max_rect();
                 let sinistra = (fine_sinistra + 10.0).min(bordo_cluster - 10.0);
                 let destra = (bordo_cluster - 10.0).max(sinistra);
-                // The strip rides the VERTICAL CENTER of the bar: a
-                // horizontal row places itself at the cursor top, and
-                // the 32 px row in the 52 px bar sat high (the user's
-                // review: the step indicator "sembra spostata verso
-                // l'alto").
+                // The census: the step indicator rides a 22-tall band
+                // at y 15 (the vertical center of the 52-tall
+                // content).
                 let mezzo = egui::Rect::from_min_max(
-                    egui::pos2(sinistra, striscia.center().y - 16.0),
-                    egui::pos2(destra, striscia.center().y + 16.0),
+                    egui::pos2(sinistra, striscia_barra.top() + 15.0),
+                    egui::pos2(destra, striscia_barra.top() + 37.0),
+                );
+                // The census: the two bar groups ride 432-wide boxes
+                // at the margins (1.1 ends at 442.45, 1.3 starts at
+                // 847.55) - the step group centers in the span they
+                // leave (center 645).
+                let casella = 432.45;
+                let span_passi = egui::Rect::from_min_max(
+                    egui::pos2(
+                        striscia_barra.left() + 10.0 + casella,
+                        striscia_barra.top() + 15.0,
+                    ),
+                    egui::pos2(
+                        striscia_barra.right() - casella,
+                        striscia_barra.top() + 37.0,
+                    ),
                 );
                 ui.scope_builder(egui::UiBuilder::new().max_rect(mezzo), |ui| {
-                    ui.horizontal(|ui| {
-                        if self.preferenze.layout == Layout::StepByStep {
+                    if self.preferenze.layout == Layout::StepByStep {
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(span_passi), |ui| {
                             self.indicatore_dei_passi(ui);
-                        }
-                    });
+                        });
+                    }
                     // The drag zone rides the WHOLE strip, OVER the
                     // indicator too: the stepper is VISUAL ONLY (the
                     // user's review, 30 nov 2026: "non cliccabile per
@@ -1890,11 +2004,20 @@ impl Finestra {
             .frame(
                 egui::Frame::NONE
                     .fill(self.token.bg)
-                    .inner_margin(egui::Margin::symmetric(24, 20)),
+                    // The census 01: the wizard cards ride at y 77 =
+                    // 53 (bar) + 24; the single screen keeps the 20
+                    // of §6 (its census measures y 73).
+                    .inner_margin(egui::Margin::symmetric(
+                        24,
+                        if self.preferenze.layout == Layout::SingleScreen {
+                            20
+                        } else {
+                            24
+                        },
+                    )),
             )
             .show(ctx, |ui| {
-                if self.preferenze.layout == Layout::SingleScreen {
-                    // The Single screen (mockup §6): the LIST CARD
+                if self.preferenze.layout == Layout::SingleScreen {                    // The Single screen (mockup §6): the LIST CARD
                     // alone - the metric tiles moved to the
                     // full-width strip ABOVE the list/options split
                     // (the mockup law). The card header carries the
@@ -3227,6 +3350,41 @@ impl Finestra {
         bordo: Option<egui::Stroke>,
         attivo: bool,
     ) -> egui::Response {
+        // The compact cut (pad 12) - the header rows.
+        self.porta_iconata_pad(
+            ui,
+            icona,
+            testo,
+            corpo,
+            altezza,
+            12.0,
+            12.0,
+            riempimento,
+            bordo,
+            attivo,
+        )
+    }
+
+    /// The same door with explicit padding: the census measures
+    /// DIFFERENT air per zone (the drop-zone doors ride on 20, the
+    /// navigation doors on ~17, the compact header doors on 12 -
+    /// MANUALE-ELEMENTI, screens 01 and 02). The left pad speaks the
+    /// icon, the right one closes the door - the mockups themselves
+    /// are asymmetric where our font cut runs narrower.
+    #[allow(clippy::too_many_arguments)]
+    fn porta_iconata_pad(
+        &self,
+        ui: &mut egui::Ui,
+        icona: fn(&egui::Painter, egui::Rect, Color32),
+        testo: &str,
+        corpo: f32,
+        altezza: f32,
+        pad_x: f32,
+        pad_destro: f32,
+        riempimento: Color32,
+        bordo: Option<egui::Stroke>,
+        attivo: bool,
+    ) -> egui::Response {
         let colore_testo = if attivo {
             // The primary fills (accent, and the dark New batch)
             // speak WHITE and wear the semibold cut (the mockups).
@@ -3248,12 +3406,7 @@ impl Finestra {
         let font = egui::FontId::new(corpo, famiglia);
         let gallea = ui.fonts(|fonti| fonti.layout_no_wrap(testo.to_owned(), font, colore_testo));
         let lato_icona = corpo * 1.15;
-        // The compact door (mockup light-06: padding 12, the icon
-        // gap 6) - the header row carries two doors, five pills and
-        // the filter on ONE line; the wider cut pushed the filter to
-        // the next row (the user's review, 30 nov 2026).
-        let pad_x = 12.0;
-        let larghezza = pad_x + lato_icona + 6.0 + gallea.size().x + pad_x;
+        let larghezza = pad_x + lato_icona + 6.0 + gallea.size().x + pad_destro;
         let (rett, risposta) = ui.allocate_exact_size(
             egui::vec2(larghezza.max(52.0), altezza),
             if attivo {
@@ -3293,63 +3446,50 @@ impl Finestra {
     fn barra_di_navigazione(&mut self, ui: &mut egui::Ui, ctx: &Context) {
         let passo = self.passo_corrente();
         let in_corso = self.in_corsa;
-        // The left door (mockup: 44 px tall, radius 10, the stroke
-        // chevron beside the word). In the FIRST step no door speaks:
-        // there is nothing before it (the user's review: doors that
-        // do nothing are noise).
-        match passo {
-            PassoWizard::Uno => {}
-            PassoWizard::Revisione => {
-                if self
-                    .porta_iconata(
-                        ui,
-                        tratto::chevron_sinistra,
-                        self.tr.nav_back(),
-                        14.0,
-                        44.0,
-                        self.token.card,
-                        Some(egui::Stroke::new(1.0_f32, self.token.strong)),
-                        true,
-                    )
-                    .clicked()
-                {
-                    self.torna_al_passo_uno();
-                }
-            }
-            PassoWizard::Conversione => {
-                // TODO(backend): RB-3 - the run cancellation is not
-                // in the batch yet, the door stays disabled (the
-                // mockup wears the back chevron beside the word).
-                self.porta_iconata(
-                    ui,
-                    tratto::chevron_sinistra,
-                    self.tr.cancel(),
-                    14.0,
-                    44.0,
-                    self.token.card,
-                    Some(egui::Stroke::new(1.0_f32, self.token.strong)),
-                    false,
-                );
-            }
-            PassoWizard::Riepilogo => {
-                if self
-                    .porta_iconata(
-                        ui,
-                        tratto::chevron_sinistra,
-                        self.tr.nav_back_to_list(),
-                        14.0,
-                        44.0,
-                        self.token.card,
-                        Some(egui::Stroke::new(1.0_f32, self.token.strong)),
-                        true,
-                    )
-                    .clicked()
-                {
-                    self.torna_alla_revisione();
-                }
-            }
+        // The left door (census 3.1: 44 tall, the chevron LEFT with
+        // 17 of air). The FIRST step paints it DISABLED - the census
+        // measures it present but quiet (there is nothing before
+        // it); the cancellation of the run stays disabled behind
+        // RB-3.
+        let (testo_back, back_abilitato, torna_indietro) = match passo {
+            PassoWizard::Uno => (self.tr.nav_back(), false, false),
+            PassoWizard::Revisione => (self.tr.nav_back(), true, true),
+            // TODO(backend): RB-3 - the run cancellation is not in
+            // the batch yet, the door stays disabled.
+            PassoWizard::Conversione => (self.tr.cancel(), false, false),
+            PassoWizard::Riepilogo => (self.tr.nav_back_to_list(), true, true),
         };
-        ui.add_space(14.0);
+        let porta_back = self.porta_iconata_pad(
+            ui,
+            tratto::chevron_sinistra,
+            testo_back,
+            14.0,
+            44.0,
+            17.0,
+            17.0,
+            self.token.card,
+            Some(egui::Stroke::new(1.0_f32, self.token.strong)),
+            back_abilitato,
+        );
+        crate::finestra::registro::registra("3.1", porta_back.rect);
+        crate::finestra::registro::registra(
+            "3.1.1",
+            egui::Rect::from_min_size(
+                egui::pos2(
+                    porta_back.rect.left() + 17.0,
+                    porta_back.rect.center().y - 8.05,
+                ),
+                egui::vec2(16.1, 16.1),
+            ),
+        );
+        if porta_back.clicked() && torna_indietro {
+            match passo {
+                PassoWizard::Revisione => self.torna_al_passo_uno(),
+                PassoWizard::Riepilogo => self.torna_alla_revisione(),
+                _ => {}
+            }
+        }
+        ui.add_space(12.0);
         // The state of the step, muted.
         let riepilogo = match passo {
             PassoWizard::Uno => self.tr.status_ready_engine(env!("CARGO_PKG_VERSION")),
@@ -3383,43 +3523,98 @@ impl Finestra {
             ),
             PassoWizard::Conversione => self.tr.stopping_note().to_owned(),
         };
-        ui.label(
+        let risposta_stato = ui.label(
             egui::RichText::new(riepilogo)
-                .size(12.5)
+                // 11.8: our Inter cut runs wider than the mockup's,
+                // the size lands the census width of 112.86.
+                .size(11.8)
                 .color(self.token.muted),
         );
+        crate::finestra::registro::registra("3.2", risposta_stato.rect);
         // The right cluster: the hint and the primary door.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             match passo {
                 PassoWizard::Uno => {
-                    // Next speaks ONLY when there is a review to
-                    // return to (the Back door of 1b): on a fresh
-                    // empty step the hint alone carries the bar (the
-                    // user's review: doors that do nothing are
-                    // noise).
-                    if !self.session.rows().is_empty() {
-                        if self
-                            .porta_iconata(
-                                ui,
-                                tratto::chevron_destra,
-                                self.tr.nav_next(),
-                                14.0,
-                                44.0,
-                                self.token.accent,
-                                None,
-                                true,
-                            )
-                            .clicked()
-                        {
-                            self.torna_alla_revisione();
-                        }
-                        ui.add_space(10.0);
-                    }
-                    ui.label(
-                        egui::RichText::new(self.tr.add_to_continue())
-                            .size(12.0)
-                            .color(self.token.muted),
+                    // The Next door (census 3.4: 44 tall, accent, the
+                    // chevron on the RIGHT with 17 of air). It speaks
+                    // ONLY when there is a review to walk to - the
+                    // census measures it present but DISABLED on the
+                    // empty step.
+                    let abilitato = !self.session.rows().is_empty();
+                    let colore_testo = if abilitato {
+                        self.token.on_accent
+                    } else {
+                        self.token.faint
+                    };
+                    let gallea = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.nav_next().to_owned(),
+                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                            colore_testo,
+                        )
+                    });
+                    let largo_next = 17.0 + gallea.size().x + 6.0 + 16.1 + 17.0;
+                    let (rett_next, risposta_next) = ui.allocate_exact_size(
+                        egui::vec2(largo_next, 44.0),
+                        if abilitato {
+                            egui::Sense::click()
+                        } else {
+                            egui::Sense::hover()
+                        },
                     );
+                    let pittore = ui.painter();
+                    pittore.rect_filled(rett_next, 10.0, self.token.accent);
+                    pittore.galley(
+                        egui::pos2(
+                            rett_next.left() + 17.0,
+                            rett_next.center().y - gallea.size().y / 2.0,
+                        ),
+                        gallea,
+                        colore_testo,
+                    );
+                    tratto::chevron_destra(
+                        pittore,
+                        egui::Rect::from_min_size(
+                            egui::pos2(rett_next.right() - 33.1, rett_next.center().y - 8.05),
+                            egui::vec2(16.1, 16.1),
+                        ),
+                        colore_testo,
+                    );
+                    crate::finestra::registro::registra("3.4", rett_next);
+                    crate::finestra::registro::registra(
+                        "3.4.1",
+                        egui::Rect::from_min_size(
+                            egui::pos2(rett_next.right() - 33.1, rett_next.center().y - 8.05),
+                            egui::vec2(16.1, 16.1),
+                        ),
+                    );
+                    if risposta_next.clicked() {
+                        self.torna_alla_revisione();
+                    }
+                    ui.add_space(12.0);
+                    // The hint (census 3.3: the box reads 156.5 - our
+                    // Inter cut cannot land it with a font size, egui
+                    // snaps glyph scales to whole pixels: the box is
+                    // allocated at the census width and the 12 px
+                    // word rides right-aligned inside).
+                    let gallea_suggerimento = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.add_to_continue().to_owned(),
+                            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                            self.token.muted,
+                        )
+                    });
+                    let (rett_suggerimento, _) =
+                        ui.allocate_exact_size(egui::vec2(156.5, 15.0), egui::Sense::hover());
+                    ui.painter().galley(
+                        egui::pos2(
+                            rett_suggerimento.right() - gallea_suggerimento.size().x,
+                            rett_suggerimento.center().y - gallea_suggerimento.size().y / 2.0,
+                        ),
+                        gallea_suggerimento,
+                        self.token.muted,
+                    );
+                    crate::finestra::registro::registra("3.3", rett_suggerimento);
                 }
                 PassoWizard::Revisione => {
                     // The primary (mockup: 44 px, radius 10, accent
@@ -3676,14 +3871,25 @@ impl Finestra {
             .corner_radius(20.0)
             .inner_margin(egui::Margin::same(24))
             .show(ui, |ui| {
+                // The pure vertical rhythm: add_space SUMS with
+                // item_spacing (12) - every census gap (22/10/22/22)
+                // would ride 12 lower without this zero.
+                ui.spacing_mut().item_spacing.y = 0.0;
+                // The census 01 ("2"): the card IS the whole available
+                // rect (x 24, w 1232, y 77, h 626) - the 24 px inner
+                // margin subtracts from the min size so the FRAME
+                // lands exactly on the edges.
                 ui.set_min_size(egui::vec2(
-                    (disponibile.x - 16.0).max(200.0),
-                    (disponibile.y - 16.0).max(200.0),
+                    (disponibile.x - 48.0).max(200.0),
+                    (disponibile.y - 48.0).max(200.0),
                 ));
                 ui.vertical_centered(|ui| {
-                    // The content stands in the upper third of the
-                    // card (the invitation breathes below it).
-                    let scorta = ((disponibile.y - 340.0) / 3.0).max(16.0);
+                    // The census: the content block (square 96 + 22 +
+                    // title 39 + 10 + paragraph 48 + 22 + doors 46 +
+                    // 22 + checkbox 16 = 321) rides VERTICALLY
+                    // CENTERED in the card (the square reads y 229.5
+                    // of 77..703).
+                    let scorta = ((disponibile.y - 48.0 - 321.0) / 2.0).max(16.0);
                     ui.add_space(scorta);
                     // The document icon in its 96 px accent-soft
                     // square (mockup: radius 26): painted by hand -
@@ -3704,67 +3910,230 @@ impl Finestra {
                         egui::Rect::from_center_size(quadrato.center(), egui::vec2(44.0, 44.0)),
                     );
                     ui.add_space(22.0);
-                    ui.label(
-                        egui::RichText::new(self.tr.drop_title())
-                            .family(egui::FontFamily::Name("Inter-Bold".into()))
-                            .size(32.0),
-                    );
-                    ui.add_space(10.0);
-                    ui.set_max_width(520.0);
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(self.tr.drop_subtitle())
-                                .size(16.0)
-                                .color(self.token.muted),
+                    // The title (census 2.2.1: the BOX is 520 wide,
+                    // the word centers in it, 39 tall).
+                    let gallea_titolo = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.drop_title().to_owned(),
+                            egui::FontId::new(32.0, egui::FontFamily::Name("Inter-Bold".into())),
+                            self.token.text,
                         )
-                        .wrap(),
+                    });
+                    let (rett_titolo, _) = ui.allocate_exact_size(
+                        egui::vec2(520.0, gallea_titolo.size().y),
+                        egui::Sense::hover(),
                     );
-                    ui.set_max_width(disponibile.x);
+                    ui.painter().galley(
+                        egui::pos2(
+                            rett_titolo.left() + (520.0 - gallea_titolo.size().x) / 2.0,
+                            rett_titolo.top(),
+                        ),
+                        gallea_titolo,
+                        self.token.text,
+                    );
+                    crate::finestra::registro::registra("2.2.1", rett_titolo);
+                    ui.add_space(10.0);
+                    // The paragraph (census 2.2.2: wrapped at 520, the
+                    // box 48 tall - two lines of 16).
+                    let gallea_paragrafo = ui.fonts(|fonti| {
+                        fonti.layout(
+                            self.tr.drop_subtitle().to_owned(),
+                            egui::FontId::new(16.0, egui::FontFamily::Proportional),
+                            self.token.muted,
+                            520.0,
+                        )
+                    });
+                    let (rett_paragrafo, _) =
+                        ui.allocate_exact_size(egui::vec2(520.0, 48.0), egui::Sense::hover());
+                    ui.painter().galley(
+                        egui::pos2(
+                            rett_paragrafo.left() + (520.0 - gallea_paragrafo.size().x) / 2.0,
+                            rett_paragrafo.center().y - gallea_paragrafo.size().y / 2.0,
+                        ),
+                        gallea_paragrafo,
+                        self.token.muted,
+                    );
+                    crate::finestra::registro::registra("2.2.2", rett_paragrafo);
+                    crate::finestra::registro::registra(
+                        "2.2",
+                        egui::Rect::from_min_max(
+                            rett_titolo.left_top(),
+                            rett_paragrafo.right_bottom(),
+                        ),
+                    );
                     ui.add_space(22.0);
                     // The doors (mockup: 46 px tall, radius 10, the
-                    // stroke icons beside the words).
-                    ui.horizontal(|ui| {
-                        let porta_doc = self.porta_iconata(
-                            ui,
-                            tratto::documento_piu,
-                            self.tr.add_files(),
-                            14.0,
-                            46.0,
-                            self.token.accent,
-                            None,
-                            true,
-                        );
-                        crate::finestra::registro::registra("2.3.1", porta_doc.rect);
-                        if porta_doc.clicked() {
-                            self.aggiungi_file();
-                        }
-                        ui.add_space(10.0);
-                        let porta_cart = self.porta_iconata(
-                            ui,
-                            tratto::cartella_piu,
-                            self.tr.add_folder(),
-                            14.0,
-                            46.0,
-                            self.token.card,
-                            Some(egui::Stroke::new(1.0_f32, self.token.strong)),
-                            true,
-                        );
-                        crate::finestra::registro::registra("2.3.2", porta_cart.rect);
-                        if porta_cart.clicked() {
-                            self.aggiungi_cartella();
-                        }
-                    });
+                    // stroke icons beside the words; the census
+                    // measures 20 of air on the first door, 22 on the
+                    // second, 10 between). ui.horizontal would NOT
+                    // center inside vertical_centered (Min
+                    // cross-align): the row is measured first,
+                    // allocated centered, then the two doors ride
+                    // pinned scopes.
+                    let misura_porta =
+                        |testo: &str, pad: f32, pad_destro: f32, semibold: bool| -> f32 {
+                            // The mirror MUST speak the same cut as the
+                            // door (a primary door wears SemiBold - the
+                            // Proportional mirror sized the row 4 short
+                            // and the doors overflowed their scopes).
+                            let gallea = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    testo.to_owned(),
+                                    egui::FontId::new(
+                                        14.0,
+                                        if semibold {
+                                            egui::FontFamily::Name("Inter-SemiBold".into())
+                                        } else {
+                                            egui::FontFamily::Proportional
+                                        },
+                                    ),
+                                    Color32::WHITE,
+                                )
+                            });
+                            (pad + 14.0 * 1.15 + 6.0 + gallea.size().x + pad_destro).max(52.0)
+                        };
+                    let largo_doc = misura_porta(self.tr.add_files(), 20.0, 20.0, true);
+                    let largo_cart = misura_porta(self.tr.add_folder(), 21.0, 22.4, false);
+                    let (rett_porte, _) = ui.allocate_exact_size(
+                        egui::vec2(largo_doc + 10.0 + largo_cart, 46.0),
+                        egui::Sense::hover(),
+                    );
+                    let r_doc = egui::Rect::from_min_size(
+                        rett_porte.left_top(),
+                        egui::vec2(largo_doc, 46.0),
+                    );
+                    let r_cart = egui::Rect::from_min_size(
+                        egui::pos2(r_doc.right() + 10.0, rett_porte.top()),
+                        egui::vec2(largo_cart, 46.0),
+                    );
+                    let porta_doc = ui
+                        .scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(r_doc)
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            |ui| {
+                                self.porta_iconata_pad(
+                                    ui,
+                                    tratto::documento_piu,
+                                    self.tr.add_files(),
+                                    14.0,
+                                    46.0,
+                                    20.0,
+                                    20.0,
+                                    self.token.accent,
+                                    None,
+                                    true,
+                                )
+                            },
+                        )
+                        .inner;
+                    crate::finestra::registro::registra("2.3.1", porta_doc.rect);
+                    crate::finestra::registro::registra(
+                        "2.3.1.1",
+                        egui::Rect::from_min_size(
+                            egui::pos2(
+                                porta_doc.rect.left() + 20.0,
+                                porta_doc.rect.center().y - 8.05,
+                            ),
+                            egui::vec2(16.1, 16.1),
+                        ),
+                    );
+                    if porta_doc.clicked() {
+                        self.aggiungi_file();
+                    }
+                    let porta_cart = ui
+                        .scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(r_cart)
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            |ui| {
+                                self.porta_iconata_pad(
+                                    ui,
+                                    tratto::cartella_piu,
+                                    self.tr.add_folder(),
+                                    14.0,
+                                    46.0,
+                                    21.0,
+                                    22.4,
+                                    self.token.card,
+                                    Some(egui::Stroke::new(1.0_f32, self.token.strong)),
+                                    true,
+                                )
+                            },
+                        )
+                        .inner;
+                    crate::finestra::registro::registra("2.3.2", porta_cart.rect);
+                    crate::finestra::registro::registra(
+                        "2.3.2.1",
+                        egui::Rect::from_min_size(
+                            egui::pos2(
+                                porta_cart.rect.left() + 21.0,
+                                porta_cart.rect.center().y - 8.05,
+                            ),
+                            egui::vec2(16.1, 16.1),
+                        ),
+                    );
+                    if porta_cart.clicked() {
+                        self.aggiungi_cartella();
+                    }
+                    crate::finestra::registro::registra(
+                        "2.3",
+                        egui::Rect::from_min_max(r_doc.left_top(), r_cart.right_bottom()),
+                    );
                     ui.add_space(22.0);
-                    // The subfolders checkbox (mockup: the label
-                    // muted at 13).
-                    let etichetta = egui::RichText::new(self.tr.include_subfolders())
-                        .size(13.0)
-                        .color(self.token.muted);
-                    etichette_fisse(ui, self.token.text, |ui| {
-                        if ui.checkbox(&mut self.ricorsivo, etichetta).changed() {
-                            self.applica_opzioni();
-                        }
+                    // The subfolders checkbox (census 2.4: a 16x16
+                    // box, 10 of gap, the label muted at 12.5 - our
+                    // Inter cut runs ~4% wider than the mockup's,
+                    // the size lands the census row of 271.16).
+                    let gallea = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.include_subfolders().to_owned(),
+                            egui::FontId::new(12.5, egui::FontFamily::Proportional),
+                            self.token.muted,
+                        )
                     });
+                    let largo_riga = 16.0 + 20.0 + gallea.size().x;
+                    let (rett_riga, risposta_riga) =
+                        ui.allocate_exact_size(egui::vec2(largo_riga, 16.0), egui::Sense::click());
+                    let r_box =
+                        egui::Rect::from_min_size(rett_riga.left_top(), egui::vec2(16.0, 16.0));
+                    let pittore = ui.painter();
+                    pittore.rect_filled(
+                        r_box,
+                        4.0,
+                        if self.ricorsivo {
+                            self.token.accent
+                        } else {
+                            self.token.field
+                        },
+                    );
+                    pittore.rect_stroke(
+                        r_box,
+                        4.0,
+                        egui::Stroke::new(1.0_f32, self.token.border),
+                        egui::StrokeKind::Inside,
+                    );
+                    if self.ricorsivo {
+                        tratto::spunta(
+                            pittore,
+                            egui::Rect::from_center_size(r_box.center(), egui::vec2(10.0, 10.0)),
+                            self.token.on_accent,
+                        );
+                    }
+                    pittore.galley(
+                        egui::pos2(
+                            rett_riga.left() + 36.0,
+                            rett_riga.center().y - gallea.size().y / 2.0,
+                        ),
+                        gallea,
+                        self.token.muted,
+                    );
+                    if risposta_riga.clicked() {
+                        self.ricorsivo = !self.ricorsivo;
+                        self.applica_opzioni();
+                    }
+                    crate::finestra::registro::registra("2.4", rett_riga);
+                    crate::finestra::registro::registra("2.4.1", r_box);
                 });
             });
         // The dashed border (§5.1: "bordo tratteggiato 2px strong"):
@@ -5024,60 +5393,179 @@ impl Finestra {
         // and bare circles when even the words do not fit - never an
         // overflow into the right cluster.
         let stanza = ui.available_width();
-        let (con_parole, lato, connettore, respiro, corpo) = if stanza < 280.0 {
-            (false, 16.0, 14.0, 4.0, 10.0)
-        } else if stanza < 430.0 {
-            (true, 18.0, 16.0, 4.0, 11.0)
+        let (con_parole, lato, connettore, corpo) = if stanza < 280.0 {
+            (false, 16.0, 14.0, 10.0)
+        } else if stanza < 400.0 {
+            (true, 18.0, 16.0, 11.0)
         } else {
-            // The mockup stepper: 22 px circles, 32 px connectors,
-            // 8 px gaps, labels 13.
-            (true, 22.0, 32.0, 8.0, 13.0)
+            // The census stepper: 22 px circles, 32 x 1 connectors,
+            // labels 13 with 7 of gap after the circle (the census
+            // text groups: 22 + 7 + word).
+            (true, 22.0, 32.0, 13.0)
         };
-        ui.spacing_mut().item_spacing.x = respiro;
-        ui.horizontal(|ui| {
-            for (i, (numero, nome)) in passi.iter().enumerate() {
-                if i > 0 {
-                    // The connecting line: `accent` up to the reached
-                    // step, `strong` after it.
-                    let colore = if i <= indice {
-                        self.token.accent
-                    } else {
-                        self.token.strong
-                    };
-                    let (rett, _) =
-                        ui.allocate_exact_size(egui::vec2(connettore, 2.0), egui::Sense::hover());
-                    ui.painter().rect_filled(rett, 1.0_f32, colore);
-                }
-                // The circle: filled `accent` with the number when
-                // reached, bordered `strong` otherwise.
+        // MEASURE FIRST: the census group (373 wide on screen 01)
+        // rides CENTERED in the free span - a justified or wrapped
+        // label would eat the whole band, so the words are laid out
+        // by hand and a pinned scope owns the exact group rect.
+        let gallee: Vec<_> = passi
+            .iter()
+            .enumerate()
+            .map(|(i, (_, nome))| {
                 let raggiunto = i <= indice;
-                let cerchio = if raggiunto {
-                    egui::Button::new(
-                        egui::RichText::new(numero.to_string())
-                            .size(corpo)
-                            .color(self.token.on_accent),
+                ui.fonts(|fonti| {
+                    fonti.layout_no_wrap(
+                        nome.to_string(),
+                        egui::FontId::new(corpo, egui::FontFamily::Proportional),
+                        if raggiunto {
+                            self.token.text
+                        } else {
+                            self.token.muted
+                        },
                     )
-                    .min_size(egui::vec2(lato, lato))
-                    .corner_radius(lato / 2.0)
-                    .fill(self.token.accent)
-                } else {
-                    egui::Button::new(egui::RichText::new(numero.to_string()).size(corpo))
-                        .min_size(egui::vec2(lato, lato))
-                        .corner_radius(lato / 2.0)
-                        .fill(self.token.chrome)
-                        .stroke(egui::Stroke::new(1.0_f32, self.token.strong))
-                };
-                ui.add(cerchio);
-                if con_parole {
-                    ui.label(egui::RichText::new(*nome).size(corpo).color(if raggiunto {
-                        self.token.text
+                })
+            })
+            .collect();
+        let respiro_interno = if con_parole { 7.0 } else { 4.0 };
+        let respiro_esterno = if con_parole { 10.0 } else { 4.0 };
+        let largo_parole: f32 = if con_parole {
+            gallee.iter().map(|g| g.size().x).sum::<f32>()
+                + respiro_interno * passi.len() as f32
+                + lato * passi.len() as f32
+        } else {
+            lato * passi.len() as f32
+        };
+        let largo_gruppo = largo_parole
+            + if passi.len() > 1 {
+                respiro_esterno * 2.0 * (passi.len() - 1) as f32
+                    + connettore * (passi.len() - 1) as f32
+            } else {
+                0.0
+            };
+        let banda = ui.max_rect();
+        let inizio = banda.left() + (banda.width() - largo_gruppo) / 2.0;
+        let rett_gruppo = egui::Rect::from_min_size(
+            egui::pos2(inizio, banda.top()),
+            egui::vec2(largo_gruppo, lato),
+        );
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rett_gruppo)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                // The census rects (the group, the per-step texts,
+                // the circles, the separators) speak the loop
+                // counters.
+                let mut inizio_gruppo = egui::Pos2::ZERO;
+                let mut fine_gruppo = egui::Pos2::ZERO;
+                for (i, (numero, _)) in passi.iter().enumerate() {
+                    if i > 0 {
+                        ui.add_space(respiro_esterno);
+                        // The connecting line: `accent` up to the
+                        // reached step, `strong` after it (census:
+                        // 32 x 1).
+                        let colore = if i <= indice {
+                            self.token.accent
+                        } else {
+                            self.token.strong
+                        };
+                        let (rett, _) = ui
+                            .allocate_exact_size(egui::vec2(connettore, 1.0), egui::Sense::hover());
+                        ui.painter().rect_filled(rett, 0.5_f32, colore);
+                        crate::finestra::registro::registra(
+                            if i == 1 { "1.2.2" } else { "1.2.4" },
+                            rett,
+                        );
+                        ui.add_space(respiro_esterno);
+                    }
+                    // The circle: painted by hand - a Button would
+                    // floor at interact_size (36) - filled `accent`
+                    // with the number when reached, bordered `strong`
+                    // otherwise.
+                    let raggiunto = i <= indice;
+                    let (rett_c, _) =
+                        ui.allocate_exact_size(egui::vec2(lato, lato), egui::Sense::hover());
+                    let pittore = ui.painter();
+                    if raggiunto {
+                        pittore.rect_filled(rett_c, lato / 2.0, self.token.accent);
+                    } else {
+                        pittore.rect_filled(rett_c, lato / 2.0, self.token.chrome);
+                        pittore.rect_stroke(
+                            rett_c,
+                            lato / 2.0,
+                            egui::Stroke::new(1.0_f32, self.token.strong),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    let colore_numero = if raggiunto {
+                        self.token.on_accent
                     } else {
                         self.token.muted
-                    }));
+                    };
+                    let gallea_numero = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            numero.to_string(),
+                            egui::FontId::new(corpo, egui::FontFamily::Proportional),
+                            colore_numero,
+                        )
+                    });
+                    pittore.galley(
+                        egui::pos2(
+                            rett_c.center().x - gallea_numero.size().x / 2.0,
+                            rett_c.center().y - gallea_numero.size().y / 2.0,
+                        ),
+                        gallea_numero,
+                        colore_numero,
+                    );
+                    crate::finestra::registro::registra(
+                        match i {
+                            0 => "1.2.1.1",
+                            1 => "1.2.3.1",
+                            _ => "1.2.5.1",
+                        },
+                        rett_c,
+                    );
+                    if i == 0 {
+                        inizio_gruppo = rett_c.left_top();
+                    }
+                    if con_parole {
+                        ui.add_space(respiro_interno);
+                        // The word: the pre-measured galley, painted
+                        // beside the circle at the census height.
+                        let (rett_t, _) = ui.allocate_exact_size(
+                            egui::vec2(gallee[i].size().x, lato),
+                            egui::Sense::hover(),
+                        );
+                        let colore_parola = if raggiunto {
+                            self.token.text
+                        } else {
+                            self.token.muted
+                        };
+                        ui.painter().galley(
+                            egui::pos2(rett_t.left(), rett_t.center().y - gallee[i].size().y / 2.0),
+                            gallee[i].clone(),
+                            colore_parola,
+                        );
+                        fine_gruppo = egui::pos2(rett_t.right(), rett_c.bottom());
+                        crate::finestra::registro::registra(
+                            match i {
+                                0 => "1.2.1",
+                                1 => "1.2.3",
+                                _ => "1.2.5",
+                            },
+                            egui::Rect::from_min_max(
+                                rett_c.left_top(),
+                                egui::pos2(rett_t.right(), rett_c.bottom()),
+                            ),
+                        );
+                    }
                 }
-                ui.add_space(respiro);
-            }
-        });
+                crate::finestra::registro::registra(
+                    "1.2",
+                    egui::Rect::from_min_max(inizio_gruppo, fine_gruppo),
+                );
+            },
+        );
     }
 
     /// Whether a run resolved and the summary is still due (the phase
@@ -5120,27 +5608,6 @@ impl eframe::App for Finestra {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.giro(ctx);
     }
-}
-
-/// The T15v law, as a scope (the reviser's report on the real
-/// window): the frame-less widgets (radios, checkboxes) paint no
-/// background of their own - egui allocates them a transparent
-/// `Frame::default()` - so the MantoPad hover reversal of `colora()`
-/// (right for the FILLED widgets: buttons paint their own risalto
-/// background) would paint their labels in `risalto_fg` straight
-/// over the panel: unreadable (white on Chiaro, near-black on
-/// Night). Inside this scope the hovered, active and open labels of
-/// the frame-less widgets keep the SCREEN text color; the markers
-/// still take the risalto fill, so the hover feedback stays.
-fn etichette_fisse(ui: &mut egui::Ui, schermo_fg: Color32, contenuto: impl FnOnce(&mut egui::Ui)) {
-    ui.scope(|ui| {
-        let testo = Stroke::new(1.0_f32, schermo_fg);
-        let w = &mut ui.style_mut().visuals.widgets;
-        for parte in [&mut w.hovered, &mut w.active, &mut w.open] {
-            parte.fg_stroke = testo;
-        }
-        contenuto(ui);
-    });
 }
 
 /// A no-wrap galley cut with a trailing ellipsis when wider than

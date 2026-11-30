@@ -240,13 +240,14 @@ fn the_first_step_paints_the_drop_zone() {
         !testi.iter().any(|t| t.contains("Filter by name")),
         "no filter field in the first step: {testi:?}"
     );
-    // The first step carries NO navigation doors (the user's review:
-    // doors that do nothing are noise - Back appears from 1b, Next
-    // only when there is a review to return to).
-    for assente in ["Back", "Next"] {
+    // The census of screen 01 (MANUALE-ELEMENTI): the empty first
+    // step paints BOTH navigation doors QUIET (3.1 Back disabled -
+    // there is nothing before it; 3.4 Next disabled - nothing to
+    // walk to). The doors speak, they just stay inert.
+    for porta in ["Back", "Next"] {
         assert!(
-            !testi.iter().any(|t| t == assente),
-            "the empty first step carries no {assente:?} door: {testi:?}"
+            testi.iter().any(|t| t == porta),
+            "the empty first step paints the quiet {porta:?} door (census 3.1/3.4): {testi:?}"
         );
     }
     // And no Convert door: with nothing to convert the primary stays

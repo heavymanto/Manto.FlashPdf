@@ -30,7 +30,7 @@ fn giro_mockup(f: &mut Finestra, ctx: &eframe::egui::Context) {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
         ..Default::default()
     };
-    ctx.run(raw, |ctx| f.giro(ctx));
+    let _full = ctx.run(raw, |ctx| f.giro(ctx));
 }
 
 fn contesto() -> eframe::egui::Context {
@@ -127,10 +127,22 @@ fn nrt_01_wizard_1_documents() {
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = contesto();
     registro::svuota();
-    let _ = giro_mockup(&mut f, &ctx);
+    giro_mockup(&mut f, &ctx);
     registro::svuota();
-    let _ = giro_mockup(&mut f, &ctx);
+    giro_mockup(&mut f, &ctx);
     let reg = registro::copia();
+    let mut chiavi: Vec<_> = reg.keys().cloned().collect();
+    chiavi.sort();
+    for chiave in &chiavi {
+        let r = reg[chiave];
+        eprintln!(
+            "REG {chiave}: x {:.1} y {:.1} w {:.1} h {:.1}",
+            r.left(),
+            r.top(),
+            r.width(),
+            r.height()
+        );
+    }
     let censo = carica("01-wizard-1-documents");
     let mut differenze = Vec::new();
     let mut cablati = 0;
