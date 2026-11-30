@@ -380,6 +380,14 @@ impl Styles {
             .and_then(|entry| entry.para_merge.outline_lvl)
     }
 
+    /// The theme's minor latin family (DOCX-NEW causa 1, L-DEF): the
+    /// emergency family of a run whose whole cascade - docDefaults
+    /// included - carries none. `None` when the theme or the slot is
+    /// missing (the caller decides the final fallback).
+    pub fn minor_latin(&self) -> Option<&str> {
+        self.theme.minor_latin()
+    }
+
     /// The effective properties of one run in the context of its
     /// paragraph (R-01 par. 4.2): docDefaults + paragraph style
     /// chain rPr + character style chain rPr + direct rPr. The

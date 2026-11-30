@@ -39,8 +39,8 @@ use std::collections::{BTreeMap, HashMap};
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color, ColumnLayout, DocProperties,
     Document, Feature, FootnoteNumRestart, HeaderFooterPart, ImageRef, LineSpacing, MathZone,
-    NoteKind, Paragraph, ParagraphProps, PosOrAlign, RelativeFrom, Run, RunContent, Section,
-    TabAlignment, TabStop, Table, TableCell, TableWidth, VMerge, VertAlign, WrapKind,
+    NoteKind, Paragraph, ParagraphProps, PosOrAlign, RelativeFrom, Run, RunContent, RunProps,
+    Section, TabAlignment, TabStop, Table, TableCell, TableWidth, VMerge, VertAlign, WrapKind,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontOrigin, FontStore, FontStyle, VMetrics};
@@ -5062,6 +5062,27 @@ struct Walk<'a> {
     justify_compression: bool,
 }
 
+/// L-DEF (campaign DOCX-NEW, causa 1 DOCDEFAULTS-COMPOSE): the
+/// emergency family of a resolved run whose whole cascade -
+/// docDefaults included - carries none. The theme minor latin first
+/// (measured on the L4-135 golden: the body renders Calibri, the
+/// theme's minor font), then the empty family - the font store's
+/// substitution chain owns the final fallback (R-10 LastResort).
+fn ldef_family(props: &RunProps, styles: &Styles) -> String {
+    props
+        .font_family
+        .clone()
+        .or_else(|| styles.minor_latin().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// L-DEF size: 10 pt, the default LibreOffice renders when
+/// docDefaults carries no `w:sz` (measured on five no-size goldens:
+/// the dominant `Tf` operator, e.g. 810 of 868 on L2-25).
+fn ldef_size(props: &RunProps) -> f64 {
+    props.font_size.map_or(10.0, |size| size.to_points())
+}
+
 impl Walk<'_> {
     /// T28x-e: the compression factor this paragraph's breaks read -
     /// the public constant when the justified-compression budget is
@@ -5089,19 +5110,8 @@ impl Walk<'_> {
                 continue;
             }
             let props = self.styles.resolve_run(self.paragraph, chunk.run);
-            let family = props.font_family.clone().ok_or_else(|| {
-                EngineError::Incoherent(
-                    "a resolved run carries no font family (docDefaults, R-01)".to_string(),
-                )
-            })?;
-            let size_pt = props
-                .font_size
-                .map(|size| size.to_points())
-                .ok_or_else(|| {
-                    EngineError::Incoherent(
-                        "a resolved run carries no font size (docDefaults, R-01)".to_string(),
-                    )
-                })?;
+            let family = ldef_family(&props, self.styles);
+            let size_pt = ldef_size(&props);
             let (face, font_index) = table.select(
                 self.store,
                 &family,
@@ -5153,19 +5163,8 @@ impl Walk<'_> {
         table: &mut FontTable,
     ) -> Result<(FontFace, LineRun), EngineError> {
         let props = self.styles.resolve_run(self.paragraph, run);
-        let family = props.font_family.clone().ok_or_else(|| {
-            EngineError::Incoherent(
-                "a resolved run carries no font family (docDefaults, R-01)".to_string(),
-            )
-        })?;
-        let size_pt = props
-            .font_size
-            .map(|size| size.to_points())
-            .ok_or_else(|| {
-                EngineError::Incoherent(
-                    "a resolved run carries no font size (docDefaults, R-01)".to_string(),
-                )
-            })?;
+        let family = ldef_family(&props, self.styles);
+        let size_pt = ldef_size(&props);
         let (face, font_index) = table.select(
             self.store,
             &family,
@@ -5454,19 +5453,8 @@ impl Walk<'_> {
     fn pilcrow_metrics(&self, table: &mut FontTable) -> Result<LineMetrics, EngineError> {
         let probe = self.paragraph.mark.clone().unwrap_or_default();
         let props = self.styles.resolve_run(self.paragraph, &probe);
-        let family = props.font_family.clone().ok_or_else(|| {
-            EngineError::Incoherent(
-                "a resolved run carries no font family (docDefaults, R-01)".to_string(),
-            )
-        })?;
-        let size_pt = props
-            .font_size
-            .map(|size| size.to_points())
-            .ok_or_else(|| {
-                EngineError::Incoherent(
-                    "a resolved run carries no font size (docDefaults, R-01)".to_string(),
-                )
-            })?;
+        let family = ldef_family(&props, self.styles);
+        let size_pt = ldef_size(&props);
         let (face, _) = table.select(
             self.store,
             &family,
@@ -5521,22 +5509,10 @@ impl Walk<'_> {
         let family = level
             .marker_font
             .clone()
-            .or_else(|| props.font_family.clone())
-            .ok_or_else(|| {
-                EngineError::Incoherent(
-                    "a resolved run carries no font family (docDefaults, R-01)".to_string(),
-                )
-            })?;
+            .unwrap_or_else(|| ldef_family(&props, self.styles));
         let size_pt = match level.marker_size {
             Some(size) => size.to_points(),
-            None => props
-                .font_size
-                .map(|size| size.to_points())
-                .ok_or_else(|| {
-                    EngineError::Incoherent(
-                        "a resolved run carries no font size (docDefaults, R-01)".to_string(),
-                    )
-                })?,
+            None => ldef_size(&props),
         };
         let (face, font_index) = table.select(
             self.store,
@@ -6995,16 +6971,8 @@ fn compose_textbox(
                 // Hard break or page break - advance baseline
                 // Use default line metrics for the step
                 let props = styles.resolve_run(para, &Run::default());
-                let family = props.font_family.clone().ok_or_else(|| {
-                    EngineError::Incoherent(
-                        "a resolved run carries no font family (docDefaults, R-01)".to_string(),
-                    )
-                })?;
-                let size_pt = props.font_size.map(|s| s.to_points()).ok_or_else(|| {
-                    EngineError::Incoherent(
-                        "a resolved run carries no font size (docDefaults, R-01)".to_string(),
-                    )
-                })?;
+                let family = ldef_family(&props, styles);
+                let size_pt = ldef_size(&props);
                 let (face, _) = table.select(
                     store,
                     &family,
