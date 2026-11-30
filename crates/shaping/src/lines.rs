@@ -254,8 +254,10 @@ impl ShapedText {
                 // T31t (the 07725 garbage-box law): LibreOffice
                 // breaks mid-token after the exclam/question mark,
                 // the mark riding the line. The `:`/`;` twins are
-                // measured too but carry corpus instances - deferred
-                // (declared lacuna).
+                // handled by the direct scan below - unicode-
+                // linebreak offers no break after the infix class
+                // before alphanumeric (that is why the twins need
+                // their own pass).
                 Some('!') | Some('?') => out.push(Opportunity {
                     pos,
                     hyphen: false,
@@ -264,6 +266,35 @@ impl ShapedText {
                 _ => {}
             }
         }
+        // T31t-bis: the `:`/`;` twins - `unicode-linebreak` offers no
+        // break after the UAX#14 infix class before alphanumeric, so
+        // the measured LibreOffice law (the mark rides the line,
+        // mid-token only: the next byte must be alphanumeric) gets
+        // its own direct scan. The deferral census at T31t was a
+        // phantom (paragraph boundaries): zero instances on corpus
+        // and campaign, structurally immune.
+        let bytes = self.text.as_bytes();
+        for (i, b) in bytes.iter().enumerate() {
+            if !matches!(b, b':' | b';') {
+                continue;
+            }
+            let Some(next) = bytes.get(i + 1) else {
+                continue;
+            };
+            if !next.is_ascii_alphanumeric() {
+                continue;
+            }
+            let pos = i + 1;
+            if out.iter().any(|o| o.pos == pos) {
+                continue;
+            }
+            out.push(Opportunity {
+                pos,
+                hyphen: false,
+                punct: true,
+            });
+        }
+        out.sort_by_key(|o| o.pos);
         out
     }
 
