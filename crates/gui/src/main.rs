@@ -166,9 +166,11 @@ fn mockup_run(comando: gui::fixture::Comando) -> i32 {
         opzioni,
         Box::new(move |cc| {
             cc.egui_ctx.set_fonts(gui::fonti::definizioni());
-            // The mockup PNGs render at 2x (2560x1600): the shot
-            // speaks the same scale.
-            cc.egui_ctx.set_pixels_per_point(2.0);
+            // NO zoom: the PerMonitorV2 manifest made the old 2x
+            // HALVE the logical space (640x400) and the shots
+            // drifted from the mockups - the tiles fell under the
+            // fold and the bar overlapped. The shots now speak the
+            // mockup scale, 1:1.
             let finestra = gui::fixture::finestra(&comando.schema, comando.tema, &cc.egui_ctx);
             Ok(Box::new(Runner {
                 finestra,

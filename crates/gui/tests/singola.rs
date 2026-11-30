@@ -117,6 +117,98 @@ fn solo_testi(o: &FullOutput) -> Vec<String> {
     v
 }
 
+/// The rect of a painted text (exact match).
+fn rettangolo_testo(o: &FullOutput, cercato: &str) -> Option<Rect> {
+    fn visita(s: &Shape, cercato: &str, trovato: &mut Option<Rect>) {
+        match s {
+            Shape::Text(t) => {
+                if t.galley.text() == cercato && trovato.is_none() {
+                    *trovato = Some(Rect::from_min_size(t.pos, t.galley.size()));
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, cercato, trovato)),
+            _ => {}
+        }
+    }
+    let mut r = None;
+    for c in &o.shapes {
+        visita(&c.shape, cercato, &mut r);
+    }
+    r
+}
+
+#[test]
+fn the_metric_tiles_share_their_top_and_their_width() {
+    // The mockup grid (§6.2): four COMPACT cards, uniform width, the
+    // tops aligned - the content-sized frames staggered and the
+    // fourth rode past the panel edge (the user's review, 30 nov
+    // 2026: "i box delle statistiche sono ancora giganti... tutti
+    // allineati").
+    let d = Scratch::new("tile-allineate");
+    let percorsi: Vec<_> = ["a.docx", "b.docx"].iter().map(|n| d.docx(n)).collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    // The four labels: same TOP, evenly spaced starts.
+    let etichette = ["Documents", "Converted", "Elapsed", "Avg per document"];
+    let retti: Vec<Rect> = etichette
+        .iter()
+        .map(|nome| rettangolo_testo(&out, nome).expect("the tile label paints"))
+        .collect();
+    for r in &retti {
+        assert!(
+            (r.top() - retti[0].top()).abs() < 1.5,
+            "the tile tops align: {:?}",
+            retti
+        );
+    }
+    for i in 1..retti.len() {
+        let passo = retti[i].left() - retti[i - 1].left();
+        let primo = retti[1].left() - retti[0].left();
+        assert!(
+            (passo - primo).abs() < 2.0,
+            "the tile starts are evenly spaced ({passo} vs {primo}): {:?}",
+            retti
+        );
+    }
+    // And no tile is gigantic: the whole row fits the center.
+    assert!(
+        retti[3].right() < 900.0,
+        "the fourth tile stays inside the center: {:?}",
+        retti
+    );
+}
+
+#[test]
+fn the_table_header_aligns_with_the_rows() {
+    // The mockup table (§6.3): the header labels speak the SAME x as
+    // the columns below - `add_sized` centers its widget and the
+    // labels drifted right of the names (the user's review, 30 nov
+    // 2026).
+    let d = Scratch::new("header-allineato");
+    let percorsi: Vec<_> = ["alpha.docx", "beta.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let header = rettangolo_testo(&out, "Document").expect("the header paints");
+    let nome = rettangolo_testo(&out, "alpha.docx").expect("the row paints");
+    assert!(
+        (header.left() - nome.left()).abs() < 6.0,
+        "the Document header sits over the names ({} vs {}): {:?} {:?}",
+        header.left(),
+        nome.left(),
+        header,
+        nome
+    );
+}
+
 /// A worker body that scripts one conversion per plan: the first
 /// document converts clean, the second converts WITH a fallback
 /// reason, the third fails (the census of the pill law).

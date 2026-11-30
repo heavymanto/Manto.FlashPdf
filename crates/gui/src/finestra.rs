@@ -1681,26 +1681,26 @@ impl Finestra {
                         if self.preferenze.layout == Layout::StepByStep {
                             self.indicatore_dei_passi(ui);
                         }
-                        // What remains of the center is the drag zone
-                        // of the bar: clicks and drags both (the click
-                        // side speaks the double click that maximizes,
-                        // the drag side moves the window). The zone
-                        // rides the WHOLE strip height - the user's
-                        // review: only a thin band between the combo
-                        // and the indicator answered the drag.
-                        let zona = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width().max(0.0), mezzo.height()),
-                            egui::Sense::click_and_drag(),
-                        );
-                        if zona.1.drag_started() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                        }
-                        if zona.1.double_clicked() {
-                            let massimizzata =
-                                ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
-                        }
                     });
+                    // The drag zone rides the WHOLE strip, OVER the
+                    // indicator too: the stepper is VISUAL ONLY (the
+                    // user's review, 30 nov 2026: "non cliccabile per
+                    // spostare l'app se clicchi sulla sezione del
+                    // wf") - the whole free band moves the window,
+                    // the double click maximizes.
+                    let zona = ui.interact(
+                        mezzo,
+                        egui::Id::new("zona-drag-barra"),
+                        egui::Sense::click_and_drag(),
+                    );
+                    if zona.drag_started() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+                    if zona.double_clicked() {
+                        let massimizzata =
+                            ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
+                    }
                 });
             });
         // The Output panel (UX05: the SINGLE screen keeps it at the
@@ -1717,6 +1717,26 @@ impl Finestra {
         let mostra_uscita = self.preferenze.layout == Layout::SingleScreen
             || self.passo_corrente() == PassoWizard::Revisione;
         let pannello_a_fianco = mostra_uscita && !schermo_stretto;
+        // THE MOCKUP LAW the user had to point at (30 nov 2026: "3
+        // box sono sopra la griglia, il 4 sopra le opzioni"): the
+        // metric tiles ride a FULL-WIDTH strip ABOVE the list/options
+        // split - three over the grid, the fourth over the options
+        // panel. Inside the central column they squeezed to ~200 px
+        // and the fourth fought the panel edge.
+        if self.preferenze.layout == Layout::SingleScreen {
+            egui::TopBottomPanel::top("metriche-single")
+                .frame(
+                    egui::Frame::NONE
+                        .fill(self.token.bg)
+                        .inner_margin(egui::Margin {
+                            left: 24,
+                            right: 24,
+                            top: 20,
+                            bottom: 0,
+                        }),
+                )
+                .show(ctx, |ui| self.le_metriche(ui));
+        }
         if pannello_a_fianco {
             egui::SidePanel::right("uscita")
                 .frame(
@@ -1731,9 +1751,17 @@ impl Finestra {
                 )
                 .resizable(false)
                 .show(ctx, |ui| {
-                    // The mockup Output panel: 340 px wide (max 380).
-                    ui.set_min_width(340.0);
-                    ui.set_max_width(380.0);
+                    // The mockup widths speak the OUTER box
+                    // (box-sizing: border-box in the HTML): single
+                    // 340 MAX total (light-06), review 380 (light-02)
+                    // - the panel content leaves the 44 of margins.
+                    let (minimo, massimo) = if self.preferenze.layout == Layout::SingleScreen {
+                        (276.0, 296.0)
+                    } else {
+                        (316.0, 336.0)
+                    };
+                    ui.set_min_width(minimo);
+                    ui.set_max_width(massimo);
                     self.pannello_output(ui);
                 });
         }
@@ -1761,12 +1789,11 @@ impl Finestra {
             )
             .show(ctx, |ui| {
                 if self.preferenze.layout == Layout::SingleScreen {
-                    // The Single screen (mockup §6): the metric tiles,
-                    // then the LIST CARD - its header carries the input
-                    // doors, the pills and the filter (the input row
-                    // lives INSIDE the card, not on a bar of its own).
-                    self.le_metriche(ui);
-                    ui.add_space(16.0);
+                    // The Single screen (mockup §6): the LIST CARD
+                    // alone - the metric tiles moved to the
+                    // full-width strip ABOVE the list/options split
+                    // (the mockup law). The card header carries the
+                    // input doors, the pills and the filter.
                     egui::Frame::NONE
                         .fill(self.token.card)
                         .stroke(egui::Stroke::new(1.0_f32, self.token.border))
@@ -1794,7 +1821,7 @@ impl Finestra {
                                     );
                                     ui.horizontal_wrapped(|ui| {
                                         ui.spacing_mut().item_spacing =
-                                            egui::vec2(8.0, 8.0);
+                                            egui::vec2(6.0, 8.0);
                                         // The exact-size allocations (the
                                         // doors, the hairline, the filter)
                                         // never wrap by themselves - the
@@ -1906,11 +1933,11 @@ impl Finestra {
                                         // the lens; the wrapped row
                                         // carries it to the next line
                                         // when narrow).
-                                        if !ci_sta_nella_riga(ui, 198.0) {
+                                        if !ci_sta_nella_riga(ui, 188.0) {
                                             ui.end_row();
                                         }
                                         let (box_filtro, _) = ui.allocate_exact_size(
-                                            egui::vec2(190.0, 34.0),
+                                            egui::vec2(180.0, 34.0),
                                             egui::Sense::click(),
                                         );
                                         let pittore = ui.painter();
@@ -2017,23 +2044,38 @@ impl Finestra {
                                             .min(ui.clip_rect().width() - 80.0);
                                         let slot_documento =
                                             ((base - 220.0) * 0.55).max(120.0);
-                                        ui.add_sized(
-                                            [slot_documento, 18.0],
-                                            egui::Label::new(
-                                                egui::RichText::new(self.tr.column_document())
+                                        // The header cells speak the SAME
+                                        // left edge as the rows below:
+                                        // `add_sized` CENTERS its widget
+                                        // in the slot and the labels
+                                        // drifted ~120 px right of the
+                                        // names (the user's review, 30
+                                        // nov 2026: headers not aligned).
+                                        ui.allocate_ui_with_layout(
+                                            egui::vec2(slot_documento, 18.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.label(
+                                                    egui::RichText::new(
+                                                        self.tr.column_document(),
+                                                    )
                                                     .size(12.0)
                                                     .color(self.token.muted),
-                                            )
-                                            .truncate(),
+                                                );
+                                            },
                                         );
-                                        ui.add_sized(
-                                            [120.0, 18.0],
-                                            egui::Label::new(
-                                                egui::RichText::new(self.tr.column_status())
+                                        ui.allocate_ui_with_layout(
+                                            egui::vec2(120.0, 18.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.label(
+                                                    egui::RichText::new(
+                                                        self.tr.column_status(),
+                                                    )
                                                     .size(12.0)
                                                     .color(self.token.muted),
-                                            )
-                                            .truncate(),
+                                                );
+                                            },
                                         );
                                         ui.allocate_ui_with_layout(
                                             egui::vec2(80.0, 18.0),
@@ -3101,8 +3143,12 @@ impl Finestra {
         let font = egui::FontId::new(corpo, famiglia);
         let gallea = ui.fonts(|fonti| fonti.layout_no_wrap(testo.to_owned(), font, colore_testo));
         let lato_icona = corpo * 1.15;
-        let pad_x = 14.0;
-        let larghezza = pad_x + lato_icona + 8.0 + gallea.size().x + pad_x;
+        // The compact door (mockup light-06: padding 12, the icon
+        // gap 6) - the header row carries two doors, five pills and
+        // the filter on ONE line; the wider cut pushed the filter to
+        // the next row (the user's review, 30 nov 2026).
+        let pad_x = 12.0;
+        let larghezza = pad_x + lato_icona + 6.0 + gallea.size().x + pad_x;
         let (rett, risposta) = ui.allocate_exact_size(
             egui::vec2(larghezza.max(52.0), altezza),
             if attivo {
@@ -3123,7 +3169,7 @@ impl Finestra {
         icona(pittore, r_icona, colore_testo);
         pittore.galley(
             egui::pos2(
-                r_icona.right() + 8.0,
+                r_icona.right() + 6.0,
                 rett.center().y - gallea.size().y / 2.0,
             ),
             gallea,
@@ -3422,79 +3468,94 @@ impl Finestra {
                 media.unwrap_or_else(|| tratto.clone()),
             ),
         ];
-        ui.horizontal(|ui| {
-            // The four tiles FILL the row they get (mockup: a grid of
-            // four equal columns, 12 of gap). The OUTER width is what
-            // shares the row: set_min_width speaks the CONTENT and
-            // does not count the frame margins (the probe caught the
-            // tiles 32 px wider than planned - the fourth past the
-            // clip and the overflow inflating the card below, the
-            // user's review: "la lista è tranciata, anche media per
-            // documento").
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+            // The four tiles speak the MOCKUP proportion: 3-row
+            // cards (label, value, sub-line) no wider than ~300 px -
+            // on a wide or maximized window the fill-the-row law
+            // made them GIGANTIC and the user read the grid as
+            // broken (30 nov 2026: "i box delle statistiche sono
+            // ancora giganti"). Capped, they stay compact cards.
             let esterno = ((ui.available_width() - 3.0 * ui.spacing().item_spacing.x) / 4.0)
                 .min((ui.clip_rect().width() - 48.0 - 3.0 * ui.spacing().item_spacing.x) / 4.0)
-                .max(114.0);
+                .clamp(114.0, 300.0);
             let larghezza = esterno - 34.0; // 32 of margins + the hairline stroke
             for (i, (etichetta, valore)) in casi.into_iter().enumerate() {
-                egui::Frame::NONE
-                    .fill(self.token.card)
-                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                    .corner_radius(14.0)
-                    .inner_margin(egui::Margin::symmetric(16, 14))
-                    .show(ui, |ui| {
-                        ui.set_min_width(larghezza);
-                        ui.set_max_width(larghezza);
-                        ui.label(
-                            egui::RichText::new(etichetta)
-                                .size(12.0)
-                                .color(self.token.muted),
-                        );
-                        ui.label(
-                            egui::RichText::new(valore)
-                                .family(egui::FontFamily::Monospace)
-                                .size(24.0)
-                                .strong(),
-                        );
-                        // The sub-line of the tile.
-                        let (testo, in_warn) = sotto[i].clone();
-                        if i == 1 {
-                            // Converted: the 4 px progress bar.
-                            if let Some((fatti, totale)) = convertiti {
-                                let (rett, _) = ui.allocate_exact_size(
-                                    egui::vec2(ui.available_width(), 4.0),
-                                    egui::Sense::hover(),
+                // Each tile rides an EXACT slot: uniform width AND
+                // height, the tops aligned - the content-sized frames
+                // staggered and the fourth rode past the panel edge
+                // (the user's review, 30 nov 2026).
+                let (rett_tile, _) =
+                    ui.allocate_exact_size(egui::vec2(esterno, 106.0), egui::Sense::hover());
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(rett_tile)
+                        .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                    |ui| {
+                        egui::Frame::NONE
+                            .fill(self.token.card)
+                            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                            .corner_radius(14.0)
+                            .inner_margin(egui::Margin::symmetric(16, 14))
+                            .show(ui, |ui| {
+                                ui.set_min_width(larghezza);
+                                ui.set_max_width(larghezza);
+                                // The tile FILLS its slot: without a
+                                // floor the frames sized on their
+                                // content and staggered (116 vs 105
+                                // tall - the NRT caught the third
+                                // tile outside the uniform).
+                                ui.set_min_height(78.0);
+                                ui.label(
+                                    egui::RichText::new(etichetta)
+                                        .size(12.0)
+                                        .color(self.token.muted),
                                 );
-                                let pittore = ui.painter();
-                                pittore.rect_filled(rett, 2.0, self.token.track);
-                                let frazione = if totale == 0 {
-                                    0.0
-                                } else {
-                                    fatti as f32 / totale as f32
-                                };
-                                pittore.rect_filled(
-                                    egui::Rect::from_min_size(
-                                        rett.min,
-                                        egui::vec2(
-                                            (rett.width() * frazione).max(2.0),
-                                            rett.height(),
-                                        ),
-                                    ),
-                                    2.0,
-                                    self.token.accent,
+                                ui.label(
+                                    egui::RichText::new(valore)
+                                        .family(egui::FontFamily::Monospace)
+                                        .size(24.0)
+                                        .strong(),
                                 );
-                            }
-                        } else if !testo.is_empty() {
-                            ui.label(egui::RichText::new(testo).size(12.0).color(if in_warn {
-                                self.token.warn
-                            } else {
-                                self.token.muted
-                            }));
-                        }
-                    });
-                // The gap between the tiles speaks the item_spacing
-                // alone (an add_space here would DOUBLE it - the
-                // tiles rode 24 px apart and the fourth past the
-                // edge).
+                                // The sub-line of the tile.
+                                let (testo, in_warn) = sotto[i].clone();
+                                if i == 1 {
+                                    // Converted: the 4 px progress bar.
+                                    if let Some((fatti, totale)) = convertiti {
+                                        let (rett, _) = ui.allocate_exact_size(
+                                            egui::vec2(ui.available_width(), 4.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(rett, 2.0, self.token.track);
+                                        let frazione = if totale == 0 {
+                                            0.0
+                                        } else {
+                                            fatti as f32 / totale as f32
+                                        };
+                                        pittore.rect_filled(
+                                            egui::Rect::from_min_size(
+                                                rett.min,
+                                                egui::vec2(
+                                                    (rett.width() * frazione).max(2.0),
+                                                    rett.height(),
+                                                ),
+                                            ),
+                                            2.0,
+                                            self.token.accent,
+                                        );
+                                    }
+                                } else if !testo.is_empty() {
+                                    ui.label(egui::RichText::new(testo).size(12.0).color(
+                                        if in_warn {
+                                            self.token.warn
+                                        } else {
+                                            self.token.muted
+                                        },
+                                    ));
+                                }
+                            });
+                    },
+                );
             }
         });
     }
@@ -4127,14 +4188,16 @@ impl Finestra {
                         None,
                     ),
                 ];
-                ui.horizontal(|ui| {
-                    // Each tile is an EXACT slot (a Frame grows with
-                    // its content and the four slots drifted apart -
-                    // the probe caught the fourth past the clip).
-                    let larghezza = ((ui.available_width() - 36.0 - 128.0) / 4.0).max(80.0);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                    // Each tile is an EXACT slot capped at the MOCKUP
+                    // proportion (~300 px outer): the fill-the-row law
+                    // made them gigantic on wide windows and the grid
+                    // below read as broken (the user's review, 30 nov
+                    // 2026).
+                    let larghezza = ((ui.available_width() - 36.0) / 4.0).clamp(80.0, 268.0);
                     for (etichetta, valore, sotto, barra) in tiles {
                         let (rett_tile, _) = ui.allocate_exact_size(
-                            egui::vec2(larghezza + 32.0, 96.0),
+                            egui::vec2(larghezza + 32.0, 106.0),
                             egui::Sense::hover(),
                         );
                         ui.scope_builder(
@@ -4150,6 +4213,10 @@ impl Finestra {
                                     .show(ui, |ui| {
                                         ui.set_min_width(larghezza);
                                         ui.set_max_width(larghezza);
+                                        // The tile FILLS its slot (the
+                                        // uniform law - see the single
+                                        // screen tiles).
+                                        ui.set_min_height(78.0);
                                 ui.label(
                                     egui::RichText::new(etichetta)
                                         .size(12.0)
@@ -5059,7 +5126,7 @@ fn larghezza_della_porta(ui: &mut egui::Ui, testo: &str, corpo: f32) -> f32 {
             .size()
             .x
     });
-    (14.0 + corpo * 1.15 + 8.0 + largo_testo + 14.0).max(52.0)
+    (12.0 + corpo * 1.15 + 6.0 + largo_testo + 12.0).max(52.0)
 }
 
 /// Whether the current wrapped line still has room for a piece
