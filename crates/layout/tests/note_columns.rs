@@ -307,13 +307,25 @@ fn a_mid_paragraph_noting_line_places_on_the_committed_floor() {
         notes: Notes {
             start: 1,
             footnotes: vec![
-                NoteFlow { paragraphs: vec![1] },
-                NoteFlow { paragraphs: vec![2] },
+                NoteFlow {
+                    paragraphs: vec![1],
+                },
+                NoteFlow {
+                    paragraphs: vec![2],
+                },
             ],
             endnotes: Vec::new(),
             refs: vec![
-                LineNoteRef { paragraph: 0, line: 3, footnote: 0 },
-                LineNoteRef { paragraph: 0, line: 10, footnote: 1 },
+                LineNoteRef {
+                    paragraph: 0,
+                    line: 3,
+                    footnote: 0,
+                },
+                LineNoteRef {
+                    paragraph: 0,
+                    line: 10,
+                    footnote: 1,
+                },
             ],
         },
         paragraphs: vec![body, para(lines(1)), para(lines(1))],

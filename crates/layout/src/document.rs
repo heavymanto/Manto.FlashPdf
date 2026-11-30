@@ -2603,6 +2603,23 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 notes.deferred.contains(f) || tentative_defers.contains(f)
                             });
                         }
+                        // T31w law 1 (the 07725 p5c2 surgery, ratifica
+                        // differita): a MID-PARAGRAPH noting line
+                        // tests only against the COMMITTED floor -
+                        // its own notes never raise its own fit
+                        // (the surgery: the "Proton Lumo" line stays
+                        // at y665 in ctrl/nodia/nolumo while its
+                        // note admits the join). The paragraph-lead
+                        // line (li == 0) keeps the admitting-stack
+                        // floor (the T21b lookahead; the all-own
+                        // extension is a declared follow-up).
+                        if li > 0 {
+                            note_floor_tw = note_floor_flows(
+                                doc,
+                                &notes.joined[column.current as usize].clone(),
+                                area_bottom,
+                            );
+                        }
                     }
                     // T31k stage 2a (law L-NOTEFLOOR, ratifica
                     // differita): the note-area floor tests the
@@ -2617,6 +2634,30 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     let fits_notes =
                         !note_blocked && note_floor_tw.is_none_or(|floor| baseline <= floor);
                     if (fits_area && fits_notes) || current.len() == column.start {
+                        // T31w law 3 (the re-test, ratifica
+                        // differita): the tentative joins commit
+                        // only if they still fit under the body
+                        // AFTER the candidate - a note that cannot
+                        // fit under the grown body defers silently
+                        // (the surgery: lumo admits the join at the
+                        // y665 candidate but lands on p6 because
+                        // 678.2 > floor_12). The joins are in
+                        // reference order, so the commit keeps the
+                        // fitting prefix.
+                        let body_after = baseline + descent_tw(&eff);
+                        if !tentative_joins.is_empty() {
+                            let mut join_base = notes.joined[column.current as usize].clone();
+                            tentative_joins.retain(|&flow| {
+                                join_base.push(flow);
+                                let fits = note_floor_flows(doc, &join_base, area_bottom)
+                                    .is_none_or(|floor| body_after <= floor);
+                                if !fits {
+                                    join_base.pop();
+                                    tentative_defers.push(flow);
+                                }
+                                fits
+                            });
+                        }
                         if !tentative_joins.is_empty() {
                             notes.joined[column.current as usize].extend(tentative_joins);
                         }
