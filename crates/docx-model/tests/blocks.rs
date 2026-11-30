@@ -23,10 +23,11 @@ use std::collections::BTreeMap;
 use docx_model::{
     Alignment, Block, Border, BorderStyle, BreakKind, CellBorderDecls, CellMarginDecls, Color,
     ColumnLayout, Dimensions, DocProperties, Document, Feature, FieldRef, FootnoteId,
-    HeadersFooters, Hyperlink, ImageRef, Indent, LineSpacing, Margins, NumberingRef, Orientation,
-    PageSetup, Paragraph, ParagraphProps, Run, RunContent, RunProps, Section, SkippedElement,
-    Stage, TabAlignment, TabLeader, TabStop, Table, TableBorders, TableCell, TableProps, TableRow,
-    TableWidth, UnderlineStyle, UnsupportedFeature, VAlign, VMerge, VertAlign, WrapKind,
+    FootnoteNumRestart, HeadersFooters, Hyperlink, ImageRef, Indent, LineSpacing, Margins,
+    NumberingRef, Orientation, PageSetup, Paragraph, ParagraphProps, Run, RunContent, RunProps,
+    Section, SkippedElement, Stage, TabAlignment, TabLeader, TabStop, Table, TableBorders,
+    TableCell, TableProps, TableRow, TableWidth, UnderlineStyle, UnsupportedFeature, VAlign,
+    VMerge, VertAlign, WrapKind,
 };
 use mantoconvert_units::{Emu, HalfPoints, Twips};
 
@@ -354,6 +355,7 @@ fn full_document_assembles() {
             headers_footers: HeadersFooters::default(),
             title_page: false,
             columns: ColumnLayout::Single,
+            footnote_num_restart: FootnoteNumRestart::Continuous,
             body: vec![
                 Block::Paragraph(Paragraph {
                     style_id: None,

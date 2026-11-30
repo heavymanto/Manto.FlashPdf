@@ -131,8 +131,32 @@ pub struct Section {
     /// explicit unequal grid keeps its `Feature::MultiColumn`
     /// reason.
     pub columns: ColumnLayout,
+    /// `w:footnotePr/w:numRestart` (T31s, I-02 amendment): how the
+    /// note numbering restarts. `EachSection` is LibreOffice's
+    /// per-CHAPTER restart - the counter resets at every Heading-1
+    /// paragraph (outlineLvl 0), measured on 07725's three
+    /// numbering streams; inside a chapter the numbering stays by
+    /// reference order (T21b L6). `EachPage` is parsed but not
+    /// modeled downstream (declared lacuna, zero instances in the
+    /// park).
+    pub footnote_num_restart: FootnoteNumRestart,
     /// The section body: paragraphs and tables, in order.
     pub body: Vec<Block>,
+}
+
+/// The note-numbering restart of `w:numRestart` (T31s).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FootnoteNumRestart {
+    /// `continuous` or absent: the numbering runs document-wide
+    /// (the T21b L6 default).
+    #[default]
+    Continuous,
+    /// `eachSect`: LibreOffice restarts per Heading-1 chapter
+    /// (the measured law - one section degenerates to chapters).
+    EachSection,
+    /// `eachPage`: parsed, not modeled downstream (declared
+    /// lacuna).
+    EachPage,
 }
 
 /// A body block (I-02): the two top-level content kinds.

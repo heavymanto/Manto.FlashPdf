@@ -21,8 +21,8 @@
 use std::collections::BTreeMap;
 
 use docx_model::{
-    ColumnLayout, DocProperties, Document, Feature, HeadersFooters, Margins, ModelError,
-    Orientation, PageSetup, Section, SkippedElement, Stage, UnsupportedFeature,
+    ColumnLayout, DocProperties, Document, Feature, FootnoteNumRestart, HeadersFooters, Margins,
+    ModelError, Orientation, PageSetup, Section, SkippedElement, Stage, UnsupportedFeature,
 };
 use mantoconvert_units::Twips;
 use ooxml_pkg::PkgError;
@@ -51,6 +51,7 @@ fn empty_section() -> Section {
         headers_footers: HeadersFooters::default(),
         title_page: false,
         columns: ColumnLayout::Single,
+        footnote_num_restart: FootnoteNumRestart::Continuous,
         body: Vec::new(),
     }
 }
@@ -101,6 +102,7 @@ fn landscape_section_carries_headers_and_columns() {
             count: 2,
             space_tw: Twips::new(720),
         },
+        footnote_num_restart: FootnoteNumRestart::Continuous,
         body: Vec::new(),
     };
     let document = Document::from_parts(

@@ -43,8 +43,8 @@ mod table;
 mod unsupported;
 
 pub use document::{
-    Block, ColumnLayout, DocProperties, Document, HeaderFooterPart, HeadersFooters, Margins,
-    NoteEntry, NoteKind, Orientation, PageSetup, Section,
+    Block, ColumnLayout, DocProperties, Document, FootnoteNumRestart, HeaderFooterPart,
+    HeadersFooters, Margins, NoteEntry, NoteKind, Orientation, PageSetup, Section,
 };
 pub use error::ModelError;
 pub use extract::ParagraphText;

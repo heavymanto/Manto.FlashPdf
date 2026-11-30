@@ -68,21 +68,17 @@ const RPR: &str = r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:v
 const SUP_RPR: &str = r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:vertAlign w:val="superscript"/></w:rPr>"#;
 
 fn chapter(title: &str) -> String {
-    format!(
-        r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>"#,
-    ) + &format!(r#"<w:r>{RPR}<w:t>{title}</w:t></w:r></w:p>"#)
+    r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>"#.to_owned()
+        + &format!(r#"<w:r>{RPR}<w:t>{title}</w:t></w:r></w:p>"#)
 }
 
 fn body_with_ref(text: &str, id: u32) -> String {
-    format!(
-        r#"<w:p><w:r>{RPR}<w:t xml:space="preserve">{text} </w:t></w:r>"#,
-    ) + &format!(r#"<w:r>{SUP_RPR}<w:footnoteReference w:id="{id}"/></w:r></w:p>"#)
+    format!(r#"<w:p><w:r>{RPR}<w:t xml:space="preserve">{text} </w:t></w:r>"#)
+        + &format!(r#"<w:r>{SUP_RPR}<w:footnoteReference w:id="{id}"/></w:r></w:p>"#)
 }
 
 fn footnote_entry(id: i32, text: &str) -> String {
-    format!(
-        r#"<w:footnote w:id="{id}"><w:p><w:r>{RPR}<w:t>{text}</w:t></w:r></w:p></w:footnote>"#
-    )
+    format!(r#"<w:footnote w:id="{id}"><w:p><w:r>{RPR}<w:t>{text}</w:t></w:r></w:p></w:footnote>"#)
 }
 
 const SEPARATOR_ENTRIES: &str = concat!(
@@ -184,10 +180,7 @@ fn each_sect_restarts_the_numbering_per_chapter() {
     let alpha = line_text(&face, body_line_with(&face, &composed, "Alpha"));
     let beta = line_text(&face, body_line_with(&face, &composed, "Beta"));
     assert_eq!(alpha, "Alpha 1", "the first chapter's mark");
-    assert_eq!(
-        beta, "Beta 1",
-        "the second chapter restarts the numbering"
-    );
+    assert_eq!(beta, "Beta 1", "the second chapter restarts the numbering");
 }
 
 /// Without `numRestart` the numbering stays document-wide (the

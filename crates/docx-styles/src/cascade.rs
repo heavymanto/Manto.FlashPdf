@@ -64,6 +64,10 @@ pub(crate) struct CascadeParagraph {
     pub keep_lines: Option<bool>,
     pub widow_control: Option<bool>,
     pub numbering: Option<NumberingRef>,
+    /// The outline level (`w:outlineLvl`, T31s): the chapter
+    /// classification the note-numbering restart reads - a style
+    /// property, never folded into the I-02 formatting vocabulary.
+    pub outline_lvl: Option<u8>,
     /// Bottom paragraph border (I-02 amendment, 11 Nov 2026): a
     /// declared `Nil` is a value and suppresses a lower `Single`.
     pub border_bottom: Option<BorderBottom>,
@@ -85,6 +89,7 @@ impl CascadeParagraph {
         self.keep_lines = higher.keep_lines.or(self.keep_lines);
         self.widow_control = higher.widow_control.or(self.widow_control);
         self.numbering = higher.numbering.or(self.numbering);
+        self.outline_lvl = higher.outline_lvl.or(self.outline_lvl);
         self.border_bottom = higher.border_bottom.clone().or(self.border_bottom.take());
     }
 

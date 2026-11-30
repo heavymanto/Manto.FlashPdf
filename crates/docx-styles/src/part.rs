@@ -356,7 +356,13 @@ fn parse_ppr(
                         )?;
                     }
                     "w:outlineLvl" => {
-                        drop_one(dropped, Property::OutlineLevel);
+                        // T31s: the outline level joins the cascade -
+                        // the chapter classification the note-numbering
+                        // restart reads (I-03 amendment).
+                        let level = attribute(scanner, &element, "w:val")?
+                            .and_then(|value| value.parse::<u32>().ok())
+                            .unwrap_or(0);
+                        paragraph.outline_lvl = Some(u8::try_from(level).unwrap_or(u8::MAX));
                         scanner.skip_content(empty)?;
                     }
                     "w:keepLines" => {

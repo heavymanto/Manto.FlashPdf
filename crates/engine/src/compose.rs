@@ -38,9 +38,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use docx_model::{
     Alignment, Block, BorderBottom, BreakKind as WordBreak, Color, ColumnLayout, DocProperties,
-    Document, Feature, HeaderFooterPart, ImageRef, LineSpacing, MathZone, NoteKind, Paragraph,
-    ParagraphProps, PosOrAlign, RelativeFrom, Run, RunContent, Section, TabAlignment, TabStop,
-    Table, TableCell, TableWidth, VMerge, VertAlign, WrapKind,
+    Document, Feature, FootnoteNumRestart, HeaderFooterPart, ImageRef, LineSpacing, MathZone,
+    NoteKind, Paragraph, ParagraphProps, PosOrAlign, RelativeFrom, Run, RunContent, Section,
+    TabAlignment, TabStop, Table, TableCell, TableWidth, VMerge, VertAlign, WrapKind,
 };
 use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontOrigin, FontStore, FontStyle, VMetrics};
@@ -1439,7 +1439,7 @@ pub(crate) fn compose_document(
     // T21b (law L6): the note numbers assigned by reference order,
     // before the body walk consumes them - the same walk order, so
     // the number a reference renders is the one its note heads with.
-    let (note_numbers, footnote_drafts, endnote_drafts) = assign_note_numbers(document);
+    let (note_numbers, footnote_drafts, endnote_drafts) = assign_note_numbers(document, styles);
     // T21b: the line-level references the layout binds a page's
     // footnote area to (law L1), in walk order.
     let mut note_refs: Vec<LineNoteRef> = Vec::new();
@@ -2976,9 +2976,10 @@ fn note_text(is_endnote: bool, counter: u32) -> String {
 /// is the body walk's. References inside tables, parts and notes
 /// never reach this walk - they do not place, so they do not count
 /// (declared lacuna, zero instances in the corpus and the campaign).
-fn assign_note_numbers(
-    document: &Document,
-) -> (NoteNumbers, Vec<NoteFlowDraft<'_>>, Vec<NoteFlowDraft<'_>>) {
+fn assign_note_numbers<'a>(
+    document: &'a Document,
+    styles: &Styles,
+) -> (NoteNumbers, Vec<NoteFlowDraft<'a>>, Vec<NoteFlowDraft<'a>>) {
     fn collect(run: &Run, out: &mut Vec<(bool, u32)>) {
         for content in &run.content {
             match content {
@@ -2999,10 +3000,21 @@ fn assign_note_numbers(
     let mut fn_counter = 0u32;
     let mut en_counter = 0u32;
     for (section_index, section) in document.sections.iter().enumerate() {
+        // T31s (L-NUMRESTART): with `numRestart eachSect` the
+        // counter restarts at every Heading-1 chapter - the measured
+        // LibreOffice law (07725's three streams align with the
+        // Heading-1 positions). Inside a chapter the numbering stays
+        // by reference order (T21b L6); without the flag it stays
+        // document-wide (the T21b default).
+        let restart_per_chapter = section.footnote_num_restart == FootnoteNumRestart::EachSection;
         for block in &section.body {
             let Block::Paragraph(paragraph) = block else {
                 continue;
             };
+            if restart_per_chapter && styles.outline_level(paragraph) == Some(0) {
+                fn_counter = 0;
+                en_counter = 0;
+            }
             let mut refs = Vec::new();
             for run in &paragraph.runs {
                 collect(run, &mut refs);

@@ -370,6 +370,16 @@ impl Styles {
         props
     }
 
+    /// The outline level of one paragraph's style chain (T31s):
+    /// `Some(0)` is a Heading-1 chapter - what LibreOffice's
+    /// `numRestart eachSect` restarts the note numbering on. A
+    /// paragraph without a resolvable style carries no level (the
+    /// direct `w:outlineLvl` of `w:pPr` is a declared lacuna).
+    pub fn outline_level(&self, paragraph: &Paragraph) -> Option<u8> {
+        self.paragraph_entry(paragraph.style_id.as_deref())
+            .and_then(|entry| entry.para_merge.outline_lvl)
+    }
+
     /// The effective properties of one run in the context of its
     /// paragraph (R-01 par. 4.2): docDefaults + paragraph style
     /// chain rPr + character style chain rPr + direct rPr. The

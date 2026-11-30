@@ -19,7 +19,9 @@
 
 use quick_xml::events::{BytesStart, Event};
 
-use crate::document::{ColumnLayout, HeadersFooters, Margins, Orientation, PageSetup};
+use crate::document::{
+    ColumnLayout, FootnoteNumRestart, HeadersFooters, Margins, Orientation, PageSetup,
+};
 use crate::error::ModelError;
 use crate::unsupported::Feature;
 use mantoconvert_units::Twips;
@@ -45,6 +47,10 @@ pub(crate) struct SectionProps {
     pub(crate) has_pgsz: bool,
     /// T28x L1: this sectPr carries a `w:pgMar` (merge presence).
     pub(crate) has_pgmar: bool,
+    /// T31s: `w:footnotePr/w:numRestart` - `None` until declared
+    /// (the merge keeps the earlier value when a later sectPr
+    /// carries none).
+    pub(crate) footnote_num_restart: Option<FootnoteNumRestart>,
 }
 
 /// The fallback text margin of a missing `w:pgMar` attribute
@@ -75,6 +81,7 @@ impl Default for SectionProps {
             seen_cols: false,
             has_pgsz: false,
             has_pgmar: false,
+            footnote_num_restart: None,
         }
     }
 }
@@ -123,6 +130,9 @@ impl SectionProps {
             self.seen_cols = true;
         }
         self.title_page |= later.title_page;
+        if later.footnote_num_restart.is_some() {
+            self.footnote_num_restart = later.footnote_num_restart;
+        }
     }
 
     /// T28x law L2: a section whose (merged) sectPr carries no
@@ -274,6 +284,32 @@ fn handle_section_element(
             // flag, never an unsupported element.
             props.title_page = on_off(scanner, element)?;
             scanner.skip_content(empty)?;
+        }
+        "w:footnotePr" => {
+            // T31s (I-02 amendment): `w:numRestart` - how the note
+            // numbering restarts. The measured law (07725): LO maps
+            // eachSect to a per-Heading-1-chapter restart. The
+            // other footnotePr children stay skipped-and-counted.
+            if !empty {
+                let depth = scanner.depth;
+                loop {
+                    match scanner.next()? {
+                        Event::Start(child) | Event::Empty(child) => {
+                            if child.name().as_ref() == "w:numRestart" {
+                                props.footnote_num_restart =
+                                    match scanner.attribute(&child, "w:val")?.as_deref() {
+                                        Some("eachSect") => Some(FootnoteNumRestart::EachSection),
+                                        Some("eachPage") => Some(FootnoteNumRestart::EachPage),
+                                        _ => Some(FootnoteNumRestart::Continuous),
+                                    };
+                            }
+                        }
+                        Event::End(_) if scanner.depth < depth => break,
+                        Event::Eof => return Err(scanner.xml_error()),
+                        _ => {}
+                    }
+                }
+            }
         }
         "w:docGrid" => {
             // I-02 amendment (11 Nov 2026, T14 passo 0 Q8a): the
