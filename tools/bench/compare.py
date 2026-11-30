@@ -365,6 +365,11 @@ def compare_realigned(pdf_lo: Path, pdf_mcp: Path, dpi: int = 100) -> dict:
                 cropped = True
             if img_a.size == 0 or img_a.shape != img_b.shape:
                 continue
+            if min(img_a.shape) < 8:
+                # The crop left less than the SSIM window: the page is
+                # not comparable (a first common row very close to the
+                # bottom), skip it rather than crash.
+                continue
             s = float(ssim_mod.ssim(img_a, img_b))
             scores.append(s)
             result["pairs"].append({"page_mcp": page_b, "page_lo": page_a,
