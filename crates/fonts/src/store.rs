@@ -59,21 +59,36 @@ const SUBSTITUTIONS: [(&str, &str); 11] = [
 ];
 
 /// Style-qualified substitution rows (ADV1, R-10 par. 4.3 errata):
-/// LibreOffice's substitution of the absent display family is
-/// style-aware - the BOLD usage (the Heading styles of the papers)
-/// embeds Bodoni MT Black, the regular one Liberation Serif. The row
-/// fires in `select` only when the requested family is absent from
-/// every source AND the requested style matches exactly; the plain
-/// family row covers everything else (a declared approximation for
-/// bold display text outside the papers' heading shape).
-const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 1] = [(
-    "Aptos Display",
-    FontStyle {
-        bold: true,
-        italic: false,
-    },
-    "Bodoni MT Black",
-)];
+/// LibreOffice's substitution of the absent Office-theme families
+/// is style-aware - the BOLD usage embeds Bodoni MT Black, the
+/// regular one Liberation Serif. Measured on BOTH theme fonts
+/// (T31u): the display family (the Heading/Title styles of the
+/// papers) AND the minor family (the body - the 07725 p2 bold run
+/// "in-depth evaluation..." drawn by BodoniMTBlack on the golden
+/// master while its regular neighbors read LiberationSerif). The
+/// rows fire in `select` only when the requested family is absent
+/// from every source AND the requested style matches exactly; the
+/// plain family row covers everything else (a declared
+/// approximation for bold usage outside the measured shapes -
+/// bold-italic is unmeasured).
+const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 2] = [
+    (
+        "Aptos Display",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+        "Bodoni MT Black",
+    ),
+    (
+        "Aptos",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+        "Bodoni MT Black",
+    ),
+];
 
 /// The family of the deterministic LastResort fallback (R-10 4.5).
 const LAST_RESORT_FAMILY: &str = "Carlito";
