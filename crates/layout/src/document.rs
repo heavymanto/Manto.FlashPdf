@@ -2609,11 +2609,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // its own notes never raise its own fit
                         // (the surgery: the "Proton Lumo" line stays
                         // at y665 in ctrl/nodia/nolumo while its
-                        // note admits the join). The paragraph-lead
-                        // line (li == 0) keeps the admitting-stack
-                        // floor (the T21b lookahead; the all-own
-                        // extension is a declared follow-up).
-                        if li > 0 {
+                        // note admits the join). MULTI-COLUMN ONLY:
+                        // the single-column T21b law (the note's
+                        // floor stops its own line, measured on
+                        // leg-10 [S9]) keeps holding - leg-10's
+                        // golden has the note on its own page and
+                        // the first cut moved 353 words 54.4pt away
+                        // from it. The paragraph-lead line (li == 0)
+                        // keeps the admitting-stack floor (the T21b
+                        // lookahead; the all-own extension is a
+                        // declared follow-up).
+                        if li > 0 && frame.column_count > 1 {
                             note_floor_tw = note_floor_flows(
                                 doc,
                                 &notes.joined[column.current as usize].clone(),
