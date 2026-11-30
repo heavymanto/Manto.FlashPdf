@@ -131,7 +131,7 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
     &page.lines[0].math[0]
 }
 
-fn atom<'a>(math: &'a pdf_out::RenderMath, text: char) -> &'a pdf_out::RenderMathAtom {
+fn atom(math: &pdf_out::RenderMath, text: char) -> &pdf_out::RenderMathAtom {
     math.atoms
         .iter()
         .find(|atom| atom.text == text)
