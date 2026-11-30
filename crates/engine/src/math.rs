@@ -119,6 +119,12 @@ const MATRIX_ROW_GAP_EM: f64 = 0.0875;
 /// The m:eqArr row gap (T29d, same probe): the measured 0.61 pt at
 /// the 12 pt math size.
 const EQARR_ROW_GAP_EM: f64 = 0.05;
+/// The n-ary limit gap (T31q-C part 3, L-NARYGAP): LibreOffice
+/// attaches the limits' flat rooms to the operator's ink edges
+/// plus this fixed sliver - constant across operators (0.92/0.88
+/// on SUM, 0.93/0.91 on INT at the 12 pt parent: 18 tw,
+/// LO-internal provenance, +/-0.03 declared noise).
+const NARY_LIMIT_GAP_PT: f64 = 0.9;
 const SCRIPT_ATTACH_EM: f64 = 0.144;
 const SUP_BASELINE_EM: f64 = 0.5;
 const SUB_BASELINE_EM: f64 = 0.2333;
@@ -154,6 +160,13 @@ pub(crate) struct MathFaces {
     pub lucida: FontFace,
     /// Its render font index.
     pub lucida_font: usize,
+    /// T31q-C part 3: whether the OpenSymbol face actually resolved
+    /// (when it did not, `symbol` is the regular-face substitute
+    /// and its hits must NOT ride the sentinel font index - the
+    /// nary operator chain gates on this).
+    pub symbol_available: bool,
+    /// The same gate for the Lucida second fallback.
+    pub lucida_available: bool,
     /// The italic hhea ascent in em (1825/2048 on the real face) -
     /// WITH the line gap (T31f): the zone's line rooms read it like
     /// the text lines do (R-02).
@@ -643,10 +656,10 @@ impl<'a> Composer<'a> {
                 }
                 MathNode::Nary { op, sub, sup, base } => {
                     // T29 (papers, 245 instances): the operator
-                    // renders at NARY_SCALE of the parent size on
-                    // the line baseline, the limits stack OUTSIDE
-                    // its ink at the script size, the base follows
-                    // after the ink plus G (probe `laws-v2.txt`).
+                    // renders at NARY_SCALE of the parent size, the
+                    // limits stack OUTSIDE its ink at the script
+                    // size, the base follows after the ink plus G
+                    // (probe `laws-v2.txt`).
                     let slot = match prev_end {
                         Some(end) => end + gap_tw(size_tw),
                         None => match start {
@@ -658,32 +671,83 @@ impl<'a> Composer<'a> {
                         prev_end = Some(slot);
                         continue;
                     };
-                    let face = &self.faces.regular;
-                    if let Some(ink) = face.glyph_ink(character) {
+                    // T31q-C part 3: the operator renders from the
+                    // FALLBACK CHAIN, symbol face FIRST when it
+                    // resolved - LibreOffice's own carrier for the
+                    // big operators is OpenSymbol (the golden's
+                    // ToUnicode probe: the file identical to our
+                    // pinned bundle), even though Liberation Serif
+                    // also carries the glyphs with 1.5 pt shorter
+                    // ink. The classified L1 face follows, then the
+                    // other one, then the second fallback - every
+                    // step gated on the face actually being there
+                    // (the substitutes must not ride the sentinel).
+                    let class = classify(character);
+                    let mut ink = if self.faces.symbol_available {
+                        self.faces.symbol.glyph_ink(character)
+                    } else {
+                        None
+                    };
+                    let mut op_font = self.faces.symbol_font;
+                    if ink.is_none() {
+                        let (face, font) = match class {
+                            Some(class) if class.italic() => {
+                                (&self.faces.italic, self.faces.italic_font)
+                            }
+                            _ => (&self.faces.regular, self.faces.regular_font),
+                        };
+                        ink = face.glyph_ink(character);
+                        op_font = font;
+                    }
+                    if ink.is_none() {
+                        // The other L1 face (the big operators sit
+                        // on the classified-italic bucket but the
+                        // italic face does not carry them - the
+                        // regular one does).
+                        ink = self.faces.regular.glyph_ink(character);
+                        op_font = self.faces.regular_font;
+                    }
+                    if ink.is_none() && self.faces.lucida_available {
+                        // T31b: the second fallback for the
+                        // codepoints every other face lacks.
+                        ink = self.faces.lucida.glyph_ink(character);
+                        op_font = self.faces.lucida_font;
+                    }
+                    if let Some(ink) = ink {
                         let nary_size_pt = f64::from(round_twips(NARY_SCALE * size_pt)) / 20.0;
                         let nary_size_tw = nary_size_pt * 20.0;
                         let ink_x0 = slot + ink.ink_x0_em * nary_size_tw;
                         let ink_x1 = slot + ink.ink_x1_em * nary_size_tw;
+                        // T31q-C part 3 (L-NARYANCHOR): the
+                        // operator's INK centers on the row's
+                        // flat-room center - both SUM and INT land
+                        // exactly 1.60 pt below the row main on the
+                        // real faces (the floor-to-twip of this
+                        // law), never ON it.
+                        let ink_center = (ink.ink_y1_em + ink.ink_y0_em) / 2.0 * nary_size_pt;
+                        let flat_center =
+                            (self.faces.bare_ascent_em - self.faces.descent_em) / 2.0 * size_pt;
+                        let op_baseline = baseline_pt + ink_center - flat_center;
                         self.atoms.push(AtomDraft {
-                            font: self.faces.regular_font,
+                            font: op_font,
                             size_pt: nary_size_pt,
                             y_size_pt: nary_size_pt,
                             glyph: ink.gid,
                             text: character,
                             x_tw: slot,
-                            baseline_pt: 0.0,
+                            baseline_pt: op_baseline,
                             advance_em: ink.advance_em,
                         });
-                        self.track(&ink, nary_size_pt, 0.0, ink_x0, ink_x1);
+                        self.track(&ink, nary_size_pt, op_baseline, ink_x0, ink_x1);
                         // The limits: the script size, attached
-                        // ROOM to INK (T31g-2, the golden's Tm
-                        // probe): the sup's room bottom sits at the
-                        // operator's ink top, the sub's room top at
-                        // the operator's ink bottom - the attach is
-                        // content-independent (LibreOffice's nary
-                        // box barely moves between the empty and the
-                        // full structure), the limits' rooms own the
-                        // zone's envelope.
+                        // ROOM to INK plus the fixed 0.9 pt gap
+                        // (T31g-2 + the T31q-C part 3 errata, the
+                        // golden's Tm probe): the sup's room bottom
+                        // sits at the operator's ink top LESS the
+                        // gap, the sub's room top at the ink bottom
+                        // PLUS it - the gap is constant across
+                        // operators (0.92/0.88 on SUM, 0.93/0.91 on
+                        // INT: 18 tw, LO-internal provenance).
                         let script_size_pt =
                             f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
                         let glyph_center = (ink_x0 + ink_x1) / 2.0;
@@ -696,17 +760,22 @@ impl<'a> Composer<'a> {
                             if limit.ink_x0.is_finite() {
                                 let shift = glyph_center - limit.ink_x1 / 2.0 - limit.ink_x0 / 2.0;
                                 let baseline_shift = if below {
-                                    // The sub's ROOM top (the gapped
-                                    // ascent at the script size) sits
-                                    // at the operator's ink bottom.
-                                    -ink.ink_y0_em * nary_size_pt
-                                        + self.faces.ascent_em * script_size_pt
+                                    // The sub's ROOM top (the bare
+                                    // ascent at the script size)
+                                    // sits at the operator's ink
+                                    // bottom PLUS the gap.
+                                    op_baseline - ink.ink_y0_em * nary_size_pt
+                                        + self.faces.bare_ascent_em * script_size_pt
+                                        + NARY_LIMIT_GAP_PT
                                 } else {
                                     // The sup's ROOM bottom (the
                                     // descent at the script size)
-                                    // sits at the operator's ink top.
-                                    -ink.ink_y1_em * nary_size_pt
+                                    // sits at the operator's ink
+                                    // top LESS the gap.
+                                    op_baseline
+                                        - ink.ink_y1_em * nary_size_pt
                                         - self.faces.descent_em * script_size_pt
+                                        - NARY_LIMIT_GAP_PT
                                 };
                                 self.merge_shifted(limit, shift, baseline_shift);
                             } else {

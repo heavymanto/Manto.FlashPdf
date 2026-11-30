@@ -91,7 +91,10 @@ fn zone(composed: &engine::Composed) -> &pdf_out::RenderMath {
 }
 
 /// The operator renders at the measured 17.5 pt (the golden's own
-/// Tm, not the 1.5 x 12 scale).
+/// Tm, not the 1.5 x 12 scale) with its ink centered on the row's
+/// flat-room center (T31q-C part 3): the ink center 0.4375 em x
+/// 17.5 = 7.65625 minus the flat center 4.048828125 -> the
+/// baseline 3.607421875 BELOW the main.
 #[test]
 fn the_operator_renders_at_the_measured_size() {
     let dir = TempDir::new("nary-size");
@@ -104,15 +107,17 @@ fn the_operator_renders_at_the_measured_size() {
         .expect("the operator");
     assert_eq!(op.size_pt, 17.5, "the golden's own operator size");
     assert!(
-        (op.baseline_pt).abs() < 1e-9,
-        "the operator rides the line baseline: {}",
+        (op.baseline_pt - 3.607421875).abs() < 1e-9,
+        "the operator centers its ink on the flat center: {}",
         op.baseline_pt
     );
 }
 
-/// The limits attach ROOM to INK: the sup's room bottom at the
-/// operator's ink top (baseline -23.4324), the sub's room top at
-/// the operator's ink bottom (baseline 13.2844).
+/// The limits attach ROOM to INK plus the 0.9 pt gap (T31q-C part
+/// 3): the sup's room bottom at the operator's ink top less the
+/// gap (baseline -20.725), the sub's room top at the ink bottom
+/// plus it (baseline 17.4859375) - all from the sunk operator
+/// baseline 3.607421875.
 #[test]
 fn the_limits_attach_room_to_ink() {
     let dir = TempDir::new("nary-attach");
@@ -129,25 +134,25 @@ fn the_limits_attach_room_to_ink() {
         .find(|atom| atom.text == 'c')
         .expect("the sub limit");
     assert!(
-        (sup.baseline_pt - (-23.432421875)).abs() < 1e-9,
-        "the sup's room bottom at the operator's ink top: {}",
+        (sup.baseline_pt - (-20.725)).abs() < 1e-9,
+        "the sup's room bottom at the operator's ink top less the gap: {}",
         sup.baseline_pt
     );
     assert!(
-        (sub.baseline_pt - 12.978515625).abs() < 1e-9,
-        "the sub's room top at the operator's ink bottom: {}",
+        (sub.baseline_pt - 17.4859375).abs() < 1e-9,
+        "the sub's room top at the operator's ink bottom plus the gap: {}",
         sub.baseline_pt
     );
 }
 
 /// The zone's line box is the envelope of the limits' rooms: the
-/// sup room top 29.8476 above the baseline (the fixture's gap-0
-/// ascent room 6.4152) -> the line baseline 720 + round(596.95) =
-/// 1317.
+/// sup room top 27.141015625 above the baseline (the sunk sup
+/// 20.725 + the fixture's gap-0 ascent room 6.416015625) -> the
+/// line baseline 720 + round(542.82) = 1263.
 #[test]
 fn the_zone_box_is_the_limits_envelope() {
     let dir = TempDir::new("nary-box");
     let composed = compose(&dir, &format!("<w:p>{ZONE_NARY}</w:p>"));
     let baseline = composed.document.pages[0].lines[0].baseline_tw.get();
-    assert_eq!(baseline, 1317, "the limits' rooms own the line box");
+    assert_eq!(baseline, 1263, "the limits' rooms own the line box");
 }

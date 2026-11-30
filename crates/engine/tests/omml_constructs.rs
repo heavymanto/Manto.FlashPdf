@@ -211,13 +211,15 @@ fn subsup_pins_the_paired_scripts() {
 
 #[test]
 fn nary_pins_the_operator_limits_and_base() {
-    // m:nary (245 instances), T31g-2 (the golden's Tm probe): the
-    // operator at 17.5 pt on the line baseline (the measured golden
-    // size, not the 1.5 x 12), the limits at 7.2 pt attached ROOM to
-    // INK - the sup's room bottom at the operator's ink top, the
-    // sub's room top at the operator's ink bottom (content-
-    // independent: the limits' rooms own the envelope), centered on
-    // the ink span, the base after the ink plus G.
+    // m:nary (245 instances), T31g-2 + the T31q-C part 3 errata
+    // (the golden's Tm probe + the sonda): the operator at 17.5 pt
+    // with its INK centered on the row's flat-room center (sunk
+    // below the main), the limits at 7.2 pt attached ROOM to INK
+    // plus the fixed 0.9 pt gap - the sup's room bottom at the
+    // operator's ink top less the gap, the sub's room top at the
+    // ink bottom plus it (content-independent: the limits' rooms
+    // own the envelope), centered on the ink span, the base after
+    // the ink plus G.
     let dir = TempDir::new("pin-nary");
     let body = paragraph(concat!(
         r#"<m:oMath>"#,
@@ -232,9 +234,13 @@ fn nary_pins_the_operator_limits_and_base() {
     let composed = compose(&dir, &body);
     let math = zone(&composed);
     assert_eq!(math.atoms.len(), 4, "operator + two limits + base");
-    // The operator: 17.5 pt, baseline 0, its pen normalized by its
-    // own lsb (ink x [21.875, 153.125] at 17.5 pt -> normalized pen
-    // -22 rounded).
+    // The operator: 17.5 pt. T31q-C part 3 (the re-pin): the
+    // operator's INK centers on the row's flat-room center - the
+    // ink center 0.4375 em x 17.5 = 7.65625 minus the flat center
+    // 4.048828125 puts the baseline 3.607421875 BELOW the row main
+    // (the measured 1.60 on the real OpenSymbol ink), its pen
+    // normalized by its own lsb (ink x [21.875, 153.125] at 17.5 pt
+    // -> normalized pen -22 rounded).
     atom(
         &composed.document,
         &math.atoms[0],
@@ -243,7 +249,7 @@ fn nary_pins_the_operator_limits_and_base() {
         '\u{222b}',
         17.5,
         698,
-        0.0,
+        3.607421875,
     );
     let sup = math
         .atoms
@@ -267,11 +273,12 @@ fn nary_pins_the_operator_limits_and_base() {
         '2',
         7.2,
         750,
-        -23.432421875,
+        -20.725,
     );
     // The sub's ROOM top (the ascent room 6.416015625 at 7.2 pt)
-    // sits at the operator's ink bottom (6.5625 down): baseline
-    // 12.978515625.
+    // sits at the operator's ink bottom (6.5625 down) PLUS the
+    // 0.9 pt limit gap, all from the sunk operator baseline:
+    // 3.607421875 + 6.5625 + 6.416015625 + 0.9 = 17.4859375.
     atom(
         &composed.document,
         sub,
@@ -280,7 +287,7 @@ fn nary_pins_the_operator_limits_and_base() {
         '2',
         7.2,
         750,
-        12.978515625,
+        17.4859375,
     );
     // The base follows the operator's ink end + G: pen 153.125 + 50
     // - 15 = 188.125, normalized 166.25 -> 166 -> 886.

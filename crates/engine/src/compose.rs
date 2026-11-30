@@ -5822,6 +5822,8 @@ impl FontTable {
             symbol_font: crate::math::FALLBACK_FONT,
             lucida,
             lucida_font: crate::math::FALLBACK2_FONT,
+            symbol_available,
+            lucida_available,
             // T31f: the line rooms of a math zone read the hhea
             // ascent WITH the line gap - the R-02 convention the
             // text lines use (the parametric probe: LibreOffice's
