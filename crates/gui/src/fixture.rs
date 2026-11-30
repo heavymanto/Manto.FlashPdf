@@ -89,6 +89,7 @@ pub const SCHEMI: &[&str] = &[
     "summary",
     "review",
     "confirm",
+    "about",
 ];
 
 /// A fixture command parsed from the command line:
@@ -189,6 +190,13 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
                 .add_paths(&pianta_review())
                 .expect("the census joins");
         }
+        // The census dataset of screen 08: the review state of 02
+        // with the About popover open.
+        "about" => {
+            sessione
+                .add_paths(&pianta_review())
+                .expect("the census joins");
+        }
         // The review (and its confirm modal), the single screen, the
         // converting card and the summary all live over the census.
         _ => {
@@ -255,6 +263,11 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
             f.uscita_scelta(&trefettoria);
             f.imposta_svuota_destinazione(true);
             f.apri_conferma_svuotamento();
+        }
+        "about" => {
+            // The census popover of screen 08: the About card over
+            // the review of 02.
+            f.apri_about();
         }
         _ => {}
     }

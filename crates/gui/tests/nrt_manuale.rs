@@ -150,8 +150,9 @@ const TOLLERATI: &[(&str, &str)] = &[
     // 6.27 px/char while page 04 measures the SAME 12 px label at
     // 5.90/char («Stopping keeps…» 230.3 over 39 chars) and our
     // consistent cut (5.94/char here) lands page 01 and 04 - the 02
-    // box is the outlier.
+    // box is the outlier. Page 08 repeats the 02 numbers.
     ("02", "3.2"),
+    ("08", "3.2"),
     // The same label on page 03, plus the fixture artifact: the
     // census destination «D:\Archivio\PDF\2026» cannot carry the 312
     // real PDFs the modal counts, so the fixture speaks a longer
@@ -414,5 +415,21 @@ fn nrt_03_wizard_1b_confirm_clear() {
         giro_mockup,
         "03-wizard-1b-confirm-clear",
         "NRT-03",
+    );
+}
+
+#[test]
+fn nrt_08_wizard_1b_about_open() {
+    // The census popover of screen 08: the About card over the
+    // review of 02.
+    let ctx = contesto();
+    let mut f = gui::fixture::finestra("about", ThemeId::Light, &ctx);
+    giro_mockup(&mut f, &ctx);
+    verifica(
+        &mut f,
+        &ctx,
+        giro_mockup,
+        "08-wizard-1b-about-open",
+        "NRT-08",
     );
 }
