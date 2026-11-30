@@ -158,6 +158,11 @@ const TOLLERATI: &[(&str, &str)] = &[
     // real PDFs the modal counts, so the fixture speaks a longer
     // temp path and the status box runs past the census 382.36.
     ("03", "3.2"),
+    // The tile coda of page 06 repeats the mono-ladder contradiction
+    // of the 04/05 trio: the census «812» implies a numero 1.3 wider
+    // than our mono-23.8 rung and the «/ 1,248» box 2.4 narrower
+    // than our spaced coda.
+    ("06", "2.1.2.2.1"),
 ];
 
 /// The comparison: ±1 pt on position and size for the boxes the

@@ -603,7 +603,8 @@ fn pianta_review() -> Vec<std::path::PathBuf> {
     for (numero, nome_cartella) in ["Lotto_A", "Lotto_B", "Lotto_C"].iter().enumerate() {
         let dir = radice.join(nome_cartella);
         std::fs::create_dir_all(&dir).expect("the fixture folder builds");
-        let qui = (resta + 2 - numero) / 3;
+        // An even split: the last folder speaks the remainder.
+        let qui = if numero == 2 { resta } else { riempitivi / 3 };
         resta -= qui;
         for i in 0..qui {
             let percorso = dir.join(format!("Documento_{:04}.docx", numero * 500 + i));
