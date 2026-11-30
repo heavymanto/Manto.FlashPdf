@@ -233,6 +233,12 @@ pub enum BreakKind {
     /// engine treats it as a JUSTIFIED line (the placement
     /// compresses it); the flow treats it as the paragraph's close.
     ParagraphEndCompressed,
+    /// Break after `!` or `?` mid-token (T31t, the 07725
+    /// garbage-box law): LibreOffice breaks the token right after
+    /// the rightmost mark that fits, the mark riding the line. No
+    /// division threshold (it is not a hyphen split). The `:`/`;`
+    /// twins are measured but deferred (corpus instances).
+    Punctuation,
 }
 
 /// Vertical metrics of a line (R-02).

@@ -25,7 +25,8 @@ use unicode_linebreak::linebreaks;
 use crate::types::{BreakKind, K_HYPHEN_DIVISION, Line, LineMetrics, ShapedText};
 
 /// A break opportunity of R-03 par. 4.1, already filtered: strictly
-/// inside the text, after a space or after a hyphen.
+/// inside the text, after a space or after a hyphen (T31t: or after
+/// the exclam/question mark - LibreOffice's mid-token break).
 struct Opportunity {
     /// Byte position: the break happens after the character ending
     /// here.
@@ -33,6 +34,9 @@ struct Opportunity {
     /// `true`: after a hyphen (a division candidate, subject to the
     /// par. 4.3 threshold); `false`: after a space.
     hyphen: bool,
+    /// T31t: after `!` or `?` - the mark rides the line, no
+    /// threshold, `BreakKind::Punctuation`.
+    punct: bool,
 }
 
 impl ShapedText {
@@ -128,6 +132,15 @@ impl ShapedText {
                         chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision));
                         break;
                     }
+                } else if opportunity.punct {
+                    // T31t: the mark rides the line - the hyphen's
+                    // stay without the division threshold.
+                    let piece = self.prefix[carrier + 1] - self.prefix[start];
+                    if piece > width_pt {
+                        continue;
+                    }
+                    chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation));
+                    break;
                 } else {
                     // A space break is always eligible when it fits
                     // (R-03 par. 4.2) - but never an empty line.
@@ -228,8 +241,26 @@ impl ShapedText {
                 continue;
             }
             match self.text[..pos].chars().next_back() {
-                Some(' ') => out.push(Opportunity { pos, hyphen: false }),
-                Some('-') => out.push(Opportunity { pos, hyphen: true }),
+                Some(' ') => out.push(Opportunity {
+                    pos,
+                    hyphen: false,
+                    punct: false,
+                }),
+                Some('-') => out.push(Opportunity {
+                    pos,
+                    hyphen: true,
+                    punct: false,
+                }),
+                // T31t (the 07725 garbage-box law): LibreOffice
+                // breaks mid-token after the exclam/question mark,
+                // the mark riding the line. The `:`/`;` twins are
+                // measured too but carry corpus instances - deferred
+                // (declared lacuna).
+                Some('!') | Some('?') => out.push(Opportunity {
+                    pos,
+                    hyphen: false,
+                    punct: true,
+                }),
                 _ => {}
             }
         }

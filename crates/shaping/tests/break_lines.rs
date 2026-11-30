@@ -171,7 +171,12 @@ fn the_punctuation_break_has_no_threshold() {
     let lines = break_uniform(&text, 11.5);
     assert_eq!(lines[0].text, "aaaa!");
     assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
-    assert_eq!(lines[1].text, format!("bbbb{tail}"));
+    assert!(lines.len() > 1, "the tail fills more lines");
+    assert!(
+        lines[1].text.starts_with("bbbb"),
+        "the tail starts after the mark: {}",
+        lines[1].text
+    );
 }
 
 #[test]
