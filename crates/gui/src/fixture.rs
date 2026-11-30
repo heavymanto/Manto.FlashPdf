@@ -85,6 +85,7 @@ pub const SCHEMI: &[&str] = &[
     "wizard-2",
     "wizard-3",
     "single",
+    "converting",
 ];
 
 /// A fixture command parsed from the command line:
@@ -146,7 +147,6 @@ fn pianta() -> PathBuf {
 /// screens that speak a run start it here (the bodies are scripted;
 /// the run resolves over the warm-up frames).
 pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Finestra {
-    let radice = pianta();
     let mut sessione = Session::new(SessionOptions {
         pattern: None,
         recursive: true,
@@ -155,9 +155,18 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
     match schema {
         // Step 1: the empty drop zone.
         "wizard-1" => {}
+        // The census dataset of screen 04: 1,248 documents in an
+        // EXPLICIT row order (the Just-converted list reads
+        // rows().rev() - the four census names ride at the end).
+        "converting" => {
+            sessione
+                .add_paths(&pianta_converting())
+                .expect("the census joins");
+        }
         // The review (and its confirm modal), the single screen, the
         // converting card and the summary all live over the census.
         _ => {
+            let radice = pianta();
             sessione
                 .add_paths(std::slice::from_ref(&radice))
                 .expect("the census joins");
@@ -166,6 +175,7 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
     let mut f = match schema {
         "wizard-2" => Finestra::con_corpo(sessione, tema, corpo_in_sospeso()),
         "wizard-3" => Finestra::con_corpo(sessione, tema, corpo_risolto()),
+        "converting" => Finestra::con_corpo(sessione, tema, corpo_converting_censimento()),
         _ => Finestra::nuova(sessione, tema),
     };
     // The destination of the mockups, except on step 1.
@@ -178,6 +188,10 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
             f.converti(ctx);
         }
         "wizard-2" => {
+            f.imposta_soglia_passo_2(0);
+            f.converti(ctx);
+        }
+        "converting" => {
             f.imposta_soglia_passo_2(0);
             f.converti(ctx);
         }
@@ -280,6 +294,80 @@ fn corpo_in_sospeso() -> CorpoDelWorker {
                 ctx.request_repaint();
                 // The hold: the shot happens, the app closes, the
                 // flag never lifts.
+                let fermo = AtomicBool::new(false);
+                while !fermo.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        });
+    })
+}
+
+/// The census dataset of screen 04 (1,248 documents): the four names
+/// the census shows in Just converted ride as the LAST four rows
+/// (the list reads `rows().rev()`), everything before them is a
+/// numbered filler. The paths come back in the EXPLICIT row order.
+fn pianta_converting() -> Vec<std::path::PathBuf> {
+    let radice = std::env::temp_dir().join(format!("manto-converting-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&radice);
+    std::fs::create_dir_all(&radice).expect("the converting fixture builds");
+    let mut percorsi = Vec::with_capacity(1248);
+    for i in 0..1244 {
+        let percorso = radice.join(format!("Documento_{i:04}.docx"));
+        std::fs::File::create(&percorso).expect("the seed opens");
+        percorsi.push(percorso);
+    }
+    // The census order: Contratto, Verbale, Manuale (the Font
+    // substitution fallback), Offerta - reversed by the list.
+    for nome in [
+        "Contratto_fornitura_2026_041.docx",
+        "Verbale_assemblea_ottobre.docx",
+        "Manuale_operativo_rev7.docx",
+        "Offerta_cliente_Rossi_v3.docx",
+    ] {
+        let percorso = radice.join(nome);
+        std::fs::File::create(&percorso).expect("the seed opens");
+        percorsi.push(percorso);
+    }
+    percorsi
+}
+
+/// The census run of screen 04: 812 of 1,248 converted (65%), the
+/// visible four at the end of the row order, the run held open. The
+/// ms sum lands the census average: 646x4 + 162x3 + 3+2+9+3 = 3087,
+/// 3087/812 = 3.8.
+fn corpo_converting_censimento() -> CorpoDelWorker {
+    Arc::new(|rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        std::thread::spawn(move || {
+            for piano in rx {
+                for i in 0..808 {
+                    let ms: u128 = if i < 646 { 4 } else { 3 };
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 2,
+                        ms,
+                    }));
+                    ctx.request_repaint();
+                }
+                let visibili: [(usize, u128); 4] = [(1244, 3), (1245, 2), (1246, 9), (1247, 3)];
+                for (indice, ms) in visibili {
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: indice,
+                        pages: 2,
+                        ms,
+                    }));
+                    ctx.request_repaint();
+                }
+                // The next entry speaks: the run stays open.
+                if let Some(voce) = piano.entries.get(808) {
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Started {
+                        index: 808,
+                        total: piano.entries.len(),
+                        input: voce.input.clone(),
+                    }));
+                }
+                ctx.request_repaint();
+                // The hold (the same law of corpo_in_sospeso).
                 let fermo = AtomicBool::new(false);
                 while !fermo.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(50));

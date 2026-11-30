@@ -480,7 +480,7 @@ fn the_finished_line_carries_the_elapsed_time() {
     session.set_run_elapsed(1450);
     let text = session.status_text();
     assert!(
-        text.contains("in 1.4 s"),
+        text.contains("in 1.45 s"),
         "the finished line carries the elapsed time: {text}"
     );
     // A new run starts clean: no stale seconds from the previous one.

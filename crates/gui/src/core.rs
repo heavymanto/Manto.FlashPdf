@@ -466,6 +466,18 @@ impl Session {
         &self.rows
     }
 
+    /// The mockup NRT only: sets the fallback reason of a row by
+    /// index. The census of screen 04 measures the fallback panel
+    /// DURING a run, but the batch only reports the reasons at the
+    /// end (RB-4 in RICHIESTE-BACKEND.md) - the fixture simulates
+    /// what the live events will carry.
+    #[cfg(feature = "mockup")]
+    pub fn fissa_reason(&mut self, indice: usize, reason: &str) {
+        if let Some(riga) = self.rows.get_mut(indice) {
+            riga.reason = Some(reason.to_owned());
+        }
+    }
+
     /// The overall advancement and the state of the run.
     pub fn progress(&self) -> Progress {
         self.progress

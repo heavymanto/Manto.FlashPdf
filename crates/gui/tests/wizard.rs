@@ -431,7 +431,10 @@ fn the_converting_step_paints_the_progress_card() {
         " of ",
         "66%",
         "Converted",
-        "2 / 3",
+        // The census value runs (screen 04): the number and its
+        // tail speak as SEPARATE texts.
+        "2",
+        "/ 3",
         "Elapsed",
         "\u{2248}",
         "Avg per document",

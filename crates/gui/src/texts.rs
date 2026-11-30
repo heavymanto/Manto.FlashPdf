@@ -688,8 +688,9 @@ impl Catalog {
     /// comma in Italian).
     pub fn elapsed_seconds(&self, ms: u64) -> String {
         match self.lang {
-            Lang::En => format!("{:.1} s", ms as f64 / 1000.0),
-            Lang::It => format!("{:.1} s", ms as f64 / 1000.0).replace('.', ","),
+            // Two decimals: the census (screen 04) reads «0.41 s».
+            Lang::En => format!("{:.2} s", ms as f64 / 1000.0),
+            Lang::It => format!("{:.2} s", ms as f64 / 1000.0).replace('.', ","),
         }
     }
 

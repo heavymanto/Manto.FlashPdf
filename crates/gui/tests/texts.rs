@@ -227,21 +227,22 @@ fn the_run_events_speak_both_languages() {
 #[test]
 fn elapsed_seconds_speak_english_by_default() {
     // T15e D10 kept its Italian comma - now the decimal separator is
-    // a language fact: period in English, comma in Italian.
+    // a language fact: period in English, comma in Italian. Two
+    // decimals: the census (screen 04) reads «0.41 s».
     let en = Catalog::default();
-    assert_eq!(en.elapsed_seconds(500), "0.5 s");
-    assert_eq!(en.elapsed_seconds(1400), "1.4 s");
+    assert_eq!(en.elapsed_seconds(500), "0.50 s");
+    assert_eq!(en.elapsed_seconds(1400), "1.40 s");
     let it = Catalog::new(Lang::It);
-    assert_eq!(it.elapsed_seconds(500), "0,5 s");
-    assert_eq!(it.elapsed_seconds(60_000), "60,0 s");
+    assert_eq!(it.elapsed_seconds(500), "0,50 s");
+    assert_eq!(it.elapsed_seconds(60_000), "60,00 s");
 }
 
 #[test]
 fn the_run_summary_carries_the_elapsed_time_in_language() {
     let en = Catalog::default();
-    assert_eq!(en.status_in_elapsed(1400), "in 1.4 s");
+    assert_eq!(en.status_in_elapsed(1400), "in 1.40 s");
     let it = Catalog::new(Lang::It);
-    assert_eq!(it.status_in_elapsed(1400), "in 1,4 s");
+    assert_eq!(it.status_in_elapsed(1400), "in 1,40 s");
 }
 
 #[test]
