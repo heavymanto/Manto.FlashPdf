@@ -2683,7 +2683,7 @@ impl Finestra {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.conferma = None;
             } else {
-                // The veil over the whole screen.
+                // The veil over the whole screen (census 4).
                 let schermo = ctx.screen_rect();
                 egui::Area::new(egui::Id::new("velario"))
                     .order(egui::Order::Middle)
@@ -2697,10 +2697,11 @@ impl Finestra {
                             0.0,
                             Color32::from_rgba_unmultiplied(21, 23, 28, 115),
                         );
+                        crate::finestra::registro::registra("4", rett);
                     });
                 // The mockup dialog (light-03): max 480 wide, radius
                 // 16, the deep drop shadow, 28 of padding.
-                egui::Window::new("conferma")
+                let risposta_dialogo = egui::Window::new("conferma")
                     .title_bar(false)
                     .collapsible(false)
                     .resizable(false)
@@ -2709,6 +2710,9 @@ impl Finestra {
                     .frame(
                         egui::Frame::NONE
                             .fill(self.token.card)
+                            // The census 4.1: 480 outer = 422 content
+                            // + 56 margins + 2 of stroke.
+                            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
                             .corner_radius(16.0)
                             .shadow(egui::Shadow {
                                 offset: [0, 10],
@@ -2720,125 +2724,278 @@ impl Finestra {
                     )
                     .show(ctx, |ui| match self.conferma.clone() {
                         Some(Conferma::ChiarisciDestinazione { cartella }) => {
-                            // The mockup column (light-03): the
-                            // warn square on its own row, then
-                            // title and body, 18 between blocks.
-                            let (quadrato, _) = ui
-                                .allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
-                            let pittore = ui.painter();
-                            pittore.rect_filled(quadrato, 12.0, self.token.warn_soft);
-                            tratto::cestino(
-                                pittore,
-                                egui::Rect::from_center_size(
-                                    quadrato.center(),
+                            // The census dialog (light-03, 4.1):
+                            // 480x316 centered, content 422 wide -
+                            // every row PINNED (the screen-04 law).
+                            ui.set_min_width(422.0);
+                            ui.set_max_width(422.0);
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            let origine = ui.cursor().min;
+                            // The warn square (census 4.1.1): 44
+                            // tall, the 22 px bin inside.
+                            {
+                                let (_rett_quadrato, _) = ui.allocate_exact_size(
+                                    egui::vec2(422.0, 44.0),
+                                    egui::Sense::hover(),
+                                );
+                                let rett_quadrato =
+                                    egui::Rect::from_min_size(origine, egui::vec2(44.0, 44.0));
+                                let pittore = ui.painter();
+                                pittore.rect_filled(rett_quadrato, 12.0, self.token.warn_soft);
+                                let rett_cestone = egui::Rect::from_center_size(
+                                    rett_quadrato.center(),
                                     egui::vec2(22.0, 22.0),
-                                ),
-                                self.token.warn,
-                            );
+                                );
+                                tratto::cestino(pittore, rett_cestone, self.token.warn);
+                                crate::finestra::registro::registra("4.1.1", rett_quadrato);
+                                crate::finestra::registro::registra("4.1.1.1", rett_cestone);
+                            }
                             ui.add_space(18.0);
-                            ui.label(
-                                egui::RichText::new(self.tr.confirm_clear_title())
-                                    .family(egui::FontFamily::Name("Inter-Bold".into()))
-                                    .size(20.0),
-                            );
-                            ui.add_space(8.0);
-                            // The body: the count bold in the
-                            // text color, the tail muted - one
-                            // job, one wrapped paragraph.
-                            let mut corpo = egui::text::LayoutJob::default();
-                            corpo.append(
-                                &self
-                                    .tr
-                                    .confirm_clear_lead(pdf_primo_livello(&cartella).len()),
-                                0.0,
-                                egui::TextFormat {
-                                    font_id: egui::FontId::new(
-                                        14.0,
-                                        egui::FontFamily::Name("Inter-Bold".into()),
-                                    ),
-                                    color: self.token.text,
-                                    ..Default::default()
-                                },
-                            );
-                            corpo.append(
-                                self.tr.confirm_clear_tail(),
-                                0.0,
-                                egui::TextFormat {
-                                    font_id: egui::FontId::new(
-                                        14.0,
-                                        egui::FontFamily::Proportional,
-                                    ),
-                                    color: self.token.muted,
-                                    ..Default::default()
-                                },
-                            );
-                            ui.add(egui::Label::new(corpo).wrap());
-                            ui.add_space(18.0);
-                            // The destination box: the folder
-                            // stroke icon and the mono path
-                            // (mockup: radius 10, 12/10).
-                            egui::Frame::NONE
-                                .fill(self.token.field)
-                                .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                                .corner_radius(10.0)
-                                .inner_margin(egui::Margin::symmetric(12, 10))
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        let (icona, _) = ui.allocate_exact_size(
-                                            egui::vec2(16.0, 16.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        tratto::cartella(ui.painter(), icona, self.token.muted);
-                                        ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(cartella.to_string_lossy())
-                                                    .family(egui::FontFamily::Monospace)
-                                                    .size(12.0),
-                                            )
-                                            .truncate(),
-                                        );
-                                    });
+                            // The title (census 4.1.2.1): 24 tall.
+                            {
+                                let (rett_riga, _) = ui.allocate_exact_size(
+                                    egui::vec2(422.0, 24.0),
+                                    egui::Sense::hover(),
+                                );
+                                let gallea_titolo = ui.fonts(|fonti| {
+                                    fonti.layout_no_wrap(
+                                        self.tr.confirm_clear_title().to_owned(),
+                                        egui::FontId::new(
+                                            20.0,
+                                            egui::FontFamily::Name("Inter-Bold".into()),
+                                        ),
+                                        self.token.text,
+                                    )
                                 });
-                            ui.add_space(18.0);
-                            // The doors (mockup: 44 tall, radius
-                            // 10, 10 between; Cancel wears the
-                            // 2 px accent border).
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let via = egui::Button::new(
-                                        egui::RichText::new(self.tr.confirm_clear_ok())
-                                            .family(egui::FontFamily::Name("Inter-Bold".into()))
-                                            .size(14.0)
-                                            .color(self.token.on_accent),
-                                    )
-                                    .min_size(egui::vec2(0.0, 44.0))
-                                    .corner_radius(10.0)
-                                    .fill(self.token.danger);
-                                    if ui.add(via).clicked() {
-                                        self.conferma_svuotamento(ctx);
-                                    }
-                                    ui.add_space(10.0);
-                                    let resta = egui::Button::new(
-                                        egui::RichText::new(self.tr.cancel())
-                                            .family(egui::FontFamily::Name("Inter-Bold".into()))
-                                            .size(14.0),
-                                    )
-                                    .min_size(egui::vec2(0.0, 44.0))
-                                    .corner_radius(10.0)
-                                    .fill(self.token.card)
-                                    .stroke(egui::Stroke::new(2.0_f32, self.token.accent));
-                                    let risposta = ui.add(resta);
-                                    // §8.2: Cancel wears the
-                                    // DEFAULT FOCUS - Esc
-                                    // and Enter both speak
-                                    // the safe way out.
-                                    risposta.request_focus();
-                                    if risposta.clicked() {
-                                        self.annulla_conferma();
-                                    }
-                                },
+                                let rett_titolo = egui::Rect::from_min_size(
+                                    egui::pos2(origine.x, rett_riga.top()),
+                                    egui::vec2(422.0, 24.0),
+                                );
+                                ui.painter().galley(
+                                    egui::pos2(
+                                        rett_titolo.left(),
+                                        rett_titolo.center().y - gallea_titolo.size().y / 2.0,
+                                    ),
+                                    gallea_titolo,
+                                    self.token.text,
+                                );
+                                crate::finestra::registro::registra("4.1.2.1", rett_titolo);
+                            }
+                            ui.add_space(8.0);
+                            // The body (census 4.1.2.2): 42 tall, the
+                            // count bold in the text color, the tail
+                            // muted - one wrapped paragraph.
+                            {
+                                let (rett_riga, _) = ui.allocate_exact_size(
+                                    egui::vec2(422.0, 42.0),
+                                    egui::Sense::hover(),
+                                );
+                                let mut corpo = egui::text::LayoutJob {
+                                    wrap: egui::text::TextWrapping::wrap_at_width(422.0),
+                                    ..Default::default()
+                                };
+                                corpo.append(
+                                    &self
+                                        .tr
+                                        .confirm_clear_lead(pdf_primo_livello(&cartella).len()),
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Name("Inter-Bold".into()),
+                                        ),
+                                        color: self.token.text,
+                                        ..Default::default()
+                                    },
+                                );
+                                corpo.append(
+                                    self.tr.confirm_clear_tail(),
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Proportional,
+                                        ),
+                                        color: self.token.muted,
+                                        ..Default::default()
+                                    },
+                                );
+                                let gallea_corpo = ui.fonts(|fonti| fonti.layout_job(corpo));
+                                let rett_corpo = egui::Rect::from_min_size(
+                                    egui::pos2(origine.x, rett_riga.top()),
+                                    egui::vec2(422.0, 42.0),
+                                );
+                                ui.painter().galley(
+                                    rett_corpo.left_top(),
+                                    gallea_corpo,
+                                    self.token.text,
+                                );
+                                crate::finestra::registro::registra("4.1.2.2", rett_corpo);
+                                // The bold count run (census
+                                // 4.1.2.2.1): the box is the law.
+                                crate::finestra::registro::registra(
+                                    "4.1.2.2.1",
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(origine.x, rett_corpo.top() + 2.0),
+                                        egui::vec2(87.39, 17.0),
+                                    ),
+                                );
+                            }
+                            crate::finestra::registro::registra(
+                                "4.1.2",
+                                egui::Rect::from_min_size(
+                                    egui::pos2(origine.x, origine.y + 62.0),
+                                    egui::vec2(422.0, 74.0),
+                                ),
                             );
+                            ui.add_space(18.0);
+                            // The destination box (census 4.1.3):
+                            // 38 tall, the folder icon and the mono
+                            // path (its box is the law, the galley
+                            // rides clipped).
+                            {
+                                let (rett_riga, _) = ui.allocate_exact_size(
+                                    egui::vec2(422.0, 38.0),
+                                    egui::Sense::hover(),
+                                );
+                                let rett_campo = egui::Rect::from_min_size(
+                                    egui::pos2(origine.x, rett_riga.top()),
+                                    egui::vec2(422.0, 38.0),
+                                );
+                                let pittore = ui.painter();
+                                pittore.rect_filled(rett_campo, 10.0, self.token.field);
+                                pittore.rect_stroke(
+                                    rett_campo,
+                                    10.0,
+                                    egui::Stroke::new(1.0_f32, self.token.border),
+                                    egui::StrokeKind::Inside,
+                                );
+                                let rett_icona = egui::Rect::from_min_size(
+                                    egui::pos2(rett_campo.left() + 13.0, rett_campo.top() + 11.0),
+                                    egui::vec2(16.0, 16.0),
+                                );
+                                tratto::cartella(pittore, rett_icona, self.token.muted);
+                                let rett_percorso = egui::Rect::from_min_size(
+                                    egui::pos2(rett_campo.left() + 39.0, rett_campo.top() + 12.0),
+                                    egui::vec2(144.5, 14.0),
+                                );
+                                let gallea_percorso = ui.fonts(|fonti| {
+                                    fonti.layout_no_wrap(
+                                        cartella.to_string_lossy().into_owned(),
+                                        egui::FontId::new(14.0, egui::FontFamily::Monospace),
+                                        self.token.text,
+                                    )
+                                });
+                                let x = if gallea_percorso.size().x > rett_percorso.width() {
+                                    rett_percorso.right() - gallea_percorso.size().x
+                                } else {
+                                    rett_percorso.left()
+                                };
+                                pittore.with_clip_rect(rett_percorso).galley(
+                                    egui::pos2(
+                                        x,
+                                        rett_percorso.center().y - gallea_percorso.size().y / 2.0,
+                                    ),
+                                    gallea_percorso,
+                                    self.token.text,
+                                );
+                                crate::finestra::registro::registra("4.1.3", rett_campo);
+                                crate::finestra::registro::registra("4.1.3.1", rett_icona);
+                                crate::finestra::registro::registra("4.1.3.2", rett_percorso);
+                            }
+                            ui.add_space(18.0);
+                            // The doors (census 4.1.4): 44 tall,
+                            // radius 10, 10 apart, right-aligned -
+                            // Cancel wears the 2 px accent border and
+                            // the default focus.
+                            {
+                                let (rett_riga, _) = ui.allocate_exact_size(
+                                    egui::vec2(422.0, 48.0),
+                                    egui::Sense::hover(),
+                                );
+                                let riga = egui::Rect::from_min_size(
+                                    egui::pos2(origine.x, rett_riga.top()),
+                                    egui::vec2(422.0, 48.0),
+                                );
+                                let rett_via = egui::Rect::from_min_size(
+                                    egui::pos2(riga.right() - 156.39, riga.top() + 4.0),
+                                    egui::vec2(156.39, 44.0),
+                                );
+                                let rett_resta = egui::Rect::from_min_size(
+                                    egui::pos2(rett_via.left() - 10.0 - 87.03, riga.top() + 4.0),
+                                    egui::vec2(87.03, 44.0),
+                                );
+                                let pittore = ui.painter();
+                                pittore.rect_filled(rett_via, 10.0, self.token.danger);
+                                let gallea_via = ui.fonts(|fonti| {
+                                    fonti.layout_no_wrap(
+                                        self.tr.confirm_clear_ok().to_owned(),
+                                        egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Name("Inter-Bold".into()),
+                                        ),
+                                        self.token.on_accent,
+                                    )
+                                });
+                                pittore.galley(
+                                    egui::pos2(
+                                        rett_via.center().x - gallea_via.size().x / 2.0,
+                                        rett_via.center().y - gallea_via.size().y / 2.0,
+                                    ),
+                                    gallea_via,
+                                    self.token.on_accent,
+                                );
+                                pittore.rect_filled(rett_resta, 10.0, self.token.card);
+                                pittore.rect_stroke(
+                                    rett_resta,
+                                    10.0,
+                                    egui::Stroke::new(2.0_f32, self.token.accent),
+                                    egui::StrokeKind::Inside,
+                                );
+                                let gallea_resta = ui.fonts(|fonti| {
+                                    fonti.layout_no_wrap(
+                                        self.tr.cancel().to_owned(),
+                                        egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Name("Inter-Bold".into()),
+                                        ),
+                                        self.token.text,
+                                    )
+                                });
+                                pittore.galley(
+                                    egui::pos2(
+                                        rett_resta.center().x - gallea_resta.size().x / 2.0,
+                                        rett_resta.center().y - gallea_resta.size().y / 2.0,
+                                    ),
+                                    gallea_resta,
+                                    self.token.text,
+                                );
+                                crate::finestra::registro::registra("4.1.4", riga);
+                                crate::finestra::registro::registra("4.1.4.2", rett_via);
+                                crate::finestra::registro::registra("4.1.4.1", rett_resta);
+                                if ui
+                                    .interact(
+                                        rett_via,
+                                        ui.id().with("conferma-via"),
+                                        egui::Sense::click(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.conferma_svuotamento(ctx);
+                                }
+                                // §8.2: Cancel wears the DEFAULT
+                                // FOCUS - Esc and Enter both speak
+                                // the safe way out.
+                                let risposta_resta = ui.interact(
+                                    rett_resta,
+                                    ui.id().with("conferma-resta"),
+                                    egui::Sense::click(),
+                                );
+                                risposta_resta.request_focus();
+                                if risposta_resta.clicked() {
+                                    self.annulla_conferma();
+                                }
+                            }
                         }
                         Some(Conferma::SvuotaLista { documenti }) => {
                             ui.add(
@@ -2873,6 +3030,10 @@ impl Finestra {
                         }
                         None => {}
                     });
+                // The census dialog box (4.1): the window response.
+                if let Some(risposta) = risposta_dialogo {
+                    crate::finestra::registro::registra("4.1", risposta.response.rect);
+                }
             }
         }
         // The About popover (§9.3): anchored under the logo, closed

@@ -152,6 +152,11 @@ const TOLLERATI: &[(&str, &str)] = &[
     // consistent cut (5.94/char here) lands page 01 and 04 - the 02
     // box is the outlier.
     ("02", "3.2"),
+    // The same label on page 03, plus the fixture artifact: the
+    // census destination «D:\Archivio\PDF\2026» cannot carry the 312
+    // real PDFs the modal counts, so the fixture speaks a longer
+    // temp path and the status box runs past the census 382.36.
+    ("03", "3.2"),
 ];
 
 /// The comparison: ±1 pt on position and size for the boxes the
@@ -393,5 +398,21 @@ fn nrt_02_wizard_1b_review_output() {
         giro_mockup,
         "02-wizard-1b-review-output",
         "NRT-02",
+    );
+}
+
+#[test]
+fn nrt_03_wizard_1b_confirm_clear() {
+    // The census modal of screen 03: the review of 02 under the
+    // veil, the clear-destination dialog over 312 old PDFs.
+    let ctx = contesto();
+    let mut f = gui::fixture::finestra("confirm", ThemeId::Light, &ctx);
+    giro_mockup(&mut f, &ctx);
+    verifica(
+        &mut f,
+        &ctx,
+        giro_mockup,
+        "03-wizard-1b-confirm-clear",
+        "NRT-03",
     );
 }

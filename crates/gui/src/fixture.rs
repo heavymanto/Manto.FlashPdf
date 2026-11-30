@@ -88,6 +88,7 @@ pub const SCHEMI: &[&str] = &[
     "converting",
     "summary",
     "review",
+    "confirm",
 ];
 
 /// A fixture command parsed from the command line:
@@ -180,6 +181,14 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
                 .add_paths(&pianta_review())
                 .expect("the census joins");
         }
+        // The census dataset of screen 03: the review state of 02
+        // with the clear-destination modal open (the destination
+        // carries 312 old PDFs).
+        "confirm" => {
+            sessione
+                .add_paths(&pianta_review())
+                .expect("the census joins");
+        }
         // The review (and its confirm modal), the single screen, the
         // converting card and the summary all live over the census.
         _ => {
@@ -229,6 +238,21 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
             std::fs::write(due.join("uno.pdf"), b"old pdf").expect("the pdf writes");
             std::fs::write(due.join("due.pdf"), b"old pdf").expect("the pdf writes");
             f.uscita_scelta(&due);
+            f.imposta_svuota_destinazione(true);
+            f.apri_conferma_svuotamento();
+        }
+        "confirm" => {
+            // The census modal of screen 03: the destination carries
+            // the 312 old PDFs the body counts.
+            let trefettoria =
+                std::env::temp_dir().join(format!("manto-fixture-pdf-312-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&trefettoria);
+            std::fs::create_dir_all(&trefettoria).expect("the pdf fixture builds");
+            for i in 0..312 {
+                std::fs::write(trefettoria.join(format!("vecchio_{i:03}.pdf")), b"old pdf")
+                    .expect("the pdf writes");
+            }
+            f.uscita_scelta(&trefettoria);
             f.imposta_svuota_destinazione(true);
             f.apri_conferma_svuotamento();
         }
