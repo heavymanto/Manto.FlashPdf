@@ -102,19 +102,17 @@ fn cell(tcpr: &str, content: &str) -> String {
 /// The fixture table: grid [4000, 4000], declared cell margins
 /// 0/108/0/108, no indent (the border edge at the margin).
 fn table(rows: &[String]) -> String {
-    let mut xml = String::from(
-        concat!(
-            r#"<w:tbl><w:tblPr>"#,
-            r#"<w:tblLayout w:type="fixed"/>"#,
-            r#"<w:tblCellMar>"#,
-            r#"<w:top w:w="0" w:type="dxa"/>"#,
-            r#"<w:left w:w="108" w:type="dxa"/>"#,
-            r#"<w:bottom w:w="0" w:type="dxa"/>"#,
-            r#"<w:right w:w="108" w:type="dxa"/>"#,
-            r#"</w:tblCellMar></w:tblPr>"#,
-            r#"<w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>"#,
-        ),
-    );
+    let mut xml = String::from(concat!(
+        r#"<w:tbl><w:tblPr>"#,
+        r#"<w:tblLayout w:type="fixed"/>"#,
+        r#"<w:tblCellMar>"#,
+        r#"<w:top w:w="0" w:type="dxa"/>"#,
+        r#"<w:left w:w="108" w:type="dxa"/>"#,
+        r#"<w:bottom w:w="0" w:type="dxa"/>"#,
+        r#"<w:right w:w="108" w:type="dxa"/>"#,
+        r#"</w:tblCellMar></w:tblPr>"#,
+        r#"<w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>"#,
+    ));
     xml.push_str(&rows.concat());
     xml.push_str("</w:tbl>");
     xml
@@ -262,11 +260,14 @@ fn paragraph_after_the_table_anchors_at_the_content_bottom() {
     // the following part paragraph anchors at 580 + 176 = 756 on the
     // ordinary part filo (x = 720 + 2).
     let dir = TempDir::new("hf-tbl-tail");
-    let header = part("hdr", &format!(
-        "{}<w:p>{}</w:p>",
-        table(&[row("aaaa", "bbbb")]),
-        text_run("cccc")
-    ));
+    let header = part(
+        "hdr",
+        &format!(
+            "{}<w:p>{}</w:p>",
+            table(&[row("aaaa", "bbbb")]),
+            text_run("cccc")
+        ),
+    );
     let spec = base(&["Corpo"]).with_header(&header);
     let composed = compose(&dir, &spec);
     assert_eq!(composed.decision, FallbackDecision::Convert);
@@ -316,6 +317,8 @@ fn nested_table_in_a_part_cell_stays_honest() {
                 && reason.contains("word/header1.xml")),
         "the nested part-table cell keeps its honest reason, found: {found:?}"
     );
-    // The host table's own paragraphs still place.
-    assert_eq!(xs_at(&composed.document.pages[0], 536), vec![4830]);
+    // The host table's own paragraphs still place - the host cell's
+    // paragraph anchors at the content top bare (the L-BEFORE law
+    // reads `cb == 0`, and the nested table opened the cell).
+    assert_eq!(xs_at(&composed.document.pages[0], 536), vec![830, 4830]);
 }
