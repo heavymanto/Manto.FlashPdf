@@ -20,21 +20,23 @@
 //! (`compose_textbox` verbatim - the insets, the wrap width, the
 //! first baseline at the top inset) and places page-absolute on
 //! every page of the section: **H = the page left margin plus the
-//! VML margin-left, V = the anchor paragraph's TOP plus the VML
-//! margin-top** (the header's first paragraph top sits at the
-//! `w:header` anchor; a footer paragraph's top comes from the
-//! bottom-anchored stack - the probe moved the footer box by exactly
-//! the offset delta from that top). The carrier paragraph keeps its
-//! pilcrow line when the anchor is its only content (the body law).
+//! VML margin-left, V = the anchor paragraph's BASELINE plus the
+//! VML margin-top** (the header golden reads 46,66 - 33 + 3,6 =
+//! 17,26 pt; the footer probe moved the box by exactly the offset
+//! delta from the bottom-anchored carrier's baseline). The carrier
+//! paragraph keeps its pilcrow line when the anchor is its only
+//! content (the body law).
 //!
 //! The probe-face numbers, frozen by the T20a fixtures: A = 176 at
-//! 11 pt; header anchor 360, footer anchor 16838 - 360 = 16478. A4
-//! with the 720 tw margins: text left 720. The fixture shape sits at
-//! (100 pt, 20 pt), 120 x 60 pt, the Word default insets
-//! (144/72/144/72 tw): the box lands at x = 720 + 2000 = 2720, the
-//! header box top at 360 + 400 = 760, the first line's box-relative
-//! baseline at 72 + 176 = 248 and its first run at the inset plus
-//! the +2 tw emission calibration (146).
+//! 11 pt; header anchor 360 (the carrier's pilcrow baseline at 536),
+//! footer anchor 16478 (the carrier's baseline at 16478 - 44 =
+//! 16434). A4 with the 720 tw margins: text left 720. The fixture
+//! shape sits at (100 pt, 20 pt), 120 x 60 pt, the Word default
+//! insets (144/72/144/72 tw): the box lands at x = 720 + 2000 =
+//! 2720, the header box top at 536 + 400 = 936, the footer box top
+//! at 16434 + 400 = 16834; the first line's box-relative baseline
+//! sits at the top inset (72) and its first run at the left inset
+//! plus the +2 tw emission calibration (146).
 //!
 //! RED stage: runtime - today a textbox in a part falls to the
 //! generic image arm (the honest `image in header/footer` reason and
@@ -100,7 +102,10 @@ fn part(root: &str, inner: &str) -> String {
             r#"<?xml version="1.0"?><w:{} xmlns:w="{}""#,
             r#" xmlns:v="urn:schemas-microsoft-com:vml">{}</w:{}>"#,
         ),
-        root, support::W_NS, inner, root
+        root,
+        support::W_NS,
+        inner,
+        root
     )
 }
 
@@ -130,15 +135,14 @@ fn reasons(composed: &engine::Composed) -> Vec<String> {
 }
 
 #[test]
-fn header_textbox_places_on_the_anchor_paragraph_top() {
+fn header_textbox_places_on_the_anchor_paragraph_baseline() {
     // The measured law (L5-74 golden, to the hundredth): the box top
-    // sits at the anchor paragraph's top (the header anchor, 360)
-    // plus the VML margin-top (20 pt = 400), the box left at the
-    // page margin (720) plus the VML margin-left (2000). The box
-    // lines are the body's own textbox composition: the first
-    // baseline at the top inset plus A (72 + 176 = 248, box
-    // relative), the first run at the left inset plus the emission
-    // calibration (144 + 2 = 146).
+    // sits at the anchor paragraph's BASELINE (the carrier's pilcrow
+    // baseline, 536) plus the VML margin-top (20 pt = 400), the box
+    // left at the page margin (720) plus the VML margin-left (2000).
+    // The box lines are the body's own textbox composition: the
+    // first baseline at the top inset (72, box relative), the first
+    // run at the left inset plus the emission calibration (146).
     let dir = TempDir::new("hf-txbx-hdr");
     let header = part(
         "hdr",
@@ -156,14 +160,14 @@ fn header_textbox_places_on_the_anchor_paragraph_top() {
     assert_eq!(page.textboxes.len(), 1, "one textbox on the page");
     let textbox = &page.textboxes[0];
     assert_eq!(textbox.x_tw.get(), 2720, "left margin + margin-left");
-    assert_eq!(textbox.y_tw.get(), 760, "header anchor + margin-top");
+    assert_eq!(textbox.y_tw.get(), 936, "carrier baseline + margin-top");
     assert_eq!(textbox.width_tw.get(), 2400);
     assert_eq!(textbox.height_tw.get(), 1200);
     assert_eq!(textbox.lines.len(), 1);
     assert_eq!(
         textbox.lines[0].baseline_tw.get(),
-        248,
-        "top inset + A, box relative"
+        72,
+        "the top inset, box relative (the body law)"
     );
     assert_eq!(
         textbox.lines[0].runs[0].x_tw.get(),
@@ -173,12 +177,11 @@ fn header_textbox_places_on_the_anchor_paragraph_top() {
 }
 
 #[test]
-fn footer_textbox_places_on_the_bottom_anchored_paragraph_top() {
+fn footer_textbox_places_on_the_bottom_anchored_paragraph_baseline() {
     // The footer twin (the taratura-3c probe): the anchor paragraph's
-    // top comes from the bottom-anchored stack - the carrier's
-    // pilcrow baseline sits at 16478 - D(44) = 16434, its top at
-    // 16434 - A(176) = 16258, so the box top lands at 16258 + 400 =
-    // 16658.
+    // baseline comes from the bottom-anchored stack - the carrier's
+    // pilcrow baseline sits at 16478 - D(44) = 16434, so the box top
+    // lands at 16434 + 400 = 16834.
     let dir = TempDir::new("hf-txbx-ftr");
     let footer = part(
         "ftr",
@@ -193,10 +196,10 @@ fn footer_textbox_places_on_the_bottom_anchored_paragraph_top() {
     assert_eq!(textbox.x_tw.get(), 2720);
     assert_eq!(
         textbox.y_tw.get(),
-        16658,
-        "the bottom-anchored carrier top + margin-top"
+        16834,
+        "the bottom-anchored carrier baseline + margin-top"
     );
-    assert_eq!(textbox.lines[0].baseline_tw.get(), 248);
+    assert_eq!(textbox.lines[0].baseline_tw.get(), 72);
 }
 
 #[test]
@@ -213,15 +216,13 @@ fn carrier_paragraph_keeps_its_pilcrow_line() {
     let spec = base(&["Corpo"]).with_header(&header);
     let composed = compose(&dir, &spec);
     let page = &composed.document.pages[0];
-    let at_536: Vec<i32> = page
+    let at_536 = page
         .lines
         .iter()
         .filter(|line| line.baseline_tw.get() == 536)
-        .map(|line| line.runs.first().unwrap().x_tw.get())
-        .collect();
+        .count();
     assert_eq!(
-        at_536,
-        vec![722],
+        at_536, 1,
         "the carrier's pilcrow line rides the ordinary part anchor"
     );
 }

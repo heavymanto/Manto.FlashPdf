@@ -51,7 +51,8 @@ fn rels(entries: &[(&str, &str, &str)]) -> String {
 
 /// The VML shape of the fixtures: absolute at (100 pt, 20 pt), 120 x
 /// 60 pt, default insets (144/72/144/72 tw).
-const SHAPE_STYLE: &str = "position:absolute;margin-left:100pt;margin-top:20pt;width:120pt;height:60pt";
+const SHAPE_STYLE: &str =
+    "position:absolute;margin-left:100pt;margin-top:20pt;width:120pt;height:60pt";
 
 /// One `w:pict` VML textbox carrying one text paragraph.
 fn pict_textbox(text: &str) -> String {
@@ -77,8 +78,7 @@ fn hdr(inner: &str) -> String {
             r#" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">"#,
             r#"{}</w:hdr>"#,
         ),
-        W_NS,
-        inner
+        W_NS, inner
     )
 }
 
@@ -143,24 +143,26 @@ fn alternate_content_fallback_pict_parses_as_a_textbox() {
         &rels(&[("rId7", "header", "header1.xml")]),
         &[("word/header1.xml", header.as_str())],
     );
-    let textbox = first_textbox(&document)
-        .unwrap_or_else(|| panic!("the fallback pict parses as a textbox"));
+    let textbox =
+        first_textbox(&document).unwrap_or_else(|| panic!("the fallback pict parses as a textbox"));
     assert_eq!(
         textbox.position.left_tw, 2000,
         "margin-left 100 pt reads as 2000 tw"
     );
-    assert_eq!(textbox.position.top_tw, 400, "margin-top 20 pt reads as 400 tw");
+    assert_eq!(
+        textbox.position.top_tw, 400,
+        "margin-top 20 pt reads as 400 tw"
+    );
     assert_eq!(textbox.position.width_tw, 2400);
     assert_eq!(textbox.position.height_tw, 1200);
-    assert_eq!(textbox.position.inset_left_tw, 144, "the Word default insets");
+    assert_eq!(
+        textbox.position.inset_left_tw, 144,
+        "the Word default insets"
+    );
     assert_eq!(textbox.position.inset_top_tw, 72);
     assert_eq!(textbox.paragraphs.len(), 1);
     assert!(
-        locations(
-            &document,
-            &Feature::Other("mc:AlternateContent".to_owned())
-        )
-        .is_empty(),
+        locations(&document, &Feature::Other("mc:AlternateContent".to_owned())).is_empty(),
         "the wrapper itself reports nothing"
     );
 }
@@ -179,10 +181,7 @@ fn alternate_content_without_a_fallback_pict_stays_honest() {
         &[("word/header1.xml", header.as_str())],
     );
     assert_eq!(
-        locations(
-            &document,
-            &Feature::Other("mc:AlternateContent".to_owned())
-        ),
+        locations(&document, &Feature::Other("mc:AlternateContent".to_owned())),
         vec!["word/header1.xml"]
     );
 }

@@ -287,6 +287,17 @@ pub(crate) fn parse_run(
                     "w:pict" => {
                         parse_pict(scanner, context, empty, &mut run)?;
                     }
+                    // DOCX-NEW causa 3c (law L-HFTXBX): the wrapper
+                    // offers the same shape twice - the DrawingML
+                    // choice LibreOffice renders and the VML
+                    // fallback of the T22f vocabulary. The two carry
+                    // the same geometry on every measured document
+                    // (the L5-74 probe: 122,25/-16,55 pt on both
+                    // sides), so the fallback's pict parses with the
+                    // body's own law and the choice skips whole.
+                    "mc:AlternateContent" => {
+                        parse_alternate_content(scanner, context, empty, &mut run)?;
+                    }
                     // DOCX-NEW causa 3a (law L-PTAB): the positional
                     // tab enters the vocabulary for the measured
                     // shape only - `relativeTo=margin` with a `center`
@@ -1140,6 +1151,58 @@ fn parse_pict(
         run.content.push(RunContent::Textbox(textbox));
     } else {
         context.note_unsupported(feature_other("w:pict"));
+    }
+    Ok(())
+}
+
+/// Parse an `mc:AlternateContent` (DOCX-NEW causa 3c, law L-HFTXBX):
+/// the fallback's VML `w:pict` is the measured vocabulary (T22f) -
+/// the DrawingML choice skips whole (its geometry equals the
+/// fallback's on every measured document). A wrapper with no usable
+/// fallback pict keeps the honest generic reason.
+fn parse_alternate_content(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    run: &mut Run,
+) -> Result<(), ModelError> {
+    if empty {
+        context.note_unsupported(feature_other("mc:AlternateContent"));
+        return Ok(());
+    }
+    let depth = scanner.depth;
+    let mut found_pict = false;
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    // The DrawingML half: outside the vocabulary, the
+                    // fallback carries the same geometry.
+                    "mc:Choice" => {
+                        scanner.skip_content(element_empty)?;
+                    }
+                    // The VML half: transparent - the `w:pict` inside
+                    // hits the pict law below.
+                    "mc:Fallback" => {}
+                    "w:pict" => {
+                        parse_pict(scanner, context, element_empty, run)?;
+                        found_pict = true;
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(element_empty)?;
+                    }
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    if !found_pict {
+        context.note_unsupported(feature_other("mc:AlternateContent"));
     }
     Ok(())
 }
