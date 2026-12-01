@@ -197,6 +197,15 @@ pub(crate) fn parse_run(
                         run.content.push(RunContent::EndnoteRef(FootnoteId(id)));
                         scanner.skip_content(empty)?;
                     }
+                    // DOCX-NEW causa 8 (law L-NOTEREF-BENIGN): the
+                    // auto-number markers INSIDE the note parts -
+                    // the number renders through the T21b synthetic
+                    // mark, the element is inert (counted, never a
+                    // reason).
+                    "w:footnoteRef" | "w:endnoteRef" => {
+                        context.note_skipped(element.name().as_ref());
+                        scanner.skip_content(empty)?;
+                    }
                     "w:fldChar" => {
                         match scanner.attribute(&element, "w:fldCharType")?.as_deref() {
                             Some("begin") => {
@@ -324,6 +333,32 @@ pub(crate) fn parse_run(
                                 }
                                 _ => {
                                     context.note_unsupported(feature_other("w:ptab"));
+                                }
+                            }
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    // DOCX-NEW causa 8 (law L-SYM): the symbol
+                    // character enters the vocabulary - the hex
+                    // `w:char` renders verbatim as one Unicode
+                    // codepoint in the declared `w:font` family
+                    // (the golden master law, measured on L3-112 /
+                    // L5-128). A malformed element keeps the honest
+                    // generic reason.
+                    "w:sym" => {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
+                            let family = scanner.attribute(&element, "w:font")?;
+                            let codepoint = scanner
+                                .attribute(&element, "w:char")?
+                                .as_deref()
+                                .and_then(|value| u32::from_str_radix(value.trim(), 16).ok());
+                            match (family, codepoint) {
+                                (Some(family), Some(codepoint)) if !family.is_empty() => {
+                                    run.content.push(RunContent::Symbol { family, codepoint });
+                                }
+                                _ => {
+                                    context.note_unsupported(feature_other("w:sym"));
                                 }
                             }
                         }
@@ -840,6 +875,12 @@ pub(crate) fn parse_rpr(
                     }
                     "w:i" => {
                         run.props.italic = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
+                    // DOCX-NEW causa 8 (law L-CAPS): the run text
+                    // uppercases at composition.
+                    "w:caps" => {
+                        run.props.caps = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
                     "w:u" => {

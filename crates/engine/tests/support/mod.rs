@@ -845,6 +845,49 @@ pub fn png(width: u32, height: u32, color_type: u8, row: &[u8]) -> Vec<u8> {
     png_from_raw(width, height, color_type, &raw)
 }
 
+/// A palette PNG (DOCX-NEW causa 8, law L-PPAL): colortype 3, the
+/// given bit depth (1/2/4/8), a PLTE of RGB entries, an optional
+/// tRNS alpha table, and one scanline of palette indices per row
+/// (MSB-first packing at sub-byte depths, filter 0).
+pub fn palette_png(
+    width: u32,
+    height: u32,
+    depth: u8,
+    palette: &[(u8, u8, u8)],
+    trns: Option<&[u8]>,
+    indices: &[u8],
+) -> Vec<u8> {
+    let per_byte = 8 / depth as usize;
+    let row_bytes = (width as usize + per_byte - 1) / per_byte;
+    let mut raw = Vec::with_capacity(height as usize * (1 + row_bytes));
+    for y in 0..height as usize {
+        raw.push(0); // filter: none
+        raw.extend_from_slice(&indices[y * row_bytes..(y + 1) * row_bytes]);
+    }
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.push(depth);
+    ihdr.push(3); // color type: palette
+    ihdr.push(0);
+    ihdr.push(0);
+    ihdr.push(0);
+    let mut plte = Vec::with_capacity(palette.len() * 3);
+    for (r, g, b) in palette {
+        plte.extend_from_slice(&[*r, *g, *b]);
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    out.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+    out.extend_from_slice(&png_chunk(b"PLTE", &plte));
+    if let Some(alpha) = trns {
+        out.extend_from_slice(&png_chunk(b"tRNS", alpha));
+    }
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    out
+}
+
 /// The chunk assembly shared by the PNG builders: signature, IHDR
 /// (8-bit depth, the given color type and interlace flag), one IDAT
 /// of the (already filtered) raw scanline stream, IEND.

@@ -198,6 +198,10 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     let mut color_type = 0u8;
     let mut interlace = 0u8;
     let mut saw_ihdr = false;
+    // DOCX-NEW causa 8 (law L-PPAL): the palette channel - the PLTE
+    // entries and the tRNS alpha table of a color-type-3 image.
+    let mut palette: Option<Vec<(u8, u8, u8)>> = None;
+    let mut trns: Option<Vec<u8>> = None;
     let mut idat = Vec::new();
     let mut cursor = SIGNATURE.len();
     while cursor + 8 <= bytes.len() {
@@ -227,8 +231,24 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
                 interlace = data[12];
                 saw_ihdr = true;
             }
-            b"PLTE" => return Err("png: palette".to_string()),
-            b"tRNS" => return Err("png: transparency".to_string()),
+            b"PLTE" => {
+                if color_type == 3 {
+                    // One to 256 RGB entries, byte-aligned.
+                    if data.is_empty() || !data.len().is_multiple_of(3) || data.len() / 3 > 256 {
+                        return Err("png: bad palette".to_string());
+                    }
+                    palette = Some(data.chunks(3).map(|c| (c[0], c[1], c[2])).collect());
+                } else {
+                    return Err("png: palette".to_string());
+                }
+            }
+            b"tRNS" => {
+                if color_type == 3 {
+                    trns = Some(data.to_vec());
+                } else {
+                    return Err("png: transparency".to_string());
+                }
+            }
             b"IDAT" => idat.extend_from_slice(data),
             b"IEND" => break,
             _ => {}
@@ -237,15 +257,23 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     if !saw_ihdr {
         return Err("png: no IHDR".to_string());
     }
-    if !matches!(color_type, 2 | 6) {
+    if !matches!(color_type, 2 | 3 | 6) {
         return Err(format!("png: color type {color_type}"));
     }
-    if depth != 8 {
+    // The palette channel admits the sub-byte depths (1/2/4/8);
+    // the truecolor channels stay 8-bit (the measured vocabulary).
+    if color_type == 3 {
+        if !matches!(depth, 1 | 2 | 4 | 8) {
+            return Err(format!("png: bit depth {depth}"));
+        }
+    } else if depth != 8 {
         return Err(format!("png: bit depth {depth}"));
     }
     if interlace != 0 && color_type != 6 {
         // The passthrough channel cannot carry interlaced data
-        // (declared lacuna, T28x-b): only the RGBA decode does.
+        // (declared lacuna, T28x-b): only the RGBA decode does; the
+        // interlaced PALETTE form stays honest too (zero instances
+        // in the corpus and the campaign).
         return Err("png: interlaced".to_string());
     }
     if idat.is_empty() {
@@ -253,10 +281,15 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
     }
     let pixels = if color_type == 2 {
         PngPixels::PassthroughIdat(idat)
-    } else if interlace == 0 {
-        decode_rgba(width, height, &idat)?
+    } else if color_type == 6 {
+        if interlace == 0 {
+            decode_rgba(width, height, &idat)?
+        } else {
+            decode_rgba_adam7(width, height, &idat)?
+        }
     } else {
-        decode_rgba_adam7(width, height, &idat)?
+        let palette = palette.ok_or_else(|| "png: palette".to_owned())?;
+        decode_palette(width, height, depth, &idat, &palette, trns.as_deref())?
     };
     Ok(PngImage {
         width_px: width,
@@ -301,7 +334,7 @@ fn decode_rgba(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, String
         cursor += 1;
         let row = &mut raw[cursor..cursor + stride];
         cursor += stride;
-        unfilter_row(filter, row, &prev);
+        unfilter_row(filter, row, &prev, 4);
         let mut x = 0usize;
         while x < stride {
             rgb.extend_from_slice(&row[x..x + 3]);
@@ -309,6 +342,76 @@ fn decode_rgba(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, String
             opaque = opaque && a == 0xFF;
             alpha.push(a);
             x += 4;
+        }
+        prev.copy_from_slice(row);
+    }
+    Ok(PngPixels::SplitPlanes {
+        rgb,
+        alpha: if opaque { None } else { Some(alpha) },
+    })
+}
+
+/// The palette decode (DOCX-NEW causa 8, law L-PPAL): the IDAT
+/// unfilters at `bpp = 1` (one byte per pixel whatever the bit
+/// depth, RFC 2083 §5), the indices unpack MSB-first at sub-byte
+/// depths, and every index maps through the PLTE to its RGB entry
+/// with the tRNS alpha (255 beyond the table). The output is the
+/// same SplitPlanes the RGBA decode produces. The expected raw
+/// size is checked against the guard BEFORE the inflate.
+fn decode_palette(
+    width: u32,
+    height: u32,
+    depth: u8,
+    idat: &[u8],
+    palette: &[(u8, u8, u8)],
+    trns: Option<&[u8]>,
+) -> Result<PngPixels, String> {
+    let per_byte = 8 / depth as usize;
+    let stride = u64::from(width) * u64::from(depth) / 8
+        + u64::from(u64::from(width) * u64::from(depth) % 8 != 0);
+    let expected = u64::from(height) * (1 + stride);
+    if expected > MAX_DECODED_BYTES {
+        return Err("png: image data too large".to_string());
+    }
+    let stride = stride as usize;
+    let expected = expected as usize;
+    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    let mut raw = Vec::with_capacity(expected);
+    use std::io::Read;
+    inflater
+        .read_to_end(&mut raw)
+        .map_err(|_| "png: corrupt IDAT".to_string())?;
+    if raw.len() != expected {
+        return Err("png: truncated image data".to_string());
+    }
+    let mask: u8 = ((1u16 << depth) - 1) as u8;
+    let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+    let mut alpha = Vec::with_capacity(width as usize * height as usize);
+    let mut opaque = true;
+    let mut prev = vec![0u8; stride];
+    let mut cursor = 0usize;
+    for _ in 0..height {
+        let filter = raw[cursor];
+        if filter > 4 {
+            return Err("png: unknown row filter".to_string());
+        }
+        cursor += 1;
+        let row = &mut raw[cursor..cursor + stride];
+        cursor += stride;
+        unfilter_row(filter, row, &prev, 1);
+        for x in 0..width as usize {
+            let byte = row[x / per_byte];
+            let shift = 8 - depth as usize * ((x % per_byte) + 1);
+            let index = (byte >> shift) & mask;
+            let Some(&(r, g, b)) = palette.get(usize::from(index)) else {
+                return Err("png: palette index out of range".to_string());
+            };
+            rgb.extend_from_slice(&[r, g, b]);
+            let a = trns
+                .and_then(|table| table.get(usize::from(index)).copied())
+                .unwrap_or(0xFF);
+            opaque = opaque && a == 0xFF;
+            alpha.push(a);
         }
         prev.copy_from_slice(row);
     }
@@ -377,7 +480,7 @@ fn decode_rgba_adam7(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, 
             cursor += 1;
             let row = &mut raw[cursor..cursor + stride];
             cursor += stride;
-            unfilter_row(filter, row, &prev);
+            unfilter_row(filter, row, &prev, 4);
             let y = y0 + j * dy;
             let base = y * w;
             for i in 0..pw {
@@ -405,15 +508,16 @@ fn pass_size(w: usize, h: usize, x0: usize, y0: usize, dx: usize, dy: usize) -> 
 }
 
 /// Unfilters one PNG scanline IN PLACE (T28e): the five filters of
-/// RFC 2083, `bpp` = 4 for the RGBA channel. `prev` is the already
-/// unfiltered previous row (zeros before the first).
-fn unfilter_row(filter: u8, row: &mut [u8], prev: &[u8]) {
-    const BPP: usize = 4;
+/// RFC 2083. `bpp` is the filter unit - 4 for the RGBA channel, 1
+/// for the palette indices (one byte per pixel whatever the bit
+/// depth, RFC 2083 §5). `prev` is the already unfiltered previous
+/// row (zeros before the first).
+fn unfilter_row(filter: u8, row: &mut [u8], prev: &[u8], bpp: usize) {
     match filter {
         0 => {}
         1 => {
-            for i in BPP..row.len() {
-                row[i] = row[i].wrapping_add(row[i - BPP]);
+            for i in bpp..row.len() {
+                row[i] = row[i].wrapping_add(row[i - bpp]);
             }
         }
         2 => {
@@ -423,16 +527,16 @@ fn unfilter_row(filter: u8, row: &mut [u8], prev: &[u8]) {
         }
         3 => {
             for i in 0..row.len() {
-                let a = if i >= BPP { u16::from(row[i - BPP]) } else { 0 };
+                let a = if i >= bpp { u16::from(row[i - bpp]) } else { 0 };
                 let b = u16::from(prev[i]);
                 row[i] = row[i].wrapping_add(((a + b) / 2) as u8);
             }
         }
         4 => {
             for i in 0..row.len() {
-                let a = i32::from(if i >= BPP { row[i - BPP] } else { 0 });
+                let a = i32::from(if i >= bpp { row[i - bpp] } else { 0 });
                 let b = i32::from(prev[i]);
-                let c = i32::from(if i >= BPP { prev[i - BPP] } else { 0 });
+                let c = i32::from(if i >= bpp { prev[i - bpp] } else { 0 });
                 let p = a + b - c;
                 let pa = (p - a).abs();
                 let pb = (p - b).abs();

@@ -71,6 +71,11 @@ pub struct RunProps {
     /// threshold is ignored), the raw value survives the parse so
     /// an explicit zero can override a style declaration.
     pub kern: Option<i32>,
+    /// All caps (DOCX-NEW causa 8, law L-CAPS): the run text
+    /// uppercases at composition - the golden renders the glyphs
+    /// and the text layer uppercase alike. The cascade OR-merges
+    /// it like bold.
+    pub caps: Option<bool>,
 }
 
 /// One piece of run content (I-02). Non-exhaustive: the parser
@@ -121,6 +126,14 @@ pub enum RunContent {
     /// vocabulary and keeps the honest `Feature::Other("w:ptab")`
     /// reason at the parser.
     PositionalTab(PositionalTab),
+    /// A symbol character (DOCX-NEW causa 8, law L-SYM): the hex
+    /// `w:char` value renders verbatim as one Unicode codepoint
+    /// (private use for the F0xx range - the golden's text channel
+    /// reads U+F0BC for char="F0BC") shaped by the declared
+    /// `w:font` family at the run's own resolved size. A malformed
+    /// element (missing font or char) keeps the honest generic
+    /// reason at the parser.
+    Symbol { family: String, codepoint: u32 },
 }
 
 /// One positional tab (I-02 amendment, DOCX-NEW causa 3a): the

@@ -131,6 +131,7 @@ fn run_carries_formatting() {
             vert_align: Some(VertAlign::Subscript),
             tracking: None,
             kern: None,
+            caps: None,
         },
         content: vec![RunContent::Text("rare".to_owned())],
     };

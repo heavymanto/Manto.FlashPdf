@@ -5891,7 +5891,15 @@ impl Walk<'_> {
                 continue;
             }
             let props = self.styles.resolve_run(self.paragraph, chunk.run);
-            let family = ldef_family(&props, self.styles);
+            // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
+            // in its declared family - the `w:sym` font, not the
+            // resolved run family. The run's own size and style
+            // props still apply (the golden scales the symbol with
+            // the carrying run).
+            let family = match &chunk.sym {
+                Some(declared) => declared.clone(),
+                None => ldef_family(&props, self.styles),
+            };
             let size_pt = ldef_size(&props);
             let (face, font_index) = table.select(
                 self.store,
@@ -5910,8 +5918,17 @@ impl Walk<'_> {
             // T12e (K1/T1): the kern consumption is boolean on
             // val > 0 (the golden ignores the ECMA half-point
             // threshold); the tracking law is val/20 pt per glyph.
+            // DOCX-NEW causa 8 (law L-CAPS): the all-caps run
+            // uppercases before shaping - the glyphs, the widths
+            // and the text layer all read the uppercase form (the
+            // golden master renders it that way).
+            let text = if props.caps.unwrap_or(false) {
+                chunk.text.to_uppercase()
+            } else {
+                chunk.text.clone()
+            };
             shape_runs.push(ShapeRun {
-                text: chunk.text.clone(),
+                text,
                 face,
                 size_pt: run_size_pt,
                 kern: props.kern.is_some_and(|value| value > 0),
@@ -6847,6 +6864,11 @@ struct Chunk<'a> {
     /// carries - `None` on every text chunk. The ptab chunk holds
     /// no text: it only marks where the line's next segment starts.
     ptab: Option<docx_model::PositionalTab>,
+    /// DOCX-NEW causa 8 (law L-SYM): the symbol family the chunk
+    /// overrides the resolved run family with - `None` on every
+    /// ordinary text chunk. The `w:sym` glyph shapes in its
+    /// declared family at the run's own size.
+    sym: Option<String>,
     note: Option<NoteMark>,
     image: Option<ImageRef>,
     /// T30e: the interned image of a tab flow - `(XObject index,
@@ -6974,6 +6996,7 @@ fn segments_with<'a>(
                             note: None,
                             image: None,
                             image_slot: None,
+                            sym: None,
                             ptab: None,
                         });
                 }
@@ -7007,6 +7030,7 @@ fn segments_with<'a>(
                             note: None,
                             image: None,
                             image_slot: None,
+                            sym: None,
                             ptab: None,
                         });
                 }
@@ -7026,7 +7050,31 @@ fn segments_with<'a>(
                             note: None,
                             image: None,
                             image_slot: None,
+                            sym: None,
                         });
+                }
+                // DOCX-NEW causa 8 (law L-SYM): the symbol character
+                // is a text chunk of its own - one codepoint shaped
+                // in the declared family (the override travels on
+                // the chunk, the run's own props still size it). A
+                // codepoint that is not a Unicode scalar renders
+                // nothing (the parse kept the honest reason).
+                RunContent::Symbol { family, codepoint } => {
+                    if let Some(character) = char::from_u32(*codepoint) {
+                        out.last_mut()
+                            .expect("the first segment opens the list")
+                            .chunks
+                            .push(Chunk {
+                                run,
+                                text: character.to_string(),
+                                tab: false,
+                                ptab: None,
+                                sym: Some(family.clone()),
+                                note: None,
+                                image: None,
+                                image_slot: None,
+                            });
+                    }
                 }
                 RunContent::Break(WordBreak::Column) => {
                     out.last_mut()
@@ -7039,6 +7087,7 @@ fn segments_with<'a>(
                             note: None,
                             image: None,
                             image_slot: None,
+                            sym: None,
                             ptab: None,
                         });
                 }
@@ -7064,6 +7113,7 @@ fn segments_with<'a>(
                                 note: None,
                                 image: None,
                                 image_slot: None,
+                                sym: None,
                                 ptab: None,
                             });
                     }
@@ -7087,6 +7137,7 @@ fn segments_with<'a>(
                                 note: Some(NoteMark::Footnote(number.flow)),
                                 image: None,
                                 image_slot: None,
+                                sym: None,
                                 ptab: None,
                             });
                     }
@@ -7103,6 +7154,7 @@ fn segments_with<'a>(
                                 note: Some(NoteMark::Endnote),
                                 image: None,
                                 image_slot: None,
+                                sym: None,
                                 ptab: None,
                             });
                     }
@@ -7128,6 +7180,7 @@ fn segments_with<'a>(
                                 note: None,
                                 image: Some(image.clone()),
                                 image_slot: None,
+                                sym: None,
                                 ptab: None,
                             });
                         continue;
@@ -7224,6 +7277,7 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
                     note: None,
                     image: None,
                     image_slot: None,
+                    sym: None,
                 }
             } else {
                 chunk.clone()

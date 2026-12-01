@@ -768,6 +768,11 @@ fn parse_rpr(
                         run.bold = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
+                    // DOCX-NEW causa 8 (law L-CAPS).
+                    "w:caps" => {
+                        run.caps = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:i" => {
                         run.italic = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
