@@ -44,6 +44,37 @@ impl Twips {
         Self(value)
     }
 
+    /// One ST_TwipsMeasure value (DOCX-NEW campaign, causa 7, law
+    /// L-UMASURE): a signed twip integer (`"240"`) or a universal
+    /// measure - a decimal with a unit suffix (`"612pt"`,
+    /// `"1.5cm"`) - converted at the ECMA-376 Part 1 §22.9.2.15
+    /// factors, rounded to the nearest twip. The strict-OOXML
+    /// documents write their lengths in that form. `None` when the
+    /// string is neither (an unknown unit is malformed input).
+    pub fn parse_measure(raw: &str) -> Option<Self> {
+        if let Ok(twips) = raw.parse::<i32>() {
+            return Some(Self(twips));
+        }
+        let split = raw
+            .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+            .map(|index| raw.split_at(index))?;
+        let value: f64 = split.0.parse().ok()?;
+        let factor = match split.1 {
+            "pt" => 20.0,
+            "pc" => 240.0,
+            "in" => 1440.0,
+            "cm" => 1440.0 / 2.54,
+            "mm" => 1440.0 / 25.4,
+            _ => return None,
+        };
+        let twips = (value * factor).round();
+        if twips >= i32::MIN as f64 && twips <= i32::MAX as f64 {
+            Some(Self(twips as i32))
+        } else {
+            None
+        }
+    }
+
     /// The raw twips value.
     pub const fn get(self) -> i32 {
         self.0

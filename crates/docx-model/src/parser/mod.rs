@@ -57,8 +57,22 @@ use ooxml_pkg::{Package, PkgError, RelKind, Relationship, TargetMode};
 /// Maximum element nesting accepted in the document part (I-02
 /// parser invariant). Real Word documents stay far below; anything
 /// deeper stops the parse with [`ModelError::NestingTooDeep`],
-/// never a stack overflow.
-const MAX_ELEMENT_DEPTH: usize = 256;
+/// never an unbounded walk. DOCX-NEW causa 7 (law L-BIGSTACK): the
+/// cap rose from 256 to 65536 - LibreOffice renders a 5000-level
+/// nested-table document (element depth 15005), and the recursive
+/// consumers now run on a dedicated big-stack thread (the engine),
+/// so the cap is a sanity guard only, never a stack proxy.
+const MAX_ELEMENT_DEPTH: usize = 65_536;
+
+/// One ST_TwipsMeasure value: a signed integer (twips) or a
+/// DOCX-NEW causa 7 universal measure (a decimal with a unit
+/// suffix, ECMA-376 Part 1 §22.9.2.15 - the strict-OOXML documents
+/// write `612pt`, `1.5cm`). The conversion lives in
+/// `mantoconvert_units::Twips::parse_measure` (law L-UMASURE), the
+/// shared home so the styles parser reads the same law.
+pub(crate) fn parse_twips_measure(raw: &str) -> Result<mantoconvert_units::Twips, String> {
+    mantoconvert_units::Twips::parse_measure(raw).ok_or_else(|| "not a measure".to_owned())
+}
 
 /// Benign elements skipped and counted wherever they appear (I-02
 /// decision 8): Word writes them by the hundreds (revision
@@ -477,14 +491,18 @@ impl<'a> Scanner<'a> {
         Ok(None)
     }
 
-    /// One attribute value as twips (a signed integer).
+    /// One attribute value as twips (a signed integer, or a
+    /// DOCX-NEW causa 7 universal measure: a decimal with a unit
+    /// suffix - ECMA-376 Part 1 §22.9.2.15, the strict-OOXML flavor
+    /// writes `612pt`, `155.85pt`). The units convert at their
+    /// factors, rounded to the nearest twip.
     pub(crate) fn attribute_twips(
         &self,
         element: &BytesStart<'_>,
         key: &str,
     ) -> Result<Option<mantoconvert_units::Twips>, ModelError> {
         self.attribute(element, key)?
-            .map(|value| value.parse::<i32>().map(mantoconvert_units::Twips::new))
+            .map(|value| parse_twips_measure(&value))
             .transpose()
             .map_err(|_| self.xml_error())
     }

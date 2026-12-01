@@ -35,7 +35,7 @@ use mantoconvert_units::{HalfPoints, Twips};
 use quick_xml::events::Event;
 
 use crate::error::StylesError;
-use crate::xml::{Scanner, attribute, attribute_i32, attribute_u32};
+use crate::xml::{Scanner, attribute, attribute_twips, attribute_u32};
 
 /// The list default geometry (T12f probe D): a level without
 /// `w:ind` - and a level the abstract does not define - carries
@@ -416,11 +416,19 @@ fn parse_level_ind(
             _ => continue,
         };
         if element.name().as_ref() == "w:ind" {
-            if let Some(left) = attribute_i32(scanner, element, "w:left")? {
-                level.left_tw = Twips::new(left);
+            // Causa 7 (law L-UMASURE): the universal-measure
+            // suffixes and the strict `w:start` synonym of
+            // `w:left` (the numbering of L5-77 writes
+            // `w:start="36pt" w:hanging="18pt"`).
+            let left = match attribute_twips(scanner, element, "w:left")? {
+                Some(left) => Some(left),
+                None => attribute_twips(scanner, element, "w:start")?,
+            };
+            if let Some(left) = left {
+                level.left_tw = left;
             }
-            if let Some(hanging) = attribute_i32(scanner, element, "w:hanging")? {
-                level.hanging_tw = Twips::new(hanging);
+            if let Some(hanging) = attribute_twips(scanner, element, "w:hanging")? {
+                level.hanging_tw = hanging;
             }
         }
         scanner.skip_content(self_empty)?;

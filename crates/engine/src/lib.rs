@@ -49,6 +49,12 @@ use shaping::Shaper;
 
 use compose::{assemble_document, metadata, producer};
 
+/// The stack of the composition thread (DOCX-NEW causa 7, law
+/// L-BIGSTACK): reserved, lazily committed - the recursive walks of
+/// the real deep-nesting documents (the 5000-level nested-table
+/// L0-05) need far more than the default stack.
+const COMPOSITION_STACK_BYTES: usize = 512 * 1024 * 1024;
+
 /// Options of the engine, typed (I-08 Q3): the JSON lives at the
 /// FFI boundary (I-10), not here. No speculative policy fields -
 /// the fallback triggers are the I-02 unsupported list itself
@@ -112,6 +118,14 @@ impl Engine {
     /// the fallback decision next to it (I-07 amendment for the
     /// I-09 merge: the batch needs decision and document together,
     /// without rendering twice).
+    ///
+    /// DOCX-NEW causa 7 (law L-BIGSTACK): the composition runs on a
+    /// dedicated big-stack thread - the recursive parse/compose/
+    /// layout walks overflow the default stack on the real
+    /// deep-nesting documents (the 5000-level nested-table L0-05,
+    /// which LibreOffice renders over 105 pages). The stack is
+    /// reserved, lazily committed; the spawn costs a few dozen
+    /// microseconds per document.
     pub fn compose(&self, docx: &Path) -> Result<Composed, EngineError> {
         if !docx.is_file() {
             return Err(EngineError::Io(format!(
@@ -119,6 +133,22 @@ impl Engine {
                 docx.display()
             )));
         }
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(COMPOSITION_STACK_BYTES)
+                .spawn_scoped(scope, || self.compose_on_thread(docx))
+                .expect("the composition thread spawns")
+                .join()
+                .unwrap_or_else(|_| {
+                    Err(EngineError::Incoherent(
+                        "the composition thread panicked".to_owned(),
+                    ))
+                })
+        })
+    }
+
+    /// The composition body, running on the big-stack thread.
+    fn compose_on_thread(&self, docx: &Path) -> Result<Composed, EngineError> {
         let package = Package::open(docx)?;
         let model = docx_model::parse(&package)?;
         let styles = Styles::from_package(&package)?;

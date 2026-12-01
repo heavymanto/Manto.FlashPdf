@@ -26,10 +26,12 @@ use quick_xml::events::{BytesDecl, BytesStart, Event};
 
 use crate::error::StylesError;
 
-/// Maximum element nesting accepted in the parts read here (same
-/// limit as the I-02 parser): anything deeper is hostile input,
-/// stopped with an error instead of a stack overflow.
-const MAX_ELEMENT_DEPTH: usize = 256;
+/// Maximum element nesting accepted in the parts read here. DOCX-NEW
+/// causa 7 (law L-BIGSTACK): the limit rose with the I-02 parser's
+/// (256 -> 65536) - the engine runs the walks on a dedicated
+/// big-stack thread, so this is a sanity guard, never a stack
+/// proxy. LibreOffice renders a 5000-level nested-table document.
+const MAX_ELEMENT_DEPTH: usize = 65_536;
 
 /// One attribute value, unescaped, as an owned string.
 pub(crate) fn attribute(
@@ -69,6 +71,23 @@ pub(crate) fn attribute_i32(
         .map(|value| value.parse::<i32>())
         .transpose()
         .map_err(|_| scanner.xml_error())
+}
+
+/// One attribute value as twips (a signed integer, or a DOCX-NEW
+/// causa 7 universal measure - law L-UMASURE, the shared
+/// `mantoconvert_units::Twips::parse_measure`: the strict-OOXML
+/// documents write `8pt`, `12.95pt` in their styles too).
+pub(crate) fn attribute_twips(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    key: &str,
+) -> Result<Option<mantoconvert_units::Twips>, StylesError> {
+    match attribute(scanner, element, key)? {
+        None => Ok(None),
+        Some(value) => mantoconvert_units::Twips::parse_measure(&value)
+            .map(Some)
+            .ok_or_else(|| scanner.xml_error()),
+    }
 }
 
 /// One attribute value as an unsigned integer.
