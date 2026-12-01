@@ -197,6 +197,15 @@ pub(crate) fn parse_run(
                         run.content.push(RunContent::EndnoteRef(FootnoteId(id)));
                         scanner.skip_content(empty)?;
                     }
+                    // DOCX-NEW causa 8 (law L-NOTEREF-BENIGN): the
+                    // auto-number markers INSIDE the note parts -
+                    // the number renders through the T21b synthetic
+                    // mark, the element is inert (counted, never a
+                    // reason).
+                    "w:footnoteRef" | "w:endnoteRef" => {
+                        context.note_skipped(element.name().as_ref());
+                        scanner.skip_content(empty)?;
+                    }
                     "w:fldChar" => {
                         match scanner.attribute(&element, "w:fldCharType")?.as_deref() {
                             Some("begin") => {
