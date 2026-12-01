@@ -33,6 +33,16 @@ fn giro_mockup(f: &mut Finestra, ctx: &eframe::egui::Context) {
     let _full = ctx.run(raw, |ctx| f.giro(ctx));
 }
 
+/// One pass of the window on the WIDE mockup screen (1440x900 - the
+/// B1 redistribution lane).
+fn giro_mockup_1440(f: &mut Finestra, ctx: &eframe::egui::Context) {
+    let raw = eframe::egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0))),
+        ..Default::default()
+    };
+    let _full = ctx.run(raw, |ctx| f.giro(ctx));
+}
+
 fn giro_collage(f: &mut Finestra, ctx: &eframe::egui::Context) {
     let raw = eframe::egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
@@ -58,7 +68,9 @@ struct Atteso {
     alt: f64,
 }
 
-fn carica(schermata: &str) -> Vec<Atteso> {
+/// The census loader: `dati` is the 1280x800 lane, `dati-1440x900`
+/// the wide lane of the B1 redistribution (same ids).
+fn carica_da(cartella: &str, schermata: &str) -> Vec<Atteso> {
     let percorso = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
@@ -66,7 +78,7 @@ fn carica(schermata: &str) -> Vec<Atteso> {
         .join("DOC")
         .join("UX-NEW")
         .join("manuale")
-        .join("dati")
+        .join(cartella)
         .join(format!("{schermata}.json"));
     let testo = std::fs::read_to_string(&percorso)
         .unwrap_or_else(|e| panic!("the census reads {}: {e}", percorso.display()));
@@ -379,6 +391,20 @@ fn verifica(
     schermata: &str,
     etichetta: &str,
 ) {
+    verifica_su(f, ctx, passo, schermata, etichetta, "dati", 1280.0);
+}
+
+/// The shared verdict with its census lane: `dati` at 1280x800,
+/// `dati-1440x900` at 1440x900 (the B1 redistribution).
+fn verifica_su(
+    f: &mut Finestra,
+    ctx: &eframe::egui::Context,
+    passo: fn(&mut Finestra, &eframe::egui::Context),
+    schermata: &str,
+    etichetta: &str,
+    cartella: &str,
+    larghezza: f32,
+) {
     registro::svuota();
     passo(f, ctx);
     registro::svuota();
@@ -399,7 +425,7 @@ fn verifica(
             );
         }
     }
-    let censo = carica(schermata);
+    let censo = carica_da(cartella, schermata);
     let mut differenze = Vec::new();
     let mut cablati = 0;
     let mut tollerati = 0;
@@ -423,11 +449,12 @@ fn verifica(
                 continue;
             }
             // The A1 step family and the A3 status ride their own
-            // laws (the widths come from our galleys).
+            // laws (the widths come from our galleys). The ACTIVE
+            // step reads the SCREEN number (the lane suffix never
+            // enters: "04" of "04-wizard-…", "04-1440" never born).
+            let schermo = schermata.split('-').next().unwrap_or("");
             if passo_barra && è_dei_passi(&atteso.id) {
-                if let Some(err) =
-                    confronta_passi(atteso, &censo, &reg, ctx, 1280.0, etichetta_breve)
-                {
+                if let Some(err) = confronta_passi(atteso, &censo, &reg, ctx, larghezza, schermo) {
                     differenze.push(err);
                 }
                 continue;
@@ -478,6 +505,17 @@ fn nrt_01_wizard_1_documents() {
     f.fissa_versione("0.1.0");
     let ctx = contesto();
     verifica(&mut f, &ctx, giro_mockup, "01-wizard-1-documents", "NRT-01");
+    // The wide lane (the B1 redistribution): the drop zone fills,
+    // the content stays centered.
+    verifica_su(
+        &mut f,
+        &ctx,
+        giro_mockup_1440,
+        "01-wizard-1-documents",
+        "NRT-01-1440",
+        "dati-1440x900",
+        1440.0,
+    );
 }
 
 #[test]
@@ -532,6 +570,15 @@ fn nrt_04_wizard_2_converting() {
         "04-wizard-2-converting",
         "NRT-04",
     );
+    verifica_su(
+        &mut f,
+        &ctx,
+        giro_mockup_1440,
+        "04-wizard-2-converting",
+        "NRT-04-1440",
+        "dati-1440x900",
+        1440.0,
+    );
 }
 
 #[test]
@@ -571,6 +618,16 @@ fn nrt_05_wizard_3_summary() {
         f.fissa_reason(indice, motivo);
     }
     verifica(&mut f, &ctx, giro_mockup, "05-wizard-3-summary", "NRT-05");
+    // The wide lane: the tiles 339, the sections full width.
+    verifica_su(
+        &mut f,
+        &ctx,
+        giro_mockup_1440,
+        "05-wizard-3-summary",
+        "NRT-05-1440",
+        "dati-1440x900",
+        1440.0,
+    );
 }
 
 #[test]
@@ -590,6 +647,15 @@ fn nrt_02_wizard_1b_review_output() {
         "02-wizard-1b-review-output",
         "NRT-02",
     );
+    verifica_su(
+        &mut f,
+        &ctx,
+        giro_mockup_1440,
+        "02-wizard-1b-review-output",
+        "NRT-02-1440",
+        "dati-1440x900",
+        1440.0,
+    );
 }
 
 #[test]
@@ -605,6 +671,15 @@ fn nrt_03_wizard_1b_confirm_clear() {
         giro_mockup,
         "03-wizard-1b-confirm-clear",
         "NRT-03",
+    );
+    verifica_su(
+        &mut f,
+        &ctx,
+        giro_mockup_1440,
+        "03-wizard-1b-confirm-clear",
+        "NRT-03-1440",
+        "dati-1440x900",
+        1440.0,
     );
 }
 
@@ -622,6 +697,15 @@ fn nrt_08_wizard_1b_about_open() {
         "08-wizard-1b-about-open",
         "NRT-08",
     );
+    verifica_su(
+        &mut f,
+        &ctx,
+        giro_mockup_1440,
+        "08-wizard-1b-about-open",
+        "NRT-08-1440",
+        "dati-1440x900",
+        1440.0,
+    );
 }
 
 #[test]
@@ -637,6 +721,15 @@ fn nrt_09_wizard_1b_confirm_clear_list() {
         "09-wizard-1b-confirm-clear-list",
         "NRT-09",
     );
+    verifica_su(
+        &mut f,
+        &ctx,
+        giro_mockup_1440,
+        "09-wizard-1b-confirm-clear-list",
+        "NRT-09-1440",
+        "dati-1440x900",
+        1440.0,
+    );
 }
 
 #[test]
@@ -651,6 +744,15 @@ fn nrt_10_wizard_1b_moving_to_recycle_bin() {
         giro_mockup,
         "10-wizard-1b-moving-to-recycle-bin",
         "NRT-10",
+    );
+    verifica_su(
+        &mut f,
+        &ctx,
+        giro_mockup_1440,
+        "10-wizard-1b-moving-to-recycle-bin",
+        "NRT-10-1440",
+        "dati-1440x900",
+        1440.0,
     );
 }
 
@@ -679,4 +781,15 @@ fn nrt_06_single_screen() {
         f.fissa_reason(indice, motivo);
     }
     verifica(&mut f, &ctx, giro_mockup, "06-single-screen", "NRT-06");
+    // The wide lane (the B1 redistribution): the split tile row, the
+    // fluid columns, the panel a hair wider.
+    verifica_su(
+        &mut f,
+        &ctx,
+        giro_mockup_1440,
+        "06-single-screen",
+        "NRT-06-1440",
+        "dati-1440x900",
+        1440.0,
+    );
 }

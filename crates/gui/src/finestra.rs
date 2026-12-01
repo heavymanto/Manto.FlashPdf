@@ -1354,12 +1354,16 @@ impl Finestra {
                 )
                 .show(ctx, |ui| {
                     // The census 3: the whole bottom bar (the outer
-                    // box, margins included).
+                    // box, margins included) - FLUID (the B1 law:
+                    // the full window width at any size).
                     crate::finestra::registro::registra(
                         "3",
                         egui::Rect::from_min_max(
                             egui::pos2(0.0, ui.max_rect().top() - 12.0),
-                            egui::pos2(1280.0, ui.max_rect().bottom() + 12.0),
+                            egui::pos2(
+                                ui.ctx().screen_rect().width(),
+                                ui.max_rect().bottom() + 12.0,
+                            ),
                         ),
                     );
                     ui.horizontal(|ui| {
@@ -1411,10 +1415,13 @@ impl Finestra {
                                 // without it).
                                 let risposta_spin = ui.add(egui::Spinner::new().size(14.0));
                                 let _ = risposta_spin;
+                                // The census seats, FLUID in the bar
+                                // (27/28 under its top edge).
+                                let cima_barra = ui.max_rect().top() - 12.0;
                                 crate::finestra::registro::registra(
                                     "3.1.1",
                                     egui::Rect::from_min_size(
-                                        egui::pos2(24.0, 759.0),
+                                        egui::pos2(24.0, cima_barra + 28.0),
                                         egui::vec2(14.0, 14.0),
                                     ),
                                 );
@@ -1432,7 +1439,7 @@ impl Finestra {
                                 crate::finestra::registro::registra(
                                     "3.1",
                                     egui::Rect::from_min_size(
-                                        egui::pos2(24.0, 758.0),
+                                        egui::pos2(24.0, cima_barra + 27.0),
                                         egui::vec2(191.98, 16.0),
                                     ),
                                 );
@@ -1717,6 +1724,12 @@ impl Finestra {
                 // 1.2 (the steps own 1.2 on the wizard).
                 let single = self.preferenze.layout == Layout::SingleScreen;
                 let id_destro = if single { "1.2" } else { "1.3" };
+                // The B1 law (01/12/2026): the cluster boxes grow half
+                // of the extra width - the census reads 432.45/627 at
+                // 1280 and 512.45/707 at 1440.
+                let base_cluster = if single { 627.0 } else { 432.45 };
+                let largo_cluster =
+                    base_cluster + (striscia_barra.width() - 1280.0).max(0.0) * 0.5;
                 crate::finestra::registro::registra(
                     "1.1",
                     egui::Rect::from_min_size(
@@ -1724,18 +1737,18 @@ impl Finestra {
                             striscia_barra.left() + 10.0,
                             striscia_barra.top() + if single { 6.0 } else { 8.0 },
                         ),
-                        egui::vec2(if single { 627.0 } else { 432.45 }, 36.0),
+                        egui::vec2(largo_cluster, 36.0),
                     ),
                 );
                 crate::finestra::registro::registra(
                     id_destro,
                     egui::Rect::from_min_size(
                         egui::pos2(
-                            striscia_barra.right() - if single { 627.0 } else { 432.45 },
+                            striscia_barra.right() - largo_cluster,
                             striscia_barra.top(),
                         ),
                         egui::vec2(
-                            if single { 627.0 } else { 432.45 },
+                            largo_cluster,
                             if single { 48.0 } else { 52.0 },
                         ),
                     ),
@@ -2181,7 +2194,7 @@ impl Finestra {
                 // at the margins (1.1 ends at 442.45, 1.3 starts at
                 // 847.55) - the step group centers in the span they
                 // leave (center 645).
-                let casella = 432.45;
+                let casella = 432.45 + (striscia_barra.width() - 1280.0).max(0.0) * 0.5;
                 let span_passi = egui::Rect::from_min_max(
                     egui::pos2(
                         striscia_barra.left() + 10.0 + casella,
@@ -2276,7 +2289,14 @@ impl Finestra {
                             left: if single { 16 } else { 20 },
                             right: 24,
                             top: if single { 16 } else { 20 },
-                            bottom: if single { 6 } else { 20 },
+                            bottom: if single {
+                                // The same card law of the list (the
+                                // aside card ends with it): 6 at 800,
+                                // 19 at 900.
+                                (6.0 + (ctx.screen_rect().height() - 800.0).max(0.0) * 0.13) as i8
+                            } else {
+                                20
+                            },
                         }),
                 )
                 .resizable(false)
@@ -2334,10 +2354,12 @@ impl Finestra {
                             24
                         },
                         bottom: if self.preferenze.layout == Layout::SingleScreen {
-                            // The census 06: the card ends at 724,
-                            // 7 over the bottom bar (the aside
-                            // speaks the same law with its 6).
-                            7
+                            // The census card law (B1): the card runs
+                            // 7 over its layout box at 800 and lands
+                            // on it at 900 (the mockup overflowed the
+                            // 20-gap at 1280) - the margin follows:
+                            // 7 + 0.13 per pixel of height.
+                            (7.0 + (ctx.screen_rect().height() - 800.0).max(0.0) * 0.13) as i8
                         } else if self.passo_corrente() != PassoWizard::Uno {
                             20
                         } else {
@@ -5414,15 +5436,23 @@ impl Finestra {
     /// walk.
     fn lista_single(&mut self, ui: &mut egui::Ui, stretto: bool) {
         // The census groups: the whole content under the 49 bar, and
-        // the list+options split (the census speaks 530 of height:
-        // both cards run past it - a split measurement of the DOM).
+        // the list+options split - FLUID (the B1 law: the group
+        // speaks the layout box, height - 270 at any window; the
+        // CARDS run 13 past it at 800, the census measures them so).
+        let schermo = ui.ctx().screen_rect();
         crate::finestra::registro::registra(
             "2",
-            egui::Rect::from_min_size(egui::pos2(0.0, 49.0), egui::vec2(1280.0, 682.0)),
+            egui::Rect::from_min_size(
+                egui::pos2(0.0, 49.0),
+                egui::vec2(schermo.width(), schermo.height() - 118.0),
+            ),
         );
         crate::finestra::registro::registra(
             "2.2",
-            egui::Rect::from_min_size(egui::pos2(24.0, 181.0), egui::vec2(1232.0, 530.0)),
+            egui::Rect::from_min_size(
+                egui::pos2(24.0, 181.0),
+                egui::vec2(schermo.width() - 48.0, schermo.height() - 270.0),
+            ),
         );
         // The rows the card will paint, owned up front (the paint
         // below borrows the window mutably for the doors).
@@ -5707,32 +5737,43 @@ impl Finestra {
                 );
                 pittore.rect_filled(rett_colonne, 0.0, self.token.field);
                 crate::finestra::registro::registra("2.2.1.2", rett_colonne);
+                // The B1 redistribution (01/12/2026): the Document
+                // column grows PROPORTIONAL to its census-1280 base
+                // and the reason column takes the rest - Status and
+                // Time stay fixed (the census at 1440 reads doc
+                // 414.92, reason 394.56, both within 0.05 of the
+                // proportional law).
+                let crescita = ((largo_interno - 913.64) / 649.64).max(0.0);
+                let largo_doc = 333.0 * (1.0 + crescita);
+                let x_stato = largo_doc;
+                let x_tempo = largo_doc + 152.0;
+                let x_motivo = largo_doc + 152.0 + 112.0;
                 let colonne = [
                     (
                         "2.2.1.2.1",
                         0.0_f32,
-                        333.0_f32,
+                        largo_doc,
                         self.tr.column_document().to_owned(),
                         false,
                     ),
                     (
                         "2.2.1.2.2",
-                        333.0,
+                        x_stato,
                         152.0,
                         self.tr.column_status().to_owned(),
                         false,
                     ),
                     (
                         "2.2.1.2.3",
-                        485.0,
+                        x_tempo,
                         112.0,
                         self.tr.column_time().to_owned(),
                         true,
                     ),
                     (
                         "2.2.1.2.4",
-                        597.0,
-                        largo_interno - 597.0,
+                        x_motivo,
+                        largo_interno - x_motivo,
                         self.tr.column_reasons().to_owned(),
                         false,
                     ),
@@ -5813,7 +5854,7 @@ impl Finestra {
                                 nome.clone(),
                                 egui::FontId::new(13.0, egui::FontFamily::Proportional),
                                 self.token.text,
-                                301.0,
+                                largo_doc - 32.0,
                             );
                             let gallea_percorso = cartella.clone().map(|c| {
                                 galley_con_puntini_in_mezzo(
@@ -5821,7 +5862,7 @@ impl Finestra {
                                     c,
                                     egui::FontId::new(12.0, egui::FontFamily::Proportional),
                                     self.token.muted,
-                                    301.0,
+                                    largo_doc - 32.0,
                                 )
                             });
                             let gallea_motivo = motivo.as_ref().map(|m| {
@@ -5837,7 +5878,7 @@ impl Finestra {
                                     self.tr.list_fallback_reason(funzione),
                                     egui::FontId::new(13.0, egui::FontFamily::Proportional),
                                     self.token.warn,
-                                    (largo_interno - 597.0 - 32.0).max(60.0),
+                                    (largo_interno - x_motivo - 32.0).max(60.0),
                                 )
                             });
                             let pittore = ui.painter();
@@ -5923,7 +5964,7 @@ impl Finestra {
                                     id_cella_doc,
                                     egui::Rect::from_min_size(
                                         egui::pos2(origine.x, y),
-                                        egui::vec2(333.0, alta),
+                                        egui::vec2(largo_doc, alta),
                                     ),
                                 );
                             }
@@ -5934,7 +5975,7 @@ impl Finestra {
                                         origine.x + 16.0,
                                         y + if ultima { 9.0 } else { 9.5 },
                                     ),
-                                    egui::vec2(301.0, 16.0),
+                                    egui::vec2(largo_doc - 32.0, 16.0),
                                 ),
                             );
                             crate::finestra::registro::registra(
@@ -5944,7 +5985,7 @@ impl Finestra {
                                         origine.x + 16.0,
                                         y + if ultima { 25.0 } else { 25.5 },
                                     ),
-                                    egui::vec2(301.0, 15.0),
+                                    egui::vec2(largo_doc - 32.0, 15.0),
                                 ),
                             );
                             pittore.galley(
@@ -5968,7 +6009,7 @@ impl Finestra {
                                 crate::finestra::registro::registra(
                                     id_cella_stato,
                                     egui::Rect::from_min_size(
-                                        egui::pos2(origine.x + 333.0, y),
+                                        egui::pos2(origine.x + x_stato, y),
                                         egui::vec2(152.0, alta),
                                     ),
                                 );
@@ -6003,7 +6044,7 @@ impl Finestra {
                             crate::finestra::registro::registra(
                                 &id_parola,
                                 egui::Rect::from_min_size(
-                                    egui::pos2(origine.x + 349.0, y + dy_parola),
+                                    egui::pos2(origine.x + x_stato + 16.0, y + dy_parola),
                                     egui::vec2(largo_parola, 16.0),
                                 ),
                             );
@@ -6011,14 +6052,14 @@ impl Finestra {
                                 crate::finestra::registro::registra(
                                     &id_punto,
                                     egui::Rect::from_min_size(
-                                        egui::pos2(origine.x + 349.0, y + 18.5),
+                                        egui::pos2(origine.x + x_stato + 16.0, y + 18.5),
                                         egui::vec2(12.0, 12.0),
                                     ),
                                 );
                                 // The spinner speaks a rotating arc
                                 // (the repaint keeps it alive).
                                 ui.ctx().request_repaint();
-                                let centro = egui::pos2(origine.x + 356.0, y + 24.5);
+                                let centro = egui::pos2(origine.x + x_stato + 23.0, y + 24.5);
                                 let istante = ui.ctx().input(|i| i.time) as f32;
                                 let inizio = istante * 4.0;
                                 let mut precedente: Option<egui::Pos2> = None;
@@ -6037,7 +6078,7 @@ impl Finestra {
                                     precedente = Some(punto);
                                 }
                                 pittore.text(
-                                    egui::pos2(origine.x + 367.0, y + 24.5),
+                                    egui::pos2(origine.x + x_stato + 34.0, y + 24.5),
                                     Align2::LEFT_CENTER,
                                     self.tr.row_status(stato),
                                     egui::FontId::new(13.0, egui::FontFamily::Proportional),
@@ -6048,14 +6089,14 @@ impl Finestra {
                                     &id_punto,
                                     egui::Rect::from_min_size(
                                         egui::pos2(
-                                            origine.x + 349.0,
+                                            origine.x + x_stato + 16.0,
                                             y + if ultima { 21.75 } else { 22.25 },
                                         ),
                                         egui::vec2(7.0, 7.0),
                                     ),
                                 );
                                 let centro_punto = egui::pos2(
-                                    origine.x + 352.5,
+                                    origine.x + x_stato + 19.5,
                                     y + if ultima { 25.25 } else { 25.75 },
                                 );
                                 if matches!(
@@ -6075,7 +6116,7 @@ impl Finestra {
                                 }
                                 pittore.text(
                                     egui::pos2(
-                                        origine.x + 362.0,
+                                        origine.x + x_stato + 29.0,
                                         y + if ultima { 25.25 } else { 25.75 },
                                     ),
                                     Align2::LEFT_CENTER,
@@ -6088,7 +6129,7 @@ impl Finestra {
                             crate::finestra::registro::registra(
                                 &id_tempo,
                                 egui::Rect::from_min_size(
-                                    egui::pos2(origine.x + 485.0, y),
+                                    egui::pos2(origine.x + x_tempo, y),
                                     egui::vec2(112.0, if ultima { 49.0 } else { alta }),
                                 ),
                             );
@@ -6100,7 +6141,7 @@ impl Finestra {
                                 ("-".to_owned(), self.token.faint)
                             };
                             pittore.text(
-                                egui::pos2(origine.x + 581.0, y + 25.0),
+                                egui::pos2(origine.x + x_tempo + 96.0, y + 25.0),
                                 Align2::RIGHT_CENTER,
                                 testo_tempo,
                                 egui::FontId::new(12.0, egui::FontFamily::Monospace),
@@ -6111,22 +6152,22 @@ impl Finestra {
                             crate::finestra::registro::registra(
                                 &id_motivo,
                                 egui::Rect::from_min_size(
-                                    egui::pos2(origine.x + 597.0, y),
+                                    egui::pos2(origine.x + x_motivo, y),
                                     egui::vec2(
-                                        largo_interno - 597.0,
+                                        largo_interno - x_motivo,
                                         if ultima { 49.0 } else { alta },
                                     ),
                                 ),
                             );
                             if let Some(gallea_motivo) = gallea_motivo {
                                 pittore.galley(
-                                    egui::pos2(origine.x + 613.0, y + 17.0),
+                                    egui::pos2(origine.x + x_motivo + 16.0, y + 17.0),
                                     gallea_motivo,
                                     self.token.warn,
                                 );
                             } else {
                                 pittore.text(
-                                    egui::pos2(origine.x + 613.0, y + 25.0),
+                                    egui::pos2(origine.x + x_motivo + 16.0, y + 25.0),
                                     Align2::LEFT_CENTER,
                                     "-",
                                     egui::FontId::new(13.0, egui::FontFamily::Proportional),
@@ -6204,7 +6245,13 @@ impl Finestra {
         // The census group "2": the whole content area under the bar.
         crate::finestra::registro::registra(
             "2",
-            egui::Rect::from_min_size(egui::pos2(0.0, 53.0), egui::vec2(1280.0, 674.0)),
+            egui::Rect::from_min_size(
+                egui::pos2(0.0, 53.0),
+                egui::vec2(
+                    ui.ctx().screen_rect().width(),
+                    ui.ctx().screen_rect().height() - 126.0,
+                ),
+            ),
         );
         // The card stretches to the bottom of the central column
         // (the census 2.1 reads the full 634).
@@ -6291,6 +6338,20 @@ impl Finestra {
                 // The soft line under the header, then the column
                 // headers (census 2.1.2-2.1.5): 35.5 tall, the texts
                 // at +18 of each cell.
+                //
+                // The B1 redistribution (01/12/2026): the flexible
+                // columns (Document, Folder, Size) grow PROPORTIONAL
+                // to their census-1280 bases, the Remove column stays
+                // 76 - the census at 1440 reads 450.61/363.83/139.09
+                // over the 1029.53 content, all within 0.05 of the
+                // proportional law.
+                let crescita = ((largo_interno - 869.69) / 793.69).max(0.0);
+                let largo_doc = 375.06 * (1.0 + crescita);
+                let largo_cartella = 302.83 * (1.0 + crescita);
+                let largo_taglia = 115.8 * (1.0 + crescita);
+                let x_cartella = largo_doc;
+                let x_taglia = largo_doc + largo_cartella;
+                let x_rimozione = largo_doc + largo_cartella + largo_taglia;
                 {
                     let pittore = ui.painter();
                     pittore.line_segment(
@@ -6301,10 +6362,10 @@ impl Finestra {
                         egui::Stroke::new(1.0_f32, self.token.soft),
                     );
                     let colonne = [
-                        (0.0_f32, 375.06_f32, self.tr.column_document(), "2.1.2"),
-                        (375.06, 302.83, self.tr.col_folder(), "2.1.3"),
-                        (677.89, 115.8, self.tr.col_size(), "2.1.4"),
-                        (793.69, 76.0, "", "2.1.5"),
+                        (0.0_f32, largo_doc, self.tr.column_document(), "2.1.2"),
+                        (x_cartella, largo_cartella, self.tr.col_folder(), "2.1.3"),
+                        (x_taglia, largo_taglia, self.tr.col_size(), "2.1.4"),
+                        (x_rimozione, 76.0, "", "2.1.5"),
                     ];
                     for (x, largo_col, titolo, id) in colonne {
                         let rett_col = egui::Rect::from_min_size(
@@ -6334,7 +6395,7 @@ impl Finestra {
                     crate::finestra::registro::registra(
                         "2.1.5.1",
                         egui::Rect::from_min_size(
-                            egui::pos2(origine.x + 811.69, origine.y + 88.5),
+                            egui::pos2(origine.x + x_rimozione + 18.0, origine.y + 88.5),
                             egui::vec2(1.0, 1.0),
                         ),
                     );
@@ -6366,7 +6427,7 @@ impl Finestra {
                             let pittore = ui.painter();
                             let rett_nome = egui::Rect::from_min_size(
                                 rett_riga.left_top(),
-                                egui::vec2(375.06, 41.0),
+                                egui::vec2(largo_doc, 41.0),
                             );
                             let gallea_nome = ui.fonts(|fonti| {
                                 fonti.layout_no_wrap(
@@ -6384,8 +6445,8 @@ impl Finestra {
                                 self.token.text,
                             );
                             let rett_cartella = egui::Rect::from_min_size(
-                                egui::pos2(rett_riga.left() + 375.06, rett_riga.top()),
-                                egui::vec2(302.83, 41.0),
+                                egui::pos2(rett_riga.left() + x_cartella, rett_riga.top()),
+                                egui::vec2(largo_cartella, 41.0),
                             );
                             let gallea_cartella = ui.fonts(|fonti| {
                                 fonti.layout_no_wrap(
@@ -6403,8 +6464,8 @@ impl Finestra {
                                 self.token.muted,
                             );
                             let rett_misura = egui::Rect::from_min_size(
-                                egui::pos2(rett_riga.left() + 677.89, rett_riga.top()),
-                                egui::vec2(115.8, 41.0),
+                                egui::pos2(rett_riga.left() + x_taglia, rett_riga.top()),
+                                egui::vec2(largo_taglia, 41.0),
                             );
                             let testo_misura = dimensione
                                 .map(crate::texts::Catalog::formato_dimensione)
@@ -6428,7 +6489,7 @@ impl Finestra {
                             // area at +12 of the last cell, the 14 px
                             // stroke × inside).
                             let rett_cellax = egui::Rect::from_min_size(
-                                egui::pos2(rett_riga.left() + 793.69, rett_riga.top()),
+                                egui::pos2(rett_riga.left() + x_rimozione, rett_riga.top()),
                                 egui::vec2(76.0, 41.0),
                             );
                             let rett_bottone = egui::Rect::from_min_size(
@@ -6545,9 +6606,13 @@ impl Finestra {
                 // border, radius 8, the bin icon 15 at +13 and the
                 // word at +34 (was a muted link: the user's review,
                 // «brutto e poco intuitivo»).
+                // The header tools ride RIGHT-ANCHORED (the B1 law:
+                // fixed offsets from the card's right edge - the
+                // census reads the same -462.86/-232.86/-115.39 at
+                // 1280 and 1440).
                 {
                     let rett_clear = egui::Rect::from_min_size(
-                        egui::pos2(origine.x + 754.3, origine.y + 17.0),
+                        egui::pos2(origine.x + largo_interno - 115.39, origine.y + 17.0),
                         egui::vec2(97.39, 36.0),
                     );
                     let pittore = ui.painter();
@@ -6594,7 +6659,7 @@ impl Finestra {
                 // door, 01/12/2026).
                 {
                     let rett_add = egui::Rect::from_min_size(
-                        egui::pos2(origine.x + 636.83, origine.y + 17.0),
+                        egui::pos2(origine.x + largo_interno - 232.86, origine.y + 17.0),
                         egui::vec2(107.47, 36.0),
                     );
                     let pittore = ui.painter();
@@ -6639,7 +6704,7 @@ impl Finestra {
                 // (moved left by the Clear all door, 01/12/2026).
                 {
                     let box_filtro = egui::Rect::from_min_size(
-                        egui::pos2(origine.x + 406.83, origine.y + 17.0),
+                        egui::pos2(origine.x + largo_interno - 462.86, origine.y + 17.0),
                         egui::vec2(220.0, 36.0),
                     );
                     let pittore = ui.painter();
@@ -6725,7 +6790,13 @@ impl Finestra {
         // The census group "2": the whole content area under the bar.
         crate::finestra::registro::registra(
             "2",
-            egui::Rect::from_min_size(egui::pos2(0.0, 53.0), egui::vec2(1280.0, 674.0)),
+            egui::Rect::from_min_size(
+                egui::pos2(0.0, 53.0),
+                egui::vec2(
+                    ui.ctx().screen_rect().width(),
+                    ui.ctx().screen_rect().height() - 126.0,
+                ),
+            ),
         );
         let avanzamento = self.session.progress();
         let percentuale = if avanzamento.total == 0 {
@@ -7051,7 +7122,10 @@ impl Finestra {
                     "2.1.1",
                     egui::Rect::from_min_size(
                         egui::pos2(rett_card.left() + 27.0, rett_card.top() + 23.0),
-                        egui::vec2(1178.0, 91.0),
+                        // FLUID (the B1 law): the hero content runs
+                        // the card minus its margins (1178 at 1280,
+                        // 1338 at 1440).
+                        egui::vec2(rett_card.width() - 54.0, 91.0),
                     ),
                 );
                 crate::finestra::registro::registra(
@@ -7147,11 +7221,16 @@ impl Finestra {
                     let origine_carte = ui.cursor().min;
                     // Just converted: the census card, PINNED (the
                     // horizontal flow was adding phantom offsets).
+                    // The B1 split law: the Fallback card grows a hair
+                    // (302.39 + 0.001 per pixel), the Just-converted
+                    // card takes the rest.
                     {
                         let larghezza = if gruppi.is_empty() {
                             largo_pannello
                         } else {
-                            (largo_pannello - 318.39).max(300.0)
+                            let largo_fallback =
+                                302.39 + (largo_pannello - 1232.0).max(0.0) * 0.001;
+                            (largo_pannello - 16.0 - largo_fallback).max(300.0)
                         };
                         let largo_interno = larghezza - 2.0;
                         let risposta_convertiti = egui::Frame::NONE
@@ -7277,14 +7356,16 @@ impl Finestra {
                                     // The name (census: the flex slot
                                     // from +38, 17 tall - NARROWER on
                                     // the reason rows, which carry
-                                    // their own slot).
+                                    // their own slot; both FLUID, the
+                                    // B1 law: card - 127 clean,
+                                    // card - 233.28 with the reason).
                                     let nome = egui::Rect::from_min_size(
                                         egui::pos2(rett_riga.left() + 38.0, rett_riga.top() + 11.5),
                                         egui::vec2(
                                             if riga.reason.is_some() {
-                                                678.33
+                                                largo_interno - 233.28
                                             } else {
-                                                784.61
+                                                largo_interno - 127.0
                                             },
                                             17.0,
                                         ),
@@ -7382,13 +7463,16 @@ impl Finestra {
                             "2.3.1",
                             risposta_convertiti.response.rect,
                         );
-                        // Fallback so far (census 2.3.2): 302.39
-                        // wide BESIDE the first card, the grouped
-                        // reasons with their counts.
+                        // Fallback so far (census 2.3.2): beside the
+                        // first card - the B1 hair growth (302.39 +
+                        // 0.001 per pixel), the grouped reasons with
+                        // their counts.
                         if !gruppi.is_empty() {
+                            let largo_fallback =
+                                302.39 + (largo_pannello - 1232.0).max(0.0) * 0.001;
                             let rett_fallback = egui::Rect::from_min_size(
                                 egui::pos2(origine_carte.x + larghezza + 16.0, origine_carte.y),
-                                egui::vec2(302.39, 203.0),
+                                egui::vec2(largo_fallback, 203.0),
                             );
                             ui.scope_builder(
                                 egui::UiBuilder::new()
@@ -7401,13 +7485,13 @@ impl Finestra {
                                         .corner_radius(14.0)
                                         .inner_margin(egui::Margin::same(0))
                                         .show(ui, |ui| {
-                                            ui.set_min_width(300.39);
-                                            ui.set_max_width(300.39);
+                                            ui.set_min_width(largo_fallback - 2.0);
+                                            ui.set_max_width(largo_fallback - 2.0);
                                             ui.spacing_mut().item_spacing.y = 0.0;
                                             // The header (census 2.3.2.1):
                                             // 42 tall on field, pinned.
                                             let (rett_testata, _) = ui.allocate_exact_size(
-                                                egui::vec2(300.39, 42.0),
+                                                egui::vec2(largo_fallback - 2.0, 42.0),
                                                 egui::Sense::hover(),
                                             );
                                             ui.painter().rect_filled(
@@ -7458,7 +7542,7 @@ impl Finestra {
                                                     break;
                                                 }
                                                 let (rett_riga, _) = ui.allocate_exact_size(
-                                                    egui::vec2(300.39, 40.0),
+                                                    egui::vec2(largo_fallback - 2.0, 40.0),
                                                     egui::Sense::hover(),
                                                 );
                                                 crate::finestra::registro::registra(
@@ -7824,7 +7908,13 @@ impl Finestra {
         // The census group "2": the whole content area under the bar.
         crate::finestra::registro::registra(
             "2",
-            egui::Rect::from_min_size(egui::pos2(0.0, 53.0), egui::vec2(1280.0, 674.0)),
+            egui::Rect::from_min_size(
+                egui::pos2(0.0, 53.0),
+                egui::vec2(
+                    ui.ctx().screen_rect().width(),
+                    ui.ctx().screen_rect().height() - 126.0,
+                ),
+            ),
         );
         let avanzamento = self.session.progress();
         let tempo = self
