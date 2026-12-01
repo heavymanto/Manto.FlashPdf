@@ -306,3 +306,48 @@ fn a_footer_anchor_keeps_the_honest_reason() {
     );
     assert!(composed.document.pages[0].anchored_images.is_empty());
 }
+
+#[test]
+fn square_column_anchor_in_header_renders() {
+    // DOCX-NEW causa 5 (law L-HFANCHOR extension, measured on the
+    // L0-01 golden at the tenth: H = filo 1134 + 460 = 79.7 pt,
+    // V = paragraph top - 655): the anchored image of a part with
+    // `relativeFrom="column"` (H) and a NON-wrapNone wrap renders
+    // with the same floating law - the part's text column is the
+    // page left margin for a single-column part (the L0-01 probe),
+    // and the wrap (square/tight/...) never engages in a part whose
+    // only content is the anchor (the wrap-around-text behavior is
+    // a declared lacuna, zero instances with text to wrap).
+    // Fixture: H column + 144 -> 720 + 144 = 864, V paragraph
+    // - 144 -> 360 - 144 = 216 (the same placement as the wrapNone
+    // twin, through the new vocabulary).
+    let dir = TempDir::new("hf-anchor-square");
+    let run = anchor_run(144, -144)
+        .replace(
+            r#"<wp:positionH relativeFrom="margin">"#,
+            r#"<wp:positionH relativeFrom="column">"#,
+        )
+        .replace(r#"<wp:wrapNone/>"#, r#"<wp:wrapSquare wrapText="largest"/>"#);
+    let composed = compose_fixture(&dir, true, &header_xml(Some(&run), false), &header_rels());
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a column/square header anchor is no reason: {composed:?}"
+    );
+    let expected = RenderImage {
+        image: 0,
+        x_tw: mantoconvert_units::Twips::new(864),
+        width_tw: mantoconvert_units::Twips::new(720),
+        height_tw: mantoconvert_units::Twips::new(360),
+        y_tw: mantoconvert_units::Twips::new(216),
+        floating: true,
+        behind_doc: false,
+    };
+    for page in &composed.document.pages {
+        assert_eq!(
+            page.anchored_images,
+            vec![expected.clone()],
+            "the column/square anchor places at the same law position"
+        );
+    }
+}

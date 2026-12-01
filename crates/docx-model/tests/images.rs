@@ -235,26 +235,38 @@ fn an_inline_drawing_becomes_an_image_reference() {
 }
 
 #[test]
-fn an_anchored_drawing_with_wrap_square_stays_unsupported() {
+fn wrap_square_anchor_parses_as_floating_with_the_wrap_kind() {
+    // DOCX-NEW causa 5 (law L-HFANCHOR extension): the wrap type is
+    // DATA, not a rejection - the anchor parses as a Floating image
+    // carrying `AnchorWrap::Square`, and the CONSUMERS decide (the
+    // body keeps the T22d wrapNone-only law with its honest
+    // AnchoredImage reason, the parts render any wrap as floating).
+    // Re-pin of the T22d fixture: the wrapSquare anchor used to
+    // contribute no content and report Feature::AnchoredImage at
+    // parse time.
     let document = parse_with_image(
         &figure_paragraph(&anchor_drawing_wrap_square("rId8")),
         IMAGE_RELS,
     );
     let paragraph = first_paragraph(&document);
+    let mut floats = 0;
+    for run in &paragraph.runs {
+        for content in &run.content {
+            if let docx_model::RunContent::Image(image) = content
+                && let docx_model::WrapKind::Floating(position) = &image.wrap
+            {
+                floats += 1;
+                assert_eq!(position.wrap, docx_model::AnchorWrap::Square);
+                assert_eq!(position.extent_cx, 1_905_000);
+                assert_eq!(position.extent_cy, 952_500);
+            }
+        }
+    }
+    assert_eq!(floats, 1, "the wrapSquare anchor parses as one Floating image");
     assert!(
-        paragraph.runs.iter().all(|run| run.content.is_empty()),
-        "wrapSquare contributes no run content"
-    );
-    assert!(
-        features(&document).contains(&&Feature::AnchoredImage),
-        "wrapSquare reports Feature::AnchoredImage, got {:?}",
+        features(&document).is_empty(),
+        "the wrap kind is data now, no parse-time reason: {:?}",
         features(&document)
-    );
-    assert!(
-        !features(&document)
-            .iter()
-            .any(|feature| matches!(feature, Feature::Other(_))),
-        "no generic drawing reason once the anchor kind is known"
     );
 }
 
