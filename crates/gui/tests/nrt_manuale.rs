@@ -51,6 +51,7 @@ fn contesto() -> eframe::egui::Context {
 struct Atteso {
     id: String,
     nome: String,
+    testo: String,
     x: f64,
     y: f64,
     lar: f64,
@@ -77,6 +78,7 @@ fn carica(schermata: &str) -> Vec<Atteso> {
         .map(|e| Atteso {
             id: e["id"].as_str().unwrap_or_default().to_owned(),
             nome: e["name"].as_str().unwrap_or_default().to_owned(),
+            testo: e["text"].as_str().unwrap_or_default().to_owned(),
             x: e["rect"]["x"].as_f64().unwrap_or(0.0),
             y: e["rect"]["y"].as_f64().unwrap_or(0.0),
             lar: e["rect"]["w"].as_f64().unwrap_or(0.0),
@@ -91,79 +93,14 @@ fn carica(schermata: &str) -> Vec<Atteso> {
 /// carries the evidence; the colleague regenerates the census to
 /// close them (see TEST-NRT.md, «Deviazioni da censimento»).
 ///
-/// Screen 04 (all measured 30/11/2026, commit evidence in the log):
-/// - «1.2.2 / 1.2.3 / 1.2.3.1»: page 04 measures the step group
-///   1.7 px LEFT of page 01 for the SAME words - with our word
-///   widths, its own «2 Convert» (80.3) implies a 8.18+ circle gap
-///   while its «Documents» (99.9) implies 4.93: internally
-///   inconsistent, and incompatible with page 01's numbers.
-/// - «2.1.1.1.3.1»: our mono ladder has no rung in the target
-///   window (160.2 and 179.6 bracket the wanted 166.6..170.6).
-/// - «2.2.1.2.1 / 2.2.2.2.1 / 2.2.3.2.1»: the mono-16 rungs jump
-///   past the census boxes by 1.3-2.4 px.
-/// - «3.2»: page 01 («Ready · engine» 112.9) and page 04
-///   («Stopping keeps…» 230.3) imply mutually exclusive font sizes
-///   for the SAME 12 px label (11.7 vs 12.3); our best lands 01
-///   exact and 04 short by 2.2.
-const TOLLERATI: &[(&str, &str)] = &[
-    ("04", "1.2.2"),
-    ("04", "1.2.3"),
-    ("04", "1.2.3.1"),
-    ("04", "2.1.1.1.3.1"),
-    ("04", "2.2.1.2.1"),
-    ("04", "2.2.2.2.1"),
-    ("04", "2.2.3.2.1"),
-    ("04", "3.2"),
-    // The step group of page 05 repeats the page 04 numbers (sep1 at
-    // 568.42): the same three voices of the 04 contradiction.
-    ("05", "1.2.2"),
-    ("05", "1.2.3"),
-    ("05", "1.2.3.1"),
-    // The check icon of step 2 inherits the tolerated 1.2.3.1 circle
-    // shift (it rides at circle+5); page 04 does not even measure
-    // this icon, page 05 pins it at the contradicted circle position.
-    ("05", "1.2.3.1.1"),
-    // Pages 04 and 05 measure the SAME painted separator and step-3
-    // group at mutually exclusive positions: 1.2.4 reads 700.86 on
-    // 04 and 699.19 on 05 (our paint matches 04 within 0.3); 1.2.5
-    // reads 742.86/88.52 on 04 and 741.19/90.31 on 05.
-    ("05", "1.2.4"),
-    ("05", "1.2.5"),
-    ("05", "1.2.5.1"),
-    // RB-5: the completion HOUR is not in the batch - our «Completed
-    // · One PDF per document» runs shorter than the census «Completed
-    // at 23:41 · ...» box.
-    ("05", "3.2"),
-    // The mono ladder of the path run: page 05's 2.1.1.3.1 asks the
-    // same 168.58-wide «D:\Archivio\PDF\2026» that page 04's
-    // tolerated 2.1.1.1.3.1 already proved unreachable (our rung
-    // lands 160.2; no rung exists in the 166.6..170.6 window).
-    ("05", "2.1.1.3.1"),
-    // The tile codas: page 05 repeats the mono-16 contradiction of
-    // page 04's tolerated trio - the census boxes imply numero runs
-    // 1.3..2.2 wider than our mono-23.8 rung paints («1,248» 72.25
-    // vs our 70.1, «0.62» 57.8 vs 56.1, «3.9» 43.4 vs 42.1).
-    ("05", "2.2.1.2.1"),
-    ("05", "2.2.2.2.1"),
-    ("05", "2.2.3.2.1"),
-    // The nav status of page 02: the census measures its box at
-    // 6.27 px/char while page 04 measures the SAME 12 px label at
-    // 5.90/char («Stopping keeps…» 230.3 over 39 chars) and our
-    // consistent cut (5.94/char here) lands page 01 and 04 - the 02
-    // box is the outlier. Page 08 repeats the 02 numbers.
-    ("02", "3.2"),
-    ("08", "3.2"),
-    // The same label on page 03, plus the fixture artifact: the
-    // census destination «D:\Archivio\PDF\2026» cannot carry the 312
-    // real PDFs the modal counts, so the fixture speaks a longer
-    // temp path and the status box runs past the census 382.36.
-    ("03", "3.2"),
-    // The tile coda of page 06 repeats the mono-ladder contradiction
-    // of the 04/05 trio: the census «812» implies a numero 1.3 wider
-    // than our mono-23.8 rung and the «/ 1,248» box 2.4 narrower
-    // than our spaced coda.
-    ("06", "2.1.2.2.1"),
-];
+/// EMPTIED 01/12/2026: CLAUDE's regeneration explained every voice -
+/// the A1/A3 laws (the active step label speaks Inter 600; the
+/// widths of the step labels and of the nav status come from OUR
+/// galley of the census text) and the A2 paint law (the mono boxes
+/// speak characters x the census step) replaced the blanket
+/// tolerance. The step family and the `3.2` labels ride their own
+/// verifiers below; the mono boxes pass the standard rectangle law.
+const TOLLERATI: &[(&str, &str)] = &[];
 
 /// The comparison: ±1 pt on position and size for the boxes the
 /// registry carries. Content-sized widths (buttons with text) get
@@ -195,6 +132,231 @@ fn confronta(
     }
     if (preso.height() as f64 - atteso.alt).abs() > toll_alt {
         errori.push(format!("altezza {:.1} ≠ {:.1}", preso.height(), atteso.alt));
+    }
+    if errori.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "  {} {}: {}",
+            atteso.id,
+            atteso.nome,
+            errori.join(", ")
+        ))
+    }
+}
+
+/// Whether an id belongs to the wizard step group (the A1 family).
+fn è_dei_passi(id: &str) -> bool {
+    matches!(
+        id,
+        "1.2"
+            | "1.2.1"
+            | "1.2.3"
+            | "1.2.5"
+            | "1.2.1.1"
+            | "1.2.3.1"
+            | "1.2.5.1"
+            | "1.2.1.1.1"
+            | "1.2.3.1.1"
+            | "1.2.5.1.1"
+            | "1.2.2"
+            | "1.2.4"
+    )
+}
+
+/// The A1 law (CLAUDE, 01/12/2026): the step group. The browser Inter
+/// and the egui one sit ~4% apart on some words, so the WIDTHS come
+/// from our galley of the census word (Inter 600 for the ACTIVE
+/// step, 400 for the others) while the anchors stay census-exact:
+/// the group centers in the span the bar clusters leave
+/// ((W + 10) / 2), the circle→word gap is 8, the connector law is
+/// 10 + 32 + 10.
+fn confronta_passi(
+    atteso: &Atteso,
+    censo: &[Atteso],
+    registro: &std::collections::HashMap<String, Rect>,
+    ctx: &eframe::egui::Context,
+    larghezza: f32,
+    schermata: &str,
+) -> Option<String> {
+    let mut errori = Vec::new();
+    // The ACTIVE step per screen (CLAUDE's table): 04 converts, 05
+    // summarizes, everything else reviews.
+    let attivo: usize = match schermata {
+        "04" => 1,
+        "05" => 2,
+        _ => 0,
+    };
+    let galley_parola = |i: usize| -> f32 {
+        let parola = censo
+            .iter()
+            .find(|a| a.id == format!("1.2.{}", 2 * i + 1))
+            .map(|a| a.testo.clone())
+            .unwrap_or_default();
+        let famiglia = if i == attivo {
+            eframe::egui::FontFamily::Name("Inter-SemiBold".into())
+        } else {
+            eframe::egui::FontFamily::Proportional
+        };
+        ctx.fonts(|fonti| {
+            fonti
+                .layout_no_wrap(
+                    parola,
+                    eframe::egui::FontId::new(13.0, famiglia),
+                    eframe::egui::Color32::WHITE,
+                )
+                .size()
+                .x
+        })
+    };
+    match atteso.id.as_str() {
+        "1.2" => {
+            let rett = registro["1.2"];
+            let centro = rett.left() + rett.width() / 2.0;
+            if (centro - (larghezza + 10.0) / 2.0).abs() > 1.0 {
+                errori.push(format!(
+                    "centro {centro:.1} ≠ {:.1}",
+                    (larghezza + 10.0) / 2.0
+                ));
+            }
+            if (rett.top() as f64 - atteso.y).abs() > 1.0 {
+                errori.push(format!("y {:.1} ≠ {:.1}", rett.top(), atteso.y));
+            }
+            if (rett.height() as f64 - atteso.alt).abs() > 1.0 {
+                errori.push(format!("altezza {:.1} ≠ {:.1}", rett.height(), atteso.alt));
+            }
+        }
+        "1.2.1" | "1.2.3" | "1.2.5" => {
+            let i = match atteso.id.as_str() {
+                "1.2.1" => 0,
+                "1.2.3" => 1,
+                _ => 2,
+            };
+            let rett = registro[&atteso.id];
+            let cerchio = registro[&format!("1.2.{}.1", 2 * i + 1)];
+            let largo_parola = 30.0 + galley_parola(i);
+            if (rett.width() - largo_parola).abs() > largo_parola * 0.015 {
+                errori.push(format!(
+                    "larghezza {:.1} ≠ {:.1} (galley)",
+                    rett.width(),
+                    largo_parola
+                ));
+            }
+            // The census text box SPANS the circle: it starts at the
+            // circle's left edge (the 8 of gap lives inside the
+            // width law above).
+            if (rett.left() - cerchio.left()).abs() > 0.75 {
+                errori.push(format!(
+                    "la casella non inizia al cerchio: {:.1} vs {:.1}",
+                    rett.left(),
+                    cerchio.left()
+                ));
+            }
+            if (rett.top() as f64 - atteso.y).abs() > 1.0 {
+                errori.push(format!("y {:.1} ≠ {:.1}", rett.top(), atteso.y));
+            }
+            if (rett.height() as f64 - atteso.alt).abs() > 1.0 {
+                errori.push(format!("altezza {:.1} ≠ {:.1}", rett.height(), atteso.alt));
+            }
+        }
+        "1.2.1.1" | "1.2.3.1" | "1.2.5.1" => {
+            let rett = registro[&atteso.id];
+            if (rett.width() - 22.0).abs() > 0.5 || (rett.height() - 22.0).abs() > 0.5 {
+                errori.push(format!(
+                    "cerchio {:.1}×{:.1} ≠ 22×22",
+                    rett.width(),
+                    rett.height()
+                ));
+            }
+            if (rett.top() as f64 - atteso.y).abs() > 1.0 {
+                errori.push(format!("y {:.1} ≠ {:.1}", rett.top(), atteso.y));
+            }
+        }
+        "1.2.1.1.1" | "1.2.3.1.1" | "1.2.5.1.1" => {
+            let rett = registro[&atteso.id];
+            let cerchio = registro[atteso.id.strip_suffix(".1").unwrap_or(&atteso.id)];
+            if (rett.width() - 12.0).abs() > 0.5 || (rett.height() - 12.0).abs() > 0.5 {
+                errori.push(format!(
+                    "spunta {:.1}×{:.1} ≠ 12×12",
+                    rett.width(),
+                    rett.height()
+                ));
+            }
+            if (rett.center().x - cerchio.center().x).abs() > 0.75
+                || (rett.center().y - cerchio.center().y).abs() > 0.75
+            {
+                errori.push("la spunta non sta al centro del cerchio".to_owned());
+            }
+        }
+        "1.2.2" | "1.2.4" => {
+            let i = if atteso.id == "1.2.2" { 0 } else { 1 };
+            let rett = registro[&atteso.id];
+            let parola = registro[&format!("1.2.{}", 2 * i + 1)];
+            let prossimo = registro[&format!("1.2.{}.1", 2 * i + 3)];
+            if (rett.width() - 32.0).abs() > 0.5 {
+                errori.push(format!("connettore {:.1} ≠ 32", rett.width()));
+            }
+            if (rett.left() - parola.right() - 10.0).abs() > 0.75 {
+                errori.push(format!(
+                    "gap parola→connettore {:.1} ≠ 10",
+                    rett.left() - parola.right()
+                ));
+            }
+            if (prossimo.left() - rett.right() - 10.0).abs() > 0.75 {
+                errori.push(format!(
+                    "gap connettore→cerchio {:.1} ≠ 10",
+                    prossimo.left() - rett.right()
+                ));
+            }
+            if (rett.top() as f64 - atteso.y).abs() > 1.0 {
+                errori.push(format!("y {:.1} ≠ {:.1}", rett.top(), atteso.y));
+            }
+        }
+        _ => {}
+    }
+    if errori.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "  {} {}: {}",
+            atteso.id,
+            atteso.nome,
+            errori.join(", ")
+        ))
+    }
+}
+
+/// The A3 law (CLAUDE, 01/12/2026): the nav status label is ONE
+/// plain 12 px run - its width is OUR galley of the census text (the
+/// browser Inter and ours sit ~4% apart on the long sentences), the
+/// attack edge stays census-exact.
+fn confronta_stato(atteso: &Atteso, rett: Rect, ctx: &eframe::egui::Context) -> Option<String> {
+    let galley = ctx.fonts(|fonti| {
+        fonti
+            .layout_no_wrap(
+                atteso.testo.clone(),
+                eframe::egui::FontId::new(12.0, eframe::egui::FontFamily::Proportional),
+                eframe::egui::Color32::WHITE,
+            )
+            .size()
+            .x
+    });
+    let mut errori = Vec::new();
+    if (rett.left() as f64 - atteso.x).abs() > 1.0 {
+        errori.push(format!("x {:.1} ≠ {:.1}", rett.left(), atteso.x));
+    }
+    if (rett.top() as f64 - atteso.y).abs() > 1.0 {
+        errori.push(format!("y {:.1} ≠ {:.1}", rett.top(), atteso.y));
+    }
+    if (rett.height() as f64 - atteso.alt).abs() > 1.0 {
+        errori.push(format!("altezza {:.1} ≠ {:.1}", rett.height(), atteso.alt));
+    }
+    if (rett.width() - galley).abs() > galley * 0.015 {
+        errori.push(format!(
+            "larghezza {:.1} ≠ galley {:.1}",
+            rett.width(),
+            galley
+        ));
     }
     if errori.is_empty() {
         None
@@ -241,6 +403,10 @@ fn verifica(
     let mut differenze = Vec::new();
     let mut cablati = 0;
     let mut tollerati = 0;
+    // The single screen numbers its own 1.2/3.2 (the right cluster
+    // and the Cancel door) and the 07 collage speaks the Output
+    // panel under 1.2.x: the A1/A3 laws speak the WIZARD bar only.
+    let passo_barra = !schermata.starts_with("06") && !schermata.starts_with("07");
     for atteso in &censo {
         if reg.contains_key(&atteso.id) {
             cablati += 1;
@@ -253,6 +419,22 @@ fn verifica(
                 tollerati += 1;
                 if let Some(err) = confronta(atteso, &reg) {
                     eprintln!("TOLLERATO {err} (census contradiction, see TOLLERATI)");
+                }
+                continue;
+            }
+            // The A1 step family and the A3 status ride their own
+            // laws (the widths come from our galleys).
+            if passo_barra && è_dei_passi(&atteso.id) {
+                if let Some(err) =
+                    confronta_passi(atteso, &censo, &reg, ctx, 1280.0, etichetta_breve)
+                {
+                    differenze.push(err);
+                }
+                continue;
+            }
+            if passo_barra && atteso.id == "3.2" {
+                if let Some(err) = confronta_stato(atteso, reg[&atteso.id], ctx) {
+                    differenze.push(err);
                 }
                 continue;
             }
@@ -291,6 +473,9 @@ fn nrt_01_wizard_1_documents() {
     // The mockup light-01: the EMPTY drop zone at 1280x800.
     let session = Session::new(options());
     let mut f = Finestra::nuova(session, ThemeId::Dark);
+    // The census speaks the mockup placeholder version «engine
+    // 0.1.0», not the crate one.
+    f.fissa_versione("0.1.0");
     let ctx = contesto();
     verifica(&mut f, &ctx, giro_mockup, "01-wizard-1-documents", "NRT-01");
 }

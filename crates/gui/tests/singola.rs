@@ -138,25 +138,32 @@ fn rettangolo_testo(o: &FullOutput, cercato: &str) -> Option<Rect> {
 }
 
 #[test]
-fn the_metric_tiles_share_their_top_and_their_width() {
-    // The mockup grid (§6.2): four COMPACT cards, uniform width, the
-    // tops aligned - the content-sized frames staggered and the
-    // fourth rode past the panel edge (the user's review, 30 nov
-    // 2026: "i box delle statistiche sono ancora giganti... tutti
-    // allineati").
+fn the_metric_tiles_follow_the_split_law() {
+    // The census 06 (01/12/2026, the B1 redistribution): THREE tiles
+    // divide the list width evenly, the FOURTH rides OVER the Output
+    // panel - the tile row follows the same law of the row below, no
+    // shift between them (the user's review: "i box sopra sembrano
+    // fissi, se la griglia si allarga i box no"). On a NARROW window
+    // (the panel stacks below) the row falls back to four equal
+    // columns.
     let d = Scratch::new("tile-allineate");
     let percorsi: Vec<_> = ["a.docx", "b.docx"].iter().map(|n| d.docx(n)).collect();
     let mut session = Session::new(options());
     session.add_paths(&percorsi).expect("the add plans");
     let (mut f, ctx) = finestra(session);
-    let _ = giro(&mut f, &ctx);
-    let out = giro(&mut f, &ctx);
-    // The four labels: same TOP, evenly spaced starts.
+    // The WIDE pass: the split law (the panel rides beside).
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+        ..Default::default()
+    };
+    let _ = ctx.run(raw.clone(), |ctx| f.giro(ctx));
+    let out = ctx.run(raw, |ctx| f.giro(ctx));
     let etichette = ["Documents", "Converted", "Elapsed", "Avg per document"];
     let retti: Vec<Rect> = etichette
         .iter()
         .map(|nome| rettangolo_testo(&out, nome).expect("the tile label paints"))
         .collect();
+    // The tops still align.
     for r in &retti {
         assert!(
             (r.top() - retti[0].top()).abs() < 1.5,
@@ -164,21 +171,49 @@ fn the_metric_tiles_share_their_top_and_their_width() {
             retti
         );
     }
+    // The first THREE divide the list evenly.
+    for i in 1..3 {
+        let passo = retti[i].left() - retti[i - 1].left();
+        let primo = retti[1].left() - retti[0].left();
+        assert!(
+            (passo - primo).abs() < 2.0,
+            "the first three tiles are evenly spaced ({passo} vs {primo}): {:?}",
+            retti
+        );
+    }
+    // The FOURTH rides over the Output panel, past the list, and
+    // stays inside the window.
+    assert!(
+        retti[3].left() > 950.0,
+        "the fourth tile sits over the panel: {:?}",
+        retti
+    );
+    assert!(
+        retti[3].right() < 1260.0,
+        "the fourth tile stays inside the window: {:?}",
+        retti
+    );
+    // The NARROW pass: the panel stacks below and the row falls back
+    // to four equal columns.
+    let stretto = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 700.0))),
+        ..Default::default()
+    };
+    let _ = ctx.run(stretto.clone(), |ctx| f.giro(ctx));
+    let out = ctx.run(stretto, |ctx| f.giro(ctx));
+    let retti: Vec<Rect> = etichette
+        .iter()
+        .map(|nome| rettangolo_testo(&out, nome).expect("the tile label paints"))
+        .collect();
     for i in 1..retti.len() {
         let passo = retti[i].left() - retti[i - 1].left();
         let primo = retti[1].left() - retti[0].left();
         assert!(
             (passo - primo).abs() < 2.0,
-            "the tile starts are evenly spaced ({passo} vs {primo}): {:?}",
+            "the narrow row speaks four equal columns ({passo} vs {primo}): {:?}",
             retti
         );
     }
-    // And no tile is gigantic: the whole row fits the center.
-    assert!(
-        retti[3].right() < 900.0,
-        "the fourth tile stays inside the center: {:?}",
-        retti
-    );
 }
 
 #[test]

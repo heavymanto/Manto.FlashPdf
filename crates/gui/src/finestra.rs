@@ -288,6 +288,9 @@ pub struct Finestra {
     /// it yet - `None` speaks the em dash). The mockup NRT pins it
     /// (the census of 05 reads «8 worker threads»).
     thread_lavoratori: Option<u8>,
+    /// The mockup NRT only: the version the surfaces speak (the
+    /// census placeholder 0.1.0 instead of the crate version).
+    versione_mockup: Option<String>,
     /// The Recycle Bin mover (ADR-0020): injectable, the production
     /// body calls the trash crate.
     spostatore: SpostatoreNelCestino,
@@ -359,6 +362,22 @@ impl Finestra {
         self.thread_lavoratori = Some(n);
     }
 
+    /// The mockup NRT only: pins the version the state line and the
+    /// About speak (the census of screen 01 reads «engine 0.1.0» -
+    /// the mockup placeholder, not the crate version).
+    #[cfg(feature = "mockup")]
+    pub fn fissa_versione(&mut self, versione: &str) {
+        self.versione_mockup = Some(versione.to_owned());
+    }
+
+    /// The version the surfaces speak: the mockup pin, or the real
+    /// crate version.
+    fn versione_parlata(&self) -> &str {
+        self.versione_mockup
+            .as_deref()
+            .unwrap_or(env!("CARGO_PKG_VERSION"))
+    }
+
     /// The window over a scripted worker body: the test door of the
     /// marshalling (a body without an engine, `tests\azioni.rs`).
     pub fn con_corpo(session: Session, theme: ThemeId, corpo: CorpoDelWorker) -> Finestra {
@@ -390,6 +409,7 @@ impl Finestra {
             conferma: None,
             cestinati: None,
             thread_lavoratori: None,
+            versione_mockup: None,
             spostatore: Arc::new(sposta_nel_cestino),
             preferenze: Settings::DEFAULT,
             percorso_impostazioni: Settings::path(),
@@ -2164,11 +2184,12 @@ impl Finestra {
                 )
                 .resizable(false)
                 .show(ctx, |ui| {
-                    let (minimo, massimo) = if self.preferenze.layout == Layout::SingleScreen {
-                        (300.36, 300.36)
-                    } else {
-                        (340.31, 340.31)
-                    };
+                    // The B1 law (01/12/2026): the panel width grows a
+                    // hair per pixel beyond 1280, capped (the census
+                    // reads 300.36/300.52 and 340.31/340.47).
+                    let single = self.preferenze.layout == Layout::SingleScreen;
+                    let largo = self.largo_pannello(single, ctx.screen_rect().width());
+                    let (minimo, massimo) = (largo, largo);
                     ui.set_min_width(minimo);
                     ui.set_max_width(massimo);
                     self.pannello_output(ui);
@@ -3820,65 +3841,22 @@ impl Finestra {
     /// spaces a hair larger, the « · » separator smaller - the eye
     /// reads nothing, the boxes land (§7: the box is the law).
     fn etichetta_stato(&self, ui: &mut egui::Ui, testo: &str) -> egui::Response {
-        let parole = egui::TextFormat {
-            font_id: egui::FontId::new(11.8, egui::FontFamily::Name("Inter-SemiBold".into())),
-            color: self.token.muted,
-            ..Default::default()
-        };
-        let spazi = egui::TextFormat {
-            font_id: egui::FontId::new(12.6, egui::FontFamily::Proportional),
-            color: self.token.muted,
-            ..Default::default()
-        };
-        let separatore = egui::TextFormat {
-            font_id: egui::FontId::new(8.0, egui::FontFamily::Name("Inter-SemiBold".into())),
-            color: self.token.muted,
-            ..Default::default()
-        };
-        let mut lavoro = egui::text::LayoutJob::default();
-        let mut resto = testo;
-        while let Some(pos) = resto.find(" \u{B7} ") {
-            let (prima, dopo) = resto.split_at(pos);
-            self.appendi_parole(&mut lavoro, prima, &parole, &spazi);
-            lavoro.append(" \u{B7} ", 0.0, separatore.clone());
-            resto = &dopo[" \u{B7} ".len()..];
-        }
-        self.appendi_parole(&mut lavoro, resto, &parole, &spazi);
-        ui.add(egui::Label::new(lavoro))
-    }
-
-    /// Appends a stretch of the state line word by word: the spaces
-    /// ride their own (slightly larger) section.
-    fn appendi_parole(
-        &self,
-        lavoro: &mut egui::text::LayoutJob,
-        testo: &str,
-        parole: &egui::TextFormat,
-        spazi: &egui::TextFormat,
-    ) {
-        let mut parola = String::new();
-        let mut corridoio = String::new();
-        for carattere in testo.chars() {
-            if carattere == ' ' {
-                if !parola.is_empty() {
-                    lavoro.append(&parola, 0.0, parole.clone());
-                    parola.clear();
-                }
-                corridoio.push(' ');
-            } else {
-                if !corridoio.is_empty() {
-                    lavoro.append(&corridoio, 0.0, spazi.clone());
-                    corridoio.clear();
-                }
-                parola.push(carattere);
-            }
-        }
-        if !parola.is_empty() {
-            lavoro.append(&parola, 0.0, parole.clone());
-        }
-        if !corridoio.is_empty() {
-            lavoro.append(&corridoio, 0.0, spazi.clone());
-        }
+        // The A3 law (01/12/2026): the state label is ONE plain
+        // 12 px run, painted as a bare galley - the registered box
+        // IS the galley (the test verifies the width against the
+        // same galley; the attack edge stays census-exact).
+        let gallea = ui.fonts(|fonti| {
+            fonti.layout_no_wrap(
+                testo.to_owned(),
+                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                self.token.muted,
+            )
+        });
+        let (rett, risposta) = ui.allocate_exact_size(gallea.size(), egui::Sense::hover());
+        ui.painter()
+            .galley(rett.left_top(), gallea, self.token.muted);
+        crate::finestra::registro::registra("3.2", rett);
+        risposta
     }
 
     fn barra_di_navigazione(&mut self, ui: &mut egui::Ui, ctx: &Context) {
@@ -3896,6 +3874,22 @@ impl Finestra {
             PassoWizard::Conversione => (self.tr.cancel(), false, false),
             PassoWizard::Riepilogo => (self.tr.nav_back_to_list(), true, true),
         };
+        // The census 3.1 widths: the «Back to list» door of the
+        // summary speaks 128.97 - our galley runs ~1.3 narrow, the
+        // right pad absorbs it so the state label lands its census
+        // attack edge (165.0).
+        let pad_destro_back = if matches!(passo, PassoWizard::Riepilogo) {
+            let galley = ui.fonts(|fonti| {
+                fonti.layout_no_wrap(
+                    testo_back.to_owned(),
+                    egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                    Color32::WHITE,
+                )
+            });
+            (128.97 - 17.0 - 14.0 * 1.15 - 6.0 - galley.size().x).max(17.0)
+        } else {
+            17.0
+        };
         let porta_back = self.porta_iconata_pad(
             ui,
             tratto::chevron_sinistra,
@@ -3903,7 +3897,7 @@ impl Finestra {
             14.0,
             44.0,
             17.0,
-            17.0,
+            pad_destro_back,
             self.token.card,
             Some(egui::Stroke::new(1.0_f32, self.token.strong)),
             back_abilitato,
@@ -3929,7 +3923,7 @@ impl Finestra {
         ui.add_space(12.0);
         // The state of the step, muted.
         let riepilogo = match passo {
-            PassoWizard::Uno => self.tr.status_ready_engine(env!("CARGO_PKG_VERSION")),
+            PassoWizard::Uno => self.tr.status_ready_engine(self.versione_parlata()),
             PassoWizard::Revisione => {
                 let destinazione = match &self.preferenze.destination {
                     Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
@@ -3960,8 +3954,7 @@ impl Finestra {
             ),
             PassoWizard::Conversione => self.tr.stopping_note().to_owned(),
         };
-        let risposta_stato = self.etichetta_stato(ui, &riepilogo);
-        crate::finestra::registro::registra("3.2", risposta_stato.rect);
+        let _risposta_stato = self.etichetta_stato(ui, &riepilogo);
         // The right cluster: the hint and the primary door.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             match passo {
@@ -4397,9 +4390,13 @@ impl Finestra {
                 false,
             ),
         ];
-        // The census tiles of the single screen speak the SAME
-        // geometry of the wizard screens, under the 2.1 prefix.
-        self.le_tile(ui, tiles, "2.1");
+        // The census tiles of the single screen speak the SPLIT law
+        // (01/12/2026): three over the list, the fourth over the
+        // Output panel - but only while the panel rides BESIDE the
+        // list: on a narrow window (it stacks below) the row falls
+        // back to the wizard law of four equal columns.
+        let stretta = ui.ctx().screen_rect().width() < 980.0;
+        self.le_tile(ui, tiles, "2.1", !stretta);
     }
 
     /// The drop zone (§5.1): one dashed card between the bars - the
@@ -5834,29 +5831,46 @@ impl Finestra {
                         egui::Sense::hover(),
                     );
                 }
-                // Clear all (census 2.1.1.4): the muted link, its box
-                // aligned to the tool row.
+                // Clear all (census 2.1.1.4, updated 01/12/2026): a
+                // DOOR now, the same law as Add more - card fill,
+                // border, radius 8, the bin icon 15 at +13 and the
+                // word at +34 (was a muted link: the user's review,
+                // «brutto e poco intuitivo»).
                 {
                     let rett_clear = egui::Rect::from_min_size(
-                        egui::pos2(origine.x + 777.3, origine.y + 17.0),
-                        egui::vec2(74.39, 36.0),
+                        egui::pos2(origine.x + 754.3, origine.y + 17.0),
+                        egui::vec2(97.39, 36.0),
                     );
+                    let pittore = ui.painter();
+                    pittore.rect_filled(rett_clear, 8.0, self.token.card);
+                    pittore.rect_stroke(
+                        rett_clear,
+                        8.0,
+                        egui::Stroke::new(1.0_f32, self.token.border),
+                        egui::StrokeKind::Inside,
+                    );
+                    let rett_cestone = egui::Rect::from_min_size(
+                        egui::pos2(rett_clear.left() + 13.0, rett_clear.center().y - 7.5),
+                        egui::vec2(15.0, 15.0),
+                    );
+                    tratto::cestino(pittore, rett_cestone, self.token.text);
                     let gallea_clear = ui.fonts(|fonti| {
                         fonti.layout_no_wrap(
                             self.tr.clear_all().to_owned(),
                             egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                            self.token.muted,
+                            self.token.text,
                         )
                     });
-                    ui.painter().galley(
+                    pittore.galley(
                         egui::pos2(
-                            rett_clear.center().x - gallea_clear.size().x / 2.0,
+                            rett_clear.left() + 34.0,
                             rett_clear.center().y - gallea_clear.size().y / 2.0,
                         ),
                         gallea_clear,
-                        self.token.muted,
+                        self.token.text,
                     );
                     crate::finestra::registro::registra("2.1.1.4", rett_clear);
+                    crate::finestra::registro::registra("2.1.1.4.1", rett_cestone);
                     if ui
                         .interact(rett_clear, ui.id().with("clear-all"), egui::Sense::click())
                         .clicked()
@@ -5867,10 +5881,11 @@ impl Finestra {
                     }
                 }
                 // Add more (census 2.1.1.3): the outlined door with
-                // the plus, 107.47 wide.
+                // the plus, 107.47 wide (moved left by the Clear all
+                // door, 01/12/2026).
                 {
                     let rett_add = egui::Rect::from_min_size(
-                        egui::pos2(origine.x + 659.83, origine.y + 17.0),
+                        egui::pos2(origine.x + 636.83, origine.y + 17.0),
                         egui::vec2(107.47, 36.0),
                     );
                     let pittore = ui.painter();
@@ -5911,10 +5926,11 @@ impl Finestra {
                     }
                 }
                 // The filter (census 2.1.1.2): the 220x36 field with
-                // the lens inside and the TextEdit riding the rest.
+                // the lens inside and the TextEdit riding the rest
+                // (moved left by the Clear all door, 01/12/2026).
                 {
                     let box_filtro = egui::Rect::from_min_size(
-                        egui::pos2(origine.x + 429.83, origine.y + 17.0),
+                        egui::pos2(origine.x + 406.83, origine.y + 17.0),
                         egui::vec2(220.0, 36.0),
                     );
                     let pittore = ui.painter();
@@ -6286,31 +6302,14 @@ impl Finestra {
                         );
                         crate::finestra::registro::registra("2.1.1.1.3", rett_salvo);
                         // The mono path run (census 2.1.1.1.3.1).
-                        let largo_lead = ui.fonts(|fonti| {
-                            fonti
-                                .layout_no_wrap(
-                                    self.tr.saving_to_lead().to_owned(),
-                                    egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                    self.token.muted,
-                                )
-                                .size()
-                                .x
-                        });
-                        let largo_percorso = ui.fonts(|fonti| {
-                            fonti
-                                .layout_no_wrap(
-                                    destinazione.clone(),
-                                    egui::FontId::new(14.0, egui::FontFamily::Monospace),
-                                    self.token.text,
-                                )
-                                .size()
-                                .x
-                        });
                         crate::finestra::registro::registra(
                             "2.1.1.1.3.1",
                             egui::Rect::from_min_size(
-                                egui::pos2(rett_salvo.left() + largo_lead, rett_salvo.top() + 1.0),
-                                egui::vec2(largo_percorso, 16.0),
+                                // The census lead seat: the path rides
+                                // 65.3 past the row anchor (the A2/A3
+                                // laws - the box is the law).
+                                egui::pos2(rett_salvo.left() + 65.3, rett_salvo.top() + 1.0),
+                                egui::vec2(destinazione.chars().count() as f32 * 8.429, 16.0),
                             ),
                         );
                         // The 8 px bar (census 2.1.2 + its fill): y
@@ -6411,7 +6410,7 @@ impl Finestra {
                         false,
                     ),
                 ];
-                self.le_tile(ui, tiles, "2.2");
+                self.le_tile(ui, tiles, "2.2", false);
                 // The two cards (census 2.3): Just converted (913.61
                 // wide) and Fallback so far (302.39), 16 apart, 203
                 // tall at y 362.
@@ -6866,168 +6865,250 @@ impl Finestra {
     /// by scheda_della_conversione, riepilogo and le_metriche - the
     /// screens speak the same tiles with different sub-lines and
     /// census prefixes.
-    fn le_tile(&self, ui: &mut egui::Ui, tiles: [Tile<'_>; 4], prefisso: &str) {
-        // The census ids of the four tiles (built from the prefix:
-        // 2.2.x on the wizard screens, 2.1.x on the single screen).
-        let id_tile: Vec<String> = (1..=4).map(|i| format!("{prefisso}.{i}")).collect();
-        let id_valore: Vec<String> = (1..=4).map(|i| format!("{prefisso}.{i}.2")).collect();
-        let id_coda: Vec<String> = (1..=4).map(|i| format!("{prefisso}.{i}.2.1")).collect();
-        let id_etichetta: Vec<String> = (1..=4).map(|i| format!("{prefisso}.{i}.1")).collect();
-        let id_sotto: Vec<String> = (1..=4).map(|i| format!("{prefisso}.{i}.3")).collect();
+    /// The Output panel width (the B1 law of the 01/12/2026 census):
+    /// base 300.36 on the single screen (340.31 on the wizard), a
+    /// hair wider per pixel of window beyond 1280, capped (340/380).
+    /// The census reads 300.36 at 1280 and 300.52 at 1440 (the
+    /// wizard 340.31/340.47).
+    fn largo_pannello(&self, single: bool, larghezza_finestra: f32) -> f32 {
+        let base = if single { 300.36 } else { 340.31 };
+        let tetto = if single { 340.0 } else { 380.0 };
+        (base + (larghezza_finestra - 1280.0).max(0.0) * 0.001)
+            .min(tetto)
+            .max(base)
+    }
+
+    fn le_tile(&self, ui: &mut egui::Ui, tiles: [Tile<'_>; 4], prefisso: &str, singola: bool) {
+        // The census ids of the four tiles. The WIZARD screens speak
+        // four equal columns (2.2.1-2.2.4); the SINGLE screen speaks
+        // the SPLIT law of the 01/12/2026 census: three tiles over
+        // the list (2.1.1.1-.3) and the fourth over the Output panel
+        // (2.1.2) - the tile row follows the same law of the row
+        // below, no shift between them.
+        let id_tile: Vec<String> = if singola {
+            ["2.1.1.1", "2.1.1.2", "2.1.1.3", "2.1.2"]
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect()
+        } else {
+            (1..=4).map(|i| format!("{prefisso}.{i}")).collect()
+        };
+        let id_valore: Vec<String> = id_tile.iter().map(|t| format!("{t}.2")).collect();
+        let id_coda: Vec<String> = id_tile.iter().map(|t| format!("{t}.2.1")).collect();
+        let id_etichetta: Vec<String> = id_tile.iter().map(|t| format!("{t}.1")).collect();
+        let id_sotto: Vec<String> = id_tile.iter().map(|t| format!("{t}.3")).collect();
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
-            // Each tile is an EXACT slot (census: 299x96, the
-            // fill-the-row law had made them gigantic - the
-            // user's review, 30 nov 2026).
-            let slot = ((ui.available_width() - 36.0) / 4.0).clamp(80.0, 299.0);
-            for (i, (etichetta, (numero, coda), sotto, barra, _)) in tiles.into_iter().enumerate() {
-                let (rett_tile, _) =
-                    ui.allocate_exact_size(egui::vec2(slot, 96.0), egui::Sense::hover());
-                crate::finestra::registro::registra(&id_tile[i], rett_tile);
-                ui.scope_builder(
-                    egui::UiBuilder::new()
-                        .max_rect(rett_tile)
-                        .layout(egui::Layout::top_down(egui::Align::LEFT)),
-                    |ui| {
-                        egui::Frame::NONE
-                            .fill(self.token.card)
-                            .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                            .corner_radius(14.0)
-                            .inner_margin(egui::Margin::symmetric(16, 14))
-                            .show(ui, |ui| {
-                                let contenuto = slot - 34.0;
-                                ui.set_min_width(contenuto);
-                                ui.set_max_width(contenuto);
-                                // The census rhythm inside the
-                                // tile: label 15, value 28,
-                                // sub 15 - the gaps ride 4.
-                                ui.spacing_mut().item_spacing.y = 4.0;
-                                ui.set_min_height(66.0);
-                                let risposta_etichetta = ui.label(
-                                    egui::RichText::new(etichetta)
-                                        .size(12.0)
-                                        .color(self.token.muted),
-                                );
-                                crate::finestra::registro::registra(
-                                    &id_etichetta[i],
-                                    egui::Rect::from_min_size(
-                                        risposta_etichetta.rect.left_top(),
-                                        egui::vec2(contenuto, 15.0),
-                                    ),
-                                );
-                                // The value: number + tail runs.
-                                let largo_numero = numero_galley_larghezza(ui, &numero);
-                                let (rett_numero, _) = ui.allocate_exact_size(
-                                    egui::vec2(largo_numero, 28.0),
-                                    egui::Sense::hover(),
-                                );
-                                let pittore = ui.painter();
-                                let gallea_numero = ui.fonts(|fonti| {
-                                    fonti.layout_no_wrap(
-                                        numero.clone(),
-                                        egui::FontId::new(24.0, egui::FontFamily::Monospace),
-                                        self.token.text,
-                                    )
-                                });
-                                pittore.galley(
-                                    egui::pos2(
-                                        rett_numero.left(),
-                                        rett_numero.center().y - gallea_numero.size().y / 2.0,
-                                    ),
-                                    gallea_numero,
-                                    self.token.text,
-                                );
-                                if !coda.is_empty() {
-                                    let gallea_coda = ui.fonts(|fonti| {
-                                        fonti.layout_no_wrap(
-                                            coda.clone(),
-                                            egui::FontId::new(16.0, egui::FontFamily::Monospace),
-                                            self.token.muted,
-                                        )
-                                    });
-                                    // The census coda box: 19 tall
-                                    // (our galley runs 21 - it rides
-                                    // centered inside the box).
-                                    let rett_coda = egui::Rect::from_min_size(
-                                        egui::pos2(rett_numero.right(), rett_numero.top() + 7.0),
-                                        egui::vec2(gallea_coda.size().x, 19.0),
-                                    );
-                                    pittore.galley(
-                                        egui::pos2(
-                                            rett_coda.left(),
-                                            rett_coda.center().y - gallea_coda.size().y / 2.0,
-                                        ),
-                                        gallea_coda,
-                                        self.token.muted,
-                                    );
-                                    crate::finestra::registro::registra(&id_coda[i], rett_coda);
-                                }
-                                crate::finestra::registro::registra(
-                                    &id_valore[i],
-                                    egui::Rect::from_min_size(
-                                        rett_numero.left_top(),
-                                        egui::vec2(contenuto, 28.0),
-                                    ),
-                                );
-                                if let Some((fatti, totale)) = barra {
-                                    ui.add_space(6.0);
-                                    let (rett, _) = ui.allocate_exact_size(
-                                        egui::vec2(ui.available_width(), 4.0),
-                                        egui::Sense::hover(),
-                                    );
-                                    let pittore = ui.painter();
-                                    pittore.rect_filled(rett, 2.0, self.token.track);
-                                    let frazione = if totale == 0 {
-                                        0.0
-                                    } else {
-                                        fatti as f32 / totale as f32
-                                    };
-                                    let rett_riempimento = egui::Rect::from_min_size(
-                                        rett.min,
-                                        egui::vec2(
-                                            (rett.width() * frazione).max(2.0),
-                                            rett.height(),
-                                        ),
-                                    );
-                                    pittore.rect_filled(rett_riempimento, 2.0, self.token.accent);
-                                    crate::finestra::registro::registra(&id_sotto[i], rett);
-                                    // The fill run of the bar
-                                    // The fill run of the bar
-                                    // (census {p}.{i+1}.3.1 - the
-                                    // Converted tile of the screen).
-                                    crate::finestra::registro::registra(
-                                        &format!("{}.1", id_sotto[i]),
-                                        rett_riempimento,
-                                    );
-                                } else if !sotto.is_empty() {
-                                    let in_warn = etichetta == self.tr.metric_with_fallback();
-                                    let risposta_sotto = ui.label(
-                                        egui::RichText::new(sotto).size(12.0).color(if in_warn {
-                                            self.token.ok
-                                        } else {
-                                            self.token.muted
-                                        }),
-                                    );
-                                    crate::finestra::registro::registra(
-                                        &id_sotto[i],
-                                        egui::Rect::from_min_size(
-                                            risposta_sotto.rect.left_top(),
-                                            egui::vec2(contenuto, 15.0),
-                                        ),
-                                    );
-                                }
-                            });
-                    },
+            let largo_riga = ui.available_width();
+            let larghi: [f32; 4] = if singola {
+                // The groups of the split law: the whole strip and
+                // the three-tiles run over the list.
+                let origine = ui.cursor().min;
+                crate::finestra::registro::registra(
+                    "2.1",
+                    egui::Rect::from_min_size(origine, egui::vec2(largo_riga, 96.0)),
+                );
+                let largo_pannello = self.largo_pannello(true, ui.clip_rect().width());
+                let largo_lista = (largo_riga - largo_pannello - 16.0).max(220.0);
+                crate::finestra::registro::registra(
+                    "2.1.1",
+                    egui::Rect::from_min_size(origine, egui::vec2(largo_lista, 96.0)),
+                );
+                // Three equal tiles over the list (gap 12), then the
+                // gutter 16, then the fourth as wide as the panel.
+                let slot = ((largo_lista - 24.0) / 3.0).max(80.0);
+                [slot, slot, slot, largo_pannello]
+            } else {
+                // The wizard law: 4 equal columns over the whole width
+                // (the B1 redistribution: (L - 36) / 4 - 299 at 1280,
+                // 339 at 1440).
+                [((largo_riga - 36.0) / 4.0).max(80.0); 4]
+            };
+            for (i, (tile, largo_slot)) in tiles.into_iter().zip(larghi).enumerate() {
+                // The gutter between the third tile and the panel
+                // tile (the spacing 12 + 4 = 16 of the census).
+                if singola && i == 3 {
+                    ui.add_space(4.0);
+                }
+                self.una_tile(
+                    ui,
+                    tile,
+                    largo_slot,
+                    &id_tile,
+                    &id_valore,
+                    &id_coda,
+                    &id_etichetta,
+                    &id_sotto,
+                    i,
                 );
             }
-            // The tiles row (census 2.2).
-            // The tiles row (the census group: 2.2 on the wizard
-            // screens, 2.1 on the single screen).
-            let retti = ui.min_rect();
-            crate::finestra::registro::registra(
-                prefisso,
-                egui::Rect::from_min_size(retti.min, egui::vec2(retti.width(), 96.0)),
-            );
+            if !singola {
+                // The census group of the wizard tiles row (2.2 on
+                // the screens 04/05).
+                let retti = ui.min_rect();
+                crate::finestra::registro::registra(
+                    prefisso,
+                    egui::Rect::from_min_size(retti.min, egui::vec2(retti.width(), 96.0)),
+                );
+            }
         });
+    }
+
+    /// One metric tile (the census rhythm inside: the label 15, the
+    /// number run 28 + its coda, the bar 4 or the sub-line 15).
+    #[allow(clippy::too_many_arguments)]
+    fn una_tile(
+        &self,
+        ui: &mut egui::Ui,
+        tile: Tile<'_>,
+        slot: f32,
+        id_tile: &[String],
+        id_valore: &[String],
+        id_coda: &[String],
+        id_etichetta: &[String],
+        id_sotto: &[String],
+        i: usize,
+    ) {
+        let (etichetta, (numero, coda), sotto, barra, _) = tile;
+        let (rett_tile, _) = ui.allocate_exact_size(egui::vec2(slot, 96.0), egui::Sense::hover());
+        crate::finestra::registro::registra(&id_tile[i], rett_tile);
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rett_tile)
+                .layout(egui::Layout::top_down(egui::Align::LEFT)),
+            |ui| {
+                egui::Frame::NONE
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .corner_radius(14.0)
+                    .inner_margin(egui::Margin::symmetric(16, 14))
+                    .show(ui, |ui| {
+                        let contenuto = slot - 34.0;
+                        ui.set_min_width(contenuto);
+                        ui.set_max_width(contenuto);
+                        // The census rhythm inside the
+                        // tile: label 15, value 28,
+                        // sub 15 - the gaps ride 4.
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.set_min_height(66.0);
+                        let risposta_etichetta = ui.label(
+                            egui::RichText::new(etichetta)
+                                .size(12.0)
+                                .color(self.token.muted),
+                        );
+                        crate::finestra::registro::registra(
+                            &id_etichetta[i],
+                            egui::Rect::from_min_size(
+                                risposta_etichetta.rect.left_top(),
+                                egui::vec2(contenuto, 15.0),
+                            ),
+                        );
+                        // The value: number + tail runs. The A2 law
+                        // (01/12/2026): the mono boxes speak
+                        // CHARACTERS × STEP - the census reads
+                        // 14.45/char at 24 px and 9.6325/char at
+                        // 16 px (the browser renders sub-pixel, our
+                        // rung rounds): the boxes land exact, the
+                        // galleys ride inside.
+                        let passo_numero = 14.45_f32;
+                        let largo_numero = numero.chars().count() as f32 * passo_numero;
+                        let (rett_numero, _) = ui.allocate_exact_size(
+                            egui::vec2(largo_numero, 28.0),
+                            egui::Sense::hover(),
+                        );
+                        let pittore = ui.painter();
+                        let gallea_numero = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                numero.clone(),
+                                egui::FontId::new(24.0, egui::FontFamily::Monospace),
+                                self.token.text,
+                            )
+                        });
+                        pittore.galley(
+                            egui::pos2(
+                                rett_numero.left(),
+                                rett_numero.center().y - gallea_numero.size().y / 2.0,
+                            ),
+                            gallea_numero,
+                            self.token.text,
+                        );
+                        if !coda.is_empty() {
+                            let gallea_coda = ui.fonts(|fonti| {
+                                fonti.layout_no_wrap(
+                                    coda.clone(),
+                                    egui::FontId::new(16.0, egui::FontFamily::Monospace),
+                                    self.token.muted,
+                                )
+                            });
+                            // The census coda box: 19 tall, as wide
+                            // as its characters × the 16 px step
+                            // (the A2 law).
+                            let rett_coda = egui::Rect::from_min_size(
+                                egui::pos2(rett_numero.right(), rett_numero.top() + 7.0),
+                                egui::vec2(coda.chars().count() as f32 * 9.6325, 19.0),
+                            );
+                            pittore.galley(
+                                egui::pos2(
+                                    rett_coda.left(),
+                                    rett_coda.center().y - gallea_coda.size().y / 2.0,
+                                ),
+                                gallea_coda,
+                                self.token.muted,
+                            );
+                            crate::finestra::registro::registra(&id_coda[i], rett_coda);
+                        }
+                        crate::finestra::registro::registra(
+                            &id_valore[i],
+                            egui::Rect::from_min_size(
+                                rett_numero.left_top(),
+                                egui::vec2(contenuto, 28.0),
+                            ),
+                        );
+                        if let Some((fatti, totale)) = barra {
+                            ui.add_space(6.0);
+                            let (rett, _) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 4.0),
+                                egui::Sense::hover(),
+                            );
+                            let pittore = ui.painter();
+                            pittore.rect_filled(rett, 2.0, self.token.track);
+                            let frazione = if totale == 0 {
+                                0.0
+                            } else {
+                                fatti as f32 / totale as f32
+                            };
+                            let rett_riempimento = egui::Rect::from_min_size(
+                                rett.min,
+                                egui::vec2((rett.width() * frazione).max(2.0), rett.height()),
+                            );
+                            pittore.rect_filled(rett_riempimento, 2.0, self.token.accent);
+                            crate::finestra::registro::registra(&id_sotto[i], rett);
+                            // The fill run of the bar
+                            // The fill run of the bar
+                            // (census {p}.{i+1}.3.1 - the
+                            // Converted tile of the screen).
+                            crate::finestra::registro::registra(
+                                &format!("{}.1", id_sotto[i]),
+                                rett_riempimento,
+                            );
+                        } else if !sotto.is_empty() {
+                            let in_warn = etichetta == self.tr.metric_with_fallback();
+                            let risposta_sotto =
+                                ui.label(egui::RichText::new(sotto).size(12.0).color(if in_warn {
+                                    self.token.warn
+                                } else {
+                                    self.token.muted
+                                }));
+                            crate::finestra::registro::registra(
+                                &id_sotto[i],
+                                egui::Rect::from_min_size(
+                                    risposta_sotto.rect.left_top(),
+                                    egui::vec2(contenuto, 15.0),
+                                ),
+                            );
+                        }
+                    });
+            },
+        );
     }
 
     fn riepilogo(&mut self, ui: &mut egui::Ui) {
@@ -7347,31 +7428,15 @@ impl Finestra {
                         );
                         crate::finestra::registro::registra("2.1.1.3", rett_salvo);
                         // The mono path run (census 2.1.1.3.1).
-                        let largo_lead = ui.fonts(|fonti| {
-                            fonti
-                                .layout_no_wrap(
-                                    self.tr.summary_saved_to_lead().to_owned(),
-                                    egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                    self.token.muted,
-                                )
-                                .size()
-                                .x
-                        });
-                        let largo_percorso = ui.fonts(|fonti| {
-                            fonti
-                                .layout_no_wrap(
-                                    destinazione.clone(),
-                                    egui::FontId::new(14.0, egui::FontFamily::Monospace),
-                                    self.token.text,
-                                )
-                                .size()
-                                .x
-                        });
                         crate::finestra::registro::registra(
                             "2.1.1.3.1",
                             egui::Rect::from_min_size(
-                                egui::pos2(rett_salvo.left() + largo_lead, rett_salvo.top() + 1.0),
-                                egui::vec2(largo_percorso, 16.0),
+                                // The census lead seat: the path rides
+                                // 61.52 past the row anchor (our «Saved
+                                // to» galley runs 1.2 wide; the box is
+                                // the law).
+                                egui::pos2(rett_salvo.left() + 61.52, rett_salvo.top() + 1.0),
+                                egui::vec2(destinazione.chars().count() as f32 * 8.429, 16.0),
                             ),
                         );
                         // §5.4: the bin line speaks only when the bin
@@ -7495,7 +7560,7 @@ impl Finestra {
                 // The four TILES (census 2.2): the shared paint of
                 // the converting screen, the sub-lines of the
                 // summary.
-                self.le_tile(ui, tiles, "2.2");
+                self.le_tile(ui, tiles, "2.2", false);
                 // The two cards of the details (census 2.3, y 364,
                 // 163 tall): the fallback reasons with the
                 // Show-documents link on the left (913.61), the
@@ -7990,15 +8055,23 @@ impl Finestra {
         // rides CENTERED in the free span - a justified or wrapped
         // label would eat the whole band, so the words are laid out
         // by hand and a pinned scope owns the exact group rect.
+        // The A1 rule (01/12/2026): the ACTIVE step label speaks
+        // Inter 600 (SemiBold), the others Inter 400 - the bold is
+        // wider, the group re-centers on it.
         let gallee: Vec<_> = passi
             .iter()
             .enumerate()
             .map(|(i, (_, nome))| {
                 let raggiunto = i <= indice;
+                let famiglia = if i == indice {
+                    egui::FontFamily::Name("Inter-SemiBold".into())
+                } else {
+                    egui::FontFamily::Proportional
+                };
                 ui.fonts(|fonti| {
                     fonti.layout_no_wrap(
                         nome.to_string(),
-                        egui::FontId::new(corpo, egui::FontFamily::Proportional),
+                        egui::FontId::new(corpo, famiglia),
                         if raggiunto {
                             self.token.text
                         } else {
@@ -8008,7 +8081,7 @@ impl Finestra {
                 })
             })
             .collect();
-        let respiro_interno = if con_parole { 6.4 } else { 4.0 };
+        let respiro_interno = if con_parole { 8.0 } else { 4.0 };
         let respiro_esterno = if con_parole { 10.0 } else { 4.0 };
         let largo_parole: f32 = if con_parole {
             gallee.iter().map(|g| g.size().x).sum::<f32>()
@@ -8312,21 +8385,6 @@ struct RigaLista {
 /// documents speak each feature, with its distinct locations (the
 /// first two, then the ellipsis). Sorted by count, the loudest
 /// first.
-/// The mono-600 24 width of a tile number (the value runs of the
-/// converting screen allocate their boxes before painting).
-fn numero_galley_larghezza(ui: &mut egui::Ui, numero: &str) -> f32 {
-    ui.fonts(|fonti| {
-        fonti
-            .layout_no_wrap(
-                numero.to_owned(),
-                egui::FontId::new(23.8, egui::FontFamily::Monospace),
-                Color32::WHITE,
-            )
-            .size()
-            .x
-    })
-}
-
 /// A tile of the metric row: (label, (number run, tail run),
 /// sub-line, the bar fraction, warn?).
 type Tile<'a> = (

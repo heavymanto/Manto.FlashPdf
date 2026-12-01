@@ -227,6 +227,11 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
         f.uscita_scelta(std::path::Path::new(DESTINAZIONE));
     }
     match schema {
+        "wizard-1" => {
+            // The census of screen 01 speaks the mockup placeholder
+            // version «engine 0.1.0», not the crate one.
+            f.fissa_versione("0.1.0");
+        }
         "single" => {
             f.scegli_layout(Layout::SingleScreen);
             f.converti(ctx);
@@ -260,16 +265,39 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
         }
         "confirm" => {
             // The census modal of screen 03: the destination carries
-            // the 312 old PDFs the body counts.
-            let trefettoria =
-                std::env::temp_dir().join(format!("manto-fixture-pdf-312-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&trefettoria);
-            std::fs::create_dir_all(&trefettoria).expect("the pdf fixture builds");
-            for i in 0..312 {
-                std::fs::write(trefettoria.join(format!("vecchio_{i:03}.pdf")), b"old pdf")
-                    .expect("the pdf writes");
+            // the 312 old PDFs the body counts - AT THE CENSUS PATH
+            // itself (CLAUDE's A3, 01/12/2026: «con il percorso del
+            // census il box torna»). The path is mockup-invented:
+            // the fixture owns it - a MARKER file says so (the first
+            // run builds it, the later runs rebuild it; a real
+            // D:\Archivio without the marker is never touched and
+            // the temp fallback speaks).
+            let census = std::path::Path::new(DESTINAZIONE);
+            let marcatore = census.join(".manto-fixture");
+            let nostro = !std::path::Path::new(r"D:\Archivio").exists() || marcatore.exists();
+            if nostro {
+                let _ = std::fs::remove_dir_all(census);
+                std::fs::create_dir_all(census).expect("the census destination builds");
+                for i in 0..312 {
+                    std::fs::write(census.join(format!("vecchio_{i:03}.pdf")), b"old pdf")
+                        .expect("the pdf writes");
+                }
+                std::fs::write(&marcatore, b"fixture").expect("the marker writes");
+                f.uscita_scelta(census);
+            } else {
+                // A real archive lives there: the temp fallback (the
+                // old fixture artifact - the status box runs past
+                // the census).
+                let trefettoria = std::env::temp_dir()
+                    .join(format!("manto-fixture-pdf-312-{}", std::process::id()));
+                let _ = std::fs::remove_dir_all(&trefettoria);
+                std::fs::create_dir_all(&trefettoria).expect("the pdf fixture builds");
+                for i in 0..312 {
+                    std::fs::write(trefettoria.join(format!("vecchio_{i:03}.pdf")), b"old pdf")
+                        .expect("the pdf writes");
+                }
+                f.uscita_scelta(&trefettoria);
             }
-            f.uscita_scelta(&trefettoria);
             f.imposta_svuota_destinazione(true);
             f.apri_conferma_svuotamento();
         }

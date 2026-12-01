@@ -1017,7 +1017,8 @@ impl Catalog {
 
     /// The estimate mark of the Remaining metric.
     pub fn approx(&self, testo: &str) -> String {
-        format!("\u{2248} {testo}")
+        // The census 06 (01/12/2026): the tilde, not the almost-equal.
+        format!("~ {testo}")
     }
 
     /// The title of the Just converted card.
