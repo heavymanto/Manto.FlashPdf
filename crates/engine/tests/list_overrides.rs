@@ -66,7 +66,7 @@ fn numbering() -> String {
     format!(
         concat!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-            r#"<w:numbering xmlns:w="{}">"#,
+            r#"<w:numbering xmlns:w="{}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">"#,
             r#"<w:abstractNum w:abstractNumId="30">"#,
             r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
             r#"<w:lvlText w:val="%1."/>"#,
@@ -87,6 +87,15 @@ fn numbering() -> String {
             r#"<w:lvlText w:val="WIDE-%1-BOX"/>"#,
             r#"<w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl>"#,
             r#"</w:abstractNum>"#,
+            r#"<w:abstractNum w:abstractNumId="37">"#,
+            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/>"#,
+            r#"<mc:AlternateContent><mc:Choice Requires="w14">"#,
+            r#"<w:numFmt w:val="custom" w:format="a, b, c"/></mc:Choice>"#,
+            r#"<mc:Fallback><w:numFmt w:val="decimal"/></mc:Fallback>"#,
+            r#"</mc:AlternateContent>"#,
+            r#"<w:lvlText w:val="%1."/><w:lvlJc w:val="left"/>"#,
+            r#"<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>"#,
+            r#"</w:lvl></w:abstractNum>"#,
             r#"<w:num w:numId="30"><w:abstractNumId w:val="30"/></w:num>"#,
             r#"<w:num w:numId="31"><w:abstractNumId w:val="30"/>"#,
             r#"<w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride>"#,
@@ -102,6 +111,7 @@ fn numbering() -> String {
             r#"<w:num w:numId="34"><w:abstractNumId w:val="34"/></w:num>"#,
             r#"<w:num w:numId="35"><w:abstractNumId w:val="35"/></w:num>"#,
             r#"<w:num w:numId="36"><w:abstractNumId w:val="36"/></w:num>"#,
+            r#"<w:num w:numId="37"><w:abstractNumId w:val="37"/></w:num>"#,
             r#"</w:numbering>"#,
         ),
         support::W_NS
@@ -301,6 +311,39 @@ fn none_format_renders_the_literal_without_placeholders() {
         marker_lines(&composed),
         vec![ids(&face, "."), ids(&face, ".")]
     );
+}
+
+#[test]
+fn wrapped_numfmt_shifts_the_box_right_by_the_hanging() {
+    // Law (probe `probe_c9c_altcontent.py` + the golden L2-14 "1.
+    // One" row): a numFmt wrapped in `mc:AlternateContent` (the
+    // Word custom-list shape) renders its Fallback format (decimal,
+    // counting) but shifts the whole box right by the hanging - the
+    // marker sits at `left` and the text at `left + hanging`. Here:
+    // margin 720, left 720 + hanging 360 -> the shifted level boxes
+    // at 1440+360: marker at 1442, text at 1802 (an unwrapped
+    // decimal level of the same ind boxes at 1082/1442).
+    let dir = TempDir::new("wrapped-numfmt");
+    let body = numbered(37, "Alpha");
+    let composed = compose(&dir, body);
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the wrapped format is modeled: {composed:?}"
+    );
+    let line = &composed.document.pages[0].lines[0];
+    assert_eq!(line.runs.len(), 2);
+    assert_eq!(line.runs[0].x_tw.get(), 1442);
+    let face = marker_face();
+    assert_eq!(
+        line.runs[0]
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.id)
+            .collect::<Vec<_>>(),
+        ids(&face, "1.")
+    );
+    assert_eq!(line.runs[1].x_tw.get(), 1802);
 }
 
 #[test]
