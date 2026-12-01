@@ -94,6 +94,19 @@ fn cell_p(text: &str) -> String {
     format!(r#"<w:p>{}</w:p>"#, text_run(text))
 }
 
+/// One cell paragraph of the probe face at 12 pt (the taller
+/// sibling of the vAlign laws).
+fn cell_p_12(text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
+        text
+    )
+}
+
 /// One cell: the given `w:tcPr` extras and the content blocks.
 fn cell(tcpr: &str, content: &str) -> String {
     format!(r#"<w:tc><w:tcPr>{tcpr}</w:tcPr>{content}</w:tc>"#)
@@ -290,6 +303,81 @@ fn footer_table_bottom_anchors_its_content() {
         xs_at(&composed.document.pages[0], 16434),
         vec![830, 4830],
         "the footer group bottom-anchors its content bottom"
+    );
+}
+
+#[test]
+fn valign_box_reads_the_line_stacks_not_the_after() {
+    // The taratura probe (TMP\docx-new\taratura-c3b, law L-HFTBL-2):
+    // the trailing `after` of a cell paragraph extends the ROW
+    // BOTTOM, it never enters the vAlign arithmetic - the golden
+    // master keeps every baseline fixed when the after moves the box
+    // bottom by its full height (v1), and the shorter cell
+    // bottom-aligns to the tallest cell's LINE bottom (v3). Here the
+    // 11 pt cell (stack 220) carries after 200, the 12 pt sibling
+    // (stack 240) defines the box: the short cell shifts by
+    // 240 - 220 = 20 tw only, NOT by the after.
+    let dir = TempDir::new("hf-tbl-valign-after");
+    let short = format!(
+        r#"<w:p><w:pPr><w:spacing w:after="200"/></w:pPr>{}</w:p>"#,
+        text_run("aaaa")
+    );
+    let tall = cell_p_12("bbbb");
+    let row_xml = format!(
+        concat!(
+            r#"<w:tr>"#,
+            r#"{}{}"#,
+            r#"</w:tr>"#,
+        ),
+        cell(r#"<w:tcW w:w="4000" w:type="dxa"/><w:vAlign w:val="bottom"/>"#, &short),
+        cell(r#"<w:tcW w:w="4000" w:type="dxa"/><w:vAlign w:val="bottom"/>"#, &tall),
+    );
+    let header = part("hdr", &table(&[row_xml]));
+    let spec = base(&["Corpo"]).with_header(&header);
+    let composed = compose(&dir, &spec);
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    // The 11 pt cell: content top 360 + shift 20 + A(176) = 556.
+    assert_eq!(
+        xs_at(&composed.document.pages[0], 556),
+        vec![830],
+        "the short cell bottom-aligns to the line stacks, not to the after"
+    );
+    // The 12 pt cell anchors natural: 360 + A(192) = 552.
+    assert_eq!(xs_at(&composed.document.pages[0], 552), vec![4830]);
+}
+
+#[test]
+fn header_clamp_carries_the_last_paragraph_after() {
+    // The taratura probe (law L-HFTBL-3, the T20a L5 errata): the
+    // part extent includes the LAST paragraph's trailing `after` -
+    // the golden master's body top moves by the full after when it
+    // changes (v1: the extent moved by 2x after, the row's and the
+    // trailing paragraph's). The corpus parts are immune by
+    // construction: their Header style zeroes the spacing
+    // (after=0, line=240), so the certified bytes do not move. Here
+    // a lone part paragraph with after 400 pushes the clamp to
+    // 536 + D(44) + 400 = 980, past the 720 margin, so the body
+    // first line anchors at 980 + A(176) = 1156 instead of the
+    // margin's 896 + 176 = 1072.
+    let dir = TempDir::new("hf-clamp-after");
+    let header = part(
+        "hdr",
+        &format!(
+            r#"<w:p><w:pPr><w:spacing w:after="400"/></w:pPr>{}</w:p>"#,
+            text_run("cccc")
+        ),
+    );
+    let spec = base(&["Corpo"]).with_header(&header);
+    let composed = compose(&dir, &spec);
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    assert_eq!(
+        xs_at(&composed.document.pages[0], 1156),
+        vec![722],
+        "the clamp carries the last paragraph's after"
+    );
+    assert!(
+        xs_at(&composed.document.pages[0], 1072).is_empty(),
+        "the body no longer anchors at the bare margin top"
     );
 }
 
