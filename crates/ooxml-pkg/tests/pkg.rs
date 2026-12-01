@@ -105,20 +105,26 @@ fn rejects_malformed_content_types_xml() {
 }
 
 #[test]
-fn rejects_part_without_content_type() {
+fn tolerates_part_without_content_type() {
     // extra.bin has neither an Override nor a Default for its
-    // extension: the package is not a valid OPC container.
+    // extension. Re-pin of causa 5 (law L-CTYPETOLER): the golden
+    // master opens packages with untyped parts (L0-01 media it
+    // renders, L5-147 junk) - the part carries the octet-stream
+    // fallback instead of failing the open. A malformed
+    // [Content_Types] stream still fails (the test above).
     let bytes = zip_bytes(&[
         ("[Content_Types].xml", common::CONTENT_TYPES.as_bytes()),
         ("_rels/.rels", PACKAGE_RELS.as_bytes()),
         ("word/document.xml", DOCUMENT_XML.as_bytes()),
         ("word/extra.bin", b"\x00\x01"),
     ]);
-    let err = Package::from_bytes(&bytes).unwrap_err();
-    assert!(
-        matches!(err, PkgError::ContentTypesInvalid(ref msg) if msg.contains("extra.bin")),
-        "got: {err:?}"
-    );
+    let pkg = Package::from_bytes(&bytes).expect("the untyped part is tolerated");
+    let extra = pkg
+        .parts()
+        .iter()
+        .find(|p| p.name == "word/extra.bin")
+        .expect("the part stays in the index");
+    assert_eq!(extra.content_type, "application/octet-stream");
 }
 
 #[test]

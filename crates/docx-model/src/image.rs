@@ -63,6 +63,25 @@ pub enum RelativeFrom {
     Paragraph,
 }
 
+/// The wrap style of an anchored image (DOCX-NEW causa 5, law
+/// L-HFANCHOR extension): the parse reads it as DATA - the
+/// consumers decide. The body keeps the T22d wrapNone-only law
+/// (everything else stays honestly unrendered); a header/footer
+/// part renders ANY wrap as floating (the wrap never engages in an
+/// anchor-only part; the wrap-around-text behavior is a declared
+/// lacuna).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum AnchorWrap {
+    /// `wp:wrapNone`.
+    #[default]
+    None,
+    /// `wp:wrapSquare`.
+    Square,
+    /// Every other wrap element (tight, through, topAndBottom),
+    /// carrying its raw name.
+    Other(String),
+}
+
 /// Position offset or alignment for one axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PosOrAlign {
@@ -87,7 +106,8 @@ pub struct AnchorAxis {
     pub pos_or_align: PosOrAlign,
 }
 
-/// Complete position of a `wp:anchor` with `wrapNone` (T22d).
+/// Complete position of a `wp:anchor` (T22d; the wrap kind joined
+/// as data at DOCX-NEW causa 5).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AnchorPosition {
     /// Horizontal position.
@@ -101,6 +121,8 @@ pub struct AnchorPosition {
     pub behind_doc: bool,
     /// Whether overlap is allowed (wrapNone implies true).
     pub allow_overlap: bool,
+    /// The wrap style (law L-HFANCHOR: data, the consumers decide).
+    pub wrap: AnchorWrap,
 }
 
 /// How an image sits in the text (I-02, extended at T22d).

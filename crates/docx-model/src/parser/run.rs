@@ -28,7 +28,8 @@ use crate::run::{
     VertAlign,
 };
 use crate::{
-    AnchorAxis, AnchorPosition, Feature, Paragraph, RelativeFrom, WrapKind, image::PosOrAlign,
+    AnchorAxis, AnchorPosition, AnchorWrap, Feature, Paragraph, RelativeFrom, WrapKind,
+    image::PosOrAlign,
 };
 use mantoconvert_units::{Emu, HalfPoints};
 
@@ -394,7 +395,7 @@ fn parse_drawing(
         vertical: AnchorAxis::default(),
         behind_doc: false,
         allow_overlap: false,
-        has_wrap_none: false,
+        wrap: AnchorWrap::default(),
     };
     let mut seen_anchor = false;
     loop {
@@ -455,8 +456,12 @@ fn parse_drawing(
         }
     }
     if seen_anchor {
-        if anchor.has_wrap_none {
-            // T22d: wp:anchor + wrapNone -> Floating image
+        // DOCX-NEW causa 5 (law L-HFANCHOR): the wrap is data - an
+        // anchor with ANY wrap parses as a Floating image carrying
+        // its AnchorWrap. The consumers decide: the body keeps the
+        // T22d wrapNone-only law (an honest AnchoredImage reason at
+        // compose), a part renders any wrap as floating.
+        {
             let (extent, embed) = match (anchor.extent, anchor.embed) {
                 (Some(extent), Some(embed)) => (extent, embed),
                 _ => {
@@ -475,6 +480,7 @@ fn parse_drawing(
                 extent_cy: extent.height.get(),
                 behind_doc: anchor.behind_doc,
                 allow_overlap: anchor.allow_overlap,
+                wrap: anchor.wrap,
             };
             run.content.push(RunContent::Image(ImageRef {
                 part: relationship.target.clone(),
@@ -486,10 +492,6 @@ fn parse_drawing(
                 dist_left: Emu::new(114_300),
                 dist_right: Emu::new(114_300),
             }));
-            return Ok(());
-        } else {
-            // Other wrap types (square, tight, etc.): out of MVP
-            context.note_unsupported(Feature::AnchoredImage);
             return Ok(());
         }
     }
@@ -581,7 +583,7 @@ struct AnchorDrawing {
     vertical: AnchorAxis,
     behind_doc: bool,
     allow_overlap: bool,
-    has_wrap_none: bool,
+    wrap: AnchorWrap,
 }
 
 /// Walk one `wp:anchor` whose `Start` was just read: collects the
@@ -624,14 +626,21 @@ fn collect_anchor(
                         scanner.skip_content(empty)?;
                     }
                     "wp:wrapNone" => {
-                        anchor.has_wrap_none = true;
+                        anchor.wrap = AnchorWrap::None;
                         scanner.skip_content(empty)?;
                     }
-                    "wp:wrapSquare" | "wp:wrapTight" | "wp:wrapThrough" | "wp:wrapTopAndBottom" => {
-                        // Other wrap types: out of MVP. Counted and
-                        // walked, but has_wrap_none stays false.
-                        context.note_skipped(name);
-                        // Don't skip subtree - we need to find blip inside a:graphic
+                    // DOCX-NEW causa 5 (law L-HFANCHOR): the wrap
+                    // type is DATA - square parses as `Square`, the
+                    // others carry their raw name. The consumers
+                    // decide (the body keeps the wrapNone-only T22d
+                    // law, a part renders any wrap as floating).
+                    "wp:wrapSquare" => {
+                        anchor.wrap = AnchorWrap::Square;
+                        scanner.skip_content(empty)?;
+                    }
+                    "wp:wrapTight" | "wp:wrapThrough" | "wp:wrapTopAndBottom" => {
+                        anchor.wrap = AnchorWrap::Other(name.to_string());
+                        scanner.skip_content(empty)?;
                     }
                     name => {
                         context.note_skipped(name);

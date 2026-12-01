@@ -292,15 +292,29 @@ impl Package {
         let content_types =
             ContentTypes::parse(content_types_xml).map_err(PkgError::ContentTypesInvalid)?;
 
-        // 3. Every part must have a content type (ECMA-376 Part 2,
-        //    §9.1.3): a package with an untyped part is not valid
-        //    OPC.
+        // 3. Every part carries a content type. DOCX-NEW causa 5
+        //    (law L-CTYPETOLER): the Content Types stream itself is
+        //    NOT a package part (ECMA-376 Part 2 §6.2) - it carries
+        //    its implicit OPC type, so an Override-only package (no
+        //    `Default` entries, the L6-86/L0-01 shape) opens; and a
+        //    part without a type entry is TOLERATED with the
+        //    octet-stream fallback (the L0-01 untyped media the
+        //    golden renders, the L5-147 junk parts) - the consumers
+        //    never trusted the MIME (media load by content
+        //    sniffing), and the corpus files all carry proper
+        //    Defaults so the tolerance never fires there. A
+        //    malformed or missing stream still fails (steps 2 and
+        //    the ContentTypesInvalid parse above).
         let mut parts = Vec::with_capacity(raw_parts.len());
         let mut zip_names = Vec::with_capacity(raw_parts.len());
         for raw in raw_parts {
-            let content_type = content_types.get(&raw.name).ok_or_else(|| {
-                PkgError::ContentTypesInvalid(format!("no content type for part '{}'", raw.name))
-            })?;
+            let content_type = if raw.name == CONTENT_TYPES_PART {
+                "application/vnd.openxmlformats-package.content-types+xml"
+            } else {
+                content_types
+                    .get(&raw.name)
+                    .unwrap_or("application/octet-stream")
+            };
             parts.push(PartInfo {
                 name: raw.name,
                 content_type: content_type.to_owned(),

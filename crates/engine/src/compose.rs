@@ -1935,6 +1935,24 @@ pub(crate) fn compose_document(
                         Some(index) => {
                             // T22d: check if this is a floating (anchored) image
                             if let WrapKind::Floating(position) = &image_ref.wrap {
+                                // DOCX-NEW causa 5 (law L-HFANCHOR):
+                                // the wrap is data - the BODY keeps
+                                // the wrapNone-only T22d law (the
+                                // honest reason moved here from the
+                                // parse); the parts render any wrap.
+                                if position.wrap != docx_model::AnchorWrap::None {
+                                    fallback_reasons.push(FallbackReason {
+                                        feature: Feature::AnchoredImage,
+                                        location: format!("body[{block_index}]"),
+                                    });
+                                    let only_segment = segment_list.len() == 1;
+                                    if only_segment {
+                                        let (flow, placed) = walk.pilcrow(&mut table)?;
+                                        flow_lines.push(flow);
+                                        placed_lines.push(placed);
+                                    }
+                                    continue;
+                                }
                                 // Collect for layout to position absolutely
                                 // x_tw/y_tw/width_tw/height_tw will be resolved during layout
                                 // The paragraph index in layout's paragraphs vector is paragraphs.len()
@@ -4194,10 +4212,23 @@ fn compose_hf_lines(
                 }
                 if let WrapKind::Floating(position) = &image_ref.wrap {
                     // The measured law (header only): H = left
-                    // margin + offset (align left reads as zero),
-                    // V = anchor paragraph top + offset.
+                    // margin + offset (align left reads as zero).
+                    // DOCX-NEW causa 5 (law L-HFANCHOR extension,
+                    // measured on the L0-01 golden at the tenth: H
+                    // = filo 1134 + 460 = 79.7 pt): a
+                    // `relativeFrom="column"` H reads the same - the
+                    // part's text column is the page left margin
+                    // (single-column approximation; the L0-01
+                    // probe). ANY wrap renders as floating here (the
+                    // wrap never engages in an anchor-only part;
+                    // wrap-around-text is a declared lacuna) - the
+                    // wrap kind is data since the parse stopped
+                    // rejecting it. V stays the paragraph law.
                     let measured = kind == HfKind::Header
-                        && matches!(position.horizontal.relative_from, RelativeFrom::Margin)
+                        && matches!(
+                            position.horizontal.relative_from,
+                            RelativeFrom::Margin | RelativeFrom::Column
+                        )
                         && matches!(position.vertical.relative_from, RelativeFrom::Paragraph);
                     let h_offset = match &position.horizontal.pos_or_align {
                         PosOrAlign::Offset(tw) => Some(*tw),
