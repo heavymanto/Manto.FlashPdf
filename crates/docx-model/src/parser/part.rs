@@ -17,18 +17,22 @@
 //! The header/footer part parser (task T20a, R-09 slice, law L1 of
 //! the passo-0 verbale): the content of one `w:hdr`/`w:ftr` part,
 //! parsed with the run vocabulary - one paragraph at a time, like
-//! the body. The part vocabulary carries whole paragraphs only: a
-//! table inside a part (or anything else the paragraph walker does
-//! not know) is an honest `Feature::Other` at the part location,
-//! never an error. A `w:sectPr` inside a part paragraph is
-//! disregarded (declared lacuna: zero instances in the corpus).
+//! the body. DOCX-NEW causa 3b adds the `blocks` composition view:
+//! a `w:tbl` inside a part parses with the same table walker as
+//! the body and lands in `blocks` (the `paragraphs` field stays
+//! the report view the note/math/f scans read). Anything else the
+//! paragraph walker does not know is an honest `Feature::Other` at
+//! the part location, never an error. A `w:sectPr` inside a part
+//! paragraph is disregarded (declared lacuna: zero instances in
+//! the corpus).
 
 use quick_xml::events::{BytesStart, Event};
 
-use crate::document::HeaderFooterPart;
+use crate::document::{Block, HeaderFooterPart};
 use crate::error::ModelError;
 
 use super::paragraph::parse_paragraph;
+use super::table;
 use super::{ParseContext, Scanner, feature_other, is_allowlisted};
 
 /// Parse the XML of one header/footer part (T20a). `part` is the
@@ -44,6 +48,7 @@ pub(crate) fn parse_part(
     let mut context = ParseContext::for_part(rels, part.to_owned());
     let mut scanner = Scanner::new(xml, part.to_owned());
     let mut paragraphs = Vec::new();
+    let mut blocks: Vec<Block> = Vec::new();
 
     // Inside the root wrapper: the direct children are content. A
     // paragraph walker consumes its own end tag, a skipped subtree
@@ -71,6 +76,7 @@ pub(crate) fn parse_part(
                         &element,
                         empty,
                         &mut paragraphs,
+                        &mut blocks,
                     )?;
                 }
             }
@@ -83,11 +89,12 @@ pub(crate) fn parse_part(
             _ => {}
         }
     }
-    Ok((HeaderFooterPart { paragraphs }, context))
+    Ok((HeaderFooterPart { paragraphs, blocks }, context))
 }
 
 /// One direct child of the part root: a paragraph parsed with the
-/// run vocabulary, an allowlisted element skipped and counted,
+/// run vocabulary, a table parsed with the body's table walker
+/// (DOCX-NEW causa 3b), an allowlisted element skipped and counted,
 /// anything else an honest `Feature::Other` at the part location.
 fn handle_part_element(
     scanner: &mut Scanner<'_>,
@@ -95,6 +102,7 @@ fn handle_part_element(
     element: &BytesStart<'_>,
     empty: bool,
     paragraphs: &mut Vec<crate::paragraph::Paragraph>,
+    blocks: &mut Vec<Block>,
 ) -> Result<(), ModelError> {
     match element.name().as_ref() {
         "w:p" => {
@@ -102,7 +110,17 @@ fn handle_part_element(
             // (declared lacuna): the part belongs to the section
             // that references it, it opens none.
             let (paragraph, _) = parse_paragraph(scanner, context, empty)?;
-            paragraphs.push(paragraph);
+            // The two views carry the same paragraph (the report
+            // view reads it, the composition view places it).
+            paragraphs.push(paragraph.clone());
+            blocks.push(Block::Paragraph(paragraph));
+        }
+        // DOCX-NEW causa 3b: the table walker of the body, reused
+        // verbatim - the honest `Feature::Table` reasons of the
+        // walker (missing grid, autofit) stay its own.
+        "w:tbl" => {
+            let table = table::parse_table(scanner, context, empty)?;
+            blocks.push(Block::Table(table));
         }
         name if is_allowlisted(name) => {
             context.note_skipped(name);

@@ -2375,6 +2375,7 @@ pub(crate) fn compose_document(
         let header = hf_slot(
             HfKind::Header,
             header_name,
+            section_index,
             section,
             document,
             styles,
@@ -2389,6 +2390,7 @@ pub(crate) fn compose_document(
         let footer = hf_slot(
             HfKind::Footer,
             footer_name,
+            section_index,
             section,
             document,
             styles,
@@ -2403,6 +2405,7 @@ pub(crate) fn compose_document(
         let first_header = hf_slot(
             HfKind::Header,
             first_header_name,
+            section_index,
             section,
             document,
             styles,
@@ -2417,6 +2420,7 @@ pub(crate) fn compose_document(
         let first_footer = hf_slot(
             HfKind::Footer,
             first_footer_name,
+            section_index,
             section,
             document,
             styles,
@@ -2431,6 +2435,7 @@ pub(crate) fn compose_document(
         let even_header = hf_slot(
             HfKind::Header,
             even_header_name,
+            section_index,
             section,
             document,
             styles,
@@ -2445,6 +2450,7 @@ pub(crate) fn compose_document(
         let even_footer = hf_slot(
             HfKind::Footer,
             even_footer_name,
+            section_index,
             section,
             document,
             styles,
@@ -3267,6 +3273,7 @@ fn compose_note_flow(
 fn hf_slot(
     kind: HfKind,
     part_name: Option<&str>,
+    section_index: usize,
     section: &Section,
     document: &Document,
     styles: &Styles,
@@ -3293,6 +3300,7 @@ fn hf_slot(
         let (lines, part_floats) = compose_hf_lines(
             kind,
             Some(name),
+            section_index,
             section,
             document,
             styles,
@@ -3320,6 +3328,7 @@ fn hf_slot(
     let (lines, part_floats) = compose_hf_lines(
         kind,
         Some(name),
+        section_index,
         section,
         document,
         styles,
@@ -3395,6 +3404,7 @@ pub(crate) fn resolve_hf_pages(
                 let (lines, _) = compose_hf_lines(
                     per_page.kind,
                     Some(&per_page.part),
+                    section_index,
                     section,
                     document,
                     styles,
@@ -3526,6 +3536,276 @@ fn ptab_hf_line(
     Ok((flow, composed))
 }
 
+/// One cell line of a part-table group (DOCX-NEW causa 3b stage B,
+/// law L-HFTBL): the line on its own cell box (the grid cumsum plus
+/// the resolved margins, shifted by the table's left offset -
+/// text-left relative, like every part flow), at a baseline relative
+/// to the table top.
+struct HfTableEntry {
+    flow: LineFlow,
+    line: ComposedLine,
+    baseline_rel_tw: i32,
+}
+
+/// The atomic table group of the part stack (law L-HFTBL): the whole
+/// table is one stack unit - its reference is the table top, its
+/// synthetic metrics carry ascent 0 (a preceding line steps to the
+/// table top by its descent alone, the body's "fondo inchiostro +
+/// after" opening law; a header anchors the table top at the anchor)
+/// and descent = the table height (a following paragraph anchors at
+/// the content bottom plus its ascent and before, the body's
+/// "bottom + A + before" exit law; a footer bottom-anchors the
+/// content bottom on the footer anchor).
+struct HfTableGroup {
+    rhythm: usize,
+    metrics: LineMetrics,
+    entries: Vec<HfTableEntry>,
+}
+
+/// One unit of the part stack (law L-HFTBL): an ordinary paragraph
+/// line (boxed - the `ComposedLine` payload dwarfs the group), or a
+/// whole table group.
+enum StackUnit {
+    Line(Box<(usize, LineFlow, ComposedLine)>),
+    Table(HfTableGroup),
+}
+
+/// The effective vertical metrics of a part-table cell line (law
+/// L-HFTBL): the declared duplication of the layout's
+/// `effective_metrics` (the T12a/T28s box laws - `exact` and the
+/// auto-below-single percent box replace the font parts). The parts
+/// never read the box laws today (the part paragraphs use the raw
+/// metrics, a declared gap); the CELL lines join through the body's
+/// own composition, whose rhythm is the paginator's.
+fn hf_effective_metrics(rule: &LineRule, line: &LineFlow) -> LineMetrics {
+    match *rule {
+        LineRule::Exact { twips } => {
+            let ascent_tw = (twips as f64 * 0.8).round() as i32;
+            LineMetrics {
+                ascent_pt: ascent_tw as f64 / 20.0,
+                descent_pt: (twips - ascent_tw) as f64 / 20.0,
+                single_tw: line.metrics.single_tw,
+            }
+        }
+        LineRule::Auto { line: n } if n < 240 => {
+            let (ascent_tw, descent_tw) = shaping::auto_box_tw(line.metrics.single_tw, n);
+            LineMetrics {
+                ascent_pt: ascent_tw as f64 / 20.0,
+                descent_pt: descent_tw as f64 / 20.0,
+                single_tw: line.metrics.single_tw,
+            }
+        }
+        _ => line.metrics,
+    }
+}
+
+/// The vertical step between two consecutive lines of one part-table
+/// cell (law L-HFTBL): the declared duplication of the layout's
+/// `cell_step` - `line_advance_tw` within a cell paragraph, the R-04
+/// section 4.1 errata boundary across two (the mirror the paginator
+/// places the body's cell lines with).
+fn hf_cell_step(
+    cell: &ComposedTableCell,
+    prev: (usize, usize),
+    next: (usize, usize),
+    next_eff: &LineMetrics,
+) -> i32 {
+    let prev_para = &cell.paragraphs[prev.0];
+    let prev_line = &prev_para.flow_lines[prev.1];
+    let prev_eff = hf_effective_metrics(&prev_para.line_rule, prev_line);
+    if prev.0 == next.0 {
+        line_advance_tw(&prev_eff, next_eff, &prev_para.line_rule)
+    } else {
+        let next_para = &cell.paragraphs[next.0];
+        shaping::boundary_advance_tw(&prev_eff, next_eff, &prev_para.line_rule)
+            + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
+            + border_bottom_tw(prev_para.border_bottom.as_ref())
+    }
+}
+
+/// Flattens one composed part table into the group entries (law
+/// L-HFTBL): the rows place with the paginator's own arithmetic at
+/// an unlimited bottom - the row content top below the top band and
+/// the aggregated top margin, the cell lines at the cell rhythm (the
+/// first paragraph's `before` at the content top, the L-CELL-AFTER
+/// trailing after of every completed cell), the declared `w:trHeight`
+/// box (atLeast `bt + max(stack, H) + margins`, exact `H`), the
+/// `w:vAlign` shift on the completed row's content box. Returns the
+/// entries and the table's content height (the exit descent). A
+/// nested table inside a part-table cell is outside the stage B
+/// perimeter (zero instances in the campaign census, declared
+/// lacuna): it keeps an honest typed reason at the part name and
+/// places no line.
+fn flatten_hf_table(
+    composed: &ComposedTable,
+    fallback_reasons: &mut Vec<FallbackReason>,
+    name: &str,
+) -> (Vec<HfTableEntry>, i32) {
+    let mut entries: Vec<HfTableEntry> = Vec::new();
+    // The running content bottom, table-top relative.
+    let mut b = 0i32;
+    for row in &composed.rows {
+        let bt = row.border_top_tw;
+        let content_top = b + bt + row.margin_top_tw;
+        // The per-cell placements: (baseline, paragraph, line).
+        let mut cell_lines: Vec<Vec<(i32, usize, usize)>> = Vec::new();
+        for cell in &row.cells {
+            let mut baselines: Vec<(i32, usize, usize)> = Vec::new();
+            let block_list: Vec<CellBlock> = if cell.blocks.is_empty() {
+                (0..cell.paragraphs.len())
+                    .map(CellBlock::Paragraph)
+                    .collect()
+            } else {
+                cell.blocks.clone()
+            };
+            // The anchor state of this cell: the (paragraph, line,
+            // baseline) of the last placed line, `None` before the
+            // first (the content-top anchor).
+            let mut prev: Option<(usize, usize, i32)> = None;
+            for (cb, block) in block_list.iter().enumerate() {
+                match block {
+                    CellBlock::Paragraph(pp) => {
+                        let para = &cell.paragraphs[*pp];
+                        for (cl, line) in para.flow_lines.iter().enumerate() {
+                            let eff = hf_effective_metrics(&para.line_rule, line);
+                            let baseline = match prev {
+                                // The L-BEFORE law: the cell's first
+                                // paragraph carries its `w:spacing
+                                // w:before` at the content top; a
+                                // resumed block re-anchors bare.
+                                None => {
+                                    let before = if cb == 0 && cl == 0 {
+                                        para.spacing_before_tw.max(0)
+                                    } else {
+                                        0
+                                    };
+                                    content_top + before + ascent_tw(&eff)
+                                }
+                                Some((pp2, pl2, pb)) => {
+                                    pb + hf_cell_step(cell, (pp2, pl2), (*pp, cl), &eff)
+                                }
+                            };
+                            baselines.push((baseline, *pp, cl));
+                            prev = Some((*pp, cl, baseline));
+                        }
+                    }
+                    CellBlock::Table(_) => {
+                        // The stage B perimeter (census-zero).
+                        push_reason_once(
+                            fallback_reasons,
+                            Feature::Other("nested table in header/footer".to_string()),
+                            name,
+                        );
+                    }
+                }
+            }
+            cell_lines.push(baselines);
+        }
+        // The row content bottom: the deepest line bottom, every
+        // COMPLETED cell carrying its last paragraph's trailing
+        // after (the L-CELL-AFTER law).
+        let mut content_bottom = content_top - bt;
+        for (ci, baselines) in cell_lines.iter().enumerate() {
+            if let Some((baseline, pp, cl)) = baselines.last() {
+                let para = &row.cells[ci].paragraphs[*pp];
+                let line = &para.flow_lines[*cl];
+                let eff = hf_effective_metrics(&para.line_rule, line);
+                content_bottom =
+                    content_bottom.max(*baseline + descent_tw(&eff) + para.spacing_after_tw.max(0));
+            }
+        }
+        // The declared row box (T28c laws L1-L3): atLeast inflates
+        // around the stack, exact pins the whole row.
+        let declared_box = row.tr_height.and_then(|tr| match tr.rule {
+            docx_model::HeightRule::Auto => None,
+            docx_model::HeightRule::Exact => Some(tr.val.get()),
+            docx_model::HeightRule::AtLeast => {
+                let h = tr.val.get();
+                Some(
+                    bt + row.margin_top_tw
+                        + (content_bottom - content_top).max(h)
+                        + row.margin_bottom_tw,
+                )
+            }
+        });
+        let row_bottom = match declared_box {
+            Some(box_h) => b + box_h,
+            None => content_bottom + row.margin_bottom_tw,
+        };
+        // The vAlign box (T28f laws VF1-VF3; L-HFTBL-2, the taratura
+        // probe v1/v3): the cells' LINE STACKS only - the trailing
+        // after (L-CELL-AFTER) and the line-rule extra extend the
+        // ROW BOTTOM, they never enter the centering arithmetic.
+        // The golden master keeps every baseline fixed when the
+        // after moves the box bottom by its full height, and the
+        // shorter cell bottom-aligns to the tallest cell's LINE
+        // bottom. A declared box keeps the body law (the declared
+        // area without the filetto and the margins, probe4).
+        let mut stack_only_bottom = content_top;
+        for (ci, baselines) in cell_lines.iter().enumerate() {
+            if let Some((baseline, pp, cl)) = baselines.last() {
+                let para = &row.cells[ci].paragraphs[*pp];
+                let line = &para.flow_lines[*cl];
+                let eff = hf_effective_metrics(&para.line_rule, line);
+                stack_only_bottom = stack_only_bottom.max(*baseline + descent_tw(&eff));
+            }
+        }
+        let centering_box = match declared_box {
+            Some(box_h) => box_h - bt - row.margin_top_tw - row.margin_bottom_tw,
+            None => stack_only_bottom - content_top,
+        };
+        for (ci, cell) in row.cells.iter().enumerate() {
+            if cell.v_align == docx_model::VAlign::Top {
+                continue;
+            }
+            if cell
+                .blocks
+                .iter()
+                .any(|block| matches!(block, CellBlock::Table(_)))
+            {
+                continue;
+            }
+            let mut stack_bottom: Option<i32> = None;
+            for (baseline, pp, cl) in &cell_lines[ci] {
+                let para = &cell.paragraphs[*pp];
+                let line = &para.flow_lines[*cl];
+                let eff = hf_effective_metrics(&para.line_rule, line);
+                stack_bottom = stack_bottom.max(Some(*baseline + descent_tw(&eff)));
+            }
+            let Some(bottom) = stack_bottom else {
+                continue;
+            };
+            let stack = bottom - content_top;
+            if stack >= centering_box {
+                continue;
+            }
+            let offset = if cell.v_align == docx_model::VAlign::Bottom {
+                centering_box - stack
+            } else {
+                (centering_box - stack) / 2
+            };
+            for (baseline, _, _) in cell_lines[ci].iter_mut() {
+                *baseline += offset;
+            }
+        }
+        // The entries: each cell line on its own box, at its own
+        // baseline, in row/cell order.
+        for (ci, baselines) in cell_lines.into_iter().enumerate() {
+            for (baseline, pp, cl) in baselines {
+                let mut flow = row.cells[ci].paragraphs[pp].flow_lines[cl].clone();
+                flow.box_left_tw += composed.left_offset_tw;
+                entries.push(HfTableEntry {
+                    flow,
+                    line: row.cells[ci].paragraphs[pp].lines[cl].clone(),
+                    baseline_rel_tw: baseline,
+                });
+            }
+        }
+        b = row_bottom;
+    }
+    (entries, b)
+}
+
 #[allow(clippy::too_many_arguments)]
 // the composition consumes the
 // walk services one by one (document, styles, store, shaper, table,
@@ -3534,6 +3814,7 @@ fn ptab_hf_line(
 fn compose_hf_lines(
     kind: HfKind,
     part_name: Option<&str>,
+    section_index: usize,
     section: &Section,
     document: &Document,
     styles: &Styles,
@@ -3590,17 +3871,104 @@ fn compose_hf_lines(
     }
     let mut rhythms: Vec<ParaRhythm> = Vec::new();
     // The lines of the whole part, in document order, with the
-    // paragraph each belongs to.
-    let mut stack: Vec<(usize, LineFlow, ComposedLine)> = Vec::new();
+    // paragraph each belongs to. A part table joins as one atomic
+    // group (law L-HFTBL).
+    let mut stack: Vec<StackUnit> = Vec::new();
     // T28x-g: the anchored (wrapNone) images collected during the
     // walk, one (rhythm, image, v-offset) per anchor - the y resolves
     // after the stack placement knows every paragraph's top.
     let mut floats_pending: Vec<(usize, HfFloatingImage, i32)> = Vec::new();
-    for paragraph in &part.paragraphs {
+    // DOCX-NEW causa 3b stage A: the part composes from the blocks
+    // view (paragraphs and tables in document order). A table keeps
+    // an honest typed reason until stage B composes it - more
+    // specific than the parser's old generic `Other(w:tbl)`, so the
+    // fallback census names the channel.
+    for block in &part.blocks {
         // Each paragraph composes on the section's column box - the
         // same walk the cell composition follows (the cell twin of
         // the body rhythm): the style chain resolves, tabs mirror
         // as spaces, no numbering markers, no first-line box.
+        let paragraph = match block {
+            docx_model::Block::Paragraph(paragraph) => paragraph,
+            // DOCX-NEW causa 3b stage B (law L-HFTBL): the part
+            // table composes with the body's own machine - the
+            // local table vector keeps it out of the document flow
+            // (the parts place through the hf anchors, never the
+            // paginator). A gridless table composes nothing: the
+            // parser's honest `Feature::Table` at the part name
+            // already covers the shape.
+            docx_model::Block::Table(docx_table) => {
+                let mut part_tables: Vec<ComposedTable> = Vec::new();
+                // T31c mirror: the math the cell composition could
+                // not resolve keeps its honest reason at the part
+                // name, once per name.
+                let mut cell_math: Vec<String> = Vec::new();
+                // T31o mirror: the cell-image services - the
+                // interning joins the WALK's XObject table (the
+                // same table the part paragraphs intern into), the
+                // rejections surface at the part name.
+                let mut cell_images = CellImages {
+                    package,
+                    table: &mut *images,
+                    reasons: Vec::new(),
+                    location: name.to_string(),
+                };
+                // T28n law W2: the pct base is the section's text
+                // column (the full filo).
+                let (filo_tw, _) = filo(section);
+                let page_right_rel = page.width.get() - page.margins.left.get();
+                let index = compose_table(
+                    docx_table,
+                    section_index,
+                    styles,
+                    store,
+                    shaper,
+                    table,
+                    None,
+                    page_right_rel,
+                    None,
+                    Some(filo_tw),
+                    &mut part_tables,
+                    &mut cell_math,
+                    &mut cell_images,
+                )?;
+                if let Some(index) = index {
+                    for math_name in cell_math {
+                        push_reason_once(fallback_reasons, Feature::Math(math_name), name);
+                    }
+                    fallback_reasons.append(&mut cell_images.reasons);
+                    let (entries, height_tw) =
+                        flatten_hf_table(&part_tables[index], fallback_reasons, name);
+                    let rhythm_index = rhythms.len();
+                    rhythms.push(ParaRhythm {
+                        // The exit boundary reads no extra - the
+                        // body's own "bottom + A + before" table law.
+                        rule: LineRule::Exact { twips: 0 },
+                        after_tw: 0,
+                        before_tw: 0,
+                        border: None,
+                    });
+                    stack.push(StackUnit::Table(HfTableGroup {
+                        rhythm: rhythm_index,
+                        // The synthetic group metrics: ascent 0 (a
+                        // preceding line steps to the table top by
+                        // its descent alone; a header anchors the
+                        // table top at the anchor) and descent = the
+                        // table's content height.
+                        metrics: LineMetrics {
+                            ascent_pt: 0.0,
+                            descent_pt: f64::from(height_tw) / 20.0,
+                            single_tw: 0,
+                        },
+                        entries,
+                    }));
+                }
+                continue;
+            }
+            // The enum is non-exhaustive (I-02 style): a future
+            // block carries no part line by construction.
+            _ => continue,
+        };
         let resolved = styles.resolve_paragraph(paragraph);
         // T22a: the header/footer threads wrap at the full filo.
         let (filo_tw, filo_pt) = filo(section);
@@ -3633,7 +4001,7 @@ fn compose_hf_lines(
         let kept = segments_without_math(&segment_list);
         if kept.is_empty() {
             let (flow, placed) = walk.pilcrow(table)?;
-            stack.push((rhythm_index, flow, placed));
+            stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
             continue;
         }
         for (number, segment) in kept.iter().enumerate() {
@@ -3696,7 +4064,11 @@ fn compose_hf_lines(
                                     kept.iter().all(|segment| segment.chunks.is_empty());
                                 if only_anchor {
                                     let (flow, placed) = walk.pilcrow(table)?;
-                                    stack.push((rhythm_index, flow, placed));
+                                    stack.push(StackUnit::Line(Box::new((
+                                        rhythm_index,
+                                        flow,
+                                        placed,
+                                    ))));
                                 }
                                 continue;
                             }
@@ -3706,7 +4078,7 @@ fn compose_hf_lines(
                             // the reason stays honest.
                             None => {
                                 let (flow, placed) = walk.pilcrow(table)?;
-                                stack.push((rhythm_index, flow, placed));
+                                stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                                 continue;
                             }
                         }
@@ -3728,7 +4100,7 @@ fn compose_hf_lines(
                                     dist_right_tw,
                                     table,
                                 )?;
-                                stack.push((rhythm_index, flow, placed));
+                                stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                             }
                             // A rejected channel (alpha, palette,
                             // 16 bit...) keeps the pre-T19 shape:
@@ -3737,7 +4109,7 @@ fn compose_hf_lines(
                             // honest.
                             None => {
                                 let (flow, placed) = walk.pilcrow(table)?;
-                                stack.push((rhythm_index, flow, placed));
+                                stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                             }
                         }
                     }
@@ -3748,7 +4120,7 @@ fn compose_hf_lines(
                             name,
                         );
                         let (flow, placed) = walk.pilcrow(table)?;
-                        stack.push((rhythm_index, flow, placed));
+                        stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                     }
                 }
                 continue;
@@ -3769,7 +4141,7 @@ fn compose_hf_lines(
             // placed by the ptab law (pre / center / right).
             if segment.chunks.iter().any(|chunk| chunk.ptab.is_some()) {
                 let (flow, placed) = ptab_hf_line(&walk, &segment.chunks, table)?;
-                stack.push((rhythm_index, flow, placed));
+                stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                 continue;
             }
             let chunks = mirror_tabs(&segment.chunks);
@@ -3782,18 +4154,18 @@ fn compose_hf_lines(
             match &shaped {
                 None => {
                     let (flow, placed) = walk.pilcrow(table)?;
-                    stack.push((rhythm_index, flow, placed));
+                    stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                 }
                 Some(shaped) => {
                     let broken = shaped.break_lines(walk.width_pt);
                     if broken.is_empty() {
                         let (flow, placed) = walk.pilcrow(table)?;
-                        stack.push((rhythm_index, flow, placed));
+                        stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                     } else {
                         for line in &broken {
                             let (flow, placed) =
                                 walk.line(shaped, line, &line_runs, None, table)?;
-                            stack.push((rhythm_index, flow, placed));
+                            stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                         }
                     }
                 }
@@ -3806,29 +4178,59 @@ fn compose_hf_lines(
     // The R-04 rhythm across the stack (the cell law of
     // `cell_height`): within a paragraph `line_advance_tw`, across
     // paragraphs `boundary_advance_tw + max(after, before) +
-    // border`.
+    // border`. A table group joins as one atomic unit (law L-HFTBL):
+    // its synthetic metrics carry ascent 0 (the step into the group
+    // is the preceding line's descent alone - the body's "fondo
+    // inchiostro + after" table-opening law) and descent = the table
+    // height (the step out is "bottom + A + before", the Exact rule
+    // reading no extra).
     let steps: Vec<i32> = stack
         .windows(2)
         .map(|pair| {
-            let prev = &pair[0];
-            let next = &pair[1];
-            let prev_rhythm = &rhythms[prev.0];
-            if prev.0 == next.0 {
-                shaping::line_advance_tw(&prev.1.metrics, &next.1.metrics, &prev_rhythm.rule)
-            } else {
-                shaping::boundary_advance_tw(&prev.1.metrics, &next.1.metrics, &prev_rhythm.rule)
-                    + prev_rhythm.after_tw.max(rhythms[next.0].before_tw)
-                    + border_bottom_tw(prev_rhythm.border.as_ref())
+            let (prev_rhythm, prev_metrics, prev_id) = match &pair[0] {
+                StackUnit::Line(inner) => {
+                    let (rhythm, flow, _) = &**inner;
+                    (&rhythms[*rhythm], &flow.metrics, Some(*rhythm))
+                }
+                StackUnit::Table(group) => (&rhythms[group.rhythm], &group.metrics, None),
+            };
+            let (next_before, next_metrics, next_id) = match &pair[1] {
+                StackUnit::Line(inner) => {
+                    let (rhythm, flow, _) = &**inner;
+                    (rhythms[*rhythm].before_tw, &flow.metrics, Some(*rhythm))
+                }
+                StackUnit::Table(group) => (rhythms[group.rhythm].before_tw, &group.metrics, None),
+            };
+            match (next_id, prev_id) {
+                // Two lines of the same paragraph: the intra rhythm.
+                (Some(next_id), Some(prev_id)) if next_id == prev_id => {
+                    line_advance_tw(prev_metrics, next_metrics, &prev_rhythm.rule)
+                }
+                _ => {
+                    shaping::boundary_advance_tw(prev_metrics, next_metrics, &prev_rhythm.rule)
+                        + prev_rhythm.after_tw.max(next_before)
+                        + border_bottom_tw(prev_rhythm.border.as_ref())
+                }
             }
         })
         .collect();
     // The anchors (laws L3/L4): the header stacks down from its
-    // anchor, the footer bottom-anchors its last line.
+    // anchor, the footer bottom-anchors its last line. A table
+    // group anchors its TOP at the header anchor (ascent 0) and its
+    // content BOTTOM on the footer anchor (descent = the height).
     let mut baselines: Vec<i32> = vec![0; stack.len()];
+    let first_metrics = match &stack[0] {
+        StackUnit::Line(inner) => &inner.1.metrics,
+        StackUnit::Table(group) => &group.metrics,
+    };
+    let last_metrics = match &stack[stack.len() - 1] {
+        StackUnit::Line(inner) => &inner.1.metrics,
+        StackUnit::Table(group) => &group.metrics,
+    };
     match kind {
         HfKind::Header => {
             let anchor = page.margins.header.get();
-            baselines[0] = anchor + ascent_tw(&stack[0].1.metrics);
+            baselines[0] = anchor + ascent_tw(first_metrics);
             for k in 0..steps.len() {
                 baselines[k + 1] = baselines[k] + steps[k];
             }
@@ -3836,44 +4238,73 @@ fn compose_hf_lines(
         HfKind::Footer => {
             let anchor = page.height.get() - page.margins.footer.get();
             let last = stack.len() - 1;
-            baselines[last] = anchor - descent_tw(&stack[last].1.metrics);
+            baselines[last] = anchor - descent_tw(last_metrics);
             for k in (0..steps.len()).rev() {
                 baselines[k] = baselines[k + 1] - steps[k];
             }
         }
     }
-    // The clamps (law L5): the header extent bottom, the footer
-    // extent top.
+    // The clamps (law L5; L-HFTBL-3, the T20a L5 errata measured on
+    // the L3-27 golden): the header extent bottom carries the LAST
+    // paragraph's trailing `after` - the golden master's body top
+    // moves by the full after when it changes. The corpus parts are
+    // immune by construction (their Header style zeroes the
+    // spacing), so the certified bytes do not move. A part ending
+    // with a table group reads 0: the row's own after already sits
+    // inside the group's descent.
+    let last_after = match stack.last() {
+        Some(StackUnit::Line(inner)) => rhythms[inner.0].after_tw.max(0),
+        _ => 0,
+    };
     let clamp_tw = match kind {
-        HfKind::Header => {
-            let last = stack.len() - 1;
-            baselines[last] + descent_tw(&stack[last].1.metrics)
-        }
-        HfKind::Footer => baselines[0] - ascent_tw(&stack[0].1.metrics),
+        HfKind::Header => baselines[stack.len() - 1] + descent_tw(last_metrics) + last_after,
+        HfKind::Footer => baselines[0] - ascent_tw(first_metrics),
     };
     // T28x-g: the top of each paragraph's first line (its baseline
     // minus the line's ascent), by rhythm index - the V reference of
     // the measured anchor law. The first paragraph's top is the
     // header anchor by construction (law L3), every preceding one a
-    // stack step below.
+    // stack step below. A table group hosts no float (its rhythm is
+    // the table's own): only paragraph lines resolve a top.
     let mut rhythm_top: Vec<Option<i32>> = vec![None; rhythms.len()];
-    for (j, (rhythm, flow, _)) in stack.iter().enumerate() {
-        if rhythm_top[*rhythm].is_none() {
-            rhythm_top[*rhythm] = Some(baselines[j] - ascent_tw(&flow.metrics));
+    for (j, unit) in stack.iter().enumerate() {
+        if let StackUnit::Line(inner) = unit
+            && rhythm_top[inner.0].is_none()
+        {
+            rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics));
+        }
+    }
+    // The placed lines: one HfLine per paragraph line, one per cell
+    // line of a table group (the group's reference plus the cell's
+    // relative baseline, the cell's own box).
+    let mut placed: Vec<HfLine> = Vec::new();
+    for (j, unit) in stack.into_iter().enumerate() {
+        match unit {
+            StackUnit::Line(inner) => {
+                let (_, flow, line) = *inner;
+                placed.push(HfLine {
+                    line,
+                    baseline_tw: baselines[j],
+                    box_left_tw: page.margins.left.get() + flow.box_left_tw,
+                    box_width_tw: flow.box_width_tw,
+                    clamp_tw,
+                })
+            }
+            StackUnit::Table(group) => {
+                for entry in group.entries {
+                    placed.push(HfLine {
+                        line: entry.line,
+                        baseline_tw: baselines[j] + entry.baseline_rel_tw,
+                        box_left_tw: page.margins.left.get() + entry.flow.box_left_tw,
+                        box_width_tw: entry.flow.box_width_tw,
+                        clamp_tw,
+                    });
+                }
+            }
         }
     }
     Ok((
-        stack
-            .into_iter()
-            .zip(baselines)
-            .map(|((_, flow, line), baseline_tw)| HfLine {
-                line,
-                baseline_tw,
-                box_left_tw: page.margins.left.get() + flow.box_left_tw,
-                box_width_tw: flow.box_width_tw,
-                clamp_tw,
-            })
-            .collect(),
+        placed,
         floats_pending
             .into_iter()
             .filter_map(|(rhythm, mut image, v_off)| {

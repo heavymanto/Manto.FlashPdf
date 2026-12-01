@@ -39,6 +39,7 @@ mod notes;
 mod paragraph;
 mod part;
 mod run;
+mod sdt;
 mod section;
 mod settings;
 mod table;
@@ -188,10 +189,14 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     let bytes = package.read_part(&part)?;
     let xml = std::str::from_utf8(&bytes)
         .map_err(|err| ModelError::Encoding(format!("part '{part}' is not valid UTF-8: {err}")))?;
+    // DOCX-NEW causa 3b (law L-SDT): the sdt shells read through -
+    // one pass before the body walker, zero cost without wrappers
+    // (the certified corpora).
+    let xml = sdt::strip_sdt(xml, &part)?;
     let document_rels = package.relationships(&part)?;
 
     let mut context = ParseContext::for_body(document_rels.to_vec());
-    let mut scanner = Scanner::new(xml, part.clone());
+    let mut scanner = Scanner::new(xml.as_ref(), part.clone());
     let sections = body::parse_body(&mut scanner, &mut context)?;
 
     // The header/footer parts referenced by some section (T20a,
@@ -211,8 +216,10 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
             let xml = std::str::from_utf8(&bytes).map_err(|err| {
                 ModelError::Encoding(format!("part '{name}' is not valid UTF-8: {err}"))
             })?;
+            // L-SDT: the part reads through its sdt shells too.
+            let xml = sdt::strip_sdt(xml, name)?;
             let rels = package.relationships(name)?.to_vec();
-            let (parsed, part_context) = part::parse_part(xml, name, rels)?;
+            let (parsed, part_context) = part::parse_part(xml.as_ref(), name, rels)?;
             header_footer_parts.insert(name.to_owned(), parsed);
             context.append_reports(part_context);
         }
@@ -242,8 +249,10 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
         let xml = std::str::from_utf8(&bytes).map_err(|err| {
             ModelError::Encoding(format!("part '{name}' is not valid UTF-8: {err}"))
         })?;
+        // L-SDT: the notes parts read through their sdt shells too.
+        let xml = sdt::strip_sdt(xml, name)?;
         let rels = package.relationships(name)?.to_vec();
-        let (mut parsed, part_context) = notes::parse_notes(xml, name, rels)?;
+        let (mut parsed, part_context) = notes::parse_notes(xml.as_ref(), name, rels)?;
         if is_endnote {
             endnotes.append(&mut parsed);
         } else {
