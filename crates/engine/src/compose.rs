@@ -1490,12 +1490,17 @@ pub(crate) fn compose_document(
     // pStyle, `None` for the default style. Built in walk order -
     // the assignment is deterministic for a deterministic input.
     let mut style_keys: HashMap<Option<String>, u32> = HashMap::new();
-    // The numbering counters (T16c, golden law L2): one table per
-    // numId, one counter per level. A counter first read at its
-    // start (the startOverride of the instance wins, the restart
-    // shape of the 50-target corpus); use-then-increment; a
+    // The numbering counters (T16c, golden law L2): DOCX-NEW causa 9
+    // (law L-SHAREDCOUNTER) - one table per ABSTRACT (shared by every
+    // numId referencing it), one counter per level. A counter first
+    // read at its start; a `w:startOverride` RESETS the shared
+    // counter at its numId's first use of the level (probe
+    // `probe_c9_lo.py` G1: 1,2,5,6,7,8); use-then-increment; a
     // shallower paragraph resets the deeper levels.
     let mut numbering_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
+    // The startOverride resets already fired, by (numId, ilvl) - a
+    // reset fires once, at its numId's first use of the level.
+    let mut fired_resets: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
     let mut fallback_reasons: Vec<FallbackReason> = Vec::new();
     // T19: the interned image XObjects - one per distinct media
     // part the walk places, first use wins.
@@ -1713,15 +1718,30 @@ pub(crate) fn compose_document(
                 // formats are decimal AND the four letter/roman
                 // formats - they render through the same marker
                 // machinery and use-then-increment their counter.
+                // Causa 9 (law L-CUSTOM): `custom` counts in decimal
+                // (from_raw maps it); law L-NONE-FMT: an explicit
+                // `none` renders the literal lvlText without the
+                // placeholders, never counting.
                 let counts = format.is_some_and(NumberingFormat::is_counter);
                 let bullet = matches!(format, Some(NumberingFormat::Bullet))
                     && instance
                         .levels
                         .get(&ilvl)
                         .is_some_and(|level| !level.lvl_text.is_empty());
-                if counts || bullet {
+                let literal = matches!(format, Some(NumberingFormat::Literal));
+                if counts || bullet || literal {
                     let level = &instance.levels[&ilvl];
-                    let counters = numbering_counters.entry(numbering.num_id).or_default();
+                    // Law L-SHAREDCOUNTER: the counters live on the
+                    // abstract - numIds of one abstractNum continue
+                    // one sequence; a startOverride resets the shared
+                    // counter at its numId's first use of the level.
+                    let counters = numbering_counters.entry(instance.abstract_id).or_default();
+                    if let Some(reset) = instance.start_overrides.get(&ilvl)
+                        && !fired_resets.contains(&(numbering.num_id, ilvl))
+                    {
+                        counters.insert(ilvl, *reset);
+                        fired_resets.insert((numbering.num_id, ilvl));
+                    }
                     let value = match counters.get(&ilvl) {
                         Some(value) => *value,
                         None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
@@ -6297,8 +6317,17 @@ impl Walk<'_> {
         table: &mut FontTable,
     ) -> Result<Option<MarkerRun>, EngineError> {
         let level = &instance.levels[&ilvl];
-        let Some(text) = expand_level_text(&level.lvl_text, instance, ilvl, value, counters) else {
-            return Ok(None);
+        // DOCX-NEW causa 9 (law L-NONE-FMT): an explicit `none`
+        // format renders the lvlText literal with the `%N`
+        // placeholders dropped (probe G4: "%1." -> ".") - no counter
+        // expansion.
+        let text = if matches!(level.num_fmt, NumberingFormat::Literal) {
+            strip_placeholders(&level.lvl_text)
+        } else {
+            match expand_level_text(&level.lvl_text, instance, ilvl, value, counters) {
+                Some(text) => text,
+                None => return Ok(None),
+            }
         };
         let props = self.styles.resolve_run(self.paragraph, &Run::default());
         // T28i laws B2/B3: the level's rPr overrides the marker's
@@ -6376,6 +6405,30 @@ impl Walk<'_> {
             marker_metrics,
         }))
     }
+}
+
+/// The lvlText of a `none`-format level (DOCX-NEW causa 9, law
+/// L-NONE-FMT): the `%N` placeholders drop out, every other `%`
+/// stays literal (the measured golden probe renders "%1." as ".").
+fn strip_placeholders(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0usize;
+    while index < chars.len() {
+        if chars[index] == '%' {
+            let mut scan = index + 1;
+            while scan < chars.len() && chars[scan].is_ascii_digit() {
+                scan += 1;
+            }
+            if scan > index + 1 {
+                index = scan;
+                continue;
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out
 }
 
 /// Expands a level text (T16c): every `%N` becomes the counter of

@@ -234,10 +234,7 @@ fn lvl_override_replaces_the_level_integrally() {
     // at 1802) - while the counter stays the abstract's shared one
     // and the plain num 32 keeps the base level (decimal, 720/720).
     let dir = TempDir::new("lvl-override");
-    let body = numbered(30, "a")
-        + &numbered(33, "b")
-        + &numbered(33, "c")
-        + &numbered(32, "d");
+    let body = numbered(30, "a") + &numbered(33, "b") + &numbered(33, "c") + &numbered(32, "d");
     let composed = compose(&dir, body);
     assert_eq!(
         composed.decision,
@@ -279,7 +276,10 @@ fn custom_format_counts_in_decimal() {
         "custom is modeled, no reason: {composed:?}"
     );
     let face = marker_face();
-    assert_eq!(marker_lines(&composed), vec![ids(&face, "1."), ids(&face, "2.")]);
+    assert_eq!(
+        marker_lines(&composed),
+        vec![ids(&face, "1."), ids(&face, "2.")]
+    );
 }
 
 #[test]
@@ -297,7 +297,10 @@ fn none_format_renders_the_literal_without_placeholders() {
         "none is modeled, no reason: {composed:?}"
     );
     let face = marker_face();
-    assert_eq!(marker_lines(&composed), vec![ids(&face, "."), ids(&face, ".")]);
+    assert_eq!(
+        marker_lines(&composed),
+        vec![ids(&face, "."), ids(&face, ".")]
+    );
 }
 
 #[test]

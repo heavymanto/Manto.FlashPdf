@@ -84,6 +84,14 @@ pub struct LineGlyph {
     pub x_offset_pt: f64,
 }
 
+/// The marker-overflow tab grid (DOCX-NEW causa 9, law
+/// L-MARKEROVERFLOW): 1.25 cm in twips - LibreOffice's metric
+/// default tab distance, the grid a marker wider than its hanging
+/// zone pushes the first line's text onto (measured parametrically,
+/// `probe_c9_overflow_param.py`: text pens at exact k*709 multiples
+/// past the polarized marker origin).
+const MARKER_TAB_GRID_TW: i32 = 709;
+
 /// The numbering marker of a paragraph's first line (T16c): the
 /// shaped level text ("1.") placed in the hanging zone, at
 /// `x_offset_tw` from the box left (negative: the marker leads the
@@ -584,6 +592,33 @@ fn place_line_law(
         return placed;
     }
 
+    // DOCX-NEW causa 9 (law L-MARKEROVERFLOW): a marker whose pen
+    // passes the level filo does not overlap the text - the first
+    // line's text origin moves to the first stop of the 709 twip
+    // grid (1.25 cm, LibreOffice's metric default tab) past the
+    // marker's pen end, the grid anchored at the polarized marker
+    // origin. Measured parametrically (`probe_c9_overflow_param.py`:
+    // text pens at exact k*709 multiples past the origin); a marker
+    // inside its hanging zone leaves the origin at the filo (the
+    // T16b num tab).
+    let mut origin_override: Option<i32> = None;
+    if let Some(marker) = &line.marker
+        && !marker.glyphs.is_empty()
+    {
+        let marker_x = box_left_tw + 2 + marker.x_offset_tw;
+        let advance_tw: i32 = marker
+            .glyphs
+            .iter()
+            .map(|glyph| (glyph.advance_pt * 20.0).round() as i32)
+            .sum();
+        let marker_end = marker_x + advance_tw;
+        if marker_end > box_left_tw + 2 {
+            let span = marker_end - marker_x;
+            let steps = (span + MARKER_TAB_GRID_TW - 1) / MARKER_TAB_GRID_TW;
+            origin_override = Some(marker_x + steps * MARKER_TAB_GRID_TW);
+        }
+    }
+
     let box_width_pt = f64::from(box_width_tw) / 20.0;
     let slack_pt = box_width_pt - line.width_pt;
     let shift_pt = match line.alignment {
@@ -591,8 +626,11 @@ fn place_line_law(
         Alignment::Right => slack_pt,
         _ => 0.0,
     };
-    // The biased origin: the measured +2 twips calibration.
-    let line_origin = box_left_tw + 2 + round_twips(shift_pt);
+    // The biased origin: the measured +2 twips calibration - or the
+    // L-MARKEROVERFLOW grid stop when a wide marker pushed past the
+    // filo (the shift of a centered/right line still applies on
+    // top; declared lacuna, zero measured instances).
+    let line_origin = origin_override.unwrap_or(box_left_tw + 2) + round_twips(shift_pt);
 
     let stretch = justify_stretch(line, box_width_tw);
     let glyphs = &line.glyphs;
