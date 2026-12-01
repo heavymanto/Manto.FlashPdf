@@ -579,6 +579,70 @@ pub fn assemble_document(
                             lines,
                         }
                     })
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    // DOCX-NEW causa 3c (law L-HFTXBX): the part
+                    // textboxes chain after the body's -
+                    // page-absolute, on every page of the section,
+                    // the lines placed in box space exactly like the
+                    // body's (the insets are the box origin, the
+                    // box-relative baseline rides the runs).
+                    .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
+                        // Collected eagerly: the `race` borrow ends
+                        // inside this body (a lazy map would let the
+                        // capture escape).
+                        section_hf
+                            .textboxes
+                            .iter()
+                            .map(|tb| {
+                                let content_width_tw =
+                                    (tb.width_tw - tb.inset_left_tw - tb.inset_right_tw).max(1);
+                                let lines = tb
+                                    .lines
+                                    .iter()
+                                    .map(|cl| {
+                                        let placed_runs = crate::align::place_line_reanchors(
+                                            cl,
+                                            tb.inset_left_tw,
+                                            content_width_tw,
+                                            &race.refine(cl, |font| font),
+                                        );
+                                        pdf_out::RenderLine {
+                                            baseline_tw: mantoconvert_units::Twips::new(
+                                                cl.runs
+                                                    .first()
+                                                    .map(|r| r.baseline_offset_tw)
+                                                    .unwrap_or(0),
+                                            ),
+                                            runs: placed_runs,
+                                            images: Vec::new(),
+                                            math: Vec::new(),
+                                        }
+                                    })
+                                    .collect();
+                                pdf_out::RenderTextbox {
+                                    x_tw: mantoconvert_units::Twips::new(tb.x_tw),
+                                    y_tw: mantoconvert_units::Twips::new(tb.y_tw),
+                                    width_tw: mantoconvert_units::Twips::new(tb.width_tw),
+                                    height_tw: mantoconvert_units::Twips::new(tb.height_tw),
+                                    fill: tb.fill.map(|c| pdf_out::Color {
+                                        r: c.r as f64 / 255.0,
+                                        g: c.g as f64 / 255.0,
+                                        b: c.b as f64 / 255.0,
+                                    }),
+                                    stroke: tb.stroke.map(|c| pdf_out::Color {
+                                        r: c.r as f64 / 255.0,
+                                        g: c.g as f64 / 255.0,
+                                        b: c.b as f64 / 255.0,
+                                    }),
+                                    stroke_width_tw: mantoconvert_units::Twips::new(
+                                        tb.stroke_width_tw,
+                                    ),
+                                    lines,
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    }))
                     .collect(),
             }
         })
@@ -2372,6 +2436,7 @@ pub(crate) fn compose_document(
             (None, None)
         };
         let mut section_floats: Vec<HfFloatingImage> = Vec::new();
+        let mut section_textboxes: Vec<HfPartTextbox> = Vec::new();
         let header = hf_slot(
             HfKind::Header,
             header_name,
@@ -2386,6 +2451,7 @@ pub(crate) fn compose_document(
             package,
             &mut images,
             &mut section_floats,
+            &mut section_textboxes,
         )?;
         let footer = hf_slot(
             HfKind::Footer,
@@ -2401,6 +2467,7 @@ pub(crate) fn compose_document(
             package,
             &mut images,
             &mut section_floats,
+            &mut section_textboxes,
         )?;
         let first_header = hf_slot(
             HfKind::Header,
@@ -2416,6 +2483,7 @@ pub(crate) fn compose_document(
             package,
             &mut images,
             &mut section_floats,
+            &mut section_textboxes,
         )?;
         let first_footer = hf_slot(
             HfKind::Footer,
@@ -2431,6 +2499,7 @@ pub(crate) fn compose_document(
             package,
             &mut images,
             &mut section_floats,
+            &mut section_textboxes,
         )?;
         let even_header = hf_slot(
             HfKind::Header,
@@ -2446,6 +2515,7 @@ pub(crate) fn compose_document(
             package,
             &mut images,
             &mut section_floats,
+            &mut section_textboxes,
         )?;
         let even_footer = hf_slot(
             HfKind::Footer,
@@ -2461,6 +2531,7 @@ pub(crate) fn compose_document(
             package,
             &mut images,
             &mut section_floats,
+            &mut section_textboxes,
         )?;
         // Law L5: the extents clamp the section's text area - the
         // DEFAULT pair on regular pages, the FIRST pair on the
@@ -2493,6 +2564,18 @@ pub(crate) fn compose_document(
                 image.behind_doc,
             ))
         });
+        // DOCX-NEW causa 3c: the part textboxes merge across the
+        // slots with the same dedup law (the floats precedent: two
+        // slots landing the same box render once).
+        let mut seen_boxes = std::collections::HashSet::new();
+        section_textboxes.retain(|textbox| {
+            seen_boxes.insert((
+                textbox.x_tw,
+                textbox.y_tw,
+                textbox.width_tw,
+                textbox.height_tw,
+            ))
+        });
         hf.push(SectionHf {
             title_page: section.title_page,
             even_headers: document.even_and_odd_headers,
@@ -2503,6 +2586,7 @@ pub(crate) fn compose_document(
             even_header,
             even_footer,
             floating_images: section_floats,
+            textboxes: section_textboxes,
         });
     }
 
@@ -2610,6 +2694,41 @@ pub struct HfFloatingImage {
     pub behind_doc: bool,
 }
 
+/// One VML textbox placed by a header/footer part (DOCX-NEW causa
+/// 3c, law L-HFTXBX measured on the L5-74 golden master and the
+/// `taratura-3c` probe): the box composes with the body's own law
+/// (`compose_textbox` verbatim) and places page-absolute on every
+/// page of the section - H is the page left margin plus the VML
+/// `margin-left`, V is the ANCHOR PARAGRAPH'S TOP plus the VML
+/// `margin-top` (the header's first paragraph top sits at the
+/// `w:header` anchor; a footer paragraph's top comes from the
+/// bottom-anchored stack - the probe moved the footer box by exactly
+/// the offset delta from that top).
+#[derive(Debug, Clone)]
+pub struct HfPartTextbox {
+    /// Absolute page x of the box, in twips.
+    pub x_tw: i32,
+    /// Absolute page y (top-down) of the box, in twips.
+    pub y_tw: i32,
+    /// Box width, in twips.
+    pub width_tw: i32,
+    /// Box height, in twips.
+    pub height_tw: i32,
+    /// Background fill color.
+    pub fill: Option<docx_model::Color>,
+    /// Border stroke color.
+    pub stroke: Option<docx_model::Color>,
+    /// Border stroke width, in twips.
+    pub stroke_width_tw: i32,
+    /// The text insets the placement reads (the box lines place in
+    /// box space, like the body's).
+    pub inset_left_tw: i32,
+    pub inset_right_tw: i32,
+    /// The composed lines (the body's `compose_textbox` output: the
+    /// box-relative baseline rides the runs).
+    pub lines: Vec<ComposedLine>,
+}
+
 /// The static header/footer of one section (T20a, I-08 amendment -
 /// ratifica differita alla chiusura campagna): the default header
 /// and footer slots that place on every page of the section, plus
@@ -2642,6 +2761,12 @@ pub struct SectionHf {
     /// would over-render (declared lacuna, zero instances in the
     /// measured documents).
     pub floating_images: Vec<HfFloatingImage>,
+    /// The VML textboxes of the section's header/footer parts
+    /// (DOCX-NEW causa 3c, law L-HFTXBX): page-absolute coordinates,
+    /// rendered on every page of the section. The list is the
+    /// merged, deduplicated union of the slots (the floating-images
+    /// precedent).
+    pub textboxes: Vec<HfPartTextbox>,
     /// The first-page header slot (T28d): the section's own
     /// reference or the inherited one, per type like the default.
     pub first_header: HfSlot,
@@ -3284,6 +3409,7 @@ fn hf_slot(
     package: &Package,
     images: &mut ImageTable,
     floats: &mut Vec<HfFloatingImage>,
+    textboxes: &mut Vec<HfPartTextbox>,
 ) -> Result<HfSlot, EngineError> {
     let Some(name) = part_name else {
         return Ok(HfSlot::Static(Vec::new()));
@@ -3297,7 +3423,7 @@ fn hf_slot(
             .iter()
             .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
     {
-        let (lines, part_floats) = compose_hf_lines(
+        let (lines, part_floats, part_textboxes) = compose_hf_lines(
             kind,
             Some(name),
             section_index,
@@ -3313,6 +3439,7 @@ fn hf_slot(
             images,
         )?;
         floats.extend(part_floats);
+        textboxes.extend(part_textboxes);
         return Ok(HfSlot::Static(lines));
     }
     // T20b: the representative composition fixes the clamp (law L5
@@ -3325,7 +3452,7 @@ fn hf_slot(
         page: 1,
         total_pages: 1,
     };
-    let (lines, part_floats) = compose_hf_lines(
+    let (lines, part_floats, part_textboxes) = compose_hf_lines(
         kind,
         Some(name),
         section_index,
@@ -3342,8 +3469,10 @@ fn hf_slot(
     )?;
     // T28x-g: the floats are page-independent (absolute
     // coordinates) - the representative's copy is the one that
-    // renders on every page.
+    // renders on every page. DOCX-NEW causa 3c: the part textboxes
+    // follow the same law.
     floats.extend(part_floats);
+    textboxes.extend(part_textboxes);
     Ok(HfSlot::PerPage(PerPageHf {
         part: name.to_owned(),
         kind,
@@ -3401,7 +3530,7 @@ pub(crate) fn resolve_hf_pages(
                 // T28x-g: the per-page recomposition carries the
                 // same page-independent floats as the representative
                 // - already collected there, dropped here.
-                let (lines, _) = compose_hf_lines(
+                let (lines, _, _) = compose_hf_lines(
                     per_page.kind,
                     Some(&per_page.part),
                     section_index,
@@ -3806,6 +3935,10 @@ fn flatten_hf_table(
     (entries, b)
 }
 
+/// The output of one part composition (DOCX-NEW causa 3c): the
+/// placed lines, the anchored images and the part textboxes.
+type HfPartOutput = (Vec<HfLine>, Vec<HfFloatingImage>, Vec<HfPartTextbox>);
+
 #[allow(clippy::too_many_arguments)]
 // the composition consumes the
 // walk services one by one (document, styles, store, shaper, table,
@@ -3825,12 +3958,12 @@ fn compose_hf_lines(
     values: Option<&FieldValues>,
     package: &Package,
     images: &mut ImageTable,
-) -> Result<(Vec<HfLine>, Vec<HfFloatingImage>), EngineError> {
+) -> Result<HfPartOutput, EngineError> {
     let Some(name) = part_name else {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new()));
     };
     let Some(part) = document.header_footer_parts.get(name) else {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new()));
     };
     // T20b perimeter: a field in the part keeps it unrendered - the
     // parser already reported `Feature::Field` at this location, so
@@ -3840,7 +3973,7 @@ fn compose_hf_lines(
         .iter()
         .any(|found| matches!(found.feature, Feature::Field) && found.location == name)
     {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new()));
     }
     // T21a: a fn/en reference inside a header/footer part renders
     // nothing and says so - but the rest of the lines still compose
@@ -3878,6 +4011,10 @@ fn compose_hf_lines(
     // walk, one (rhythm, image, v-offset) per anchor - the y resolves
     // after the stack placement knows every paragraph's top.
     let mut floats_pending: Vec<(usize, HfFloatingImage, i32)> = Vec::new();
+    // DOCX-NEW causa 3c (law L-HFTXBX): the VML textboxes collected
+    // during the walk, one (rhythm, box, v-offset) per anchor - the y
+    // resolves on the anchor paragraph's top like the floats'.
+    let mut textboxes_pending: Vec<(usize, HfPartTextbox, i32)> = Vec::new();
     // DOCX-NEW causa 3b stage A: the part composes from the blocks
     // view (paragraphs and tables in document order). A table keeps
     // an honest typed reason until stage B composes it - more
@@ -4014,6 +4151,43 @@ fn compose_hf_lines(
             // margin, V paragraph) places as a page-absolute
             // floating image - everything else keeps the reason.
             if let Some(image_ref) = &segment.image {
+                // DOCX-NEW causa 3c (law L-HFTXBX): a VML textbox
+                // anchored in a part paragraph composes with the
+                // body's own box law (`compose_textbox` verbatim -
+                // the insets, the wrap width, the first baseline at
+                // the top inset) and places page-absolute on every
+                // page of the section: H is the page left margin
+                // plus the VML margin-left, V the anchor paragraph's
+                // top plus the VML margin-top (the rhythm_top below
+                // resolves it after the stack placement - the
+                // floats' pattern). The textbox consumes no line; a
+                // paragraph whose only segment is the anchor keeps
+                // its pilcrow (the body law).
+                if let WrapKind::Textbox(textbox) = &image_ref.wrap {
+                    let lines = compose_textbox(textbox, styles, shaper, store, table)?;
+                    textboxes_pending.push((
+                        rhythm_index,
+                        HfPartTextbox {
+                            x_tw: page.margins.left.get() + textbox.position.left_tw,
+                            y_tw: 0,
+                            width_tw: textbox.position.width_tw,
+                            height_tw: textbox.position.height_tw,
+                            fill: textbox.fill,
+                            stroke: textbox.stroke,
+                            stroke_width_tw: textbox.stroke_width_tw,
+                            inset_left_tw: textbox.position.inset_left_tw,
+                            inset_right_tw: textbox.position.inset_right_tw,
+                            lines,
+                        },
+                        textbox.position.top_tw,
+                    ));
+                    let only_anchor = kept.iter().all(|segment| segment.chunks.is_empty());
+                    if only_anchor {
+                        let (flow, placed) = walk.pilcrow(table)?;
+                        stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
+                    }
+                    continue;
+                }
                 if let WrapKind::Floating(position) = &image_ref.wrap {
                     // The measured law (header only): H = left
                     // margin + offset (align left reads as zero),
@@ -4173,7 +4347,7 @@ fn compose_hf_lines(
         }
     }
     if stack.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new()));
     }
     // The R-04 rhythm across the stack (the cell law of
     // `cell_height`): within a paragraph `line_advance_tw`, across
@@ -4274,6 +4448,21 @@ fn compose_hf_lines(
             rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics));
         }
     }
+    // DOCX-NEW causa 3c (law L-HFTXBX, the taratura-3c probe): the
+    // VML margin-top anchors at the CARRIER PARAGRAPH'S BASELINE -
+    // the footer probe moved the box by exactly the offset delta
+    // from the bottom-anchored carrier's baseline, and the header
+    // golden (L5-74: 46,66 - 33 + 3,6 = 17,26 pt) reads the same.
+    // The first text baseline then sits at the box top plus the top
+    // inset - the body's own `compose_textbox` law, verbatim.
+    let mut rhythm_baseline: Vec<Option<i32>> = vec![None; rhythms.len()];
+    for (j, unit) in stack.iter().enumerate() {
+        if let StackUnit::Line(inner) = unit
+            && rhythm_baseline[inner.0].is_none()
+        {
+            rhythm_baseline[inner.0] = Some(baselines[j]);
+        }
+    }
     // The placed lines: one HfLine per paragraph line, one per cell
     // line of a table group (the group's reference plus the cell's
     // relative baseline, the cell's own box).
@@ -4310,6 +4499,13 @@ fn compose_hf_lines(
             .filter_map(|(rhythm, mut image, v_off)| {
                 image.y_tw = rhythm_top[rhythm]? + v_off;
                 Some(image)
+            })
+            .collect(),
+        textboxes_pending
+            .into_iter()
+            .filter_map(|(rhythm, mut textbox, v_off)| {
+                textbox.y_tw = rhythm_baseline[rhythm]? + v_off;
+                Some(textbox)
             })
             .collect(),
     ))

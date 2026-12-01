@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the VML textbox placement inside header/footer parts
+//! (DOCX-NEW campaign, causa 3c HF-TXBX - law L-HFTXBX, measured on
+//! the L5-74 golden master and the `taratura-3c` probe): a textbox
+//! anchored in a part paragraph composes with the body's own box law
+//! (`compose_textbox` verbatim - the insets, the wrap width, the
+//! first baseline at the top inset) and places page-absolute on
+//! every page of the section: **H = the page left margin plus the
+//! VML margin-left, V = the anchor paragraph's BASELINE plus the
+//! VML margin-top** (the header golden reads 46,66 - 33 + 3,6 =
+//! 17,26 pt; the footer probe moved the box by exactly the offset
+//! delta from the bottom-anchored carrier's baseline). The carrier
+//! paragraph keeps its pilcrow line when the anchor is its only
+//! content (the body law).
+//!
+//! The probe-face numbers, frozen by the T20a fixtures: A = 176 at
+//! 11 pt; header anchor 360 (the carrier's pilcrow baseline at 536),
+//! footer anchor 16478 (the carrier's baseline at 16478 - 44 =
+//! 16434). A4 with the 720 tw margins: text left 720. The fixture
+//! shape sits at (100 pt, 20 pt), 120 x 60 pt, the Word default
+//! insets (144/72/144/72 tw): the box lands at x = 720 + 2000 =
+//! 2720, the header box top at 536 + 400 = 936, the footer box top
+//! at 16434 + 400 = 16834; the first line's box-relative baseline
+//! sits at the top inset (72) and its first run at the left inset
+//! plus the +2 tw emission calibration (146).
+//!
+//! RED stage: runtime - today a textbox in a part falls to the
+//! generic image arm (the honest `image in header/footer` reason and
+//! a pilcrow line, no box).
+
+mod support;
+
+use engine::{Engine, EngineOptions, FallbackDecision};
+use pdf_out::RenderPage;
+
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+/// The shared run properties of the probe face at 11 pt.
+const RPR: &str = concat!(
+    r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+    r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#
+);
+
+/// The fixture styles: docDefaults give the default run the probe
+/// face at 11 pt and zero the paragraph spacing.
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// The VML shape of the fixtures: absolute at (100 pt, 20 pt), 120 x
+/// 60 pt, the Word default insets.
+const SHAPE_STYLE: &str =
+    "position:absolute;margin-left:100pt;margin-top:20pt;width:120pt;height:60pt";
+
+/// One `w:pict` VML textbox carrying one probe-face paragraph.
+fn pict_textbox(text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:pict><v:shape style="{}">"#,
+            r#"<v:textbox>"#,
+            r#"<w:txbxContent>"#,
+            r#"<w:p><w:r>{}<w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+            r#"</w:txbxContent></v:textbox></v:shape></w:pict>"#,
+        ),
+        SHAPE_STYLE, RPR, text
+    )
+}
+
+/// A `w:hdr`/`w:ftr` part wrapping the given inner XML, with the VML
+/// namespace the fixture needs.
+fn part(root: &str, inner: &str) -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0"?><w:{} xmlns:w="{}""#,
+            r#" xmlns:v="urn:schemas-microsoft-com:vml">{}</w:{}>"#,
+        ),
+        root,
+        support::W_NS,
+        inner,
+        root
+    )
+}
+
+fn base(paragraphs: &[&str]) -> DocxSpec {
+    DocxSpec::a4(paragraphs).with_styles(&styles())
+}
+
+fn compose(dir: &TempDir, spec: &DocxSpec) -> engine::Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let docx = dir.write("input.docx", &docx_bytes(spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The decision reasons as "Debug-of-feature@location" strings.
+fn reasons(composed: &engine::Composed) -> Vec<String> {
+    match &composed.decision {
+        FallbackDecision::Convert => Vec::new(),
+        FallbackDecision::Fallback(list) => list
+            .iter()
+            .map(|reason| format!("{:?}@{}", reason.feature, reason.location))
+            .collect(),
+    }
+}
+
+#[test]
+fn header_textbox_places_on_the_anchor_paragraph_baseline() {
+    // The measured law (L5-74 golden, to the hundredth): the box top
+    // sits at the anchor paragraph's BASELINE (the carrier's pilcrow
+    // baseline, 536) plus the VML margin-top (20 pt = 400), the box
+    // left at the page margin (720) plus the VML margin-left (2000).
+    // The box lines are the body's own textbox composition: the
+    // first baseline at the top inset (72, box relative), the first
+    // run at the left inset plus the emission calibration (146).
+    let dir = TempDir::new("hf-txbx-hdr");
+    let header = part(
+        "hdr",
+        &format!(r#"<w:p><w:r>{}</w:r></w:p>"#, pict_textbox("aaaa")),
+    );
+    let spec = base(&["Corpo"]).with_header(&header);
+    let composed = compose(&dir, &spec);
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the composed part textbox discharges the honest reason, found: {:?}",
+        reasons(&composed)
+    );
+    let page = &composed.document.pages[0];
+    assert_eq!(page.textboxes.len(), 1, "one textbox on the page");
+    let textbox = &page.textboxes[0];
+    assert_eq!(textbox.x_tw.get(), 2720, "left margin + margin-left");
+    assert_eq!(textbox.y_tw.get(), 936, "carrier baseline + margin-top");
+    assert_eq!(textbox.width_tw.get(), 2400);
+    assert_eq!(textbox.height_tw.get(), 1200);
+    assert_eq!(textbox.lines.len(), 1);
+    assert_eq!(
+        textbox.lines[0].baseline_tw.get(),
+        72,
+        "the top inset, box relative (the body law)"
+    );
+    assert_eq!(
+        textbox.lines[0].runs[0].x_tw.get(),
+        146,
+        "left inset + the emission calibration, box relative"
+    );
+}
+
+#[test]
+fn footer_textbox_places_on_the_bottom_anchored_paragraph_baseline() {
+    // The footer twin (the taratura-3c probe): the anchor paragraph's
+    // baseline comes from the bottom-anchored stack - the carrier's
+    // pilcrow baseline sits at 16478 - D(44) = 16434, so the box top
+    // lands at 16434 + 400 = 16834.
+    let dir = TempDir::new("hf-txbx-ftr");
+    let footer = part(
+        "ftr",
+        &format!(r#"<w:p><w:r>{}</w:r></w:p>"#, pict_textbox("bbbb")),
+    );
+    let spec = base(&["Corpo"]).with_footer(&footer);
+    let composed = compose(&dir, &spec);
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let page = &composed.document.pages[0];
+    assert_eq!(page.textboxes.len(), 1);
+    let textbox = &page.textboxes[0];
+    assert_eq!(textbox.x_tw.get(), 2720);
+    assert_eq!(
+        textbox.y_tw.get(),
+        16834,
+        "the bottom-anchored carrier baseline + margin-top"
+    );
+    assert_eq!(textbox.lines[0].baseline_tw.get(), 72);
+}
+
+#[test]
+fn carrier_paragraph_keeps_its_pilcrow_line() {
+    // The body law (the textbox does not consume a line; a paragraph
+    // whose only segment is the anchor still needs its pilcrow so
+    // the paragraph exists): the header's carrier line sits at the
+    // ordinary first-line baseline 536.
+    let dir = TempDir::new("hf-txbx-pilcrow");
+    let header = part(
+        "hdr",
+        &format!(r#"<w:p><w:r>{}</w:r></w:p>"#, pict_textbox("aaaa")),
+    );
+    let spec = base(&["Corpo"]).with_header(&header);
+    let composed = compose(&dir, &spec);
+    let page = &composed.document.pages[0];
+    let at_536 = page
+        .lines
+        .iter()
+        .filter(|line| line.baseline_tw.get() == 536)
+        .count();
+    assert_eq!(
+        at_536, 1,
+        "the carrier's pilcrow line rides the ordinary part anchor"
+    );
+}
