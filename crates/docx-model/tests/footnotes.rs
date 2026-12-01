@@ -134,6 +134,49 @@ fn first_runs(document: &Document) -> &[docx_model::Run] {
 // --- the references ---------------------------------------------------------
 
 #[test]
+fn footnote_ref_marker_is_benign() {
+    // DOCX-NEW causa 8 (law L-NOTEREF-BENIGN): the auto-number
+    // marker `w:footnoteRef` inside a note entry is inert - the
+    // number renders through the T21b synthetic mark (the measured
+    // full-size law), so the element joins the benign allowlist:
+    // counted, never a fallback reason. The same for
+    // `w:endnoteRef`. RED: today the marker reports the honest
+    // `Other(w:footnoteRef)` reason inside the note part.
+    let document = parse_notes(
+        r#"<w:p><w:r><w:t>a</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="2"/></w:r></w:p>"#,
+        &rels(&[("rId4", "footnotes", "footnotes.xml")]),
+        &[(
+            "word/footnotes.xml",
+            &footnotes_xml(&format!(
+                "{}{}",
+                &footnote(-1, Some("separator"), &separator_para()),
+                &footnote(
+                    2,
+                    None,
+                    r#"<w:p><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> nota</w:t></w:r></w:p>"#,
+                ),
+            )),
+        )],
+    );
+    assert!(
+        !features(&document)
+            .iter()
+            .any(|feature| matches!(feature, Feature::Other(name) if name.contains("footnoteRef"))),
+        "the marker is benign, found {:?}",
+        features(&document)
+    );
+    assert!(
+        document
+            .skipped_elements()
+            .iter()
+            .any(|skipped| skipped.element == "w:footnoteRef"),
+        "the marker stays counted in the transparency report"
+    );
+    // The note text still parses.
+    assert_eq!(document.footnotes.len(), 1);
+}
+
+#[test]
 fn footnote_reference_is_parsed_and_not_unsupported() {
     // The I-02 amendment (docGrid/VertAlign pattern): the reference
     // is model vocabulary - the honest reason lives in the engine
