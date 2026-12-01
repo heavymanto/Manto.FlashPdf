@@ -71,6 +71,11 @@ pub struct RunProps {
     /// threshold is ignored), the raw value survives the parse so
     /// an explicit zero can override a style declaration.
     pub kern: Option<i32>,
+    /// All caps (DOCX-NEW causa 8, law L-CAPS): the run text
+    /// uppercases at composition - the golden renders the glyphs
+    /// and the text layer uppercase alike. The cascade OR-merges
+    /// it like bold.
+    pub caps: Option<bool>,
 }
 
 /// One piece of run content (I-02). Non-exhaustive: the parser

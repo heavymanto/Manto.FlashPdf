@@ -842,6 +842,12 @@ pub(crate) fn parse_rpr(
                         run.props.italic = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
+                    // DOCX-NEW causa 8 (law L-CAPS): the run text
+                    // uppercases at composition.
+                    "w:caps" => {
+                        run.props.caps = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:u" => {
                         match scanner.attribute(&element, "w:val")?.as_deref() {
                             Some("single") => run.props.underline = Some(UnderlineStyle::Single),

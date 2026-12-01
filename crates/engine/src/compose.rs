@@ -5910,8 +5910,17 @@ impl Walk<'_> {
             // T12e (K1/T1): the kern consumption is boolean on
             // val > 0 (the golden ignores the ECMA half-point
             // threshold); the tracking law is val/20 pt per glyph.
+            // DOCX-NEW causa 8 (law L-CAPS): the all-caps run
+            // uppercases before shaping - the glyphs, the widths
+            // and the text layer all read the uppercase form (the
+            // golden master renders it that way).
+            let text = if props.caps.unwrap_or(false) {
+                chunk.text.to_uppercase()
+            } else {
+                chunk.text.clone()
+            };
             shape_runs.push(ShapeRun {
-                text: chunk.text.clone(),
+                text,
                 face,
                 size_pt: run_size_pt,
                 kern: props.kern.is_some_and(|value| value > 0),
