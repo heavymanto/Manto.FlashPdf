@@ -53,8 +53,14 @@ fn lower_letter_renders_the_bijective_sequence() {
     // Past z the sequence continues bijective (a..z then aa, ab):
     // the ECMA-376 reading, declared un-measured (no corpus list
     // is that deep).
-    assert_eq!(fmt("lowerLetter").render_counter(27), Some("aa".to_string()));
-    assert_eq!(fmt("lowerLetter").render_counter(28), Some("ab".to_string()));
+    assert_eq!(
+        fmt("lowerLetter").render_counter(27),
+        Some("aa".to_string())
+    );
+    assert_eq!(
+        fmt("lowerLetter").render_counter(28),
+        Some("ab".to_string())
+    );
 }
 
 #[test]
@@ -62,7 +68,10 @@ fn upper_letter_renders_the_upper_twin() {
     assert_eq!(fmt("upperLetter").render_counter(1), Some("A".to_string()));
     assert_eq!(fmt("upperLetter").render_counter(2), Some("B".to_string()));
     assert_eq!(fmt("upperLetter").render_counter(3), Some("C".to_string()));
-    assert_eq!(fmt("upperLetter").render_counter(27), Some("AA".to_string()));
+    assert_eq!(
+        fmt("upperLetter").render_counter(27),
+        Some("AA".to_string())
+    );
 }
 
 #[test]
@@ -73,7 +82,10 @@ fn roman_renders_the_canonical_subtractive_form() {
     assert_eq!(fmt("lowerRoman").render_counter(4), Some("iv".to_string()));
     assert_eq!(fmt("lowerRoman").render_counter(5), Some("v".to_string()));
     assert_eq!(fmt("lowerRoman").render_counter(9), Some("ix".to_string()));
-    assert_eq!(fmt("lowerRoman").render_counter(14), Some("xiv".to_string()));
+    assert_eq!(
+        fmt("lowerRoman").render_counter(14),
+        Some("xiv".to_string())
+    );
     assert_eq!(fmt("upperRoman").render_counter(1), Some("I".to_string()));
     assert_eq!(fmt("upperRoman").render_counter(2), Some("II".to_string()));
     assert_eq!(fmt("upperRoman").render_counter(4), Some("IV".to_string()));

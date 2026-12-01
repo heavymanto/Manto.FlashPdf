@@ -62,6 +62,95 @@ impl NumberingFormat {
             other => NumberingFormat::Other(other.to_string()),
         }
     }
+
+    /// Whether the format counts (DOCX-NEW causa 4, law
+    /// L-LETTERMARK): `decimal` and the four letter/roman formats
+    /// drive the use-then-increment counter of the marker walk;
+    /// every other raw value (bullet, none, ordinal, ...) does not.
+    pub fn is_counter(&self) -> bool {
+        match self {
+            NumberingFormat::Decimal => true,
+            NumberingFormat::Bullet => false,
+            NumberingFormat::Other(raw) => {
+                matches!(
+                    raw.as_str(),
+                    "lowerLetter" | "upperLetter" | "lowerRoman" | "upperRoman"
+                )
+            }
+        }
+    }
+
+    /// Renders a counter value in this format (law L-LETTERMARK):
+    /// the letters follow the bijective base-26 sequence (a..z,
+    /// then aa, ab - the ECMA-376 reading), the romans the
+    /// canonical subtractive form. `None` when the format does not
+    /// count or the value has no canonical form (a roman above
+    /// 3999) - the marker walk then keeps its honest reason.
+    pub fn render_counter(&self, value: u32) -> Option<String> {
+        let upper = match self {
+            NumberingFormat::Decimal => return Some(value.to_string()),
+            NumberingFormat::Bullet => return None,
+            NumberingFormat::Other(raw) => match raw.as_str() {
+                "lowerLetter" => false,
+                "upperLetter" => true,
+                "lowerRoman" => return roman(value, false),
+                "upperRoman" => return roman(value, true),
+                _ => return None,
+            },
+        };
+        Some(letters(value, upper))
+    }
+}
+
+/// The bijective base-26 letter sequence: 1 = a, 26 = z, 27 = aa,
+/// 28 = ab (no zero digit - every position runs a..z).
+fn letters(value: u32, upper: bool) -> String {
+    let mut out = Vec::new();
+    let mut rest = value;
+    while rest > 0 {
+        rest -= 1;
+        let letter = (b'a' + (rest % 26) as u8) as char;
+        out.push(if upper {
+            letter.to_ascii_uppercase()
+        } else {
+            letter
+        });
+        rest /= 26;
+    }
+    out.reverse();
+    out.into_iter().collect()
+}
+
+/// The canonical subtractive roman numeral; `None` above 3999 (no
+/// canonical form exists - the honest reason stays).
+fn roman(value: u32, upper: bool) -> Option<String> {
+    if value == 0 || value > 3999 {
+        return None;
+    }
+    const TABLE: [(u32, &str); 13] = [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ];
+    let mut out = String::new();
+    let mut rest = value;
+    for (amount, symbol) in TABLE {
+        while rest >= amount {
+            out.push_str(symbol);
+            rest -= amount;
+        }
+    }
+    Some(if upper { out.to_uppercase() } else { out })
 }
 
 /// One level of an abstractNum (T16b): the marker text, the format,
