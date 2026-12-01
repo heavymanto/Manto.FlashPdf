@@ -1051,6 +1051,10 @@ fn parse_pict(
     let mut stroke: Option<Color> = None;
     let mut stroke_width_tw: i32 = 0;
     let mut textbox_paragraphs: Vec<Paragraph> = Vec::new();
+    // DOCX-NEW causa 3d (law L-HFPICT): the image shape - the
+    // `v:imagedata/@r:id`, resolved at the end against the shape
+    // style's dimensions.
+    let mut image_rid: Option<String> = None;
 
     loop {
         let event = scanner.next()?;
@@ -1096,6 +1100,16 @@ fn parse_pict(
                         }
                         // The subtree stays live (T22f): the
                         // `w:txbxContent` is inside.
+                    }
+                    // DOCX-NEW causa 3d (law L-HFPICT): the image
+                    // data of an image shape - the r:id resolves at
+                    // the end (the style carries the dimensions).
+                    "v:imagedata" => {
+                        if let Some(rid) = scanner.attribute(element, "r:id")? {
+                            image_rid = Some(rid);
+                        }
+                        // The element is empty or carries only
+                        // metadata: the subtree stays live.
                     }
                     "w:txbxContent" => {
                         // The content paragraphs parse exactly like
@@ -1149,9 +1163,35 @@ fn parse_pict(
             stroke_width_tw,
         };
         run.content.push(RunContent::Textbox(textbox));
-    } else {
-        context.note_unsupported(feature_other("w:pict"));
+        return Ok(());
     }
+    // DOCX-NEW causa 3d (law L-HFPICT): an image shape (no textbox
+    // content, a `v:imagedata` with a resolvable relationship and
+    // the style's dimensions) is an INLINE image of the run flow -
+    // the same law the inline `wp:drawing` follows (T19/T28d
+    // HF-L4): the dimensions come from the `v:shape/@style`
+    // (twips to EMU), the part from the carrying part's
+    // relationship. Anything missing keeps the honest reason.
+    if let Some(rid) = image_rid
+        && position.width_tw > 0
+        && position.height_tw > 0
+        && let Some(relationship) = context.relationship(&rid)
+    {
+        run.content.push(RunContent::Image(ImageRef {
+            part: relationship.target.clone(),
+            dimensions: Dimensions {
+                width: Emu::new(i64::from(position.width_tw) * 635),
+                height: Emu::new(i64::from(position.height_tw) * 635),
+            },
+            wrap: WrapKind::Inline,
+            // VML carries no wrap distances: the reference default
+            // (114300 EMU = 9 pt per side, the T31q-A2 law).
+            dist_left: Emu::new(114_300),
+            dist_right: Emu::new(114_300),
+        }));
+        return Ok(());
+    }
+    context.note_unsupported(feature_other("w:pict"));
     Ok(())
 }
 
