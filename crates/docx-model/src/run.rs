@@ -126,6 +126,14 @@ pub enum RunContent {
     /// vocabulary and keeps the honest `Feature::Other("w:ptab")`
     /// reason at the parser.
     PositionalTab(PositionalTab),
+    /// A symbol character (DOCX-NEW causa 8, law L-SYM): the hex
+    /// `w:char` value renders verbatim as one Unicode codepoint
+    /// (private use for the F0xx range - the golden's text channel
+    /// reads U+F0BC for char="F0BC") shaped by the declared
+    /// `w:font` family at the run's own resolved size. A malformed
+    /// element (missing font or char) keeps the honest generic
+    /// reason at the parser.
+    Symbol { family: String, codepoint: u32 },
 }
 
 /// One positional tab (I-02 amendment, DOCX-NEW causa 3a): the

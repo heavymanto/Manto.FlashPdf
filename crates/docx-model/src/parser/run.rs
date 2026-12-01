@@ -338,6 +338,32 @@ pub(crate) fn parse_run(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // DOCX-NEW causa 8 (law L-SYM): the symbol
+                    // character enters the vocabulary - the hex
+                    // `w:char` renders verbatim as one Unicode
+                    // codepoint in the declared `w:font` family
+                    // (the golden master law, measured on L3-112 /
+                    // L5-128). A malformed element keeps the honest
+                    // generic reason.
+                    "w:sym" => {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
+                            let family = scanner.attribute(&element, "w:font")?;
+                            let codepoint = scanner
+                                .attribute(&element, "w:char")?
+                                .as_deref()
+                                .and_then(|value| u32::from_str_radix(value.trim(), 16).ok());
+                            match (family, codepoint) {
+                                (Some(family), Some(codepoint)) if !family.is_empty() => {
+                                    run.content.push(RunContent::Symbol { family, codepoint });
+                                }
+                                _ => {
+                                    context.note_unsupported(feature_other("w:sym"));
+                                }
+                            }
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
                         scanner.skip_content(empty)?;

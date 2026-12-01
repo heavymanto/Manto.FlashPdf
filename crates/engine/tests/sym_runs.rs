@@ -73,7 +73,9 @@ fn compose(dir: &TempDir, body: &str) -> engine::Composed {
     let docx = dir.write(
         "input.docx",
         &docx_bytes(
-            &DocxSpec::a4(&[]).with_extra_body(body).with_styles(&styles()),
+            &DocxSpec::a4(&[])
+                .with_extra_body(body)
+                .with_styles(&styles()),
         ),
     );
     let engine = Engine::new(&EngineOptions {
@@ -143,9 +145,7 @@ fn malformed_sym_keeps_the_honest_reason() {
     // No `w:char`: the element cannot name a codepoint, the honest
     // generic reason stands.
     let dir = TempDir::new("sym-malformed");
-    let body = concat!(
-        r#"<w:p><w:r><w:sym w:font="Symbol"/></w:r></w:p>"#,
-    );
+    let body = concat!(r#"<w:p><w:r><w:sym w:font="Symbol"/></w:r></w:p>"#,);
     let composed = compose(&dir, body);
     assert!(
         matches!(composed.decision, FallbackDecision::Fallback(_)),

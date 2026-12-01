@@ -89,6 +89,14 @@ fn run_text(run: &Run, text: &mut String) {
             | RunContent::EndnoteRef(_)
             | RunContent::Image(_)
             | RunContent::Textbox(_) => {}
+            // DOCX-NEW causa 8 (law L-SYM): the symbol character
+            // flows in the channel as its codepoint - the golden's
+            // pdftotext reads the private-use scalar (U+F0BC).
+            RunContent::Symbol { codepoint, .. } => {
+                if let Some(character) = char::from_u32(*codepoint) {
+                    text.push(character);
+                }
+            }
             // T27c (R-16 Q5): every `m:t` of the zone flows in the
             // R-13 channel in document order - num before den, base
             // before script - the same walk the golden mirror
