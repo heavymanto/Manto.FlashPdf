@@ -117,6 +117,30 @@ const TOLLERATI: &[(&str, &str)] = &[
     // the 11 measure two STATES of the same pill (the active one
     // wears the SemiBold and runs wider) - every pill now measures
     // with the weight of its state and the four voices verify.
+    //
+    // The confirm modal of 03 rides at the LOADER height now (the
+    // user's note, 01/12/2026: the window grew to 287 when the
+    // progress line arrived - «si allarga, brutto»; the body
+    // reserves the strip, BOTH phases share one centered 287-tall
+    // window that never moves or grows). The census 03 measured the
+    // old 246-tall window at its own centered seat: every id of the
+    // modal tree speaks the reserved height (and the -20.5 center
+    // shift) until CLAUDE regenerates the page at 480x287.
+    ("03", "4.1"),
+    ("03", "4.1.1"),
+    ("03", "4.1.1.1"),
+    ("03", "4.1.1.2"),
+    ("03", "4.1.1.3"),
+    ("03", "4.1.1.3.1"),
+    ("03", "4.1.2"),
+    ("03", "4.1.2.1"),
+    ("03", "4.1.2.1.1"),
+    ("03", "4.1.2.2"),
+    ("03", "4.1.2.2.1"),
+    ("03", "4.1.2.2.2"),
+    ("03", "4.1.3"),
+    ("03", "4.1.3.1"),
+    ("03", "4.1.3.2"),
 ];
 
 /// The comparison: ±1 pt on position and size for the boxes the

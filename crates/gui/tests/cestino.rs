@@ -682,3 +682,52 @@ fn the_cancelled_modal_comes_back_and_nothing_moves() {
     assert!(f.conferma_aperta(), "the modal returns after Esc as well");
     f.annulla_conferma();
 }
+
+#[test]
+fn the_wipe_keeps_the_worn_destination() {
+    // The user's regression report (01/12/2026, after the third
+    // review): «i PDF vengono prodotti nell'folder di input e non
+    // output!». The wipe (Clear all / New batch) takes the output
+    // choice with the list, and the next add re-anchored on the
+    // FIRST INPUT'S PARENT - stomping the worn PDF_GUI while the
+    // panel still showed it (and Open output folder followed the
+    // plan into the input). The preference re-anchors the choice.
+    let d = Scratch::new("dest-dopo-svuota");
+    let percorsi: Vec<_> = ["a.docx", "b.docx"].iter().map(|n| d.docx(n)).collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let (mut f, ctx) = finestra_con_destinazione(session, &d.root.join("pdf_gui"));
+    let _ = giro(&mut f, &ctx);
+    // The wipe speaks its word: the list empties.
+    f.svuota_lista();
+    f.conferma_rimozione_lista();
+    assert_eq!(f.session().rows().len(), 0, "the list left");
+    // The next add plans its outputs in the WORN destination, not in
+    // the input folder.
+    f.aggiungi(&percorsi);
+    let piano = f.session().plan().expect("the plan lives");
+    assert!(!piano.entries.is_empty());
+    for voce in &piano.entries {
+        assert_eq!(
+            voce.output.parent(),
+            Some(d.root.join("pdf_gui").as_path()),
+            "the output stays in the chosen folder: {:?}",
+            voce.output
+        );
+    }
+    // The New batch door speaks the same law (the pending rows ask
+    // first - the always-ask law of the same review).
+    f.nuovo_batch();
+    assert!(f.conferma_aperta(), "the unconverted list asks first");
+    f.conferma_rimozione_lista();
+    f.aggiungi(&percorsi);
+    let piano = f.session().plan().expect("the plan lives");
+    for voce in &piano.entries {
+        assert_eq!(
+            voce.output.parent(),
+            Some(d.root.join("pdf_gui").as_path()),
+            "New batch keeps the worn destination too: {:?}",
+            voce.output
+        );
+    }
+}

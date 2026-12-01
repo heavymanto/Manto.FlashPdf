@@ -836,11 +836,33 @@ impl Finestra {
     }
 
     /// Empties the list: every input, row and plan goes, the output
-    /// choice goes with it (the next add re-anchors it), the progress
-    /// returns to idle, the bin memory resets. The options stay -
-    /// they shape the NEXT adds.
+    /// choice goes with it, the progress returns to idle, the bin
+    /// memory resets. The options stay - they shape the NEXT adds.
     fn svuota_davvero(&mut self) {
         self.session.svuota();
+        // The worn destination speaks again (the user's regression
+        // report, 01/12/2026: the PDFs landed in the INPUT folder):
+        // `svuota` takes the output choice and the next add would
+        // re-anchor on the FIRST INPUT'S PARENT - stomping a chosen
+        // PDF_GUI while the panel still wore it, and Open output
+        // folder followed the plan into the input. The preference
+        // re-anchors the choice instead; the same-folder law keeps
+        // the input anchoring (RB-1).
+        match &self.preferenze.destination {
+            Destinazione::Cartella(dir) => {
+                if self.unione {
+                    self.session.set_output(OutputChoice::Merge {
+                        file: dir.join("merged.pdf"),
+                    });
+                } else {
+                    self.session.set_output(OutputChoice::Separate {
+                        dir: dir.clone(),
+                        existing: self.politica(),
+                    });
+                }
+            }
+            Destinazione::StessaCartella => {}
+        }
         self.filtro_stato = FiltroStato::All;
         self.ultimo_tempo_ms = None;
         self.somma_ms = 0;
@@ -2741,9 +2763,16 @@ impl Finestra {
                     .show(ctx, |ui| match self.conferma.clone() {
                         Some(Conferma::ChiarisciDestinazione { cartella }) => {
                             // The classic window (C4, CLAUDE 14:17):
-                            // 480x246 - the chrome header with the
-                            // bin, the body with the bold count and
-                            // the path box, the chrome footer.
+                            // 480x287 - the SAME height the moving
+                            // phase speaks (the user's note, 01/12
+                            // 2026: the confirm at 246 grew to 287
+                            // when the progress line arrived - «si
+                            // allarga, brutto»). The body reserves
+                            // the progress strip empty: the morph
+                            // swaps the content, the window never
+                            // moves. (Census 03 measured 246/134 -
+                            // five ids ride TOLLERATI until the
+                            // regeneration.)
                             ui.set_min_width(478.0);
                             ui.set_max_width(478.0);
                             ui.spacing_mut().item_spacing.y = 0.0;
@@ -2755,11 +2784,14 @@ impl Finestra {
                                 true,
                             );
                             self.trascina_da_testata(ui, rett_testata);
-                            // The body (census 4.1.2): 134 tall.
+                            // The body (census 4.1.2 at 175 - the
+                            // loader height): the text and the path
+                            // box keep their 03 seats, the strip at
+                            // +128 waits empty for the progress.
                             let contati = pdf_primo_livello(&cartella).len();
                             let corpo_top = rett_testata.bottom();
                             let (_ritt, _) = ui.allocate_exact_size(
-                                egui::vec2(478.0, 134.0),
+                                egui::vec2(478.0, 175.0),
                                 egui::Sense::hover(),
                             );
                             {
@@ -2812,7 +2844,7 @@ impl Finestra {
                                     "4.1.2",
                                     egui::Rect::from_min_size(
                                         egui::pos2(rett_testata.left(), corpo_top),
-                                        egui::vec2(478.0, 134.0),
+                                        egui::vec2(478.0, 175.0),
                                     ),
                                 );
                                 crate::finestra::registro::registra(
@@ -2863,8 +2895,9 @@ impl Finestra {
                                     ),
                                 );
                             }
-                            // The footer: Cancel and Clear and convert.
-                            let rett_piede = self.piede_finestra_classica(ui, corpo_top + 134.0);
+                            // The footer: Cancel and Clear and convert
+                            // (at the loader seat - corpo 175).
+                            let rett_piede = self.piede_finestra_classica(ui, corpo_top + 175.0);
                             let risposta_resta = self.porta_finestra_classica(
                                 ui,
                                 egui::Rect::from_min_size(
