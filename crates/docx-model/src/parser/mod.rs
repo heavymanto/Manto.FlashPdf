@@ -67,31 +67,11 @@ const MAX_ELEMENT_DEPTH: usize = 65_536;
 /// One ST_TwipsMeasure value: a signed integer (twips) or a
 /// DOCX-NEW causa 7 universal measure (a decimal with a unit
 /// suffix, ECMA-376 Part 1 §22.9.2.15 - the strict-OOXML documents
-/// write `612pt`, `1.5cm`). The units convert at their factors,
-/// rounded to the nearest twip.
+/// write `612pt`, `1.5cm`). The conversion lives in
+/// `mantoconvert_units::Twips::parse_measure` (law L-UMASURE), the
+/// shared home so the styles parser reads the same law.
 pub(crate) fn parse_twips_measure(raw: &str) -> Result<mantoconvert_units::Twips, String> {
-    if let Ok(twips) = raw.parse::<i32>() {
-        return Ok(mantoconvert_units::Twips::new(twips));
-    }
-    let (number, unit) = raw.split_at(
-        raw.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
-            .ok_or_else(|| "not a measure".to_owned())?,
-    );
-    let value: f64 = number.parse().map_err(|_| "not a number".to_owned())?;
-    let factor = match unit {
-        "pt" => 20.0,
-        "pc" => 240.0,
-        "in" => 1440.0,
-        "cm" => 1440.0 / 2.54,
-        "mm" => 1440.0 / 25.4,
-        _ => return Err("unknown unit".to_owned()),
-    };
-    let twips = (value * factor).round();
-    if twips >= i32::MIN as f64 && twips <= i32::MAX as f64 {
-        Ok(mantoconvert_units::Twips::new(twips as i32))
-    } else {
-        Err("measure out of range".to_owned())
-    }
+    mantoconvert_units::Twips::parse_measure(raw).ok_or_else(|| "not a measure".to_owned())
 }
 
 /// Benign elements skipped and counted wherever they appear (I-02

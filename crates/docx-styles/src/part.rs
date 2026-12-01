@@ -25,7 +25,7 @@ use quick_xml::events::{BytesStart, Event};
 use crate::cascade::{CascadeParagraph, CascadeRun, CascadeTable, FontSlots, SlotRef};
 use crate::error::StylesError;
 use crate::report::{Property, StyleType};
-use crate::xml::{Scanner, attribute, attribute_i32, attribute_u32, on_off};
+use crate::xml::{Scanner, attribute, attribute_i32, attribute_twips, attribute_u32, on_off};
 use docx_model::{
     Alignment, Border, BorderBottom, BorderStyle, Color, LineSpacing, ThemeFontKind,
     UnderlineStyle, VertAlign,
@@ -279,12 +279,9 @@ fn parse_ppr(
             Event::Start(element) | Event::Empty(element) => {
                 match element.name().as_ref() {
                     "w:spacing" => {
-                        paragraph.spacing_before =
-                            attribute_i32(scanner, &element, "w:before")?.map(Twips::new);
-                        paragraph.spacing_after =
-                            attribute_i32(scanner, &element, "w:after")?.map(Twips::new);
-                        if let Some(line) = attribute_i32(scanner, &element, "w:line")? {
-                            let line = Twips::new(line);
+                        paragraph.spacing_before = attribute_twips(scanner, &element, "w:before")?;
+                        paragraph.spacing_after = attribute_twips(scanner, &element, "w:after")?;
+                        if let Some(line) = attribute_twips(scanner, &element, "w:line")? {
                             paragraph.line_spacing =
                                 match attribute(scanner, &element, "w:lineRule")?.as_deref() {
                                     Some("exact") => Some(LineSpacing::Exact(line)),
@@ -301,12 +298,22 @@ fn parse_ppr(
                         scanner.skip_content(empty)?;
                     }
                     "w:ind" => {
+                        // Causa 7 (law L-UMASURE): the strict
+                        // `w:start`/`w:end` synonyms read here too -
+                        // the transitional attribute wins.
+                        let left = match attribute_twips(scanner, &element, "w:left")? {
+                            Some(left) => Some(left),
+                            None => attribute_twips(scanner, &element, "w:start")?,
+                        };
+                        let right = match attribute_twips(scanner, &element, "w:right")? {
+                            Some(right) => Some(right),
+                            None => attribute_twips(scanner, &element, "w:end")?,
+                        };
                         let indent = docx_model::Indent {
-                            left: attribute_i32(scanner, &element, "w:left")?.map(Twips::new),
-                            right: attribute_i32(scanner, &element, "w:right")?.map(Twips::new),
-                            first_line: attribute_i32(scanner, &element, "w:firstLine")?
-                                .map(Twips::new),
-                            hanging: attribute_i32(scanner, &element, "w:hanging")?.map(Twips::new),
+                            left,
+                            right,
+                            first_line: attribute_twips(scanner, &element, "w:firstLine")?,
+                            hanging: attribute_twips(scanner, &element, "w:hanging")?,
                         };
                         if indent != docx_model::Indent::default() {
                             paragraph.indent = Some(indent);
@@ -655,11 +662,13 @@ fn parse_cellmar(
         match event {
             Event::Start(element) | Event::Empty(element) => {
                 let margin = parse_dxa(scanner, &element, dropped, "w:tblCellMar")?;
+                // Causa 7 (law L-UMASURE): the strict flavor spells
+                // the sides `w:start`/`w:end`.
                 match element.name().as_ref() {
                     "w:top" => table.margin_top = margin,
-                    "w:left" => table.margin_left = margin,
+                    "w:left" | "w:start" => table.margin_left = margin,
                     "w:bottom" => table.margin_bottom = margin,
-                    "w:right" => table.margin_right = margin,
+                    "w:right" | "w:end" => table.margin_right = margin,
                     _ => {
                         drop_one(dropped, Property::Other("w:tblCellMar".to_owned()));
                     }
@@ -687,7 +696,10 @@ fn parse_dxa(
             drop_one(dropped, Property::Other(name.to_owned()));
             Ok(None)
         }
-        _ => Ok(attribute_i32(scanner, element, "w:w")?.map(Twips::new)),
+        // Causa 7 (law L-UMASURE): the dxa value accepts the
+        // universal-measure suffixes (the strict styles write
+        // `w:w="5.40pt"`).
+        _ => Ok(attribute_twips(scanner, element, "w:w")?),
     }
 }
 

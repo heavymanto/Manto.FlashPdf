@@ -73,6 +73,23 @@ pub(crate) fn attribute_i32(
         .map_err(|_| scanner.xml_error())
 }
 
+/// One attribute value as twips (a signed integer, or a DOCX-NEW
+/// causa 7 universal measure - law L-UMASURE, the shared
+/// `mantoconvert_units::Twips::parse_measure`: the strict-OOXML
+/// documents write `8pt`, `12.95pt` in their styles too).
+pub(crate) fn attribute_twips(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    key: &str,
+) -> Result<Option<mantoconvert_units::Twips>, StylesError> {
+    match attribute(scanner, element, key)? {
+        None => Ok(None),
+        Some(value) => mantoconvert_units::Twips::parse_measure(&value)
+            .map(Some)
+            .ok_or_else(|| scanner.xml_error()),
+    }
+}
+
 /// One attribute value as an unsigned integer.
 pub(crate) fn attribute_u32(
     scanner: &Scanner<'_>,
