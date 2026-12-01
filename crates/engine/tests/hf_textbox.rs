@@ -45,7 +45,6 @@
 mod support;
 
 use engine::{Engine, EngineOptions, FallbackDecision};
-use pdf_out::RenderPage;
 
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 

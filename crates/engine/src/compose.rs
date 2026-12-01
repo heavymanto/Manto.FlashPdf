@@ -1709,7 +1709,11 @@ pub(crate) fn compose_document(
             {
                 let ilvl = numbering.level;
                 let format = instance.levels.get(&ilvl).map(|level| &level.num_fmt);
-                let counts = matches!(format, Some(NumberingFormat::Decimal));
+                // DOCX-NEW causa 4 (law L-LETTERMARK): the counting
+                // formats are decimal AND the four letter/roman
+                // formats - they render through the same marker
+                // machinery and use-then-increment their counter.
+                let counts = format.is_some_and(NumberingFormat::is_counter);
                 let bullet = matches!(format, Some(NumberingFormat::Bullet))
                     && instance
                         .levels
@@ -6356,7 +6360,14 @@ fn expand_level_text(
                     own_value
                 } else {
                     match counters.get(&level) {
-                        Some(value) => *value,
+                        // DOCX-NEW causa 4: the counter stores the
+                        // NEXT value (use-then-increment) - a
+                        // template referencing another level reads
+                        // the value that level last DISPLAYED (the
+                        // golden L2-14 "1.1.": the child shows the
+                        // parent's number, never the one after it).
+                        // A level never touched reads its start.
+                        Some(next) => next.saturating_sub(1),
                         None => {
                             let referenced = instance.levels.get(&level)?;
                             *instance
@@ -6366,7 +6377,27 @@ fn expand_level_text(
                         }
                     }
                 };
-                out.push_str(&value.to_string());
+                // DOCX-NEW causa 4 (law L-LETTERMARK): every `%N`
+                // renders in the format of the level it references
+                // - the letters and romans of the real documents'
+                // mixed templates ("%1.%2." with a decimal level 0
+                // and a lowerLetter level 1). A referenced level
+                // that does not count (a bullet, an unknown format)
+                // keeps today's decimal rendering - the corpus
+                // templates reference decimals only, so this is a
+                // no-op there. A counting level whose value has no
+                // canonical form (a roman above 3999) renders
+                // nothing: the marker walk reports its honest
+                // reason.
+                let rendered = match instance.levels.get(&level) {
+                    Some(referenced) => match referenced.num_fmt.render_counter(value) {
+                        Some(text) => text,
+                        None if referenced.num_fmt.is_counter() => return None,
+                        None => value.to_string(),
+                    },
+                    None => value.to_string(),
+                };
+                out.push_str(&rendered);
                 index = scan;
                 continue;
             }

@@ -25,10 +25,13 @@
 //! the paragraph's default run (the pilcrow pattern). Counters are
 //! per numId, one per level; a `startOverride` seeds the first use;
 //! a shallower paragraph resets the deeper levels (golden law L2).
-//! A level that does not count in decimal - a bullet, any other
-//! `w:numFmt` - renders no marker and reports an honest
+//! A level whose format does not count - a bullet renders its
+//! literal lvlText (T28i), any other `w:numFmt` (none, ordinal,
+//! decimalZero, ...) renders no marker and reports an honest
 //! `Feature::Other` fallback reason; a dangling numId stays at the
-//! T12f behavior (no marker, no reason, suppressed indent).
+//! T12f behavior (no marker, no reason, suppressed indent). The
+//! letter and roman formats count since causa 4 (L-LETTERMARK):
+//! their coverage lives in letter_markers.rs.
 //!
 //! Probe face at 11 pt: A = 176 twips, first baseline 896; the
 //! section margin is 720 twips, so a level-0 paragraph (left 720)
@@ -65,9 +68,11 @@ fn level_face() -> FaceSpec {
 /// levels (left 720/1440, hanging 720, "%N." markers), numId 11 is
 /// the restart instance (startOverride 5 on level 0), abstractNum 8
 /// is a bullet, numId 999 is nowhere to be found (dangling).
-/// T28i: abstractNum 7 counts in lowerLetter (the honest gate that
-/// survives), abstractNum 6 is the DDS1-shaped bullet (a literal
-/// marker with the level's rPr font and size).
+/// Causa 4 (L-LETTERMARK) re-pin: abstractNum 7 counts in `ordinal`
+/// - a raw format that stays non-counting (the T28i fixture carried
+/// lowerLetter here, which now counts, see letter_markers.rs) -
+/// abstractNum 6 is the DDS1-shaped bullet (a literal marker with
+/// the level's rPr font and size).
 fn numbering() -> String {
     format!(
         concat!(
@@ -87,7 +92,7 @@ fn numbering() -> String {
             r#"<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>"#,
             r#"</w:abstractNum>"#,
             r#"<w:abstractNum w:abstractNumId="7">"#,
-            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/>"#,
+            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="ordinal"/>"#,
             r#"<w:lvlText w:val="%1)"/>"#,
             r#"<w:pPr><w:ind w:left="720" w:hanging="720"/></w:pPr></w:lvl>"#,
             r#"</w:abstractNum>"#,
@@ -333,11 +338,15 @@ fn bullet_marker_reads_the_level_font_and_size() {
 
 #[test]
 fn non_decimal_non_bullet_level_stays_honest() {
-    // A level that neither counts in decimal nor is a bullet - here
-    // lowerLetter - keeps the honest Feature::Other reason naming
-    // its format. The level geometry still applies (T16b): the text
-    // boxes at 1442 (T22g bias) with a single run.
-    let dir = TempDir::new("marker-lowerletter");
+    // A level whose format does not count - here `ordinal` - keeps
+    // the honest Feature::Other reason naming its format. Re-pin of
+    // causa 4 (law L-LETTERMARK): the T28i fixture carried
+    // lowerLetter here, which now COUNTS and renders "a)" - its
+    // marker coverage moved to letter_markers.rs; the honest gate
+    // itself is unchanged, pinned on a format that stays
+    // non-counting. The level geometry still applies (T16b): the
+    // text boxes at 1442 (T22g bias) with a single run.
+    let dir = TempDir::new("marker-ordinal");
     let composed = compose(&dir, numbered(13, 0, "Alpha"));
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.runs.len(), 1);
@@ -347,11 +356,11 @@ fn non_decimal_non_bullet_level_stays_honest() {
             assert_eq!(reasons.len(), 1);
             let feature = format!("{:?}", reasons[0].feature).to_lowercase();
             assert!(
-                feature.contains("lowerletter"),
+                feature.contains("ordinal"),
                 "the reason names the format, got {feature}"
             );
         }
-        FallbackDecision::Convert => panic!("a lowerLetter level must report a fallback reason"),
+        FallbackDecision::Convert => panic!("an ordinal level must report a fallback reason"),
     }
 }
 
