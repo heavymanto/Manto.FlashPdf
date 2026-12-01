@@ -324,13 +324,15 @@ fn valign_box_reads_the_line_stacks_not_the_after() {
     );
     let tall = cell_p_12("bbbb");
     let row_xml = format!(
-        concat!(
-            r#"<w:tr>"#,
-            r#"{}{}"#,
-            r#"</w:tr>"#,
+        concat!(r#"<w:tr>"#, r#"{}{}"#, r#"</w:tr>"#,),
+        cell(
+            r#"<w:tcW w:w="4000" w:type="dxa"/><w:vAlign w:val="bottom"/>"#,
+            &short
         ),
-        cell(r#"<w:tcW w:w="4000" w:type="dxa"/><w:vAlign w:val="bottom"/>"#, &short),
-        cell(r#"<w:tcW w:w="4000" w:type="dxa"/><w:vAlign w:val="bottom"/>"#, &tall),
+        cell(
+            r#"<w:tcW w:w="4000" w:type="dxa"/><w:vAlign w:val="bottom"/>"#,
+            &tall
+        ),
     );
     let header = part("hdr", &table(&[row_xml]));
     let spec = base(&["Corpo"]).with_header(&header);
