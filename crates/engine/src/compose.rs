@@ -3732,13 +3732,27 @@ fn flatten_hf_table(
             Some(box_h) => b + box_h,
             None => content_bottom + row.margin_bottom_tw,
         };
-        // The vAlign shift (T28f laws VF1-VF3): on the completed
-        // row's content box - the declared area without the filetto
-        // and the margins, the natural stack without the bottom
-        // margin. The host of a nested table never centers (VF3).
+        // The vAlign box (T28f laws VF1-VF3; L-HFTBL-2, the taratura
+        // probe v1/v3): the cells' LINE STACKS only - the trailing
+        // after (L-CELL-AFTER) and the line-rule extra extend the
+        // ROW BOTTOM, they never enter the centering arithmetic.
+        // The golden master keeps every baseline fixed when the
+        // after moves the box bottom by its full height, and the
+        // shorter cell bottom-aligns to the tallest cell's LINE
+        // bottom. A declared box keeps the body law (the declared
+        // area without the filetto and the margins, probe4).
+        let mut stack_only_bottom = content_top;
+        for (ci, baselines) in cell_lines.iter().enumerate() {
+            if let Some((baseline, pp, cl)) = baselines.last() {
+                let para = &row.cells[ci].paragraphs[*pp];
+                let line = &para.flow_lines[*cl];
+                let eff = hf_effective_metrics(&para.line_rule, line);
+                stack_only_bottom = stack_only_bottom.max(*baseline + descent_tw(&eff));
+            }
+        }
         let centering_box = match declared_box {
             Some(box_h) => box_h - bt - row.margin_top_tw - row.margin_bottom_tw,
-            None => content_bottom - content_top,
+            None => stack_only_bottom - content_top,
         };
         for (ci, cell) in row.cells.iter().enumerate() {
             if cell.v_align == docx_model::VAlign::Top {
@@ -4230,10 +4244,20 @@ fn compose_hf_lines(
             }
         }
     }
-    // The clamps (law L5): the header extent bottom, the footer
-    // extent top.
+    // The clamps (law L5; L-HFTBL-3, the T20a L5 errata measured on
+    // the L3-27 golden): the header extent bottom carries the LAST
+    // paragraph's trailing `after` - the golden master's body top
+    // moves by the full after when it changes. The corpus parts are
+    // immune by construction (their Header style zeroes the
+    // spacing), so the certified bytes do not move. A part ending
+    // with a table group reads 0: the row's own after already sits
+    // inside the group's descent.
+    let last_after = match stack.last() {
+        Some(StackUnit::Line(inner)) => rhythms[inner.0].after_tw.max(0),
+        _ => 0,
+    };
     let clamp_tw = match kind {
-        HfKind::Header => baselines[stack.len() - 1] + descent_tw(last_metrics),
+        HfKind::Header => baselines[stack.len() - 1] + descent_tw(last_metrics) + last_after,
         HfKind::Footer => baselines[0] - ascent_tw(first_metrics),
     };
     // T28x-g: the top of each paragraph's first line (its baseline
