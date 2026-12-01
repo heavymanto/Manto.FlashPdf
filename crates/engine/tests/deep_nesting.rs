@@ -56,9 +56,7 @@ fn styles() -> String {
 fn nested_tables(levels: usize) -> String {
     let mut xml = String::new();
     for _ in 0..levels {
-        xml.push_str(
-            r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr>"#,
-        );
+        xml.push_str(r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr>"#);
         xml.push_str(r#"<w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>"#);
         xml.push_str(r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>"#);
     }

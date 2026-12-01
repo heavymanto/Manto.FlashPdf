@@ -255,9 +255,22 @@ fn parse_ppr(
                         scanner.skip_content(empty)?;
                     }
                     "w:ind" => {
+                        // DOCX-NEW causa 7 (law L-UMASURE): the
+                        // strict-OOXML flavor spells the indents
+                        // `w:start`/`w:end` - the synonyms of
+                        // `w:left`/`w:right`. The transitional
+                        // attribute wins when both appear.
+                        let left = match scanner.attribute_twips(&element, "w:left")? {
+                            Some(left) => Some(left),
+                            None => scanner.attribute_twips(&element, "w:start")?,
+                        };
+                        let right = match scanner.attribute_twips(&element, "w:right")? {
+                            Some(right) => Some(right),
+                            None => scanner.attribute_twips(&element, "w:end")?,
+                        };
                         let indent = Indent {
-                            left: scanner.attribute_twips(&element, "w:left")?,
-                            right: scanner.attribute_twips(&element, "w:right")?,
+                            left,
+                            right,
                             first_line: scanner.attribute_twips(&element, "w:firstLine")?,
                             hanging: scanner.attribute_twips(&element, "w:hanging")?,
                         };

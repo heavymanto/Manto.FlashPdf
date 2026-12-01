@@ -57,8 +57,42 @@ use ooxml_pkg::{Package, PkgError, RelKind, Relationship, TargetMode};
 /// Maximum element nesting accepted in the document part (I-02
 /// parser invariant). Real Word documents stay far below; anything
 /// deeper stops the parse with [`ModelError::NestingTooDeep`],
-/// never a stack overflow.
-const MAX_ELEMENT_DEPTH: usize = 256;
+/// never an unbounded walk. DOCX-NEW causa 7 (law L-BIGSTACK): the
+/// cap rose from 256 to 65536 - LibreOffice renders a 5000-level
+/// nested-table document (element depth 15005), and the recursive
+/// consumers now run on a dedicated big-stack thread (the engine),
+/// so the cap is a sanity guard only, never a stack proxy.
+const MAX_ELEMENT_DEPTH: usize = 65_536;
+
+/// One ST_TwipsMeasure value: a signed integer (twips) or a
+/// DOCX-NEW causa 7 universal measure (a decimal with a unit
+/// suffix, ECMA-376 Part 1 §22.9.2.15 - the strict-OOXML documents
+/// write `612pt`, `1.5cm`). The units convert at their factors,
+/// rounded to the nearest twip.
+pub(crate) fn parse_twips_measure(raw: &str) -> Result<mantoconvert_units::Twips, String> {
+    if let Ok(twips) = raw.parse::<i32>() {
+        return Ok(mantoconvert_units::Twips::new(twips));
+    }
+    let (number, unit) = raw.split_at(
+        raw.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+            .ok_or_else(|| "not a measure".to_owned())?,
+    );
+    let value: f64 = number.parse().map_err(|_| "not a number".to_owned())?;
+    let factor = match unit {
+        "pt" => 20.0,
+        "pc" => 240.0,
+        "in" => 1440.0,
+        "cm" => 1440.0 / 2.54,
+        "mm" => 1440.0 / 25.4,
+        _ => return Err("unknown unit".to_owned()),
+    };
+    let twips = (value * factor).round();
+    if twips >= i32::MIN as f64 && twips <= i32::MAX as f64 {
+        Ok(mantoconvert_units::Twips::new(twips as i32))
+    } else {
+        Err("measure out of range".to_owned())
+    }
+}
 
 /// Benign elements skipped and counted wherever they appear (I-02
 /// decision 8): Word writes them by the hundreds (revision
@@ -477,14 +511,18 @@ impl<'a> Scanner<'a> {
         Ok(None)
     }
 
-    /// One attribute value as twips (a signed integer).
+    /// One attribute value as twips (a signed integer, or a
+    /// DOCX-NEW causa 7 universal measure: a decimal with a unit
+    /// suffix - ECMA-376 Part 1 §22.9.2.15, the strict-OOXML flavor
+    /// writes `612pt`, `155.85pt`). The units convert at their
+    /// factors, rounded to the nearest twip.
     pub(crate) fn attribute_twips(
         &self,
         element: &BytesStart<'_>,
         key: &str,
     ) -> Result<Option<mantoconvert_units::Twips>, ModelError> {
         self.attribute(element, key)?
-            .map(|value| value.parse::<i32>().map(mantoconvert_units::Twips::new))
+            .map(|value| parse_twips_measure(&value))
             .transpose()
             .map_err(|_| self.xml_error())
     }

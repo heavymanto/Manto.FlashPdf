@@ -68,7 +68,11 @@ fn universal_measures_parse_throughout_the_vocabulary() {
     // The section: the Letter page and the 72pt margins.
     let section = &document.sections[0];
     assert_eq!(section.page.width.get(), 12_240, "612pt = the Letter width");
-    assert_eq!(section.page.height.get(), 15_840, "792pt = the Letter height");
+    assert_eq!(
+        section.page.height.get(),
+        15_840,
+        "792pt = the Letter height"
+    );
     assert_eq!(section.page.margins.top.get(), 1_440, "72pt");
     assert_eq!(section.page.margins.header.get(), 720, "36pt");
     // The paragraph: spacing 40pt/24pt, line 12pt auto (240/240 = 1.0).
@@ -94,11 +98,7 @@ fn universal_measures_parse_throughout_the_vocabulary() {
         TableWidth::Fixed(width) => assert_eq!(width.get(), 6_234, "311.7pt"),
         other => panic!("the tblW is fixed dxa, got {other:?}"),
     }
-    assert_eq!(
-        table.grid[0].get(),
-        3_117,
-        "the gridCol 155.85pt"
-    );
+    assert_eq!(table.grid[0].get(), 3_117, "the gridCol 155.85pt");
     match table.rows[0].cells[0].width {
         TableWidth::Fixed(width) => assert_eq!(width.get(), 3_117, "the tcW 155.85pt"),
         other => panic!("the tcW is fixed dxa, got {other:?}"),
@@ -133,12 +133,14 @@ fn every_unit_converts_at_its_factor() {
 
 #[test]
 fn transitional_left_wins_over_the_strict_start_synonym() {
-    let document = parse_body(
-        r#"<w:p><w:pPr><w:ind w:left="720" w:start="1440"/></w:pPr></w:p>"#,
-    );
+    let document = parse_body(r#"<w:p><w:pPr><w:ind w:left="720" w:start="1440"/></w:pPr></w:p>"#);
     let Block::Paragraph(paragraph) = &document.sections[0].body[0] else {
         panic!("a paragraph");
     };
     let indent = paragraph.props.indent.as_ref().expect("the ind parses");
-    assert_eq!(indent.left.unwrap().get(), 720, "the transitional attribute wins");
+    assert_eq!(
+        indent.left.unwrap().get(),
+        720,
+        "the transitional attribute wins"
+    );
 }
