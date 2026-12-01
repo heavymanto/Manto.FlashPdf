@@ -172,8 +172,17 @@ fn footnote_ref_marker_is_benign() {
             .any(|skipped| skipped.element == "w:footnoteRef"),
         "the marker stays counted in the transparency report"
     );
-    // The note text still parses.
-    assert_eq!(document.footnotes.len(), 1);
+    // The note text still parses. (Fixture correction at GREEN:
+    // the separator boilerplate is an entry too - the part carries
+    // two, the real note is the id-2 one.)
+    assert_eq!(document.footnotes.len(), 2);
+    assert!(
+        document
+            .footnotes
+            .iter()
+            .any(|note| note.id == FootnoteId(2)),
+        "the real note entry parses"
+    );
 }
 
 #[test]
