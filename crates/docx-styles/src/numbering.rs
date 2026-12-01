@@ -353,13 +353,42 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
     if empty {
         return Ok(level);
     }
+    let mut wrapped = false;
+    parse_level_fields(scanner, &mut level, false, &mut wrapped)?;
+    // DOCX-NEW causa 9: a numFmt that arrived inside an
+    // `mc:AlternateContent` wrapper (the Word custom-list shape,
+    // L2-14/L2-23) shifts the whole box right by the hanging - the
+    // marker renders at `left` and the text at `left + hanging`
+    // (probe `probe_c9c_altcontent.py`: wrapped 90.10/108.10 vs
+    // plain 72.10/90.10 at ind 360/360; the golden L2-14 "1. One"
+    // row sits at 88.95/106.95). An unwrapped `custom` format keeps
+    // the normal geometry (probe G2).
+    if wrapped {
+        level.left_tw = Twips::new(level.left_tw.get() + level.hanging_tw.get());
+    }
+    Ok(level)
+}
+
+/// The children of one `w:lvl` (or of an `mc:Fallback` inside it):
+/// the level fields, until the enclosing element closes. DOCX-NEW
+/// causa 9: level properties may arrive wrapped in an
+/// `mc:AlternateContent` (L2-14/L2-23 wrap their `w:numFmt`) - the
+/// Fallback parses with this same law, the Choice skips (the
+/// L-HFTXBX pattern), and a numFmt seen inside the wrapper marks
+/// the level shifted (see [`parse_level`]).
+fn parse_level_fields(
+    scanner: &mut Scanner<'_>,
+    level: &mut NumberingLevel,
+    in_wrapper: bool,
+    wrapped: &mut bool,
+) -> Result<(), StylesError> {
     let depth = scanner.depth;
     loop {
         let event = scanner.next()?;
         let (self_empty, element) = match &event {
             Event::Start(element) => (false, element),
             Event::Empty(element) => (true, element),
-            Event::End(_) if scanner.depth < depth => return Ok(level),
+            Event::End(_) if scanner.depth < depth => return Ok(()),
             Event::Eof => return Err(scanner.xml_error()),
             _ => continue,
         };
@@ -371,6 +400,9 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
                 scanner.skip_content(self_empty)?;
             }
             "w:numFmt" => {
+                if in_wrapper {
+                    *wrapped = true;
+                }
                 if let Some(value) = attribute(scanner, element, "w:val")? {
                     level.num_fmt = NumberingFormat::from_raw(&value);
                 }
@@ -382,9 +414,30 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
                 }
                 scanner.skip_content(self_empty)?;
             }
-            "w:pPr" => parse_level_ind(scanner, self_empty, &mut level)?,
+            "w:pPr" => parse_level_ind(scanner, self_empty, level)?,
             // T28i laws B2/B3: the marker's dedicated font and size.
-            "w:rPr" => parse_level_rpr(scanner, self_empty, &mut level)?,
+            "w:rPr" => parse_level_rpr(scanner, self_empty, level)?,
+            // DOCX-NEW causa 9: the level-properties wrapper - the
+            // Fallback's children parse as level fields, everything
+            // else (the Choice) skips whole.
+            "mc:AlternateContent" => {
+                let wrapper_depth = scanner.depth;
+                loop {
+                    let event = scanner.next()?;
+                    let (inner_empty, element) = match &event {
+                        Event::Start(element) => (false, element),
+                        Event::Empty(element) => (true, element),
+                        Event::End(_) if scanner.depth < wrapper_depth => break,
+                        Event::Eof => return Err(scanner.xml_error()),
+                        _ => continue,
+                    };
+                    if element.name().as_ref() == "mc:Fallback" && !inner_empty {
+                        parse_level_fields(scanner, level, true, wrapped)?;
+                    } else {
+                        scanner.skip_content(inner_empty)?;
+                    }
+                }
+            }
             _ => scanner.skip_content(self_empty)?,
         }
     }
