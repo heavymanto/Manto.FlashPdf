@@ -394,22 +394,33 @@ fn a_page_with_committed_notes_never_pairs_later_columns() {
         notes: Notes {
             start: 2,
             footnotes: vec![
-                NoteFlow { paragraphs: vec![2] },
-                NoteFlow { paragraphs: vec![3] },
+                NoteFlow {
+                    paragraphs: vec![2],
+                },
+                NoteFlow {
+                    paragraphs: vec![3],
+                },
             ],
             endnotes: Vec::new(),
             refs: vec![
-                LineNoteRef { paragraph: 0, line: 3, footnote: 0 },
-                LineNoteRef { paragraph: 1, line: 1, footnote: 1 },
-                LineNoteRef { paragraph: 1, line: 3, footnote: 1 },
+                LineNoteRef {
+                    paragraph: 0,
+                    line: 3,
+                    footnote: 0,
+                },
+                LineNoteRef {
+                    paragraph: 1,
+                    line: 1,
+                    footnote: 1,
+                },
+                LineNoteRef {
+                    paragraph: 1,
+                    line: 3,
+                    footnote: 1,
+                },
             ],
         },
-        paragraphs: vec![
-            para_a,
-            para_b,
-            para(lines(1)),
-            para(lines(4)),
-        ],
+        paragraphs: vec![para_a, para_b, para(lines(1)), para(lines(4))],
         tables: Vec::new(),
         blocks: Vec::new(),
     };

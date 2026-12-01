@@ -49,7 +49,8 @@ pub use document::{
 pub use error::ModelError;
 pub use extract::ParagraphText;
 pub use image::{
-    AnchorAxis, AnchorPosition, Dimensions, ImageRef, PosOrAlign, RelativeFrom, WrapKind,
+    AnchorAxis, AnchorPosition, AnchorWrap, Dimensions, ImageRef, PosOrAlign, RelativeFrom,
+    WrapKind,
 };
 pub use math::{MathNode, MathZone};
 pub use paragraph::{

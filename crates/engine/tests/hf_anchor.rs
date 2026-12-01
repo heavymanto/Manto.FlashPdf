@@ -327,7 +327,10 @@ fn square_column_anchor_in_header_renders() {
             r#"<wp:positionH relativeFrom="margin">"#,
             r#"<wp:positionH relativeFrom="column">"#,
         )
-        .replace(r#"<wp:wrapNone/>"#, r#"<wp:wrapSquare wrapText="largest"/>"#);
+        .replace(
+            r#"<wp:wrapNone/>"#,
+            r#"<wp:wrapSquare wrapText="largest"/>"#,
+        );
     let composed = compose_fixture(&dir, true, &header_xml(Some(&run), false), &header_rels());
     assert_eq!(
         composed.decision,

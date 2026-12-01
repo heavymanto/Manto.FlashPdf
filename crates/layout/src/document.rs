@@ -2145,6 +2145,7 @@ fn position_anchored_image(
             extent_cy: img.position.extent_cy,
             behind_doc: img.position.behind_doc,
             allow_overlap: img.position.allow_overlap,
+            wrap: img.position.wrap.clone(),
         },
         paragraph_index: img.paragraph_index,
         section_index: img.section_index,

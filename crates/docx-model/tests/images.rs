@@ -262,7 +262,10 @@ fn wrap_square_anchor_parses_as_floating_with_the_wrap_kind() {
             }
         }
     }
-    assert_eq!(floats, 1, "the wrapSquare anchor parses as one Floating image");
+    assert_eq!(
+        floats, 1,
+        "the wrapSquare anchor parses as one Floating image"
+    );
     assert!(
         features(&document).is_empty(),
         "the wrap kind is data now, no parse-time reason: {:?}",
