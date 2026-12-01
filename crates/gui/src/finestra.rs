@@ -4843,9 +4843,46 @@ impl Finestra {
             ),
             colore,
         );
-        if !abilitato {
-            // The tooltip rides the disabled hover (C3).
-            return risposta.on_hover_text(tooltip);
+        if !abilitato && risposta.hovered() {
+            // D2 (CLAUDE 18:15): the hint is a FIXED-seat tooltip,
+            // not egui's cursor-chasing one - the style of the
+            // census 07 4.2.1.1: the dark #1F242C pill (same in
+            // Light and Dark), radius 6, padding 6/10, Inter 400
+            // 12 in #F1F3F7, the soft shadow 0 4 12, right-aligned
+            // to the door's right edge with 8 of air above it.
+            let gallea_tip = ui.fonts(|fonti| {
+                fonti.layout_no_wrap(
+                    tooltip.to_owned(),
+                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                    Color32::from_rgb(241, 243, 247),
+                )
+            });
+            let rett_tip = egui::Rect::from_min_size(
+                egui::pos2(
+                    rett.right() - gallea_tip.size().x - 20.0,
+                    rett.top() - 8.0 - (gallea_tip.size().y + 12.0),
+                ),
+                egui::vec2(gallea_tip.size().x + 20.0, gallea_tip.size().y + 12.0),
+            );
+            // The foreground layer: the bar's own clip must never
+            // cut the tooltip that speaks ABOVE it.
+            let pittore_tip = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("tooltip-next"),
+            ));
+            let ombra = egui::Shadow {
+                offset: [0, 4],
+                blur: 12,
+                spread: 0,
+                color: Color32::from_rgba_unmultiplied(16, 24, 40, 46),
+            };
+            pittore_tip.add(ombra.as_shape(rett_tip, 6.0));
+            pittore_tip.rect_filled(rett_tip, 6.0, Color32::from_rgb(31, 36, 44));
+            pittore_tip.galley(
+                egui::pos2(rett_tip.left() + 10.0, rett_tip.top() + 6.0),
+                gallea_tip,
+                Color32::from_rgb(241, 243, 247),
+            );
         }
         risposta
     }
@@ -5763,14 +5800,35 @@ impl Finestra {
                         continue;
                     }
                     let attivo = self.filtro_stato == filtro;
+                    // D1 (CLAUDE 18:15): the ACTIVE pill wears the
+                    // SemiBold (600), the quiet ones the Medium
+                    // (500) - like the active step of the wizard,
+                    // the pill width follows the weight of its
+                    // state, so the same text measures two widths
+                    // on 06 (All active) and 11 (Fallback active).
+                    let famiglia = if attivo {
+                        egui::FontFamily::Name("Inter-SemiBold".into())
+                    } else {
+                        egui::FontFamily::Name("Inter-Medium".into())
+                    };
                     let colore_testo = if attivo {
                         self.token.text
                     } else {
                         self.token.muted
                     };
+                    // The word galley on its own: the census badge
+                    // seat speaks the word width at the state
+                    // weight.
+                    let gallea_parola = ui.fonts(|fonti| {
+                        fonti.layout_no_wrap(
+                            self.tr.pill(filtro).to_owned(),
+                            egui::FontId::new(12.0, famiglia.clone()),
+                            colore_testo,
+                        )
+                    });
                     let mut lavoro = egui::text::LayoutJob::default();
                     let formato = egui::TextFormat {
-                        font_id: egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                        font_id: egui::FontId::new(12.0, famiglia.clone()),
                         color: colore_testo,
                         ..Default::default()
                     };
@@ -5793,18 +5851,13 @@ impl Finestra {
                         formato_conto,
                     );
                     let gallea_pillola = ui.fonts(|fonti| fonti.layout_job(lavoro));
-                    // The census pill: the browser Inter and the
-                    // egui proportional sit ~0.5 px apart at 12 -
-                    // the padding speaks 19.5 so the CUMULATIVE x
-                    // of the pill row stays inside the census law.
-                    // The Fallback badge pads less: its space +
-                    // digit run ~1 wider than the census pair.
-                    let largo_pillola = gallea_pillola.size().x
-                        + if matches!(filtro, FiltroStato::Fallback) {
-                            18.7
-                        } else {
-                            19.5
-                        };
+                    // The census pill (D1): the width = the text
+                    // galley at the STATE weight + the census
+                    // padding, calibrated on the browser residual -
+                    // our galley runs ~0.6-1.0 wider than the
+                    // census textRect, a hair more at the SemiBold
+                    // (the old law spoke the Regular + 19.5).
+                    let largo_pillola = gallea_pillola.size().x + if attivo { 19.0 } else { 18.8 };
                     let rett_pillola = egui::Rect::from_min_size(
                         egui::pos2(x_pillola, origine.y + 14.0),
                         egui::vec2(largo_pillola, 30.0),
@@ -5830,14 +5883,17 @@ impl Finestra {
                     if matches!(filtro, FiltroStato::Fallback) {
                         // The census badge (2.2.1.1.6.1): the warn
                         // count box, 15 tall inside the pill, riding
-                        // the census word seat (the «Fallback» box
-                        // speaks 50.85 at 12 - our proportional runs
-                        // ~2 narrower, the badge keeps the census
-                        // chair).
+                        // the painted count seat - the word galley
+                        // plus the plain space at the state weight
+                        // (the badge follows the pill weight: 500
+                        // quiet on 06, 600 active on 11). The +2
+                        // speaks the browser residual: the census
+                        // word textRect runs ~2 wider than our
+                        // galley of the same face.
                         let gallea_conto = ui.fonts(|fonti| {
                             fonti.layout_no_wrap(
                                 crate::texts::migliaia(conteggio),
-                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                egui::FontId::new(12.0, famiglia),
                                 self.token.warn,
                             )
                         });
@@ -5845,7 +5901,7 @@ impl Finestra {
                             "2.2.1.1.6.1",
                             egui::Rect::from_min_size(
                                 egui::pos2(
-                                    rett_pillola.left() + 10.0 + 50.85,
+                                    rett_pillola.left() + 12.0 + gallea_parola.size().x,
                                     rett_pillola.top() + 7.5,
                                 ),
                                 egui::vec2(gallea_conto.size().x, 15.0),

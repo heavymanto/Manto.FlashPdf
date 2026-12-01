@@ -113,14 +113,10 @@ fn carica_da(cartella: &str, schermata: &str) -> Vec<Atteso> {
 /// tolerance. The step family and the `3.2` labels ride their own
 /// verifiers below; the mono boxes pass the standard rectangle law.
 const TOLLERATI: &[(&str, &str)] = &[
-    // The pills of page 11 (C5, 01/12/2026): the census measures
-    // «All 1,248» 69.02 wide here and 69.91 on page 06 - the SAME
-    // text 0.89 apart; our single width cannot land both inside ±1,
-    // so the cumulative x of the following pills drifts ~1.1.
-    ("11", "2.2.1.1.5"),
-    ("11", "2.2.1.1.6"),
-    ("11", "2.2.1.1.6.1"),
-    ("11", "2.2.1.1.7"),
+    // D1 (CLAUDE 18:15) closed the pill contradiction: the 06 and
+    // the 11 measure two STATES of the same pill (the active one
+    // wears the SemiBold and runs wider) - every pill now measures
+    // with the weight of its state and the four voices verify.
 ];
 
 /// The comparison: ±1 pt on position and size for the boxes the

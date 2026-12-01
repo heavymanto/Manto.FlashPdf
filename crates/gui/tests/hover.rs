@@ -32,7 +32,7 @@
 //! RED: the hovered label is currently painted in the risalto fg.
 
 use batch::ExistingFiles;
-use eframe::egui::epaint::TextShape;
+use eframe::egui::epaint::{RectShape, TextShape};
 use eframe::egui::{Color32, Context, Event, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
 
 use gui::core::{Session, SessionOptions};
@@ -177,4 +177,120 @@ fn the_hovered_checkbox_of_the_output_panel_keeps_its_label_readable() {
             session
         },
     );
+}
+
+/// The filled rects of a pass (the tooltip pill hunt).
+fn riquadri_pieni(o: &FullOutput) -> Vec<RectShape> {
+    fn visita(s: &Shape, v: &mut Vec<RectShape>) {
+        match s {
+            Shape::Rect(r) => {
+                if r.fill != Color32::TRANSPARENT {
+                    v.push(r.clone());
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+#[test]
+fn the_disabled_next_speaks_the_fixed_census_tooltip() {
+    // D2 (CLAUDE 18:15): the hint over the disabled Next is a
+    // FIXED-seat tooltip - frame, padding and colors of the census
+    // 07 4.2.1.1: the dark #1F242C pill (same in Light and Dark),
+    // radius 6, padding 6/10, Inter 400 12 in #F1F3F7, the soft
+    // 0 4 12 shadow, right-aligned to the door's right edge with
+    // 8 of air above it. It never chases the cursor.
+    for theme in ThemeId::ALL {
+        let (mut f, ctx) = finestra(Session::new(options()), theme);
+        let out = giro(&mut f, &ctx);
+        // The door: the 44-tall field rect that carries the word.
+        let rett_parola = rettangolo(forma_testo(&out, "Next").expect("the Next word paints"));
+        let porta = riquadri_pieni(&out)
+            .into_iter()
+            .find(|r| (r.rect.height() - 44.0).abs() < 2.0 && r.rect.contains(rett_parola.center()))
+            .expect("the disabled Next door paints")
+            .rect;
+        // Quiet pass: no tooltip without the hover.
+        assert!(
+            !riquadri_pieni(&out)
+                .iter()
+                .any(|r| r.fill == Color32::from_rgb(31, 36, 44)),
+            "{theme:?}: the tooltip stays hidden until the hover"
+        );
+        // The hover pass.
+        let out = giro_con_puntatore(&mut f, &ctx, rett_parola.center());
+        let tip = riquadri_pieni(&out)
+            .into_iter()
+            .find(|r| r.fill == Color32::from_rgb(31, 36, 44))
+            .expect("{theme:?}: the census tooltip paints on hover")
+            .clone();
+        // The frame: radius 6, the door's right edge, 8 of air.
+        assert_eq!(
+            tip.corner_radius.nw, 6,
+            "{theme:?}: the tooltip speaks the census radius"
+        );
+        assert!(
+            (tip.rect.right() - porta.right()).abs() < 0.5,
+            "{theme:?}: the tooltip right-aligns to the door ({} vs {})",
+            tip.rect.right(),
+            porta.right()
+        );
+        assert!(
+            (tip.rect.bottom() - (porta.top() - 8.0)).abs() < 0.5,
+            "{theme:?}: the tooltip floats 8 above the door ({} vs {})",
+            tip.rect.bottom(),
+            porta.top() - 8.0
+        );
+        // The word: Inter 400 12 in #F1F3F7 at the 6/10 padding.
+        let forma_tip = forma_testo(&out, "Add documents to continue")
+            .expect("{theme:?}: the tooltip word paints");
+        // The census textRect speaks the DOM LINE BOX - our galley
+        // row (the ink of the mesh runs ~2 lower than the row top).
+        let box_parola = Rect::from_min_size(forma_tip.pos, forma_tip.galley.size());
+        assert_eq!(
+            forma_tip.galley.job.sections[0].format.font_id.size, 12.0,
+            "{theme:?}: the tooltip word wears the census 12"
+        );
+        assert!(
+            colori_effettivi(forma_tip)
+                .into_iter()
+                .all(|c| c == Color32::from_rgb(241, 243, 247)),
+            "{theme:?}: the tooltip word speaks #F1F3F7"
+        );
+        assert!(
+            (box_parola.left() - tip.rect.left() - 10.0).abs() < 1.0,
+            "{theme:?}: the tooltip pads 10 left ({} vs {})",
+            box_parola.left(),
+            tip.rect.left()
+        );
+        assert!(
+            (box_parola.top() - tip.rect.top() - 6.0).abs() < 1.0,
+            "{theme:?}: the tooltip pads 6 top ({} vs {})",
+            box_parola.top(),
+            tip.rect.top()
+        );
+        assert!(
+            (tip.rect.width() - box_parola.width() - 20.0).abs() < 1.5,
+            "{theme:?}: the tooltip pads 10+10 around the word"
+        );
+        assert!(
+            (tip.rect.height() - box_parola.height() - 12.0).abs() < 1.5,
+            "{theme:?}: the tooltip pads 6+6 around the word"
+        );
+        // The soft shadow: 0 4 12 rgba(16,24,40,0.18).
+        assert!(
+            riquadri_pieni(&out).iter().any(|r| {
+                (r.blur_width - 12.0).abs() < 0.5
+                    && r.fill == Color32::from_rgba_unmultiplied(16, 24, 40, 46)
+            }),
+            "{theme:?}: the tooltip carries the census shadow"
+        );
+    }
 }
