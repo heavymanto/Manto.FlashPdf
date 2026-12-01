@@ -1006,19 +1006,30 @@ impl Finestra {
             Some(OutputChoice::Separate { dir, .. }) => Some(dir.clone()),
             Some(OutputChoice::Merge { file }) => file.parent().map(Path::to_path_buf),
             None => None,
-        };
+        }
+        // The default anchoring (RB-1): the first row's folder - a
+        // relative `merged.pdf` would land in the working directory
+        // of the process (the user's report: «merge mi da sempre
+        // ko»). With no rows yet the preference waits: the convert
+        // door re-anchors once the list exists.
+        .or_else(|| self.session.dir_predefinita());
         match (unione, attuale) {
             (true, Some(OutputChoice::Merge { .. }))
             | (false, Some(OutputChoice::Separate { .. })) => {}
             (true, _) => {
-                let file = dir.unwrap_or_default().join("merged.pdf");
-                self.session.set_output(OutputChoice::Merge { file });
+                if let Some(dir) = dir {
+                    self.session.set_output(OutputChoice::Merge {
+                        file: dir.join("merged.pdf"),
+                    });
+                }
             }
             (false, _) => {
-                self.session.set_output(OutputChoice::Separate {
-                    dir: dir.unwrap_or_default(),
-                    existing: self.politica(),
-                });
+                if let Some(dir) = dir {
+                    self.session.set_output(OutputChoice::Separate {
+                        dir,
+                        existing: self.politica(),
+                    });
+                }
             }
         }
     }
@@ -1087,6 +1098,13 @@ impl Finestra {
         if self.motore_morto {
             self.messaggio = Some(self.tr.msg_worker_gone().to_owned());
             return;
+        }
+        // The merge re-anchoring (RB-1): the radio may have been worn
+        // before any row existed - the preference waited. Now the
+        // list speaks: the merged.pdf anchors on the first row's
+        // folder (never a relative path in the working directory).
+        if self.unione && !matches!(self.session.output(), Some(OutputChoice::Merge { .. })) {
+            self.imposta_unione(true);
         }
         let Some(piano) = self.session.plan() else {
             self.messaggio = Some(self.tr.msg_no_documents().to_owned());
@@ -1206,6 +1224,31 @@ impl Finestra {
             let ms = iniziata.elapsed().as_millis() as u64;
             self.session.set_run_elapsed(ms);
             self.ultimo_tempo_ms = Some(ms);
+        }
+        // The merge notice (the user's review, 1 dic 2026: «convertendo
+        // in merge mi da sempre ko... manda un avviso o descrizione
+        // appropriata»): when a merge run carries failures the
+        // outcome says what is - and what is NOT - in the merged PDF.
+        if matches!(self.session.output(), Some(OutputChoice::Merge { .. })) {
+            let falliti = self
+                .session
+                .rows()
+                .iter()
+                .filter(|riga| matches!(riga.status, crate::core::RowStatus::Failed(_)))
+                .count();
+            let uniti = self
+                .session
+                .rows()
+                .iter()
+                .filter(|riga| matches!(riga.status, crate::core::RowStatus::Done))
+                .count();
+            if falliti > 0 {
+                self.messaggio = Some(if uniti == 0 {
+                    self.tr.msg_merge_none(falliti)
+                } else {
+                    self.tr.msg_merge_partial(uniti, falliti)
+                });
+            }
         }
         // §6.3: at the end of a run the filter passes by itself to
         // Fallback when there are fallbacks (otherwise it stays).
@@ -4571,6 +4614,72 @@ impl Finestra {
     /// long sentences run 4% narrow): the words ride SemiBold, the
     /// spaces a hair larger, the « · » separator smaller - the eye
     /// reads nothing, the boxes land (§7: the box is the law).
+    /// The textual report of the resolved run (RB-6, GUI-side): one
+    /// line per document - the outcome, the time, the fallback
+    /// reason or the typed failure - plus the totals and the merge
+    /// summary. The Export door saves it.
+    pub fn report_testuale(&self) -> String {
+        let mut righe: Vec<String> = Vec::new();
+        righe.push(format!(
+            "{} - {}",
+            crate::texts::TITLE,
+            self.versione_parlata()
+        ));
+        righe.push(String::new());
+        righe.push(self.tr.report_documents(self.session.rows().len()));
+        for (i, riga) in self.session.rows().iter().enumerate() {
+            let esito = self.tr.row_status(&riga.status);
+            let tempo = riga
+                .ms
+                .map(|ms| format!(" - {:.1} ms", ms as f64))
+                .unwrap_or_default();
+            let motivo = match (&riga.reason, &riga.status) {
+                (Some(motivo), _) => format!(" - {motivo}"),
+                (None, crate::core::RowStatus::Failed(errore)) => format!(" - {errore}"),
+                _ => String::new(),
+            };
+            righe.push(format!("{}. {} - {esito}{tempo}{motivo}", i + 1, riga.name));
+        }
+        let avanzamento = self.session.progress();
+        let con_fallback = self
+            .session
+            .rows()
+            .iter()
+            .filter(|riga| riga.reason.is_some())
+            .count();
+        righe.push(String::new());
+        righe.push(
+            self.tr
+                .report_totals(avanzamento.converted, avanzamento.failed, con_fallback),
+        );
+        if let Some((file, pagine)) = avanzamento.merged {
+            let nome = self
+                .rivela
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            righe.push(self.tr.report_merged(&nome, file, pagine));
+        }
+        righe.join("\n")
+    }
+
+    /// Saves the report (RB-6): the file dialog picks the path, the
+    /// write failure speaks the typed message.
+    fn salva_report(&mut self, report: String) {
+        #[cfg(windows)]
+        if let Some(percorso) = rfd::FileDialog::new()
+            .set_file_name("conversion-report.txt")
+            .save_file()
+            && let Err(errore) = std::fs::write(&percorso, report.as_bytes())
+        {
+            self.messaggio = Some(self.tr.msg_report_failed(&errore.to_string()));
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = report;
+        }
+    }
+
     fn etichetta_stato(&self, ui: &mut egui::Ui, testo: &str) -> egui::Response {
         // The A3 law (01/12/2026): the state label is ONE plain
         // 12 px run, painted as a bare galley - the registered box
@@ -4977,15 +5086,18 @@ impl Finestra {
                         }
                     }
                     ui.add_space(12.0);
-                    // Export report (census 3.3): the feature is not
-                    // in the batch yet (RB-6) - the door paints QUIET,
-                    // like the Cancel of RB-3.
+                    // Export report (census 3.3): RB-6 speaks
+                    // GUI-side now - the door builds the report of
+                    // the resolved run and saves it (the dialog picks
+                    // the path). It was painted quiet behind the
+                    // backend request; the user's review (1 dic 2026)
+                    // unblocked it.
                     {
                         let gallea_report = ui.fonts(|fonti| {
                             fonti.layout_no_wrap(
                                 self.tr.action_export_report().to_owned(),
                                 egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                self.token.faint,
+                                self.token.text,
                             )
                         });
                         let (rett_report, _) =
@@ -5007,6 +5119,17 @@ impl Finestra {
                             self.token.faint,
                         );
                         crate::finestra::registro::registra("3.3", rett_report);
+                        if ui
+                            .interact(
+                                rett_report,
+                                ui.id().with("export-report"),
+                                egui::Sense::click(),
+                            )
+                            .clicked()
+                        {
+                            let report = self.report_testuale();
+                            self.salva_report(report);
+                        }
                     }
                 }
             }
@@ -5468,6 +5591,10 @@ impl Finestra {
                 stato: riga.status.clone(),
                 ms: riga.ms,
                 motivo: riga.reason.clone(),
+                errore: match &riga.status {
+                    crate::core::RowStatus::Failed(messaggio) => Some(messaggio.clone()),
+                    _ => None,
+                },
             })
             .collect();
         let fondo_carta = ui.max_rect().bottom();
@@ -5830,6 +5957,7 @@ impl Finestra {
                                 stato,
                                 ms,
                                 motivo,
+                                errore,
                             } = riga;
                             // The census measures NINE rows: the
                             // ninth (r == 8) is the last it speaks -
@@ -5865,22 +5993,42 @@ impl Finestra {
                                     largo_doc - 32.0,
                                 )
                             });
-                            let gallea_motivo = motivo.as_ref().map(|m| {
-                                let funzione = m
-                                    .split(',')
-                                    .next()
-                                    .unwrap_or(m)
-                                    .split('@')
-                                    .next()
-                                    .unwrap_or(m);
-                                galley_con_puntini(
-                                    ui,
-                                    self.tr.list_fallback_reason(funzione),
-                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                    self.token.warn,
-                                    (largo_interno - x_motivo - 32.0).max(60.0),
+                            // The reason cell speaks THREE languages
+                            // (the user's review, 1 dic 2026): the
+                            // typed failure in danger, the fallback
+                            // feature in warn, the dash elsewhere.
+                            let (gallea_motivo, colore_motivo) = if let Some(errore) = errore {
+                                (
+                                    Some(galley_con_puntini(
+                                        ui,
+                                        errore.clone(),
+                                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                        self.token.danger,
+                                        (largo_interno - x_motivo - 32.0).max(60.0),
+                                    )),
+                                    self.token.danger,
                                 )
-                            });
+                            } else {
+                                (
+                                    motivo.as_ref().map(|m| {
+                                        let funzione = m
+                                            .split(',')
+                                            .next()
+                                            .unwrap_or(m)
+                                            .split('@')
+                                            .next()
+                                            .unwrap_or(m);
+                                        galley_con_puntini(
+                                            ui,
+                                            self.tr.list_fallback_reason(funzione),
+                                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                            self.token.warn,
+                                            (largo_interno - x_motivo - 32.0).max(60.0),
+                                        )
+                                    }),
+                                    self.token.warn,
+                                )
+                            };
                             let pittore = ui.painter();
                             // The separator ABOVE the row (the census
                             // border-top of the cells; the warnSoft
@@ -6163,7 +6311,7 @@ impl Finestra {
                                 pittore.galley(
                                     egui::pos2(origine.x + x_motivo + 16.0, y + 17.0),
                                     gallea_motivo,
-                                    self.token.warn,
+                                    colore_motivo,
                                 );
                             } else {
                                 pittore.text(
@@ -7388,9 +7536,23 @@ impl Finestra {
                                     crate::finestra::registro::registra(id_nome[i], nome);
                                     // The fallback reason (census
                                     // 2.3.1.3.3): the feature word
-                                    // only, right before the time.
-                                    if let Some(motivo) = &riga.reason {
-                                        let parola = motivo.split('@').next().unwrap_or(motivo);
+                                    // only, right before the time -
+                                    // and the TYPED FAILURE of a
+                                    // failed row speaks in danger
+                                    // (the user's review: «perché i
+                                    // failed non hanno una
+                                    // descrizione del motivo?»).
+                                    let messaggio_cella = match (&riga.reason, &riga.status) {
+                                        (Some(motivo), _) => Some((
+                                            motivo.split('@').next().unwrap_or(motivo).to_owned(),
+                                            self.token.warn,
+                                        )),
+                                        (None, crate::core::RowStatus::Failed(errore)) => {
+                                            Some((errore.clone(), self.token.danger))
+                                        }
+                                        _ => None,
+                                    };
+                                    if let Some((testo_cella, colore_cella)) = messaggio_cella {
                                         let rett_motivo = egui::Rect::from_min_max(
                                             egui::pos2(
                                                 rett_riga.right() - 78.0 - 12.0 - 94.28,
@@ -7403,12 +7565,12 @@ impl Finestra {
                                         );
                                         let gallea_motivo = ui.fonts(|fonti| {
                                             fonti.layout_no_wrap(
-                                                parola.to_owned(),
+                                                testo_cella,
                                                 egui::FontId::new(
                                                     12.0,
                                                     egui::FontFamily::Proportional,
                                                 ),
-                                                self.token.warn,
+                                                colore_cella,
                                             )
                                         });
                                         pittore.galley(
@@ -7418,7 +7580,7 @@ impl Finestra {
                                                     - gallea_motivo.size().y / 2.0,
                                             ),
                                             gallea_motivo,
-                                            self.token.warn,
+                                            colore_cella,
                                         );
                                         if !id_motivo[i].is_empty() {
                                             crate::finestra::registro::registra(
@@ -9178,6 +9340,10 @@ struct RigaLista {
     /// The formatted fallback reasons, when it recommends
     /// LibreOffice.
     motivo: Option<String>,
+    /// The typed failure message, when the conversion failed (the
+    /// user's review, 1 dic 2026: «perché i failed non hanno una
+    /// descrizione del motivo?»).
+    errore: Option<String>,
 }
 
 /// The fallback reasons grouped by feature (UX07 §5.4): how many

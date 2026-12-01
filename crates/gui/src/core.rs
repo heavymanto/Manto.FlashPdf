@@ -291,6 +291,21 @@ impl Session {
         self.output.as_ref()
     }
 
+    /// The default anchoring folder of the session (RB-1): the parent
+    /// of the FIRST row - the same law `rebuild` speaks for a
+    /// separate output when nothing was chosen yet. The merge door
+    /// anchors its `merged.pdf` here when the user never picked a
+    /// destination (a RELATIVE path would land in the working
+    /// directory of the process - the user's report, 1 dic 2026:
+    /// «convertendo in merge mi da sempre ko»).
+    pub fn dir_predefinita(&self) -> Option<PathBuf> {
+        self.row_paths
+            .first()
+            .and_then(|p| p.parent())
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|p| p.to_owned())
+    }
+
     /// Replaces the options. They shape the next discoveries; the
     /// folder rows already in the session follow them at the next
     /// [`Session::refresh`] (the filter is a view, not a gate).

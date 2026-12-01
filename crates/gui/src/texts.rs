@@ -1313,4 +1313,93 @@ impl Catalog {
             "Esc \u{E8} disattivato fino alla fine",
         )
     }
+
+    // --- the merge notices and the report (the user's review, 1 dic 2026) ---
+
+    /// The merge notice when some documents failed but the merged
+    /// PDF was written with the converted ones.
+    pub fn msg_merge_partial(&self, uniti: usize, falliti: usize) -> String {
+        match self.lang {
+            Lang::En => format!(
+                "The merged PDF contains {} {}. {} did not convert and {} not in it.",
+                migliaia(uniti),
+                if uniti == 1 { "document" } else { "documents" },
+                migliaia(falliti),
+                if falliti == 1 { "is" } else { "are" }
+            ),
+            Lang::It if falliti == 1 => format!(
+                "Il PDF unito contiene {} documenti. 1 non ha convertito e non \u{E8} incluso.",
+                migliaia(uniti)
+            ),
+            Lang::It => format!(
+                "Il PDF unito contiene {} documenti. {} non hanno convertito e non sono inclusi.",
+                migliaia(uniti),
+                migliaia(falliti)
+            ),
+        }
+    }
+
+    /// The merge notice when nothing converted: no merged PDF.
+    pub fn msg_merge_none(&self, falliti: usize) -> String {
+        match self.lang {
+            Lang::En => format!(
+                "None of the {} documents converted: the merged PDF was not written. See the reasons in the list.",
+                migliaia(falliti)
+            ),
+            Lang::It => format!(
+                "Nessuno dei {} documenti ha convertito: il PDF unito non \u{E8} stato creato. I motivi sono nell'elenco.",
+                migliaia(falliti)
+            ),
+        }
+    }
+
+    /// The write failure of the saved report.
+    pub fn msg_report_failed(&self, errore: &str) -> String {
+        match self.lang {
+            Lang::En => format!("The report was not saved: {errore}"),
+            Lang::It => format!("Il report non \u{E8} stato salvato: {errore}"),
+        }
+    }
+
+    /// The document-count header of the textual report.
+    pub fn report_documents(&self, totale: usize) -> String {
+        match self.lang {
+            Lang::En => format!("Documents: {}", migliaia(totale)),
+            Lang::It => format!("Documenti: {}", migliaia(totale)),
+        }
+    }
+
+    /// The totals line of the textual report.
+    pub fn report_totals(&self, convertiti: usize, falliti: usize, fallback: usize) -> String {
+        match self.lang {
+            Lang::En => format!(
+                "Outcome: {} converted, {} failed, {} with fallback",
+                migliaia(convertiti),
+                migliaia(falliti),
+                migliaia(fallback)
+            ),
+            Lang::It => format!(
+                "Esito: {} convertiti, {} falliti, {} con fallback",
+                migliaia(convertiti),
+                migliaia(falliti),
+                migliaia(fallback)
+            ),
+        }
+    }
+
+    /// The merge line of the textual report.
+    pub fn report_merged(&self, file: &str, documenti: usize, pagine: usize) -> String {
+        match self.lang {
+            Lang::En => format!(
+                "Merged PDF: {file} ({} documents, {} pages)",
+                migliaia(documenti),
+                migliaia(pagine)
+            ),
+            Lang::It => format!(
+                "PDF unito: {file} ({} documenti, {} pagine)",
+                migliaia(documenti),
+                migliaia(pagine)
+            ),
+        }
+    }
 }
