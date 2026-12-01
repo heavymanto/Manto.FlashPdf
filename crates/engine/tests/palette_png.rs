@@ -122,7 +122,9 @@ fn palette_png_with_trns_decodes_into_split_planes() {
             width_px: 2,
             height_px: 2,
             pixels: RenderImagePixels::SplitPlanes {
-                rgb: vec![0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0x10, 0x20, 0x30],
+                rgb: vec![
+                    0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0x10, 0x20, 0x30
+                ],
                 alpha: Some(vec![0x40, 0x80, 255, 0x40]),
             },
         }],
@@ -169,18 +171,13 @@ fn an_index_beyond_the_palette_is_honest() {
     // An index the PLTE does not define is corrupt input: the
     // honest reason stays (a palette PNG without a PLTE the same).
     let dir = TempDir::new("palette-oob");
-    let media = palette_png(
-        2,
-        1,
-        8,
-        &[(1, 1, 1)],
-        None,
-        &[0, 5],
-    );
+    let media = palette_png(2, 1, 8, &[(1, 1, 1)], None, &[0, 5]);
     let composed = fixture(&dir, vec![("word/media/image1.png".to_string(), media)]);
     match &composed.decision {
         FallbackDecision::Fallback(reasons) => assert!(
-            reasons.iter().any(|reason| format!("{:?}", reason.feature).contains("palette")),
+            reasons
+                .iter()
+                .any(|reason| format!("{:?}", reason.feature).contains("palette")),
             "the out-of-range index keeps the honest reason, found {reasons:?}"
         ),
         FallbackDecision::Convert => panic!("an index beyond the PLTE must stay honest"),
