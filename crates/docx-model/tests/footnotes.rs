@@ -177,10 +177,7 @@ fn footnote_ref_marker_is_benign() {
     // two, the real note is the id-2 one.)
     assert_eq!(document.footnotes.len(), 2);
     assert!(
-        document
-            .footnotes
-            .iter()
-            .any(|note| note.id == FootnoteId(2)),
+        document.footnotes.iter().any(|note| note.id == 2),
         "the real note entry parses"
     );
 }
