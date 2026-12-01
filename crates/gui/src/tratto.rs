@@ -179,6 +179,17 @@ pub fn x(pittore: &Painter, rett: Rect, colore: Color32) {
     t.linea(&[(18.0, 6.0), (6.0, 18.0)]);
 }
 
+/// The list-with-x of the Clear-list modal (census 09: three lines,
+/// the first longer, the X at the bottom right).
+pub fn elenco_x(pittore: &Painter, rett: Rect, colore: Color32) {
+    let t = Tratto::nuovo(pittore, rett, colore, 1.8);
+    t.linea(&[(4.0, 6.0), (16.0, 6.0)]);
+    t.linea(&[(4.0, 12.0), (12.0, 12.0)]);
+    t.linea(&[(4.0, 18.0), (12.0, 18.0)]);
+    t.linea(&[(15.0, 15.0), (20.0, 20.0)]);
+    t.linea(&[(20.0, 15.0), (15.0, 20.0)]);
+}
+
 /// The minimize dash.
 pub fn minimizza(pittore: &Painter, rett: Rect, colore: Color32) {
     let t = Tratto::nuovo(pittore, rett, colore, 1.6);

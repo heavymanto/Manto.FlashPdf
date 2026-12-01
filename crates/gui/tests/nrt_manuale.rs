@@ -625,6 +625,36 @@ fn nrt_08_wizard_1b_about_open() {
 }
 
 #[test]
+fn nrt_09_wizard_1b_confirm_clear_list() {
+    // The census modal of screen 09: the Clear-all ask over the
+    // unconverted review (1,248 documents, nothing touched on disk).
+    let ctx = contesto();
+    let mut f = gui::fixture::finestra("confirm-list", ThemeId::Light, &ctx);
+    verifica(
+        &mut f,
+        &ctx,
+        giro_mockup,
+        "09-wizard-1b-confirm-clear-list",
+        "NRT-09",
+    );
+}
+
+#[test]
+fn nrt_10_wizard_1b_moving_to_recycle_bin() {
+    // The census modal of screen 10: the §8.2 word spoken - the move
+    // in flight at 128 of 312, Cancel disabled, Esc silent.
+    let ctx = contesto();
+    let mut f = gui::fixture::finestra("moving", ThemeId::Light, &ctx);
+    verifica(
+        &mut f,
+        &ctx,
+        giro_mockup,
+        "10-wizard-1b-moving-to-recycle-bin",
+        "NRT-10",
+    );
+}
+
+#[test]
 fn nrt_06_single_screen() {
     // The census run of screen 06: the single screen mid-run (812 of
     // 1,248, two spinners, nine fallbacks).

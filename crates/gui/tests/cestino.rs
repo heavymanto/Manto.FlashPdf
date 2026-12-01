@@ -272,6 +272,17 @@ fn the_confirmed_clear_moves_the_pdfs_and_the_summary_speaks_it() {
     f.converti(&ctx);
     assert!(f.conferma_aperta(), "the modal waits");
     f.conferma_svuotamento(&ctx);
+    // The move runs on its OWN thread now (census 10): pump the
+    // passes until it folds home, then the run starts.
+    let inizio = std::time::Instant::now();
+    while f.in_spostamento() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted move resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
     assert!(f.in_corsa(), "the run starts after the word");
     // Only the two first-level PDFs left; the txt and the subfolder
     // stay.
@@ -328,6 +339,17 @@ fn a_failed_move_blocks_the_run() {
     f.converti(&ctx);
     assert!(f.conferma_aperta(), "the modal waits");
     f.conferma_svuotamento(&ctx);
+    // The move runs on its OWN thread now (census 10): pump the
+    // passes until it folds home, then the run starts.
+    let inizio = std::time::Instant::now();
+    while f.in_spostamento() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted move resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
     assert!(!f.in_corsa(), "a failed move starts no run");
     assert!(!f.conferma_aperta(), "the modal closed");
     assert!(
@@ -513,6 +535,17 @@ fn the_clear_modal_waits_after_a_run_without_the_flag() {
     );
     // The word alone moves: the confirming door clears and runs.
     f.conferma_svuotamento(&ctx);
+    // The move runs on its OWN thread now (census 10): pump the
+    // passes until it folds home, then the run starts.
+    let inizio = std::time::Instant::now();
+    while f.in_spostamento() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted move resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
     assert!(!f.conferma_aperta(), "the word closed the modal");
     assert!(f.in_corsa(), "the run started after the word");
 }

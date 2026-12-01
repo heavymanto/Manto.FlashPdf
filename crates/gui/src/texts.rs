@@ -1123,21 +1123,6 @@ impl Catalog {
         self.pick("Clear and convert", "Svuota e converti")
     }
 
-    /// The body of the list-removal modal (§8.3).
-    pub fn confirm_remove_body(&self, n: usize) -> String {
-        format!(
-            "{} {} {}",
-            self.pick("Remove", "Rimuovere"),
-            n,
-            self.pick("documents from the list?", "documenti dall'elenco?")
-        )
-    }
-
-    /// The confirming door of the list-removal modal.
-    pub fn confirm_remove_ok(&self) -> &'static str {
-        self.pick("Remove", "Rimuovi")
-    }
-
     /// The bin line of the summary hero (§5.4): speaks only when the
     /// bin was used.
     pub fn summary_trashed(&self, n: usize) -> String {
@@ -1265,5 +1250,67 @@ impl Catalog {
     /// The "0 failed" sub-line of the With-fallback tile.
     pub fn failed_zero(&self) -> &'static str {
         self.pick("0 failed", "0 falliti")
+    }
+
+    // --- the §8.3 Clear-list modal (census 09) ---
+
+    /// The title of the Clear-list modal (census 09: «Remove 1,248
+    /// documents from the list?»).
+    pub fn confirm_remove_title(&self, n: usize) -> String {
+        format!(
+            "{} {} {}",
+            self.pick("Remove", "Rimuovere"),
+            migliaia(n),
+            self.pick("documents from the list?", "documenti dall'elenco?")
+        )
+    }
+
+    /// The lead of the Clear-list body: what happens to the list.
+    pub fn confirm_remove_lead(&self) -> &'static str {
+        self.pick(
+            "The list is emptied and you go back to step 1. ",
+            "L'elenco viene svuotato e torni al passo 1. ",
+        )
+    }
+
+    /// The bold reassurance of the Clear-list body: the disk is safe.
+    pub fn confirm_remove_bold(&self) -> &'static str {
+        self.pick(
+            "Files on disk are not touched",
+            "I file su disco non vengono toccati",
+        )
+    }
+
+    /// The tail of the Clear-list body.
+    pub fn confirm_remove_tail(&self) -> &'static str {
+        self.pick(
+            ": nothing is deleted or moved.",
+            ": niente viene cancellato o spostato.",
+        )
+    }
+
+    /// The confirming door of the Clear-list modal (census 09).
+    pub fn confirm_remove_go(&self) -> &'static str {
+        self.pick("Remove from list", "Rimuovi dall'elenco")
+    }
+
+    // --- the moving modal (census 10) ---
+
+    /// The primary of the moving modal (census 10: «Moving to Recycle
+    /// Bin…» - the door is NOT clickable while the move runs).
+    pub fn moving_title(&self) -> &'static str {
+        self.pick(
+            "Moving to Recycle Bin\u{2026}",
+            "Sposto nel cestino\u{2026}",
+        )
+    }
+
+    /// The tail of the moving progress line (census 10: «… moved ·
+    /// Esc is disabled until it finishes»).
+    pub fn moving_esc_note(&self) -> &'static str {
+        self.pick(
+            "Esc is disabled until it finishes",
+            "Esc \u{E8} disattivato fino alla fine",
+        )
     }
 }

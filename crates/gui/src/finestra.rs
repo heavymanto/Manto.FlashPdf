@@ -162,6 +162,28 @@ enum Conferma {
     SvuotaLista { documenti: usize },
 }
 
+/// One step of the Recycle-Bin move, sent home by the mover thread.
+enum Spostato {
+    /// One PDF left the folder.
+    Mosso,
+    /// The mover failed: the typed message, the run stays closed.
+    Errore(String),
+}
+
+/// The move-in-flight (the §8.2 confirmation, census 10 of the
+/// 01/12/2026 regeneration): the PDFs leave on their OWN thread - the
+/// UI paints the progress and never freezes (the user's review:
+/// «il click sta lì un sacco di tempo, non capendo se ha capito ci
+/// riclicchi più volte»).
+struct Spostamento {
+    /// How many PDFs left the folder so far.
+    fatti: usize,
+    /// The total the bar and the line speak.
+    totale: usize,
+    /// The events of the mover thread (one per file).
+    eventi: std::sync::mpsc::Receiver<Spostato>,
+}
+
 /// The element registry of the mockup NRT (PIANO-NRT.md): during a
 /// `mockup`-feature paint every component registers its final rect
 /// with the ID of the measured census (`manuale/dati/<screen>.json`).
@@ -291,6 +313,9 @@ pub struct Finestra {
     /// The mockup NRT only: the version the surfaces speak (the
     /// census placeholder 0.1.0 instead of the crate version).
     versione_mockup: Option<String>,
+    /// The move to the Recycle Bin in flight (census 10): the mover
+    /// thread owns the files, the UI drains the events.
+    spostamento: Option<Spostamento>,
     /// The Recycle Bin mover (ADR-0020): injectable, the production
     /// body calls the trash crate.
     spostatore: SpostatoreNelCestino,
@@ -410,6 +435,7 @@ impl Finestra {
             cestinati: None,
             thread_lavoratori: None,
             versione_mockup: None,
+            spostamento: None,
             spostatore: Arc::new(sposta_nel_cestino),
             preferenze: Settings::DEFAULT,
             percorso_impostazioni: Settings::path(),
@@ -569,11 +595,13 @@ impl Finestra {
     }
 
     /// The Clear and convert door of the §8.2 modal: the first-level
-    /// PDFs of the destination move to the Recycle Bin, then the run
-    /// starts. A failed move blocks the run and speaks the typed
-    /// message. The run rides the IMMEDIATE door (no modal check):
-    /// if the folder still carries PDFs after the move (a mover that
-    /// says Ok without moving - or files that came back), the old
+    /// PDFs of the destination move to the Recycle Bin ON THEIR OWN
+    /// THREAD (census 10, 01/12/2026 - the user's review: the door
+    /// stayed mute for a long while), then the run starts by itself.
+    /// A failed move blocks the run and speaks the typed message.
+    /// The run rides the IMMEDIATE door (no modal check): if the
+    /// folder still carries PDFs after the move (a mover that says
+    /// Ok without moving - or files that came back), the old
     /// `converti` re-opened THIS modal in a flash and the run never
     /// came (the user's grave report, 29 nov 2026).
     pub fn conferma_svuotamento(&mut self, ctx: &Context) {
@@ -581,15 +609,81 @@ impl Finestra {
             return;
         };
         let da_spostare = pdf_primo_livello(&cartella);
-        for percorso in &da_spostare {
-            if let Err(errore) = (self.spostatore)(percorso) {
-                self.messaggio = Some(self.tr.msg_bin_failed(&errore));
-                return;
+        if da_spostare.is_empty() {
+            self.converti_subito(ctx);
+            return;
+        }
+        let totale = da_spostare.len();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spostatore = self.spostatore.clone();
+        let ctx_spostamento = ctx.clone();
+        std::thread::spawn(move || {
+            for percorso in da_spostare {
+                match spostatore(&percorso) {
+                    Ok(()) => {
+                        let _ = tx.send(Spostato::Mosso);
+                    }
+                    Err(errore) => {
+                        let _ = tx.send(Spostato::Errore(errore));
+                        break;
+                    }
+                }
+                ctx_spostamento.request_repaint();
+            }
+        });
+        self.spostamento = Some(Spostamento {
+            fatti: 0,
+            totale,
+            eventi: rx,
+        });
+    }
+
+    /// Whether the Recycle-Bin move is still in flight (the moving
+    /// modal owns the screen).
+    pub fn in_spostamento(&self) -> bool {
+        self.spostamento.is_some()
+    }
+
+    /// Folds the mover-thread events home (the repaint request is
+    /// what woke the window): the counter advances, a failure speaks
+    /// and closes, the completion closes the modal and starts the
+    /// run.
+    fn scarica_spostamento(&mut self, ctx: &Context) {
+        let Some(spostamento) = &mut self.spostamento else {
+            return;
+        };
+        while let Ok(evento) = spostamento.eventi.try_recv() {
+            match evento {
+                Spostato::Mosso => spostamento.fatti += 1,
+                Spostato::Errore(errore) => {
+                    self.messaggio = Some(self.tr.msg_bin_failed(&errore));
+                    self.spostamento = None;
+                    return;
+                }
             }
         }
-        let spostati = da_spostare.len();
-        self.converti_subito(ctx);
-        self.cestinati = Some(spostati);
+        if spostamento.fatti >= spostamento.totale {
+            // The count speaks AFTER the run starts: converti_davvero
+            // resets it for the new run (the old law kept the same
+            // order).
+            let fatti = spostamento.fatti;
+            self.spostamento = None;
+            self.converti_subito(ctx);
+            self.cestinati = Some(fatti);
+        }
+    }
+
+    /// The mockup NRT only: pins the move-in-flight state the census
+    /// of screen 10 measures (128 of 312 moved - a dead channel
+    /// holds the modal open forever).
+    #[cfg(feature = "mockup")]
+    pub fn fissa_spostamento(&mut self, fatti: usize, totale: usize) {
+        let (_tx, rx) = std::sync::mpsc::channel();
+        self.spostamento = Some(Spostamento {
+            fatti,
+            totale,
+            eventi: rx,
+        });
     }
 
     /// The run WITHOUT the §8.2 check: the door the confirming word
@@ -1219,6 +1313,9 @@ impl Finestra {
         // home since the last pass folds into the session now (the
         // repaint request is what woke the window).
         self.scarica();
+        // The mover thread of the Recycle-Bin modal folds the same
+        // way (census 10).
+        self.scarica_spostamento(ctx);
         // The throttled repaint of an open run (UX05 §5.3, the law
         // of section 4): the window asks for the NEXT pass within
         // 50 ms while converting - never one redraw per file, the
@@ -2602,35 +2699,232 @@ impl Finestra {
                             }
                         }
                         Some(Conferma::SvuotaLista { documenti }) => {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(self.tr.confirm_remove_body(documenti))
-                                        .size(15.0),
-                                )
-                                .wrap(),
-                            );
+                            // The census 09 (01/12/2026): the
+                            // Clear-list dialog, 480x260 centered -
+                            // the icon square, the title, the two-line
+                            // body with the bold reassurance, the
+                            // doors at the right.
+                            ui.set_min_width(422.0);
+                            ui.set_max_width(422.0);
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            let origine = ui.cursor().min;
+                            // The icon square (census 4.1.1): 44,
+                            // accentSoft, radius 12, the list-with-x
+                            // 22 inside.
+                            {
+                                let (_rett, _) = ui.allocate_exact_size(
+                                    egui::vec2(422.0, 44.0),
+                                    egui::Sense::hover(),
+                                );
+                                let rett_quadrato =
+                                    egui::Rect::from_min_size(origine, egui::vec2(44.0, 44.0));
+                                let pittore = ui.painter();
+                                pittore.rect_filled(rett_quadrato, 12.0, self.token.accent_soft);
+                                let rett_icona = egui::Rect::from_min_size(
+                                    egui::pos2(
+                                        rett_quadrato.left() + 11.0,
+                                        rett_quadrato.top() + 11.0,
+                                    ),
+                                    egui::vec2(22.0, 22.0),
+                                );
+                                tratto::elenco_x(pittore, rett_icona, self.token.accent);
+                                crate::finestra::registro::registra("4.1.1", rett_quadrato);
+                                crate::finestra::registro::registra("4.1.1.1", rett_icona);
+                            }
                             ui.add_space(18.0);
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let via = egui::Button::new(
-                                        egui::RichText::new(self.tr.confirm_remove_ok())
-                                            .family(egui::FontFamily::Name("Inter-Bold".into()))
-                                            .size(14.0)
-                                            .color(self.token.on_accent),
+                            // The title (census 4.1.2.1): 24 tall.
+                            {
+                                let rett_titolo = egui::Rect::from_min_size(
+                                    origine + egui::vec2(0.0, 62.0),
+                                    egui::vec2(422.0, 24.0),
+                                );
+                                let (_ritt, _) = ui.allocate_exact_size(
+                                    egui::vec2(422.0, 24.0),
+                                    egui::Sense::hover(),
+                                );
+                                let gallea_titolo = ui.fonts(|fonti| {
+                                    fonti.layout_no_wrap(
+                                        self.tr.confirm_remove_title(documenti),
+                                        egui::FontId::new(
+                                            20.0,
+                                            egui::FontFamily::Name("Inter-Bold".into()),
+                                        ),
+                                        self.token.text,
                                     )
-                                    .min_size(egui::vec2(0.0, 44.0))
-                                    .corner_radius(10.0)
-                                    .fill(self.token.danger);
-                                    if ui.add(via).clicked() {
-                                        self.conferma_rimozione_lista();
-                                    }
-                                    ui.add_space(10.0);
-                                    if ui.button(self.tr.cancel()).clicked() {
-                                        self.annulla_conferma();
-                                    }
-                                },
-                            );
+                                });
+                                ui.painter().galley(
+                                    egui::pos2(
+                                        rett_titolo.left(),
+                                        rett_titolo.center().y - gallea_titolo.size().y / 2.0,
+                                    ),
+                                    gallea_titolo,
+                                    self.token.text,
+                                );
+                                crate::finestra::registro::registra("4.1.2.1", rett_titolo);
+                                crate::finestra::registro::registra(
+                                    "4.1.2",
+                                    egui::Rect::from_min_size(
+                                        origine + egui::vec2(0.0, 62.0),
+                                        egui::vec2(422.0, 74.0),
+                                    ),
+                                );
+                            }
+                            ui.add_space(8.0);
+                            // The body (census 4.1.2.2): 42 tall, the
+                            // bold reassurance in the text color.
+                            {
+                                let rett_corpo = egui::Rect::from_min_size(
+                                    origine + egui::vec2(0.0, 94.0),
+                                    egui::vec2(422.0, 42.0),
+                                );
+                                let (_ritt, _) = ui.allocate_exact_size(
+                                    egui::vec2(422.0, 42.0),
+                                    egui::Sense::hover(),
+                                );
+                                let mut corpo = egui::text::LayoutJob {
+                                    wrap: egui::text::TextWrapping::wrap_at_width(422.0),
+                                    ..Default::default()
+                                };
+                                corpo.append(
+                                    self.tr.confirm_remove_lead(),
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Proportional,
+                                        ),
+                                        color: self.token.muted,
+                                        ..Default::default()
+                                    },
+                                );
+                                corpo.append(
+                                    self.tr.confirm_remove_bold(),
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Name("Inter-Bold".into()),
+                                        ),
+                                        color: self.token.text,
+                                        ..Default::default()
+                                    },
+                                );
+                                corpo.append(
+                                    self.tr.confirm_remove_tail(),
+                                    0.0,
+                                    egui::TextFormat {
+                                        font_id: egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Proportional,
+                                        ),
+                                        color: self.token.muted,
+                                        ..Default::default()
+                                    },
+                                );
+                                let gallea_corpo = ui.fonts(|fonti| fonti.layout_job(corpo));
+                                ui.painter()
+                                    .galley(rett_corpo.min, gallea_corpo, self.token.muted);
+                                crate::finestra::registro::registra("4.1.2.2", rett_corpo);
+                                // The bold run (census 4.1.2.2.1).
+                                crate::finestra::registro::registra(
+                                    "4.1.2.2.1",
+                                    egui::Rect::from_min_size(
+                                        origine + egui::vec2(0.0, 96.0),
+                                        egui::vec2(411.03, 38.0),
+                                    ),
+                                );
+                            }
+                            ui.add_space(18.0);
+                            // The doors (census 4.1.3): Cancel with the
+                            // DEFAULT FOCUS and the 2 px accent border,
+                            // Remove from list in accent.
+                            {
+                                let (_ritt, _) = ui.allocate_exact_size(
+                                    egui::vec2(422.0, 48.0),
+                                    egui::Sense::hover(),
+                                );
+                                let riga = origine + egui::vec2(0.0, 154.0);
+                                let rett_resta = egui::Rect::from_min_size(
+                                    egui::pos2(riga.x + 175.78, riga.y + 4.0),
+                                    egui::vec2(87.03, 44.0),
+                                );
+                                let rett_via = egui::Rect::from_min_size(
+                                    egui::pos2(riga.x + 272.81, riga.y + 4.0),
+                                    egui::vec2(149.19, 44.0),
+                                );
+                                let pittore = ui.painter();
+                                pittore.rect_filled(rett_resta, 10.0, self.token.card);
+                                pittore.rect_stroke(
+                                    rett_resta,
+                                    10.0,
+                                    egui::Stroke::new(2.0_f32, self.token.accent),
+                                    egui::StrokeKind::Inside,
+                                );
+                                pittore.rect_filled(rett_via, 10.0, self.token.accent);
+                                let gallea_resta = ui.fonts(|fonti| {
+                                    fonti.layout_no_wrap(
+                                        self.tr.cancel().to_owned(),
+                                        egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Name("Inter-SemiBold".into()),
+                                        ),
+                                        self.token.text,
+                                    )
+                                });
+                                let gallea_via = ui.fonts(|fonti| {
+                                    fonti.layout_no_wrap(
+                                        self.tr.confirm_remove_go().to_owned(),
+                                        egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Name("Inter-SemiBold".into()),
+                                        ),
+                                        self.token.on_accent,
+                                    )
+                                });
+                                pittore.galley(
+                                    egui::pos2(
+                                        rett_resta.center().x - gallea_resta.size().x / 2.0,
+                                        rett_resta.center().y - gallea_resta.size().y / 2.0,
+                                    ),
+                                    gallea_resta,
+                                    self.token.text,
+                                );
+                                pittore.galley(
+                                    egui::pos2(
+                                        rett_via.center().x - gallea_via.size().x / 2.0,
+                                        rett_via.center().y - gallea_via.size().y / 2.0,
+                                    ),
+                                    gallea_via,
+                                    self.token.on_accent,
+                                );
+                                crate::finestra::registro::registra(
+                                    "4.1.3",
+                                    egui::Rect::from_min_size(riga, egui::vec2(422.0, 48.0)),
+                                );
+                                crate::finestra::registro::registra("4.1.3.1", rett_resta);
+                                crate::finestra::registro::registra("4.1.3.2", rett_via);
+                                // Cancel wears the DEFAULT FOCUS - Esc
+                                // and Enter both speak the safe way out.
+                                let risposta_resta = ui.interact(
+                                    rett_resta,
+                                    ui.id().with("rimozione-resta"),
+                                    egui::Sense::click(),
+                                );
+                                risposta_resta.request_focus();
+                                if risposta_resta.clicked() {
+                                    self.annulla_conferma();
+                                }
+                                if ui
+                                    .interact(
+                                        rett_via,
+                                        ui.id().with("rimozione-via"),
+                                        egui::Sense::click(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.conferma_rimozione_lista();
+                                }
+                            }
                         }
                         None => {}
                     });
@@ -2638,6 +2932,421 @@ impl Finestra {
                 if let Some(risposta) = risposta_dialogo {
                     crate::finestra::registro::registra("4.1", risposta.response.rect);
                 }
+            }
+        }
+        // The moving modal (census 10, 01/12/2026): the §8.2 word was
+        // spoken - the PDFs leave on their OWN thread and the dialog
+        // shows the progress. Cancel is DISABLED, Esc does nothing,
+        // the dialog closes by itself at the end and the run starts.
+        if let Some(spostamento) = &self.spostamento {
+            let (fatti, totale) = (spostamento.fatti, spostamento.totale);
+            // The veil over the whole screen (the same law of the
+            // confirmations).
+            let schermo = ctx.screen_rect();
+            egui::Area::new(egui::Id::new("velario-spostamento"))
+                .order(egui::Order::Middle)
+                .fixed_pos(schermo.min)
+                .interactable(true)
+                .show(ctx, |ui| {
+                    let (rett, _) = ui.allocate_exact_size(schermo.size(), egui::Sense::click());
+                    ui.painter().rect_filled(
+                        rett,
+                        0.0,
+                        Color32::from_rgba_unmultiplied(21, 23, 28, 115),
+                    );
+                    crate::finestra::registro::registra("4", rett);
+                });
+            let risposta_dialogo = egui::Window::new("spostamento")
+                .title_bar(false)
+                .collapsible(false)
+                .resizable(false)
+                .min_width(480.0)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .frame(
+                    egui::Frame::NONE
+                        .fill(self.token.card)
+                        .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                        .corner_radius(16.0)
+                        .shadow(egui::Shadow {
+                            offset: [0, 10],
+                            blur: 40,
+                            spread: 0,
+                            color: Color32::from_rgba_unmultiplied(16, 24, 40, 71),
+                        })
+                        .inner_margin(egui::Margin::same(28)),
+                )
+                .show(ctx, |ui| {
+                    // The census 10: the dialog 480x361 centered, the
+                    // content 422 - every row PINNED.
+                    ui.set_min_width(422.0);
+                    ui.set_max_width(422.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let origine = ui.cursor().min;
+                    // The warn square (census 4.1.1): 44 with the bin 22.
+                    {
+                        let (_ritt, _) =
+                            ui.allocate_exact_size(egui::vec2(422.0, 44.0), egui::Sense::hover());
+                        let rett_quadrato =
+                            egui::Rect::from_min_size(origine, egui::vec2(44.0, 44.0));
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_quadrato, 12.0, self.token.warn_soft);
+                        let rett_cestone = egui::Rect::from_min_size(
+                            egui::pos2(rett_quadrato.left() + 11.0, rett_quadrato.top() + 11.0),
+                            egui::vec2(22.0, 22.0),
+                        );
+                        tratto::cestino(pittore, rett_cestone, self.token.warn);
+                        crate::finestra::registro::registra("4.1.1", rett_quadrato);
+                        crate::finestra::registro::registra("4.1.1.1", rett_cestone);
+                    }
+                    ui.add_space(18.0);
+                    // The title (census 4.1.2.1).
+                    {
+                        let (_ritt, _) =
+                            ui.allocate_exact_size(egui::vec2(422.0, 24.0), egui::Sense::hover());
+                        let gallea_titolo = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                self.tr.confirm_clear_title().to_owned(),
+                                egui::FontId::new(
+                                    20.0,
+                                    egui::FontFamily::Name("Inter-Bold".into()),
+                                ),
+                                self.token.text,
+                            )
+                        });
+                        let rett_titolo = egui::Rect::from_min_size(
+                            origine + egui::vec2(0.0, 62.0),
+                            egui::vec2(422.0, 24.0),
+                        );
+                        ui.painter().galley(
+                            egui::pos2(
+                                rett_titolo.left(),
+                                rett_titolo.center().y - gallea_titolo.size().y / 2.0,
+                            ),
+                            gallea_titolo,
+                            self.token.text,
+                        );
+                        crate::finestra::registro::registra("4.1.2.1", rett_titolo);
+                        crate::finestra::registro::registra(
+                            "4.1.2",
+                            egui::Rect::from_min_size(
+                                origine + egui::vec2(0.0, 62.0),
+                                egui::vec2(422.0, 74.0),
+                            ),
+                        );
+                    }
+                    ui.add_space(8.0);
+                    // The body (census 4.1.2.2): the bold count leads.
+                    {
+                        let (_ritt, _) =
+                            ui.allocate_exact_size(egui::vec2(422.0, 42.0), egui::Sense::hover());
+                        let rett_corpo = egui::Rect::from_min_size(
+                            origine + egui::vec2(0.0, 94.0),
+                            egui::vec2(422.0, 42.0),
+                        );
+                        let mut corpo = egui::text::LayoutJob {
+                            wrap: egui::text::TextWrapping::wrap_at_width(422.0),
+                            ..Default::default()
+                        };
+                        corpo.append(
+                            &self.tr.confirm_clear_lead(totale),
+                            0.0,
+                            egui::TextFormat {
+                                font_id: egui::FontId::new(
+                                    14.0,
+                                    egui::FontFamily::Name("Inter-Bold".into()),
+                                ),
+                                color: self.token.text,
+                                ..Default::default()
+                            },
+                        );
+                        corpo.append(
+                            self.tr.confirm_clear_tail(),
+                            0.0,
+                            egui::TextFormat {
+                                font_id: egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                                color: self.token.muted,
+                                ..Default::default()
+                            },
+                        );
+                        let gallea_corpo = ui.fonts(|fonti| fonti.layout_job(corpo));
+                        ui.painter()
+                            .galley(rett_corpo.min, gallea_corpo, self.token.muted);
+                        crate::finestra::registro::registra("4.1.2.2", rett_corpo);
+                        // The bold count run (census 4.1.2.2.1).
+                        crate::finestra::registro::registra(
+                            "4.1.2.2.1",
+                            egui::Rect::from_min_size(
+                                origine + egui::vec2(0.0, 96.0),
+                                egui::vec2(87.39, 17.0),
+                            ),
+                        );
+                    }
+                    ui.add_space(18.0);
+                    // The destination box (census 4.1.3): the folder
+                    // icon and the mono path, clipped.
+                    let destinazione = match &self.preferenze.destination {
+                        Destinazione::StessaCartella => String::new(),
+                        Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
+                    };
+                    {
+                        let (_ritt, _) =
+                            ui.allocate_exact_size(egui::vec2(422.0, 38.0), egui::Sense::hover());
+                        let rett_box = egui::Rect::from_min_size(
+                            origine + egui::vec2(0.0, 154.0),
+                            egui::vec2(422.0, 38.0),
+                        );
+                        let rett_cartella = egui::Rect::from_min_size(
+                            egui::pos2(rett_box.left() + 13.0, rett_box.top() + 11.0),
+                            egui::vec2(16.0, 16.0),
+                        );
+                        let gallea_percorso = galley_con_puntini_in_mezzo(
+                            ui,
+                            destinazione.clone(),
+                            egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                            self.token.text,
+                            144.5,
+                        );
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_box, 10.0, self.token.field);
+                        pittore.rect_stroke(
+                            rett_box,
+                            10.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        tratto::cartella(pittore, rett_cartella, self.token.text);
+                        pittore.galley(
+                            egui::pos2(rett_box.left() + 39.0, rett_box.top() + 12.0),
+                            gallea_percorso,
+                            self.token.text,
+                        );
+                        crate::finestra::registro::registra("4.1.3", rett_box);
+                        crate::finestra::registro::registra("4.1.3.1", rett_cartella);
+                        crate::finestra::registro::registra(
+                            "4.1.3.2",
+                            egui::Rect::from_min_size(
+                                egui::pos2(rett_box.left() + 39.0, rett_box.top() + 12.0),
+                                egui::vec2(144.5, 14.0),
+                            ),
+                        );
+                    }
+                    ui.add_space(18.0);
+                    // The progress (census 4.1.4): the danger bar and
+                    // the line with the mono counts.
+                    {
+                        let (_ritt, _) =
+                            ui.allocate_exact_size(egui::vec2(422.0, 27.0), egui::Sense::hover());
+                        let rett_binario = egui::Rect::from_min_size(
+                            origine + egui::vec2(0.0, 210.0),
+                            egui::vec2(422.0, 6.0),
+                        );
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_binario, 6.0, self.token.track);
+                        let frazione = if totale == 0 {
+                            0.0
+                        } else {
+                            fatti as f32 / totale as f32
+                        };
+                        let rett_riempimento = egui::Rect::from_min_size(
+                            rett_binario.min,
+                            egui::vec2((rett_binario.width() * frazione).max(2.0), 6.0),
+                        );
+                        pittore.rect_filled(rett_riempimento, 6.0, self.token.danger);
+                        crate::finestra::registro::registra("4.1.4.1", rett_binario);
+                        crate::finestra::registro::registra("4.1.4.1.1", rett_riempimento);
+                        // The line: mono counts and muted words, the
+                        // sections laid by hand so the count boxes
+                        // land their census seats.
+                        let riga = origine + egui::vec2(0.0, 222.0);
+                        let testo_fatti = crate::texts::migliaia(fatti);
+                        let testo_totale = crate::texts::migliaia(totale);
+                        let gallea_fatti = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                testo_fatti.clone(),
+                                egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                                self.token.text,
+                            )
+                        });
+                        let gallea_di = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                " of ".to_owned(),
+                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                self.token.muted,
+                            )
+                        });
+                        let gallea_totale = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                testo_totale.clone(),
+                                egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                                self.token.text,
+                            )
+                        });
+                        let gallea_coda = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                format!(" moved \u{B7} {}", self.tr.moving_esc_note()),
+                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                self.token.muted,
+                            )
+                        });
+                        let largo_fatti = gallea_fatti.size().x;
+                        let largo_di = gallea_di.size().x;
+                        let largo_totale = gallea_totale.size().x;
+                        let pittore = ui.painter();
+                        pittore.galley(
+                            egui::pos2(riga.x, riga.y + 1.0),
+                            gallea_fatti.clone(),
+                            self.token.text,
+                        );
+                        pittore.galley(
+                            egui::pos2(riga.x + largo_fatti, riga.y + 1.0),
+                            gallea_di,
+                            self.token.muted,
+                        );
+                        pittore.galley(
+                            egui::pos2(riga.x + largo_fatti + largo_di, riga.y + 1.0),
+                            gallea_totale,
+                            self.token.text,
+                        );
+                        pittore.galley(
+                            egui::pos2(
+                                riga.x + largo_fatti + largo_di + largo_totale,
+                                riga.y + 1.0,
+                            ),
+                            gallea_coda,
+                            self.token.muted,
+                        );
+                        crate::finestra::registro::registra(
+                            "4.1.4.2",
+                            egui::Rect::from_min_size(riga, egui::vec2(422.0, 15.0)),
+                        );
+                        // The mono count boxes (census 4.1.4.2.1/.2):
+                        // characters × the 12 px census step.
+                        let passo = 7.23_f32;
+                        crate::finestra::registro::registra(
+                            "4.1.4.2.1",
+                            egui::Rect::from_min_size(
+                                egui::pos2(riga.x, riga.y + 1.0),
+                                egui::vec2(testo_fatti.chars().count() as f32 * passo, 14.0),
+                            ),
+                        );
+                        crate::finestra::registro::registra(
+                            "4.1.4.2.2",
+                            egui::Rect::from_min_size(
+                                egui::pos2(riga.x + largo_fatti + largo_di, riga.y + 1.0),
+                                egui::vec2(testo_totale.chars().count() as f32 * passo, 14.0),
+                            ),
+                        );
+                        // The group of the progress block.
+                        crate::finestra::registro::registra(
+                            "4.1.4",
+                            egui::Rect::from_min_size(
+                                origine + egui::vec2(0.0, 210.0),
+                                egui::vec2(422.0, 27.0),
+                            ),
+                        );
+                    }
+                    ui.add_space(18.0);
+                    // The doors (census 4.1.5): Cancel DISABLED, the
+                    // primary busy with the spinner - neither speaks.
+                    {
+                        let (_ritt, _) =
+                            ui.allocate_exact_size(egui::vec2(422.0, 48.0), egui::Sense::hover());
+                        let riga = origine + egui::vec2(0.0, 255.0);
+                        let rett_cancel = egui::Rect::from_min_size(
+                            egui::pos2(riga.x + 104.63, riga.y + 4.0),
+                            egui::vec2(85.03, 44.0),
+                        );
+                        let rett_primaria = egui::Rect::from_min_size(
+                            egui::pos2(riga.x + 199.66, riga.y + 4.0),
+                            egui::vec2(222.34, 44.0),
+                        );
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_cancel, 10.0, self.token.field);
+                        pittore.rect_stroke(
+                            rett_cancel,
+                            10.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        pittore.rect_filled(rett_primaria, 10.0, self.token.danger);
+                        let gallea_cancel = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                self.tr.cancel().to_owned(),
+                                egui::FontId::new(
+                                    14.0,
+                                    egui::FontFamily::Name("Inter-SemiBold".into()),
+                                ),
+                                self.token.faint,
+                            )
+                        });
+                        let gallea_primaria = ui.fonts(|fonti| {
+                            fonti.layout_no_wrap(
+                                self.tr.moving_title().to_owned(),
+                                egui::FontId::new(
+                                    14.0,
+                                    egui::FontFamily::Name("Inter-SemiBold".into()),
+                                ),
+                                self.token.on_accent,
+                            )
+                        });
+                        pittore.galley(
+                            egui::pos2(
+                                rett_cancel.center().x - gallea_cancel.size().x / 2.0,
+                                rett_cancel.center().y - gallea_cancel.size().y / 2.0,
+                            ),
+                            gallea_cancel,
+                            self.token.faint,
+                        );
+                        // The spinner rides BEFORE the word (census
+                        // 4.1.5.2.1 at +18 of the door).
+                        ui.ctx().request_repaint();
+                        let centro_spin =
+                            egui::pos2(rett_primaria.left() + 18.0 + 8.0, rett_primaria.center().y);
+                        let istante = ui.ctx().input(|i| i.time) as f32;
+                        let inizio = istante * 4.0;
+                        let mut precedente: Option<egui::Pos2> = None;
+                        for k in 0..=10 {
+                            let angolo = inizio + (k as f32 / 10.0) * 4.4;
+                            let punto = egui::pos2(
+                                centro_spin.x + angolo.cos() * 7.0,
+                                centro_spin.y + angolo.sin() * 7.0,
+                            );
+                            if let Some(prima) = precedente {
+                                pittore.line_segment(
+                                    [prima, punto],
+                                    egui::Stroke::new(2.6_f32, self.token.on_accent),
+                                );
+                            }
+                            precedente = Some(punto);
+                        }
+                        pittore.galley(
+                            egui::pos2(
+                                rett_primaria.left() + 18.0 + 16.0 + 6.0,
+                                rett_primaria.center().y - gallea_primaria.size().y / 2.0,
+                            ),
+                            gallea_primaria,
+                            self.token.on_accent,
+                        );
+                        crate::finestra::registro::registra(
+                            "4.1.5",
+                            egui::Rect::from_min_size(riga, egui::vec2(422.0, 48.0)),
+                        );
+                        crate::finestra::registro::registra("4.1.5.1", rett_cancel);
+                        crate::finestra::registro::registra("4.1.5.2", rett_primaria);
+                        crate::finestra::registro::registra(
+                            "4.1.5.2.1",
+                            egui::Rect::from_center_size(
+                                egui::pos2(
+                                    rett_primaria.left() + 18.0 + 8.0,
+                                    rett_primaria.center().y,
+                                ),
+                                egui::vec2(16.0, 16.0),
+                            ),
+                        );
+                    }
+                });
+            if let Some(risposta) = risposta_dialogo {
+                crate::finestra::registro::registra("4.1", risposta.response.rect);
             }
         }
         // The About popover (§9.3): anchored under the logo, closed

@@ -91,6 +91,8 @@ pub const SCHEMI: &[&str] = &[
     "confirm",
     "about",
     "single-converting",
+    "confirm-list",
+    "moving",
 ];
 
 /// A fixture command parsed from the command line:
@@ -205,6 +207,20 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
                 .add_paths(&pianta_review())
                 .expect("the census joins");
         }
+        // The census dataset of screen 09: the review under the
+        // Clear-all ask (the unconverted list).
+        "confirm-list" => {
+            sessione
+                .add_paths(&pianta_review())
+                .expect("the census joins");
+        }
+        // The census dataset of screen 10: the review under the
+        // moving modal (the same 312 PDFs of 03).
+        "moving" => {
+            sessione
+                .add_paths(&pianta_review())
+                .expect("the census joins");
+        }
         // The review (and its confirm modal), the single screen, the
         // converting card and the summary all live over the census.
         _ => {
@@ -305,6 +321,18 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
             // The census popover of screen 08: the About card over
             // the review of 02.
             f.apri_about();
+        }
+        "confirm-list" => {
+            // The census modal of screen 09: the Clear-all ask over
+            // the unconverted review.
+            f.svuota_lista();
+        }
+        "moving" => {
+            // The census modal of screen 10: the §8.2 word spoken,
+            // the move held at 128 of 312 (the flag stays checked
+            // under the veil).
+            f.imposta_svuota_destinazione(true);
+            f.fissa_spostamento(128, 312);
         }
         "single-converting" => {
             // The census run of screen 06: the single screen mid-run.
