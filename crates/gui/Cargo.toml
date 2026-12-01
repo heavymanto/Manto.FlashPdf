@@ -76,3 +76,7 @@ png = "0.18"
 # new crates, test-only.
 [dev-dependencies]
 serde_json = "1"
+# Test side only (the ADR-0003 pattern of the engine L1 tests): the
+# tiny in-memory docx of the F1 end-to-end flow (STEP 2 of
+# TEST-NRT.md) - a real document for the real engine, no corpus.
+zip = { version = "2", default-features = false, features = ["deflate-miniz"] }

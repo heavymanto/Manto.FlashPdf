@@ -1059,6 +1059,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "trash",
+ "zip",
 ]
 
 [[package]]

@@ -898,3 +898,152 @@ fn the_italian_surface_carries_the_long_strings() {
         "the long name is painted: {testi:?}"
     );
 }
+
+// --- STEP 2, F4: the full wizard walk, door by door ---
+
+/// The rect of a painted text (exact match) - the click SEAT of a
+/// door (the galley rides inside the door, its center hits it).
+fn rett_testo(o: &FullOutput, cercato: &str) -> Option<Rect> {
+    fn visita(s: &Shape, cercato: &str, trovato: &mut Option<Rect>) {
+        match s {
+            Shape::Text(t) => {
+                if t.galley.text() == cercato && trovato.is_none() {
+                    *trovato = Some(Rect::from_min_size(t.pos, t.galley.size()));
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, cercato, trovato)),
+            _ => {}
+        }
+    }
+    let mut r = None;
+    for c in &o.shapes {
+        visita(&c.shape, cercato, &mut r);
+    }
+    r
+}
+
+/// One pass with a list of events.
+fn giro_eventi(f: &mut Finestra, ctx: &Context, eventi: Vec<eframe::egui::Event>) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: eventi,
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// A full click at `pos`: the press pass, then the release.
+fn click_su(f: &mut Finestra, ctx: &Context, pos: Pos2) {
+    for premuto in [true, false] {
+        let _ = giro_eventi(
+            f,
+            ctx,
+            vec![
+                eframe::egui::Event::PointerMoved(pos),
+                eframe::egui::Event::PointerButton {
+                    pos,
+                    button: eframe::egui::PointerButton::Primary,
+                    pressed: premuto,
+                    modifiers: Default::default(),
+                },
+            ],
+        );
+    }
+}
+
+#[test]
+fn the_wizard_walks_every_door_by_click() {
+    // STEP 2, F4 of TEST-NRT.md: the whole wizard walk, click per
+    // click - the review, the run, the summary, Back to list, Back
+    // to the drop zone, Next back to the review, and New batch
+    // starting over with an empty list.
+    let d = Scratch::new("passeggiata");
+    let percorsi: Vec<_> = ["alpha.docx", "beta.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
+    let corpo = corpo_veloce(piani.clone());
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    // The documents move the wizard to the review (1b); two passes
+    // so the doors size and paint.
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    // 1b -> the run -> the summary (3).
+    let porta =
+        rett_testo(&out, "Convert 2 documents").expect("the Convert door paints on the review");
+    click_su(&mut f, &ctx, porta.center());
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let out = giro(&mut f, &ctx);
+    assert!(
+        solo_testi(&out)
+            .iter()
+            .any(|t| t.contains("Conversion complete")),
+        "the walk reached the summary"
+    );
+    // 3 -> Back to list -> the review (1b).
+    let porta = rett_testo(&out, "Back to list").expect("the Back to list door paints");
+    click_su(&mut f, &ctx, porta.center());
+    let out = giro(&mut f, &ctx);
+    assert!(
+        rett_testo(&out, "Convert 2 documents").is_some(),
+        "Back to list returned to the review"
+    );
+    // 1b -> Back -> the drop zone (1), the list intact.
+    let porta = rett_testo(&out, "Back").expect("the Back door paints on the review");
+    click_su(&mut f, &ctx, porta.center());
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Drop Word documents here")),
+        "Back returned to the drop zone: {testi:?}"
+    );
+    assert_eq!(f.session().rows().len(), 2, "the list survived the Back");
+    // 1 -> Next -> the review again.
+    let porta = rett_testo(&out, "Next").expect("the Next door paints");
+    click_su(&mut f, &ctx, porta.center());
+    let out = giro(&mut f, &ctx);
+    assert!(
+        rett_testo(&out, "Convert 2 documents").is_some(),
+        "Next walked back to the review"
+    );
+    // 1b -> the run -> the summary, then New batch starts over.
+    let porta = rett_testo(&out, "Convert 2 documents").unwrap();
+    click_su(&mut f, &ctx, porta.center());
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the second scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let out = giro(&mut f, &ctx);
+    let porta = rett_testo(&out, "New batch").expect("the New batch door paints");
+    click_su(&mut f, &ctx, porta.center());
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Drop Word documents here")),
+        "New batch returned to the drop zone: {testi:?}"
+    );
+    assert!(f.session().rows().is_empty(), "New batch emptied the list");
+    assert_eq!(
+        piani.lock().unwrap().len(),
+        2,
+        "both walked runs reached the worker"
+    );
+}

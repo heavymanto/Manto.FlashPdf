@@ -2124,6 +2124,10 @@ impl Finestra {
         // and the fourth fought the panel edge.
         if self.preferenze.layout == Layout::SingleScreen {
             egui::TopBottomPanel::top("metriche-single")
+                // The mockup draws NO line under the tile strip (the
+                // user's review, 1 dic 2026: "una riga orizzontale
+                // sotto i box") - the egui panel separator stays off.
+                .show_separator_line(false)
                 .frame(
                     egui::Frame::NONE
                         .fill(self.token.bg)
@@ -2144,6 +2148,10 @@ impl Finestra {
             // 6 over the bottom bar).
             let single = self.preferenze.layout == Layout::SingleScreen;
             egui::SidePanel::right("uscita")
+                // The mockup draws NO line at the gutter (the user's
+                // review, 1 dic 2026: "una verticale sulla dx", both
+                // layouts) - the egui panel separator stays off.
+                .show_separator_line(false)
                 .frame(
                     egui::Frame::NONE
                         .fill(self.token.bg)

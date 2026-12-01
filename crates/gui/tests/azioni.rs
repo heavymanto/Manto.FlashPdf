@@ -636,6 +636,148 @@ fn the_output_choice_and_the_skip_policy_reach_the_session() {
     let _ = ctx;
 }
 
+// --- STEP 2, F1: the plain run, end to end, REAL files on disk ---
+
+/// A real minimal .docx (the ADR-0003 pattern of the engine L1
+/// tests): a three-part zip - the content types, the package rels,
+/// one A4 document with a paragraph - so the REAL engine has a true
+/// document to convert. No rFonts: the engine falls to its default
+/// face.
+fn docx_reale(percorso: &std::path::Path, testo: &str) -> PathBuf {
+    use std::io::Write as _;
+    let tipi = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
+    let rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
+    let documento = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+            r#"<w:body><w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t xml:space="preserve">{testo}</w:t></w:r></w:p>"#,
+            r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+            r#"<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720""#,
+            r#" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#,
+            r#"</w:body></w:document>"#,
+        ),
+        testo = testo
+    );
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opzioni = zip::write::SimpleFileOptions::default();
+    for (nome, dati) in [
+        ("[Content_Types].xml", tipi.as_bytes()),
+        ("_rels/.rels", rels.as_bytes()),
+        ("word/document.xml", documento.as_bytes()),
+    ] {
+        writer.start_file(nome, opzioni).expect("start_file");
+        writer.write_all(dati).expect("write entry");
+    }
+    let byte = writer.finish().expect("finish zip").into_inner();
+    fs::write(percorso, byte).expect("the real docx writes");
+    percorso.to_path_buf()
+}
+
+/// The rect of a painted text (exact match) - the click SEAT of a
+/// door: the galley rides inside the door, its center hits it.
+fn rett_testo(o: &FullOutput, cercato: &str) -> Option<Rect> {
+    fn visita(s: &eframe::egui::Shape, cercato: &str, trovato: &mut Option<Rect>) {
+        match s {
+            eframe::egui::Shape::Text(t) => {
+                if t.galley.text() == cercato && trovato.is_none() {
+                    *trovato = Some(Rect::from_min_size(t.pos, t.galley.size()));
+                }
+            }
+            eframe::egui::Shape::Vec(tutte) => {
+                tutte.iter().for_each(|x| visita(x, cercato, trovato))
+            }
+            _ => {}
+        }
+    }
+    let mut r = None;
+    for c in &o.shapes {
+        visita(&c.shape, cercato, &mut r);
+    }
+    r
+}
+
+/// A full click at `pos`: the press pass, then the release.
+fn click_su(f: &mut Finestra, ctx: &Context, pos: Pos2) {
+    for premuto in [true, false] {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+            events: vec![
+                eframe::egui::Event::PointerMoved(pos),
+                eframe::egui::Event::PointerButton {
+                    pos,
+                    button: eframe::egui::PointerButton::Primary,
+                    pressed: premuto,
+                    modifiers: Default::default(),
+                },
+            ],
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| f.giro(ctx));
+    }
+}
+
+#[test]
+fn the_plain_run_writes_real_pdfs_end_to_end() {
+    // STEP 2, F1 of TEST-NRT.md: add documents, press the Convert
+    // DOOR (the click, not the method), the REAL engine runs on the
+    // worker thread, the summary speaks - and the PDFs are on disk
+    // in the destination. No clear flag: an old PDF waiting in the
+    // destination stays exactly where it is.
+    let d = Scratch::new("f1-reale");
+    let percorsi = [
+        docx_reale(&d.root.join("primo.docx"), "The first real document"),
+        docx_reale(&d.root.join("secondo.docx"), "The second real document"),
+    ];
+    let uscita = d.root.join("uscita");
+    fs::create_dir_all(&uscita).expect("the destination builds");
+    fs::write(uscita.join("vecchio.pdf"), b"old").expect("the old pdf writes");
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    session.set_output(OutputChoice::Separate {
+        dir: uscita.clone(),
+        existing: ExistingFiles::Overwrite,
+    });
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    // The review carries the Convert door; an egui window sizes on
+    // the first pass and paints from the second.
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let porta =
+        rett_testo(&out, "Convert 2 documents").expect("the Convert door paints on the review");
+    click_su(&mut f, &ctx, porta.center());
+    assert!(f.in_corsa(), "the run starts from the door click");
+    let inizio = Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(120),
+            "the real run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Conversion complete")),
+        "the summary speaks: {testi:?}"
+    );
+    for riga in f.session().rows() {
+        assert!(riga.status == RowStatus::Done, "the row resolved: {riga:?}");
+    }
+    for nome in ["primo.pdf", "secondo.pdf"] {
+        let pdf = uscita.join(nome);
+        assert!(pdf.is_file(), "the real PDF was written: {}", pdf.display());
+        assert!(fs::metadata(&pdf).is_ok_and(|m| m.len() > 0));
+    }
+    assert!(
+        uscita.join("vecchio.pdf").is_file(),
+        "the no-flag run does not touch the old PDFs"
+    );
+}
+
 // --- the bench lane: the real worker, a real document ---
 
 #[cfg(feature = "bench")]

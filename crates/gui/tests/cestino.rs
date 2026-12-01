@@ -516,3 +516,109 @@ fn the_clear_modal_waits_after_a_run_without_the_flag() {
     assert!(!f.conferma_aperta(), "the word closed the modal");
     assert!(f.in_corsa(), "the run started after the word");
 }
+
+// --- STEP 2, F3: the cancelled modal - click, Esc, and the return ---
+
+/// The rect of a painted text (exact match) - the click SEAT of a
+/// door (the galley rides inside the door, its center hits it).
+fn rett_testo(o: &FullOutput, cercato: &str) -> Option<Rect> {
+    fn visita(s: &Shape, cercato: &str, trovato: &mut Option<Rect>) {
+        match s {
+            Shape::Text(t) => {
+                if t.galley.text() == cercato && trovato.is_none() {
+                    *trovato = Some(Rect::from_min_size(t.pos, t.galley.size()));
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, cercato, trovato)),
+            _ => {}
+        }
+    }
+    let mut r = None;
+    for c in &o.shapes {
+        visita(&c.shape, cercato, &mut r);
+    }
+    r
+}
+
+/// One pass with a list of events.
+fn giro_eventi(f: &mut Finestra, ctx: &Context, eventi: Vec<eframe::egui::Event>) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: eventi,
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// A full click at `pos`: the press pass, then the release.
+fn click_su(f: &mut Finestra, ctx: &Context, pos: Pos2) {
+    for premuto in [true, false] {
+        let _ = giro_eventi(
+            f,
+            ctx,
+            vec![
+                eframe::egui::Event::PointerMoved(pos),
+                eframe::egui::Event::PointerButton {
+                    pos,
+                    button: eframe::egui::PointerButton::Primary,
+                    pressed: premuto,
+                    modifiers: Default::default(),
+                },
+            ],
+        );
+    }
+}
+
+#[test]
+fn the_cancelled_modal_comes_back_and_nothing_moves() {
+    // STEP 2, F3 of TEST-NRT.md: Cancel - by CLICK on the door, then
+    // by Esc - closes the modal, starts nothing, moves nothing; and
+    // the modal COMES BACK on the next Convert (the question is not
+    // answered, it is postponed).
+    let d = Scratch::new("f3-annulla");
+    let mut session = Session::new(options());
+    session
+        .add_paths(&[d.docx("alpha.docx")])
+        .expect("the add plans");
+    let destinazione = d.destinazione(&["uno", "due"], &["tre"], &["sotto"]);
+    let (mut f, ctx) = finestra_con_destinazione(session, &destinazione);
+    let _ = giro(&mut f, &ctx);
+    f.imposta_svuota_destinazione(true);
+    f.converti(&ctx);
+    assert!(f.conferma_aperta(), "the modal opens before the clear");
+    // The Cancel door paints from the second pass.
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let porta = rett_testo(&out, "Cancel").expect("the Cancel door paints");
+    click_su(&mut f, &ctx, porta.center());
+    assert!(!f.conferma_aperta(), "the click closed the modal");
+    assert!(!f.in_corsa(), "the click started no run");
+    assert!(
+        destinazione.join("uno.pdf").exists(),
+        "the click moved nothing"
+    );
+    // The next Convert asks AGAIN: the question was postponed, not
+    // answered.
+    f.converti(&ctx);
+    assert!(f.conferma_aperta(), "the modal returns on the next Convert");
+    assert!(!f.in_corsa(), "still no run behind the returned modal");
+    // Esc speaks the same safe way out.
+    let _ = giro_eventi(
+        &mut f,
+        &ctx,
+        vec![eframe::egui::Event::Key {
+            key: eframe::egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }],
+    );
+    assert!(!f.conferma_aperta(), "Esc closed the modal");
+    assert!(!f.in_corsa(), "Esc started no run");
+    assert!(destinazione.join("uno.pdf").exists(), "Esc moved nothing");
+    // And it still comes back.
+    f.converti(&ctx);
+    assert!(f.conferma_aperta(), "the modal returns after Esc as well");
+    f.annulla_conferma();
+}
