@@ -234,7 +234,7 @@ pub(crate) fn parse_png(bytes: &[u8]) -> Result<PngImage, String> {
             b"PLTE" => {
                 if color_type == 3 {
                     // One to 256 RGB entries, byte-aligned.
-                    if data.is_empty() || data.len() % 3 != 0 || data.len() / 3 > 256 {
+                    if data.is_empty() || !data.len().is_multiple_of(3) || data.len() / 3 > 256 {
                         return Err("png: bad palette".to_string());
                     }
                     palette = Some(data.chunks(3).map(|c| (c[0], c[1], c[2])).collect());
