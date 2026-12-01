@@ -40,9 +40,9 @@
 mod support;
 
 use engine::{Engine, EngineOptions, FallbackDecision};
+use mantoconvert_units::Twips;
 use pdf_out::RenderImage;
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, ttf};
-use mantoconvert_units::Twips;
 
 /// The fixture styles: docDefaults give the default run the probe
 /// face at 11 pt and zero the paragraph spacing.
@@ -169,8 +169,7 @@ fn vml_image_without_relationship_stays_honest() {
     let dir = TempDir::new("hf-pict-dangling");
     let header = pict_header().replace("rIdImg1", "rIdMissing");
     let mut spec = DocxSpec::a4(&["Corpo"]).with_styles(&styles());
-    spec.hf_parts
-        .push(("word/header1.xml".to_string(), header));
+    spec.hf_parts.push(("word/header1.xml".to_string(), header));
     spec.header_refs.push("header1.xml".to_string());
     spec.part_rels
         .push(("word/header1.xml".to_string(), image_part_rels()));
