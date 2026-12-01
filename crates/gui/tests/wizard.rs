@@ -223,7 +223,6 @@ fn the_first_step_paints_the_drop_zone() {
         "Add documents",
         "Add folder",
         "Include subfolders when adding a folder",
-        "Add documents to continue",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
@@ -240,16 +239,17 @@ fn the_first_step_paints_the_drop_zone() {
         !testi.iter().any(|t| t.contains("Filter by name")),
         "no filter field in the first step: {testi:?}"
     );
-    // The census of screen 01 (MANUALE-ELEMENTI): the empty first
-    // step paints BOTH navigation doors QUIET (3.1 Back disabled -
-    // there is nothing before it; 3.4 Next disabled - nothing to
-    // walk to). The doors speak, they just stay inert.
-    for porta in ["Back", "Next"] {
-        assert!(
-            testi.iter().any(|t| t == porta),
-            "the empty first step paints the quiet {porta:?} door (census 3.1/3.4): {testi:?}"
-        );
-    }
+    // C1 (CLAUDE 14:17): the empty first step paints NO Back door
+    // («le porte che non fanno niente sono rumore») - only the
+    // quiet Next remains.
+    assert!(
+        testi.iter().any(|t| t == "Next"),
+        "the empty first step paints the quiet Next door: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t == "Back"),
+        "the empty first step carries no Back door (C1): {testi:?}"
+    );
     // And no Convert door: with nothing to convert the primary stays
     // quiet (§5.1).
     assert!(
@@ -446,7 +446,6 @@ fn the_converting_step_paints_the_progress_card() {
         "beta.docx",
         "Cancel",
         "Stopping keeps the PDFs already written",
-        "Opens automatically when done",
         "Next",
     ] {
         assert!(

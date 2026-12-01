@@ -93,6 +93,7 @@ pub const SCHEMI: &[&str] = &[
     "single-converting",
     "confirm-list",
     "moving",
+    "single-done",
 ];
 
 /// A fixture command parsed from the command line:
@@ -221,6 +222,13 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
                 .add_paths(&pianta_review())
                 .expect("the census joins");
         }
+        // The census dataset of screen 11: the single screen with the
+        // run resolved (1,248 of 1,248, the fourteen fallback rows).
+        "single-done" => {
+            sessione
+                .add_paths(&pianta_single_completata())
+                .expect("the census joins");
+        }
         // The review (and its confirm modal), the single screen, the
         // converting card and the summary all live over the census.
         _ => {
@@ -236,6 +244,7 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
         "converting" => Finestra::con_corpo(sessione, tema, corpo_converting_censimento()),
         "summary" => Finestra::con_corpo(sessione, tema, corpo_summary_censimento()),
         "single-converting" => Finestra::con_corpo(sessione, tema, corpo_single_censimento()),
+        "single-done" => Finestra::con_corpo(sessione, tema, corpo_single_completato()),
         _ => Finestra::nuova(sessione, tema),
     };
     // The destination of the mockups, except on step 1.
@@ -340,9 +349,110 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
             f.imposta_soglia_passo_2(0);
             f.converti(ctx);
         }
+        "single-done" => {
+            // The census run of screen 11: the single screen with the
+            // run resolved.
+            f.scegli_layout(Layout::SingleScreen);
+            f.converti(ctx);
+        }
         _ => {}
     }
     f
+}
+
+/// The census plant of screen 11 (C5): the 14 fallback documents of
+/// the completed run, plus 1,234 clean fillers below the filter (the
+/// pills speak All 1,248 / Done 1,234 / Fallback 14).
+fn pianta_single_completata() -> Vec<std::path::PathBuf> {
+    let radice = std::env::temp_dir().join(format!("manto-single-done-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&radice);
+    std::fs::create_dir_all(&radice).expect("the single-done fixture builds");
+    // (name, folder): the fourteen census fallback rows.
+    let quattordici: &[(&str, &str)] = &[
+        (
+            "Relazione_tecnica_impianto_B.docx",
+            r"Archivio\Progetti\Impianto B",
+        ),
+        ("Capitolato_lavori_2026.docx", r"Archivio\Progetti"),
+        ("Manuale_operativo_rev7.docx", "Archivio\\Qualit\u{00E0}"),
+        ("Offerta_cliente_Neri_v2.docx", r"Archivio\Offerte"),
+        ("Verbale_cda_settembre.docx", r"Archivio\Verbali"),
+        ("Scheda_prodotto_X200.docx", r"Archivio\Prodotti"),
+        ("Report_qualit\u{00E0}_Q3.docx", "Archivio\\Qualit\u{00E0}"),
+        ("Procedura_acquisti_rev3.docx", r"Archivio\Procedure"),
+        (
+            "Contratto_manutenzione_2026.docx",
+            r"Archivio\Contratti\2026",
+        ),
+        ("Circolare_interna_11.docx", r"Archivio\Comunicazioni"),
+        ("Planimetria_sede_note.docx", r"Archivio\Progetti\Sede"),
+        ("Listino_prezzi_2026.docx", r"Archivio\Offerte"),
+        ("Verbale_collaudo_linea_3.docx", r"Archivio\Verbali"),
+        ("Nota_spese_ottobre.docx", r"Archivio\Amministrazione"),
+    ];
+    let mut percorsi = Vec::with_capacity(1248);
+    for (nome, cartella) in quattordici {
+        let dir = radice.join(cartella);
+        std::fs::create_dir_all(&dir).expect("the fixture folder builds");
+        let percorso = dir.join(nome);
+        std::fs::write(&percorso, b"seed").expect("the seed writes");
+        percorsi.push(percorso);
+    }
+    // The clean fillers (filtered out of the Fallback view).
+    let dir = radice.join("Completati");
+    std::fs::create_dir_all(&dir).expect("the filler folder builds");
+    for i in 0..1234 {
+        let percorso = dir.join(format!("Documento_{i:04}.docx"));
+        std::fs::write(&percorso, b"seed").expect("the seed writes");
+        percorsi.push(percorso);
+    }
+    percorsi
+}
+
+/// The census run of screen 11: every document resolves - the
+/// fourteen named rows carry the census times (integer-ms honesty,
+/// RB-7: 18.6 becomes 19), the fillers run at 4.
+fn corpo_single_completato() -> CorpoDelWorker {
+    Arc::new(|rx, a_casa: std::sync::mpsc::Sender<ToUi>, ctx| {
+        std::thread::spawn(move || {
+            for piano in rx {
+                for (i, _) in piano.entries.iter().enumerate() {
+                    let ms: u128 = if i < 14 {
+                        [19_u128, 16, 9, 8, 6, 6, 5, 5, 4, 4, 4, 4, 3, 3][i]
+                    } else {
+                        4
+                    };
+                    let _ = a_casa.send(ToUi::Event(BatchEvent::Converted {
+                        index: i,
+                        pages: 2,
+                        ms,
+                    }));
+                }
+                let righe = piano
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, voce)| batch::FileReport {
+                        input: voce.input.clone(),
+                        status: batch::FileStatus::Converted {
+                            pages: 2,
+                            ms: if i < 14 {
+                                [19_u128, 16, 9, 8, 6, 6, 5, 5, 4, 4, 4, 4, 3, 3][i]
+                            } else {
+                                4
+                            },
+                        },
+                        decision: engine::FallbackDecision::Convert,
+                    })
+                    .collect();
+                let _ = a_casa.send(ToUi::Report(batch::BatchReport {
+                    rows: righe,
+                    merged: None,
+                }));
+                ctx.request_repaint();
+            }
+        });
+    })
 }
 
 /// A worker body that resolves the whole census at once (the summary

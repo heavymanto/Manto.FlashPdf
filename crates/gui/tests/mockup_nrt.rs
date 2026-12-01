@@ -249,23 +249,21 @@ fn nrt_modal_confirm_clear() {
         "the dialog speaks the 480 max width (got {}): {largo:?}",
         largo.width()
     );
-    // The warn square: 44x44.
-    let quadrato = riempiti(&out)
+    // C4 (CLAUDE 14:17): the classic window - the header icon 18x18
+    // (the old 44x44 warn square left with the big-icon layout).
+    let icona = riempiti(&out)
         .into_iter()
-        .find(|(r, _)| quasi(r.width(), 44.0, 5.0) && quasi(r.height(), 44.0, 5.0));
-    assert!(
-        quadrato.is_some(),
-        "the 44 px warn square paints (light-03)"
-    );
-    // The doors: 44 tall.
+        .find(|(r, _)| quasi(r.width(), 18.0, 3.0) && quasi(r.height(), 18.0, 3.0));
+    assert!(icona.is_some(), "the 18 px header icon paints (C4)");
+    // The doors: 40 tall (the classic footer).
     let porte: Vec<Rect> = riempiti(&out)
         .into_iter()
         .map(|(r, _)| r)
-        .filter(|r| quasi(r.height(), 44.0, 5.0) && r.width() > 80.0)
+        .filter(|r| quasi(r.height(), 40.0, 5.0) && r.width() > 60.0)
         .collect();
     assert!(
         porte.len() >= 2,
-        "the Cancel and Clear doors are 44 tall: {porte:?}"
+        "the Cancel and Clear doors are 40 tall (C4): {porte:?}"
     );
 }
 

@@ -27,7 +27,107 @@ impl Finestra {
                 self.collage_uscita(ui);
                 self.collage_toast(ui);
                 self.collage_about(ui);
+                self.collage_next(ui);
             });
+    }
+
+    /// Column 4 (census 07, group 4): the WIZARD NEXT law of C2
+    /// (CLAUDE 14:17) - the dark tooltip pill over the disabled gray
+    /// door, the enabled light-blue one beside.
+    fn collage_next(&self, ui: &mut egui::Ui) {
+        registro::registra(
+            "4",
+            Rect::from_min_size(Pos2::new(48.0, 507.69), Vec2::new(1184.0, 150.0)),
+        );
+        parola(
+            ui,
+            "4.1",
+            Rect::from_min_size(Pos2::new(48.0, 507.69), Vec2::new(1184.0, 15.0)),
+            "WIZARD \u{AB}NEXT\u{BB} \u{2014} DISABLED (GREY + TOOLTIP ON HOVER) \u{B7} ENABLED (LIGHT BLUE)",
+            egui::FontId::new(12.0, egui::FontFamily::Name("Inter-SemiBold".into())),
+            self.token.muted,
+        );
+        // The chrome card (census 4.2): radius 14.
+        let card = Rect::from_min_size(Pos2::new(48.0, 536.69), Vec2::new(1184.0, 121.0));
+        ui.painter().rect_filled(card, 14.0, self.token.chrome);
+        registro::registra("4.2", card);
+        // The disabled sample group (census 4.2.1): the tooltip pill
+        // and the door.
+        registro::registra(
+            "4.2.1",
+            Rect::from_min_size(Pos2::new(73.0, 557.69), Vec2::new(176.5, 79.0)),
+        );
+        // The tooltip pill (census 4.2.1.1): the dark #1F242C card,
+        // radius 6, the light word centered.
+        let pill = Rect::from_min_size(Pos2::new(73.0, 557.69), Vec2::new(176.5, 27.0));
+        ui.painter()
+            .rect_filled(pill, 6.0, Color32::from_rgb(31, 36, 44));
+        let gallea_pill = ui.fonts(|fonti| {
+            fonti.layout_no_wrap(
+                self.tr.add_to_continue().to_owned(),
+                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                Color32::from_rgb(241, 243, 247),
+            )
+        });
+        ui.painter().galley(
+            Pos2::new(
+                pill.center().x - gallea_pill.size().x / 2.0,
+                pill.center().y - gallea_pill.size().y / 2.0,
+            ),
+            gallea_pill,
+            Color32::from_rgb(241, 243, 247),
+        );
+        registro::registra("4.2.1.1", pill);
+        // The disabled door (census 4.2.1.2) - the same porta_next
+        // of the bar, gray with its live hover tooltip, scoped at
+        // its absolute census seat.
+        let mut risposta_dis = None;
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                Pos2::new(162.17, 592.69),
+                Vec2::new(87.33, 44.0),
+            )),
+            |ui| {
+                risposta_dis = Some(self.porta_next(ui, false, self.tr.add_to_continue()));
+            },
+        );
+        if let Some(risposta) = risposta_dis {
+            registro::registra("4.2.1.2", risposta.rect);
+            registro::registra(
+                "4.2.1.2.1",
+                Rect::from_min_size(
+                    Pos2::new(
+                        risposta.rect.right() - 33.1,
+                        risposta.rect.center().y - 8.05,
+                    ),
+                    Vec2::new(16.0, 16.0),
+                ),
+            );
+        }
+        // The enabled door (census 4.2.2): the light-blue state.
+        let mut risposta_ab = None;
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(Rect::from_min_size(
+                Pos2::new(313.5, 592.69),
+                Vec2::new(87.75, 44.0),
+            )),
+            |ui| {
+                risposta_ab = Some(self.porta_next(ui, true, self.tr.add_to_continue()));
+            },
+        );
+        if let Some(risposta) = risposta_ab {
+            registro::registra("4.2.2", risposta.rect);
+            registro::registra(
+                "4.2.2.1",
+                Rect::from_min_size(
+                    Pos2::new(
+                        risposta.rect.right() - 33.1,
+                        risposta.rect.center().y - 8.05,
+                    ),
+                    Vec2::new(16.0, 16.0),
+                ),
+            );
+        }
     }
 
     /// Column 1: the Output panel in its doc variant (no Mode

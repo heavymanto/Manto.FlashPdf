@@ -382,7 +382,11 @@ impl Catalog {
     pub fn bottom_pdfs(&self, n: usize, secondi: &str) -> String {
         match n {
             1 => format!("1 {} {secondi}", self.pick("PDF in", "PDF in")),
-            n => format!("{n} {} {secondi}", self.pick("PDFs in", "PDF in")),
+            n => format!(
+                "{} {} {secondi}",
+                migliaia(n),
+                self.pick("PDFs in", "PDF in")
+            ),
         }
     }
 
@@ -989,9 +993,10 @@ impl Catalog {
 
     /// The auto-advance note of the converting step.
     pub fn auto_next(&self) -> &'static str {
+        // C3 (CLAUDE 14:17): the text changed with the tooltip law.
         self.pick(
-            "Opens automatically when done",
-            "Si apre automaticamente al termine",
+            "Opens automatically when the conversion finishes",
+            "Si apre automaticamente al termine della conversione",
         )
     }
 
@@ -1006,12 +1011,12 @@ impl Catalog {
     }
 
     /// The busy word of the single-screen status bar when the worker
-    /// count is known (census 06: «Converting with 8 threads.»).
+    /// count is known (census 06: «Converting with 8 threads…»).
     pub fn status_converting_threads(&self, n: u8) -> String {
         format!(
             "{} {n} {}",
             self.pick("Converting with", "Conversione con"),
-            self.pick("threads.", "thread.")
+            self.pick("threads\u{2026}", "thread\u{2026}")
         )
     }
 

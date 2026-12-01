@@ -176,9 +176,10 @@ fn the_first_step_is_one_drop_zone_between_the_bars() {
     let testi_passo = testi(&out);
     let barra = riferimento_barra(&testi_passo);
     let (titolo, corpo) = esatto(&testi_passo, "Drop Word documents here");
-    // The navigation bar below (the step carries no Back door since
-    // the fidelity round - the hint is the bar's left anchor).
-    let indietro = contiene(&testi_passo, "Add documents to continue");
+    // The navigation bar below (C1, CLAUDE 14:17: the Back door left
+    // the step, the hint left the bar for a tooltip) - the state
+    // label is the bar's left anchor now.
+    let indietro = contiene(&testi_passo, "Ready");
     assert_eq!(
         corpo, 32.0,
         "the drop title wears the 32 px hero body (§5.1)"
@@ -194,6 +195,15 @@ fn the_first_step_is_one_drop_zone_between_the_bars() {
         "the drop zone sits above the navigation bar ({} vs {})",
         titolo.top(),
         indietro.top()
+    );
+    // C3: the hint is a TOOLTIP on the disabled Next - it never
+    // paints as a bar text anymore.
+    assert!(
+        !testi_passo
+            .iter()
+            .any(|(t, _, _)| t.contains("Add documents to continue")),
+        "the hint left the bar (C3): {:?}",
+        testi_passo.iter().map(|(t, _, _)| t).collect::<Vec<_>>()
     );
     // No input row and no table: the words of the Single screen's
     // toolbar and of the review never paint here (the step indicator

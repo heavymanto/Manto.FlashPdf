@@ -664,9 +664,15 @@ fn the_bottom_bar_speaks_the_phases() {
     }
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
-    for atteso in ["Completed", "Open output folder", "New batch"] {
+    for atteso in [
+        "Completed",
+        "Open output folder",
+        "New batch",
+        "Convert again",
+        "Export report",
+    ] {
         assert!(
-            testi.iter().any(|t| t == atteso),
+            testi.iter().any(|t| t.contains(atteso)),
             "the done bar carries {atteso:?}: {testi:?}"
         );
     }
