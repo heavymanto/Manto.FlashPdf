@@ -360,10 +360,12 @@ fn a_failed_move_blocks_the_run() {
 }
 
 #[test]
-fn clear_all_asks_only_with_unconverted_documents() {
-    // Section 8.3: Clear all asks "Remove <n> documents from the
-    // list?" only when the list still carries UNCONVERTED documents;
-    // over a completed run it walks silently.
+fn clear_all_always_asks_but_new_batch_walks_over_a_completed_run() {
+    // Section 8.3 wrote a silence over completed lists; the user's
+    // review (twice - 29 nov and 01/12/2026) walked it back: Clear
+    // all emptied everything and kicked back to the home with no way
+    // back. The door now ALWAYS asks - the start-over silence
+    // belongs to the New batch word alone.
     let d = Scratch::new("chiede-lista");
     let percorsi: Vec<_> = ["a.docx", "b.docx"].iter().map(|n| d.docx(n)).collect();
     let mut session = Session::new(options());
@@ -387,7 +389,7 @@ fn clear_all_asks_only_with_unconverted_documents() {
     assert_eq!(f.session().rows().len(), 0, "the list left");
     assert!(!f.conferma_aperta(), "the modal closed");
 
-    // A completed run: no ask, the door walks.
+    // A completed run: Clear all STILL asks (the user's review).
     let mut session = Session::new(options());
     session.add_paths(&percorsi).expect("the add plans");
     let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo_veloce());
@@ -406,8 +408,33 @@ fn clear_all_asks_only_with_unconverted_documents() {
     }
     f.svuota_lista();
     assert!(
+        f.conferma_aperta(),
+        "a completed list asks too (the user's review, twice)"
+    );
+    f.conferma_rimozione_lista();
+    assert_eq!(f.session().rows().len(), 0, "the list left");
+
+    // New batch over a completed run: the explicit start-over word
+    // walks silently (§8.3 keeps its one silence).
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo_veloce());
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    f.converti(&ctx);
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(10),
+            "the scripted run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    f.nuovo_batch();
+    assert!(
         !f.conferma_aperta(),
-        "a completed list leaves without asking"
+        "the New batch word walks over a completed run (§8.3)"
     );
     assert_eq!(f.session().rows().len(), 0, "the list left");
 }

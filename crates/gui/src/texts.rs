@@ -1366,25 +1366,27 @@ impl Catalog {
         }
     }
 
-    /// The document-count header of the textual report.
-    pub fn report_documents(&self, totale: usize) -> String {
+    /// The CSV header of the conversion report: the PIPE divides -
+    /// the commas and the semicolons live inside the descriptions
+    /// (the user's review, 01/12/2026).
+    pub fn report_csv_header(&self) -> String {
         match self.lang {
-            Lang::En => format!("Documents: {}", migliaia(totale)),
-            Lang::It => format!("Documenti: {}", migliaia(totale)),
+            Lang::En => "n|file|status|ms|note".to_owned(),
+            Lang::It => "n|file|stato|ms|nota".to_owned(),
         }
     }
 
-    /// The totals line of the textual report.
-    pub fn report_totals(&self, convertiti: usize, falliti: usize, fallback: usize) -> String {
+    /// The totals row of the CSV report.
+    pub fn report_csv_totals(&self, convertiti: usize, falliti: usize, fallback: usize) -> String {
         match self.lang {
             Lang::En => format!(
-                "Outcome: {} converted, {} failed, {} with fallback",
+                "totals|{} converted|{} failed|{} with fallback",
                 migliaia(convertiti),
                 migliaia(falliti),
                 migliaia(fallback)
             ),
             Lang::It => format!(
-                "Esito: {} convertiti, {} falliti, {} con fallback",
+                "totali|{} convertiti|{} falliti|{} con fallback",
                 migliaia(convertiti),
                 migliaia(falliti),
                 migliaia(fallback)
@@ -1392,16 +1394,16 @@ impl Catalog {
         }
     }
 
-    /// The merge line of the textual report.
-    pub fn report_merged(&self, file: &str, documenti: usize, pagine: usize) -> String {
+    /// The merge row of the CSV report.
+    pub fn report_csv_merged(&self, file: &str, documenti: usize, pagine: usize) -> String {
         match self.lang {
             Lang::En => format!(
-                "Merged PDF: {file} ({} documents, {} pages)",
+                "merge|{file}|{} documents|{} pages",
                 migliaia(documenti),
                 migliaia(pagine)
             ),
             Lang::It => format!(
-                "PDF unito: {file} ({} documenti, {} pagine)",
+                "unione|{file}|{} documenti|{} pagine",
                 migliaia(documenti),
                 migliaia(pagine)
             ),

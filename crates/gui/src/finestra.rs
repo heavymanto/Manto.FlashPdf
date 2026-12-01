@@ -42,7 +42,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
 use batch::{BatchEvent, BatchPlan, Progress};
-use eframe::egui::{self, Align2, Color32, Context};
+use eframe::egui::{self, Align2, Color32, Context, Vec2};
 
 use engine::{Engine, EngineOptions};
 
@@ -316,6 +316,11 @@ pub struct Finestra {
     /// The move to the Recycle Bin in flight (census 10): the mover
     /// thread owns the files, the UI drains the events.
     spostamento: Option<Spostamento>,
+    /// The drag offset of the modal window (the user's review,
+    /// 01/12/2026: «fisso, non draggabile»): the header drag moves
+    /// the whole classic window; it resets when a modal opens and
+    /// survives the confirm→moving morph (same window).
+    trascina_modale: Vec2,
     /// The Recycle Bin mover (ADR-0020): injectable, the production
     /// body calls the trash crate.
     spostatore: SpostatoreNelCestino,
@@ -444,6 +449,7 @@ impl Finestra {
             thread_lavoratori: None,
             versione_mockup: None,
             spostamento: None,
+            trascina_modale: Vec2::ZERO,
             spostatore: Arc::new(sposta_nel_cestino),
             preferenze: Settings::DEFAULT,
             percorso_impostazioni: Settings::path(),
@@ -586,6 +592,7 @@ impl Finestra {
             && let Destinazione::Cartella(cartella) = &self.preferenze.destination
             && !pdf_primo_livello(cartella).is_empty()
         {
+            self.trascina_modale = Vec2::ZERO;
             self.conferma = Some(Conferma::ChiarisciDestinazione {
                 cartella: cartella.clone(),
             });
@@ -644,6 +651,14 @@ impl Finestra {
             totale,
             eventi: rx,
         });
+        // The morph, not the rebirth: the SAME window (the shared
+        // egui id) swaps its content from the ask to the progress -
+        // and the repaint lands the swap in the very next frame,
+        // before the mover's first file (the shell call takes its
+        // second: the old law let the window sit dark that long -
+        // the user's review, 01/12/2026: «sparisce per un secondo e
+        // poi riappare»).
+        ctx.request_repaint();
     }
 
     /// Whether the Recycle-Bin move is still in flight (the moving
@@ -778,20 +793,10 @@ impl Finestra {
         }
     }
 
-    /// The New batch door (§8.3): the list empties, the phase starts
-    /// over, the run memory goes. The options stay - they shape the
-    /// NEXT adds.
-    /// The New batch door (§8.3): over a completed run it empties at
-    /// once; over a list that still carries unconverted documents it
-    /// asks first.
+    /// The New batch door (§8.3): over a COMPLETED run it empties at
+    /// once - an explicit start-over word - while a list that still
+    /// carries unconverted documents asks first.
     pub fn nuovo_batch(&mut self) {
-        self.svuota_lista();
-    }
-
-    /// The Clear all door of the review (§8.3): the same law as New
-    /// batch - ask while unconverted documents would leave, walk
-    /// silently over a completed list.
-    pub fn svuota_lista(&mut self) {
         let non_convertiti = self.session.rows().iter().any(|riga| {
             matches!(
                 riga.status,
@@ -799,12 +804,28 @@ impl Finestra {
             )
         });
         if non_convertiti {
+            self.trascina_modale = Vec2::ZERO;
             self.conferma = Some(Conferma::SvuotaLista {
                 documenti: self.session.rows().len(),
             });
         } else {
             self.svuota_davvero();
         }
+    }
+
+    /// The Clear all door of the review: it ALWAYS asks (the user's
+    /// review, twice - 29 nov and 01/12/2026: the §8.3 silence over a
+    /// completed list emptied everything and kicked back to the home
+    /// with no way back; the start-over silence belongs to the New
+    /// batch word alone). An empty list has nothing to ask about.
+    pub fn svuota_lista(&mut self) {
+        if self.session.rows().is_empty() {
+            return;
+        }
+        self.trascina_modale = Vec2::ZERO;
+        self.conferma = Some(Conferma::SvuotaLista {
+            documenti: self.session.rows().len(),
+        });
     }
 
     /// The Remove door of the §8.3 modal: the list leaves.
@@ -1089,6 +1110,7 @@ impl Finestra {
             && let Destinazione::Cartella(cartella) = &self.preferenze.destination
             && !pdf_primo_livello(cartella).is_empty()
         {
+            self.trascina_modale = Vec2::ZERO;
             self.conferma = Some(Conferma::ChiarisciDestinazione {
                 cartella: cartella.clone(),
             });
@@ -1279,9 +1301,21 @@ impl Finestra {
         };
         #[cfg(windows)]
         {
-            let _ = std::process::Command::new("explorer")
-                .arg(format!("/select,{}", percorso.display()))
-                .spawn();
+            use std::os::windows::process::CommandExt;
+            // The target may have left (a failed run, a move): the
+            // parent folder still opens.
+            if percorso.exists() {
+                // `/select` wants its own quoted argument: explorer's
+                // command line is not the shell's, and a path with
+                // spaces - or a missing file - made it fall back to
+                // the default folder (the user's review, 01/12/2026:
+                // «open output folder apre il desktop»).
+                let _ = std::process::Command::new("explorer")
+                    .raw_arg(format!("/select,\"{}\"", percorso.display()))
+                    .spawn();
+            } else if let Some(cartella) = percorso.parent().filter(|p| p.exists()) {
+                let _ = std::process::Command::new("explorer").arg(cartella).spawn();
+            }
         }
         #[cfg(not(windows))]
         {
@@ -2677,13 +2711,20 @@ impl Finestra {
                     });
                 // The classic window (C4, CLAUDE 14:17): 480 wide,
                 // radius 12, NO padding - the header, the body and
-                // the footer own their chrome.
+                // the footer own their chrome. The SAME egui id the
+                // moving modal speaks (the user's review, 01/12/2026:
+                // the confirm closed and the moving one was BORN a
+                // second later, bigger - one window must MORPH); the
+                // anchor carries the header drag.
                 let risposta_dialogo = egui::Window::new("conferma")
                     .title_bar(false)
                     .collapsible(false)
                     .resizable(false)
                     .min_width(480.0)
-                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .anchor(
+                        egui::Align2::CENTER_CENTER,
+                        [self.trascina_modale.x, self.trascina_modale.y],
+                    )
                     .frame(
                         egui::Frame::NONE
                             .fill(self.token.card)
@@ -2713,6 +2754,7 @@ impl Finestra {
                                 self.tr.confirm_clear_title(),
                                 true,
                             );
+                            self.trascina_da_testata(ui, rett_testata);
                             // The body (census 4.1.2): 134 tall.
                             let contati = pdf_primo_livello(&cartella).len();
                             let corpo_top = rett_testata.bottom();
@@ -2871,6 +2913,7 @@ impl Finestra {
                                 &self.tr.confirm_remove_title(documenti),
                                 true,
                             );
+                            self.trascina_da_testata(ui, rett_testata);
                             // The body (census 4.1.2): the text alone.
                             let corpo_top = rett_testata.bottom();
                             let (_ritt, _) = ui
@@ -2984,13 +3027,20 @@ impl Finestra {
         // §8.2 word was spoken - the PDFs leave on their OWN thread
         // and the dialog shows the progress. Cancel is DISABLED, Esc
         // does nothing, the dialog closes by itself at the end and
-        // the run starts.
-        if let Some(spostamento) = &self.spostamento {
-            let (fatti, totale) = (spostamento.fatti, spostamento.totale);
-            // The veil over the whole screen (the same law of the
-            // confirmations).
+        // the run starts. The window speaks the SAME egui id and the
+        // SAME veil as the confirm that spoke the word: one classic
+        // window that MORPHS from the ask to the progress (the
+        // user's review, 01/12/2026: two windows - the first closed,
+        // a dark second, then a BIGGER one reborn - «molto brutto»).
+        let spostamento_attivo = self
+            .spostamento
+            .as_ref()
+            .map(|spostamento| (spostamento.fatti, spostamento.totale));
+        if let Some((fatti, totale)) = spostamento_attivo {
+            // The veil over the whole screen (the same law - and the
+            // same AREA - of the confirmations).
             let schermo = ctx.screen_rect();
-            egui::Area::new(egui::Id::new("velario-spostamento"))
+            egui::Area::new(egui::Id::new("velario"))
                 .order(egui::Order::Middle)
                 .fixed_pos(schermo.min)
                 .interactable(true)
@@ -3003,12 +3053,15 @@ impl Finestra {
                     );
                     crate::finestra::registro::registra("4", rett);
                 });
-            let risposta_dialogo = egui::Window::new("spostamento")
+            let risposta_dialogo = egui::Window::new("conferma")
                 .title_bar(false)
                 .collapsible(false)
                 .resizable(false)
                 .min_width(480.0)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .anchor(
+                    egui::Align2::CENTER_CENTER,
+                    [self.trascina_modale.x, self.trascina_modale.y],
+                )
                 .frame(
                     egui::Frame::NONE
                         .fill(self.token.card)
@@ -3037,6 +3090,7 @@ impl Finestra {
                         self.tr.confirm_clear_title(),
                         false,
                     );
+                    self.trascina_da_testata(ui, rett_testata);
                     // The body (census 4.1.2): 175 tall.
                     let corpo_top = rett_testata.bottom();
                     let (_ritt, _) =
@@ -4086,23 +4140,33 @@ impl Finestra {
                                 egui::Stroke::new(1.0_f32, self.token.border),
                                 egui::StrokeKind::Inside,
                             );
-                            let rett_icona = egui::Rect::from_min_size(
-                                egui::pos2(rett_campo.left() + 13.0, rett_campo.top() + 13.0),
-                                egui::vec2(16.0, 16.0),
-                            );
-                            tratto::cartella(pittore, rett_icona, self.token.muted);
                             // The census trees differ: the wizard
                             // numbers the ICON 2.2.3.2.1; the single
-                            // screen carries no icon id at all (its
-                            // path IS 2.2.2.3.2.1, the Choose .2).
+                            // screen carries NO icon at all (its
+                            // census 2.2.2.3.2 speaks only the path
+                            // and the Choose door) - painting it
+                            // anyway sat the path ON the icon (the
+                            // user's review, 01/12/2026: «il path
+                            // sembra sovrapposto»).
                             if !single {
+                                let rett_icona = egui::Rect::from_min_size(
+                                    egui::pos2(rett_campo.left() + 13.0, rett_campo.top() + 13.0),
+                                    egui::vec2(16.0, 16.0),
+                                );
+                                tratto::cartella(pittore, rett_icona, self.token.muted);
                                 crate::finestra::registro::registra(
                                     &format!("{base}.3.2.1"),
                                     rett_icona,
                                 );
                             }
                             // The mono path: the box is the law, the
-                            // galley rides clipped inside.
+                            // galley rides clipped inside. The CLIP
+                            // speaks the galley's own height - the
+                            // census 14-tall textRect is the DOM line
+                            // box, and clipping the ink at 14 cropped
+                            // the JetBrains ascenders and descenders
+                            // ~2 top and bottom (the same review: «si
+                            // legge male»).
                             let rett_percorso = egui::Rect::from_min_size(
                                 egui::pos2(
                                     rett_campo.left() + if single { 13.0 } else { 37.0 },
@@ -4122,7 +4186,17 @@ impl Finestra {
                             } else {
                                 rett_percorso.left()
                             };
-                            pittore.with_clip_rect(rett_percorso).galley(
+                            let clip_percorso = egui::Rect::from_min_size(
+                                egui::pos2(
+                                    rett_percorso.left(),
+                                    rett_percorso.center().y - gallea_percorso.size().y / 2.0,
+                                ),
+                                egui::vec2(
+                                    rett_percorso.width(),
+                                    gallea_percorso.size().y.max(14.0),
+                                ),
+                            );
+                            pittore.with_clip_rect(clip_percorso).galley(
                                 egui::pos2(
                                     x,
                                     rett_percorso.center().y - gallea_percorso.size().y / 2.0,
@@ -4525,31 +4599,37 @@ impl Finestra {
     /// long sentences run 4% narrow): the words ride SemiBold, the
     /// spaces a hair larger, the « · » separator smaller - the eye
     /// reads nothing, the boxes land (§7: the box is the law).
-    /// The textual report of the resolved run (RB-6, GUI-side): one
-    /// line per document - the outcome, the time, the fallback
-    /// reason or the typed failure - plus the totals and the merge
-    /// summary. The Export door saves it.
+    /// The textual report of the resolved run (RB-6, GUI-side): a
+    /// CSV table with the PIPE as the divider - the commas and the
+    /// semicolons live inside the descriptions, so they cannot
+    /// divide (the user's review, 01/12/2026: «il file è
+    /// incomprensibile, almeno fallo in csv»). One row per document
+    /// (the number, the name, the outcome, the time, the note) plus
+    /// the totals and the merge summary. The Export door saves it.
     pub fn report_testuale(&self) -> String {
         let mut righe: Vec<String> = Vec::new();
         righe.push(format!(
-            "{} - {}",
+            "{}|{}",
             crate::texts::TITLE,
             self.versione_parlata()
         ));
-        righe.push(String::new());
-        righe.push(self.tr.report_documents(self.session.rows().len()));
+        righe.push(self.tr.report_csv_header());
         for (i, riga) in self.session.rows().iter().enumerate() {
             let esito = self.tr.row_status(&riga.status);
-            let tempo = riga
-                .ms
-                .map(|ms| format!(" - {:.1} ms", ms as f64))
-                .unwrap_or_default();
-            let motivo = match (&riga.reason, &riga.status) {
-                (Some(motivo), _) => format!(" - {motivo}"),
-                (None, crate::core::RowStatus::Failed(errore)) => format!(" - {errore}"),
+            let tempo = riga.ms.map(|ms| ms.to_string()).unwrap_or_default();
+            let nota = match (&riga.reason, &riga.status) {
+                (Some(motivo), _) => motivo.clone(),
+                (None, crate::core::RowStatus::Failed(errore)) => errore.clone(),
                 _ => String::new(),
             };
-            righe.push(format!("{}. {} - {esito}{tempo}{motivo}", i + 1, riga.name));
+            righe.push(format!(
+                "{}|{}|{}|{}|{}",
+                i + 1,
+                riga.name,
+                esito,
+                tempo,
+                nota
+            ));
         }
         let avanzamento = self.session.progress();
         let con_fallback = self
@@ -4558,18 +4638,18 @@ impl Finestra {
             .iter()
             .filter(|riga| riga.reason.is_some())
             .count();
-        righe.push(String::new());
-        righe.push(
-            self.tr
-                .report_totals(avanzamento.converted, avanzamento.failed, con_fallback),
-        );
+        righe.push(self.tr.report_csv_totals(
+            avanzamento.converted,
+            avanzamento.failed,
+            con_fallback,
+        ));
         if let Some((file, pagine)) = avanzamento.merged {
             let nome = self
                 .rivela
                 .as_ref()
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            righe.push(self.tr.report_merged(&nome, file, pagine));
+            righe.push(self.tr.report_csv_merged(&nome, file, pagine));
         }
         righe.join("\n")
     }
@@ -4579,7 +4659,7 @@ impl Finestra {
     fn salva_report(&mut self, report: String) {
         #[cfg(windows)]
         if let Some(percorso) = rfd::FileDialog::new()
-            .set_file_name("conversion-report.txt")
+            .set_file_name("conversion-report.csv")
             .save_file()
             && let Err(errore) = std::fs::write(&percorso, report.as_bytes())
         {
@@ -4588,6 +4668,21 @@ impl Finestra {
         #[cfg(not(windows))]
         {
             let _ = report;
+        }
+    }
+
+    /// The header drag of the classic modal window (the user's
+    /// review, 01/12/2026: «fisso, non draggabile»): dragging the
+    /// chrome header moves the whole window - the offset rides the
+    /// shared anchor and survives the confirm→moving morph.
+    fn trascina_da_testata(&mut self, ui: &mut egui::Ui, rett_testata: egui::Rect) {
+        let risposta = ui.interact(
+            rett_testata,
+            egui::Id::new("trascina-modale"),
+            egui::Sense::drag(),
+        );
+        if risposta.dragged() {
+            self.trascina_modale += risposta.drag_delta();
         }
     }
 

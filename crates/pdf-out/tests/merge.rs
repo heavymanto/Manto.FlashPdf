@@ -28,7 +28,8 @@ mod support;
 use mantoconvert_units::Twips;
 use pdf_out::{
     Color, Metadata, PdfOutError, PlacedGlyph, PlacedRun, RenderDocument, RenderFont,
-    RenderImagePixels, RenderImageXObject, RenderLine, RenderPage, RenderTextbox, merge, render,
+    RenderImagePixels, RenderImageXObject, RenderLine, RenderMath, RenderMathAtom, RenderPage,
+    RenderTextbox, merge, render,
 };
 
 use support::{FaceSpec, face_bytes, to_unicode, widths};
@@ -292,4 +293,46 @@ fn the_merged_document_renders_deterministically() {
     let bytes_b = render(&merged_b).expect("the merged document renders");
     assert_eq!(bytes_a, bytes_b, "merge then render is deterministic");
     assert!(bytes_a.starts_with(b"%PDF-"));
+}
+
+#[test]
+fn merge_remaps_the_fonts_of_the_math_atoms() {
+    // The user's merge report (01/12/2026): «the document does not
+    // compose: page 811 (math): font 3 (Calibri-Italic): math atom
+    // glyph 91 is used but has no ToUnicode entry». The math zones
+    // are inline boxes of the line - their atoms carry font indices
+    // of their own, and the merge never walked them: a math face met
+    // after other faces shifted the merged table, the atoms kept
+    // their OLD index and landed on the wrong face (which lacked the
+    // ToUnicode of the used glyph, failing the whole run).
+    let first = one_page_document(11906, &face_a(), 0);
+    let mut second = one_page_document(11906, &face_b(), 0);
+    // One math zone on the page line: its atom references the
+    // document's font 0 (face B) - the merged table shifts it to 1.
+    second.pages[0].lines[0].math.push(RenderMath {
+        atoms: vec![RenderMathAtom {
+            font: 0,
+            size_pt: 12.0,
+            y_size_pt: 12.0,
+            glyph: support::glyph_id(&face_b(), 'B'),
+            text: 'B',
+            x_tw: Twips::new(0),
+            baseline_pt: 0.0,
+        }],
+        bars: Vec::new(),
+        unmapped: Vec::new(),
+        width_tw: Twips::new(240),
+        graft: None,
+    });
+
+    let merged = merge(&[first, second]).expect("the two documents merge");
+    assert_eq!(merged.fonts.len(), 2, "face A and face B stay distinct");
+    let zona = &merged.pages[1].lines[0].math[0];
+    // Face B is the merged font 1: the math atom must point there,
+    // not at the shifted-in face A (the original symptom).
+    assert_eq!(zona.atoms[0].font, 1, "the math atoms remap like the runs");
+    // And the merged document renders: the atom's glyph keeps its
+    // face, its ToUnicode and its /W (the original error).
+    let bytes = render(&merged).expect("the merged document renders");
+    assert!(bytes.starts_with(b"%PDF-"));
 }
