@@ -99,7 +99,8 @@ fn untyped_part_carries_the_octet_stream_fallback() {
         .expect("the untyped part stays in the index");
     assert_eq!(extra.content_type, "application/octet-stream");
     assert_eq!(
-        pkg.read_part("word/extra.bin").expect("the part is readable"),
+        pkg.read_part("word/extra.bin")
+            .expect("the part is readable"),
         b"\x00\x01"
     );
 }
@@ -117,7 +118,8 @@ fn untyped_media_part_opens_and_reads() {
     ]);
     let pkg = ooxml_pkg::Package::from_bytes(&bytes).expect("the untyped media part is tolerated");
     assert_eq!(
-        pkg.read_part("word/media/image1.png").expect("the image reads"),
+        pkg.read_part("word/media/image1.png")
+            .expect("the image reads"),
         b"\x89PNG\r\n\x1a\n"
     );
 }
