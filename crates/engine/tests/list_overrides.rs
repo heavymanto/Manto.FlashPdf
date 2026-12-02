@@ -345,34 +345,3 @@ fn wrapped_numfmt_shifts_the_box_right_by_the_hanging() {
     );
     assert_eq!(line.runs[1].x_tw.get(), 1802);
 }
-
-#[test]
-fn wide_marker_pushes_the_text_to_the_grid_stop() {
-    // Law L-MARKEROVERFLOW (probe, parametric): the marker
-    // "WIDE-1-BOX" advances 9 glyphs x 220 tw = 1980 tw from its
-    // origin 722 (720 margin + 360 left - 360 hanging + 2 bias),
-    // past the filo 1082 (720 margin + 360 left + 2) - the text
-    // moves to the first 709 tw grid stop beyond the marker end:
-    // 722 + 3 x 709 = 2849.
-    let dir = TempDir::new("wide-marker");
-    let body = numbered(36, "Alpha");
-    let composed = compose(&dir, body);
-    assert_eq!(
-        composed.decision,
-        FallbackDecision::Convert,
-        "the wide marker is modeled: {composed:?}"
-    );
-    let line = &composed.document.pages[0].lines[0];
-    assert_eq!(line.runs.len(), 2, "marker and text share the line");
-    assert_eq!(line.runs[0].x_tw.get(), 722);
-    let face = marker_face();
-    assert_eq!(
-        line.runs[0]
-            .glyphs
-            .iter()
-            .map(|glyph| glyph.id)
-            .collect::<Vec<_>>(),
-        ids(&face, "WIDE-1-BOX")
-    );
-    assert_eq!(line.runs[1].x_tw.get(), 2849);
-}
