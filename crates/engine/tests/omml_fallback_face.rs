@@ -61,6 +61,10 @@ fn open_symbol() -> FaceSpec {
         glyphs: Vec::new(),
         kern_pairs: Vec::new(),
         inks: Vec::new(),
+        // The REAL face: the bundled OpenSymbol.ttf declares nameID 6
+        // "OpenSymbol" (verified with fontTools) - the convention
+        // would add a "-Regular" suffix the real font does not carry.
+        postscript_name: Some("OpenSymbol".to_string()),
     }
     .with_glyph('\u{2208}', 1024) // ∈
     .with_glyph('\u{2225}', 1024) // ∥

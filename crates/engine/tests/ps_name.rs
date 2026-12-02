@@ -31,18 +31,18 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 fn the_embedded_font_name_is_the_face_postscript_name() {
     let dir = TempDir::new("ps-name");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
-    let spec = DocxSpec::a4(&[r#"<w:p><w:r><w:t>text</w:t></w:r></w:p>"#])
-        .with_styles(&format!(
-            concat!(
-                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-                r#"<w:styles xmlns:w="{}">"#,
-                r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
-                r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-                r#"<w:sz w:val="22"/></w:rPr></w:rPrDefault>"#,
-                r#"</w:styles>"#,
-            ),
-            support::W_NS
-        ));
+    let spec = DocxSpec::a4(&[r#"<w:p><w:r><w:t>text</w:t></w:r></w:p>"#]).with_styles(&format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    ));
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),

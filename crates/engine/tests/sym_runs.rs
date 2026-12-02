@@ -45,6 +45,9 @@ fn symbol_face() -> FaceSpec {
         glyphs: Vec::new(),
         kern_pairs: Vec::new(),
         inks: Vec::new(),
+        // The REAL face the fixture mimics: the system symbol.ttf
+        // declares nameID 6 "SymbolMT", as the golden LO PDFs emit.
+        postscript_name: Some("SymbolMT".to_string()),
     }
     .with_glyph('\u{F0B7}', 600)
 }

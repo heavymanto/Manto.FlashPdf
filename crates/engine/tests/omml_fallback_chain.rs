@@ -59,6 +59,9 @@ fn open_symbol() -> FaceSpec {
         glyphs: Vec::new(),
         kern_pairs: Vec::new(),
         inks: Vec::new(),
+        // The real face: the bundled OpenSymbol.ttf declares nameID 6
+        // "OpenSymbol" (no -Regular suffix).
+        postscript_name: Some("OpenSymbol".to_string()),
     }
     .with_glyph('\u{2208}', 1024) // ∈
     .with_ink('\u{2208}', 128, 896, -256, 896)
@@ -75,6 +78,9 @@ fn lucida(with_element: bool) -> FaceSpec {
         glyphs: Vec::new(),
         kern_pairs: Vec::new(),
         inks: Vec::new(),
+        // The real face: lucon.ttf declares nameID 6
+        // "LucidaSansUnicode" (as the golden LO PDFs emit).
+        postscript_name: Some("LucidaSansUnicode".to_string()),
     }
     .with_glyph('\u{21a6}', 900) // ↦
     .with_ink('\u{21a6}', 100, 800, -200, 800);

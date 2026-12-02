@@ -33,8 +33,14 @@ mod support;
 use fonts::{FontStore, FontStoreConfig, FontStyle};
 use support::{FontSpec, TempDir, ttf};
 
-const PLAIN: FontStyle = FontStyle { bold: false, italic: false };
-const BOLD: FontStyle = FontStyle { bold: true, italic: false };
+const PLAIN: FontStyle = FontStyle {
+    bold: false,
+    italic: false,
+};
+const BOLD: FontStyle = FontStyle {
+    bold: true,
+    italic: false,
+};
 
 /// Opens a hermetic store (`include_system = false`) on one fixture
 /// directory carrying the given files.

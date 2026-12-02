@@ -101,6 +101,13 @@ pub struct FaceSpec {
     /// ink x0 (the well-behaved-font shape the Liberation metrics
     /// report measured). Empty keeps the legacy empty-outline bytes.
     pub inks: Vec<(char, i16, i16, i16, i16)>,
+    /// The face's nameID 6 (law L-PSNAME, DOCX-NEW causa 14): when
+    /// `None` the name table writer uses the convention
+    /// `{family}-{subfamily}` with spaces stripped; a fixture that
+    /// mimics a REAL font sets the real PostScript name here (the
+    /// system `LiberationSerif-Regular.ttf` declares
+    /// `LiberationSerif`, no suffix).
+    pub postscript_name: Option<String>,
 }
 
 impl FaceSpec {
@@ -121,6 +128,7 @@ impl FaceSpec {
             glyphs: letters,
             kern_pairs: Vec::new(),
             inks: Vec::new(),
+            postscript_name: None,
         }
         .with_glyph(' ', 250)
     }
@@ -178,6 +186,7 @@ impl FaceSpec {
             glyphs: Vec::new(),
             kern_pairs: Vec::new(),
             inks: Vec::new(),
+            postscript_name: None,
         };
         spec = spec.with_glyph(' ', 512);
         for c in ['a', 'b', 'c', 'x'] {
@@ -209,6 +218,11 @@ impl FaceSpec {
             glyphs: Vec::new(),
             kern_pairs: Vec::new(),
             inks: Vec::new(),
+            // The REAL face the fixture mimics: the system
+            // LiberationSerif-Regular.ttf declares nameID 6
+            // "LiberationSerif" (no suffix), as the golden LO PDFs
+            // emit it.
+            postscript_name: Some("LiberationSerif".to_string()),
         };
         for c in ['2', '=', '+'] {
             spec = spec.with_glyph(c, 1024);
@@ -584,18 +598,18 @@ fn maxp_table(num_glyphs: u16) -> Vec<u8> {
 /// A name table with the identity records the store reads: family
 /// (1), subfamily (2), full name (4), PostScript name (6).
 fn name_table(spec: &FaceSpec) -> Vec<u8> {
+    let ps_name = spec.postscript_name.clone().unwrap_or_else(|| {
+        format!(
+            "{}-{}",
+            spec.family.replace(' ', ""),
+            spec.subfamily.replace(' ', "")
+        )
+    });
     let records: Vec<(u16, String)> = vec![
         (1, spec.family.clone()),
         (2, spec.subfamily.clone()),
         (4, format!("{} {}", spec.family, spec.subfamily)),
-        (
-            6,
-            format!(
-                "{}-{}",
-                spec.family.replace(' ', ""),
-                spec.subfamily.replace(' ', "")
-            ),
-        ),
+        (6, ps_name),
     ];
 
     let mut b = Buf::new();

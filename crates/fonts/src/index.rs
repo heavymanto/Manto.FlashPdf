@@ -32,6 +32,8 @@ use crate::types::{
 pub(crate) struct IndexedFace {
     pub family: String,
     pub subfamily: String,
+    /// The face's real PostScript name (nameID 6), law L-PSNAME.
+    pub postscript_name: Option<String>,
     pub style: FontStyle,
     pub metrics: FontMetrics,
     pub path: PathBuf,
@@ -42,6 +44,7 @@ impl IndexedFace {
     fn info(&self) -> FaceInfo {
         FaceInfo {
             subfamily: self.subfamily.clone(),
+            postscript_name: self.postscript_name.clone(),
             style: self.style,
             metrics: self.metrics,
             path: self.path.clone(),
@@ -292,6 +295,7 @@ fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option
         face: IndexedFace {
             family: family.clone(),
             subfamily,
+            postscript_name: name_string(face, ttf_parser::name::name_id::POST_SCRIPT_NAME),
             style: FontStyle {
                 bold: face.is_bold(),
                 italic: face.is_italic(),
