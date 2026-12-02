@@ -5947,6 +5947,51 @@ impl Walk<'_> {
             } else {
                 chunk.text.clone()
             };
+            // DOCX-NEW causa 10 (law L-SMALLCAPS): the small-caps run
+            // uppercases with the originally-lowercase letters at
+            // 0.8x the run size and the originally-uppercase letters
+            // (and the non-letters) at full size (measured on the LO
+            // probe: Tf 9.6 on a 12 pt run, 14.4 on 18 pt). The chunk
+            // splits into same-case segments, each its own
+            // ShapeRun/LineRun pair - the kerning across a segment
+            // boundary is lost (declared lacuna, the letter-case
+            // boundaries). The interplay with `w:caps` (both on) is
+            // unmeasured: `w:caps` wins, the small-caps transform
+            // only fires alone.
+            if props.small_caps.unwrap_or(false) && !props.caps.unwrap_or(false) {
+                let mut segments: Vec<(String, bool)> = Vec::new();
+                for character in text.chars() {
+                    let full = !character.is_lowercase();
+                    let upper = character.to_uppercase().next().unwrap_or(character);
+                    match segments.last_mut() {
+                        Some((segment, segment_full)) if *segment_full == full => {
+                            segment.push(upper);
+                        }
+                        _ => segments.push((upper.to_string(), full)),
+                    }
+                }
+                for (segment, full) in segments {
+                    let segment_size = if full { run_size_pt } else { run_size_pt * 0.8 };
+                    shape_runs.push(ShapeRun {
+                        text: segment,
+                        face: face.clone(),
+                        size_pt: segment_size,
+                        kern: props.kern.is_some_and(|value| value > 0),
+                        tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+                    });
+                    line_runs.push(LineRun {
+                        font: font_index,
+                        size_pt: segment_size,
+                        color: fill_color(props.color),
+                        underline: props.underline.is_some(),
+                        highlight: highlight_color(props.highlight),
+                        baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
+                        units_per_em: table.face_metrics(font_index).units_per_em,
+                        tracking_tw: props.tracking.unwrap_or(0),
+                    });
+                }
+                continue;
+            }
             shape_runs.push(ShapeRun {
                 text,
                 face,

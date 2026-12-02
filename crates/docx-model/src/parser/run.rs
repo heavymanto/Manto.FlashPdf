@@ -883,6 +883,13 @@ pub(crate) fn parse_rpr(
                         run.props.caps = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
+                    // DOCX-NEW causa 10 (law L-SMALLCAPS): the run
+                    // text uppercases with the originally-lowercase
+                    // letters at 0.8x the size.
+                    "w:smallCaps" => {
+                        run.props.small_caps = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:u" => {
                         match scanner.attribute(&element, "w:val")?.as_deref() {
                             Some("single") => run.props.underline = Some(UnderlineStyle::Single),

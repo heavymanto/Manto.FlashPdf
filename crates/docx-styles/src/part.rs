@@ -773,6 +773,11 @@ fn parse_rpr(
                         run.caps = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
+                    // DOCX-NEW causa 10 (law L-SMALLCAPS).
+                    "w:smallCaps" => {
+                        run.small_caps = Some(on_off(scanner, &element)?);
+                        scanner.skip_content(empty)?;
+                    }
                     "w:i" => {
                         run.italic = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;

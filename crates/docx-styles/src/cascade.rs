@@ -144,6 +144,8 @@ pub(crate) struct CascadeRun {
     pub kern: Option<i32>,
     /// All caps (DOCX-NEW causa 8, law L-CAPS).
     pub caps: Option<bool>,
+    /// Small caps (DOCX-NEW causa 10, law L-SMALLCAPS).
+    pub small_caps: Option<bool>,
 }
 
 impl CascadeRun {
@@ -160,6 +162,7 @@ impl CascadeRun {
         self.tracking = higher.tracking.or(self.tracking);
         self.kern = higher.kern.or(self.kern);
         self.caps = higher.caps.or(self.caps);
+        self.small_caps = higher.small_caps.or(self.small_caps);
     }
 
     /// Fold the cascade onto the direct properties of one run and
@@ -194,6 +197,7 @@ impl CascadeRun {
             tracking: direct.tracking.or(self.tracking),
             kern: direct.kern.or(self.kern),
             caps: direct.caps.or(self.caps),
+            small_caps: direct.small_caps.or(self.small_caps),
         }
     }
 }
