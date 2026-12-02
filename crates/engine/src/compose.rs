@@ -1831,11 +1831,34 @@ pub(crate) fn compose_document(
                     NumberSuffix::Space => marker_end + marker.space_tw,
                     NumberSuffix::Nothing => marker_end,
                     NumberSuffix::Tab => {
-                        if marker_end <= left {
-                            left
-                        } else {
+                        // A firstLine level has NO implicit stop - the
+                        // marker zone IS the first line, so the text
+                        // lands on the grid (goldens L2-16 k=2, L4-69
+                        // every level). A hanging level keeps the
+                        // implicit stop at `left` with the measured
+                        // tolerance: the text stays there while the
+                        // pen is inside the FIRST GRID CELL past it -
+                        // the marker's tail overlaps the text (golden
+                        // ai-06: "100.Teschl," renders as one word,
+                        // the pen 772 past `left` 720, the stop past
+                        // it 1440); past the cell the text jumps to
+                        // the first grid stop past the pen (probe
+                        // `probe_c13c_window.py`: pen 760 past the
+                        // 708 cell edge -> 1416).
+                        if resolved
+                            .indent
+                            .is_some_and(|ind| ind.first_line.is_some())
+                        {
                             let k = (marker_end + dts - 1) / dts;
                             k.max(1) * dts
+                        } else {
+                            let cell = (left / dts + 1) * dts;
+                            if marker_end < cell {
+                                left
+                            } else {
+                                let k = (marker_end + dts - 1) / dts;
+                                k.max(1) * dts
+                            }
                         }
                     }
                 };
