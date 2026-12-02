@@ -587,6 +587,18 @@ fn parse_trpr(
                             row.tbl_header = on_off(scanner, &child)?;
                             scanner.skip_content(element_empty)?;
                         }
+                        // DOCX-NEW causa 12 (L-TBLJC-BENIGN): the
+                        // row alignment is INERT on the measured
+                        // carrier (the surgical A/B probe on
+                        // L4-92: removing the 23 instances changes
+                        // nothing in the LO rendering) - it counts
+                        // as skipped transparency under a QUALIFIED
+                        // name (the plain w:jc is the paragraph and
+                        // table alignment elsewhere).
+                        "w:jc" => {
+                            context.note_skipped("w:trPr/w:jc");
+                            scanner.skip_content(element_empty)?;
+                        }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
                             scanner.skip_content(element_empty)?;
@@ -755,6 +767,16 @@ fn parse_tcpr(
                                     VAlign::Top
                                 }
                             };
+                        }
+                        // DOCX-NEW causa 12 (L-TBLJC-BENIGN): the
+                        // no-wrap and hide-mark cell declarations
+                        // are INERT on the measured carrier (the
+                        // A/B probe on L4-92: removing the 25
+                        // instances changes nothing) - skipped
+                        // transparency, never a reason.
+                        "w:noWrap" | "w:hideMark" => {
+                            context.note_skipped(child.name().as_ref());
+                            scanner.skip_content(element_empty)?;
                         }
                         // vAlign, textDirection...: outside the
                         // measured vocabulary (T28k: tcBorders and
