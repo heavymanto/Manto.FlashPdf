@@ -193,24 +193,31 @@ fn shd_with_a_non_clear_val_keeps_the_feature() {
 }
 
 #[test]
-fn autofit_or_missing_layout_keeps_the_feature() {
-    // The census has `tblLayout=fixed` on all 98 tables; a missing
-    // tblPr means content-driven layout (the ECMA default), both
-    // outside the subset.
+fn autofit_with_a_declared_grid_renders_on_the_grid() {
+    // DOCX-NEW causa 11 (law L-AUTOFIT-GRID), re-pin of the old
+    // "autofit keeps the feature" law: a table without
+    // tblLayout=fixed - the element missing OR explicitly autofit -
+    // WITH a declared grid renders ON the grid (measured on the
+    // L2-23 golden: the cell marker sits exactly at the declared
+    // boundary, cumsum 4398tw + margin = 292.10pt). The honest
+    // `Feature::Table` discharges; an empty grid keeps it (the
+    // content-driven autofit algorithm stays out of the perimeter,
+    // declared lacuna). The explicit-autofit flavor follows the
+    // same gate (unmeasured alone, zero solo carriers).
     let autofit = parse_body(&format!(
         r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblLayout w:type="autofit"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(
-        features(&autofit).contains(&&Feature::Table),
-        "autofit is out of the measured vocabulary"
+        !features(&autofit).contains(&&Feature::Table),
+        "an autofit table with a declared grid renders on the grid"
     );
 
     let bare = parse_body(&format!(
         r#"<w:tbl>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(
-        features(&bare).contains(&&Feature::Table),
-        "a table without tblLayout defaults to autofit"
+        !features(&bare).contains(&&Feature::Table),
+        "a table without tblLayout and with a grid renders on the grid"
     );
     // Both still parse: the grid is there in both.
     assert_eq!(first_table(&autofit).grid.len(), 2);
