@@ -84,28 +84,6 @@ impl Finestra {
                 // 1.2 (the steps own 1.2 on the wizard).
                 let single = self.preferenze.layout == Layout::SingleScreen;
                 let id_destro = if single { "1.2" } else { "1.3" };
-                // The B1 law (01/12/2026): the cluster boxes grow half
-                // of the extra width - the census reads 432.45/627 at
-                // 1280 and 512.45/707 at 1440.
-                let base_cluster = if single { 627.0 } else { 432.45 };
-                let largo_cluster = base_cluster + (striscia_barra.width() - 1280.0).max(0.0) * 0.5;
-                crate::finestra::registro::registra(
-                    "1.1",
-                    egui::Rect::from_min_size(
-                        egui::pos2(
-                            striscia_barra.left() + 10.0,
-                            striscia_barra.top() + if single { 6.0 } else { 8.0 },
-                        ),
-                        egui::vec2(largo_cluster, 36.0),
-                    ),
-                );
-                crate::finestra::registro::registra(
-                    id_destro,
-                    egui::Rect::from_min_size(
-                        egui::pos2(striscia_barra.right() - largo_cluster, striscia_barra.top()),
-                        egui::vec2(largo_cluster, if single { 48.0 } else { 52.0 }),
-                    ),
-                );
                 // The manual: the left group (About, selector) and
                 // the language/theme cluster ride a 36-tall band at
                 // y 8 (a 34-tall button centers to y 9, the census
@@ -168,25 +146,22 @@ impl Finestra {
                     egui::pos2(sinistra, striscia_barra.top() + 15.0),
                     egui::pos2(destra, striscia_barra.top() + 37.0),
                 );
-                // The census: the two bar groups ride 432-wide boxes
-                // at the margins (1.1 ends at 442.45, 1.3 starts at
-                // 847.55) - the step group centers in the span they
-                // leave (center 645).
-                let casella = 432.45 + (striscia_barra.width() - 1280.0).max(0.0) * 0.5;
+                // R6: the steps CENTER on the bar content (10..W), as
+                // wide as the room the two groups leave on both sides
+                // (16 of air each) - the mockup's «1fr auto 1fr».
+                let centro = (striscia_barra.left() + 10.0 + striscia_barra.right()) / 2.0;
+                let meta = (centro - (fine_sinistra + 16.0))
+                    .min((bordo_cluster - 16.0) - centro)
+                    .max(0.0);
                 let span_passi = egui::Rect::from_min_max(
-                    egui::pos2(
-                        striscia_barra.left() + 10.0 + casella,
-                        striscia_barra.top() + 15.0,
-                    ),
-                    egui::pos2(
-                        striscia_barra.right() - casella,
-                        striscia_barra.top() + 37.0,
-                    ),
+                    egui::pos2(centro - meta, striscia_barra.top() + 15.0),
+                    egui::pos2(centro + meta, striscia_barra.top() + 37.0),
                 );
+                let mut largo_passi = 0.0;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(mezzo), |ui| {
                     if self.preferenze.layout == Layout::StepByStep {
                         ui.scope_builder(egui::UiBuilder::new().max_rect(span_passi), |ui| {
-                            self.indicatore_dei_passi(ui);
+                            largo_passi = self.indicatore_dei_passi(ui);
                         });
                     }
                     // The drag zone rides the WHOLE strip, OVER the
@@ -208,6 +183,33 @@ impl Finestra {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
                     }
                 });
+                // The two side groups of the census (1.1 and the right
+                // cluster): «1fr auto 1fr» with a gap of 16 - the
+                // single screen has no steps, the two halves split the
+                // content.
+                let contenuto = striscia_barra.width() - 10.0;
+                let largo_cluster = if single {
+                    (contenuto - 16.0) / 2.0
+                } else {
+                    (contenuto - 32.0 - largo_passi) / 2.0
+                };
+                crate::finestra::registro::registra(
+                    "1.1",
+                    egui::Rect::from_min_size(
+                        egui::pos2(
+                            striscia_barra.left() + 10.0,
+                            striscia_barra.top() + if single { 6.0 } else { 8.0 },
+                        ),
+                        egui::vec2(largo_cluster, 36.0),
+                    ),
+                );
+                crate::finestra::registro::registra(
+                    id_destro,
+                    egui::Rect::from_min_size(
+                        egui::pos2(striscia_barra.right() - largo_cluster, striscia_barra.top()),
+                        egui::vec2(largo_cluster, if single { 48.0 } else { 52.0 }),
+                    ),
+                );
             });
         rett_logo
     }
@@ -343,11 +345,9 @@ impl Finestra {
                         let nome = galley_semplice(ui, crate::texts::app_name().to_owned(),
                                 font,
                                 self.token.text);
-                        // The census 1.1.1: 142.86 wide - our
-                        // SemiBold 13 measures ~2 wider than the
-                        // mockup's, the trailing pad shrinks to 6 to
-                        // stay inside the ±2.
-                        let largo_about = 8.0 + 22.0 + 10.0 + nome.size().x + 6.0;
+                        // R6: pad 8, the 22 px square, gap 10, the
+                        // name, pad 8 (the door law checks it).
+                        let largo_about = 8.0 + 22.0 + 10.0 + nome.size().x + 8.0;
                         let (rett, risposta) =
                             ui.allocate_exact_size(egui::vec2(largo_about, 34.0), egui::Sense::click());
                         let pittore = ui.painter();

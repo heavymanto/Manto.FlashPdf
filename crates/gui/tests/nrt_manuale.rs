@@ -210,21 +210,43 @@ fn legge_porte(
     };
     let porta =
         |a: &Atteso| a.nome.starts_with("Pulsante «") || a.nome.starts_with("Pulsante/link «");
-    // The rows: for every parent holding doors, its children that sit
-    // level with one of them (vertical overlap), sorted by x. A gap over
-    // 24 splits a row into chains; non-door siblings (a separator, a
-    // small label) keep the chain going with no delta of their own; a
-    // wide sibling (a flex column) does not - it absorbs.
+    // The rows: for every parent holding doors (shallow parents first,
+    // so a nested row starts from its parent's expected seat), its
+    // children that sit level with one of them, sorted by x. A gap over
+    // 24 splits a row into chains. Non-door members (a separator, a
+    // label, a content box) keep the chain going with no delta of
+    // their own; a «Gruppo di layout» (a flex column) does not - it
+    // absorbs.
     let mut padri: Vec<&str> = censo
         .iter()
         .filter(|a| porta(a))
         .map(|a| a.padre.as_str())
         .collect();
-    padri.sort();
+    padri.sort_by_key(|p| (p.matches('.').count(), p.to_string()));
     padri.dedup();
-    let mut esito = std::collections::HashMap::new();
+    let mut esito: std::collections::HashMap<String, (f64, f64)> = Default::default();
     let mut spostamenti: std::collections::HashMap<String, f64> = Default::default();
+    let profondita = |id: &str| id.matches('.').count();
+    // Every element whose parent moved rides that move (deepest last).
+    let eredita = |esito: &mut std::collections::HashMap<String, (f64, f64)>| {
+        let mut ordinati: Vec<&Atteso> = censo.iter().collect();
+        ordinati.sort_by_key(|a| profondita(&a.id));
+        for a in ordinati {
+            if esito.contains_key(&a.id) {
+                continue;
+            }
+            if let (Some(&(xp, _)), Some(p)) =
+                (esito.get(&a.padre), censo.iter().find(|p| p.id == a.padre))
+            {
+                // The parts of a door have their own law (below).
+                if !porta(p) {
+                    esito.insert(a.id.clone(), (a.x + (xp - p.x), a.lar));
+                }
+            }
+        }
+    };
     for padre in padri {
+        eredita(&mut esito);
         let porte_qui: Vec<&Atteso> = censo
             .iter()
             .filter(|a| a.padre == padre && porta(a))
@@ -233,7 +255,7 @@ fn legge_porte(
             .iter()
             .filter(|a| {
                 a.padre == padre
-                    && (porta(a) || a.lar <= 48.0)
+                    && !a.nome.starts_with("Gruppo di layout")
                     && porte_qui
                         .iter()
                         .any(|d| a.y < d.y + d.alt && a.y + a.alt > d.y)
@@ -241,6 +263,14 @@ fn legge_porte(
             .collect();
         fila.sort_by(|a, b| a.x.total_cmp(&b.x));
         let genitore = censo.iter().find(|p| p.id == padre);
+        // The parent's own move (when an outer row shifted it).
+        let (sp_sx, sp_dx) = genitore
+            .and_then(|p| {
+                esito
+                    .get(&p.id)
+                    .map(|&(x, w)| (x - p.x, x + w - (p.x + p.lar)))
+            })
+            .unwrap_or((0.0, 0.0));
         let mut catene: Vec<Vec<&Atteso>> = Vec::new();
         for a in fila {
             match catene.last_mut() {
@@ -250,10 +280,9 @@ fn legge_porte(
         }
         for g in catene.into_iter().filter(|g| g.iter().any(|a| porta(a))) {
             // The anchor: the side whose inner edge of the parent the
-            // chain sits closer to.
-            // Equal air on both sides: a CENTERED chain - it grows half
-            // to each side (and its parent, when the chain fills it,
-            // grows with it).
+            // chain sits closer to; equal air on both sides is a
+            // CENTERED chain - it grows half to each side (and its
+            // parent, when the chain fills it, grows with it).
             let (sinistra, destra) = genitore.map_or((0.0, f64::INFINITY), |p| {
                 let ultimo = g.last().unwrap();
                 (
@@ -269,15 +298,17 @@ fn legge_porte(
                 .collect();
             let totale: f64 = delte.iter().sum();
             if let (true, Some(p)) = (centrata && sinistra.abs() <= 2.0, genitore) {
-                esito.insert(p.id.clone(), (p.x - totale / 2.0, p.lar + totale));
+                esito
+                    .entry(p.id.clone())
+                    .or_insert((p.x - totale / 2.0, p.lar + totale));
             }
             for (i, a) in g.iter().enumerate() {
                 let x = if centrata {
-                    a.x - totale / 2.0 + delte[..i].iter().sum::<f64>()
+                    a.x + (sp_sx + sp_dx) / 2.0 - totale / 2.0 + delte[..i].iter().sum::<f64>()
                 } else if da_destra {
-                    a.x - delte[i..].iter().sum::<f64>()
+                    a.x + sp_dx - delte[i..].iter().sum::<f64>()
                 } else {
-                    a.x + delte[..i].iter().sum::<f64>()
+                    a.x + sp_sx + delte[..i].iter().sum::<f64>()
                 };
                 esito.insert(a.id.clone(), (x, a.lar + delte[i]));
                 if porta(a) {
@@ -303,6 +334,7 @@ fn legge_porte(
             esito.entry(a.id.clone()).or_insert((a.x + spost, a.lar));
         }
     }
+    eredita(&mut esito);
     esito
 }
 
@@ -716,6 +748,26 @@ fn verifica_su(
             // rides the same galley law at its own 13 px.
             if matches!(schermo, "06" | "11") && atteso.id == "3.1" {
                 if let Some(err) = confronta_stato(atteso, reg[&atteso.id], ctx, 13.0) {
+                    differenze.push(err);
+                }
+                continue;
+            }
+            // R6, the title bar: the two side groups split what the
+            // step group leaves («1fr auto 1fr», gap 16) - our steps
+            // measure with our galleys (A1), each side gives up half
+            // of the difference.
+            if let (true, Some(nostri), Some(passi)) = (
+                passo_barra && (atteso.id == "1.1" || atteso.id == "1.3"),
+                reg.get("1.2"),
+                censo.iter().find(|a| a.id == "1.2"),
+            ) {
+                let delta = nostri.width() as f64 - passi.lar;
+                let mut seduto = atteso.clone();
+                seduto.lar -= delta / 2.0;
+                if atteso.id == "1.3" {
+                    seduto.x += delta / 2.0;
+                }
+                if let Some(err) = confronta(&seduto, &porte, &reg) {
                     differenze.push(err);
                 }
                 continue;

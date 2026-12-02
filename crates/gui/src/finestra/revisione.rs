@@ -348,99 +348,50 @@ impl Finestra {
         largo_interno: f32,
         filtro_cambiato: &mut bool,
     ) {
-        // The header tools ride RIGHT-ANCHORED (the B1 law:
-        // fixed offsets from the card's right edge - the
-        // census reads the same -462.86/-232.86/-115.39 at
-        // 1280 and 1440).
-        {
-            let rett_clear = egui::Rect::from_min_size(
-                egui::pos2(origine.x + largo_interno - 115.39, origine.y + 17.0),
-                egui::vec2(97.39, 36.0),
-            );
-            let pittore = ui.painter();
-            pittore.rect_filled(rett_clear, 8.0, self.token.card);
-            pittore.rect_stroke(
-                rett_clear,
-                8.0,
-                egui::Stroke::new(1.0_f32, self.token.border),
-                egui::StrokeKind::Inside,
-            );
-            let rett_cestone = egui::Rect::from_min_size(
-                egui::pos2(rett_clear.left() + 13.0, rett_clear.center().y - 7.5),
-                egui::vec2(15.0, 15.0),
-            );
-            tratto::cestino(pittore, rett_cestone, self.token.text);
-            let gallea_clear = galley_semplice(
-                ui,
-                self.tr.clear_all().to_owned(),
-                egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                self.token.text,
-            );
-            pittore.testo_centrato_v(
-                rett_clear.left() + 34.0,
-                rett_clear,
-                gallea_clear,
-                self.token.text,
-            );
-            crate::finestra::registro::registra("2.1.1.4", rett_clear);
-            crate::finestra::registro::registra("2.1.1.4.1", rett_cestone);
-            if ui
-                .interact(rett_clear, ui.id().with("clear-all"), egui::Sense::click())
-                .clicked()
-            {
-                // §8.3: the door asks while unconverted
-                // documents would leave.
-                self.svuota_lista();
-            }
+        // The header tools ride RIGHT-ANCHORED (R6: `Porta` -
+        // 36 tall, radius 8, pad 13, the 15 px icon at a gap of 6,
+        // the 13 px label; 18 from the card's inner edge, 10 between).
+        let porta_strumento = |id, testo, icona: super::componenti::Tratto| Porta {
+            sinistra: Some(icona),
+            lato_icona: 15.0,
+            pad: 13.0,
+            altezza: 36.0,
+            raggio: 8.0,
+            corpo: 13.0,
+            bordo: Some(self.token.border),
+            ..Porta::barra(id, testo, self.token.card, self.token.text)
+        };
+        let mut riga = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(egui::Rect::from_min_max(
+                    egui::pos2(origine.x, origine.y + 17.0),
+                    egui::pos2(origine.x + largo_interno - 18.0, origine.y + 53.0),
+                ))
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        riga.spacing_mut().item_spacing.x = 10.0;
+        let clear = self.porta(
+            &mut riga,
+            porta_strumento("2.1.1.4", self.tr.clear_all(), tratto::cestino),
+        );
+        let add = self.porta(
+            &mut riga,
+            porta_strumento("2.1.1.3", self.tr.add_more(), tratto::piu),
+        );
+        if clear.clicked() {
+            // §8.3: the door asks while unconverted documents would
+            // leave.
+            self.svuota_lista();
         }
-        // Add more (census 2.1.1.3): the outlined door with
-        // the plus, 107.47 wide (moved left by the Clear all
-        // door, 01/12/2026).
-        {
-            let rett_add = egui::Rect::from_min_size(
-                egui::pos2(origine.x + largo_interno - 232.86, origine.y + 17.0),
-                egui::vec2(107.47, 36.0),
-            );
-            let pittore = ui.painter();
-            pittore.rect_filled(rett_add, 8.0, self.token.card);
-            pittore.rect_stroke(
-                rett_add,
-                8.0,
-                egui::Stroke::new(1.0_f32, self.token.border),
-                egui::StrokeKind::Inside,
-            );
-            let rett_piu = egui::Rect::from_min_size(
-                egui::pos2(rett_add.left() + 13.0, rett_add.center().y - 7.5),
-                egui::vec2(15.0, 15.0),
-            );
-            tratto::piu(pittore, rett_piu, self.token.text);
-            let gallea_add = galley_semplice(
-                ui,
-                self.tr.add_more().to_owned(),
-                egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                self.token.text,
-            );
-            pittore.testo_centrato_v(
-                rett_piu.right() + 6.0,
-                rett_add,
-                gallea_add,
-                self.token.text,
-            );
-            crate::finestra::registro::registra("2.1.1.3", rett_add);
-            crate::finestra::registro::registra("2.1.1.3.1", rett_piu);
-            if ui
-                .interact(rett_add, ui.id().with("add-more"), egui::Sense::click())
-                .clicked()
-            {
-                self.aggiungi_file();
-            }
+        if add.clicked() {
+            self.aggiungi_file();
         }
         // The filter (census 2.1.1.2): the 220x36 field with
         // the lens inside and the TextEdit riding the rest
         // (moved left by the Clear all door, 01/12/2026).
         {
             let box_filtro = egui::Rect::from_min_size(
-                egui::pos2(origine.x + largo_interno - 462.86, origine.y + 17.0),
+                egui::pos2(add.rect.left() - 10.0 - 220.0, origine.y + 17.0),
                 egui::vec2(220.0, 36.0),
             );
             let pittore = ui.painter();

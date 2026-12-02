@@ -233,7 +233,9 @@ impl Finestra {
     /// (`Documents`, `Convert`, `Summary`) as circles and connecting
     /// lines, derived from the phase. Not clickable, an indicator
     /// only.
-    pub(super) fn indicatore_dei_passi(&self, ui: &mut egui::Ui) {
+    /// Returns the width of the step group (the title bar sizes its
+    /// side groups around it).
+    pub(super) fn indicatore_dei_passi(&self, ui: &mut egui::Ui) -> f32 {
         // The zero-based index of the phase: 0 the review, 1 the
         // conversion, 2 the summary. UX05: the indicator follows the
         // SCREEN (the manual step of Back included), not the derived
@@ -447,5 +449,6 @@ impl Finestra {
                 );
             },
         );
+        largo_gruppo
     }
 }
