@@ -113,3 +113,51 @@ fn missing_settings_part_leaves_the_flag_off() {
         "no settings part: the flag defaults off (the DOCK-ADV shape)"
     );
 }
+
+#[test]
+fn default_tab_stop_is_read_from_settings() {
+    // DOCX-NEW causa 13 (law L-NUMTAB): the default tab grid step of
+    // the numbering tab - the declared `w:defaultTabStop` in twips
+    // (the DOCX-NEW corpus splits between 708 and 720; the parametric
+    // probe measures the grid following the declaration exactly).
+    let docx = docx_with_parts(
+        &body(),
+        &rels_with_settings(),
+        &[(
+            "word/settings.xml",
+            &settings(r#"<w:defaultTabStop w:val="708"/>"#),
+        )],
+    );
+    let package = Package::from_bytes(&docx).expect("open");
+    let document = parse(&package).expect("parse");
+    assert_eq!(
+        document.default_tab_stop,
+        Some(708),
+        "the declared defaultTabStop reaches the document"
+    );
+}
+
+#[test]
+fn default_tab_stop_absent_reads_none() {
+    // A settings part without the declaration (or no part at all)
+    // reads `None` - the caller applies LibreOffice's metric fallback
+    // (1.25 cm = 709 tw, the c9 probe evidence).
+    let docx = docx_with_parts(
+        &body(),
+        &rels_with_settings(),
+        &[("word/settings.xml", &settings(r#"<w:zoom w:percent="100"/>"#))],
+    );
+    let package = Package::from_bytes(&docx).expect("open");
+    let document = parse(&package).expect("parse");
+    assert_eq!(
+        document.default_tab_stop, None,
+        "an absent declaration reads None"
+    );
+    let docx = docx_with_parts(&body(), &rels_empty(), &[]);
+    let package = Package::from_bytes(&docx).expect("open");
+    let document = parse(&package).expect("parse");
+    assert_eq!(
+        document.default_tab_stop, None,
+        "no settings part reads None"
+    );
+}
