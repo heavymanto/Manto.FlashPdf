@@ -30,7 +30,7 @@ mod common;
 
 use common::{docx_bytes, wrap_body};
 use docx_model::parse;
-use docx_model::{Block, Color, Document, Feature, TableWidth, VMerge};
+use docx_model::{Block, Color, Document, Feature, TableAlignment, TableWidth, VMerge};
 use mantoconvert_units::Twips;
 use ooxml_pkg::Package;
 
@@ -244,6 +244,55 @@ fn gridcol_without_width_keeps_the_feature() {
         r#"<w:tbl>{TABLE_PR}<w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(features(&document).contains(&&Feature::Table));
+}
+
+#[test]
+fn tblpr_jc_parses_into_the_alignment_field() {
+    // DOCX-NEW causa 12 (law L-TBLJC), measured on the L2-18
+    // golden (the dedicated alignment document): left/start keep
+    // the border at the box left, center shifts it by
+    // (box - table)/2, right/end align the right edges; start
+    // renders as LEFT and end as RIGHT (golden: start at 77.75
+    // like left, end at 241.35 like right). An unknown value keeps
+    // the honest `Feature::Table` reason.
+    let document = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblW w:w="0" w:type="auto"/><w:jc w:val="center"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert_eq!(
+        first_table(&document).props.alignment,
+        Some(TableAlignment::Center),
+        "a declared center parses into the alignment field"
+    );
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "a known jc value discharges the honest reason"
+    );
+
+    let start = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblW w:w="0" w:type="auto"/><w:jc w:val="start"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert_eq!(
+        first_table(&start).props.alignment,
+        Some(TableAlignment::Left),
+        "start maps to left (measured on the golden)"
+    );
+
+    let end = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblW w:w="0" w:type="auto"/><w:jc w:val="end"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert_eq!(
+        first_table(&end).props.alignment,
+        Some(TableAlignment::Right),
+        "end maps to right (measured on the golden)"
+    );
+
+    let unknown = parse_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblW w:w="0" w:type="auto"/><w:jc w:val="distribute"/></w:tblPr>{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        features(&unknown).contains(&&Feature::Table),
+        "an unknown jc value keeps the honest reason"
+    );
 }
 
 #[test]
