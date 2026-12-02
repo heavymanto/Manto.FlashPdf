@@ -70,7 +70,6 @@ fn parse_table_inner(
     // The fixed-layout flag: the census has `tblLayout=fixed` on
     // all 98 tables; without it the layout is content-driven (the
     // ECMA default) and outside the subset.
-    let mut fixed_layout = false;
 
     if !empty {
         loop {
@@ -81,13 +80,7 @@ fn parse_table_inner(
                     context.count_rsid_attributes(&element);
                     match element.name().as_ref() {
                         "w:tblPr" => {
-                            parse_tblpr(
-                                scanner,
-                                context,
-                                element_empty,
-                                &mut table,
-                                &mut fixed_layout,
-                            )?;
+                            parse_tblpr(scanner, context, element_empty, &mut table)?;
                         }
                         "w:tblGrid" => {
                             parse_tblgrid(scanner, context, element_empty, &mut table)?;
@@ -115,11 +108,13 @@ fn parse_table_inner(
     }
 
     // The vocabulary gate: without a declared grid there is no
-    // geometry (law L1: the column boundaries are the grid cumsum),
-    // and without an explicit fixed layout the table is autofit.
-    if !fixed_layout {
-        context.note_unsupported(Feature::Table);
-    }
+    // geometry (law L1: the column boundaries are the grid cumsum).
+    // DOCX-NEW causa 11 (law L-AUTOFIT-GRID): a non-fixed layout no
+    // longer keeps the reason - an autofit table WITH a declared
+    // grid renders on the grid (measured on the L2-23 golden: the
+    // cell marker sits exactly at the declared boundary). The
+    // content-driven algorithm of a gridless autofit stays out of
+    // the perimeter (the empty-grid reason below owns it).
     if table.grid.is_empty() {
         context.note_unsupported(Feature::Table);
     }
@@ -135,7 +130,6 @@ fn parse_tblpr(
     context: &mut ParseContext,
     empty: bool,
     table: &mut Table,
-    fixed_layout: &mut bool,
 ) -> Result<(), ModelError> {
     if !empty {
         loop {
@@ -150,10 +144,11 @@ fn parse_tblpr(
                         "w:tblW" => {
                             table.props.width = parse_width(scanner, context, &child, true)?;
                         }
+                        // DOCX-NEW causa 11 (L-AUTOFIT-GRID): the
+                        // layout flag is gone - a non-fixed layout
+                        // with a grid renders on the grid.
                         "w:tblLayout" => {
-                            if scanner.attribute(&child, "w:type")?.as_deref() == Some("fixed") {
-                                *fixed_layout = true;
-                            }
+                            scanner.skip_content(element_empty)?;
                         }
                         // T28j law L1: the direct border sides fill
                         // the props verbatim; the resolver fuses
