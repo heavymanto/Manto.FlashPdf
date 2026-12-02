@@ -132,6 +132,7 @@ fn run_carries_formatting() {
             tracking: None,
             kern: None,
             caps: None,
+            small_caps: None,
         },
         content: vec![RunContent::Text("rare".to_owned())],
     };

@@ -76,6 +76,12 @@ pub struct RunProps {
     /// and the text layer uppercase alike. The cascade OR-merges
     /// it like bold.
     pub caps: Option<bool>,
+    /// Small caps (DOCX-NEW causa 10, law L-SMALLCAPS): the run text
+    /// uppercases with the originally-lowercase letters at 0.8x the
+    /// run size (measured on the LO probe: Tf 9.6 on a 12 pt run) -
+    /// the originally-uppercase letters and the non-letters stay at
+    /// full size. The cascade OR-merges it like caps.
+    pub small_caps: Option<bool>,
 }
 
 /// One piece of run content (I-02). Non-exhaustive: the parser
