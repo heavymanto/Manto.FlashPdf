@@ -247,6 +247,37 @@ fn gridcol_without_width_keeps_the_feature() {
 }
 
 #[test]
+fn row_jc_and_cell_marks_are_benign() {
+    // DOCX-NEW causa 12 (law L-TBLJC-BENIGN), measured with the
+    // surgical A/B probe on the L4-92 carrier (the only large
+    // carrier): removing ONLY the trPr/w:jc (23) or ONLY the
+    // noWrap+hideMark cell marks (25) changes NOTHING in the LO
+    // rendering (161/161 words identical) - both are inert there,
+    // so they count as skipped transparency and never keep the
+    // honest reason.
+    let document = parse_body(&format!(
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:jc w:val="center"/></w:trPr><w:tc><w:tcPr><w:noWrap/><w:hideMark/><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+    ));
+    assert!(
+        !features(&document).contains(&&Feature::Table),
+        "the inert row alignment and cell marks never keep the reason"
+    );
+    let skipped = document.skipped_elements();
+    assert!(
+        skipped.iter().any(|s| s.element == "w:trPr/w:jc"),
+        "the row alignment counts as skipped transparency"
+    );
+    assert!(
+        skipped.iter().any(|s| s.element == "w:noWrap"),
+        "noWrap counts as skipped transparency"
+    );
+    assert!(
+        skipped.iter().any(|s| s.element == "w:hideMark"),
+        "hideMark counts as skipped transparency"
+    );
+}
+
+#[test]
 fn tblpr_jc_parses_into_the_alignment_field() {
     // DOCX-NEW causa 12 (law L-TBLJC), measured on the L2-18
     // golden (the dedicated alignment document): left/start keep
