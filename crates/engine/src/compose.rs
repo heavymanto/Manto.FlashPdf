@@ -1580,6 +1580,7 @@ pub(crate) fn compose_document(
                         // centers inside its own column (the
                         // 07533/31041 goldens: W = column, no move).
                         Some(wrap_widths[section_index].0),
+                        None,
                         &mut tables,
                         &mut cell_math,
                         &mut cell_images,
@@ -4233,6 +4234,7 @@ fn compose_hf_lines(
                     // construction - their alignment box is the
                     // filo itself.
                     Some(filo_tw),
+                    values.copied(),
                     &mut part_tables,
                     &mut cell_math,
                     &mut cell_images,
@@ -4871,6 +4873,14 @@ struct CellContext<'a, 'i, 'c> {
     shaper: &'a Shaper,
     fonts: &'a mut FontTable,
     tables: &'a mut Vec<ComposedTable>,
+    /// DOCX-NEW causa 16 (law L-PARTFLDSIMPLE): the per-page field
+    /// values a PART composition carries - a PAGE/NUMPAGES
+    /// placeholder inside a part TABLE cell resolves to its live
+    /// text (the L3-27 even-footer bar). `None` everywhere else
+    /// (the body cells carry no placeholders: the parser's body
+    /// `w:fldSimple` law is T22c, the note walk never resolves).
+    /// `FieldValues` is `Copy` - no extra lifetime.
+    values: Option<FieldValues>,
     /// The math names that stay honest in this table's cells (T31c):
     /// the zone element of a guard-failed zone plus the
     /// out-of-perimeter constructs of every zone - composed or not -
@@ -4926,6 +4936,7 @@ fn compose_table(
     floating: Option<(i32, i32)>,
     available_tw: Option<i32>,
     jc_box_tw: Option<i32>,
+    values: Option<FieldValues>,
     tables: &mut Vec<ComposedTable>,
     math_names: &mut Vec<String>,
     images: &mut CellImages<'_>,
@@ -5093,6 +5104,7 @@ fn compose_table(
                         shaper,
                         fonts,
                         tables,
+                        values,
                         math_names,
                         images,
                     },
@@ -5385,7 +5397,7 @@ fn compose_cell_blocks(
     let mut after_table = false;
     for block in &cell.content {
         if let Block::Paragraph(paragraph) = block {
-            if after_table && paragraph_collapses(paragraph) {
+            if after_table && paragraph_collapses(paragraph, ctx.values) {
                 // LN4: the paragraph disappears from both the
                 // paragraphs and the blocks - it owns no line.
                 after_table = false;
@@ -5424,6 +5436,7 @@ fn compose_cell_blocks(
                     Some((left_rel, tblp_y)),
                     None,
                     None,
+                    ctx.values,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -5476,6 +5489,7 @@ fn compose_cell_blocks(
                     None,
                     None,
                     None,
+                    ctx.values,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -5495,12 +5509,17 @@ fn compose_cell_blocks(
 /// Whether a paragraph would compose to pilcrow lines only (the
 /// LN4 emptiness discriminator): every chunk empty and no image -
 /// the same condition that routes the walk to the pilcrow path.
-fn paragraph_collapses(paragraph: &Paragraph) -> bool {
-    segments(paragraph).iter().all(|segment| {
-        segment.image.is_none()
-            && segment.math.is_none()
-            && segment.chunks.iter().all(|chunk| chunk.text.is_empty())
-    })
+/// DOCX-NEW causa 16: a placeholder that resolves to live text (a
+/// part PAGE cell) is NOT empty - the values the caller carries
+/// decide, mirroring `compose_cell_paragraph`.
+fn paragraph_collapses(paragraph: &Paragraph, values: Option<FieldValues>) -> bool {
+    segments_with(paragraph, values.as_ref(), None, false)
+        .iter()
+        .all(|segment| {
+            segment.image.is_none()
+                && segment.math.is_none()
+                && segment.chunks.iter().all(|chunk| chunk.text.is_empty())
+        })
 }
 
 /// Composes one cell paragraph (T17c) on the cell box (law
@@ -5568,7 +5587,7 @@ fn compose_cell_paragraph(
     // and its name in `math_names` (the table-level reason); a zone
     // that composes discharges the zone-element name, its
     // out-of-perimeter constructs stay.
-    let segment_list = segments(paragraph);
+    let segment_list = segments_with(paragraph, ctx.values.as_ref(), None, false);
     let mut graft: Option<(usize, i32)> = None;
     let mut produced = false;
     // T31o: whether the PREVIOUS segment was an image that produced
@@ -7277,9 +7296,6 @@ impl<'a> Segment<'a> {
 /// The paragraph split into breaking units (R-12 D8, T18b; the
 /// field values since T20b): see [`segments_with`]. The first unit
 /// is always present, possibly empty.
-fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
-    segments_with(paragraph, None, None, false)
-}
 
 /// T27b: the segments a math-free context composes (cells, notes,
 /// header/footer parts, textboxes - the T27a perimeter: a zone
