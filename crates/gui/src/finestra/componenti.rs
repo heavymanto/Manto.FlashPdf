@@ -1,0 +1,453 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! Shared widgets: doors (buttons), the classic window chrome, the wizard Next.
+
+use super::*;
+
+impl Finestra {
+    /// A door with a stroke icon beside its word (the mockup style):
+    /// one hit area, the icon painted at the left, the label at its
+    /// right - never an emoji glyph (the mockup-fidelity skill §4.11).
+    /// The mockup doors carry many small parameters (sizes, colors,
+    /// states): the factory speaks them all at once.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn porta_iconata(
+        &self,
+        ui: &mut egui::Ui,
+        icona: fn(&egui::Painter, egui::Rect, Color32),
+        testo: &str,
+        corpo: f32,
+        altezza: f32,
+        riempimento: Color32,
+        bordo: Option<egui::Stroke>,
+        attivo: bool,
+    ) -> egui::Response {
+        // The compact cut (pad 12) - the header rows.
+        self.porta_iconata_pad(
+            ui,
+            icona,
+            testo,
+            corpo,
+            altezza,
+            12.0,
+            12.0,
+            riempimento,
+            bordo,
+            attivo,
+        )
+    }
+
+    /// The same door with explicit padding: the census measures
+    /// DIFFERENT air per zone (the drop-zone doors ride on 20, the
+    /// navigation doors on ~17, the compact header doors on 12 -
+    /// MANUALE-ELEMENTI, screens 01 and 02). The left pad speaks the
+    /// icon, the right one closes the door - the mockups themselves
+    /// are asymmetric where our font cut runs narrower.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn porta_iconata_pad(
+        &self,
+        ui: &mut egui::Ui,
+        icona: fn(&egui::Painter, egui::Rect, Color32),
+        testo: &str,
+        corpo: f32,
+        altezza: f32,
+        pad_x: f32,
+        pad_destro: f32,
+        riempimento: Color32,
+        bordo: Option<egui::Stroke>,
+        attivo: bool,
+    ) -> egui::Response {
+        let colore_testo = if attivo {
+            // The primary fills (accent, and the dark New batch)
+            // speak WHITE and wear the semibold cut (the mockups).
+            if riempimento == self.token.accent || riempimento == self.token.text {
+                self.token.on_accent
+            } else {
+                self.token.text
+            }
+        } else {
+            self.token.faint
+        };
+        let primaria =
+            attivo && (riempimento == self.token.accent || riempimento == self.token.text);
+        let famiglia = if primaria {
+            egui::FontFamily::Name("Inter-SemiBold".into())
+        } else {
+            egui::FontFamily::Proportional
+        };
+        let font = egui::FontId::new(corpo, famiglia);
+        let gallea = ui.fonts(|fonti| fonti.layout_no_wrap(testo.to_owned(), font, colore_testo));
+        let lato_icona = corpo * 1.15;
+        let larghezza = pad_x + lato_icona + 6.0 + gallea.size().x + pad_destro;
+        let (rett, risposta) = ui.allocate_exact_size(
+            egui::vec2(larghezza.max(52.0), altezza),
+            if attivo {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
+        );
+        let pittore = ui.painter();
+        pittore.rect_filled(rett, 10.0, riempimento);
+        if let Some(tratto) = bordo {
+            pittore.rect_stroke(rett, 10.0, tratto, egui::StrokeKind::Inside);
+        }
+        let r_icona = egui::Rect::from_min_size(
+            egui::pos2(rett.left() + pad_x, rett.center().y - lato_icona / 2.0),
+            egui::vec2(lato_icona, lato_icona),
+        );
+        icona(pittore, r_icona, colore_testo);
+        pittore.galley(
+            egui::pos2(
+                r_icona.right() + 6.0,
+                rett.center().y - gallea.size().y / 2.0,
+            ),
+            gallea,
+            colore_testo,
+        );
+        // The hover speaks: a soft veil over the door.
+        if attivo && risposta.hovered() {
+            pittore.rect_filled(rett, 10.0, Color32::from_black_alpha(12));
+        }
+        risposta
+    }
+
+    /// The header drag of the classic modal window (the user's
+    /// review, 01/12/2026: «fisso, non draggabile»): dragging the
+    /// chrome header moves the whole window - the offset rides the
+    /// shared anchor and survives the confirm→moving morph.
+    pub(super) fn trascina_da_testata(&mut self, ui: &mut egui::Ui, rett_testata: egui::Rect) {
+        let risposta = ui.interact(
+            rett_testata,
+            egui::Id::new("trascina-modale"),
+            egui::Sense::drag(),
+        );
+        if risposta.dragged() {
+            self.trascina_modale += risposta.drag_delta();
+        }
+    }
+
+    /// The classic-window header (C4, CLAUDE 14:17): 45 tall on
+    /// chrome, the 18 px icon, the 14/600 title, the ✕ door (32x32,
+    /// radius 6 - muted and live, or faint and disabled). Registers
+    /// the census 4.1.1 tree. Returns the header rect.
+    pub(super) fn testata_finestra_classica(
+        &mut self,
+        ui: &mut egui::Ui,
+        icona: fn(&egui::Painter, egui::Rect, Color32),
+        colore_icona: Color32,
+        titolo: &str,
+        chiusura_attiva: bool,
+    ) -> egui::Rect {
+        let origine = ui.cursor().min;
+        let (_ritt, _) = ui.allocate_exact_size(egui::vec2(478.0, 45.0), egui::Sense::hover());
+        let rett_testata = egui::Rect::from_min_size(origine, egui::vec2(478.0, 45.0));
+        let pittore = ui.painter();
+        pittore.rect_filled(rett_testata, 0.0, self.token.chrome);
+        pittore.line_segment(
+            [
+                rett_testata.left_bottom(),
+                egui::pos2(rett_testata.right(), rett_testata.bottom()),
+            ],
+            egui::Stroke::new(1.0_f32, self.token.border),
+        );
+        let rett_icona = egui::Rect::from_min_size(
+            egui::pos2(origine.x + 16.0, origine.y + 14.0),
+            egui::vec2(18.0, 18.0),
+        );
+        icona(pittore, rett_icona, colore_icona);
+        let gallea_titolo = ui.fonts(|fonti| {
+            fonti.layout_no_wrap(
+                titolo.to_owned(),
+                egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
+                self.token.text,
+            )
+        });
+        pittore.galley(
+            egui::pos2(origine.x + 44.0, origine.y + 14.0),
+            gallea_titolo,
+            self.token.text,
+        );
+        // The ✕ door (census 4.1.1.3).
+        let rett_chiusura = egui::Rect::from_min_size(
+            egui::pos2(origine.x + 440.0, origine.y + 6.0),
+            egui::vec2(32.0, 32.0),
+        );
+        let rett_x = egui::Rect::from_min_size(
+            egui::pos2(rett_chiusura.left() + 9.0, rett_chiusura.top() + 9.0),
+            egui::vec2(14.0, 14.0),
+        );
+        let colore_x = if chiusura_attiva {
+            self.token.muted
+        } else {
+            self.token.faint
+        };
+        if !chiusura_attiva {
+            pittore.rect_stroke(
+                rett_chiusura,
+                6.0,
+                egui::Stroke::new(1.0_f32, self.token.border),
+                egui::StrokeKind::Inside,
+            );
+        }
+        tratto::x(pittore, rett_x, colore_x);
+        if chiusura_attiva
+            && ui
+                .interact(
+                    rett_chiusura,
+                    ui.id().with("finestra-classica-x"),
+                    egui::Sense::click(),
+                )
+                .clicked()
+        {
+            self.annulla_conferma();
+        }
+        crate::finestra::registro::registra("4.1.1", rett_testata);
+        crate::finestra::registro::registra("4.1.1.1", rett_icona);
+        crate::finestra::registro::registra(
+            "4.1.1.2",
+            egui::Rect::from_min_size(
+                egui::pos2(origine.x + 44.0, origine.y + 14.0),
+                egui::vec2(386.0, 17.0),
+            ),
+        );
+        crate::finestra::registro::registra("4.1.1.3", rett_chiusura);
+        crate::finestra::registro::registra("4.1.1.3.1", rett_x);
+        rett_testata
+    }
+
+    /// The chrome footer of the classic window (C4): 65 tall on
+    /// chrome with the top divider. Registers the census 4.1.3 box
+    /// and returns it - the doors ride at +13, 40 tall, radius 8.
+    pub(super) fn piede_finestra_classica(
+        &self,
+        ui: &mut egui::Ui,
+        fondo_corpo: f32,
+    ) -> egui::Rect {
+        let origine = egui::pos2(ui.cursor().left(), fondo_corpo);
+        let (_ritt, _) = ui.allocate_exact_size(egui::vec2(478.0, 65.0), egui::Sense::hover());
+        let rett_piede = egui::Rect::from_min_size(origine, egui::vec2(478.0, 65.0));
+        let pittore = ui.painter();
+        pittore.rect_filled(rett_piede, 0.0, self.token.chrome);
+        pittore.line_segment(
+            [
+                rett_piede.left_top(),
+                egui::pos2(rett_piede.right(), rett_piede.top()),
+            ],
+            egui::Stroke::new(1.0_f32, self.token.border),
+        );
+        crate::finestra::registro::registra("4.1.3", rett_piede);
+        rett_piede
+    }
+
+    /// One door of the classic-window footer (C4): 40 tall, radius 8,
+    /// the centered 14/600 word - quiet when disabled (no click).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn porta_finestra_classica(
+        &self,
+        ui: &mut egui::Ui,
+        rett: egui::Rect,
+        testo: &str,
+        riempimento: Color32,
+        colore_testo: Color32,
+        bordo: Option<egui::Stroke>,
+        attiva: bool,
+        id: &str,
+    ) -> egui::Response {
+        let pittore = ui.painter();
+        pittore.rect_filled(rett, 8.0, riempimento);
+        if let Some(tratto) = bordo {
+            pittore.rect_stroke(rett, 8.0, tratto, egui::StrokeKind::Inside);
+        }
+        let gallea = ui.fonts(|fonti| {
+            fonti.layout_no_wrap(
+                testo.to_owned(),
+                egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
+                colore_testo,
+            )
+        });
+        pittore.galley(
+            egui::pos2(
+                rett.center().x - gallea.size().x / 2.0,
+                rett.center().y - gallea.size().y / 2.0,
+            ),
+            gallea,
+            colore_testo,
+        );
+        crate::finestra::registro::registra(id, rett);
+        ui.interact(
+            rett,
+            ui.id().with("porta-finestra").with(id),
+            if attiva {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
+        )
+    }
+
+    pub(super) fn etichetta_stato(
+        &self,
+        ui: &mut egui::Ui,
+        testo: &str,
+        id: &str,
+    ) -> egui::Response {
+        // The A3 law (01/12/2026): the state label is ONE plain
+        // 12 px run, painted as a bare galley - the registered box
+        // IS the galley (the test verifies the width against the
+        // same galley; the attack edge stays census-exact). The ID
+        // rides the caller: the step-1 bar numbers the state 3.1
+        // (C1, CLAUDE 14:17 - the Back door left), every other
+        // step speaks 3.2.
+        let gallea = ui.fonts(|fonti| {
+            fonti.layout_no_wrap(
+                testo.to_owned(),
+                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                self.token.muted,
+            )
+        });
+        let (rett, risposta) = ui.allocate_exact_size(gallea.size(), egui::Sense::hover());
+        ui.painter()
+            .galley(rett.left_top(), gallea, self.token.muted);
+        crate::finestra::registro::registra(id, rett);
+        risposta
+    }
+
+    /// The Next door of the wizard (C2, CLAUDE 14:17): DISABLED
+    /// speaks gray (field fill, border, faint word, weight 500) and
+    /// ENABLED speaks the soft accent (accentSoft fill, accent
+    /// border, accent word, weight 600) - both 44 tall, radius 10,
+    /// the 16 px chevron at the right, a 2 px border on hover. The
+    /// disabled hover carries the hint (C3: the hints left the bar
+    /// and became tooltips).
+    pub(super) fn porta_next(
+        &self,
+        ui: &mut egui::Ui,
+        abilitato: bool,
+        tooltip: &str,
+    ) -> egui::Response {
+        let colore = if abilitato {
+            self.token.accent
+        } else {
+            self.token.faint
+        };
+        let famiglia = if abilitato {
+            egui::FontFamily::Name("Inter-SemiBold".into())
+        } else {
+            egui::FontFamily::Proportional
+        };
+        let gallea = ui.fonts(|fonti| {
+            fonti.layout_no_wrap(
+                self.tr.nav_next().to_owned(),
+                egui::FontId::new(14.0, famiglia),
+                colore,
+            )
+        });
+        let largo = 17.0 + gallea.size().x + 6.0 + 16.1 + 17.0;
+        let (rett, risposta) = ui.allocate_exact_size(
+            egui::vec2(largo, 44.0),
+            if abilitato {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
+        );
+        let pittore = ui.painter();
+        pittore.rect_filled(
+            rett,
+            10.0,
+            if abilitato {
+                self.token.accent_soft
+            } else {
+                self.token.field
+            },
+        );
+        let spessore = if abilitato && risposta.hovered() {
+            2.0_f32
+        } else {
+            1.0_f32
+        };
+        pittore.rect_stroke(
+            rett,
+            10.0,
+            egui::Stroke::new(
+                spessore,
+                if abilitato {
+                    self.token.accent
+                } else {
+                    self.token.border
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
+        pittore.galley(
+            egui::pos2(rett.left() + 17.0, rett.center().y - gallea.size().y / 2.0),
+            gallea,
+            colore,
+        );
+        tratto::chevron_destra(
+            pittore,
+            egui::Rect::from_min_size(
+                egui::pos2(rett.right() - 33.1, rett.center().y - 8.05),
+                egui::vec2(16.1, 16.1),
+            ),
+            colore,
+        );
+        if !abilitato && risposta.hovered() {
+            // D2 (CLAUDE 18:15): the hint is a FIXED-seat tooltip,
+            // not egui's cursor-chasing one - the style of the
+            // census 07 4.2.1.1: the dark #1F242C pill (same in
+            // Light and Dark), radius 6, padding 6/10, Inter 400
+            // 12 in #F1F3F7, the soft shadow 0 4 12, right-aligned
+            // to the door's right edge with 8 of air above it.
+            let gallea_tip = ui.fonts(|fonti| {
+                fonti.layout_no_wrap(
+                    tooltip.to_owned(),
+                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                    Color32::from_rgb(241, 243, 247),
+                )
+            });
+            let rett_tip = egui::Rect::from_min_size(
+                egui::pos2(
+                    rett.right() - gallea_tip.size().x - 20.0,
+                    rett.top() - 8.0 - (gallea_tip.size().y + 12.0),
+                ),
+                egui::vec2(gallea_tip.size().x + 20.0, gallea_tip.size().y + 12.0),
+            );
+            // The foreground layer: the bar's own clip must never
+            // cut the tooltip that speaks ABOVE it.
+            let pittore_tip = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("tooltip-next"),
+            ));
+            let ombra = egui::Shadow {
+                offset: [0, 4],
+                blur: 12,
+                spread: 0,
+                color: Color32::from_rgba_unmultiplied(16, 24, 40, 46),
+            };
+            pittore_tip.add(ombra.as_shape(rett_tip, 6.0));
+            pittore_tip.rect_filled(rett_tip, 6.0, Color32::from_rgb(31, 36, 44));
+            pittore_tip.galley(
+                egui::pos2(rett_tip.left() + 10.0, rett_tip.top() + 6.0),
+                gallea_tip,
+                Color32::from_rgb(241, 243, 247),
+            );
+        }
+        risposta
+    }
+}
