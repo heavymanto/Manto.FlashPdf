@@ -35,43 +35,24 @@ impl Finestra {
                 PassoWizard::Conversione => (self.tr.cancel(), false, false),
                 PassoWizard::Riepilogo => (self.tr.nav_back_to_list(), true, true),
             };
-            // The census 3.1 widths: the «Back to list» door of the
-            // summary speaks 128.97 - our galley runs ~1.3 narrow, the
-            // right pad absorbs it so the state label lands its census
-            // attack edge (165.0).
-            let pad_destro_back = if matches!(passo, PassoWizard::Riepilogo) {
-                let galley = galley_semplice(
-                    ui,
-                    testo_back.to_owned(),
-                    egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                    Color32::WHITE,
-                );
-                (128.97 - 17.0 - 14.0 * 1.15 - 6.0 - galley.size().x).max(17.0)
-            } else {
-                17.0
-            };
-            let porta_back = self.porta_iconata_pad(
+            // R5: the door by rules (pad 17, the chevron left).
+            let porta_back = self.porta(
                 ui,
-                tratto::chevron_sinistra,
-                testo_back,
-                14.0,
-                44.0,
-                17.0,
-                pad_destro_back,
-                self.token.card,
-                Some(egui::Stroke::new(1.0_f32, self.token.strong)),
-                back_abilitato,
-            );
-            crate::finestra::registro::registra("3.1", porta_back.rect);
-            crate::finestra::registro::registra(
-                "3.1.1",
-                egui::Rect::from_min_size(
-                    egui::pos2(
-                        porta_back.rect.left() + 17.0,
-                        porta_back.rect.center().y - 8.05,
-                    ),
-                    egui::vec2(16.1, 16.1),
-                ),
+                Porta {
+                    sinistra: Some(tratto::chevron_sinistra),
+                    bordo: Some(self.token.strong),
+                    attiva: back_abilitato,
+                    ..Porta::barra(
+                        "3.1",
+                        testo_back,
+                        self.token.card,
+                        if back_abilitato {
+                            self.token.text
+                        } else {
+                            self.token.faint
+                        },
+                    )
+                },
             );
             if porta_back.clicked() && torna_indietro {
                 match passo {
@@ -151,51 +132,21 @@ impl Finestra {
                     }
                 }
                 PassoWizard::Revisione => {
-                    // The primary (census 3.3: the bolt at +20, the
-                    // chevron at the right, radius 10, accent): a
-                    // MANUAL door, content-sized - the census 262.34
-                    // is the width its own count paints (porta_iconata
-                    // carries no trailing chevron).
+                    // The primary (R5: pad 20, the bolt left, the
+                    // chevron right after a gap of 10).
                     let testo = self.tr.action_convert_n(self.session.rows().len());
-                    let gallea = galley_semplice(
+                    let risposta = self.porta(
                         ui,
-                        testo,
-                        egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
-                        self.token.on_accent,
+                        Porta {
+                            forte: true,
+                            sinistra: Some(tratto::fulmine),
+                            destra: Some(tratto::chevron_destra),
+                            lato_icona: 16.0,
+                            gap_destra: 10.0,
+                            pad: 20.0,
+                            ..Porta::barra("3.3", &testo, self.token.accent, self.token.on_accent)
+                        },
                     );
-                    // The door: bolt + word + chevron with the gap
-                    // absorbing our font cut - the census 262.34
-                    // lands exact with the census count, a short
-                    // count keeps the door compact (clamped).
-                    let gap_parola = (262.34 - 78.0 - gallea.size().x).clamp(6.0, 20.0);
-                    let largo_porta =
-                        20.0 + 16.0 + 6.0 + gallea.size().x + gap_parola + 16.0 + 20.0;
-                    let (rett, risposta) =
-                        ui.allocate_exact_size(egui::vec2(largo_porta, 44.0), egui::Sense::click());
-                    let pittore = ui.painter();
-                    pittore.rect_filled(rett, 10.0, self.token.accent);
-                    let rett_fulmine = egui::Rect::from_min_size(
-                        egui::pos2(rett.left() + 20.0, rett.center().y - 8.0),
-                        egui::vec2(16.0, 16.0),
-                    );
-                    tratto::fulmine(pittore, rett_fulmine, self.token.on_accent);
-                    // The word rides beside the bolt (§4.11) - with
-                    // the census count it fills the door up to the
-                    // chevron.
-                    pittore.testo_centrato_v(
-                        rett_fulmine.right() + 6.0,
-                        rett,
-                        gallea,
-                        self.token.on_accent,
-                    );
-                    let rett_chevron = egui::Rect::from_min_size(
-                        egui::pos2(rett.right() - 36.0, rett.center().y - 8.0),
-                        egui::vec2(16.0, 16.0),
-                    );
-                    tratto::chevron_destra(pittore, rett_chevron, self.token.on_accent);
-                    crate::finestra::registro::registra("3.3", rett);
-                    crate::finestra::registro::registra("3.3.1", rett_fulmine);
-                    crate::finestra::registro::registra("3.3.2", rett_chevron);
                     if risposta.clicked() {
                         self.converti(ctx);
                     }
@@ -218,119 +169,61 @@ impl Finestra {
                     );
                 }
                 PassoWizard::Riepilogo => {
-                    // The primary of the summary is the dark New
-                    // batch (§5.4): the inverse of the accent door,
-                    // the plus stroke icon beside the word (census
-                    // 3.5: 132.42 wide, the 16 px icon at +18 - the
-                    // right pad absorbs our font cut).
-                    let gallea_batch = galley_semplice(
+                    // R5: the doors of the summary, by rules - right
+                    // to left: New batch (the dark primary, pad 18,
+                    // the plus at a gap of 8), Convert again, Export
+                    // report (RB-6, GUI-side: it saves the report of
+                    // the resolved run).
+                    let batch = self.porta(
                         ui,
-                        self.tr.action_new_batch().to_owned(),
-                        egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
-                        self.token.on_accent,
+                        Porta {
+                            forte: true,
+                            sinistra: Some(tratto::piu),
+                            gap_sinistra: 8.0,
+                            pad: 18.0,
+                            ..Porta::barra(
+                                "3.5",
+                                self.tr.action_new_batch(),
+                                self.token.text,
+                                self.token.on_accent,
+                            )
+                        },
                     );
-                    let pad_destro_batch =
-                        (132.42 - 18.0 - 16.1 - 6.0 - gallea_batch.size().x).max(8.0);
-                    let porta_batch = self.porta_iconata_pad(
+                    ui.add_space(12.0);
+                    let ancora = self.porta(
                         ui,
-                        tratto::piu,
-                        self.tr.action_new_batch(),
-                        14.0,
-                        44.0,
-                        18.0,
-                        pad_destro_batch,
-                        self.token.text,
-                        None,
-                        true,
+                        Porta {
+                            bordo: Some(self.token.strong),
+                            ..Porta::barra(
+                                "3.4",
+                                self.tr.convert_again(),
+                                self.token.card,
+                                self.token.text,
+                            )
+                        },
                     );
-                    crate::finestra::registro::registra("3.5", porta_batch.rect);
-                    crate::finestra::registro::registra(
-                        "3.5.1",
-                        egui::Rect::from_min_size(
-                            egui::pos2(
-                                porta_batch.rect.left() + 18.0,
-                                porta_batch.rect.center().y - 8.05,
-                            ),
-                            egui::vec2(16.1, 16.1),
-                        ),
+                    ui.add_space(12.0);
+                    let report = self.porta(
+                        ui,
+                        Porta {
+                            bordo: Some(self.token.border),
+                            ..Porta::barra(
+                                "3.3",
+                                self.tr.action_export_report(),
+                                self.token.field,
+                                self.token.faint,
+                            )
+                        },
                     );
-                    if porta_batch.clicked() {
+                    if batch.clicked() {
                         self.nuovo_batch();
                     }
-                    ui.add_space(12.0);
-                    // Convert again (census 3.4: the outlined
-                    // 127.61x44 door): a MANUAL door - a Button would
-                    // floor at its own padding law.
-                    {
-                        let gallea_ancora = galley_semplice(
-                            ui,
-                            self.tr.convert_again().to_owned(),
-                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                            self.token.text,
-                        );
-                        let (rett_ancora, risposta_ancora) =
-                            ui.allocate_exact_size(egui::vec2(127.61, 44.0), egui::Sense::click());
-                        let pittore = ui.painter();
-                        pittore.rect_filled(rett_ancora, 10.0, self.token.card);
-                        pittore.rect_stroke(
-                            rett_ancora,
-                            10.0,
-                            egui::Stroke::new(1.0_f32, self.token.strong),
-                            egui::StrokeKind::Inside,
-                        );
-                        pittore.testo_centrato_v(
-                            rett_ancora.center().x - gallea_ancora.size().x / 2.0,
-                            rett_ancora,
-                            gallea_ancora,
-                            self.token.text,
-                        );
-                        crate::finestra::registro::registra("3.4", rett_ancora);
-                        if risposta_ancora.clicked() {
-                            self.converti(ctx);
-                        }
+                    if ancora.clicked() {
+                        self.converti(ctx);
                     }
-                    ui.add_space(12.0);
-                    // Export report (census 3.3): RB-6 speaks
-                    // GUI-side now - the door builds the report of
-                    // the resolved run and saves it (the dialog picks
-                    // the path). It was painted quiet behind the
-                    // backend request; the user's review (1 dic 2026)
-                    // unblocked it.
-                    {
-                        let gallea_report = galley_semplice(
-                            ui,
-                            self.tr.action_export_report().to_owned(),
-                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                            self.token.text,
-                        );
-                        let (rett_report, _) =
-                            ui.allocate_exact_size(egui::vec2(122.41, 44.0), egui::Sense::hover());
-                        let pittore = ui.painter();
-                        pittore.rect_filled(rett_report, 10.0, self.token.field);
-                        pittore.rect_stroke(
-                            rett_report,
-                            10.0,
-                            egui::Stroke::new(1.0_f32, self.token.border),
-                            egui::StrokeKind::Inside,
-                        );
-                        pittore.testo_centrato_v(
-                            rett_report.center().x - gallea_report.size().x / 2.0,
-                            rett_report,
-                            gallea_report,
-                            self.token.faint,
-                        );
-                        crate::finestra::registro::registra("3.3", rett_report);
-                        if ui
-                            .interact(
-                                rett_report,
-                                ui.id().with("export-report"),
-                                egui::Sense::click(),
-                            )
-                            .clicked()
-                        {
-                            let report = self.report_testuale();
-                            self.salva_report(report);
-                        }
+                    if report.clicked() {
+                        let report = self.report_testuale();
+                        self.salva_report(report);
                     }
                 }
             }

@@ -26,17 +26,10 @@ impl Finestra {
     /// by scheda_della_conversione, riepilogo and le_metriche - the
     /// screens speak the same tiles with different sub-lines and
     /// census prefixes.
-    /// The Output panel width (the B1 law of the 01/12/2026 census):
-    /// base 300.36 on the single screen (340.31 on the wizard), a
-    /// hair wider per pixel of window beyond 1280, capped (340/380).
-    /// The census reads 300.36 at 1280 and 300.52 at 1440 (the
-    /// wizard 340.31/340.47).
-    pub(super) fn largo_pannello(&self, single: bool, larghezza_finestra: f32) -> f32 {
-        let base = if single { 300.36 } else { 340.31 };
-        let tetto = if single { 340.0 } else { 380.0 };
-        (base + (larghezza_finestra - 1280.0).max(0.0) * 0.001)
-            .min(tetto)
-            .max(base)
+    /// The Output panel width (R5): a FIXED column - 300 on the
+    /// single screen, 340 on the wizard; the list takes the rest.
+    pub(super) fn largo_pannello(&self, single: bool, _larghezza_finestra: f32) -> f32 {
+        if single { 300.0 } else { 340.0 }
     }
 
     pub(super) fn le_tile(

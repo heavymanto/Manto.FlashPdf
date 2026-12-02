@@ -61,9 +61,16 @@ fn contesto() -> eframe::egui::Context {
 }
 
 /// One element of the measured census (the fields the test reads).
+#[derive(Clone)]
 struct Atteso {
     id: String,
     padre: String,
+    /// The census font of the text (family, weight, size) and the width
+    /// of its direct text run (textRect) - the door law reads them.
+    famiglia: String,
+    peso: f64,
+    corpo: f64,
+    testo_lar: f64,
     nome: String,
     testo: String,
     x: f64,
@@ -95,6 +102,10 @@ fn carica_da(cartella: &str, schermata: &str) -> Vec<Atteso> {
             id: e["id"].as_str().unwrap_or_default().to_owned(),
             nome: e["name"].as_str().unwrap_or_default().to_owned(),
             padre: e["parent"].as_str().unwrap_or_default().to_owned(),
+            famiglia: e["font"]["family"].as_str().unwrap_or_default().to_owned(),
+            peso: e["font"]["weight"].as_f64().unwrap_or(400.0),
+            corpo: e["font"]["size"].as_f64().unwrap_or(14.0),
+            testo_lar: e["textRect"]["w"].as_f64().unwrap_or(0.0),
             testo: e["text"].as_str().unwrap_or_default().to_owned(),
             x: e["rect"]["x"].as_f64().unwrap_or(0.0),
             y: e["rect"]["y"].as_f64().unwrap_or(0.0),
@@ -124,12 +135,103 @@ const TOLLERATI: &[(&str, &str)] = &[
     // contradictions only.
 ];
 
+/// R5, the DOOR LAW (02/12/2026): the expected seat and width of every
+/// labelled control («Pulsante «…»») once its label is measured with
+/// OUR fonts instead of the browser's. Doors sharing a row (same parent,
+/// same top) pack in clusters (a gap over 24 splits them); a cluster
+/// left of its parent's center packs from the left, the others from the
+/// right, so each door shifts by the label deltas of the doors packed
+/// before it. The parts inside a door ride its shift. Returns id →
+/// (x, width).
+fn legge_porte(
+    censo: &[Atteso],
+    ctx: &eframe::egui::Context,
+) -> std::collections::HashMap<String, (f64, f64)> {
+    use eframe::egui::{Color32, FontFamily, FontId};
+    let delta = |a: &Atteso| -> f64 {
+        if a.testo.is_empty() || a.testo_lar <= 0.0 {
+            return 0.0;
+        }
+        let famiglia = if a.famiglia.contains("Mono") {
+            FontFamily::Monospace
+        } else if a.peso >= 700.0 {
+            FontFamily::Name("Inter-Bold".into())
+        } else if a.peso >= 600.0 {
+            FontFamily::Name("Inter-SemiBold".into())
+        } else {
+            FontFamily::Proportional
+        };
+        let nostra = ctx.fonts(|f| {
+            f.layout_no_wrap(
+                a.testo.clone(),
+                FontId::new(a.corpo as f32, famiglia),
+                Color32::WHITE,
+            )
+            .size()
+            .x
+        });
+        if std::env::var("MCP_PROBE_NRT").is_ok() {
+            eprintln!(
+                "PORTA {} «{}» nostra {nostra:.2} census {:.2}",
+                a.id, a.testo, a.testo_lar
+            );
+        }
+        nostra as f64 - a.testo_lar
+    };
+    let porta =
+        |a: &Atteso| a.nome.starts_with("Pulsante «") || a.nome.starts_with("Pulsante/link «");
+    let mut righe: std::collections::BTreeMap<(String, i64), Vec<&Atteso>> = Default::default();
+    for a in censo.iter().filter(|a| porta(a)) {
+        righe
+            .entry((a.padre.clone(), a.y.round() as i64))
+            .or_default()
+            .push(a);
+    }
+    let mut esito = std::collections::HashMap::new();
+    let mut spostamenti: std::collections::HashMap<String, f64> = Default::default();
+    for ((padre, _), mut fila) in righe {
+        fila.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let centro = censo
+            .iter()
+            .find(|p| p.id == padre)
+            .map(|p| p.x + p.lar / 2.0)
+            .unwrap_or(f64::INFINITY);
+        let mut grappoli: Vec<Vec<&Atteso>> = Vec::new();
+        for a in fila {
+            match grappoli.last_mut() {
+                Some(g) if a.x - (g.last().unwrap().x + g.last().unwrap().lar) <= 24.0 => g.push(a),
+                _ => grappoli.push(vec![a]),
+            }
+        }
+        for g in grappoli {
+            let medio = (g[0].x + g.last().unwrap().x + g.last().unwrap().lar) / 2.0;
+            let da_destra = medio >= centro;
+            let delte: Vec<f64> = g.iter().map(|a| delta(a)).collect();
+            for (i, a) in g.iter().enumerate() {
+                let x = if da_destra {
+                    a.x - delte[i..].iter().sum::<f64>()
+                } else {
+                    a.x + delte[..i].iter().sum::<f64>()
+                };
+                esito.insert(a.id.clone(), (x, a.lar + delte[i]));
+                spostamenti.insert(a.id.clone(), x - a.x);
+            }
+        }
+    }
+    for a in censo {
+        if let Some(d) = spostamenti.get(&a.padre) {
+            esito.entry(a.id.clone()).or_insert((a.x + d, a.lar));
+        }
+    }
+    esito
+}
+
 /// The comparison: ±1 pt on position and size for the boxes the
 /// registry carries. Content-sized widths (buttons with text) get
 /// ±2 pt.
 fn confronta(
     atteso: &Atteso,
-    censo: &[Atteso],
+    porte: &std::collections::HashMap<String, (f64, f64)>,
     registro: &std::collections::HashMap<String, Rect>,
 ) -> Option<String> {
     let Some(preso) = registro.get(&atteso.id) else {
@@ -150,36 +252,35 @@ fn confronta(
     // keeps its own full check).
     let lista = atteso.nome == "Gruppo «Documents»";
     let toll_alt = if lista { f64::INFINITY } else { 2.0_f64 };
-    // R5: a LABELLED control is sized by its label (our galley, not the
-    // browser's): its width is not checked and it is anchored on ONE
-    // side - the left or the right edge lands on the census. The parts
-    // inside it (its icon) keep their seat relative to the control.
-    let etichettato = |a: &Atteso| a.nome.starts_with("Pulsante «");
-    let spostamento = censo
-        .iter()
-        .find(|p| p.id == atteso.padre && etichettato(p))
-        .and_then(|p| registro.get(&p.id).map(|r| r.left() as f64 - p.x))
-        .unwrap_or(0.0);
-    let toll_lar = if etichettato(atteso) {
-        f64::INFINITY
-    } else {
-        toll_lar
-    };
-    let x_ok = (preso.left() as f64 - atteso.x - spostamento).abs() <= toll_x
-        || (etichettato(atteso)
-            && (preso.right() as f64 - (atteso.x + atteso.lar)).abs() <= toll_x);
-    if !x_ok {
-        errori.push(format!("x {:.1} ≠ {:.1}", preso.left(), atteso.x));
+    // R5, the DOOR LAW: a labelled control is sized by its label as
+    // OUR fonts measure it (see `legge_porte`); its seat follows the
+    // labels of the doors packed before it from the row's anchor. The
+    // parts inside a door (its icons) ride the door's shift. A pinned
+    // legacy door (the census width forced) still passes until R6.
+    let (x_legge, lar_legge) = porte
+        .get(&atteso.id)
+        .copied()
+        .unwrap_or((atteso.x, atteso.lar));
+    let x_ok = |x: f64| (preso.left() as f64 - x).abs() <= toll_x;
+    if !x_ok(atteso.x) && !x_ok(x_legge) {
+        errori.push(format!(
+            "x {:.1} ≠ {:.1} (legge porte {:.1})",
+            preso.left(),
+            atteso.x,
+            x_legge
+        ));
+    }
+    let lar_ok = |w: f64| (preso.width() as f64 - w).abs() <= toll_lar;
+    if !lar_ok(atteso.lar) && !lar_ok(lar_legge) {
+        errori.push(format!(
+            "larghezza {:.1} ≠ {:.1} (legge porte {:.1})",
+            preso.width(),
+            atteso.lar,
+            lar_legge
+        ));
     }
     if (preso.top() as f64 - atteso.y).abs() > toll_y {
         errori.push(format!("y {:.1} ≠ {:.1}", preso.top(), atteso.y));
-    }
-    if (preso.width() as f64 - atteso.lar).abs() > toll_lar {
-        errori.push(format!(
-            "larghezza {:.1} ≠ {:.1}",
-            preso.width(),
-            atteso.lar
-        ));
     }
     if (preso.height() as f64 - atteso.alt).abs() > toll_alt {
         errori.push(format!("altezza {:.1} ≠ {:.1}", preso.height(), atteso.alt));
@@ -472,6 +573,12 @@ fn verifica_su(
         }
     }
     let censo = carica_da(cartella, schermata);
+    // The door law measures on its OWN context: a galley laid out on
+    // the painting context would grow its font atlas and move the
+    // fingerprint of the next lane.
+    let misura = contesto();
+    let _ = misura.run(eframe::egui::RawInput::default(), |_| {});
+    let porte = legge_porte(&censo, &misura);
     let mut differenze = Vec::new();
     let mut cablati = 0;
     let mut tollerati = 0;
@@ -491,7 +598,7 @@ fn verifica_su(
                 .any(|(s, id)| *s == schermo && *id == atteso.id)
             {
                 tollerati += 1;
-                if let Some(err) = confronta(atteso, &censo, &reg) {
+                if let Some(err) = confronta(atteso, &porte, &reg) {
                     eprintln!("TOLLERATO {err} (census contradiction, see TOLLERATI)");
                 }
                 continue;
@@ -510,7 +617,17 @@ fn verifica_su(
                 continue;
             }
             if passo_barra && atteso.id == id_stato {
-                if let Some(err) = confronta_stato(atteso, reg[&atteso.id], ctx, 12.0) {
+                // The state rides after the left door (3.1): it moves
+                // with that door's right edge under the door law.
+                let mut seduto = atteso.clone();
+                if let (true, Some(&(x, w)), Some(porta)) = (
+                    id_stato == "3.2",
+                    porte.get("3.1"),
+                    censo.iter().find(|a| a.id == "3.1"),
+                ) {
+                    seduto.x += (x + w) - (porta.x + porta.lar);
+                }
+                if let Some(err) = confronta_stato(&seduto, reg[&atteso.id], ctx, 12.0) {
                     differenze.push(err);
                 }
                 continue;
@@ -523,7 +640,7 @@ fn verifica_su(
                 }
                 continue;
             }
-            if let Some(err) = confronta(atteso, &censo, &reg) {
+            if let Some(err) = confronta(atteso, &porte, &reg) {
                 differenze.push(err);
             }
         }

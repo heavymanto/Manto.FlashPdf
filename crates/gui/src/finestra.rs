@@ -73,6 +73,7 @@ mod revisione;
 mod riepilogo;
 mod single;
 mod tabella;
+use componenti::Porta;
 use tabella::{Larghezza, Tabella};
 mod tile;
 mod titolo;

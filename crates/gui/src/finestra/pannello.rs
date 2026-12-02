@@ -121,6 +121,7 @@ impl Finestra {
             egui::FontId::new(12.0, egui::FontFamily::Proportional),
             self.token.muted,
         );
+        let largo_modalita = gallea_modalita.size().x;
         ui.painter().galley(
             egui::pos2(origine.x, y_modalita + 7.5 - gallea_modalita.size().y / 2.0),
             gallea_modalita,
@@ -128,7 +129,10 @@ impl Finestra {
         );
         crate::finestra::registro::registra(
             &format!("{base}.2.1"),
-            egui::Rect::from_min_size(egui::pos2(origine.x, y_modalita), egui::vec2(32.67, 15.0)),
+            egui::Rect::from_min_size(
+                egui::pos2(origine.x, y_modalita),
+                egui::vec2(largo_modalita, 15.0),
+            ),
         );
         let carte = [
             (
@@ -296,6 +300,7 @@ impl Finestra {
             egui::FontId::new(12.0, egui::FontFamily::Proportional),
             self.token.muted,
         );
+        let largo_esistenti = gallea_esistenti.size().x;
         ui.painter().galley(
             egui::pos2(
                 origine.x,
@@ -306,7 +311,10 @@ impl Finestra {
         );
         crate::finestra::registro::registra(
             &format!("{base}.4.1"),
-            egui::Rect::from_min_size(egui::pos2(origine.x, y_esistenti), egui::vec2(72.52, 15.0)),
+            egui::Rect::from_min_size(
+                egui::pos2(origine.x, y_esistenti),
+                egui::vec2(largo_esistenti, 15.0),
+            ),
         );
         // §8.1: the clear flag refuses next to the
         // documents AND when the destination holds
@@ -512,6 +520,23 @@ impl Finestra {
             Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
             Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
         };
+        // The Choose door (R5): natural width (border + pad 10 + label
+        // + pad 10 + border), anchored 5 inside the field's right edge;
+        // the path takes the room up to 8 before it.
+        let gallea_scegli = galley_semplice(
+            ui,
+            self.tr.action_choose().to_owned(),
+            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+            self.token.text,
+        );
+        let largo_scegli = 1.0 + 10.0 + gallea_scegli.size().x + 10.0 + 1.0;
+        let rett_scegli = egui::Rect::from_min_size(
+            egui::pos2(
+                rett_campo.right() - 5.0 - largo_scegli,
+                rett_campo.top() + 5.0,
+            ),
+            egui::vec2(largo_scegli, 32.0),
+        );
         {
             let pittore = ui.painter();
             pittore.rect_filled(rett_campo, 10.0, self.token.field);
@@ -550,7 +575,12 @@ impl Finestra {
                     rett_campo.left() + if single { 13.0 } else { 37.0 },
                     rett_campo.top() + 14.0,
                 ),
-                egui::vec2(if single { 159.41 } else { 167.36 }, 14.0),
+                egui::vec2(
+                    rett_scegli.left()
+                        - 8.0
+                        - (rett_campo.left() + if single { 13.0 } else { 37.0 }),
+                    14.0,
+                ),
             );
             let gallea_percorso = galley_semplice(
                 ui,
@@ -581,15 +611,6 @@ impl Finestra {
             );
             crate::finestra::registro::registra(&format!("{base}.3.2"), rett_campo);
         }
-        // The Choose door (census 2.2.3.2.3): inside
-        // the field at the right.
-        let rett_scegli = egui::Rect::from_min_size(
-            egui::pos2(
-                rett_campo.left() + if single { 180.41 } else { 212.36 },
-                rett_campo.top() + 5.0,
-            ),
-            egui::vec2(76.95, 32.0),
-        );
         {
             let pittore = ui.painter();
             pittore.rect_filled(rett_scegli, 7.0, self.token.card);
@@ -598,12 +619,6 @@ impl Finestra {
                 7.0,
                 egui::Stroke::new(1.0_f32, self.token.border),
                 egui::StrokeKind::Inside,
-            );
-            let gallea_scegli = galley_semplice(
-                ui,
-                self.tr.action_choose().to_owned(),
-                egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                self.token.text,
             );
             pittore.testo_centrato_v(
                 rett_scegli.center().x - gallea_scegli.size().x / 2.0,

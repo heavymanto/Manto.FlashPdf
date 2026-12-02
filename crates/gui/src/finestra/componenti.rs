@@ -481,3 +481,126 @@ impl Finestra {
             )
     }
 }
+
+/// A stroke icon painter (the `tratto` family).
+pub(super) type Tratto = fn(&egui::Painter, egui::Rect, Color32);
+
+/// R5: a door of the bars, by RULES (no census widths). The width is
+/// pad + [icon + gap] + label + [gap + icon] + pad - the pad includes
+/// the border, the label is measured by our fonts. A `larga` door keeps
+/// a fixed width and centers its content. The icons register as
+/// `{id}.1`, `{id}.2` in reading order.
+#[derive(Clone, Copy)]
+pub(super) struct Porta<'a> {
+    pub(super) id: &'a str,
+    pub(super) testo: &'a str,
+    pub(super) forte: bool,
+    pub(super) sinistra: Option<Tratto>,
+    pub(super) destra: Option<Tratto>,
+    pub(super) lato_icona: f32,
+    pub(super) gap_sinistra: f32,
+    pub(super) gap_destra: f32,
+    pub(super) pad: f32,
+    pub(super) altezza: f32,
+    pub(super) larga: Option<f32>,
+    pub(super) fondo: Color32,
+    pub(super) bordo: Option<Color32>,
+    pub(super) colore: Color32,
+    pub(super) attiva: bool,
+}
+
+impl<'a> Porta<'a> {
+    /// The plain bar door: 44 tall, pad 17 (16 + the 1 px border),
+    /// 16 px icons with a gap of 6, the 14 px regular label.
+    pub(super) fn barra(id: &'a str, testo: &'a str, fondo: Color32, colore: Color32) -> Self {
+        Porta {
+            id,
+            testo,
+            forte: false,
+            sinistra: None,
+            destra: None,
+            lato_icona: 16.1,
+            gap_sinistra: 6.0,
+            gap_destra: 6.0,
+            pad: 17.0,
+            altezza: 44.0,
+            larga: None,
+            fondo,
+            bordo: None,
+            colore,
+            attiva: true,
+        }
+    }
+}
+
+impl Finestra {
+    /// Paints one `Porta` at the layout cursor and returns its response.
+    pub(super) fn porta(&self, ui: &mut egui::Ui, p: Porta<'_>) -> egui::Response {
+        let famiglia = if p.forte {
+            egui::FontFamily::Name("Inter-SemiBold".into())
+        } else {
+            egui::FontFamily::Proportional
+        };
+        let gallea = galley_semplice(
+            ui,
+            p.testo.to_owned(),
+            egui::FontId::new(14.0, famiglia),
+            p.colore,
+        );
+        let sx = p.sinistra.map_or(0.0, |_| p.lato_icona + p.gap_sinistra);
+        let dx = p.destra.map_or(0.0, |_| p.gap_destra + p.lato_icona);
+        let contenuto = sx + gallea.size().x + dx;
+        let largo = p.larga.unwrap_or(p.pad + contenuto + p.pad);
+        let (rett, risposta) = ui.allocate_exact_size(
+            egui::vec2(largo, p.altezza),
+            if p.attiva {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
+        );
+        let pittore = ui.painter();
+        pittore.rect_filled(rett, 10.0, p.fondo);
+        if let Some(bordo) = p.bordo {
+            pittore.rect_stroke(
+                rett,
+                10.0,
+                egui::Stroke::new(1.0_f32, bordo),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let mut x = if p.larga.is_some() {
+            rett.center().x - contenuto / 2.0
+        } else {
+            rett.left() + p.pad
+        };
+        let icona = |x: f32| {
+            egui::Rect::from_min_size(
+                egui::pos2(x, rett.center().y - p.lato_icona / 2.0),
+                egui::vec2(p.lato_icona, p.lato_icona),
+            )
+        };
+        let mut n = 0;
+        crate::finestra::registro::registra(p.id, rett);
+        if let Some(tratto) = p.sinistra {
+            let r = icona(x);
+            tratto(pittore, r, p.colore);
+            n += 1;
+            crate::finestra::registro::registra(&format!("{}.{n}", p.id), r);
+            x += p.lato_icona + p.gap_sinistra;
+        }
+        let largo_testo = gallea.size().x;
+        pittore.testo_centrato_v(x, rett, gallea, p.colore);
+        x += largo_testo;
+        if let Some(tratto) = p.destra {
+            let r = icona(x + p.gap_destra);
+            tratto(pittore, r, p.colore);
+            n += 1;
+            crate::finestra::registro::registra(&format!("{}.{n}", p.id), r);
+        }
+        if p.attiva && risposta.hovered() {
+            pittore.rect_filled(rett, 10.0, Color32::from_black_alpha(12));
+        }
+        risposta
+    }
+}

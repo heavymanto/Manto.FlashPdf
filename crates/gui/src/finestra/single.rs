@@ -686,230 +686,112 @@ impl Finestra {
                     }
                 }
                 Fase::Converting => {
-                    // The primary is not clickable while
-                    // the run is open (§6.5). The
-                    // census 3.3: 220x44 quiet at the
-                    // right; Cancel (3.2, RB-3) 80.48
-                    // wide beside it - MANUAL doors (a
-                    // Button would floor at its own
-                    // padding law).
+                    // The primary is not clickable while the run is
+                    // open (§6.5): a quiet door of FIXED width (220),
+                    // the progress centered. Cancel beside it stays
+                    // disabled (RB-3: the cancellation is not in the
+                    // batch yet).
                     let percen = if avanzamento.total == 0 {
                         0
                     } else {
                         (avanzamento.done as u32 * 100) / avanzamento.total as u32
                     };
-                    let (rett_primaria, _) =
-                        ui.allocate_exact_size(egui::vec2(220.0, 44.0), egui::Sense::hover());
-                    {
-                        let pittore = ui.painter();
-                        pittore.rect_filled(rett_primaria, 10.0, self.token.field);
-                        pittore.rect_stroke(
-                            rett_primaria,
-                            10.0,
-                            egui::Stroke::new(1.0_f32, self.token.border),
-                            egui::StrokeKind::Inside,
-                        );
-                        let gallea = galley_semplice(
-                            ui,
-                            self.tr.bottom_converting(percen),
-                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                            self.token.faint,
-                        );
-                        pittore.testo_centrato_v(
-                            rett_primaria.center().x - gallea.size().x / 2.0,
-                            rett_primaria,
-                            gallea,
-                            self.token.faint,
-                        );
-                    }
-                    crate::finestra::registro::registra("3.3", rett_primaria);
+                    let testo = self.tr.bottom_converting(percen);
+                    self.porta(
+                        ui,
+                        Porta {
+                            larga: Some(220.0),
+                            bordo: Some(self.token.border),
+                            attiva: false,
+                            ..Porta::barra("3.3", &testo, self.token.field, self.token.faint)
+                        },
+                    );
                     ui.add_space(12.0);
-                    // TODO(backend): RB-3 - the run
-                    // cancellation is not in the batch
-                    // yet, the door stays disabled.
-                    let (rett_cancel, _) =
-                        ui.allocate_exact_size(egui::vec2(80.48, 44.0), egui::Sense::hover());
-                    {
-                        let pittore = ui.painter();
-                        pittore.rect_filled(rett_cancel, 10.0, self.token.card);
-                        pittore.rect_stroke(
-                            rett_cancel,
-                            10.0,
-                            egui::Stroke::new(1.0_f32, self.token.border),
-                            egui::StrokeKind::Inside,
-                        );
-                        let gallea = galley_semplice(
-                            ui,
-                            self.tr.cancel().to_owned(),
-                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                            self.token.faint,
-                        );
-                        pittore.testo_centrato_v(
-                            rett_cancel.center().x - gallea.size().x / 2.0,
-                            rett_cancel,
-                            gallea,
-                            self.token.faint,
-                        );
-                    }
-                    crate::finestra::registro::registra("3.2", rett_cancel);
+                    self.porta(
+                        ui,
+                        Porta {
+                            bordo: Some(self.token.border),
+                            attiva: false,
+                            ..Porta::barra(
+                                "3.2",
+                                self.tr.cancel(),
+                                self.token.card,
+                                self.token.faint,
+                            )
+                        },
+                    );
                 }
                 Fase::Done => {
-                    // The census 11 (C5): the four
-                    // secondaries and the dark primary
-                    // at the right - Export report,
-                    // Open output folder, Convert
-                    // again, New batch. MANUAL doors at
-                    // the census widths, the same
-                    // actions of the wizard summary
-                    // (§5.4 - no duplicated logic).
-                    let cima_barra = ui.max_rect().top() - 12.0;
-                    // The doors ride RIGHT-ANCHORED (the
-                    // census 1280 seats: New batch ends
-                    // at the right padding edge - at
-                    // 1440 the cluster shifts with it).
-                    let destra = ui.max_rect().right();
-                    // New batch (3.5): the dark primary.
-                    let rett_batch = egui::Rect::from_min_size(
-                        egui::pos2(destra - 132.42, cima_barra + 13.0),
-                        egui::vec2(132.42, 44.0),
+                    // The census 11 (C5), by rules (R5): right to left
+                    // New batch (the dark primary), Convert again,
+                    // Open output folder, Export report - the same
+                    // actions of the wizard summary (§5.4).
+                    let batch = self.porta(
+                        ui,
+                        Porta {
+                            forte: true,
+                            sinistra: Some(tratto::piu),
+                            gap_sinistra: 8.0,
+                            pad: 18.0,
+                            ..Porta::barra(
+                                "3.5",
+                                self.tr.action_new_batch(),
+                                self.token.text,
+                                self.token.on_accent,
+                            )
+                        },
                     );
-                    let risposta_batch = ui.allocate_rect(rett_batch, egui::Sense::click());
-                    {
-                        let pittore = ui.painter();
-                        pittore.rect_filled(rett_batch, 10.0, self.token.text);
-                        let rett_piu = egui::Rect::from_min_size(
-                            egui::pos2(rett_batch.left() + 18.0, rett_batch.top() + 14.0),
-                            egui::vec2(16.0, 16.0),
-                        );
-                        tratto::piu(pittore, rett_piu, self.token.on_accent);
-                        let gallea_batch = galley_semplice(
-                            ui,
-                            self.tr.action_new_batch().to_owned(),
-                            egui::FontId::new(
-                                14.0,
-                                egui::FontFamily::Name("Inter-SemiBold".into()),
-                            ),
-                            self.token.on_accent,
-                        );
-                        pittore.testo_centrato_v(
-                            rett_piu.right() + 6.0,
-                            rett_batch,
-                            gallea_batch,
-                            self.token.on_accent,
-                        );
-                        crate::finestra::registro::registra("3.5", rett_batch);
-                        crate::finestra::registro::registra("3.5.1", rett_piu);
-                    }
                     ui.add_space(12.0);
-                    // Convert again (3.4): secondary.
-                    let rett_ancora = egui::Rect::from_min_size(
-                        egui::pos2(destra - 272.03, cima_barra + 13.0),
-                        egui::vec2(127.61, 44.0),
+                    let ancora = self.porta(
+                        ui,
+                        Porta {
+                            bordo: Some(self.token.border),
+                            ..Porta::barra(
+                                "3.4",
+                                self.tr.convert_again(),
+                                self.token.card,
+                                self.token.text,
+                            )
+                        },
                     );
-                    let risposta_ancora = ui.allocate_rect(rett_ancora, egui::Sense::click());
-                    {
-                        let pittore = ui.painter();
-                        pittore.rect_filled(rett_ancora, 10.0, self.token.card);
-                        pittore.rect_stroke(
-                            rett_ancora,
-                            10.0,
-                            egui::Stroke::new(1.0_f32, self.token.border),
-                            egui::StrokeKind::Inside,
-                        );
-                        let gallea_ancora = galley_semplice(
-                            ui,
-                            self.tr.convert_again().to_owned(),
-                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                            self.token.text,
-                        );
-                        pittore.testo_centrato_v(
-                            rett_ancora.center().x - gallea_ancora.size().x / 2.0,
-                            rett_ancora,
-                            gallea_ancora,
-                            self.token.text,
-                        );
-                        crate::finestra::registro::registra("3.4", rett_ancora);
-                    }
                     ui.add_space(12.0);
-                    // Open output folder (3.3): secondary
-                    // with the folder icon.
-                    let rett_apri = egui::Rect::from_min_size(
-                        egui::pos2(destra - 468.23, cima_barra + 13.0),
-                        egui::vec2(184.2, 44.0),
+                    let apri = self.porta(
+                        ui,
+                        Porta {
+                            sinistra: Some(tratto::cartella),
+                            gap_sinistra: 8.0,
+                            bordo: Some(self.token.border),
+                            ..Porta::barra(
+                                "3.3",
+                                self.tr.action_open_output(),
+                                self.token.card,
+                                self.token.text,
+                            )
+                        },
                     );
-                    let risposta_apri = ui.allocate_rect(rett_apri, egui::Sense::click());
-                    {
-                        let pittore = ui.painter();
-                        pittore.rect_filled(rett_apri, 10.0, self.token.card);
-                        pittore.rect_stroke(
-                            rett_apri,
-                            10.0,
-                            egui::Stroke::new(1.0_f32, self.token.border),
-                            egui::StrokeKind::Inside,
-                        );
-                        let rett_cartella = egui::Rect::from_min_size(
-                            egui::pos2(rett_apri.left() + 17.0, rett_apri.top() + 14.0),
-                            egui::vec2(16.0, 16.0),
-                        );
-                        tratto::cartella(pittore, rett_cartella, self.token.text);
-                        let gallea_apri = galley_semplice(
-                            ui,
-                            self.tr.action_open_output().to_owned(),
-                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                            self.token.text,
-                        );
-                        pittore.testo_centrato_v(
-                            rett_cartella.right() + 7.0,
-                            rett_apri,
-                            gallea_apri,
-                            self.token.text,
-                        );
-                        crate::finestra::registro::registra("3.3", rett_apri);
-                        crate::finestra::registro::registra("3.3.1", rett_cartella);
-                    }
                     ui.add_space(12.0);
-                    // Export report (3.2): the same
-                    // action of the wizard summary.
-                    let rett_report = egui::Rect::from_min_size(
-                        egui::pos2(destra - 602.64, cima_barra + 13.0),
-                        egui::vec2(122.41, 44.0),
+                    let report = self.porta(
+                        ui,
+                        Porta {
+                            bordo: Some(self.token.border),
+                            ..Porta::barra(
+                                "3.2",
+                                self.tr.action_export_report(),
+                                self.token.card,
+                                self.token.text,
+                            )
+                        },
                     );
-                    let risposta_report = ui.allocate_rect(rett_report, egui::Sense::click());
-                    {
-                        let pittore = ui.painter();
-                        pittore.rect_filled(rett_report, 10.0, self.token.card);
-                        pittore.rect_stroke(
-                            rett_report,
-                            10.0,
-                            egui::Stroke::new(1.0_f32, self.token.border),
-                            egui::StrokeKind::Inside,
-                        );
-                        let gallea_report = galley_semplice(
-                            ui,
-                            self.tr.action_export_report().to_owned(),
-                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                            self.token.text,
-                        );
-                        pittore.testo_centrato_v(
-                            rett_report.center().x - gallea_report.size().x / 2.0,
-                            rett_report,
-                            gallea_report,
-                            self.token.text,
-                        );
-                        crate::finestra::registro::registra("3.2", rett_report);
-                    }
-                    // The doors speak through their
-                    // allocated responses.
-                    if risposta_batch.clicked() {
+                    if batch.clicked() {
                         self.nuovo_batch();
                     }
-                    if risposta_ancora.clicked() {
+                    if ancora.clicked() {
                         self.converti(ctx);
                     }
-                    if risposta_apri.clicked() && self.rivela.is_some() {
+                    if apri.clicked() && self.rivela.is_some() {
                         self.apri_uscita();
                     }
-                    if risposta_report.clicked() {
+                    if report.clicked() {
                         let report = self.report_testuale();
                         self.salva_report(report);
                     }
