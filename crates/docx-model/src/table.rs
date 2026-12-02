@@ -138,6 +138,27 @@ pub struct TableProps {
     /// The nested floating placement (`w:tblpPr`, T28h law L1):
     /// `None` = an ordinary in-flow table.
     pub floating: Option<FloatingTableProps>,
+    /// The declared alignment (`w:tblPr/w:jc`, DOCX-NEW causa 12,
+    /// law L-TBLJC): `None` = absent (or an unknown value, which
+    /// keeps the honest reason). `start` parses as `Left` and
+    /// `end` as `Right` (measured on the L2-18 golden).
+    pub alignment: Option<TableAlignment>,
+}
+
+/// The table alignment of a `w:tblPr/w:jc` (I-02, DOCX-NEW causa
+/// 12, law L-TBLJC): `left`/`start` keep the border at the flow
+/// box's left edge, `center` shifts it by half the slack, `right`/
+/// `end` flush the right edges (all measured on the L2-18 golden;
+/// a nested table reads the host cell border-to-border as its
+/// box, measured on the L4-92 carrier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableAlignment {
+    /// `left` / `start`.
+    Left,
+    /// `center`.
+    Center,
+    /// `right` / `end`.
+    Right,
 }
 
 /// The nested floating placement of a `w:tblpPr` (I-02, T28h):

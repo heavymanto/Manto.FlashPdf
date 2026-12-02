@@ -1275,6 +1275,12 @@ pub struct ComposedTable {
     /// (T28k law L7): `tblInd` minus the FIRST cell's left margin
     /// - the quirk the golden master measures.
     pub left_offset_tw: i32,
+    /// The declared-alignment shift (DOCX-NEW causa 12, law
+    /// L-TBLJC): CENTER half the flow-box slack, RIGHT the whole
+    /// slack. Already folded into `left_offset_tw`; a NESTED table
+    /// reads it here because its own left edge lives in
+    /// `host_cell_rel` terms (`table_flow`).
+    pub align_extra_tw: i32,
     /// The NESTED FLOATING geometry (T28h laws L1-L3), in the
     /// HOST's border-edge coordinates: the clamped cell-box left
     /// (relative to the host's grid origin) and the `tblpY`
@@ -4812,6 +4818,40 @@ fn compose_table(
         Some(ind) => ind.get() - first_left,
         None => 0,
     };
+    // DOCX-NEW causa 12 (law L-TBLJC, measured on the L2-18 and
+    // L4-92 goldens): a declared alignment shifts the border
+    // inside the flow box - CENTER by half the slack, RIGHT
+    // flushing the right edges. The box is the section's text
+    // column for a top-level table (`available_tw`, the parts
+    // included - they pass their filo) and the HOST CELL
+    // border-to-border for a nested one (`width + bt`; the L4-92
+    // probe: border 66.3 + (9586 - 6958)/2 = 132.0pt = golden).
+    // The extra ADDS to the existing offset, so the unaligned
+    // left/start base never moves; a floating table ignores the
+    // alignment (its geometry is the tblpPr pair, zero jc
+    // instances on the measured floats) and a table without a
+    // known box (no `available_tw`) stays put - a declared gap.
+    let table_width_tw: i32 = grid.iter().map(|g| g.get()).sum();
+    let align_extra_tw = if floating.is_some() {
+        0
+    } else {
+        match table.props.alignment {
+            None | Some(docx_model::TableAlignment::Left) => 0,
+            Some(docx_model::TableAlignment::Center) => match host {
+                Some((_, host_width, host_bt, host_mar_left)) => {
+                    (host_width + host_bt - table_width_tw) / 2 - host_mar_left
+                }
+                None => available_tw.map(|a| (a - table_width_tw) / 2).unwrap_or(0),
+            },
+            Some(docx_model::TableAlignment::Right) => match host {
+                Some((_, host_width, host_bt, host_mar_left)) => {
+                    host_width + host_bt - table_width_tw - host_mar_left
+                }
+                None => available_tw.map(|a| a - table_width_tw).unwrap_or(0),
+            },
+        }
+    };
+    let left_offset_tw = left_offset_tw + align_extra_tw;
     let row_count = table.rows.len();
     let mut rows = Vec::with_capacity(row_count);
     for (ri, row) in table.rows.iter().enumerate() {
@@ -5028,6 +5068,7 @@ fn compose_table(
         rows,
         host_cell_rel,
         left_offset_tw,
+        align_extra_tw,
         floating,
         top_float: None,
     };
@@ -5089,7 +5130,9 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
             clip_rel_tw: 0,
         }),
         (Some((content_left, right_edge)), None) => Some(NestedGeometry {
-            left_rel_tw: content_left + composed.resolution.indent.map(|tw| tw.get()).unwrap_or(0),
+            left_rel_tw: content_left
+                + composed.resolution.indent.map(|tw| tw.get()).unwrap_or(0)
+                + composed.align_extra_tw,
             clip_rel_tw: right_edge,
         }),
         (None, None) => None,

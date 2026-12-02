@@ -37,8 +37,8 @@ use mantoconvert_units::Twips;
 use crate::error::ModelError;
 use crate::table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
-    HorzAnchor, Table, TableBorders, TableCell, TableRow, TableWidth, TrHeight, VAlign, VMerge,
-    VertAnchor,
+    HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableRow, TableWidth, TrHeight,
+    VAlign, VMerge, VertAnchor,
 };
 use crate::unsupported::Feature;
 
@@ -144,11 +144,30 @@ fn parse_tblpr(
                         "w:tblW" => {
                             table.props.width = parse_width(scanner, context, &child, true)?;
                         }
-                        // DOCX-NEW causa 11 (L-AUTOFIT-GRID): the
-                        // layout flag is gone - a non-fixed layout
-                        // with a grid renders on the grid.
                         "w:tblLayout" => {
+                            // DOCX-NEW causa 11 (L-AUTOFIT-GRID): the
+                            // layout flag is gone - a non-fixed layout
+                            // with a grid renders on the grid.
                             scanner.skip_content(element_empty)?;
+                        }
+                        // DOCX-NEW causa 12 (law L-TBLJC): the table
+                        // alignment parses into the vocabulary -
+                        // `start` reads as left and `end` as right
+                        // (measured on the L2-18 golden: start at
+                        // 77.75 like left, end at 241.35 like
+                        // right); an unknown value keeps the honest
+                        // `Feature::Table` reason.
+                        "w:jc" => {
+                            table.props.alignment =
+                                match scanner.attribute(&child, "w:val")?.as_deref() {
+                                    Some("left") | Some("start") => Some(TableAlignment::Left),
+                                    Some("center") => Some(TableAlignment::Center),
+                                    Some("right") | Some("end") => Some(TableAlignment::Right),
+                                    _ => {
+                                        context.note_unsupported(Feature::Table);
+                                        None
+                                    }
+                                };
                         }
                         // T28j law L1: the direct border sides fill
                         // the props verbatim; the resolver fuses
