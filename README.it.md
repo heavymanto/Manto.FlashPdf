@@ -98,11 +98,32 @@ Nulla di tutto questo è un'impressione: ogni affermazione è una riga di report
 | Accesso | Cosa ottieni |
 |---|---|
 | **`MantoConvertPdf-CLI.exe`** | Conversione mono-documento e batch: cartelle, glob, `--recursive`, `--merge`, `--report` (JSON), `--jobs`, `--dry-run`, `--overwrite`. Codici di uscita: 0 ok, 1 fallimenti di conversione, 2 errore d'uso. |
-| **`MantoConvertPdf-GUI.exe`** | App desktop (egui/eframe): lista file con filtro live, stato per conversione, impostazioni live, interfaccia inglese/italiana, temi chiaro/scuro. |
+| **`MantoConvertPdf-GUI.exe`** | App desktop (egui/eframe): due layout — la procedura guidata passo-passo e la vista a schermata singola — lista file con filtro live, impostazioni di output live, avanzamento per documento, riepilogo con il report dei fallback; interfaccia italiano/inglese, temi chiaro/scuro. |
 | **`mantoconvert.dll`** | ABI C (`cdylib`) per l'embedding da qualunque linguaggio che parli C. |
 | **Pacchetto NuGet** | Previsto — vedi la [roadmap](#roadmap). |
 
 Il motore converte **senza Word né LibreOffice installati** sulla macchina; la cascata dei font scende dai font del documento ai font di sistema fino a un set OFL distribuito col prodotto (Carlito/Caladea/Liberation).
+
+## La GUI: due layout, un solo motore
+
+La finestra parla due layout, a un clic di distanza nella barra del titolo:
+
+| Passo-passo — la corsa guidata | Schermata singola — tutto insieme |
+|:---:|:---:|
+| <img src="docs/img/gui-01-drop.png" alt="Passo-passo: la zona di drop con Aggiungi documenti e Aggiungi cartella" /> | <img src="docs/img/gui-06-single.png" alt="Schermata singola: la lista dei documenti, il pannello di output e la conversione dal vivo condividono una sola finestra" /> |
+
+**Passo-passo** accompagna la corsa:
+
+| 1 · Trascina i documenti | 2 · Converti | 3 · Riepilogo |
+|:---:|:---:|:---:|
+| <img src="docs/img/gui-02-review.png" alt="La revisione: la lista dei file col filtro e il pannello di output — un PDF per documento o un PDF unico, destinazione, sovrascrittura" /> | <img src="docs/img/gui-04-converting.png" alt="La conversione: le tile con tempo trascorso e media per documento, e le righe appena convertite" /> | <img src="docs/img/gui-05-summary.png" alt="Il riepilogo: i totali, l'apertura della cartella di output, i motivi di fallback e i documenti più lenti" /> |
+
+Rivedi la lista e le opzioni di output — un PDF per documento o un PDF unico di merge, cartella di destinazione, sovrascrittura — poi converti con l'avanzamento per documento dal vivo, e atterra su un riepilogo col report dei fallback e la classifica dei documenti più lenti.
+
+**Schermata singola** è la vista fitta: lista file con filtro live, impostazioni di output e corsa condividono una sola finestra — avvia la conversione e continua a lavorare sulla lista; il piède tiene il totale dal vivo.
+
+Ogni scelta dei pannelli è una bandiera della CLI travestita (`--merge`, `--overwrite`, la cartella di destinazione): la GUI guida lo stesso identico motore, alla stessa velocità di millisecondi-per-documento — le tile segnano i tempi reali di ogni documento che atterra. Italiano e inglese, chiaro e scuro, un eseguibile portabile.
+
 
 ## Cosa è supportato
 
