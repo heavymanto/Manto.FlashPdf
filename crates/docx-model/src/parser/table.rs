@@ -37,8 +37,8 @@ use mantoconvert_units::Twips;
 use crate::error::ModelError;
 use crate::table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
-    HorzAnchor, Table, TableBorders, TableCell, TableRow, TableWidth, TrHeight, VAlign, VMerge,
-    VertAnchor,
+    HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableRow, TableWidth, TrHeight,
+    VAlign, VMerge, VertAnchor,
 };
 use crate::unsupported::Feature;
 
@@ -144,11 +144,30 @@ fn parse_tblpr(
                         "w:tblW" => {
                             table.props.width = parse_width(scanner, context, &child, true)?;
                         }
-                        // DOCX-NEW causa 11 (L-AUTOFIT-GRID): the
-                        // layout flag is gone - a non-fixed layout
-                        // with a grid renders on the grid.
                         "w:tblLayout" => {
+                            // DOCX-NEW causa 11 (L-AUTOFIT-GRID): the
+                            // layout flag is gone - a non-fixed layout
+                            // with a grid renders on the grid.
                             scanner.skip_content(element_empty)?;
+                        }
+                        // DOCX-NEW causa 12 (law L-TBLJC): the table
+                        // alignment parses into the vocabulary -
+                        // `start` reads as left and `end` as right
+                        // (measured on the L2-18 golden: start at
+                        // 77.75 like left, end at 241.35 like
+                        // right); an unknown value keeps the honest
+                        // `Feature::Table` reason.
+                        "w:jc" => {
+                            table.props.alignment =
+                                match scanner.attribute(&child, "w:val")?.as_deref() {
+                                    Some("left") | Some("start") => Some(TableAlignment::Left),
+                                    Some("center") => Some(TableAlignment::Center),
+                                    Some("right") | Some("end") => Some(TableAlignment::Right),
+                                    _ => {
+                                        context.note_unsupported(Feature::Table);
+                                        None
+                                    }
+                                };
                         }
                         // T28j law L1: the direct border sides fill
                         // the props verbatim; the resolver fuses
@@ -568,6 +587,18 @@ fn parse_trpr(
                             row.tbl_header = on_off(scanner, &child)?;
                             scanner.skip_content(element_empty)?;
                         }
+                        // DOCX-NEW causa 12 (L-TBLJC-BENIGN): the
+                        // row alignment is INERT on the measured
+                        // carrier (the surgical A/B probe on
+                        // L4-92: removing the 23 instances changes
+                        // nothing in the LO rendering) - it counts
+                        // as skipped transparency under a QUALIFIED
+                        // name (the plain w:jc is the paragraph and
+                        // table alignment elsewhere).
+                        "w:jc" => {
+                            context.note_skipped("w:trPr/w:jc");
+                            scanner.skip_content(element_empty)?;
+                        }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
                             scanner.skip_content(element_empty)?;
@@ -736,6 +767,16 @@ fn parse_tcpr(
                                     VAlign::Top
                                 }
                             };
+                        }
+                        // DOCX-NEW causa 12 (L-TBLJC-BENIGN): the
+                        // no-wrap and hide-mark cell declarations
+                        // are INERT on the measured carrier (the
+                        // A/B probe on L4-92: removing the 25
+                        // instances changes nothing) - skipped
+                        // transparency, never a reason.
+                        "w:noWrap" | "w:hideMark" => {
+                            context.note_skipped(child.name().as_ref());
+                            scanner.skip_content(element_empty)?;
                         }
                         // vAlign, textDirection...: outside the
                         // measured vocabulary (T28k: tcBorders and
