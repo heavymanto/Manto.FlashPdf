@@ -36,6 +36,11 @@ use gui::core::{Session, SessionOptions};
 use gui::finestra::{CorpoDelWorker, Finestra, ToUi};
 use gui::tema::ThemeId;
 
+/// The run deadline of the pump loops: a HANG GUARD only (the scripted
+/// runs resolve in milliseconds; under a loaded parallel suite the debug
+/// GUI passes stretch, and a tight clock made the suite flaky - R6).
+const ATTESA: Duration = Duration::from_secs(120);
+
 fn options() -> SessionOptions {
     SessionOptions {
         pattern: None,
@@ -277,10 +282,7 @@ fn the_confirmed_clear_moves_the_pdfs_and_the_summary_speaks_it() {
     let inizio = std::time::Instant::now();
     while f.in_spostamento() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted move resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted move resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     assert!(f.in_corsa(), "the run starts after the word");
@@ -303,10 +305,7 @@ fn the_confirmed_clear_moves_the_pdfs_and_the_summary_speaks_it() {
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     let out = giro(&mut f, &ctx);
@@ -344,10 +343,7 @@ fn a_failed_move_blocks_the_run() {
     let inizio = std::time::Instant::now();
     while f.in_spostamento() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted move resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted move resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     assert!(!f.in_corsa(), "a failed move starts no run");
@@ -400,10 +396,7 @@ fn clear_all_always_asks_but_new_batch_walks_over_a_completed_run() {
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     f.svuota_lista();
@@ -425,10 +418,7 @@ fn clear_all_always_asks_but_new_batch_walks_over_a_completed_run() {
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     f.nuovo_batch();
@@ -463,10 +453,7 @@ fn the_clear_modal_waits_after_a_run_without_the_flag() {
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the first scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the first scripted run resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     // 2. Back to the review, the flag on.
@@ -567,10 +554,7 @@ fn the_clear_modal_waits_after_a_run_without_the_flag() {
     let inizio = std::time::Instant::now();
     while f.in_spostamento() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted move resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted move resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     assert!(!f.conferma_aperta(), "the word closed the modal");

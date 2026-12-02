@@ -42,6 +42,11 @@ use gui::lang::Lang;
 use gui::tema::ThemeId;
 use gui::texts::Catalog;
 
+/// The run deadline of the pump loops: a HANG GUARD only (the scripted
+/// runs resolve in milliseconds; under a loaded parallel suite the debug
+/// GUI passes stretch, and a tight clock made the suite flaky - R6).
+const ATTESA_MS: u64 = 120_000;
+
 /// The session the shell would build (the T15 shell's own options).
 fn options() -> SessionOptions {
     SessionOptions {
@@ -328,7 +333,7 @@ fn converti_hands_the_plan_to_the_worker_and_the_events_come_home() {
         "the run starts over every row"
     );
 
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
 
     // The plan the worker received is the plan the session built.
     let piani = r.piani.lock().unwrap();
@@ -392,7 +397,7 @@ fn the_worker_request_wakes_the_window() {
         .expect("the add plans");
     let mut r = Recitato::nuovo(session, corsa_pulita(std::slice::from_ref(&alpha)));
     r.finestra.converti(&r.ctx);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert!(
         r.ctx.has_requested_repaint(),
         "the worker asked the context for a repaint"
@@ -413,7 +418,7 @@ fn the_engine_failure_speaks_the_typed_message() {
     session.add_paths(&[alpha]).expect("the add plans");
     let mut r = Recitato::nuovo(session, corpo);
     r.finestra.converti(&r.ctx);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert!(!r.finestra.in_corsa(), "the run closed");
     assert!(
         r.finestra
@@ -438,7 +443,7 @@ fn the_run_failure_speaks_the_typed_message() {
     session.add_paths(&[alpha]).expect("the add plans");
     let mut r = Recitato::nuovo(session, corpo);
     r.finestra.converti(&r.ctx);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert!(!r.finestra.in_corsa(), "the run closed");
     assert!(
         r.finestra
@@ -462,13 +467,13 @@ fn a_second_run_starts_over_the_same_session() {
         .expect("the add plans");
     let mut r = Recitato::nuovo(session, corsa_pulita(std::slice::from_ref(&alpha)));
     r.finestra.converti(&r.ctx);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert!(r.finestra.session().rows()[0].status == RowStatus::Done);
     // The second run starts over the same plan.
     r.finestra.converti(&r.ctx);
     assert!(r.finestra.in_corsa());
     assert!(r.finestra.session().rows()[0].status == RowStatus::Pending);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert_eq!(r.piani.lock().unwrap().len(), 2, "two plans, one worker");
     assert!(r.finestra.session().rows()[0].status == RowStatus::Done);
 }

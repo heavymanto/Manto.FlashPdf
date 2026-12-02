@@ -37,6 +37,11 @@ use gui::finestra::{CorpoDelWorker, Finestra, ToUi};
 use gui::stato::FiltroStato;
 use gui::tema::ThemeId;
 
+/// The run deadline of the pump loops: a HANG GUARD only (the scripted
+/// runs resolve in milliseconds; under a loaded parallel suite the debug
+/// GUI passes stretch, and a tight clock made the suite flaky - R6).
+const ATTESA: Duration = Duration::from_secs(120);
+
 fn options() -> SessionOptions {
     SessionOptions {
         pattern: None,
@@ -472,10 +477,7 @@ fn the_filter_passes_to_fallback_by_itself_at_the_end() {
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
         std::thread::sleep(Duration::from_millis(5));
     }
     let out = giro(&mut f, &ctx);
@@ -659,7 +661,7 @@ fn the_bottom_bar_speaks_the_phases() {
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(inizio.elapsed() < Duration::from_secs(10));
+        assert!(inizio.elapsed() < ATTESA);
         std::thread::sleep(Duration::from_millis(5));
     }
     let out = giro(&mut f, &ctx);
@@ -694,7 +696,23 @@ fn the_cancel_of_a_run_waits_for_the_backend() {
     // open in RICHIESTE-BACKEND.md.
     let d = Scratch::new("cancel");
     let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
-    let corpo = corpo_misto(piani.clone());
+    // The run is HELD until the door is seen (a gate, not a clock):
+    // the scripted body would otherwise close the run before the
+    // first pass paints the Converting bar.
+    let (apri, cancello) = std::sync::mpsc::channel::<()>();
+    let cancello = Arc::new(Mutex::new(cancello));
+    let interno = corpo_misto(piani.clone());
+    let corpo: CorpoDelWorker = Arc::new(move |rx, a_casa, ctx| {
+        let (avanti, piani_trattenuti) = std::sync::mpsc::channel();
+        let cancello = cancello.clone();
+        std::thread::spawn(move || {
+            for piano in rx {
+                let _ = cancello.lock().unwrap().recv();
+                let _ = avanti.send(piano);
+            }
+        });
+        interno(piani_trattenuti, a_casa, ctx)
+    });
     let mut session = Session::new(options());
     session
         .add_paths(std::slice::from_ref(&d.docx("a.docx")))
@@ -711,11 +729,12 @@ fn the_cancel_of_a_run_waits_for_the_backend() {
         testi.iter().any(|t| t == "Cancel"),
         "the converting bar carries the Cancel door: {testi:?}"
     );
+    let _ = apri.send(());
     // Pump the run out (the scripted body resolves quickly).
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(inizio.elapsed() < Duration::from_secs(10));
+        assert!(inizio.elapsed() < ATTESA);
         std::thread::sleep(Duration::from_millis(5));
     }
 }

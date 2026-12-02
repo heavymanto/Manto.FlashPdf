@@ -37,6 +37,11 @@ use gui::core::{Session, SessionOptions};
 use gui::finestra::{CorpoDelWorker, Finestra, ToUi};
 use gui::tema::ThemeId;
 
+/// The run deadline of the pump loops: a HANG GUARD only (the scripted
+/// runs resolve in milliseconds; under a loaded parallel suite the debug
+/// GUI passes stretch, and a tight clock made the suite flaky - R6).
+const ATTESA: Duration = Duration::from_secs(120);
+
 fn options() -> SessionOptions {
     SessionOptions {
         pattern: None,
@@ -414,10 +419,7 @@ fn the_converting_step_paints_the_progress_card() {
     let inizio = std::time::Instant::now();
     while f.session().progress().done < 2 {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted events came home"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted events came home");
         std::thread::sleep(Duration::from_millis(2));
     }
     std::thread::sleep(Duration::from_millis(300));
@@ -463,10 +465,7 @@ fn the_converting_step_paints_the_progress_card() {
     rilascio.store(true, Ordering::SeqCst);
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     let out = giro(&mut f, &ctx);
@@ -514,10 +513,7 @@ fn a_fast_run_skips_the_converting_step() {
             !testi.iter().any(|t| t.contains("Just converted")),
             "the converting card never speaks under the threshold: {testi:?}"
         );
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     let out = giro(&mut f, &ctx);
@@ -553,10 +549,7 @@ fn the_summary_shares_the_tiles_and_speaks_the_hero() {
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     let out = giro(&mut f, &ctx);
@@ -708,10 +701,7 @@ fn riepilogo_dettagli(tag: &str) -> (Finestra, Context) {
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         largo(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     (f, ctx)
@@ -979,10 +969,7 @@ fn the_wizard_walks_every_door_by_click() {
     let inizio = std::time::Instant::now();
     while f.in_corsa() {
         giro(&mut f, &ctx);
-        assert!(
-            inizio.elapsed() < Duration::from_secs(10),
-            "the scripted run resolved"
-        );
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
         std::thread::sleep(Duration::from_millis(2));
     }
     let out = giro(&mut f, &ctx);
@@ -1025,7 +1012,7 @@ fn the_wizard_walks_every_door_by_click() {
     while f.in_corsa() {
         giro(&mut f, &ctx);
         assert!(
-            inizio.elapsed() < Duration::from_secs(10),
+            inizio.elapsed() < ATTESA,
             "the second scripted run resolved"
         );
         std::thread::sleep(Duration::from_millis(2));
