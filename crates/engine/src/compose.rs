@@ -1574,6 +1574,12 @@ pub(crate) fn compose_document(
                         page_right_rel,
                         None,
                         Some(filo),
+                        // DOCX-NEW causa 12 (L-TBLJC): the alignment
+                        // box is the section's COLUMN (the wrap
+                        // width) - a table in a multi-column section
+                        // centers inside its own column (the
+                        // 07533/31041 goldens: W = column, no move).
+                        Some(wrap_widths[section_index].0),
                         &mut tables,
                         &mut cell_math,
                         &mut cell_images,
@@ -4113,6 +4119,10 @@ fn compose_hf_lines(
                     page_right_rel,
                     None,
                     Some(filo_tw),
+                    // L-TBLJC: the parts are single-column by
+                    // construction - their alignment box is the
+                    // filo itself.
+                    Some(filo_tw),
                     &mut part_tables,
                     &mut cell_math,
                     &mut cell_images,
@@ -4774,6 +4784,7 @@ fn compose_table(
     page_right_rel: i32,
     floating: Option<(i32, i32)>,
     available_tw: Option<i32>,
+    jc_box_tw: Option<i32>,
     tables: &mut Vec<ComposedTable>,
     math_names: &mut Vec<String>,
     images: &mut CellImages<'_>,
@@ -4821,16 +4832,19 @@ fn compose_table(
     // DOCX-NEW causa 12 (law L-TBLJC, measured on the L2-18 and
     // L4-92 goldens): a declared alignment shifts the border
     // inside the flow box - CENTER by half the slack, RIGHT
-    // flushing the right edges. The box is the section's text
-    // column for a top-level table (`available_tw`, the parts
-    // included - they pass their filo) and the HOST CELL
-    // border-to-border for a nested one (`width + bt`; the L4-92
-    // probe: border 66.3 + (9586 - 6958)/2 = 132.0pt = golden).
-    // The extra ADDS to the existing offset, so the unaligned
+    // flushing the right edges. The box is the section's COLUMN
+    // for a top-level table (`jc_box_tw` - the wrap width, so a
+    // table in a two-column section reads its own column: the
+    // 07533/31041 goldens carry W = column and do not move) and
+    // the HOST CELL border-to-border for a nested one (`width +
+    // bt`; the L4-92 probe: border 66.3 + (9586 - 6958)/2 =
+    // 132.0pt = golden). The pct base (`available_tw`, law T28n
+    // W2) stays the full filo - a separate, measured notion. The
+    // extra ADDS to the existing offset, so the unaligned
     // left/start base never moves; a floating table ignores the
     // alignment (its geometry is the tblpPr pair, zero jc
     // instances on the measured floats) and a table without a
-    // known box (no `available_tw`) stays put - a declared gap.
+    // known box stays put - a declared gap.
     let table_width_tw: i32 = grid.iter().map(|g| g.get()).sum();
     let align_extra_tw = if floating.is_some() {
         0
@@ -4841,13 +4855,19 @@ fn compose_table(
                 Some((_, host_width, host_bt, host_mar_left)) => {
                     (host_width + host_bt - table_width_tw) / 2 - host_mar_left
                 }
-                None => available_tw.map(|a| (a - table_width_tw) / 2).unwrap_or(0),
+                None => jc_box_tw
+                    .or(available_tw)
+                    .map(|a| (a - table_width_tw) / 2)
+                    .unwrap_or(0),
             },
             Some(docx_model::TableAlignment::Right) => match host {
                 Some((_, host_width, host_bt, host_mar_left)) => {
                     host_width + host_bt - table_width_tw - host_mar_left
                 }
-                None => available_tw.map(|a| a - table_width_tw).unwrap_or(0),
+                None => jc_box_tw
+                    .or(available_tw)
+                    .map(|a| a - table_width_tw)
+                    .unwrap_or(0),
             },
         }
     };
@@ -5262,6 +5282,7 @@ fn compose_cell_blocks(
                     page_right_rel,
                     Some((left_rel, tblp_y)),
                     None,
+                    None,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -5311,6 +5332,7 @@ fn compose_cell_blocks(
                     &mut *ctx.fonts,
                     host,
                     page_right_rel,
+                    None,
                     None,
                     None,
                     &mut *ctx.tables,
