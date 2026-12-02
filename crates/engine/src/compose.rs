@@ -4578,7 +4578,38 @@ fn compose_hf_lines(
         HfKind::Footer => {
             let anchor = page.height.get() - page.margins.footer.get();
             let last = stack.len() - 1;
-            baselines[last] = anchor - descent_tw(last_metrics);
+            // L-FOOTER-AFTER (DOCX-NEW causa 15): the anchor counts
+            // the trailing `after` of the last paragraph and the
+            // auto-line rule's extra - both measured BELOW the last
+            // baseline (the goldens L3-26/L3-28 sit 11.85 pt high
+            // because their Footer style inherits `after=200
+            // line=276` from Normal; the parametric fit
+            // `probe_c15_param.py`, 8 geometries, exact). The
+            // certified corpus keeps its bytes: its Footer styles
+            // all carry `after=0 line=240` (census
+            // `census_c15_footers.py`) - after 0, extra 0, the T20a
+            // law L4 reading unchanged. A table group keeps the
+            // plain descent anchor (its synthetic metrics already
+            // carry the whole height; the trailing after of a
+            // table-terminated part reads 0, the L5 convention).
+            // Declared lacuna: the below-single auto box and the
+            // atLeast/exact rules in a footer (zero measured
+            // instances - the extra stays 0 there).
+            let (last_extra, last_after) = match &stack[last] {
+                StackUnit::Line(inner) => {
+                    let (rhythm, flow, _) = &**inner;
+                    let extra = match rhythms[*rhythm].rule {
+                        LineRule::Auto { line } if line >= 240 => {
+                            (((line - 240) as f64 / 240.0) * flow.metrics.single_tw as f64).trunc()
+                                as i32
+                        }
+                        _ => 0,
+                    };
+                    (extra, rhythms[*rhythm].after_tw.max(0))
+                }
+                StackUnit::Table(_) => (0, 0),
+            };
+            baselines[last] = anchor - descent_tw(last_metrics) - last_after - last_extra;
             for k in (0..steps.len()).rev() {
                 baselines[k] = baselines[k + 1] - steps[k];
             }
