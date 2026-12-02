@@ -172,7 +172,7 @@ impl Finestra {
                     let largo_sinistra = if lente.is_empty() {
                         largo_pannello
                     } else {
-                        (largo_pannello - 16.0 - LARGO_CARTA_LATERALE).max(300.0)
+                        carte_sulla_griglia(largo_pannello).0
                     };
                     // The fallback card.
                     if !gruppi.is_empty() {
@@ -195,11 +195,11 @@ impl Finestra {
                         let scarto = if gruppi.is_empty() {
                             0.0
                         } else {
-                            largo_sinistra + 16.0
+                            largo_sinistra + 12.0
                         };
                         let rett_destra = egui::Rect::from_min_size(
                             egui::pos2(origine_carte.x + scarto, origine_carte.y),
-                            egui::vec2(LARGO_CARTA_LATERALE, 163.0),
+                            egui::vec2(carte_sulla_griglia(largo_pannello).1, 163.0),
                         );
                         self.carta_lente(ui, rett_destra, &lente);
                     }
@@ -662,7 +662,7 @@ impl Finestra {
                     .corner_radius(14.0)
                     .inner_margin(egui::Margin::same(0))
                     .show(ui, |ui| {
-                        let largo_interno = LARGO_CARTA_LATERALE - 2.0;
+                        let largo_interno = rett_destra.width() - 2.0;
                         ui.set_min_width(largo_interno);
                         ui.set_max_width(largo_interno);
                         ui.spacing_mut().item_spacing.y = 0.0;

@@ -75,10 +75,15 @@ mod single;
 mod tabella;
 use componenti::Porta;
 
-/// R6: the side card of the detail rows (Fallback so far on the
-/// converting screen, Slowest documents on the summary): a FIXED width,
-/// the first card takes the rest (gap 16).
-const LARGO_CARTA_LATERALE: f32 = 302.0;
+/// The detail cards under the wizard tiles (Just converted / Fallback so
+/// far on the converting screen, Fallback reasons / Slowest on the
+/// summary) ride the TILE GRID (the user's review, voce 10): the left
+/// card spans three columns, the right one the fourth - gap 12, the
+/// column (L - 36) / 4. Returns (left width, right width).
+fn carte_sulla_griglia(largo: f32) -> (f32, f32) {
+    let colonna = ((largo - 36.0) / 4.0).max(80.0);
+    (largo - 12.0 - colonna, colonna)
+}
 use tabella::{Larghezza, Tabella};
 mod tile;
 mod titolo;

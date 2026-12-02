@@ -1057,6 +1057,11 @@ impl Catalog {
 
     /// The bare "documents" word of the converting headline (the
     /// mockup: "812 of 1,248 documents").
+    /// The «of» of the progress headline ("812 of 1,248 documents").
+    pub fn of_word(&self) -> &'static str {
+        self.pick("of", "su")
+    }
+
     pub fn documents_word(&self) -> &'static str {
         self.pick("documents", "documenti")
     }

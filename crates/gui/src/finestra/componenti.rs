@@ -206,7 +206,10 @@ impl Finestra {
                 )
                 .clicked()
         {
+            // The ✕ closes whichever classic window is open (a
+            // confirmation or a message).
             self.annulla_conferma();
+            self.chiudi_messaggio();
         }
         crate::finestra::registro::registra("4.1.1", rett_testata);
         crate::finestra::registro::registra("4.1.1.1", rett_icona);

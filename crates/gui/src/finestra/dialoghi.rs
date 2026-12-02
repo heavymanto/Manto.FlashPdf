@@ -84,6 +84,67 @@ impl Finestra {
         } // The About popover (§9.3): anchored under the logo, closed
     }
 
+    /// The typed message (an error, the merge with failures...) in the
+    /// classic window (C4, voce 10): the header with the info icon and
+    /// the app name, the wrapped body, the OK door. Esc and Enter close.
+    pub(super) fn dialogo_messaggio(&mut self, ctx: &Context) {
+        let Some(testo) = self.messaggio.clone() else {
+            return;
+        };
+        if self.conferma.is_some() || self.spostamento.is_some() {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)) {
+            self.chiudi_messaggio();
+            return;
+        }
+        self.velo_modale(ctx);
+        self.finestra_modale().show(ctx, |ui| {
+            ui.set_min_width(478.0);
+            ui.set_max_width(478.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let rett_testata = self.testata_finestra_classica(
+                ui,
+                tratto::info,
+                self.token.accent,
+                crate::texts::TITLE,
+                true,
+            );
+            self.trascina_da_testata(ui, rett_testata);
+            // The body: the message wrapped at 438, 20 of air around.
+            let gallea = ui.fonts(|fonti| {
+                fonti.layout(
+                    testo,
+                    egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                    self.token.text,
+                    438.0,
+                )
+            });
+            let alto = gallea.size().y + 40.0;
+            let corpo_top = rett_testata.bottom();
+            ui.allocate_exact_size(egui::vec2(478.0, alto), egui::Sense::hover());
+            ui.painter().galley(
+                egui::pos2(rett_testata.left() + 20.0, corpo_top + 20.0),
+                gallea,
+                self.token.text,
+            );
+            let rett_piede = self.piede_finestra_classica(ui, corpo_top + alto);
+            let risposte = self.porte_del_piede(
+                ui,
+                rett_piede,
+                &[Porta::piede(
+                    "4.1.3.1",
+                    self.tr.ok(),
+                    self.token.accent,
+                    self.token.on_accent,
+                )],
+            );
+            if risposte[0].clicked() {
+                self.chiudi_messaggio();
+            }
+        });
+    }
+
     /// The Clear-all confirmation window content (§8.3, census 09).
     fn corpo_conferma_lista(&mut self, ui: &mut egui::Ui, documenti: usize) {
         // The classic window (C4): 480x194 - the

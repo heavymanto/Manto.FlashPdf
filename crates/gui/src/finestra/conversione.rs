@@ -329,7 +329,7 @@ impl Finestra {
                         let larghezza = if gruppi.is_empty() {
                             largo_pannello
                         } else {
-                            (largo_pannello - 16.0 - LARGO_CARTA_LATERALE).max(300.0)
+                            carte_sulla_griglia(largo_pannello).0
                         };
                         let largo_interno = larghezza - 2.0;
                         let risposta_convertiti =
@@ -343,9 +343,9 @@ impl Finestra {
                         // reasons with
                         // their counts.
                         if !gruppi.is_empty() {
-                            let largo_fallback = LARGO_CARTA_LATERALE;
+                            let largo_fallback = carte_sulla_griglia(largo_pannello).1;
                             let rett_fallback = egui::Rect::from_min_size(
-                                egui::pos2(origine_carte.x + larghezza + 16.0, origine_carte.y),
+                                egui::pos2(origine_carte.x + larghezza + 12.0, origine_carte.y),
                                 egui::vec2(largo_fallback, 203.0),
                             );
                             self.carta_fallback_finora(ui, rett_fallback, largo_fallback, &gruppi);
@@ -422,32 +422,45 @@ impl Finestra {
                     egui::vec2(461.0, 49.0),
                 );
                 {
-                    let gallea_numero = galley_semplice(
-                        ui,
-                        avanzamento.done.to_string(),
-                        egui::FontId::new(39.0, egui::FontFamily::Monospace),
-                        self.token.text,
+                    // R6 (voce 10): the headline is ONE run - «812 of
+                    // 1,248 documents», the words translated, the
+                    // spaces part of the run (the separate galleys
+                    // glued «1,248documents» and spoke «of» in
+                    // English).
+                    let formato = |font: egui::FontId, color: Color32| egui::TextFormat {
+                        font_id: font,
+                        color,
+                        ..Default::default()
+                    };
+                    let mono = egui::FontId::new(39.0, egui::FontFamily::Monospace);
+                    let mut titolo = egui::text::LayoutJob::default();
+                    titolo.append(
+                        &migliaia(avanzamento.done),
+                        0.0,
+                        formato(mono.clone(), self.token.text),
                     );
-                    let gallea_di = galley_semplice(
-                        ui,
-                        " of ".to_owned(),
-                        // 37: the census «of» box reads 56.7 -
-                        // our cut runs wide.
-                        egui::FontId::new(37.0, egui::FontFamily::Proportional),
-                        self.token.muted,
+                    titolo.append(
+                        &format!(" {} ", self.tr.of_word()),
+                        0.0,
+                        formato(
+                            egui::FontId::new(37.0, egui::FontFamily::Proportional),
+                            self.token.muted,
+                        ),
                     );
-                    let gallea_totale = galley_semplice(
-                        ui,
-                        migliaia(avanzamento.total),
-                        egui::FontId::new(39.0, egui::FontFamily::Monospace),
-                        self.token.text,
+                    titolo.append(
+                        &migliaia(avanzamento.total),
+                        0.0,
+                        formato(mono, self.token.text),
                     );
-                    let gallea_parola = galley_semplice(
-                        ui,
-                        self.tr.documents_word().to_owned(),
-                        egui::FontId::new(39.0, egui::FontFamily::Name("Inter-Bold".into())),
-                        self.token.text,
+                    titolo.append(
+                        &format!(" {}", self.tr.documents_word()),
+                        0.0,
+                        formato(
+                            egui::FontId::new(39.0, egui::FontFamily::Name("Inter-Bold".into())),
+                            self.token.text,
+                        ),
                     );
+                    let gallea_titolo = ui.fonts(|fonti| fonti.layout_job(titolo));
                     let gallea_percento = galley_semplice(
                         ui,
                         format!("{percentuale}%"),
@@ -456,54 +469,7 @@ impl Finestra {
                     );
                     let pittore = ui.painter();
                     let x0 = riga_titolo.left();
-                    let y_numero = riga_titolo.top() - 2.0;
-                    pittore.galley(
-                        egui::pos2(x0, y_numero + 23.0 - gallea_numero.size().y / 2.0),
-                        gallea_numero.clone(),
-                        self.token.text,
-                    );
-                    crate::finestra::registro::registra(
-                        "2.1.1.1.2.1",
-                        egui::Rect::from_min_size(
-                            egui::pos2(x0, y_numero),
-                            egui::vec2(gallea_numero.size().x, 46.0),
-                        ),
-                    );
-                    let x_di = x0 + gallea_numero.size().x;
-                    pittore.galley(
-                        egui::pos2(
-                            x_di,
-                            riga_titolo.top() - 4.0 + 24.5 - gallea_di.size().y / 2.0,
-                        ),
-                        gallea_di.clone(),
-                        self.token.muted,
-                    );
-                    crate::finestra::registro::registra(
-                        "2.1.1.1.2.2",
-                        egui::Rect::from_min_size(
-                            egui::pos2(x_di, riga_titolo.top() - 4.0),
-                            egui::vec2(gallea_di.size().x, 49.0),
-                        ),
-                    );
-                    let x_totale = x_di + gallea_di.size().x;
-                    pittore.galley(
-                        egui::pos2(x_totale, y_numero + 23.0 - gallea_totale.size().y / 2.0),
-                        gallea_totale.clone(),
-                        self.token.text,
-                    );
-                    crate::finestra::registro::registra(
-                        "2.1.1.1.2.3",
-                        egui::Rect::from_min_size(
-                            egui::pos2(x_totale, y_numero),
-                            egui::vec2(gallea_totale.size().x, 46.0),
-                        ),
-                    );
-                    let x_parola = x_totale + gallea_totale.size().x;
-                    pittore.galley(
-                        egui::pos2(x_parola, y_numero + 23.0 - gallea_parola.size().y / 2.0),
-                        gallea_parola.clone(),
-                        self.token.text,
-                    );
+                    pittore.testo_centrato_v(x0, riga_titolo, gallea_titolo, self.token.text);
                     crate::finestra::registro::registra(
                         "2.1.1.1.2",
                         egui::Rect::from_min_size(

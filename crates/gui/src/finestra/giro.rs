@@ -249,18 +249,8 @@ impl Finestra {
                 }
             });
         // The typed message of the popup, if one is open.
-        if let Some(testo) = self.messaggio.clone() {
-            egui::Window::new(crate::texts::TITLE)
-                .collapsible(false)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.label(testo);
-                    ui.add_space(6.0);
-                    if ui.button(self.tr.ok()).clicked() {
-                        self.chiudi_messaggio();
-                    }
-                });
-        }
+        // (voce 10: the SAME classic window as the confirmations).
+        self.dialogo_messaggio(ctx);
         self.dialogo_conferma(ctx);
         self.dialogo_spostamento(ctx);
         self.popover_about(ctx, rett_logo);
