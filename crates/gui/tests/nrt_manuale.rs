@@ -63,6 +63,7 @@ fn contesto() -> eframe::egui::Context {
 /// One element of the measured census (the fields the test reads).
 struct Atteso {
     id: String,
+    padre: String,
     nome: String,
     testo: String,
     x: f64,
@@ -93,6 +94,7 @@ fn carica_da(cartella: &str, schermata: &str) -> Vec<Atteso> {
         .map(|e| Atteso {
             id: e["id"].as_str().unwrap_or_default().to_owned(),
             nome: e["name"].as_str().unwrap_or_default().to_owned(),
+            padre: e["parent"].as_str().unwrap_or_default().to_owned(),
             testo: e["text"].as_str().unwrap_or_default().to_owned(),
             x: e["rect"]["x"].as_f64().unwrap_or(0.0),
             y: e["rect"]["y"].as_f64().unwrap_or(0.0),
@@ -127,6 +129,7 @@ const TOLLERATI: &[(&str, &str)] = &[
 /// ±2 pt.
 fn confronta(
     atteso: &Atteso,
+    censo: &[Atteso],
     registro: &std::collections::HashMap<String, Rect>,
 ) -> Option<String> {
     let Some(preso) = registro.get(&atteso.id) else {
@@ -147,7 +150,25 @@ fn confronta(
     // keeps its own full check).
     let lista = atteso.nome == "Gruppo «Documents»";
     let toll_alt = if lista { f64::INFINITY } else { 2.0_f64 };
-    if (preso.left() as f64 - atteso.x).abs() > toll_x {
+    // R5: a LABELLED control is sized by its label (our galley, not the
+    // browser's): its width is not checked and it is anchored on ONE
+    // side - the left or the right edge lands on the census. The parts
+    // inside it (its icon) keep their seat relative to the control.
+    let etichettato = |a: &Atteso| a.nome.starts_with("Pulsante «");
+    let spostamento = censo
+        .iter()
+        .find(|p| p.id == atteso.padre && etichettato(p))
+        .and_then(|p| registro.get(&p.id).map(|r| r.left() as f64 - p.x))
+        .unwrap_or(0.0);
+    let toll_lar = if etichettato(atteso) {
+        f64::INFINITY
+    } else {
+        toll_lar
+    };
+    let x_ok = (preso.left() as f64 - atteso.x - spostamento).abs() <= toll_x
+        || (etichettato(atteso)
+            && (preso.right() as f64 - (atteso.x + atteso.lar)).abs() <= toll_x);
+    if !x_ok {
         errori.push(format!("x {:.1} ≠ {:.1}", preso.left(), atteso.x));
     }
     if (preso.top() as f64 - atteso.y).abs() > toll_y {
@@ -470,7 +491,7 @@ fn verifica_su(
                 .any(|(s, id)| *s == schermo && *id == atteso.id)
             {
                 tollerati += 1;
-                if let Some(err) = confronta(atteso, &reg) {
+                if let Some(err) = confronta(atteso, &censo, &reg) {
                     eprintln!("TOLLERATO {err} (census contradiction, see TOLLERATI)");
                 }
                 continue;
@@ -502,7 +523,7 @@ fn verifica_su(
                 }
                 continue;
             }
-            if let Some(err) = confronta(atteso, &reg) {
+            if let Some(err) = confronta(atteso, &censo, &reg) {
                 differenze.push(err);
             }
         }
