@@ -65,14 +65,8 @@ impl Finestra {
                 // 52 of chrome + 1 of border = 53).
                 ui.painter().line_segment(
                     [
-                        egui::pos2(
-                            striscia_barra.left(),
-                            striscia_barra.bottom() - 0.5,
-                        ),
-                        egui::pos2(
-                            striscia_barra.right(),
-                            striscia_barra.bottom() - 0.5,
-                        ),
+                        egui::pos2(striscia_barra.left(), striscia_barra.bottom() - 0.5),
+                        egui::pos2(striscia_barra.right(), striscia_barra.bottom() - 0.5),
                     ],
                     egui::Stroke::new(1.0_f32, self.token.border),
                 );
@@ -94,8 +88,7 @@ impl Finestra {
                 // of the extra width - the census reads 432.45/627 at
                 // 1280 and 512.45/707 at 1440.
                 let base_cluster = if single { 627.0 } else { 432.45 };
-                let largo_cluster =
-                    base_cluster + (striscia_barra.width() - 1280.0).max(0.0) * 0.5;
+                let largo_cluster = base_cluster + (striscia_barra.width() - 1280.0).max(0.0) * 0.5;
                 crate::finestra::registro::registra(
                     "1.1",
                     egui::Rect::from_min_size(
@@ -109,14 +102,8 @@ impl Finestra {
                 crate::finestra::registro::registra(
                     id_destro,
                     egui::Rect::from_min_size(
-                        egui::pos2(
-                            striscia_barra.right() - largo_cluster,
-                            striscia_barra.top(),
-                        ),
-                        egui::vec2(
-                            largo_cluster,
-                            if single { 48.0 } else { 52.0 },
-                        ),
+                        egui::pos2(striscia_barra.right() - largo_cluster, striscia_barra.top()),
+                        egui::vec2(largo_cluster, if single { 48.0 } else { 52.0 }),
                     ),
                 );
                 // The manual: the left group (About, selector) and
@@ -130,108 +117,18 @@ impl Finestra {
                 // theme, window commands) and the free center between
                 // them (step indicator + drag zone) - painted AFTER,
                 // over what the two groups leave free.
-                let mut fine_sinistra = 0.0;
+                let mut fine_sinistra: f32 = 0.0;
                 let mut bordo_cluster = striscia_barra.right() - 170.0;
                 // The commands hug the window's right edge (census:
                 // close ends AT 1280, no margin).
                 let rett_comandi = egui::Rect::from_min_max(
-                    egui::pos2(
-                        striscia_barra.right() - 150.0,
-                        striscia_barra.top(),
-                    ),
+                    egui::pos2(striscia_barra.right() - 150.0, striscia_barra.top()),
                     egui::pos2(
                         striscia_barra.right(),
                         striscia_barra.top() + altezza_contenuto,
                     ),
                 );
-                ui.scope_builder(
-                    egui::UiBuilder::new()
-                        .max_rect(rett_comandi)
-                        .layout(egui::Layout::right_to_left(egui::Align::Min)),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        // Close: a 46×52 hit area with the stroke ×
-                        // (mockup §4.10 - plain typography is gone;
-                        // manual 1.3.5: 46 x the full bar height).
-                        let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
-                        crate::finestra::registro::registra(&format!("{id_destro}.5"), rett);
-                        tratto::x(
-                            ui.painter(),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                            self.token.muted,
-                        );
-                        crate::finestra::registro::registra(
-                            &format!("{id_destro}.5.1"),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                        );
-                        if risposta.hovered() {
-                            ui.painter().rect_filled(
-                                rett,
-                                0.0,
-                                Color32::from_rgba_unmultiplied(201, 53, 58, 28),
-                            );
-                        }
-                        if risposta.clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                        ui.add_space(6.0);
-                        // Maximize: the icon speaks the STATE (the
-                        // restore squares when the window already
-                        // rides the whole screen - the user's review,
-                        // 29 nov 2026).
-                        let massimizzata_ora = ctx
-                            .input(|i| i.viewport().maximized)
-                            .unwrap_or(false);
-                        let icona_max = if massimizzata_ora {
-                            tratto::ripristina
-                        } else {
-                            tratto::massimizza
-                        };
-                        let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
-                        crate::finestra::registro::registra(&format!("{id_destro}.4"), rett);
-                        icona_max(
-                            ui.painter(),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                            self.token.muted,
-                        );
-                        crate::finestra::registro::registra(
-                            &format!("{id_destro}.4.1"),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                        );
-                        if risposta.hovered() {
-                            ui.painter()
-                                .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
-                        }
-                        if risposta.clicked() {
-                            let massimizzata =
-                                ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
-                        }
-                        ui.add_space(6.0);
-                        // Minimize (manual 1.3.3).
-                        let (rett, risposta) =
-                            ui.allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
-                        crate::finestra::registro::registra(&format!("{id_destro}.3"), rett);
-                        tratto::minimizza(
-                            ui.painter(),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                            self.token.muted,
-                        );
-                        crate::finestra::registro::registra(
-                            &format!("{id_destro}.3.1"),
-                            egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
-                        );
-                        if risposta.hovered() {
-                            ui.painter()
-                                .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
-                        }
-                        if risposta.clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                        }
-                    },
-                );
+                self.comandi_finestra(ui, ctx, rett_comandi, altezza_contenuto, id_destro);
                 // The left group (manual 1.1): About + selector on a
                 // 36-tall band at y 8, from the bar's left margin
                 // (y 6 on the 49-tall single bar).
@@ -245,7 +142,187 @@ impl Finestra {
                         striscia_barra.top() + if single { 42.0 } else { 44.0 },
                     ),
                 );
-                ui.scope_builder(
+                self.gruppi_titolo(
+                    ui,
+                    single,
+                    riga_sinistra,
+                    striscia_barra,
+                    rett_comandi,
+                    id_destro,
+                    &mut rett_logo,
+                    &mut fine_sinistra,
+                    &mut bordo_cluster,
+                );
+                // The center, painted over what the two groups left
+                // free: the step indicator of the wizard (or nothing
+                // on the Single screen) and the drag zone that fills
+                // the rest. Either way the free zone drags the window
+                // and the double click maximizes it (the reviser's
+                // law).
+                let sinistra = (fine_sinistra + 10.0).min(bordo_cluster - 10.0);
+                let destra = (bordo_cluster - 10.0).max(sinistra);
+                // The census: the step indicator rides a 22-tall band
+                // at y 15 (the vertical center of the 52-tall
+                // content).
+                let mezzo = egui::Rect::from_min_max(
+                    egui::pos2(sinistra, striscia_barra.top() + 15.0),
+                    egui::pos2(destra, striscia_barra.top() + 37.0),
+                );
+                // The census: the two bar groups ride 432-wide boxes
+                // at the margins (1.1 ends at 442.45, 1.3 starts at
+                // 847.55) - the step group centers in the span they
+                // leave (center 645).
+                let casella = 432.45 + (striscia_barra.width() - 1280.0).max(0.0) * 0.5;
+                let span_passi = egui::Rect::from_min_max(
+                    egui::pos2(
+                        striscia_barra.left() + 10.0 + casella,
+                        striscia_barra.top() + 15.0,
+                    ),
+                    egui::pos2(
+                        striscia_barra.right() - casella,
+                        striscia_barra.top() + 37.0,
+                    ),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(mezzo), |ui| {
+                    if self.preferenze.layout == Layout::StepByStep {
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(span_passi), |ui| {
+                            self.indicatore_dei_passi(ui);
+                        });
+                    }
+                    // The drag zone rides the WHOLE strip, OVER the
+                    // indicator too: the stepper is VISUAL ONLY (the
+                    // user's review, 30 nov 2026: "non cliccabile per
+                    // spostare l'app se clicchi sulla sezione del
+                    // wf") - the whole free band moves the window,
+                    // the double click maximizes.
+                    let zona = ui.interact(
+                        mezzo,
+                        egui::Id::new("zona-drag-barra"),
+                        egui::Sense::click_and_drag(),
+                    );
+                    if zona.drag_started() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+                    if zona.double_clicked() {
+                        let massimizzata = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
+                    }
+                });
+            });
+        rett_logo
+    }
+
+    /// The window commands (minimize, maximize, close) hugging the right edge (manual 1.3.3-1.3.5).
+    fn comandi_finestra(
+        &self,
+        ui: &mut egui::Ui,
+        ctx: &Context,
+        rett_comandi: egui::Rect,
+        altezza_contenuto: f32,
+        id_destro: &str,
+    ) {
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rett_comandi)
+                .layout(egui::Layout::right_to_left(egui::Align::Min)),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                // Close: a 46×52 hit area with the stroke ×
+                // (mockup §4.10 - plain typography is gone;
+                // manual 1.3.5: 46 x the full bar height).
+                let (rett, risposta) = ui
+                    .allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
+                crate::finestra::registro::registra(&format!("{id_destro}.5"), rett);
+                tratto::x(
+                    ui.painter(),
+                    egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                    self.token.muted,
+                );
+                crate::finestra::registro::registra(
+                    &format!("{id_destro}.5.1"),
+                    egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                );
+                if risposta.hovered() {
+                    ui.painter().rect_filled(
+                        rett,
+                        0.0,
+                        Color32::from_rgba_unmultiplied(201, 53, 58, 28),
+                    );
+                }
+                if risposta.clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                ui.add_space(6.0);
+                // Maximize: the icon speaks the STATE (the
+                // restore squares when the window already
+                // rides the whole screen - the user's review,
+                // 29 nov 2026).
+                let massimizzata_ora = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
+                let icona_max = if massimizzata_ora {
+                    tratto::ripristina
+                } else {
+                    tratto::massimizza
+                };
+                let (rett, risposta) = ui
+                    .allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
+                crate::finestra::registro::registra(&format!("{id_destro}.4"), rett);
+                icona_max(
+                    ui.painter(),
+                    egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                    self.token.muted,
+                );
+                crate::finestra::registro::registra(
+                    &format!("{id_destro}.4.1"),
+                    egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                );
+                if risposta.hovered() {
+                    ui.painter()
+                        .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
+                }
+                if risposta.clicked() {
+                    let massimizzata = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
+                }
+                ui.add_space(6.0);
+                // Minimize (manual 1.3.3).
+                let (rett, risposta) = ui
+                    .allocate_exact_size(egui::vec2(46.0, altezza_contenuto), egui::Sense::click());
+                crate::finestra::registro::registra(&format!("{id_destro}.3"), rett);
+                tratto::minimizza(
+                    ui.painter(),
+                    egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                    self.token.muted,
+                );
+                crate::finestra::registro::registra(
+                    &format!("{id_destro}.3.1"),
+                    egui::Rect::from_center_size(rett.center(), egui::vec2(10.0, 10.0)),
+                );
+                if risposta.hovered() {
+                    ui.painter()
+                        .rect_filled(rett, 0.0, Color32::from_black_alpha(10));
+                }
+                if risposta.clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+            },
+        );
+    }
+
+    /// The left group (logo/About door, layout selector) and the language/theme cluster of the title bar (manual 1.1, 1.3).
+    #[allow(clippy::too_many_arguments)]
+    fn gruppi_titolo(
+        &mut self,
+        ui: &mut egui::Ui,
+        single: bool,
+        riga_sinistra: egui::Rect,
+        striscia_barra: egui::Rect,
+        rett_comandi: egui::Rect,
+        id_destro: &str,
+        rett_logo: &mut egui::Rect,
+        fine_sinistra: &mut f32,
+        bordo_cluster: &mut f32,
+    ) {
+        ui.scope_builder(
                     egui::UiBuilder::new()
                         .max_rect(riga_sinistra)
                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
@@ -304,7 +381,7 @@ impl Finestra {
                     }
                     // The popover closes on a click outside BOTH its
                     // rect and the logo (the About block reads this).
-                    rett_logo = risposta_logo.rect;
+                    *rett_logo = risposta_logo.rect;
                     ui.add_space(12.0);
                     // The layout selector (manual 1.1.2: 206x36,
                     // content-sized): ONE segmented control (mockup:
@@ -368,7 +445,7 @@ impl Finestra {
                     // cursor is INFINITE in an unwrapped horizontal
                     // row - the LEFT edge of the next free slot is the
                     // honest end of the group.
-                    fine_sinistra = ui.cursor().left();
+                    *fine_sinistra = ui.cursor().left();
                     // The language/theme cluster (manual 1.3): the
                     // theme square ends 20 px before the commands
                     // (census 01: theme 1076..1110, minimize at 1130),
@@ -516,66 +593,8 @@ impl Finestra {
                                 },
                             );
                         }
-                        bordo_cluster = rett.left();
+                        *bordo_cluster = rett.left();
                         });
                     });
-                // The center, painted over what the two groups left
-                // free: the step indicator of the wizard (or nothing
-                // on the Single screen) and the drag zone that fills
-                // the rest. Either way the free zone drags the window
-                // and the double click maximizes it (the reviser's
-                // law).
-                let sinistra = (fine_sinistra + 10.0).min(bordo_cluster - 10.0);
-                let destra = (bordo_cluster - 10.0).max(sinistra);
-                // The census: the step indicator rides a 22-tall band
-                // at y 15 (the vertical center of the 52-tall
-                // content).
-                let mezzo = egui::Rect::from_min_max(
-                    egui::pos2(sinistra, striscia_barra.top() + 15.0),
-                    egui::pos2(destra, striscia_barra.top() + 37.0),
-                );
-                // The census: the two bar groups ride 432-wide boxes
-                // at the margins (1.1 ends at 442.45, 1.3 starts at
-                // 847.55) - the step group centers in the span they
-                // leave (center 645).
-                let casella = 432.45 + (striscia_barra.width() - 1280.0).max(0.0) * 0.5;
-                let span_passi = egui::Rect::from_min_max(
-                    egui::pos2(
-                        striscia_barra.left() + 10.0 + casella,
-                        striscia_barra.top() + 15.0,
-                    ),
-                    egui::pos2(
-                        striscia_barra.right() - casella,
-                        striscia_barra.top() + 37.0,
-                    ),
-                );
-                ui.scope_builder(egui::UiBuilder::new().max_rect(mezzo), |ui| {
-                    if self.preferenze.layout == Layout::StepByStep {
-                        ui.scope_builder(egui::UiBuilder::new().max_rect(span_passi), |ui| {
-                            self.indicatore_dei_passi(ui);
-                        });
-                    }
-                    // The drag zone rides the WHOLE strip, OVER the
-                    // indicator too: the stepper is VISUAL ONLY (the
-                    // user's review, 30 nov 2026: "non cliccabile per
-                    // spostare l'app se clicchi sulla sezione del
-                    // wf") - the whole free band moves the window,
-                    // the double click maximizes.
-                    let zona = ui.interact(
-                        mezzo,
-                        egui::Id::new("zona-drag-barra"),
-                        egui::Sense::click_and_drag(),
-                    );
-                    if zona.drag_started() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                    }
-                    if zona.double_clicked() {
-                        let massimizzata =
-                            ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!massimizzata));
-                    }
-                });
-            });
-        rett_logo
     }
 }
