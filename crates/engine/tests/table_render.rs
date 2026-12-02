@@ -489,8 +489,9 @@ fn cell_fonts_merge_into_the_document_table() {
     );
     let composed = fixture(&dir, (11906, 16838), &body);
     assert_eq!(composed.document.fonts.len(), 2);
-    assert_eq!(composed.document.fonts[0].name, "Probe");
-    assert_eq!(composed.document.fonts[1].name, "ProbeTwo");
+    // L-PSNAME: the fixture's nameID 6 (builder convention).
+    assert_eq!(composed.document.fonts[0].name, "Probe-Regular");
+    assert_eq!(composed.document.fonts[1].name, "ProbeTwo-Regular");
     let cell_line = &composed.document.pages[0].lines[1];
     assert_eq!(cell_line.runs[0].font, 1, "the remap points at ProbeTwo");
 }
@@ -504,7 +505,8 @@ fn the_same_face_dedups_in_the_merge() {
     let body = table(&[4000], &row(&cell(4000, "", &para("alpha"))));
     let composed = fixture(&dir, (11906, 16838), &body);
     assert_eq!(composed.document.fonts.len(), 1);
-    assert_eq!(composed.document.fonts[0].name, "Probe");
+    // L-PSNAME: the fixture's nameID 6 (builder convention).
+    assert_eq!(composed.document.fonts[0].name, "Probe-Regular");
     let cell_line = &composed.document.pages[0].lines[1];
     assert_eq!(cell_line.runs[0].font, 0);
 }

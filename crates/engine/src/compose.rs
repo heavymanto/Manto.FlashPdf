@@ -6823,7 +6823,15 @@ impl FontTable {
                 let face = store.load(&selected)?;
                 let index = self.fonts.len();
                 self.fonts.push(RenderFont {
-                    name: postscript_name(&selected.family, &selected.subfamily),
+                    // Law L-PSNAME (DOCX-NEW causa 14): the embedded
+                    // font carries the face's REAL PostScript name
+                    // (nameID 6), as LibreOffice emits it; the
+                    // construction stays only as the fallback for
+                    // faces that declare no nameID 6.
+                    name: selected
+                        .postscript_name
+                        .clone()
+                        .unwrap_or_else(|| postscript_name(&selected.family, &selected.subfamily)),
                     bytes: face.bytes.clone(),
                     face_index: face.face_index,
                     units_per_em: selected.metrics.units_per_em,

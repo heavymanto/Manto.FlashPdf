@@ -466,8 +466,11 @@ fn cell_fonts_merge_into_the_render_fonts() {
     let body = table(&[4000], &row(&cell(4000, "", &cell_xml)));
     let composed = fixture(&dir, &body);
     assert_eq!(composed.document.fonts.len(), 2);
-    assert_eq!(composed.document.fonts[0].name, "Probe");
-    assert_eq!(composed.document.fonts[1].name, "ProbeTwo");
+    // L-PSNAME: the name is the fixture's nameID 6 (the builder
+    // convention writes family-subfamily; the plain construction used
+    // to drop the Regular suffix).
+    assert_eq!(composed.document.fonts[0].name, "Probe-Regular");
+    assert_eq!(composed.document.fonts[1].name, "ProbeTwo-Regular");
     assert_eq!(composed.document.pages[0].lines[1].runs[0].font, 1);
     assert!(
         !the_cell(&composed, 0, 0).paragraphs[0].lines[0]

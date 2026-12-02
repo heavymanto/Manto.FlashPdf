@@ -316,6 +316,7 @@ impl FontStore {
             origin: resolved.origin,
             substituted: resolved.substituted,
             subfamily: face.subfamily.clone(),
+            postscript_name: face.postscript_name.clone(),
             style: face.style,
             approximated,
             metrics: face.metrics,
@@ -455,6 +456,7 @@ fn resolved_family(
 fn face_info(face: &crate::index::IndexedFace) -> FaceInfo {
     FaceInfo {
         subfamily: face.subfamily.clone(),
+        postscript_name: face.postscript_name.clone(),
         style: face.style,
         metrics: face.metrics,
         path: face.path.clone(),

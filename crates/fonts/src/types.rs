@@ -55,6 +55,11 @@ pub struct Substitution {
 pub struct FaceInfo {
     /// nameID 2/17, e.g. "Bold".
     pub subfamily: String,
+    /// The face's real PostScript name (nameID 6), e.g.
+    /// "TimesNewRomanPSMT" — the name an embedded font carries in the
+    /// PDF (law L-PSNAME, DOCX-NEW causa 14). `None` when the face
+    /// declares no nameID 6.
+    pub postscript_name: Option<String>,
     /// From the OS/2 style flags.
     pub style: FontStyle,
     pub metrics: FontMetrics,
@@ -84,6 +89,11 @@ pub struct SelectedFont {
     pub origin: FontOrigin,
     pub substituted: Option<Substitution>,
     pub subfamily: String,
+    /// The face's real PostScript name (nameID 6), e.g.
+    /// "TimesNewRomanPSMT" — the name an embedded font carries in the
+    /// PDF (law L-PSNAME, DOCX-NEW causa 14). `None` when the face
+    /// declares no nameID 6 (the consumer falls back to constructing).
+    pub postscript_name: Option<String>,
     /// The style of the chosen face.
     pub style: FontStyle,
     /// `true` when the face is not an exact style match (R-10 4.4).

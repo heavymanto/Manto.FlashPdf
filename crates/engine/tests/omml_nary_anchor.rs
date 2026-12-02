@@ -82,6 +82,8 @@ fn open_symbol() -> FaceSpec {
         glyphs: Vec::new(),
         kern_pairs: Vec::new(),
         inks: Vec::new(),
+        // The real face: nameID 6 "OpenSymbol" (no -Regular suffix).
+        postscript_name: Some("OpenSymbol".to_string()),
     }
     .with_glyph('\u{2211}', 1024) // SUM
     .with_ink('\u{2211}', 128, 896, -256, 1536)
