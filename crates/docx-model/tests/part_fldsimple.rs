@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details. You should have
+// received a copy of the GNU Affero General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the part `w:fldSimple` law (DOCX-NEW campaign, causa
+//! 16 HF-PAGE-TBL): a `w:fldSimple` whose instruction is PAGE or
+//! NUMPAGES - the two `FieldValues` channels - becomes the per-page
+//! PLACEHOLDER (`RunContent::Field`) inside a header/footer part:
+//! the cached runs do not flow (the golden evaluates per page, the
+//! stale cache is never rendered), no honest reason stands, and the
+//! engine's per-page machinery resolves the value (the part composes
+//! through `HfSlot::PerPage`, `part_carries_fields` seeing the
+//! placeholder even inside a table cell).
+//!
+//! The old T20b frontier killed the WHOLE part for any fldSimple
+//! (`parse_fld_simple` reported `Feature::Field` unconditionally and
+//! `compose_hf_lines` returns empty for a part carrying the reason at
+//! its name) - measured on L3-27: the golden's even footer renders
+//! its "Page 2" table bar and the paragraph below it, we rendered
+//! NOTHING (recall 86.4, class D for the missing rows).
+
+mod common;
+
+use common::{W_NS, docx_with_parts, wrap_body};
+use docx_model::{Block, Feature, RunContent, parse};
+use ooxml_pkg::Package;
+
+fn parse_footer(inner: &str) -> docx_model::Document {
+    let body = concat!(
+        r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p>"#,
+        r#"<w:sectPr><w:footerReference w:type="default" r:id="rId7"/>"#,
+        r#"<w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#,
+    );
+    let rels = r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>"#;
+    let footer = format!(r#"<?xml version="1.0"?><w:ftr xmlns:w="{W_NS}">{inner}</w:ftr>"#);
+    let package = Package::from_bytes(&docx_with_parts(
+        &wrap_body(body),
+        rels,
+        &[("word/footer1.xml", &footer)],
+    ))
+    .expect("package opens");
+    parse(&package).expect("parse succeeds")
+}
+
+fn field_reasons(document: &docx_model::Document) -> Vec<&str> {
+    document
+        .unsupported_features()
+        .iter()
+        .filter(|found| matches!(found.feature, docx_model::Feature::Field))
+        .map(|found| found.location.as_str())
+        .collect()
+}
+
+fn block_field_instructions(blocks: &[docx_model::Block], found: &mut Vec<String>) {
+    for block in blocks {
+        match block {
+            docx_model::Block::Paragraph(paragraph) => {
+                for run in &paragraph.runs {
+                    for content in &run.content {
+                        if let RunContent::Field(field) = content {
+                            found.push(field.instruction.clone());
+                        }
+                    }
+                }
+            }
+            docx_model::Block::Table(table) => {
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        block_field_instructions(&cell.content, found);
+                    }
+                }
+            }
+            // `Block` is non-exhaustive: anything else carries no
+            // runs.
+            _ => {}
+        }
+    }
+}
+
+fn part_field_instructions(document: &docx_model::Document) -> Vec<String> {
+    let part = document
+        .header_footer_parts
+        .get("word/footer1.xml")
+        .expect("the footer part is parsed");
+    let mut found = Vec::new();
+    for paragraph in &part.paragraphs {
+        for run in &paragraph.runs {
+            for content in &run.content {
+                if let RunContent::Field(field) = content {
+                    found.push(field.instruction.clone());
+                }
+            }
+        }
+    }
+    // The blocks (tables) carry content too - causa 3b.
+    block_field_instructions(&part.blocks, &mut found);
+    found
+}
+
+#[test]
+fn page_fldsimple_in_a_part_becomes_the_per_page_placeholder() {
+    // Law L-PARTFLDSIMPLE: PAGE in a part = the placeholder, no
+    // honest reason, the cached runs never flow.
+    let document = parse_footer(
+        r#"<w:p><w:r><w:t xml:space="preserve">Pag. </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>"#,
+    );
+    assert_eq!(field_reasons(&document), Vec::<&str>::new());
+    assert_eq!(
+        part_field_instructions(&document),
+        vec![" PAGE ".to_string()]
+    );
+}
+
+#[test]
+fn numpages_fldsimple_in_a_part_becomes_the_placeholder() {
+    let document = parse_footer(
+        r#"<w:p><w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>9</w:t></w:r></w:fldSimple></w:p>"#,
+    );
+    assert_eq!(field_reasons(&document), Vec::<&str>::new());
+    assert_eq!(
+        part_field_instructions(&document),
+        vec![" NUMPAGES ".to_string()]
+    );
+}
+
+#[test]
+fn other_fldsimple_in_a_part_keeps_the_honest_reason() {
+    // STYLEREF is not a `FieldValues` channel: the old frontier
+    // stands (honest reason, cache skipped) - the live evaluation is
+    // out of perimeter.
+    let document = parse_footer(
+        r#"<w:p><w:fldSimple w:instr=" STYLEREF &quot;Heading 1&quot; "><w:r><w:t>capitolo</w:t></w:r></w:fldSimple></w:p>"#,
+    );
+    assert_eq!(field_reasons(&document), vec!["word/footer1.xml"]);
+    assert!(part_field_instructions(&document).is_empty());
+}
+
+#[test]
+fn page_fldsimple_inside_a_part_table_becomes_the_placeholder() {
+    // The L3-27 shape: the field lives in a TABLE CELL of the part -
+    // the placeholder must attach there (the engine's
+    // `part_carries_fields` walks the blocks).
+    let document = parse_footer(
+        concat!(
+            r#"<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:p>"#,
+            r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>2</w:t></w:r></w:fldSimple>"#,
+            r#"</w:p></w:tc></w:tr></w:tbl>"#,
+        ),
+    );
+    assert_eq!(field_reasons(&document), Vec::<&str>::new());
+    assert_eq!(
+        part_field_instructions(&document),
+        vec![" PAGE ".to_string()]
+    );
+}
+
+#[test]
+fn tblppr_without_horzanchor_keeps_the_table_in_flow() {
+    // Law L-TBLPPR-NOHORZ: a `w:tblpPr` without `w:horzAnchor` (the
+    // ECMA default anchors to the column) leaves the table IN FLOW -
+    // no honest `Feature::Table` (measured on the L3-27 golden: the
+    // footer bar renders at the filo, tblpY 1 negligible). The
+    // declared floating stays `None`.
+    let document = parse_footer(
+        concat!(
+            r#"<w:tbl><w:tblPr>"#,
+            r#"<w:tblpPr w:leftFromText="187" w:rightFromText="187" w:vertAnchor="text" w:tblpY="1"/>"#,
+            r#"</w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
+        ),
+    );
+    let table_reasons: Vec<&str> = document
+        .unsupported_features()
+        .iter()
+        .filter(|found| matches!(found.feature, docx_model::Feature::Table))
+        .map(|found| found.location.as_str())
+        .collect();
+    assert_eq!(table_reasons, Vec::<&str>::new());
+    let part = document
+        .header_footer_parts
+        .get("word/footer1.xml")
+        .expect("the footer part is parsed");
+    let block = part.blocks.first().expect("the table is a block");
+    if let Block::Table(table) = block {
+        assert!(
+            table.props.floating.is_none(),
+            "no horzAnchor means the in-flow placement"
+        );
+    } else {
+        panic!("the first block is the table");
+    }
+}
