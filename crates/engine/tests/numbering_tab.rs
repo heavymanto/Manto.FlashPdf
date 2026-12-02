@@ -75,6 +75,10 @@ fn marker_face() -> FaceSpec {
 /// * abstract 45: firstLine 288 with `w:suff nothing` - the L3-112
 ///   shape.
 /// * abstract 46: firstLine 216 for the style-merge test (L5-114).
+/// * abstract 47: hanging 360/360 with a marker ending JUST PAST
+///   `left` but inside the first grid cell - the ai-06 window (the
+///   golden keeps the text at `left`, overlapping the marker's
+///   period: "100.Teschl," one word).
 fn numbering() -> String {
     format!(
         concat!(
@@ -117,6 +121,11 @@ fn numbering() -> String {
             r#"<w:lvlText w:val="%1."/>"#,
             r#"<w:pPr><w:ind w:left="0" w:firstLine="216"/></w:pPr></w:lvl>"#,
             r#"</w:abstractNum>"#,
+            r#"<w:abstractNum w:abstractNumId="47">"#,
+            r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+            r#"<w:lvlText w:val="%1.23"/>"#,
+            r#"<w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl>"#,
+            r#"</w:abstractNum>"#,
             r#"<w:num w:numId="40"><w:abstractNumId w:val="40"/></w:num>"#,
             r#"<w:num w:numId="41"><w:abstractNumId w:val="41"/></w:num>"#,
             r#"<w:num w:numId="42"><w:abstractNumId w:val="42"/></w:num>"#,
@@ -124,6 +133,7 @@ fn numbering() -> String {
             r#"<w:num w:numId="44"><w:abstractNumId w:val="44"/></w:num>"#,
             r#"<w:num w:numId="45"><w:abstractNumId w:val="45"/></w:num>"#,
             r#"<w:num w:numId="46"><w:abstractNumId w:val="46"/></w:num>"#,
+            r#"<w:num w:numId="47"><w:abstractNumId w:val="47"/></w:num>"#,
             r#"</w:numbering>"#,
         ),
         support::W_NS
@@ -344,4 +354,19 @@ fn level_firstline_wins_over_the_style_one() {
     let dir = TempDir::new("level-firstline");
     let composed = compose(&dir, numbered_styled(46, "iota"), Some(&settings_dts(708)));
     assert_eq!(first_line_geometry(&composed), (938, 1430));
+}
+
+#[test]
+fn hanging_overflow_inside_the_first_grid_cell_keeps_the_text_at_left() {
+    // Law L-NUMTAB v2 (golden ai-06, the c9 falsifier re-measured to
+    // the pen): a hanging marker whose pen passes `left` but stays
+    // INSIDE the first grid cell keeps the text AT `left` - the
+    // marker's period overlaps the text ("100.Teschl," renders as
+    // one word). Here: marker "1.23" ends at 385 past the filo,
+    // `left` = 360, the first grid stop past `left` is 708 - the pen
+    // 385 < 708, so the text stays at `left` (720 + 360 + 2 = 1082),
+    // NOT on the grid (1430).
+    let dir = TempDir::new("hanging-window");
+    let composed = compose(&dir, numbered(47, "kappa"), Some(&settings_dts(708)));
+    assert_eq!(first_line_geometry(&composed), (722, 1082));
 }
