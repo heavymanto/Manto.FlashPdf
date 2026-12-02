@@ -19,10 +19,11 @@
 //! override level (left 432, firstLine 135) renders its marker at
 //! `left + firstLine`, measured to the twip. `w:suff` decides the
 //! separator after the marker (law L-NUMTAB): `tab` (the default),
-//! `space` and `nothing` (the goldens L5-60 and L3-112). The resolver
-//! merges the slot the T16b way: the paragraph's own firstLine (direct
-//! or style chain) wins over the level's (golden L5-114 Heading1: the
-//! style's firstLine=0 puts the marker at the filo).
+//! `space` and `nothing` (the goldens L5-60 and L3-112). The LEVEL's
+//! firstLine replaces the style chain's (probe
+//! `probe_c13b_left_absent.py`: the L5-114 shape re-measured - the
+//! style's firstLine=0 does not pull the marker back), and a `w:ind`
+//! present without `w:left` reads left as zero.
 //!
 //! RED stage: today `w:firstLine` in a level is a declared lacuna of
 //! `parse_level_ind` and `w:suff` is not in the vocabulary at all.
@@ -86,9 +87,15 @@ const NUMBERING: &str = concat!(
     r#"<w:lvlText w:val="%1."/>"#,
     r#"<w:pPr><w:ind w:left="0" w:firstLine="216"/></w:pPr></w:lvl>"#,
     r#"</w:abstractNum>"#,
+    r#"<w:abstractNum w:abstractNumId="53">"#,
+    r#"<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>"#,
+    r#"<w:lvlText w:val="%1."/>"#,
+    r#"<w:pPr><w:ind w:firstLine="216"/></w:pPr></w:lvl>"#,
+    r#"</w:abstractNum>"#,
     r#"<w:num w:numId="50"><w:abstractNumId w:val="50"/></w:num>"#,
     r#"<w:num w:numId="51"><w:abstractNumId w:val="51"/></w:num>"#,
     r#"<w:num w:numId="52"><w:abstractNumId w:val="52"/></w:num>"#,
+    r#"<w:num w:numId="53"><w:abstractNumId w:val="53"/></w:num>"#,
     r#"</w:numbering>"#,
 );
 
@@ -160,12 +167,27 @@ fn resolve_merges_the_level_firstline() {
 }
 
 #[test]
-fn style_firstline_wins_over_the_level_one() {
-    // Golden L5-114 Heading1: the style's own firstLine (0) wins over
-    // the level's (216) - the T16b direct-wins precedent extended to
-    // the firstLine slot.
+fn level_firstline_replaces_the_style_one() {
+    // Probe `probe_c13b_left_absent.py` (the L5-114 shape
+    // re-measured): the LEVEL's firstLine wins - the ZeroFirst
+    // style's firstLine=0 does not pull the marker back, the resolved
+    // indent keeps the level's 216 (the T16b chain-replacement
+    // philosophy extended to the firstLine slot).
     let (document, styles) = resolve(&numbered(52, 0, Some("ZeroFirst")));
     let props = styles.resolve_paragraph(paragraph(&document, 0));
     let indent = props.indent.expect("the numbered indent resolves");
-    assert_eq!(indent.first_line.map(|tw| tw.get()), Some(0));
+    assert_eq!(indent.first_line.map(|tw| tw.get()), Some(216));
+}
+
+#[test]
+fn ind_without_left_reads_zero() {
+    // Probe `probe_c13b_left_absent.py`: a `w:ind` element present
+    // without `w:left` reads left as ZERO (the marker sits at
+    // firstLine past the filo), not the 360 default of a level with
+    // no `w:ind` at all (the T12f probe D case, unchanged).
+    let (_, styles) = resolve(&numbered(53, 0, None));
+    let instance = styles.numbering_instance(53).expect("num 53 resolves");
+    let level = &instance.levels[&0];
+    assert_eq!(level.left_tw.get(), 0);
+    assert_eq!(level.first_line_tw.map(|tw| tw.get()), Some(216));
 }

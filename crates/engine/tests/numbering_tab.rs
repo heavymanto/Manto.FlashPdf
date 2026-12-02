@@ -26,7 +26,9 @@
 //! goldens L2-16 k=2, L2-14 k=3, L4-69 every level, ai-06 fit->left).
 //! `w:suff` decides the separator: `space` glues one space after the
 //! pen end, `nothing` glues the text at the pen end (golden L3-112:
-//! text at 84.75 pt = the marker's pen, no tab at all).
+//! text at 84.75 pt = the marker's pen, no tab at all). The LEVEL's
+//! firstLine replaces the style chain's (probe
+//! `probe_c13b_left_absent.py`, the L5-114 shape re-measured).
 //!
 //! RED stage: today `w:firstLine` in a level is out of the vocabulary
 //! (declared lacuna of `parse_level_ind`) - the marker renders at
@@ -363,17 +365,18 @@ fn firstline_first_line_breaks_against_the_narrowed_first_box() {
 }
 
 #[test]
-fn style_firstline_wins_over_the_level_one() {
-    // Law (golden L5-114 Heading1: the marker sits at the filo): the
-    // paragraph's own firstLine - direct or style chain - wins over
-    // the level's (the T16b left precedent extended to the firstLine
-    // slot). The ZeroFirst style's firstLine=0 replaces the level's
-    // 216: marker at the filo (722), text on the k=1 grid stop (1430).
-    let dir = TempDir::new("style-firstline");
+fn level_firstline_wins_over_the_style_one() {
+    // Law (probe `probe_c13b_left_absent.py`, the L5-114 shape
+    // re-measured): the LEVEL's firstLine wins over the paragraph
+    // style's - the ZeroFirst style's firstLine=0 does NOT pull the
+    // marker back, it stays at left + 216 = 938; the text lands on
+    // the k=1 grid stop (the marker "1." ends at 216 + 165 = 381,
+    // before the stop): 1430.
+    let dir = TempDir::new("level-firstline");
     let composed = compose(
         &dir,
         numbered_styled(46, "iota"),
         Some(&settings_dts(708)),
     );
-    assert_eq!(first_line_geometry(&composed), (722, 1430));
+    assert_eq!(first_line_geometry(&composed), (938, 1430));
 }
