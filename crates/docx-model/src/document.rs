@@ -74,6 +74,15 @@ pub struct Document {
     /// defaults it to `None`; the parser sets it after reading the
     /// settings part.
     pub compatibility_mode: Option<u32>,
+    /// The `w:defaultTabStop` value of `word/settings.xml` in twips
+    /// (DOCX-NEW causa 13, law L-NUMTAB): the step of the default
+    /// tab grid the numbering tab lands on - the declared value (the
+    /// DOCX-NEW corpus splits between 708 and 720; the parametric
+    /// probe measures the grid following the declaration exactly).
+    /// `from_parts` defaults it to `None` - the caller then applies
+    /// LibreOffice's metric fallback (1.25 cm = 709 tw, the c9 probe
+    /// evidence); the parser sets it after reading the settings part.
+    pub default_tab_stop: Option<u32>,
 }
 
 impl Document {
@@ -98,6 +107,7 @@ impl Document {
             endnotes,
             even_and_odd_headers: false,
             compatibility_mode: None,
+            default_tab_stop: None,
         }
     }
 

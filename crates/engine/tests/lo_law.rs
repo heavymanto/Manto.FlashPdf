@@ -530,6 +530,7 @@ fn the_numbering_marker_keeps_natural_advances() {
         ],
         actual: Vec::new(),
         x_offset_tw: -360,
+        space_tw: 0,
     };
     let letters: Vec<LineGlyph> = (0..3).map(|_| glyph(40, 107)).collect();
     let width = 3.0 * 107.0 / 1000.0 * 11.0;

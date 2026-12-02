@@ -230,6 +230,8 @@ fn numbering_instance_exposes_the_parsed_levels() {
             lvl_text: "%1.".to_string(),
             left_tw: Twips::new(720),
             hanging_tw: Twips::new(720),
+            first_line_tw: None,
+            suffix: docx_styles::NumberSuffix::Tab,
             start: 1,
             marker_font: None,
             marker_size: None,

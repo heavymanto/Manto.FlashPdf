@@ -57,6 +57,40 @@ pub(crate) fn even_and_odd_headers(package: &Package) -> bool {
     }
 }
 
+/// The `w:defaultTabStop` value (DOCX-NEW causa 13, law L-NUMTAB):
+/// the step in twips of the default tab grid - the grid the
+/// numbering tab lands on when the marker's pen passes the level's
+/// text position (the parametric probe `passo0_c13_param.py`
+/// measured the grid following the declaration exactly, on both the
+/// 708 and 720 declarations; the goldens L2-16 k=2, L2-14 k=3,
+/// L4-69 every level). A missing part, a missing element or an
+/// unparsable value all read as `None` - the caller then applies
+/// LibreOffice's metric fallback (1.25 cm = 709 tw, the c9 probe
+/// evidence).
+pub(crate) fn default_tab_stop(package: &Package) -> Option<u32> {
+    let info = package.settings_part()?;
+    let bytes = package.read_part(&info.name).ok()?;
+    let xml = std::str::from_utf8(&bytes).ok()?;
+    let mut scanner = Scanner::new(xml, info.name.clone());
+    let mut stop = None;
+    loop {
+        match scanner.next() {
+            Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
+                if element.name().as_ref() == "w:defaultTabStop"
+                    && let Some(text) = scanner.attribute(&element, "w:val").ok().flatten()
+                    && let Ok(parsed) = text.trim().parse::<u32>()
+                {
+                    stop = Some(parsed);
+                }
+            }
+            // quick-xml keeps answering Eof once the input is over:
+            // exit, never loop.
+            Ok(Event::Eof) | Err(_) => return stop,
+            Ok(_) => continue,
+        }
+    }
+}
+
 /// The `w:compatSetting w:name="compatibilityMode"` value (T28x-e,
 /// letters of 27 Nov 2026): the Word compatibility generation the
 /// document declares. The value gates the justified-compression

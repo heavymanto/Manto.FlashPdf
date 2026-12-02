@@ -184,15 +184,12 @@ fn settings_dts(dts: u32) -> String {
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
             r#"<w:settings xmlns:w="{}"><w:defaultTabStop w:val="{}"/></w:settings>"#,
         ),
-        support::W_NS, dts,
+        support::W_NS,
+        dts,
     )
 }
 
-fn compose(
-    dir: &TempDir,
-    body: String,
-    settings: Option<&str>,
-) -> engine::Composed {
+fn compose(dir: &TempDir, body: String, settings: Option<&str>) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&marker_face()));
     let mut spec = DocxSpec::a4(&[])
         .with_extra_body(&body)
@@ -232,11 +229,7 @@ fn firstline_level_renders_the_marker_at_left_plus_firstline() {
     // its pen at 567 + 165 = 732 past the filo, past the k=1 stop
     // (708) - the text lands on the k=2 stop, 720 + 1416 + 2 = 2138.
     let dir = TempDir::new("firstline-marker");
-    let composed = compose(
-        &dir,
-        numbered(40, "alpha"),
-        Some(&settings_dts(708)),
-    );
+    let composed = compose(&dir, numbered(40, "alpha"), Some(&settings_dts(708)));
     assert_eq!(
         composed.decision,
         FallbackDecision::Convert,
@@ -252,11 +245,7 @@ fn firstline_zero_reads_the_first_grid_stop() {
     // grid stop - 720 + 708 + 2 = 1430 (today the text overlaps the
     // marker at the filo).
     let dir = TempDir::new("firstline-zero");
-    let composed = compose(
-        &dir,
-        numbered(41, "beta"),
-        Some(&settings_dts(708)),
-    );
+    let composed = compose(&dir, numbered(41, "beta"), Some(&settings_dts(708)));
     assert_eq!(first_line_geometry(&composed), (722, 1430));
 }
 
@@ -266,11 +255,7 @@ fn hanging_fit_keeps_the_text_at_left() {
     // hanging zone keeps the text at the implicit stop `left` - the
     // c9 rollback's falsifier row, unchanged by the new law.
     let dir = TempDir::new("hanging-fit");
-    let composed = compose(
-        &dir,
-        numbered(42, "gamma"),
-        Some(&settings_dts(708)),
-    );
+    let composed = compose(&dir, numbered(42, "gamma"), Some(&settings_dts(708)));
     assert_eq!(first_line_geometry(&composed), (722, 1082));
 }
 
@@ -282,11 +267,7 @@ fn hanging_overflow_pushes_the_text_to_the_grid() {
     // filo, k=3 (2124): 720 + 2124 + 2 = 2846 (today the text sits at
     // `left`, overlapping the marker).
     let dir = TempDir::new("hanging-overflow");
-    let composed = compose(
-        &dir,
-        numbered(43, "delta"),
-        Some(&settings_dts(708)),
-    );
+    let composed = compose(&dir, numbered(43, "delta"), Some(&settings_dts(708)));
     assert_eq!(first_line_geometry(&composed), (722, 2846));
 }
 
@@ -296,11 +277,7 @@ fn suff_space_glues_one_space_after_the_marker() {
     // space past the marker's pen end - 288 + 165 + 55 = 508 past the
     // filo, 720 + 508 + 2 = 1230 (today: text at the filo, overlap).
     let dir = TempDir::new("suff-space");
-    let composed = compose(
-        &dir,
-        numbered(44, "epsilon"),
-        Some(&settings_dts(708)),
-    );
+    let composed = compose(&dir, numbered(44, "epsilon"), Some(&settings_dts(708)));
     assert_eq!(first_line_geometry(&composed), (1010, 1230));
 }
 
@@ -310,11 +287,7 @@ fn suff_nothing_glues_the_text_at_the_pen_end() {
     // = the marker's pen, no tab): the text starts AT the pen end -
     // 288 + 165 = 453 past the filo, 720 + 453 + 2 = 1175.
     let dir = TempDir::new("suff-nothing");
-    let composed = compose(
-        &dir,
-        numbered(45, "zeta"),
-        Some(&settings_dts(708)),
-    );
+    let composed = compose(&dir, numbered(45, "zeta"), Some(&settings_dts(708)));
     assert_eq!(first_line_geometry(&composed), (1010, 1175));
 }
 
@@ -325,11 +298,7 @@ fn the_grid_step_is_the_document_default_tab_stop() {
     // marker (pen end 732) lands on the k=1 stop: 720 + 1440 + 2 =
     // 2162.
     let dir = TempDir::new("grid-dts");
-    let composed = compose(
-        &dir,
-        numbered(40, "eta"),
-        Some(&settings_dts(1440)),
-    );
+    let composed = compose(&dir, numbered(40, "eta"), Some(&settings_dts(1440)));
     assert_eq!(first_line_geometry(&composed), (1289, 2162));
 }
 
@@ -373,10 +342,6 @@ fn level_firstline_wins_over_the_style_one() {
     // the k=1 grid stop (the marker "1." ends at 216 + 165 = 381,
     // before the stop): 1430.
     let dir = TempDir::new("level-firstline");
-    let composed = compose(
-        &dir,
-        numbered_styled(46, "iota"),
-        Some(&settings_dts(708)),
-    );
+    let composed = compose(&dir, numbered_styled(46, "iota"), Some(&settings_dts(708)));
     assert_eq!(first_line_geometry(&composed), (938, 1430));
 }

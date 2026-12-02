@@ -120,7 +120,9 @@ fn paragraph(document: &Document, index: usize) -> &Paragraph {
 }
 
 fn numbered(num_id: u32, ilvl: u32, style: Option<&str>) -> String {
-    let style_xml = style.map(|s| format!(r#"<w:pStyle w:val="{s}"/>"#)).unwrap_or_default();
+    let style_xml = style
+        .map(|s| format!(r#"<w:pStyle w:val="{s}"/>"#))
+        .unwrap_or_default();
     format!(
         concat!(
             r#"<w:p><w:pPr>{}"#,

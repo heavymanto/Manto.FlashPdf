@@ -290,6 +290,8 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     // public vocabulary: direct callers build the default).
     document.even_and_odd_headers = settings::even_and_odd_headers(package);
     document.compatibility_mode = settings::compatibility_mode(package);
+    // DOCX-NEW causa 13 (law L-NUMTAB): the default tab grid step.
+    document.default_tab_stop = settings::default_tab_stop(package);
     Ok(document)
 }
 

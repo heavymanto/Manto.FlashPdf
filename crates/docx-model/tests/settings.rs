@@ -145,7 +145,10 @@ fn default_tab_stop_absent_reads_none() {
     let docx = docx_with_parts(
         &body(),
         &rels_with_settings(),
-        &[("word/settings.xml", &settings(r#"<w:zoom w:percent="100"/>"#))],
+        &[(
+            "word/settings.xml",
+            &settings(r#"<w:zoom w:percent="100"/>"#),
+        )],
     );
     let package = Package::from_bytes(&docx).expect("open");
     let document = parse(&package).expect("parse");

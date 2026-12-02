@@ -171,6 +171,10 @@ fn roman(value: u32, upper: bool) -> Option<String> {
 /// to 1 and an absent `w:numFmt` classifies as `Other("none")`.
 /// T28i (laws B2/B3): the level's `w:rPr` carries the marker's
 /// font family and size when it declares them.
+/// DOCX-NEW causa 13 (law L-FIRSTLINE-NUM): a `w:ind` carrying
+/// `w:firstLine` (without `w:hanging`) keeps it - the marker renders
+/// at `left + firstLine`, the hanging zone does not exist; and
+/// `w:suff` decides the separator after the marker (law L-NUMTAB).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NumberingLevel {
     /// The `w:numFmt` classification.
@@ -182,6 +186,16 @@ pub struct NumberingLevel {
     /// The marker zone (`left - hanging` is where the golden puts
     /// the marker); never a text offset.
     pub hanging_tw: Twips,
+    /// The `w:firstLine` of the level `w:ind` (DOCX-NEW causa 13,
+    /// golden L2-16: the override marker at 99.30 pt = filo + 432 +
+    /// 135 tw) - `None` = the hanging geometry.
+    pub first_line_tw: Option<Twips>,
+    /// The `w:suff` separator after the marker (law L-NUMTAB): `tab`
+    /// (the default - the text lands on the first stop past the pen
+    /// end: the implicit `left` stop or the default grid), `space`
+    /// (golden L5-60: one space past the pen end) and `nothing`
+    /// (golden L3-112: the text at the pen end).
+    pub suffix: NumberSuffix,
     /// The `w:start` counter value.
     pub start: u32,
     /// The marker's font family from the level `w:rPr`
@@ -192,6 +206,37 @@ pub struct NumberingLevel {
     /// B3: level > paragraph mark > resolved default); `None` =
     /// the default chain.
     pub marker_size: Option<HalfPoints>,
+}
+
+/// The `w:suff` separator of a numbering level (DOCX-NEW causa 13,
+/// law L-NUMTAB): what follows the marker before the text. The
+/// default (`tab`) lands the text on the first stop past the marker's
+/// pen end - the implicit `left` stop when the marker fits its
+/// hanging zone, the default tab grid past it (the parametric probe
+/// `passo0_c13_param.py`, both 708 and 720 declarations). `space`
+/// glues one space past the pen end (golden L5-60), `nothing` glues
+/// the text at the pen end (golden L3-112: 84.75 pt). An unknown
+/// value reads as `Tab` (declared simplification, the census found
+/// only the three).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NumberSuffix {
+    /// `w:suff w:val="tab"` - the default.
+    Tab,
+    /// `w:suff w:val="space"`.
+    Space,
+    /// `w:suff w:val="nothing"`.
+    Nothing,
+}
+
+impl NumberSuffix {
+    /// The `w:val` classification; unknown values keep `Tab`.
+    fn from_raw(value: &str) -> Self {
+        match value {
+            "space" => NumberSuffix::Space,
+            "nothing" => NumberSuffix::Nothing,
+            _ => NumberSuffix::Tab,
+        }
+    }
 }
 
 /// One `w:num` instance (T16b): the levels of its abstractNum, by
@@ -222,6 +267,16 @@ pub(crate) fn level_left_tw(instance: &NumberingInstance, ilvl: u32) -> Twips {
         .get(&ilvl)
         .map(|level| level.left_tw)
         .unwrap_or_else(|| Twips::new(DEFAULT_LEFT_TW))
+}
+
+/// The firstLine one numbered paragraph resolves to (DOCX-NEW causa
+/// 13): the level's when it carries one, `None` (the hanging
+/// geometry) otherwise.
+pub(crate) fn level_first_line_tw(instance: &NumberingInstance, ilvl: u32) -> Option<Twips> {
+    instance
+        .levels
+        .get(&ilvl)
+        .and_then(|level| level.first_line_tw)
 }
 
 /// One parsed `w:num` (DOCX-NEW causa 9): its id, the abstract it
@@ -346,6 +401,8 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
         lvl_text: String::new(),
         left_tw: Twips::new(DEFAULT_LEFT_TW),
         hanging_tw: Twips::new(DEFAULT_HANGING_TW),
+        first_line_tw: None,
+        suffix: NumberSuffix::Tab,
         start: 1,
         marker_font: None,
         marker_size: None,
@@ -411,6 +468,14 @@ fn parse_level_fields(
             "w:lvlText" => {
                 if let Some(text) = attribute(scanner, element, "w:val")? {
                     level.lvl_text = text;
+                }
+                scanner.skip_content(self_empty)?;
+            }
+            // DOCX-NEW causa 13 (law L-NUMTAB): the separator after
+            // the marker.
+            "w:suff" => {
+                if let Some(value) = attribute(scanner, element, "w:val")? {
+                    level.suffix = NumberSuffix::from_raw(&value);
                 }
                 scanner.skip_content(self_empty)?;
             }
@@ -483,9 +548,13 @@ fn parse_level_rpr(
     }
 }
 
-/// The `w:ind` inside the level `w:pPr`: left and hanging, both
-/// defaulted. A `w:firstLine` in a level is out of the measured
-/// vocabulary (declared lacuna).
+/// The `w:ind` inside the level `w:pPr`: left, hanging and
+/// firstLine. DOCX-NEW causa 13 (law L-FIRSTLINE-NUM, probe
+/// `probe_c13b_left_absent.py`): a `w:ind` ELEMENT present reads its
+/// unspecified `w:left` as ZERO - the 360 default belongs to a level
+/// without `w:ind` at all (the T12f probe D case); a `w:firstLine`
+/// without `w:hanging` is the firstLine geometry (the marker at
+/// `left + firstLine`, the golden L2-16 override).
 fn parse_level_ind(
     scanner: &mut Scanner<'_>,
     empty: bool,
@@ -508,16 +577,23 @@ fn parse_level_ind(
             // Causa 7 (law L-UMASURE): the universal-measure
             // suffixes and the strict `w:start` synonym of
             // `w:left` (the numbering of L5-77 writes
-            // `w:start="36pt" w:hanging="18pt"`).
+            // `w:start="36pt" w:hanging="18pt"`). Causa 13: an
+            // absent left in a PRESENT element reads zero.
             let left = match attribute_twips(scanner, element, "w:left")? {
                 Some(left) => Some(left),
-                None => attribute_twips(scanner, element, "w:start")?,
+                None => match attribute_twips(scanner, element, "w:start")? {
+                    Some(start) => Some(start),
+                    None => Some(Twips::new(0)),
+                },
             };
             if let Some(left) = left {
                 level.left_tw = left;
             }
             if let Some(hanging) = attribute_twips(scanner, element, "w:hanging")? {
                 level.hanging_tw = hanging;
+            }
+            if let Some(first_line) = attribute_twips(scanner, element, "w:firstLine")? {
+                level.first_line_tw = Some(first_line);
             }
         }
         scanner.skip_content(self_empty)?;

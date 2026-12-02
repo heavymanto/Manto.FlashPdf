@@ -353,15 +353,22 @@ impl Styles {
                 // first and wrapped lines alike); the level
                 // `hanging` is the marker zone and never a text
                 // offset. The direct w:ind slots win; the chain
-                // `right` survives the replacement.
+                // `right` survives the replacement. DOCX-NEW causa
+                // 13 (law L-FIRSTLINE-NUM): the level `firstLine`
+                // replaces the chain's the same way (probe
+                // `probe_c13b_left_absent.py`: the style's own
+                // firstLine does not pull the marker back) - the
+                // direct slot wins, the chain slot drops.
                 Some(instance) => {
                     let level_left = crate::numbering::level_left_tw(instance, numbering.level);
+                    let level_first =
+                        crate::numbering::level_first_line_tw(instance, numbering.level);
                     let cascade = props.indent;
                     let direct = paragraph.props.indent;
                     props.indent = Some(Indent {
                         left: direct.and_then(|ind| ind.left).or(Some(level_left)),
                         right: cascade.and_then(|ind| ind.right),
-                        first_line: direct.and_then(|ind| ind.first_line),
+                        first_line: direct.and_then(|ind| ind.first_line).or(level_first),
                         hanging: direct.and_then(|ind| ind.hanging),
                     });
                 }
