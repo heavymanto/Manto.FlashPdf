@@ -1,0 +1,51 @@
+63.10 755.50 Cancel
+137.50 756.50 Stopping keeps the PDFs already written
+1185.31 755.50 Next
+50.00 18.00 MantoFlashPdf
+180.12 18.50 Step by step
+275.72 18.50 Single screen
+1026.59 18.50 EN
+485.97 18.00 Documents
+617.91 18.00 2
+640.94 18.00 Convert
+751.52 18.00 3
+774.59 18.00 Summary
+67.00 96.00 Converting
+51.00 115.50 812
+120.19 118.00  of 
+176.66 115.50 1,248
+291.84 117.50 documents
+1157.38 138.00 65%
+51.00 170.00 Saving to D:\Archivio\PDF\2026 · One PDF per document
+41.00 265.00 Converted
+41.00 282.00 812
+84.34 290.00  / 1,248
+352.00 265.00 Elapsed
+352.00 282.00 0.41
+409.81 290.00  s
+352.00 316.00 ≈ 0.22 s
+663.00 265.00 Avg per document
+663.00 282.00 3.8
+706.34 290.00  ms
+663.00 316.00 — worker threads
+974.00 265.00 With fallback
+974.00 282.00 9
+974.00 316.00 0 failed
+43.00 375.50 Just converted
+894.41 376.00 Live
+63.00 417.00 Offerta_cliente_Rossi_v3.docx
+876.34 415.50 3.0 ms
+63.00 457.00 Manuale_operativo_rev7.docx
+750.31 457.00 Font substitution
+876.34 455.50 9.0 ms
+63.00 497.00 Verbale_assemblea_ottobre.docx
+876.34 495.50 2.0 ms
+63.00 537.00 Contratto_fornitura_2026_041.docx
+876.34 535.50 3.0 ms
+972.62 375.50 Fallback so far
+972.62 416.00 5
+1012.62 417.00 Font substitution · p[1], p[2] …
+972.62 456.00 3
+1012.62 457.00 Embedded object rasterized · body[0], body[1] …
+972.62 496.00 1
+1012.62 497.00 Unsupported field code · p[9]

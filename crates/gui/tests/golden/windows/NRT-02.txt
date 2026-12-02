@@ -1,0 +1,4 @@
+hash cfc835e806431ec6
+mesh 47
+vertici 11538
+indici 31200

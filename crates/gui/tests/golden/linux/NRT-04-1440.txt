@@ -1,0 +1,4 @@
+hash 2923f7e47c353912
+mesh 6
+vertici 5290
+indici 17712

@@ -1,0 +1,120 @@
+46.00 858.00 Completed · 1,248 PDFs in 0.62 s
+1323.58 857.50 New batch
+1161.62 857.50 Convert again
+987.77 857.50 Open output folder
+831.27 857.50 Export report
+50.00 16.00 MantoFlashPdf
+180.12 16.50 Step by step
+275.72 16.50 Single screen
+1186.59 16.50 EN
+41.00 84.00 Documents
+41.00 101.00 1,248
+41.00 135.00 4.9 KB
+403.50 84.00 Converted
+403.50 101.00 1,248
+475.75 109.00  / 1,248
+766.00 84.00 Elapsed
+766.00 101.00 0.62
+823.81 109.00  s
+766.00 135.00 8 worker threads
+1132.50 84.00 Avg per document
+1132.50 101.00 3.9
+1175.84 109.00  ms
+1132.50 135.00 14 with fallback
+1134.47 200.50 Output
+1134.47 235.00 Mode
+1173.47 271.50 One PDF per document
+1173.47 290.00 Keeps each file name
+1173.47 339.50 One merged PDF
+1173.47 358.00 All documents, in list order
+1134.47 402.00 Destination
+1146.69 437.00 D:\Archivio\PDF\2026
+1325.99 438.50 Choose…
+1134.47 483.00 Existing files
+1162.47 508.00 Overwrite existing PDFs
+1162.47 526.00 If off, files with the same name are skipped
+1162.47 568.00 Clear destination folder first
+1162.47 586.00 Old PDFs go to the Recycle Bin
+73.00 203.00 Add documents
+226.19 203.00 Add folder
+339.27 203.50 All 1,248
+416.88 203.50 Done 1,234
+509.81 203.50 Fallback 14
+602.06 203.50 Queued 0
+41.00 250.00 Document
+441.19 250.00 Status
+643.97 250.00 Time
+705.19 250.00 Fallback reasons
+41.00 284.00 Relazione_tecnica_impianto_B.docx
+41.00 300.00 C:\Users\Manto\AppData\Local\…\Archivio\Progetti\Impianto B
+454.19 292.25 Done
+623.91 291.50 19.0 ms
+705.19 291.50 Font substitution: Calibri → Carlito
+41.00 334.00 Capitolato_lavori_2026.docx
+41.00 350.00 C:\Users\Manto\AppData\Local\…ingle-done\Archivio\Progetti
+454.19 342.25 Done
+623.91 341.50 16.0 ms
+705.19 341.50 Font substitution: Calibri → Carlito
+41.00 384.00 Manuale_operativo_rev7.docx
+41.00 400.00 C:\Users\Manto\AppData\Local\…single-done\Archivio\Qualità
+454.19 392.25 Done
+630.91 391.50 9.0 ms
+705.19 391.50 Font substitution: Calibri → Carlito
+41.00 434.00 Offerta_cliente_Neri_v2.docx
+41.00 450.00 C:\Users\Manto\AppData\Local…single-done\Archivio\Offerte
+454.19 442.25 Done
+630.91 441.50 8.0 ms
+705.19 441.50 Font substitution: Calibri → Carlito
+41.00 484.00 Verbale_cda_settembre.docx
+41.00 500.00 C:\Users\Manto\AppData\Local…single-done\Archivio\Verbali
+454.19 492.25 Done
+630.91 491.50 6.0 ms
+705.19 491.50 Font substitution: Calibri → Carlito
+41.00 534.00 Scheda_prodotto_X200.docx
+41.00 550.00 C:\Users\Manto\AppData\Local\…ingle-done\Archivio\Prodotti
+454.19 542.25 Done
+630.91 541.50 6.0 ms
+705.19 541.50 Font substitution: Calibri → Carlito
+41.00 584.00 Report_qualità_Q3.docx
+41.00 600.00 C:\Users\Manto\AppData\Local\…single-done\Archivio\Qualità
+454.19 592.25 Done
+630.91 591.50 5.0 ms
+705.19 591.50 Font substitution: Calibri → Carlito
+41.00 634.00 Procedura_acquisti_rev3.docx
+41.00 650.00 C:\Users\Manto\AppData\Loca…gle-done\Archivio\Procedure
+454.19 642.25 Done
+630.91 641.50 5.0 ms
+705.19 641.50 Font substitution: Calibri → Carlito
+41.00 684.00 Contratto_manutenzione_2026.docx
+41.00 700.00 C:\Users\Manto\AppData\Local…done\Archivio\Contratti\2026
+454.19 692.25 Done
+630.91 691.50 4.0 ms
+705.19 691.50 Embedded OLE chart rasterized
+41.00 734.00 Circolare_interna_11.docx
+41.00 750.00 C:\Users\Manto\AppData\Local…done\Archivio\Comunicazioni
+454.19 742.25 Done
+630.91 741.50 4.0 ms
+705.19 741.50 Embedded OLE chart rasterized
+41.00 784.00 Planimetria_sede_note.docx
+41.00 800.00 C:\Users\Manto\AppData\Local…-done\Archivio\Progetti\Sede
+454.19 792.25 Done
+630.91 791.50 4.0 ms
+705.19 791.50 Embedded OLE chart rasterized
+41.00 834.00 Listino_prezzi_2026.docx
+41.00 850.00 C:\Users\Manto\AppData\Local…single-done\Archivio\Offerte
+454.19 842.25 Done
+630.91 841.50 4.0 ms
+705.19 841.50 Embedded OLE chart rasterized
+41.00 884.00 Verbale_collaudo_linea_3.docx
+41.00 900.00 C:\Users\Manto\AppData\Local…single-done\Archivio\Verbali
+454.19 892.25 Done
+630.91 891.50 3.0 ms
+705.19 891.50 Unsupported field code
+41.00 933.50 Nota_spese_ottobre.docx
+41.00 949.50 C:\Users\Manto\AppData\Local…ne\Archivio\Amministrazione
+454.19 941.75 Done
+630.91 941.50 3.0 ms
+705.19 941.50 Unsupported field code
+930.47 203.50 Filter by name…
+930.47 203.50 
+550.09 848.00 Same documents, different view. Switch back anytime.

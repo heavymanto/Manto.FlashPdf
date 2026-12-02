@@ -1,0 +1,4 @@
+hash e906914ebdfe16fb
+mesh 49
+vertici 11646
+indici 33366

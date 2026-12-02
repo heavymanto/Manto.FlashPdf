@@ -1,0 +1,4 @@
+hash 32108c273572feda
+mesh 48
+vertici 12626
+indici 34566

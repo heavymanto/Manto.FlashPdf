@@ -1,0 +1,4 @@
+hash d38d8bc926aff4f6
+mesh 47
+vertici 10146
+indici 29112

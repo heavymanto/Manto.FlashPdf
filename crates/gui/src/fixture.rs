@@ -135,10 +135,29 @@ pub fn riconosci(nome: &str) -> bool {
     SCHEMI.contains(&nome)
 }
 
+thread_local! {
+    /// The screen being built: it names the fixture folders, so the
+    /// painted paths are the same on every run (no process id) and
+    /// two screens built in parallel never share (and delete) a folder.
+    static SCHEMA: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// The fixture-folder suffix of the screen being built.
+fn schema_corrente() -> String {
+    SCHEMA.with(|s| {
+        let s = s.borrow();
+        if s.is_empty() {
+            "base".to_owned()
+        } else {
+            s.clone()
+        }
+    })
+}
+
 /// The scratch root of the fixture: the census tree, with the exact
 /// byte sizes of the mockups.
 fn pianta() -> PathBuf {
-    let radice = std::env::temp_dir().join(format!("manto-fixture-{}", std::process::id()));
+    let radice = std::env::temp_dir().join(format!("manto-fixture-{}", schema_corrente()));
     let _ = std::fs::remove_dir_all(&radice);
     std::fs::create_dir_all(&radice).expect("the fixture root builds");
     for (nome, cartella, byte) in CENSIMENTO {
@@ -155,6 +174,7 @@ fn pianta() -> PathBuf {
 /// screens that speak a run start it here (the bodies are scripted;
 /// the run resolves over the warm-up frames).
 pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Finestra {
+    SCHEMA.with(|s| *s.borrow_mut() = schema.to_owned());
     let mut sessione = Session::new(SessionOptions {
         pattern: None,
         recursive: true,
@@ -278,8 +298,7 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
         "wizard-1b-confirm" => {
             // The 8.2 modal: the destination carries two PDFs and
             // the flag asks before the run.
-            let due =
-                std::env::temp_dir().join(format!("manto-fixture-pdf-{}", std::process::id()));
+            let due = std::env::temp_dir().join(format!("manto-fixture-pdf-{}", schema_corrente()));
             let _ = std::fs::remove_dir_all(&due);
             std::fs::create_dir_all(&due).expect("the pdf fixture builds");
             std::fs::write(due.join("uno.pdf"), b"old pdf").expect("the pdf writes");
@@ -314,7 +333,7 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
                 // old fixture artifact - the status box runs past
                 // the census).
                 let trefettoria = std::env::temp_dir()
-                    .join(format!("manto-fixture-pdf-312-{}", std::process::id()));
+                    .join(format!("manto-fixture-pdf-312-{}", schema_corrente()));
                 let _ = std::fs::remove_dir_all(&trefettoria);
                 std::fs::create_dir_all(&trefettoria).expect("the pdf fixture builds");
                 for i in 0..312 {
@@ -364,7 +383,7 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
 /// the completed run, plus 1,234 clean fillers below the filter (the
 /// pills speak All 1,248 / Done 1,234 / Fallback 14).
 fn pianta_single_completata() -> Vec<std::path::PathBuf> {
-    let radice = std::env::temp_dir().join(format!("manto-single-done-{}", std::process::id()));
+    let radice = std::env::temp_dir().join(format!("manto-single-done-{}", schema_corrente()));
     let _ = std::fs::remove_dir_all(&radice);
     std::fs::create_dir_all(&radice).expect("the single-done fixture builds");
     // (name, folder): the fourteen census fallback rows.
@@ -547,7 +566,7 @@ fn corpo_in_sospeso() -> CorpoDelWorker {
 /// (the list reads `rows().rev()`), everything before them is a
 /// numbered filler. The paths come back in the EXPLICIT row order.
 fn pianta_converting() -> Vec<std::path::PathBuf> {
-    let radice = std::env::temp_dir().join(format!("manto-converting-{}", std::process::id()));
+    let radice = std::env::temp_dir().join(format!("manto-converting-{}", schema_corrente()));
     let _ = std::fs::remove_dir_all(&radice);
     std::fs::create_dir_all(&radice).expect("the converting fixture builds");
     let mut percorsi = Vec::with_capacity(1248);
@@ -620,7 +639,7 @@ fn corpo_converting_censimento() -> CorpoDelWorker {
 /// documents): the three slowest names the card reads ride as the
 /// LAST three rows, everything before them is the numbered filler.
 fn pianta_summary() -> Vec<std::path::PathBuf> {
-    let radice = std::env::temp_dir().join(format!("manto-summary-{}", std::process::id()));
+    let radice = std::env::temp_dir().join(format!("manto-summary-{}", schema_corrente()));
     let _ = std::fs::remove_dir_all(&radice);
     std::fs::create_dir_all(&radice).expect("the summary fixture builds");
     let mut percorsi = Vec::with_capacity(1248);
@@ -707,7 +726,7 @@ fn corpo_summary_censimento() -> CorpoDelWorker {
 /// 1.1 MB, 88 KB, 91 KB, 64 KB, 61 KB (binary units, one decimal
 /// under ten).
 fn pianta_review() -> Vec<std::path::PathBuf> {
-    let radice = std::env::temp_dir().join(format!("manto-review-{}", std::process::id()));
+    let radice = std::env::temp_dir().join(format!("manto-review-{}", schema_corrente()));
     let _ = std::fs::remove_dir_all(&radice);
     std::fs::create_dir_all(&radice).expect("the review fixture builds");
     // (name, folder, bytes): the sizes speak the census Size column.

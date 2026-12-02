@@ -25,31 +25,34 @@ fn options() -> SessionOptions {
     }
 }
 
-fn giro_mockup(f: &mut Finestra, ctx: &eframe::egui::Context) {
+fn giro_mockup(f: &mut Finestra, ctx: &eframe::egui::Context) -> eframe::egui::FullOutput {
     let raw = eframe::egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
         ..Default::default()
     };
-    let _full = ctx.run(raw, |ctx| f.giro(ctx));
+    ctx.run(raw, |ctx| f.giro(ctx))
 }
 
 /// One pass of the window on the WIDE mockup screen (1440x900 - the
 /// B1 redistribution lane).
-fn giro_mockup_1440(f: &mut Finestra, ctx: &eframe::egui::Context) {
+fn giro_mockup_1440(f: &mut Finestra, ctx: &eframe::egui::Context) -> eframe::egui::FullOutput {
     let raw = eframe::egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0))),
         ..Default::default()
     };
-    let _full = ctx.run(raw, |ctx| f.giro(ctx));
+    ctx.run(raw, |ctx| f.giro(ctx))
 }
 
-fn giro_collage(f: &mut Finestra, ctx: &eframe::egui::Context) {
+fn giro_collage(f: &mut Finestra, ctx: &eframe::egui::Context) -> eframe::egui::FullOutput {
     let raw = eframe::egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
         ..Default::default()
     };
-    let _full = ctx.run(raw, |ctx| f.giro_collage_dettagli(ctx));
+    ctx.run(raw, |ctx| f.giro_collage_dettagli(ctx))
 }
+
+#[path = "comune/golden.rs"]
+mod golden;
 
 fn contesto() -> eframe::egui::Context {
     let ctx = eframe::egui::Context::default();
@@ -113,34 +116,10 @@ fn carica_da(cartella: &str, schermata: &str) -> Vec<Atteso> {
 /// tolerance. The step family and the `3.2` labels ride their own
 /// verifiers below; the mono boxes pass the standard rectangle law.
 const TOLLERATI: &[(&str, &str)] = &[
-    // D1 (CLAUDE 18:15) closed the pill contradiction: the 06 and
-    // the 11 measure two STATES of the same pill (the active one
-    // wears the SemiBold and runs wider) - every pill now measures
-    // with the weight of its state and the four voices verify.
-    //
-    // The confirm modal of 03 rides at the LOADER height now (the
-    // user's note, 01/12/2026: the window grew to 287 when the
-    // progress line arrived - «si allarga, brutto»; the body
-    // reserves the strip, BOTH phases share one centered 287-tall
-    // window that never moves or grows). The census 03 measured the
-    // old 246-tall window at its own centered seat: every id of the
-    // modal tree speaks the reserved height (and the -20.5 center
-    // shift) until CLAUDE regenerates the page at 480x287.
-    ("03", "4.1"),
-    ("03", "4.1.1"),
-    ("03", "4.1.1.1"),
-    ("03", "4.1.1.2"),
-    ("03", "4.1.1.3"),
-    ("03", "4.1.1.3.1"),
-    ("03", "4.1.2"),
-    ("03", "4.1.2.1"),
-    ("03", "4.1.2.1.1"),
-    ("03", "4.1.2.2"),
-    ("03", "4.1.2.2.1"),
-    ("03", "4.1.2.2.2"),
-    ("03", "4.1.3"),
-    ("03", "4.1.3.1"),
-    ("03", "4.1.3.2"),
+    // Empty: the 03 census was regenerated at the loader height
+    // (480x287, CLAUDE 02/12/2026) and the pills follow the weight
+    // of their state (D1). Keep the list for future, reviewed
+    // contradictions only.
 ];
 
 /// The comparison: ±1 pt on position and size for the boxes the
@@ -422,7 +401,7 @@ fn confronta_stato(
 fn verifica(
     f: &mut Finestra,
     ctx: &eframe::egui::Context,
-    passo: fn(&mut Finestra, &eframe::egui::Context),
+    passo: fn(&mut Finestra, &eframe::egui::Context) -> eframe::egui::FullOutput,
     schermata: &str,
     etichetta: &str,
 ) {
@@ -434,7 +413,7 @@ fn verifica(
 fn verifica_su(
     f: &mut Finestra,
     ctx: &eframe::egui::Context,
-    passo: fn(&mut Finestra, &eframe::egui::Context),
+    passo: fn(&mut Finestra, &eframe::egui::Context) -> eframe::egui::FullOutput,
     schermata: &str,
     etichetta: &str,
     cartella: &str,
@@ -443,8 +422,9 @@ fn verifica_su(
     registro::svuota();
     passo(f, ctx);
     registro::svuota();
-    passo(f, ctx);
+    let uscita = passo(f, ctx);
     let reg = registro::copia();
+    golden::verifica_impronta(ctx, uscita, etichetta);
     let _etichetta_breve = etichetta.trim_start_matches("NRT-");
     if std::env::var("MCP_PROBE_NRT").is_ok() {
         let mut chiavi: Vec<_> = reg.keys().cloned().collect();
@@ -592,7 +572,7 @@ fn nrt_04_wizard_2_converting() {
     // The scripted body speaks its 812 events as the plan arrives: a
     // short wait, then a pass drains the whole channel.
     std::thread::sleep(std::time::Duration::from_millis(400));
-    giro_mockup(&mut f, &ctx);
+    let _ = giro_mockup(&mut f, &ctx);
     // The census clock (elapsed 0.41 s) and the census fallbacks
     // (5 Font substitution, 3 Embedded object rasterized, 1
     // Unsupported field code - RB-4: the live reasons simulated).
@@ -636,7 +616,7 @@ fn nrt_05_wizard_3_summary() {
     let ctx = contesto();
     let mut f = gui::fixture::finestra("summary", ThemeId::Light, &ctx);
     std::thread::sleep(std::time::Duration::from_millis(600));
-    giro_mockup(&mut f, &ctx);
+    let _ = giro_mockup(&mut f, &ctx);
     // The census clock (elapsed 0.62 s), the census bin line (312
     // old PDFs) and the census threads (8 - RB-2).
     f.fissa_ultimo_tempo(620);
@@ -686,7 +666,7 @@ fn nrt_02_wizard_1b_review_output() {
     let mut f = gui::fixture::finestra("review", ThemeId::Light, &ctx);
     // The folder scans of the fixture speak on the first pass; the
     // second paints the census state.
-    giro_mockup(&mut f, &ctx);
+    let _ = giro_mockup(&mut f, &ctx);
     verifica(
         &mut f,
         &ctx,
@@ -711,7 +691,7 @@ fn nrt_03_wizard_1b_confirm_clear() {
     // veil, the clear-destination dialog over 312 old PDFs.
     let ctx = contesto();
     let mut f = gui::fixture::finestra("confirm", ThemeId::Light, &ctx);
-    giro_mockup(&mut f, &ctx);
+    let _ = giro_mockup(&mut f, &ctx);
     verifica(
         &mut f,
         &ctx,
@@ -736,7 +716,7 @@ fn nrt_08_wizard_1b_about_open() {
     // review of 02.
     let ctx = contesto();
     let mut f = gui::fixture::finestra("about", ThemeId::Light, &ctx);
-    giro_mockup(&mut f, &ctx);
+    let _ = giro_mockup(&mut f, &ctx);
     verifica(
         &mut f,
         &ctx,
@@ -811,7 +791,7 @@ fn nrt_11_single_screen_completed() {
     let ctx = contesto();
     let mut f = gui::fixture::finestra("single-done", ThemeId::Light, &ctx);
     std::thread::sleep(std::time::Duration::from_millis(600));
-    giro_mockup(&mut f, &ctx);
+    let _ = giro_mockup(&mut f, &ctx);
     // The census clock (0.62 s), the census threads (8) and the
     // census mean (3.9 ms over 1,248).
     f.fissa_ultimo_tempo(620);
@@ -866,7 +846,7 @@ fn nrt_06_single_screen() {
     let ctx = contesto();
     let mut f = gui::fixture::finestra("single-converting", ThemeId::Light, &ctx);
     std::thread::sleep(std::time::Duration::from_millis(500));
-    giro_mockup(&mut f, &ctx);
+    let _ = giro_mockup(&mut f, &ctx);
     // The census clock (elapsed 0.41 s), the census threads (8 - the
     // galley law of the state box) and the census fallbacks (9: the
     // two visible reasons plus seven below the fold - RB-4).

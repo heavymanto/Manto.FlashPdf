@@ -263,6 +263,9 @@ pub struct Finestra {
     /// When the current run started (the elapsed line of the
     /// summary, measured click-to-resolution).
     corsa_iniziata: Option<Instant>,
+    /// The pinned run clock of the mockup NRT (`fissa_corsa_iniziata`);
+    /// always `None` in the product.
+    orologio_fisso_ms: Option<u64>,
     /// The elapsed time of the last RESOLVED run (T15w): the fused
     /// status row keeps speaking it after the run closes, until the
     /// next one starts.
@@ -358,6 +361,18 @@ impl Finestra {
     #[cfg(feature = "mockup")]
     pub fn fissa_corsa_iniziata(&mut self, fa_ms: u64) {
         self.corsa_iniziata = Some(Instant::now() - std::time::Duration::from_millis(fa_ms));
+        self.orologio_fisso_ms = Some(fa_ms);
+    }
+
+    /// The milliseconds since the run started, as the surface shows
+    /// them: the real clock, or the pinned one of the mockup NRT (the
+    /// golden fingerprints need the same digits on every run).
+    fn trascorso_ms(&self) -> Option<u64> {
+        if let Some(ms) = self.orologio_fisso_ms {
+            return self.corsa_iniziata.map(|_| ms);
+        }
+        self.corsa_iniziata
+            .map(|iniziata| iniziata.elapsed().as_millis() as u64)
     }
 
     /// The mockup NRT only: sets a row's fallback reason (RB-4 - the
@@ -434,6 +449,7 @@ impl Finestra {
             in_corsa: false,
             motore_morto: false,
             corsa_iniziata: None,
+            orologio_fisso_ms: None,
             ultimo_tempo_ms: None,
             somma_ms: 0,
             rivela: None,
@@ -1362,11 +1378,8 @@ impl Finestra {
     /// with the repaints the worker events ask for), the final one of
     /// the last run after it resolves.
     fn testo_tempo(&self) -> Option<String> {
-        match self.corsa_iniziata {
-            Some(iniziata) => Some(
-                self.tr
-                    .elapsed_seconds(iniziata.elapsed().as_millis() as u64),
-            ),
+        match self.trascorso_ms() {
+            Some(ms) => Some(self.tr.elapsed_seconds(ms)),
             None => self.ultimo_tempo_ms.map(|ms| self.tr.elapsed_seconds(ms)),
         }
     }
@@ -5401,10 +5414,7 @@ impl Finestra {
             String::new(),
             match avanzamento.state {
                 crate::core::RunState::Running if avanzamento.done > 0 => {
-                    let trascorso = self
-                        .corsa_iniziata
-                        .map(|i| i.elapsed().as_millis() as u64)
-                        .unwrap_or(0);
+                    let trascorso = self.trascorso_ms().unwrap_or(0);
                     let restante = trascorso * (avanzamento.total - avanzamento.done) as u64
                         / avanzamento.done as u64;
                     self.tr.approx(&self.tr.elapsed_seconds(restante))
@@ -7234,10 +7244,7 @@ impl Finestra {
         } else {
             (avanzamento.done as u32 * 100) / avanzamento.total as u32
         };
-        let trascorso_ms = self
-            .corsa_iniziata
-            .map(|iniziata| iniziata.elapsed().as_millis() as u64)
-            .unwrap_or(0);
+        let trascorso_ms = self.trascorso_ms().unwrap_or(0);
         let rimanente_ms = if avanzamento.done > 0 {
             Some(
                 trascorso_ms * (avanzamento.total - avanzamento.done) as u64

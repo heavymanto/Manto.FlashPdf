@@ -1,0 +1,4 @@
+hash b0c080778b80c4ec
+mesh 5
+vertici 6074
+indici 22164

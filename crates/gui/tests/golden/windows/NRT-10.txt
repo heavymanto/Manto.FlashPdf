@@ -1,0 +1,4 @@
+hash df19b14564163d9c
+mesh 49
+vertici 13594
+indici 37914
