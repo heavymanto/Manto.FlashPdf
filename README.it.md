@@ -5,8 +5,10 @@
       <h3>Conversione DOCX → PDF a velocità nativa, con output comparabile a LibreOffice</h3>
       <p>
         <img src="https://img.shields.io/badge/115%C3%97-PI%C3%99%20VELOCE%20DI%20LIBREOFFICE-e3b341?style=for-the-badge" alt="115x più veloce di LibreOffice" />
+        <img src="https://img.shields.io/badge/PER%20DOCUMENTO-20%20MILLISECONDI-e3b341?style=for-the-badge" alt="20 millisecondi per documento" />
         <img src="https://img.shields.io/badge/50%20SU%2050-COMPARABILI%20RASTER-e3b341?style=for-the-badge" alt="50 documenti su 50 raster-comparabili" />
         <img src="https://img.shields.io/badge/OUTPUT-DETERMINISTICO%20AL%20BYTE-e3b341?style=for-the-badge" alt="output deterministico al byte" />
+        <img src="https://img.shields.io/badge/GUI-RIDESIGNATA%202026-e3b341?style=for-the-badge" alt="GUI ridesignata nel 2026" />
         <img src="https://img.shields.io/badge/UNSAFE-ZERO-brightgreen?style=for-the-badge" alt="zero unsafe" />
       </p>
       <p>
@@ -40,7 +42,7 @@
 
 **Converte documenti Word in PDF in circa 20 millisecondi per documento — 115× più veloce di LibreOffice sullo stesso corpus — con un output misurabilmente comparabile, pagina per pagina, a quello di LibreOffice.**
 
-Un convertitore DOCX → PDF scritto in Rust da zero, disponibile come **CLI**, **GUI desktop**, **DLL nativa** e (presto) **pacchetto NuGet** — quattro accessi, un solo motore.
+Un convertitore DOCX → PDF scritto in Rust da zero, disponibile come **CLI**, **GUI desktop**, **DLL nativa** e (presto) **pacchetto NuGet** — quattro accessi, un solo motore. La finestra è stata ridesignata nel 2026 attorno a un census di design misurato: calma, dark-first, due layout, italiano e inglese — la velocità del terminale con la comodità di un'app da scrivania.
 
 | `MantoConvertPdf-CLI` — nel terminale | `MantoConvertPdf-GUI` — in una finestra |
 |:---:|:---:|
@@ -94,6 +96,8 @@ Una macchina di banco, un corpus di documenti, LibreOffice 26.2 come golden mast
 
 Nulla di tutto questo è un'impressione: ogni affermazione è una riga di report generata da uno script, le baseline sono congelate, e una modifica che peggiora anche un solo documento non viene integrata. Stesso input, PDF byte-identico — nessun timestamp, nessuna data nascosta, nessun `unsafe` nel prodotto.
 
+**Come nascono i numeri.** Il comportamento dei documenti Word è stato imparato nel modo onesto: misurato black-box contro LibreOffice, mai letto dal suo codice. Ogni documento del corpus viene convertito da entrambi, renderizzato in immagini e confrontato pagina per pagina — la comparazione raster che conta il badge. I tempi arrivano dalla stessa macchina di banco, stesso corpus, LibreOffice 26.2 in batch come riferimento. E ogni regola che il motore rispetta — la spezzatura di riga, la spaziatura, le tabelle, la sostituzione dei font — è scritta in [`docs/regole/`](docs/regole/), ciascuna una misura, non un'ipotesi.
+
 ## Quattro accessi, un solo motore
 
 | Accesso | Cosa ottieni |
@@ -106,6 +110,8 @@ Nulla di tutto questo è un'impressione: ogni affermazione è una riga di report
 Il motore converte **senza Word né LibreOffice installati** sulla macchina; la cascata dei font scende dai font del documento ai font di sistema fino a un set OFL distribuito col prodotto (Carlito/Caladea/Liberation).
 
 ## La GUI: due layout, un solo motore
+
+**La ridesignata del 2026.** L'intera finestra è stata ricostruita attorno a un census di design misurato: ogni porta, tile e colonna parla una regola, non un pixel copiato a mano. Il risultato è un'interfaccia calma e dark-first — tema chiaro e italiano a un clic di distanza — che non si mette in mezzo e lascia parlare i numeri: le tile segnano i millisecondi reali di ogni documento che atterra.
 
 La finestra parla due layout, a un clic di distanza nella barra del titolo:
 
