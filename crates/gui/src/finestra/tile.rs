@@ -189,11 +189,9 @@ impl Finestra {
                             egui::FontId::new(24.0, egui::FontFamily::Monospace),
                             self.token.text,
                         );
-                        pittore.galley(
-                            egui::pos2(
-                                rett_numero.left(),
-                                rett_numero.center().y - gallea_numero.size().y / 2.0,
-                            ),
+                        pittore.testo_centrato_v(
+                            rett_numero.left(),
+                            rett_numero,
                             gallea_numero,
                             self.token.text,
                         );
@@ -211,11 +209,9 @@ impl Finestra {
                                 egui::pos2(rett_numero.right(), rett_numero.top() + 7.0),
                                 egui::vec2(coda.chars().count() as f32 * 9.6325, 19.0),
                             );
-                            pittore.galley(
-                                egui::pos2(
-                                    rett_coda.left(),
-                                    rett_coda.center().y - gallea_coda.size().y / 2.0,
-                                ),
+                            pittore.testo_centrato_v(
+                                rett_coda.left(),
+                                rett_coda,
                                 gallea_coda,
                                 self.token.muted,
                             );

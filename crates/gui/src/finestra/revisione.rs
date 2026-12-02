@@ -165,11 +165,9 @@ impl Finestra {
                                 egui::FontId::new(12.0, egui::FontFamily::Proportional),
                                 self.token.muted,
                             );
-                            pittore.galley(
-                                egui::pos2(
-                                    rett_col.left() + 18.0,
-                                    rett_col.center().y - gallea.size().y / 2.0,
-                                ),
+                            pittore.testo_centrato_v(
+                                rett_col.left() + 18.0,
+                                rett_col,
                                 gallea,
                                 self.token.muted,
                             );
@@ -259,11 +257,9 @@ impl Finestra {
                                 egui::FontId::new(12.0, egui::FontFamily::Monospace),
                                 self.token.text,
                             );
-                            pittore.galley(
-                                egui::pos2(
-                                    rett_misura.right() - 18.0 - gallea_misura.size().x,
-                                    rett_misura.center().y - gallea_misura.size().y / 2.0,
-                                ),
+                            pittore.testo_centrato_v(
+                                rett_misura.right() - 18.0 - gallea_misura.size().x,
+                                rett_misura,
                                 gallea_misura,
                                 self.token.text,
                             );
@@ -364,11 +360,9 @@ impl Finestra {
                         egui::FontId::new(12.0, egui::FontFamily::Proportional),
                         self.token.muted,
                     );
-                    pittore.galley(
-                        egui::pos2(
-                            rett_nota.left() + 18.0,
-                            rett_nota.center().y - gallea_nota.size().y / 2.0,
-                        ),
+                    pittore.testo_centrato_v(
+                        rett_nota.left() + 18.0,
+                        rett_nota,
                         gallea_nota,
                         self.token.muted,
                     );
@@ -415,11 +409,9 @@ impl Finestra {
                         egui::FontId::new(13.0, egui::FontFamily::Proportional),
                         self.token.text,
                     );
-                    pittore.galley(
-                        egui::pos2(
-                            rett_clear.left() + 34.0,
-                            rett_clear.center().y - gallea_clear.size().y / 2.0,
-                        ),
+                    pittore.testo_centrato_v(
+                        rett_clear.left() + 34.0,
+                        rett_clear,
                         gallea_clear,
                         self.token.text,
                     );
@@ -461,11 +453,9 @@ impl Finestra {
                         egui::FontId::new(13.0, egui::FontFamily::Proportional),
                         self.token.text,
                     );
-                    pittore.galley(
-                        egui::pos2(
-                            rett_piu.right() + 6.0,
-                            rett_add.center().y - gallea_add.size().y / 2.0,
-                        ),
+                    pittore.testo_centrato_v(
+                        rett_piu.right() + 6.0,
+                        rett_add,
                         gallea_add,
                         self.token.text,
                     );

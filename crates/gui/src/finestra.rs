@@ -499,6 +499,34 @@ impl eframe::App for Finestra {
     }
 }
 
+/// The painter helpers of the shell.
+trait PittoreExt {
+    /// Paint `gallea` at `x`, vertically centered in `rett`.
+    fn testo_centrato_v(
+        &self,
+        x: f32,
+        rett: egui::Rect,
+        gallea: Arc<egui::Galley>,
+        colore: Color32,
+    );
+}
+
+impl PittoreExt for egui::Painter {
+    fn testo_centrato_v(
+        &self,
+        x: f32,
+        rett: egui::Rect,
+        gallea: Arc<egui::Galley>,
+        colore: Color32,
+    ) {
+        self.galley(
+            egui::pos2(x, rett.center().y - gallea.size().y / 2.0),
+            gallea,
+            colore,
+        );
+    }
+}
+
 /// One no-wrap galley (the plain `layout_no_wrap` of the fonts).
 fn galley_semplice(
     ui: &egui::Ui,

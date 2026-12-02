@@ -111,14 +111,7 @@ impl Finestra {
             egui::vec2(lato_icona, lato_icona),
         );
         icona(pittore, r_icona, colore_testo);
-        pittore.galley(
-            egui::pos2(
-                r_icona.right() + 6.0,
-                rett.center().y - gallea.size().y / 2.0,
-            ),
-            gallea,
-            colore_testo,
-        );
+        pittore.testo_centrato_v(r_icona.right() + 6.0, rett, gallea, colore_testo);
         // The hover speaks: a soft veil over the door.
         if attivo && risposta.hovered() {
             pittore.rect_filled(rett, 10.0, Color32::from_black_alpha(12));
@@ -278,11 +271,9 @@ impl Finestra {
             egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
             colore_testo,
         );
-        pittore.galley(
-            egui::pos2(
-                rett.center().x - gallea.size().x / 2.0,
-                rett.center().y - gallea.size().y / 2.0,
-            ),
+        pittore.testo_centrato_v(
+            rett.center().x - gallea.size().x / 2.0,
+            rett,
             gallea,
             colore_testo,
         );
@@ -390,11 +381,7 @@ impl Finestra {
             ),
             egui::StrokeKind::Inside,
         );
-        pittore.galley(
-            egui::pos2(rett.left() + 17.0, rett.center().y - gallea.size().y / 2.0),
-            gallea,
-            colore,
-        );
+        pittore.testo_centrato_v(rett.left() + 17.0, rett, gallea, colore);
         tratto::chevron_destra(
             pittore,
             egui::Rect::from_min_size(

@@ -377,11 +377,9 @@ impl Finestra {
                                 ),
                                 egui::vec2(gallea_percento.size().x, 46.0),
                             );
-                            pittore.galley(
-                                egui::pos2(
-                                    rett_percento.left(),
-                                    rett_percento.center().y - gallea_percento.size().y / 2.0,
-                                ),
+                            pittore.testo_centrato_v(
+                                rett_percento.left(),
+                                rett_percento,
                                 gallea_percento.clone(),
                                 self.token.accent,
                             );
@@ -728,11 +726,9 @@ impl Finestra {
                                         egui::FontId::new(13.0, egui::FontFamily::Proportional),
                                         self.token.text,
                                     );
-                                    pittore.galley(
-                                        egui::pos2(
-                                            nome.left(),
-                                            nome.center().y - gallea_nome.size().y / 2.0,
-                                        ),
+                                    pittore.testo_centrato_v(
+                                        nome.left(),
+                                        nome,
                                         gallea_nome,
                                         self.token.text,
                                     );
@@ -772,12 +768,9 @@ impl Finestra {
                                             egui::FontId::new(12.0, egui::FontFamily::Proportional),
                                             colore_cella,
                                         );
-                                        pittore.galley(
-                                            egui::pos2(
-                                                rett_motivo.right() - gallea_motivo.size().x,
-                                                rett_motivo.center().y
-                                                    - gallea_motivo.size().y / 2.0,
-                                            ),
+                                        pittore.testo_centrato_v(
+                                            rett_motivo.right() - gallea_motivo.size().x,
+                                            rett_motivo,
                                             gallea_motivo,
                                             colore_cella,
                                         );
@@ -804,11 +797,9 @@ impl Finestra {
                                             egui::FontId::new(12.0, egui::FontFamily::Monospace),
                                             self.token.faint,
                                         );
-                                        pittore.galley(
-                                            egui::pos2(
-                                                rett_tempo.right() - gallea_tempo.size().x,
-                                                rett_tempo.center().y - gallea_tempo.size().y / 2.0,
-                                            ),
+                                        pittore.testo_centrato_v(
+                                            rett_tempo.right() - gallea_tempo.size().x,
+                                            rett_tempo,
                                             gallea_tempo,
                                             self.token.faint,
                                         );
@@ -922,12 +913,9 @@ impl Finestra {
                                                     ),
                                                     self.token.warn,
                                                 );
-                                                pittore.galley(
-                                                    egui::pos2(
-                                                        rett_conta.left(),
-                                                        rett_conta.center().y
-                                                            - gallea_conta.size().y / 2.0,
-                                                    ),
+                                                pittore.testo_centrato_v(
+                                                    rett_conta.left(),
+                                                    rett_conta,
                                                     gallea_conta,
                                                     self.token.warn,
                                                 );
@@ -959,12 +947,9 @@ impl Finestra {
                                                     ),
                                                     self.token.text,
                                                 );
-                                                pittore.galley(
-                                                    egui::pos2(
-                                                        rett_motivo.left(),
-                                                        rett_motivo.center().y
-                                                            - gallea_motivo.size().y / 2.0,
-                                                    ),
+                                                pittore.testo_centrato_v(
+                                                    rett_motivo.left(),
+                                                    rett_motivo,
                                                     gallea_motivo,
                                                     self.token.text,
                                                 );

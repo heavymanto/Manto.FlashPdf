@@ -291,14 +291,7 @@ impl Finestra {
                             "1.1.1.1.1",
                             egui::Rect::from_center_size(quadrato.center(), egui::vec2(12.0, 12.0)),
                         );
-                        pittore.galley(
-                            egui::pos2(
-                                quadrato.right() + 10.0,
-                                rett.center().y - nome.size().y / 2.0,
-                            ),
-                            nome,
-                            self.token.text,
-                        );
+                        pittore.testo_centrato_v(quadrato.right() + 10.0, rett, nome, self.token.text);
                         crate::finestra::registro::registra("1.1.1", rett);
                         crate::finestra::registro::registra("1.1.1.1", quadrato);
                         risposta
@@ -462,14 +455,7 @@ impl Finestra {
                                 egui::Stroke::new(1.0_f32, self.token.border),
                                 egui::StrokeKind::Inside,
                             );
-                            pittore.galley(
-                                egui::pos2(
-                                    rett.left() + 10.0,
-                                    rett.center().y - gallea.size().y / 2.0,
-                                ),
-                                gallea,
-                                self.token.text,
-                            );
+                            pittore.testo_centrato_v(rett.left() + 10.0, rett, gallea, self.token.text);
                             tratto::chevron_giu(
                                 pittore,
                                 egui::Rect::from_center_size(

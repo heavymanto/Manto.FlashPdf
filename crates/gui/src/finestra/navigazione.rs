@@ -182,11 +182,9 @@ impl Finestra {
                     // The word rides beside the bolt (§4.11) - with
                     // the census count it fills the door up to the
                     // chevron.
-                    pittore.galley(
-                        egui::pos2(
-                            rett_fulmine.right() + 6.0,
-                            rett.center().y - gallea.size().y / 2.0,
-                        ),
+                    pittore.testo_centrato_v(
+                        rett_fulmine.right() + 6.0,
+                        rett,
                         gallea,
                         self.token.on_accent,
                     );
@@ -280,11 +278,9 @@ impl Finestra {
                             egui::Stroke::new(1.0_f32, self.token.strong),
                             egui::StrokeKind::Inside,
                         );
-                        pittore.galley(
-                            egui::pos2(
-                                rett_ancora.center().x - gallea_ancora.size().x / 2.0,
-                                rett_ancora.center().y - gallea_ancora.size().y / 2.0,
-                            ),
+                        pittore.testo_centrato_v(
+                            rett_ancora.center().x - gallea_ancora.size().x / 2.0,
+                            rett_ancora,
                             gallea_ancora,
                             self.token.text,
                         );
@@ -317,11 +313,9 @@ impl Finestra {
                             egui::Stroke::new(1.0_f32, self.token.border),
                             egui::StrokeKind::Inside,
                         );
-                        pittore.galley(
-                            egui::pos2(
-                                rett_report.center().x - gallea_report.size().x / 2.0,
-                                rett_report.center().y - gallea_report.size().y / 2.0,
-                            ),
+                        pittore.testo_centrato_v(
+                            rett_report.center().x - gallea_report.size().x / 2.0,
+                            rett_report,
                             gallea_report,
                             self.token.faint,
                         );
@@ -504,11 +498,9 @@ impl Finestra {
                             egui::FontId::new(corpo, egui::FontFamily::Proportional),
                             colore_numero,
                         );
-                        pittore.galley(
-                            egui::pos2(
-                                rett_c.center().x - gallea_numero.size().x / 2.0,
-                                rett_c.center().y - gallea_numero.size().y / 2.0,
-                            ),
+                        pittore.testo_centrato_v(
+                            rett_c.center().x - gallea_numero.size().x / 2.0,
+                            rett_c,
                             gallea_numero,
                             colore_numero,
                         );

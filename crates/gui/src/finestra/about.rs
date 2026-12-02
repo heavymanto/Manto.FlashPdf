@@ -261,15 +261,7 @@ impl Finestra {
                                             ),
                                             egui::vec2(gallea_valore.size().x, 16.0),
                                         );
-                                        pittore.galley(
-                                            egui::pos2(
-                                                rett_valore.left(),
-                                                rett_valore.center().y
-                                                    - gallea_valore.size().y / 2.0,
-                                            ),
-                                            gallea_valore,
-                                            colore_valore,
-                                        );
+                                        pittore.testo_centrato_v(rett_valore.left(), rett_valore, gallea_valore, colore_valore);
                                         crate::finestra::registro::registra(id, rett_riga);
                                         // The text boxes are the law
                                         // (census: content-sized,

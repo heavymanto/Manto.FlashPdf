@@ -280,11 +280,9 @@ impl Finestra {
                                 egui::pos2(rett_in.right() + 8.49, riga_titolo.top() - 2.0),
                                 egui::vec2(gallea_tempo.size().x, 46.0),
                             );
-                            pittore.galley(
-                                egui::pos2(
-                                    rett_tempo.left(),
-                                    rett_tempo.center().y - gallea_tempo.size().y / 2.0,
-                                ),
+                            pittore.testo_centrato_v(
+                                rett_tempo.left(),
+                                rett_tempo,
                                 gallea_tempo,
                                 self.token.accent,
                             );
@@ -438,11 +436,9 @@ impl Finestra {
                         egui::vec2(18.0, 18.0),
                     );
                     tratto::cartella(pittore, rett_icona, colore);
-                    pittore.galley(
-                        egui::pos2(
-                            rett_icona.right() + 6.0,
-                            rett_porta.center().y - gallea_porta.size().y / 2.0,
-                        ),
+                    pittore.testo_centrato_v(
+                        rett_icona.right() + 6.0,
+                        rett_porta,
                         gallea_porta,
                         colore,
                     );
@@ -489,243 +485,13 @@ impl Finestra {
                             egui::vec2(largo_sinistra, 163.0),
                         );
                         let mostra_link = gruppi.iter().map(|(conta, _, _)| conta).sum::<usize>();
-                        ui.scope_builder(
-                            egui::UiBuilder::new()
-                                .max_rect(rett_sinistra)
-                                .layout(egui::Layout::top_down(egui::Align::LEFT)),
-                            |ui| {
-                                let risposta_carta = egui::Frame::NONE
-                                    .fill(self.token.card)
-                                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                                    .corner_radius(14.0)
-                                    .inner_margin(egui::Margin::same(0))
-                                    .show(ui, |ui| {
-                                        let largo_interno = largo_sinistra - 2.0;
-                                        ui.set_min_width(largo_interno);
-                                        ui.set_max_width(largo_interno);
-                                        ui.spacing_mut().item_spacing.y = 0.0;
-                                        // The header (census
-                                        // 2.3.1.1): 42 on field.
-                                        let (rett_testata, _) = ui.allocate_exact_size(
-                                            egui::vec2(largo_interno, 42.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        ui.painter().rect_filled(
-                                            rett_testata,
-                                            0.0,
-                                            self.token.field,
-                                        );
-                                        let gallea_titolo = galley_semplice(
-                                            ui,
-                                            self.tr.summary_fallback_reasons().to_owned(),
-                                            egui::FontId::new(
-                                                14.0,
-                                                egui::FontFamily::Name("Inter-SemiBold".into()),
-                                            ),
-                                            self.token.text,
-                                        );
-                                        ui.painter().galley(
-                                            egui::pos2(
-                                                rett_testata.left() + 18.0,
-                                                rett_testata.top() + 12.0,
-                                            ),
-                                            gallea_titolo,
-                                            self.token.text,
-                                        );
-                                        crate::finestra::registro::registra(
-                                            "2.3.1.1.1",
-                                            egui::Rect::from_min_size(
-                                                egui::pos2(
-                                                    rett_testata.left() + 18.0,
-                                                    rett_testata.top() + 12.0,
-                                                ),
-                                                egui::vec2(114.08, 17.0),
-                                            ),
-                                        );
-                                        // The link (census
-                                        // 2.3.1.1.2): «Show 14
-                                        // documents», accent, at the
-                                        // right edge.
-                                        let rett_link = egui::Rect::from_min_size(
-                                            egui::pos2(
-                                                rett_testata.right() - 18.0 - 125.03,
-                                                rett_testata.top() + 12.5,
-                                            ),
-                                            egui::vec2(125.03, 16.0),
-                                        );
-                                        let gallea_link = galley_semplice(
-                                            ui,
-                                            self.tr.summary_show_n(mostra_link),
-                                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                            self.token.accent,
-                                        );
-                                        ui.painter().galley(
-                                            egui::pos2(
-                                                rett_link.right() - gallea_link.size().x,
-                                                rett_link.center().y - gallea_link.size().y / 2.0,
-                                            ),
-                                            gallea_link,
-                                            self.token.accent,
-                                        );
-                                        crate::finestra::registro::registra("2.3.1.1.2", rett_link);
-                                        crate::finestra::registro::registra(
-                                            "2.3.1.1",
-                                            rett_testata,
-                                        );
-                                        if ui
-                                            .interact(
-                                                rett_link,
-                                                ui.id().with("link-fallback"),
-                                                egui::Sense::click(),
-                                            )
-                                            .clicked()
-                                        {
-                                            link_cliccato = true;
-                                        }
-                                        // The reason rows (census
-                                        // 2.3.1.2+): 40 tall, the
-                                        // mono count, the feature,
-                                        // the static detail at the
-                                        // right (RB-7).
-                                        let id_riga = ["2.3.1.2", "2.3.1.3", "2.3.1.4"];
-                                        let larghe_dettaglio = [210.59_f32, 96.55, 173.55];
-                                        for (i, (conta, feature, _)) in
-                                            gruppi.iter().take(3).enumerate()
-                                        {
-                                            let (rett_riga, _) = ui.allocate_exact_size(
-                                                egui::vec2(largo_interno, 40.0),
-                                                egui::Sense::hover(),
-                                            );
-                                            crate::finestra::registro::registra(
-                                                id_riga[i], rett_riga,
-                                            );
-                                            let pittore = ui.painter();
-                                            // The count (census:
-                                            // mono 13 warn, the 28x15
-                                            // slot at +18).
-                                            let rett_conta = egui::Rect::from_min_size(
-                                                egui::pos2(
-                                                    rett_riga.left() + 18.0,
-                                                    rett_riga.top() + 12.0,
-                                                ),
-                                                egui::vec2(28.0, 15.0),
-                                            );
-                                            let gallea_conta = galley_semplice(
-                                                ui,
-                                                conta.to_string(),
-                                                egui::FontId::new(
-                                                    13.0,
-                                                    egui::FontFamily::Monospace,
-                                                ),
-                                                self.token.warn,
-                                            );
-                                            pittore.galley(
-                                                egui::pos2(
-                                                    rett_conta.left(),
-                                                    rett_conta.center().y
-                                                        - gallea_conta.size().y / 2.0,
-                                                ),
-                                                gallea_conta,
-                                                self.token.warn,
-                                            );
-                                            crate::finestra::registro::registra(
-                                                &format!("{}.1", id_riga[i]),
-                                                rett_conta,
-                                            );
-                                            // The detail (census
-                                            // .3): the fixed box at
-                                            // the right edge, the
-                                            // galley right-aligned
-                                            // inside.
-                                            let rett_dettaglio = egui::Rect::from_min_size(
-                                                egui::pos2(
-                                                    rett_riga.right() - 18.0 - larghe_dettaglio[i],
-                                                    rett_riga.top() + 12.0,
-                                                ),
-                                                egui::vec2(larghe_dettaglio[i], 15.0),
-                                            );
-                                            if !self.tr.fallback_detail(feature).is_empty() {
-                                                let gallea_dettaglio = galley_semplice(
-                                                    ui,
-                                                    self.tr.fallback_detail(feature).to_owned(),
-                                                    egui::FontId::new(
-                                                        12.0,
-                                                        egui::FontFamily::Proportional,
-                                                    ),
-                                                    self.token.muted,
-                                                );
-                                                pittore.galley(
-                                                    egui::pos2(
-                                                        rett_dettaglio.right()
-                                                            - gallea_dettaglio.size().x,
-                                                        rett_dettaglio.center().y
-                                                            - gallea_dettaglio.size().y / 2.0,
-                                                    ),
-                                                    gallea_dettaglio,
-                                                    self.token.muted,
-                                                );
-                                            }
-                                            crate::finestra::registro::registra(
-                                                &format!("{}.3", id_riga[i]),
-                                                rett_dettaglio,
-                                            );
-                                            // The feature (census
-                                            // .2): the flex slot
-                                            // between the count and
-                                            // the detail.
-                                            let rett_feature = egui::Rect::from_min_size(
-                                                egui::pos2(
-                                                    rett_riga.left() + 58.0,
-                                                    rett_riga.top() + 11.0,
-                                                ),
-                                                egui::vec2(
-                                                    (rett_dettaglio.left()
-                                                        - 12.0
-                                                        - rett_riga.left()
-                                                        - 58.0)
-                                                        .max(60.0),
-                                                    17.0,
-                                                ),
-                                            );
-                                            let gallea_feature = galley_semplice(
-                                                ui,
-                                                feature.clone(),
-                                                egui::FontId::new(
-                                                    13.0,
-                                                    egui::FontFamily::Proportional,
-                                                ),
-                                                self.token.text,
-                                            );
-                                            pittore.galley(
-                                                egui::pos2(
-                                                    rett_feature.left(),
-                                                    rett_feature.center().y
-                                                        - gallea_feature.size().y / 2.0,
-                                                ),
-                                                gallea_feature,
-                                                self.token.text,
-                                            );
-                                            crate::finestra::registro::registra(
-                                                &format!("{}.2", id_riga[i]),
-                                                rett_feature,
-                                            );
-                                        }
-                                        // The card stretches to the
-                                        // census 163 (the content
-                                        // alone reads shorter).
-                                        let gia = ui.min_rect().height();
-                                        if gia < 161.0 {
-                                            ui.allocate_exact_size(
-                                                egui::vec2(0.0, 161.0 - gia),
-                                                egui::Sense::hover(),
-                                            );
-                                        }
-                                    });
-                                crate::finestra::registro::registra(
-                                    "2.3.1",
-                                    risposta_carta.response.rect,
-                                );
-                            },
+                        self.carta_fallback(
+                            ui,
+                            rett_sinistra,
+                            largo_sinistra,
+                            &gruppi,
+                            mostra_link,
+                            &mut link_cliccato,
                         );
                     }
                     // The slowest card.
@@ -739,166 +505,7 @@ impl Finestra {
                             egui::pos2(origine_carte.x + scarto, origine_carte.y),
                             egui::vec2(302.39, 163.0),
                         );
-                        ui.scope_builder(
-                            egui::UiBuilder::new()
-                                .max_rect(rett_destra)
-                                .layout(egui::Layout::top_down(egui::Align::LEFT)),
-                            |ui| {
-                                let risposta_carta = egui::Frame::NONE
-                                    .fill(self.token.card)
-                                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
-                                    .corner_radius(14.0)
-                                    .inner_margin(egui::Margin::same(0))
-                                    .show(ui, |ui| {
-                                        let largo_interno = 300.39;
-                                        ui.set_min_width(largo_interno);
-                                        ui.set_max_width(largo_interno);
-                                        ui.spacing_mut().item_spacing.y = 0.0;
-                                        // The header (census
-                                        // 2.3.2.1): 42 on field.
-                                        let (rett_testata, _) = ui.allocate_exact_size(
-                                            egui::vec2(largo_interno, 42.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        ui.painter().rect_filled(
-                                            rett_testata,
-                                            0.0,
-                                            self.token.field,
-                                        );
-                                        let gallea_titolo = galley_semplice(
-                                            ui,
-                                            self.tr.summary_slowest().to_owned(),
-                                            egui::FontId::new(
-                                                14.0,
-                                                egui::FontFamily::Name("Inter-SemiBold".into()),
-                                            ),
-                                            self.token.text,
-                                        );
-                                        ui.painter().galley(
-                                            egui::pos2(
-                                                rett_testata.left() + 18.0,
-                                                rett_testata.top() + 12.0,
-                                            ),
-                                            gallea_titolo,
-                                            self.token.text,
-                                        );
-                                        crate::finestra::registro::registra(
-                                            "2.3.2.1.1",
-                                            egui::Rect::from_min_size(
-                                                egui::pos2(
-                                                    rett_testata.left() + 18.0,
-                                                    rett_testata.top() + 12.0,
-                                                ),
-                                                egui::vec2(133.02, 17.0),
-                                            ),
-                                        );
-                                        crate::finestra::registro::registra(
-                                            "2.3.2.1",
-                                            rett_testata,
-                                        );
-                                        // The rows (census
-                                        // 2.3.2.2+): the name, the
-                                        // mono time at the right.
-                                        let id_riga = ["2.3.2.2", "2.3.2.3", "2.3.2.4"];
-                                        let larghe_tempo = [50.58_f32, 50.58, 43.36];
-                                        for (i, (nome, ms)) in lente.iter().take(3).enumerate() {
-                                            let (rett_riga, _) = ui.allocate_exact_size(
-                                                egui::vec2(largo_interno, 40.0),
-                                                egui::Sense::hover(),
-                                            );
-                                            crate::finestra::registro::registra(
-                                                id_riga[i], rett_riga,
-                                            );
-                                            let pittore = ui.painter();
-                                            // The time (census .2):
-                                            // the fixed box at the
-                                            // right, mono 12 faint.
-                                            let rett_tempo = egui::Rect::from_min_size(
-                                                egui::pos2(
-                                                    rett_riga.right() - 18.0 - larghe_tempo[i],
-                                                    rett_riga.top() + 12.5,
-                                                ),
-                                                egui::vec2(larghe_tempo[i], 14.0),
-                                            );
-                                            let gallea_tempo = galley_semplice(
-                                                ui,
-                                                format!("{:.1} ms", *ms as f64),
-                                                egui::FontId::new(
-                                                    12.0,
-                                                    egui::FontFamily::Monospace,
-                                                ),
-                                                self.token.faint,
-                                            );
-                                            pittore.galley(
-                                                egui::pos2(
-                                                    rett_tempo.right() - gallea_tempo.size().x,
-                                                    rett_tempo.center().y
-                                                        - gallea_tempo.size().y / 2.0,
-                                                ),
-                                                gallea_tempo,
-                                                self.token.faint,
-                                            );
-                                            crate::finestra::registro::registra(
-                                                &format!("{}.2", id_riga[i]),
-                                                rett_tempo,
-                                            );
-                                            // The name (census .1):
-                                            // the flex slot, clipped
-                                            // when our cut runs
-                                            // wider.
-                                            let rett_nome = egui::Rect::from_min_size(
-                                                egui::pos2(
-                                                    rett_riga.left() + 18.0,
-                                                    rett_riga.top() + 11.0,
-                                                ),
-                                                egui::vec2(
-                                                    (rett_tempo.left()
-                                                        - 12.0
-                                                        - rett_riga.left()
-                                                        - 18.0)
-                                                        .max(60.0),
-                                                    17.0,
-                                                ),
-                                            );
-                                            let gallea_nome = galley_semplice(
-                                                ui,
-                                                nome.clone(),
-                                                egui::FontId::new(
-                                                    13.0,
-                                                    egui::FontFamily::Proportional,
-                                                ),
-                                                self.token.text,
-                                            );
-                                            pittore.with_clip_rect(rett_nome).galley(
-                                                egui::pos2(
-                                                    rett_nome.left(),
-                                                    rett_nome.center().y
-                                                        - gallea_nome.size().y / 2.0,
-                                                ),
-                                                gallea_nome,
-                                                self.token.text,
-                                            );
-                                            crate::finestra::registro::registra(
-                                                &format!("{}.1", id_riga[i]),
-                                                rett_nome,
-                                            );
-                                        }
-                                        // The card stretches to the
-                                        // census 163.
-                                        let gia = ui.min_rect().height();
-                                        if gia < 161.0 {
-                                            ui.allocate_exact_size(
-                                                egui::vec2(0.0, 161.0 - gia),
-                                                egui::Sense::hover(),
-                                            );
-                                        }
-                                    });
-                                crate::finestra::registro::registra(
-                                    "2.3.2",
-                                    risposta_carta.response.rect,
-                                );
-                            },
-                        );
+                        self.carta_lente(ui, rett_destra, &lente);
                     }
                     crate::finestra::registro::registra("2.3", rett_carte);
                 }
@@ -909,5 +516,339 @@ impl Finestra {
             self.filtro_stato = FiltroStato::Fallback;
             self.torna_alla_revisione();
         }
+    }
+
+    /// The fallback-reasons card of the summary (census 2.3.1), with the
+    /// Show-documents link.
+    fn carta_fallback(
+        &self,
+        ui: &mut egui::Ui,
+        rett_sinistra: egui::Rect,
+        largo_sinistra: f32,
+        gruppi: &[(usize, String, String)],
+        mostra_link: usize,
+        link_cliccato: &mut bool,
+    ) {
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rett_sinistra)
+                .layout(egui::Layout::top_down(egui::Align::LEFT)),
+            |ui| {
+                let risposta_carta = egui::Frame::NONE
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .corner_radius(14.0)
+                    .inner_margin(egui::Margin::same(0))
+                    .show(ui, |ui| {
+                        let largo_interno = largo_sinistra - 2.0;
+                        ui.set_min_width(largo_interno);
+                        ui.set_max_width(largo_interno);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        // The header (census
+                        // 2.3.1.1): 42 on field.
+                        let (rett_testata, _) = ui.allocate_exact_size(
+                            egui::vec2(largo_interno, 42.0),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter()
+                            .rect_filled(rett_testata, 0.0, self.token.field);
+                        let gallea_titolo = galley_semplice(
+                            ui,
+                            self.tr.summary_fallback_reasons().to_owned(),
+                            egui::FontId::new(
+                                14.0,
+                                egui::FontFamily::Name("Inter-SemiBold".into()),
+                            ),
+                            self.token.text,
+                        );
+                        ui.painter().galley(
+                            egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
+                            gallea_titolo,
+                            self.token.text,
+                        );
+                        crate::finestra::registro::registra(
+                            "2.3.1.1.1",
+                            egui::Rect::from_min_size(
+                                egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
+                                egui::vec2(114.08, 17.0),
+                            ),
+                        );
+                        // The link (census
+                        // 2.3.1.1.2): «Show 14
+                        // documents», accent, at the
+                        // right edge.
+                        let rett_link = egui::Rect::from_min_size(
+                            egui::pos2(
+                                rett_testata.right() - 18.0 - 125.03,
+                                rett_testata.top() + 12.5,
+                            ),
+                            egui::vec2(125.03, 16.0),
+                        );
+                        let gallea_link = galley_semplice(
+                            ui,
+                            self.tr.summary_show_n(mostra_link),
+                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                            self.token.accent,
+                        );
+                        ui.painter().galley(
+                            egui::pos2(
+                                rett_link.right() - gallea_link.size().x,
+                                rett_link.center().y - gallea_link.size().y / 2.0,
+                            ),
+                            gallea_link,
+                            self.token.accent,
+                        );
+                        crate::finestra::registro::registra("2.3.1.1.2", rett_link);
+                        crate::finestra::registro::registra("2.3.1.1", rett_testata);
+                        if ui
+                            .interact(
+                                rett_link,
+                                ui.id().with("link-fallback"),
+                                egui::Sense::click(),
+                            )
+                            .clicked()
+                        {
+                            *link_cliccato = true;
+                        }
+                        // The reason rows (census
+                        // 2.3.1.2+): 40 tall, the
+                        // mono count, the feature,
+                        // the static detail at the
+                        // right (RB-7).
+                        let id_riga = ["2.3.1.2", "2.3.1.3", "2.3.1.4"];
+                        let larghe_dettaglio = [210.59_f32, 96.55, 173.55];
+                        for (i, (conta, feature, _)) in gruppi.iter().take(3).enumerate() {
+                            let (rett_riga, _) = ui.allocate_exact_size(
+                                egui::vec2(largo_interno, 40.0),
+                                egui::Sense::hover(),
+                            );
+                            crate::finestra::registro::registra(id_riga[i], rett_riga);
+                            let pittore = ui.painter();
+                            // The count (census:
+                            // mono 13 warn, the 28x15
+                            // slot at +18).
+                            let rett_conta = egui::Rect::from_min_size(
+                                egui::pos2(rett_riga.left() + 18.0, rett_riga.top() + 12.0),
+                                egui::vec2(28.0, 15.0),
+                            );
+                            let gallea_conta = galley_semplice(
+                                ui,
+                                conta.to_string(),
+                                egui::FontId::new(13.0, egui::FontFamily::Monospace),
+                                self.token.warn,
+                            );
+                            pittore.testo_centrato_v(
+                                rett_conta.left(),
+                                rett_conta,
+                                gallea_conta,
+                                self.token.warn,
+                            );
+                            crate::finestra::registro::registra(
+                                &format!("{}.1", id_riga[i]),
+                                rett_conta,
+                            );
+                            // The detail (census
+                            // .3): the fixed box at
+                            // the right edge, the
+                            // galley right-aligned
+                            // inside.
+                            let rett_dettaglio = egui::Rect::from_min_size(
+                                egui::pos2(
+                                    rett_riga.right() - 18.0 - larghe_dettaglio[i],
+                                    rett_riga.top() + 12.0,
+                                ),
+                                egui::vec2(larghe_dettaglio[i], 15.0),
+                            );
+                            if !self.tr.fallback_detail(feature).is_empty() {
+                                let gallea_dettaglio = galley_semplice(
+                                    ui,
+                                    self.tr.fallback_detail(feature).to_owned(),
+                                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                    self.token.muted,
+                                );
+                                pittore.testo_centrato_v(
+                                    rett_dettaglio.right() - gallea_dettaglio.size().x,
+                                    rett_dettaglio,
+                                    gallea_dettaglio,
+                                    self.token.muted,
+                                );
+                            }
+                            crate::finestra::registro::registra(
+                                &format!("{}.3", id_riga[i]),
+                                rett_dettaglio,
+                            );
+                            // The feature (census
+                            // .2): the flex slot
+                            // between the count and
+                            // the detail.
+                            let rett_feature = egui::Rect::from_min_size(
+                                egui::pos2(rett_riga.left() + 58.0, rett_riga.top() + 11.0),
+                                egui::vec2(
+                                    (rett_dettaglio.left() - 12.0 - rett_riga.left() - 58.0)
+                                        .max(60.0),
+                                    17.0,
+                                ),
+                            );
+                            let gallea_feature = galley_semplice(
+                                ui,
+                                feature.clone(),
+                                egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                self.token.text,
+                            );
+                            pittore.testo_centrato_v(
+                                rett_feature.left(),
+                                rett_feature,
+                                gallea_feature,
+                                self.token.text,
+                            );
+                            crate::finestra::registro::registra(
+                                &format!("{}.2", id_riga[i]),
+                                rett_feature,
+                            );
+                        }
+                        // The card stretches to the
+                        // census 163 (the content
+                        // alone reads shorter).
+                        let gia = ui.min_rect().height();
+                        if gia < 161.0 {
+                            ui.allocate_exact_size(
+                                egui::vec2(0.0, 161.0 - gia),
+                                egui::Sense::hover(),
+                            );
+                        }
+                    });
+                crate::finestra::registro::registra("2.3.1", risposta_carta.response.rect);
+            },
+        );
+    }
+
+    /// The slowest-documents card of the summary (census 2.3.2).
+    fn carta_lente(&self, ui: &mut egui::Ui, rett_destra: egui::Rect, lente: &[(String, u128)]) {
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rett_destra)
+                .layout(egui::Layout::top_down(egui::Align::LEFT)),
+            |ui| {
+                let risposta_carta = egui::Frame::NONE
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .corner_radius(14.0)
+                    .inner_margin(egui::Margin::same(0))
+                    .show(ui, |ui| {
+                        let largo_interno = 300.39;
+                        ui.set_min_width(largo_interno);
+                        ui.set_max_width(largo_interno);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        // The header (census
+                        // 2.3.2.1): 42 on field.
+                        let (rett_testata, _) = ui.allocate_exact_size(
+                            egui::vec2(largo_interno, 42.0),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter()
+                            .rect_filled(rett_testata, 0.0, self.token.field);
+                        let gallea_titolo = galley_semplice(
+                            ui,
+                            self.tr.summary_slowest().to_owned(),
+                            egui::FontId::new(
+                                14.0,
+                                egui::FontFamily::Name("Inter-SemiBold".into()),
+                            ),
+                            self.token.text,
+                        );
+                        ui.painter().galley(
+                            egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
+                            gallea_titolo,
+                            self.token.text,
+                        );
+                        crate::finestra::registro::registra(
+                            "2.3.2.1.1",
+                            egui::Rect::from_min_size(
+                                egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
+                                egui::vec2(133.02, 17.0),
+                            ),
+                        );
+                        crate::finestra::registro::registra("2.3.2.1", rett_testata);
+                        // The rows (census
+                        // 2.3.2.2+): the name, the
+                        // mono time at the right.
+                        let id_riga = ["2.3.2.2", "2.3.2.3", "2.3.2.4"];
+                        let larghe_tempo = [50.58_f32, 50.58, 43.36];
+                        for (i, (nome, ms)) in lente.iter().take(3).enumerate() {
+                            let (rett_riga, _) = ui.allocate_exact_size(
+                                egui::vec2(largo_interno, 40.0),
+                                egui::Sense::hover(),
+                            );
+                            crate::finestra::registro::registra(id_riga[i], rett_riga);
+                            let pittore = ui.painter();
+                            // The time (census .2):
+                            // the fixed box at the
+                            // right, mono 12 faint.
+                            let rett_tempo = egui::Rect::from_min_size(
+                                egui::pos2(
+                                    rett_riga.right() - 18.0 - larghe_tempo[i],
+                                    rett_riga.top() + 12.5,
+                                ),
+                                egui::vec2(larghe_tempo[i], 14.0),
+                            );
+                            let gallea_tempo = galley_semplice(
+                                ui,
+                                format!("{:.1} ms", *ms as f64),
+                                egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                                self.token.faint,
+                            );
+                            pittore.testo_centrato_v(
+                                rett_tempo.right() - gallea_tempo.size().x,
+                                rett_tempo,
+                                gallea_tempo,
+                                self.token.faint,
+                            );
+                            crate::finestra::registro::registra(
+                                &format!("{}.2", id_riga[i]),
+                                rett_tempo,
+                            );
+                            // The name (census .1):
+                            // the flex slot, clipped
+                            // when our cut runs
+                            // wider.
+                            let rett_nome = egui::Rect::from_min_size(
+                                egui::pos2(rett_riga.left() + 18.0, rett_riga.top() + 11.0),
+                                egui::vec2(
+                                    (rett_tempo.left() - 12.0 - rett_riga.left() - 18.0).max(60.0),
+                                    17.0,
+                                ),
+                            );
+                            let gallea_nome = galley_semplice(
+                                ui,
+                                nome.clone(),
+                                egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                self.token.text,
+                            );
+                            pittore.with_clip_rect(rett_nome).galley(
+                                egui::pos2(
+                                    rett_nome.left(),
+                                    rett_nome.center().y - gallea_nome.size().y / 2.0,
+                                ),
+                                gallea_nome,
+                                self.token.text,
+                            );
+                            crate::finestra::registro::registra(
+                                &format!("{}.1", id_riga[i]),
+                                rett_nome,
+                            );
+                        }
+                        // The card stretches to the
+                        // census 163.
+                        let gia = ui.min_rect().height();
+                        if gia < 161.0 {
+                            ui.allocate_exact_size(
+                                egui::vec2(0.0, 161.0 - gia),
+                                egui::Sense::hover(),
+                            );
+                        }
+                    });
+                crate::finestra::registro::registra("2.3.2", risposta_carta.response.rect);
+            },
+        );
     }
 }

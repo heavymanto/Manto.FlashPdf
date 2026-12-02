@@ -276,11 +276,9 @@ impl Finestra {
                             self.token.on_accent,
                         );
                     }
-                    pittore.galley(
-                        egui::pos2(
-                            rett_riga.left() + 36.0,
-                            rett_riga.center().y - gallea.size().y / 2.0,
-                        ),
+                    pittore.testo_centrato_v(
+                        rett_riga.left() + 36.0,
+                        rett_riga,
                         gallea,
                         self.token.muted,
                     );

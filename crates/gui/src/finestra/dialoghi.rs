@@ -655,11 +655,9 @@ impl Finestra {
                         }
                         precedente = Some(punto);
                     }
-                    pittore.galley(
-                        egui::pos2(
-                            rett_primaria.left() + 16.0 + 16.0 + 6.0,
-                            rett_primaria.center().y - gallea_primaria.size().y / 2.0,
-                        ),
+                    pittore.testo_centrato_v(
+                        rett_primaria.left() + 16.0 + 16.0 + 6.0,
+                        rett_primaria,
                         gallea_primaria,
                         self.token.on_accent,
                     );

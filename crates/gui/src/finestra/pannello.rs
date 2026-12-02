@@ -393,11 +393,9 @@ impl Finestra {
                                 egui::FontId::new(12.0, egui::FontFamily::Proportional),
                                 self.token.text,
                             );
-                            pittore.galley(
-                                egui::pos2(
-                                    rett_scegli.center().x - gallea_scegli.size().x / 2.0,
-                                    rett_scegli.center().y - gallea_scegli.size().y / 2.0,
-                                ),
+                            pittore.testo_centrato_v(
+                                rett_scegli.center().x - gallea_scegli.size().x / 2.0,
+                                rett_scegli,
                                 gallea_scegli,
                                 self.token.text,
                             );
