@@ -51,6 +51,12 @@ pub(crate) const DEFAULT_HANGING_TW: i32 = 360;
 pub enum NumberingFormat {
     Decimal,
     Bullet,
+    /// DOCX-NEW causa 9 (law L-NONE-FMT): the explicit `w:numFmt`
+    /// `none` renders the lvlText literal with the `%N` placeholders
+    /// dropped - no counter (probe G4: "%1." -> "."). A level with
+    /// NO `w:numFmt` element keeps the honest `Other("none")`
+    /// default instead.
+    Literal,
     Other(String),
 }
 
@@ -58,7 +64,12 @@ impl NumberingFormat {
     fn from_raw(value: &str) -> Self {
         match value {
             "decimal" => NumberingFormat::Decimal,
+            // DOCX-NEW causa 9 (law L-CUSTOM): LibreOffice renders a
+            // `custom` format exactly like decimal (probe G2: "1."
+            // "2." on a counting sequence) - the format counts.
+            "custom" => NumberingFormat::Decimal,
             "bullet" => NumberingFormat::Bullet,
+            "none" => NumberingFormat::Literal,
             other => NumberingFormat::Other(other.to_string()),
         }
     }
@@ -66,11 +77,12 @@ impl NumberingFormat {
     /// Whether the format counts (DOCX-NEW causa 4, law
     /// L-LETTERMARK): `decimal` and the four letter/roman formats
     /// drive the use-then-increment counter of the marker walk;
-    /// every other raw value (bullet, none, ordinal, ...) does not.
+    /// every other raw value (bullet, the literal `none`, ordinal,
+    /// ...) does not.
     pub fn is_counter(&self) -> bool {
         match self {
             NumberingFormat::Decimal => true,
-            NumberingFormat::Bullet => false,
+            NumberingFormat::Bullet | NumberingFormat::Literal => false,
             NumberingFormat::Other(raw) => {
                 matches!(
                     raw.as_str(),
@@ -89,7 +101,7 @@ impl NumberingFormat {
     pub fn render_counter(&self, value: u32) -> Option<String> {
         let upper = match self {
             NumberingFormat::Decimal => return Some(value.to_string()),
-            NumberingFormat::Bullet => return None,
+            NumberingFormat::Bullet | NumberingFormat::Literal => return None,
             NumberingFormat::Other(raw) => match raw.as_str() {
                 "lowerLetter" => false,
                 "upperLetter" => true,
@@ -187,11 +199,18 @@ pub struct NumberingLevel {
 /// carry (numId 11 of the 50-target corpus overrides every level).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NumberingInstance {
-    /// The levels of the abstractNum, by ilvl. An abstract the
-    /// numbering part does not define leaves this empty - every
-    /// ilvl then renders at the 360/360 default.
+    /// DOCX-NEW causa 9 (law L-SHAREDCOUNTER): the abstract this
+    /// instance points at - the numbering counters live on the
+    /// abstract, shared by every numId referencing it.
+    pub abstract_id: u32,
+    /// The levels of the abstractNum, by ilvl - with the integral
+    /// `w:lvlOverride > w:lvl` replacements of THIS numId applied
+    /// (law L-LVLOVERRIDE). An abstract the numbering part does not
+    /// define leaves this empty - every ilvl then renders at the
+    /// 360/360 default.
     pub levels: BTreeMap<u32, NumberingLevel>,
-    /// The `w:startOverride` values, by ilvl.
+    /// The `w:startOverride` values, by ilvl (the shared counter
+    /// resets to the value at this numId's first use of the level).
     pub start_overrides: BTreeMap<u32, u32>,
 }
 
@@ -205,6 +224,16 @@ pub(crate) fn level_left_tw(instance: &NumberingInstance, ilvl: u32) -> Twips {
         .unwrap_or_else(|| Twips::new(DEFAULT_LEFT_TW))
 }
 
+/// One parsed `w:num` (DOCX-NEW causa 9): its id, the abstract it
+/// points at, the `w:startOverride` table and the integral
+/// `w:lvlOverride > w:lvl` replacements.
+type ParsedNum = (
+    u32,
+    Option<u32>,
+    BTreeMap<u32, u32>,
+    BTreeMap<u32, NumberingLevel>,
+);
+
 /// Parse `word/numbering.xml` into the index of the defined numIds
 /// (T16b). A `w:num` without `w:abstractNumId` is dropped - its
 /// numId dangles like an undefined one.
@@ -214,7 +243,7 @@ pub(crate) fn parse_numberings(
 ) -> Result<HashMap<u32, NumberingInstance>, StylesError> {
     let mut scanner = Scanner::new(xml, part);
     let mut abstracts: HashMap<u32, BTreeMap<u32, NumberingLevel>> = HashMap::new();
-    let mut nums: Vec<(u32, Option<u32>, BTreeMap<u32, u32>)> = Vec::new();
+    let mut nums: Vec<ParsedNum> = Vec::new();
     loop {
         let event = scanner.next()?;
         let (empty, element) = match &event {
@@ -244,12 +273,12 @@ pub(crate) fn parse_numberings(
                 let id = attribute_u32(&scanner, element, "w:numId")?;
                 match id {
                     Some(id) => {
-                        let (abstract_id, overrides) = if empty {
-                            (None, BTreeMap::new())
+                        let (abstract_id, overrides, level_overrides) = if empty {
+                            (None, BTreeMap::new(), BTreeMap::new())
                         } else {
                             parse_num_body(&mut scanner)?
                         };
-                        nums.push((id, abstract_id, overrides));
+                        nums.push((id, abstract_id, overrides, level_overrides));
                     }
                     None => scanner.skip_content(empty)?,
                 }
@@ -262,14 +291,21 @@ pub(crate) fn parse_numberings(
     }
 
     let mut numberings = HashMap::new();
-    for (num_id, abstract_id, overrides) in nums {
+    for (num_id, abstract_id, overrides, level_overrides) in nums {
         let Some(abstract_id) = abstract_id else {
             continue; // no abstractNumId: the numId dangles
         };
-        let levels = abstracts.get(&abstract_id).cloned().unwrap_or_default();
+        // DOCX-NEW causa 9 (law L-LVLOVERRIDE): a `w:lvlOverride >
+        // w:lvl` replaces the level integrally for THIS numId -
+        // format, text, geometry and start alike.
+        let mut levels = abstracts.get(&abstract_id).cloned().unwrap_or_default();
+        for (ilvl, level) in level_overrides {
+            levels.insert(ilvl, level);
+        }
         numberings.insert(
             num_id,
             NumberingInstance {
+                abstract_id,
                 levels,
                 start_overrides: overrides,
             },
@@ -317,13 +353,42 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
     if empty {
         return Ok(level);
     }
+    let mut wrapped = false;
+    parse_level_fields(scanner, &mut level, false, &mut wrapped)?;
+    // DOCX-NEW causa 9: a numFmt that arrived inside an
+    // `mc:AlternateContent` wrapper (the Word custom-list shape,
+    // L2-14/L2-23) shifts the whole box right by the hanging - the
+    // marker renders at `left` and the text at `left + hanging`
+    // (probe `probe_c9c_altcontent.py`: wrapped 90.10/108.10 vs
+    // plain 72.10/90.10 at ind 360/360; the golden L2-14 "1. One"
+    // row sits at 88.95/106.95). An unwrapped `custom` format keeps
+    // the normal geometry (probe G2).
+    if wrapped {
+        level.left_tw = Twips::new(level.left_tw.get() + level.hanging_tw.get());
+    }
+    Ok(level)
+}
+
+/// The children of one `w:lvl` (or of an `mc:Fallback` inside it):
+/// the level fields, until the enclosing element closes. DOCX-NEW
+/// causa 9: level properties may arrive wrapped in an
+/// `mc:AlternateContent` (L2-14/L2-23 wrap their `w:numFmt`) - the
+/// Fallback parses with this same law, the Choice skips (the
+/// L-HFTXBX pattern), and a numFmt seen inside the wrapper marks
+/// the level shifted (see [`parse_level`]).
+fn parse_level_fields(
+    scanner: &mut Scanner<'_>,
+    level: &mut NumberingLevel,
+    in_wrapper: bool,
+    wrapped: &mut bool,
+) -> Result<(), StylesError> {
     let depth = scanner.depth;
     loop {
         let event = scanner.next()?;
         let (self_empty, element) = match &event {
             Event::Start(element) => (false, element),
             Event::Empty(element) => (true, element),
-            Event::End(_) if scanner.depth < depth => return Ok(level),
+            Event::End(_) if scanner.depth < depth => return Ok(()),
             Event::Eof => return Err(scanner.xml_error()),
             _ => continue,
         };
@@ -335,6 +400,9 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
                 scanner.skip_content(self_empty)?;
             }
             "w:numFmt" => {
+                if in_wrapper {
+                    *wrapped = true;
+                }
                 if let Some(value) = attribute(scanner, element, "w:val")? {
                     level.num_fmt = NumberingFormat::from_raw(&value);
                 }
@@ -346,9 +414,30 @@ fn parse_level(scanner: &mut Scanner<'_>, empty: bool) -> Result<NumberingLevel,
                 }
                 scanner.skip_content(self_empty)?;
             }
-            "w:pPr" => parse_level_ind(scanner, self_empty, &mut level)?,
+            "w:pPr" => parse_level_ind(scanner, self_empty, level)?,
             // T28i laws B2/B3: the marker's dedicated font and size.
-            "w:rPr" => parse_level_rpr(scanner, self_empty, &mut level)?,
+            "w:rPr" => parse_level_rpr(scanner, self_empty, level)?,
+            // DOCX-NEW causa 9: the level-properties wrapper - the
+            // Fallback's children parse as level fields, everything
+            // else (the Choice) skips whole.
+            "mc:AlternateContent" => {
+                let wrapper_depth = scanner.depth;
+                loop {
+                    let event = scanner.next()?;
+                    let (inner_empty, element) = match &event {
+                        Event::Start(element) => (false, element),
+                        Event::Empty(element) => (true, element),
+                        Event::End(_) if scanner.depth < wrapper_depth => break,
+                        Event::Eof => return Err(scanner.xml_error()),
+                        _ => continue,
+                    };
+                    if element.name().as_ref() == "mc:Fallback" && !inner_empty {
+                        parse_level_fields(scanner, level, true, wrapped)?;
+                    } else {
+                        scanner.skip_content(inner_empty)?;
+                    }
+                }
+            }
             _ => scanner.skip_content(self_empty)?,
         }
     }
@@ -437,18 +526,27 @@ fn parse_level_ind(
 
 /// One `w:num` block: the abstractNumId it instantiates and the
 /// per-level `w:startOverride` values.
-fn parse_num_body(
-    scanner: &mut Scanner<'_>,
-) -> Result<(Option<u32>, BTreeMap<u32, u32>), StylesError> {
+/// The `w:num` body: the abstract it points at, the
+/// `w:startOverride` table and the integral level overrides.
+type NumBody = (
+    Option<u32>,
+    BTreeMap<u32, u32>,
+    BTreeMap<u32, NumberingLevel>,
+);
+
+fn parse_num_body(scanner: &mut Scanner<'_>) -> Result<NumBody, StylesError> {
     let mut abstract_id = None;
     let mut overrides = BTreeMap::new();
+    let mut level_overrides = BTreeMap::new();
     let depth = scanner.depth;
     loop {
         let event = scanner.next()?;
         let (self_empty, element) = match &event {
             Event::Start(element) => (false, element),
             Event::Empty(element) => (true, element),
-            Event::End(_) if scanner.depth < depth => return Ok((abstract_id, overrides)),
+            Event::End(_) if scanner.depth < depth => {
+                return Ok((abstract_id, overrides, level_overrides));
+            }
             Event::Eof => return Err(scanner.xml_error()),
             _ => continue,
         };
@@ -457,17 +555,24 @@ fn parse_num_body(
                 abstract_id = attribute_u32(scanner, element, "w:val")?;
                 scanner.skip_content(self_empty)?;
             }
+            // DOCX-NEW causa 9: one `w:lvlOverride` carries either a
+            // `w:startOverride` (the shared counter resets) or a
+            // whole `w:lvl` (the integral replacement, law
+            // L-LVLOVERRIDE) - or both.
             "w:lvlOverride" => {
                 let ilvl = attribute_u32(scanner, element, "w:ilvl")?;
                 match ilvl {
                     Some(ilvl) => {
-                        let value = if self_empty {
-                            None
+                        if self_empty {
+                            scanner.skip_content(true)?;
                         } else {
-                            parse_start_override(scanner)?
-                        };
-                        if let Some(value) = value {
-                            overrides.insert(ilvl, value);
+                            let (start, level) = parse_lvl_override(scanner, ilvl)?;
+                            if let Some(value) = start {
+                                overrides.insert(ilvl, value);
+                            }
+                            if let Some(level) = level {
+                                level_overrides.insert(ilvl, level);
+                            }
                         }
                     }
                     None => scanner.skip_content(self_empty)?,
@@ -478,23 +583,38 @@ fn parse_num_body(
     }
 }
 
-/// The `w:startOverride` value inside one `w:lvlOverride`.
-fn parse_start_override(scanner: &mut Scanner<'_>) -> Result<Option<u32>, StylesError> {
+/// The children of one `w:lvlOverride`: the `w:startOverride` value
+/// and the integral `w:lvl` replacement, whichever are present.
+fn parse_lvl_override(
+    scanner: &mut Scanner<'_>,
+    ilvl: u32,
+) -> Result<(Option<u32>, Option<NumberingLevel>), StylesError> {
+    let mut start = None;
+    let mut level = None;
     let depth = scanner.depth;
     loop {
         let event = scanner.next()?;
         let (self_empty, element) = match &event {
             Event::Start(element) => (false, element),
             Event::Empty(element) => (true, element),
-            Event::End(_) if scanner.depth < depth => return Ok(None),
+            Event::End(_) if scanner.depth < depth => return Ok((start, level)),
             Event::Eof => return Err(scanner.xml_error()),
             _ => continue,
         };
-        if element.name().as_ref() == "w:startOverride" {
-            let value = attribute_u32(scanner, element, "w:val")?;
-            scanner.skip_content(self_empty)?;
-            return Ok(value);
+        match element.name().as_ref() {
+            "w:startOverride" => {
+                start = attribute_u32(scanner, element, "w:val")?;
+                scanner.skip_content(self_empty)?;
+            }
+            "w:lvl" => {
+                // The replacement parses with the level machinery
+                // verbatim - the outer w:ilvl decides where it
+                // lands (a mismatching inner ilvl still replaces
+                // the outer level, the ECMA reading).
+                let _ = ilvl;
+                level = Some(parse_level(scanner, self_empty)?);
+            }
+            _ => scanner.skip_content(self_empty)?,
         }
-        scanner.skip_content(self_empty)?;
     }
 }
