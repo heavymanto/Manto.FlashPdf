@@ -17,6 +17,7 @@
       <p>
         <a href="#downloads"><img src="https://img.shields.io/badge/%F0%9F%94%BD-DOWNLOADS-007ec6?style=flat-square" alt="Downloads" /></a>
         <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%94%A7-QUICKSTART-007ec6?style=flat-square" alt="Quickstart" /></a>
+        <a href="docs/MANUAL.md"><img src="https://img.shields.io/badge/%F0%9F%93%96-MANUAL-007ec6?style=flat-square" alt="Manual" /></a>
         <a href="#architecture-one-pipeline-thirteen-crates"><img src="https://img.shields.io/badge/%E2%9A%99%EF%B8%8F-ARCHITECTURE-007ec6?style=flat-square" alt="Architecture" /></a>
         <a href="#development"><img src="https://img.shields.io/badge/%F0%9F%A7%AA-DEVELOPMENT-007ec6?style=flat-square" alt="Development" /></a>
         <a href="README.it.md"><img src="https://img.shields.io/badge/%F0%9F%87%AE%F0%9F%87%B9-LEGGILO%20IN%20ITALIANO-007ec6?style=flat-square" alt="Leggilo in italiano" /></a>
