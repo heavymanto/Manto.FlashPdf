@@ -1,4 +1,4 @@
-hash e6735c30bf99bbb0
+hash 2fc4273ceae6828a
 mesh 13
-vertici 11030
-indici 33084
+vertici 10994
+indici 33066

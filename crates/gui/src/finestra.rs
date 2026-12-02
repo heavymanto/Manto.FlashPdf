@@ -42,7 +42,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
 use batch::{BatchEvent, BatchPlan, Progress};
-use eframe::egui::{self, Align2, Color32, Context, Vec2};
+use eframe::egui::{self, Color32, Context, Vec2};
 
 use engine::{Engine, EngineOptions};
 
@@ -72,6 +72,8 @@ mod report;
 mod revisione;
 mod riepilogo;
 mod single;
+mod tabella;
+use tabella::{Larghezza, Tabella};
 mod tile;
 mod titolo;
 mod toast;

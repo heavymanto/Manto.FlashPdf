@@ -1,4 +1,4 @@
-hash d38d8bc926aff4f6
+hash def8c9d0341d9015
 mesh 47
-vertici 10146
-indici 29112
+vertici 10154
+indici 29142

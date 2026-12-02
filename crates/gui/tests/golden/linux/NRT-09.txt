@@ -1,4 +1,4 @@
-hash e906914ebdfe16fb
+hash ac916c1914cbcdf8
 mesh 49
-vertici 11646
-indici 33366
+vertici 11654
+indici 33396

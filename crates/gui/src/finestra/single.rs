@@ -341,116 +341,46 @@ impl Finestra {
                 );
                 crate::finestra::registro::registra("2.2.1.1.8.2", rett_lente);
                 crate::finestra::registro::registra("2.2.1.1.8.3", box_filtro);
-                // The hairline under the header, then the columns
-                // (census 2.2.1.2): a field strip 33.5 tall, the
-                // titles at +16 (the Time right-aligned).
-                let pittore = ui.painter();
-                pittore.line_segment(
-                    [
-                        egui::pos2(origine.x, origine.y + 59.0),
-                        egui::pos2(origine.x + largo_interno, origine.y + 59.0),
-                    ],
-                    egui::Stroke::new(1.0_f32, self.token.soft),
-                );
-                let rett_colonne = egui::Rect::from_min_size(
+                // The table (R5, census 2.2.1.2): the shared flex law
+                // of the columns, uniform 50-tall rows.
+                let tabella = Tabella::nuova(
+                    "2.2.1.2",
                     egui::pos2(origine.x, origine.y + 59.0),
-                    egui::vec2(largo_interno, 33.5),
-                );
-                pittore.rect_filled(rett_colonne, 0.0, self.token.field);
-                crate::finestra::registro::registra("2.2.1.2", rett_colonne);
-                // The B1 redistribution (01/12/2026): the Document
-                // column grows PROPORTIONAL to its census base and
-                // the reason column takes the rest - Status and
-                // Time stay fixed. The census 11 (C5) speaks its own
-                // split over the DONE list (doc 321.17, reason
-                // 328.47 - the same 649.64 of flexible base).
-                let base_doc = if matches!(
-                    Fase::di(
-                        self.session.rows().len(),
-                        self.in_corsa,
-                        self.corsa_chiusa(),
-                    ),
-                    Fase::Done
-                ) {
-                    321.17
-                } else {
-                    333.0
-                };
-                let crescita = ((largo_interno - 913.64) / 649.64).max(0.0);
-                let largo_doc = base_doc * (1.0 + crescita);
-                let x_stato = largo_doc;
-                let x_tempo = largo_doc + 152.0;
-                let x_motivo = largo_doc + 152.0 + 112.0;
-                let colonne = [
-                    (
-                        "2.2.1.2.1",
-                        0.0_f32,
-                        largo_doc,
-                        self.tr.column_document().to_owned(),
-                        false,
-                    ),
-                    (
-                        "2.2.1.2.2",
-                        x_stato,
-                        152.0,
-                        self.tr.column_status().to_owned(),
-                        false,
-                    ),
-                    (
-                        "2.2.1.2.3",
-                        x_tempo,
-                        112.0,
-                        self.tr.column_time().to_owned(),
-                        true,
-                    ),
-                    (
-                        "2.2.1.2.4",
-                        x_motivo,
-                        largo_interno - x_motivo,
-                        self.tr.column_reasons().to_owned(),
-                        false,
-                    ),
-                ];
-                for (id_colonna, dx, largo_col, titolo, a_destra) in colonne {
-                    let rett_colonna = egui::Rect::from_min_size(
-                        egui::pos2(origine.x + dx, origine.y + 59.0),
-                        egui::vec2(largo_col, 33.5),
-                    );
-                    let gallea_colonna = galley_semplice(
-                        ui,
-                        titolo,
-                        egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                        self.token.muted,
-                    );
-                    let x_testo = if a_destra {
-                        rett_colonna.right() - 16.0 - gallea_colonna.size().x
-                    } else {
-                        rett_colonna.left() + 16.0
-                    };
-                    pittore.galley(
-                        egui::pos2(x_testo, rett_colonna.top() + 9.0),
-                        gallea_colonna,
-                        self.token.muted,
-                    );
-                    crate::finestra::registro::registra(id_colonna, rett_colonna);
-                }
-                // The header and the columns OWN their heights (the
-                // painted words never moved the cursor): the rows
-                // start at 92.5, the census first row at 274.5.
-                ui.allocate_exact_size(egui::vec2(largo_interno, 92.5), egui::Sense::hover());
-                // ===== The rows (census 2.2.1.3+): 50 tall, the
-                // last 49, the census numbering POSITIONAL. =====
-                self.righe_single(
-                    ui,
-                    &righe,
-                    origine,
                     largo_interno,
-                    largo_doc,
-                    x_stato,
-                    x_tempo,
-                    x_motivo,
-                    fondo_carta,
+                    &[
+                        Larghezza::Peso(1.0),
+                        Larghezza::Fissa(152.0),
+                        Larghezza::Fissa(112.0),
+                        Larghezza::Peso(1.0),
+                    ],
+                    16.0,
+                    34.0,
+                    50.0,
                 );
+                self.testata_tabella(
+                    ui,
+                    &tabella,
+                    &[
+                        self.tr.column_document(),
+                        self.tr.column_status(),
+                        self.tr.column_time(),
+                        self.tr.column_reasons(),
+                    ],
+                    &[false, false, true, false],
+                    Some(self.token.field),
+                    false,
+                );
+                crate::finestra::registro::registra(
+                    "2.2.1.2",
+                    tabella.rett_visibile(righe.len(), fondo_carta),
+                );
+                // The toolbar and the header OWN their heights (the
+                // painted words never moved the cursor).
+                ui.allocate_exact_size(
+                    egui::vec2(largo_interno, 59.0 + 34.0),
+                    egui::Sense::hover(),
+                );
+                self.righe_single(ui, &righe, &tabella, fondo_carta);
                 // The filter TextEdit rides LAST (the scope_builder
                 // law: it drags the parent cursor to the child rect
                 // bottom - after the rows the drag is harmless, the
@@ -714,55 +644,6 @@ impl Finestra {
                     );
                 });
         }
-    }
-
-    /// The rows of the Single screen list (census 2.2.1.3+).
-    #[allow(clippy::too_many_arguments)]
-    fn righe_single(
-        &mut self,
-        ui: &mut egui::Ui,
-        righe: &[RigaLista],
-        origine: egui::Pos2,
-        largo_interno: f32,
-        largo_doc: f32,
-        x_stato: f32,
-        x_tempo: f32,
-        x_motivo: f32,
-        fondo_carta: f32,
-    ) {
-        egui::ScrollArea::vertical()
-            .id_salt("lista-documenti")
-            .animated(false)
-            .auto_shrink([false, false])
-            // The census cells span the FULL card width: the
-            // solid-scrollbar law would eat 9.4 of it (the
-            // wheel still scrolls - the mockup draws no
-            // bar).
-            .scroll_bar_visibility(
-                eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
-            )
-            .max_height((fondo_carta - ui.cursor().top()).max(120.0))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let mut n = 3_usize;
-                for (r, riga) in righe.iter().enumerate() {
-                    self.riga_single(
-                        ui,
-                        r,
-                        riga,
-                        righe,
-                        ColonneSingle {
-                            origine,
-                            largo_interno,
-                            largo_doc,
-                            x_stato,
-                            x_tempo,
-                            x_motivo,
-                        },
-                        &mut n,
-                    );
-                }
-            });
     }
 
     /// The right side of the Single bottom bar: the doors of the phase (§6.5).
@@ -1037,25 +918,36 @@ impl Finestra {
         });
     }
 
-    /// One row of the Single screen list (census 2.2.1.<n>): name and folder, status, time, reason.
-    fn riga_single(
+    /// The rows of the Single screen list (R5: the shared table,
+    /// uniform 50-tall rows, census 2.2.1.2.(k+2)).
+    fn righe_single(
         &mut self,
         ui: &mut egui::Ui,
-        r: usize,
-        riga: &RigaLista,
         righe: &[RigaLista],
-        colonne: ColonneSingle,
-        n_contatore: &mut usize,
+        tabella: &Tabella,
+        fondo_carta: f32,
     ) {
-        let ColonneSingle {
-            origine,
-            largo_interno,
-            largo_doc,
-            x_stato,
-            x_tempo,
-            x_motivo,
-        } = colonne;
-        let mut n = *n_contatore;
+        egui::ScrollArea::vertical()
+            .id_salt("lista-documenti")
+            .animated(false)
+            .auto_shrink([false, false])
+            // The census cells span the FULL card width (the wheel
+            // still scrolls - the mockup draws no bar).
+            .scroll_bar_visibility(
+                eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
+            )
+            .max_height((fondo_carta - ui.cursor().top()).max(120.0))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (k, riga) in righe.iter().enumerate() {
+                    self.riga_single(ui, tabella, k, riga);
+                }
+            });
+    }
+
+    /// One row of the Single screen list: name and folder, status,
+    /// time, reason (census 2.2.1.2.(k+2) and its four cells).
+    fn riga_single(&mut self, ui: &mut egui::Ui, tabella: &Tabella, k: usize, riga: &RigaLista) {
         let RigaLista {
             nome,
             cartella,
@@ -1064,34 +956,30 @@ impl Finestra {
             motivo,
             errore,
         } = riga;
-        // The census measures its LAST row with the
-        // direct-text tree: the FULL list speaks it
-        // at the ninth row (the mockup table of 06
-        // carried nine), a FILTERED view speaks it
-        // at its own last row (the 11 law: the
-        // fourteen fallback rows, the last one
-        // nested with its reason at .5).
-        let ultima = if self.filtro_stato == FiltroStato::All {
-            r == 8
-        } else {
-            r + 1 == righe.len()
-        };
         let caduta = motivo.is_some();
         let convertendo = matches!(stato, crate::core::RowStatus::Working);
         let fallita = matches!(stato, crate::core::RowStatus::Failed(_));
-        let alta = if ultima { 49.0 } else { 50.0 };
-        let (rett_riga, _) =
-            ui.allocate_exact_size(egui::vec2(largo_interno, alta), egui::Sense::hover());
-        let y = rett_riga.top();
-        // The galleys first (the helpers borrow
-        // the ui mutably - the painter comes
-        // after).
+        let (rett_riga, _) = ui.allocate_exact_size(
+            egui::vec2(tabella.largo, tabella.alta_riga),
+            egui::Sense::hover(),
+        );
+        let bordo = k > 0;
+        let pad = tabella.pad;
+        let id = tabella.id_riga(k);
+        let c_doc = tabella.cella(rett_riga, 0, bordo);
+        let c_stato = tabella.cella(rett_riga, 1, bordo);
+        let c_tempo = tabella.cella(rett_riga, 2, bordo);
+        let c_motivo = tabella.cella(rett_riga, 3, bordo);
+        let largo_doc = c_doc.width() - 2.0 * pad;
+        let largo_motivo = c_motivo.width() - 2.0 * pad;
+        // The galleys first (the helpers borrow the ui - the
+        // painter comes after).
         let gallea_nome = galley_con_puntini(
             ui,
             nome.clone(),
             egui::FontId::new(13.0, egui::FontFamily::Proportional),
             self.token.text,
-            largo_doc - 32.0,
+            largo_doc,
         );
         let gallea_percorso = cartella.clone().map(|c| {
             galley_con_puntini_in_mezzo(
@@ -1099,191 +987,9 @@ impl Finestra {
                 c,
                 egui::FontId::new(12.0, egui::FontFamily::Proportional),
                 self.token.muted,
-                largo_doc - 32.0,
+                largo_doc,
             )
         });
-        // The reason cell speaks THREE languages
-        // (the user's review, 1 dic 2026): the
-        // typed failure in danger, the fallback
-        // feature in warn, the dash elsewhere.
-        let (gallea_motivo, colore_motivo) = if let Some(errore) = errore {
-            (
-                Some(galley_con_puntini(
-                    ui,
-                    errore.clone(),
-                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                    self.token.danger,
-                    (largo_interno - x_motivo - 32.0).max(60.0),
-                )),
-                self.token.danger,
-            )
-        } else {
-            (
-                motivo.as_ref().map(|m| {
-                    let funzione = m
-                        .split(',')
-                        .next()
-                        .unwrap_or(m)
-                        .split('@')
-                        .next()
-                        .unwrap_or(m);
-                    galley_con_puntini(
-                        ui,
-                        self.tr.list_fallback_reason(funzione),
-                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                        self.token.warn,
-                        (largo_interno - x_motivo - 32.0).max(60.0),
-                    )
-                }),
-                self.token.warn,
-            )
-        };
-        let pittore = ui.painter();
-        // The separator ABOVE the row (the census
-        // border-top of the cells; the warnSoft
-        // rows and the last one carry none).
-        if r > 0 && !caduta && !ultima {
-            pittore.line_segment(
-                [
-                    egui::pos2(origine.x, y),
-                    egui::pos2(origine.x + largo_interno, y),
-                ],
-                egui::Stroke::new(1.0_f32, self.token.soft),
-            );
-        }
-        // The fallback row wears warnSoft across
-        // the whole card (census 2.2.1.11/16).
-        if caduta {
-            pittore.rect_filled(
-                egui::Rect::from_min_size(
-                    egui::pos2(origine.x, y),
-                    egui::vec2(largo_interno, alta),
-                ),
-                0.0,
-                self.token.warn_soft,
-            );
-        }
-        // --- The census ids, positional: the
-        // fallback row owns a full-width box
-        // with nested cells, the last row speaks
-        // direct text ids, every other row four
-        // cells. ---
-        let id_nome;
-        let id_percorso;
-        let id_parola;
-        let id_punto;
-        let id_tempo;
-        let id_motivo;
-        let id_cella_doc: Option<String>;
-        let id_cella_stato: Option<String>;
-        if caduta && !ultima {
-            let id_riga = format!("2.2.1.{n}");
-            n += 1;
-            crate::finestra::registro::registra(
-                &id_riga,
-                egui::Rect::from_min_size(
-                    egui::pos2(origine.x, y),
-                    egui::vec2(largo_interno, 50.0),
-                ),
-            );
-            id_cella_doc = Some(format!("{id_riga}.1"));
-            id_cella_stato = Some(format!("{id_riga}.2"));
-            id_nome = format!("{id_riga}.1.1");
-            id_percorso = format!("{id_riga}.1.2");
-            id_parola = format!("{id_riga}.2.1");
-            id_punto = format!("{id_riga}.2.1.1");
-            id_tempo = format!("{id_riga}.3");
-            id_motivo = format!("{id_riga}.4");
-        } else if ultima && caduta {
-            // The 11 law (C5): the last fallback
-            // row of a filtered view speaks the
-            // NESTED tree - the row box, the name
-            // .1, the path .2, the status .3, the
-            // time .4 and the reason .5.
-            let id_riga = format!("2.2.1.{n}");
-            n += 1;
-            crate::finestra::registro::registra(
-                &id_riga,
-                egui::Rect::from_min_size(
-                    egui::pos2(origine.x, y),
-                    egui::vec2(largo_interno, alta),
-                ),
-            );
-            id_cella_doc = None;
-            id_cella_stato = None;
-            id_nome = format!("{id_riga}.1");
-            id_percorso = format!("{id_riga}.2");
-            id_parola = format!("{id_riga}.3");
-            id_punto = format!("{id_riga}.3.1");
-            id_tempo = format!("{id_riga}.4");
-            id_motivo = format!("{id_riga}.5");
-        } else if ultima {
-            // The 06 law: the direct row of the
-            // FULL list speaks sibling ids.
-            id_cella_doc = None;
-            id_cella_stato = None;
-            id_nome = format!("2.2.1.{n}");
-            id_percorso = format!("2.2.1.{}", n + 1);
-            id_parola = format!("2.2.1.{}", n + 2);
-            id_punto = format!("2.2.1.{}.1", n + 2);
-            id_tempo = format!("2.2.1.{}", n + 3);
-            id_motivo = format!("2.2.1.{}", n + 4);
-            n += 5;
-        } else {
-            id_cella_doc = Some(format!("2.2.1.{n}"));
-            id_cella_stato = Some(format!("2.2.1.{}", n + 1));
-            id_nome = format!("2.2.1.{n}.1");
-            id_percorso = format!("2.2.1.{n}.2");
-            id_parola = format!("2.2.1.{}.1", n + 1);
-            id_punto = format!("2.2.1.{}.1.1", n + 1);
-            id_tempo = format!("2.2.1.{}", n + 2);
-            id_motivo = format!("2.2.1.{}", n + 3);
-            n += 4;
-        }
-        // The doc cell and its two lines.
-        if let Some(id_cella_doc) = &id_cella_doc {
-            crate::finestra::registro::registra(
-                id_cella_doc,
-                egui::Rect::from_min_size(egui::pos2(origine.x, y), egui::vec2(largo_doc, alta)),
-            );
-        }
-        crate::finestra::registro::registra(
-            &id_nome,
-            egui::Rect::from_min_size(
-                egui::pos2(origine.x + 16.0, y + if ultima { 9.0 } else { 9.5 }),
-                egui::vec2(largo_doc - 32.0, 16.0),
-            ),
-        );
-        crate::finestra::registro::registra(
-            &id_percorso,
-            egui::Rect::from_min_size(
-                egui::pos2(origine.x + 16.0, y + if ultima { 25.0 } else { 25.5 }),
-                egui::vec2(largo_doc - 32.0, 15.0),
-            ),
-        );
-        pittore.galley(
-            egui::pos2(origine.x + 16.0, y + if ultima { 9.0 } else { 9.5 }),
-            gallea_nome,
-            self.token.text,
-        );
-        if let Some(gallea_percorso) = gallea_percorso {
-            pittore.galley(
-                egui::pos2(origine.x + 16.0, y + if ultima { 25.0 } else { 25.5 }),
-                gallea_percorso,
-                self.token.muted,
-            );
-        }
-        // The status cell, the dot (or the
-        // spinner) and the word.
-        if let Some(id_cella_stato) = &id_cella_stato {
-            crate::finestra::registro::registra(
-                id_cella_stato,
-                egui::Rect::from_min_size(
-                    egui::pos2(origine.x + x_stato, y),
-                    egui::vec2(152.0, alta),
-                ),
-            );
-        }
         let colore_stato = if fallita {
             self.token.danger
         } else if caduta {
@@ -1295,110 +1001,35 @@ impl Finestra {
         } else {
             self.token.muted
         };
-        let dy_parola = if convertendo {
-            16.5
-        } else if ultima {
-            17.25
-        } else {
-            17.75
-        };
-        let largo_parola = if convertendo {
-            86.7
-        } else if caduta {
-            64.64
-        } else if matches!(stato, crate::core::RowStatus::Done) || fallita {
-            45.7
-        } else {
-            61.44
-        };
-        crate::finestra::registro::registra(
-            &id_parola,
-            egui::Rect::from_min_size(
-                egui::pos2(origine.x + x_stato + 16.0, y + dy_parola),
-                egui::vec2(largo_parola, 16.0),
-            ),
+        let gallea_stato = galley_semplice(
+            ui,
+            self.tr.row_status(stato).to_owned(),
+            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+            colore_stato,
         );
-        if convertendo {
-            crate::finestra::registro::registra(
-                &id_punto,
-                egui::Rect::from_min_size(
-                    egui::pos2(origine.x + x_stato + 16.0, y + 18.5),
-                    egui::vec2(12.0, 12.0),
-                ),
-            );
-            // The spinner speaks a rotating arc
-            // (the repaint keeps it alive).
-            ui.ctx().request_repaint();
-            let centro = egui::pos2(origine.x + x_stato + 23.0, y + 24.5);
-            let istante = ui.ctx().input(|i| i.time) as f32;
-            let inizio = istante * 4.0;
-            let mut precedente: Option<egui::Pos2> = None;
-            for k in 0..=10 {
-                let angolo = inizio + (k as f32 / 10.0) * 4.4;
-                let punto =
-                    egui::pos2(centro.x + angolo.cos() * 5.0, centro.y + angolo.sin() * 5.0);
-                if let Some(prima) = precedente {
-                    pittore.line_segment(
-                        [prima, punto],
-                        egui::Stroke::new(1.6_f32, self.token.accent),
-                    );
-                }
-                precedente = Some(punto);
-            }
-            pittore.text(
-                egui::pos2(origine.x + x_stato + 34.0, y + 24.5),
-                Align2::LEFT_CENTER,
-                self.tr.row_status(stato),
-                egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                self.token.accent,
-            );
+        // The reason cell speaks THREE languages (the user's
+        // review, 1 dic 2026): the typed failure in danger, the
+        // fallback feature in warn, the dash elsewhere.
+        let (testo_motivo, colore_motivo) = if let Some(errore) = errore {
+            (errore.clone(), self.token.danger)
+        } else if let Some(m) = motivo {
+            let funzione = m
+                .split(',')
+                .next()
+                .unwrap_or(m)
+                .split('@')
+                .next()
+                .unwrap_or(m);
+            (self.tr.list_fallback_reason(funzione), self.token.warn)
         } else {
-            crate::finestra::registro::registra(
-                &id_punto,
-                egui::Rect::from_min_size(
-                    egui::pos2(
-                        origine.x + x_stato + 16.0,
-                        y + if ultima { 21.75 } else { 22.25 },
-                    ),
-                    egui::vec2(7.0, 7.0),
-                ),
-            );
-            let centro_punto = egui::pos2(
-                origine.x + x_stato + 19.5,
-                y + if ultima { 25.25 } else { 25.75 },
-            );
-            if matches!(
-                stato,
-                crate::core::RowStatus::Pending | crate::core::RowStatus::Skipped
-            ) {
-                // The queued dot speaks hollow
-                // (the census borders it).
-                pittore.circle_stroke(
-                    centro_punto,
-                    3.5,
-                    egui::Stroke::new(1.0_f32, self.token.muted),
-                );
-            } else {
-                pittore.circle_filled(centro_punto, 3.5, colore_stato);
-            }
-            pittore.text(
-                egui::pos2(
-                    origine.x + x_stato + 29.0,
-                    y + if ultima { 25.25 } else { 25.75 },
-                ),
-                Align2::LEFT_CENTER,
-                self.tr.row_status(stato),
-                egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                colore_stato,
-            );
-        }
-        // The time cell: mono, right-aligned.
-        crate::finestra::registro::registra(
-            &id_tempo,
-            egui::Rect::from_min_size(
-                egui::pos2(origine.x + x_tempo, y),
-                egui::vec2(112.0, if ultima { 49.0 } else { alta }),
-            ),
+            ("-".to_owned(), self.token.faint)
+        };
+        let gallea_motivo = galley_con_puntini(
+            ui,
+            testo_motivo,
+            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+            colore_motivo,
+            largo_motivo.max(60.0),
         );
         let (testo_tempo, colore_tempo) = if let Some(ms) = ms {
             (format!("{:.1} ms", *ms as f64), self.token.text)
@@ -1407,49 +1038,109 @@ impl Finestra {
         } else {
             ("-".to_owned(), self.token.faint)
         };
-        pittore.text(
-            egui::pos2(origine.x + x_tempo + 96.0, y + 25.0),
-            Align2::RIGHT_CENTER,
+        let gallea_tempo = galley_semplice(
+            ui,
             testo_tempo,
             egui::FontId::new(12.0, egui::FontFamily::Monospace),
             colore_tempo,
         );
-        // The reason cell: the warn word, or the
-        // faint dash.
-        crate::finestra::registro::registra(
-            &id_motivo,
+        // The fallback row wears warnSoft, then the separator.
+        if caduta {
+            ui.painter()
+                .rect_filled(rett_riga, 0.0, self.token.warn_soft);
+        }
+        if bordo {
+            self.separatore_riga(ui, rett_riga);
+        }
+        let pittore = ui.painter();
+        let registra = crate::finestra::registro::registra;
+        registra(&id, rett_riga);
+        // Document: name and folder, 16 + 15 centered.
+        registra(&format!("{id}.1"), c_doc);
+        let y_nome = c_doc.center().y - 15.5;
+        let r_nome = egui::Rect::from_min_size(
+            egui::pos2(c_doc.left() + pad, y_nome),
+            egui::vec2(largo_doc, 16.0),
+        );
+        let r_percorso = egui::Rect::from_min_size(
+            egui::pos2(c_doc.left() + pad, y_nome + 16.0),
+            egui::vec2(largo_doc, 15.0),
+        );
+        registra(&format!("{id}.1.1"), r_nome);
+        registra(&format!("{id}.1.2"), r_percorso);
+        pittore.galley(r_nome.min, gallea_nome, self.token.text);
+        if let Some(gallea_percorso) = gallea_percorso {
+            pittore.galley(r_percorso.min, gallea_percorso, self.token.muted);
+        }
+        // Status: the dot (or the spinner) and the word.
+        let y_stato = c_stato.center().y - 8.0;
+        let x_stato = c_stato.left() + pad;
+        let (largo_segno, r_segno) = if convertendo {
+            (
+                18.0,
+                egui::Rect::from_min_size(
+                    egui::pos2(x_stato, y_stato + 2.0),
+                    egui::vec2(12.0, 12.0),
+                ),
+            )
+        } else {
+            (
+                13.0,
+                egui::Rect::from_min_size(egui::pos2(x_stato, y_stato + 4.5), egui::vec2(7.0, 7.0)),
+            )
+        };
+        registra(
+            &format!("{id}.2"),
             egui::Rect::from_min_size(
-                egui::pos2(origine.x + x_motivo, y),
-                egui::vec2(largo_interno - x_motivo, if ultima { 49.0 } else { alta }),
+                egui::pos2(x_stato, y_stato),
+                egui::vec2(largo_segno + gallea_stato.size().x, 16.0),
             ),
         );
-        if let Some(gallea_motivo) = gallea_motivo {
-            pittore.galley(
-                egui::pos2(origine.x + x_motivo + 16.0, y + 17.0),
-                gallea_motivo,
-                colore_motivo,
+        registra(&format!("{id}.2.1"), r_segno);
+        if convertendo {
+            // The spinner speaks a rotating arc (the repaint keeps
+            // it alive).
+            ui.ctx().request_repaint();
+            let centro = r_segno.center();
+            let inizio = ui.ctx().input(|i| i.time) as f32 * 4.0;
+            let mut precedente: Option<egui::Pos2> = None;
+            for passo in 0..=10 {
+                let angolo = inizio + (passo as f32 / 10.0) * 4.4;
+                let punto =
+                    egui::pos2(centro.x + angolo.cos() * 5.0, centro.y + angolo.sin() * 5.0);
+                if let Some(prima) = precedente {
+                    pittore.line_segment([prima, punto], egui::Stroke::new(1.6_f32, colore_stato));
+                }
+                precedente = Some(punto);
+            }
+        } else if matches!(
+            stato,
+            crate::core::RowStatus::Pending | crate::core::RowStatus::Skipped
+        ) {
+            // The queued dot speaks hollow (the census borders it).
+            pittore.circle_stroke(
+                r_segno.center(),
+                3.5,
+                egui::Stroke::new(1.0_f32, self.token.muted),
             );
         } else {
-            pittore.text(
-                egui::pos2(origine.x + x_motivo + 16.0, y + 25.0),
-                Align2::LEFT_CENTER,
-                "-",
-                egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                self.token.faint,
-            );
+            pittore.circle_filled(r_segno.center(), 3.5, colore_stato);
         }
-        *n_contatore = n;
+        pittore.testo_centrato_v(x_stato + largo_segno, c_stato, gallea_stato, colore_stato);
+        // Time: the full cell, mono, right-aligned.
+        registra(&format!("{id}.3"), c_tempo);
+        pittore.testo_centrato_v(
+            c_tempo.right() - pad - gallea_tempo.size().x,
+            c_tempo,
+            gallea_tempo,
+            colore_tempo,
+        );
+        // Reason: the warn word, the danger error or the faint dash.
+        let r_motivo = egui::Rect::from_min_size(
+            egui::pos2(c_motivo.left() + pad, c_motivo.center().y - 8.0),
+            egui::vec2(largo_motivo, 16.0),
+        );
+        registra(&format!("{id}.4"), r_motivo);
+        pittore.testo_centrato_v(r_motivo.left(), c_motivo, gallea_motivo, colore_motivo);
     }
-}
-
-/// The column geometry of the Single screen list (computed once per
-/// pass by `lista_single`, the B1 proportional growth included).
-#[derive(Clone, Copy)]
-struct ColonneSingle {
-    origine: egui::Pos2,
-    largo_interno: f32,
-    largo_doc: f32,
-    x_stato: f32,
-    x_tempo: f32,
-    x_motivo: f32,
 }

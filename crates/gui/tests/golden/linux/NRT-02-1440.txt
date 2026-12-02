@@ -1,4 +1,4 @@
-hash 589b538b1c7f30bd
-mesh 53
-vertici 10646
-indici 29976
+hash 5257b87803c12cde
+mesh 56
+vertici 10886
+indici 30372

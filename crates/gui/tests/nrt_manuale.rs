@@ -133,10 +133,20 @@ fn confronta(
         return None; // not wired yet: the census speaks, the test waits
     };
     let mut errori = Vec::new();
-    let toll_x = 1.0_f64;
-    let toll_y = 1.0_f64;
-    let toll_lar = if atteso.lar.fract() != 0.0 { 2.0 } else { 1.0 };
-    let toll_alt = 1.0_f64;
+    // R6 (CODE-REVIEW-GUI.md, approved 02/12/2026): ±2 everywhere; a
+    // TEXT box is checked by its seat (x, y, height) - its width speaks
+    // the sample data of the mockup (a real path, a longer name) and
+    // the browser's font metrics, not a design rule.
+    let testo = atteso.nome.starts_with("Testo «") || atteso.nome.starts_with("Titolo «");
+    let toll_x = 2.0_f64;
+    let toll_y = 2.0_f64;
+    let toll_lar = if testo { f64::INFINITY } else { 2.0 };
+    // A scrolled list table («Documents») shows the whole rows that fit
+    // the window; the mockup draws its sample rows. Its height speaks
+    // the viewport, so only its seat and width are checked (every row
+    // keeps its own full check).
+    let lista = atteso.nome == "Gruppo «Documents»";
+    let toll_alt = if lista { f64::INFINITY } else { 2.0_f64 };
     if (preso.left() as f64 - atteso.x).abs() > toll_x {
         errori.push(format!("x {:.1} ≠ {:.1}", preso.left(), atteso.x));
     }
