@@ -1845,10 +1845,7 @@ pub(crate) fn compose_document(
                         // the first grid stop past the pen (probe
                         // `probe_c13c_window.py`: pen 760 past the
                         // 708 cell edge -> 1416).
-                        if resolved
-                            .indent
-                            .is_some_and(|ind| ind.first_line.is_some())
-                        {
+                        if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
                             let k = (marker_end + dts - 1) / dts;
                             k.max(1) * dts
                         } else {
