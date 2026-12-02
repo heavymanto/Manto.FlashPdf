@@ -440,426 +440,17 @@ impl Finestra {
                 ui.allocate_exact_size(egui::vec2(largo_interno, 92.5), egui::Sense::hover());
                 // ===== The rows (census 2.2.1.3+): 50 tall, the
                 // last 49, the census numbering POSITIONAL. =====
-                egui::ScrollArea::vertical()
-                    .id_salt("lista-documenti")
-                    .animated(false)
-                    .auto_shrink([false, false])
-                    // The census cells span the FULL card width: the
-                    // solid-scrollbar law would eat 9.4 of it (the
-                    // wheel still scrolls - the mockup draws no
-                    // bar).
-                    .scroll_bar_visibility(
-                        eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
-                    )
-                    .max_height((fondo_carta - ui.cursor().top()).max(120.0))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        let mut n = 3_usize;
-                        for (r, riga) in righe.iter().enumerate() {
-                            let RigaLista {
-                                nome,
-                                cartella,
-                                stato,
-                                ms,
-                                motivo,
-                                errore,
-                            } = riga;
-                            // The census measures its LAST row with the
-                            // direct-text tree: the FULL list speaks it
-                            // at the ninth row (the mockup table of 06
-                            // carried nine), a FILTERED view speaks it
-                            // at its own last row (the 11 law: the
-                            // fourteen fallback rows, the last one
-                            // nested with its reason at .5).
-                            let ultima = if self.filtro_stato == FiltroStato::All {
-                                r == 8
-                            } else {
-                                r + 1 == righe.len()
-                            };
-                            let caduta = motivo.is_some();
-                            let convertendo = matches!(stato, crate::core::RowStatus::Working);
-                            let fallita = matches!(stato, crate::core::RowStatus::Failed(_));
-                            let alta = if ultima { 49.0 } else { 50.0 };
-                            let (rett_riga, _) = ui.allocate_exact_size(
-                                egui::vec2(largo_interno, alta),
-                                egui::Sense::hover(),
-                            );
-                            let y = rett_riga.top();
-                            // The galleys first (the helpers borrow
-                            // the ui mutably - the painter comes
-                            // after).
-                            let gallea_nome = galley_con_puntini(
-                                ui,
-                                nome.clone(),
-                                egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                self.token.text,
-                                largo_doc - 32.0,
-                            );
-                            let gallea_percorso = cartella.clone().map(|c| {
-                                galley_con_puntini_in_mezzo(
-                                    ui,
-                                    c,
-                                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                                    self.token.muted,
-                                    largo_doc - 32.0,
-                                )
-                            });
-                            // The reason cell speaks THREE languages
-                            // (the user's review, 1 dic 2026): the
-                            // typed failure in danger, the fallback
-                            // feature in warn, the dash elsewhere.
-                            let (gallea_motivo, colore_motivo) = if let Some(errore) = errore {
-                                (
-                                    Some(galley_con_puntini(
-                                        ui,
-                                        errore.clone(),
-                                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                        self.token.danger,
-                                        (largo_interno - x_motivo - 32.0).max(60.0),
-                                    )),
-                                    self.token.danger,
-                                )
-                            } else {
-                                (
-                                    motivo.as_ref().map(|m| {
-                                        let funzione = m
-                                            .split(',')
-                                            .next()
-                                            .unwrap_or(m)
-                                            .split('@')
-                                            .next()
-                                            .unwrap_or(m);
-                                        galley_con_puntini(
-                                            ui,
-                                            self.tr.list_fallback_reason(funzione),
-                                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                            self.token.warn,
-                                            (largo_interno - x_motivo - 32.0).max(60.0),
-                                        )
-                                    }),
-                                    self.token.warn,
-                                )
-                            };
-                            let pittore = ui.painter();
-                            // The separator ABOVE the row (the census
-                            // border-top of the cells; the warnSoft
-                            // rows and the last one carry none).
-                            if r > 0 && !caduta && !ultima {
-                                pittore.line_segment(
-                                    [
-                                        egui::pos2(origine.x, y),
-                                        egui::pos2(origine.x + largo_interno, y),
-                                    ],
-                                    egui::Stroke::new(1.0_f32, self.token.soft),
-                                );
-                            }
-                            // The fallback row wears warnSoft across
-                            // the whole card (census 2.2.1.11/16).
-                            if caduta {
-                                pittore.rect_filled(
-                                    egui::Rect::from_min_size(
-                                        egui::pos2(origine.x, y),
-                                        egui::vec2(largo_interno, alta),
-                                    ),
-                                    0.0,
-                                    self.token.warn_soft,
-                                );
-                            }
-                            // --- The census ids, positional: the
-                            // fallback row owns a full-width box
-                            // with nested cells, the last row speaks
-                            // direct text ids, every other row four
-                            // cells. ---
-                            let id_nome;
-                            let id_percorso;
-                            let id_parola;
-                            let id_punto;
-                            let id_tempo;
-                            let id_motivo;
-                            let id_cella_doc: Option<String>;
-                            let id_cella_stato: Option<String>;
-                            if caduta && !ultima {
-                                let id_riga = format!("2.2.1.{n}");
-                                n += 1;
-                                crate::finestra::registro::registra(
-                                    &id_riga,
-                                    egui::Rect::from_min_size(
-                                        egui::pos2(origine.x, y),
-                                        egui::vec2(largo_interno, 50.0),
-                                    ),
-                                );
-                                id_cella_doc = Some(format!("{id_riga}.1"));
-                                id_cella_stato = Some(format!("{id_riga}.2"));
-                                id_nome = format!("{id_riga}.1.1");
-                                id_percorso = format!("{id_riga}.1.2");
-                                id_parola = format!("{id_riga}.2.1");
-                                id_punto = format!("{id_riga}.2.1.1");
-                                id_tempo = format!("{id_riga}.3");
-                                id_motivo = format!("{id_riga}.4");
-                            } else if ultima && caduta {
-                                // The 11 law (C5): the last fallback
-                                // row of a filtered view speaks the
-                                // NESTED tree - the row box, the name
-                                // .1, the path .2, the status .3, the
-                                // time .4 and the reason .5.
-                                let id_riga = format!("2.2.1.{n}");
-                                n += 1;
-                                crate::finestra::registro::registra(
-                                    &id_riga,
-                                    egui::Rect::from_min_size(
-                                        egui::pos2(origine.x, y),
-                                        egui::vec2(largo_interno, alta),
-                                    ),
-                                );
-                                id_cella_doc = None;
-                                id_cella_stato = None;
-                                id_nome = format!("{id_riga}.1");
-                                id_percorso = format!("{id_riga}.2");
-                                id_parola = format!("{id_riga}.3");
-                                id_punto = format!("{id_riga}.3.1");
-                                id_tempo = format!("{id_riga}.4");
-                                id_motivo = format!("{id_riga}.5");
-                            } else if ultima {
-                                // The 06 law: the direct row of the
-                                // FULL list speaks sibling ids.
-                                id_cella_doc = None;
-                                id_cella_stato = None;
-                                id_nome = format!("2.2.1.{n}");
-                                id_percorso = format!("2.2.1.{}", n + 1);
-                                id_parola = format!("2.2.1.{}", n + 2);
-                                id_punto = format!("2.2.1.{}.1", n + 2);
-                                id_tempo = format!("2.2.1.{}", n + 3);
-                                id_motivo = format!("2.2.1.{}", n + 4);
-                                n += 5;
-                            } else {
-                                id_cella_doc = Some(format!("2.2.1.{n}"));
-                                id_cella_stato = Some(format!("2.2.1.{}", n + 1));
-                                id_nome = format!("2.2.1.{n}.1");
-                                id_percorso = format!("2.2.1.{n}.2");
-                                id_parola = format!("2.2.1.{}.1", n + 1);
-                                id_punto = format!("2.2.1.{}.1.1", n + 1);
-                                id_tempo = format!("2.2.1.{}", n + 2);
-                                id_motivo = format!("2.2.1.{}", n + 3);
-                                n += 4;
-                            }
-                            // The doc cell and its two lines.
-                            if let Some(id_cella_doc) = &id_cella_doc {
-                                crate::finestra::registro::registra(
-                                    id_cella_doc,
-                                    egui::Rect::from_min_size(
-                                        egui::pos2(origine.x, y),
-                                        egui::vec2(largo_doc, alta),
-                                    ),
-                                );
-                            }
-                            crate::finestra::registro::registra(
-                                &id_nome,
-                                egui::Rect::from_min_size(
-                                    egui::pos2(
-                                        origine.x + 16.0,
-                                        y + if ultima { 9.0 } else { 9.5 },
-                                    ),
-                                    egui::vec2(largo_doc - 32.0, 16.0),
-                                ),
-                            );
-                            crate::finestra::registro::registra(
-                                &id_percorso,
-                                egui::Rect::from_min_size(
-                                    egui::pos2(
-                                        origine.x + 16.0,
-                                        y + if ultima { 25.0 } else { 25.5 },
-                                    ),
-                                    egui::vec2(largo_doc - 32.0, 15.0),
-                                ),
-                            );
-                            pittore.galley(
-                                egui::pos2(origine.x + 16.0, y + if ultima { 9.0 } else { 9.5 }),
-                                gallea_nome,
-                                self.token.text,
-                            );
-                            if let Some(gallea_percorso) = gallea_percorso {
-                                pittore.galley(
-                                    egui::pos2(
-                                        origine.x + 16.0,
-                                        y + if ultima { 25.0 } else { 25.5 },
-                                    ),
-                                    gallea_percorso,
-                                    self.token.muted,
-                                );
-                            }
-                            // The status cell, the dot (or the
-                            // spinner) and the word.
-                            if let Some(id_cella_stato) = &id_cella_stato {
-                                crate::finestra::registro::registra(
-                                    id_cella_stato,
-                                    egui::Rect::from_min_size(
-                                        egui::pos2(origine.x + x_stato, y),
-                                        egui::vec2(152.0, alta),
-                                    ),
-                                );
-                            }
-                            let colore_stato = if fallita {
-                                self.token.danger
-                            } else if caduta {
-                                self.token.warn
-                            } else if matches!(stato, crate::core::RowStatus::Done) {
-                                self.token.ok
-                            } else if convertendo {
-                                self.token.accent
-                            } else {
-                                self.token.muted
-                            };
-                            let dy_parola = if convertendo {
-                                16.5
-                            } else if ultima {
-                                17.25
-                            } else {
-                                17.75
-                            };
-                            let largo_parola = if convertendo {
-                                86.7
-                            } else if caduta {
-                                64.64
-                            } else if matches!(stato, crate::core::RowStatus::Done) || fallita {
-                                45.7
-                            } else {
-                                61.44
-                            };
-                            crate::finestra::registro::registra(
-                                &id_parola,
-                                egui::Rect::from_min_size(
-                                    egui::pos2(origine.x + x_stato + 16.0, y + dy_parola),
-                                    egui::vec2(largo_parola, 16.0),
-                                ),
-                            );
-                            if convertendo {
-                                crate::finestra::registro::registra(
-                                    &id_punto,
-                                    egui::Rect::from_min_size(
-                                        egui::pos2(origine.x + x_stato + 16.0, y + 18.5),
-                                        egui::vec2(12.0, 12.0),
-                                    ),
-                                );
-                                // The spinner speaks a rotating arc
-                                // (the repaint keeps it alive).
-                                ui.ctx().request_repaint();
-                                let centro = egui::pos2(origine.x + x_stato + 23.0, y + 24.5);
-                                let istante = ui.ctx().input(|i| i.time) as f32;
-                                let inizio = istante * 4.0;
-                                let mut precedente: Option<egui::Pos2> = None;
-                                for k in 0..=10 {
-                                    let angolo = inizio + (k as f32 / 10.0) * 4.4;
-                                    let punto = egui::pos2(
-                                        centro.x + angolo.cos() * 5.0,
-                                        centro.y + angolo.sin() * 5.0,
-                                    );
-                                    if let Some(prima) = precedente {
-                                        pittore.line_segment(
-                                            [prima, punto],
-                                            egui::Stroke::new(1.6_f32, self.token.accent),
-                                        );
-                                    }
-                                    precedente = Some(punto);
-                                }
-                                pittore.text(
-                                    egui::pos2(origine.x + x_stato + 34.0, y + 24.5),
-                                    Align2::LEFT_CENTER,
-                                    self.tr.row_status(stato),
-                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                    self.token.accent,
-                                );
-                            } else {
-                                crate::finestra::registro::registra(
-                                    &id_punto,
-                                    egui::Rect::from_min_size(
-                                        egui::pos2(
-                                            origine.x + x_stato + 16.0,
-                                            y + if ultima { 21.75 } else { 22.25 },
-                                        ),
-                                        egui::vec2(7.0, 7.0),
-                                    ),
-                                );
-                                let centro_punto = egui::pos2(
-                                    origine.x + x_stato + 19.5,
-                                    y + if ultima { 25.25 } else { 25.75 },
-                                );
-                                if matches!(
-                                    stato,
-                                    crate::core::RowStatus::Pending
-                                        | crate::core::RowStatus::Skipped
-                                ) {
-                                    // The queued dot speaks hollow
-                                    // (the census borders it).
-                                    pittore.circle_stroke(
-                                        centro_punto,
-                                        3.5,
-                                        egui::Stroke::new(1.0_f32, self.token.muted),
-                                    );
-                                } else {
-                                    pittore.circle_filled(centro_punto, 3.5, colore_stato);
-                                }
-                                pittore.text(
-                                    egui::pos2(
-                                        origine.x + x_stato + 29.0,
-                                        y + if ultima { 25.25 } else { 25.75 },
-                                    ),
-                                    Align2::LEFT_CENTER,
-                                    self.tr.row_status(stato),
-                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                    colore_stato,
-                                );
-                            }
-                            // The time cell: mono, right-aligned.
-                            crate::finestra::registro::registra(
-                                &id_tempo,
-                                egui::Rect::from_min_size(
-                                    egui::pos2(origine.x + x_tempo, y),
-                                    egui::vec2(112.0, if ultima { 49.0 } else { alta }),
-                                ),
-                            );
-                            let (testo_tempo, colore_tempo) = if let Some(ms) = ms {
-                                (format!("{:.1} ms", *ms as f64), self.token.text)
-                            } else if convertendo {
-                                (".".to_owned(), self.token.faint)
-                            } else {
-                                ("-".to_owned(), self.token.faint)
-                            };
-                            pittore.text(
-                                egui::pos2(origine.x + x_tempo + 96.0, y + 25.0),
-                                Align2::RIGHT_CENTER,
-                                testo_tempo,
-                                egui::FontId::new(12.0, egui::FontFamily::Monospace),
-                                colore_tempo,
-                            );
-                            // The reason cell: the warn word, or the
-                            // faint dash.
-                            crate::finestra::registro::registra(
-                                &id_motivo,
-                                egui::Rect::from_min_size(
-                                    egui::pos2(origine.x + x_motivo, y),
-                                    egui::vec2(
-                                        largo_interno - x_motivo,
-                                        if ultima { 49.0 } else { alta },
-                                    ),
-                                ),
-                            );
-                            if let Some(gallea_motivo) = gallea_motivo {
-                                pittore.galley(
-                                    egui::pos2(origine.x + x_motivo + 16.0, y + 17.0),
-                                    gallea_motivo,
-                                    colore_motivo,
-                                );
-                            } else {
-                                pittore.text(
-                                    egui::pos2(origine.x + x_motivo + 16.0, y + 25.0),
-                                    Align2::LEFT_CENTER,
-                                    "-",
-                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                    self.token.faint,
-                                );
-                            }
-                        }
-                    });
+                self.righe_single(
+                    ui,
+                    &righe,
+                    origine,
+                    largo_interno,
+                    largo_doc,
+                    x_stato,
+                    x_tempo,
+                    x_motivo,
+                    fondo_carta,
+                );
                 // The filter TextEdit rides LAST (the scope_builder
                 // law: it drags the parent cursor to the child rect
                 // bottom - after the rows the drag is harmless, the
@@ -1084,283 +675,7 @@ impl Finestra {
                             }
                         }
                         // The right: the actions of the phase.
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // The census gaps speak PURE add_space (the
-                            // default item_spacing would add its own).
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            let fase = Fase::di(
-                                self.session.rows().len(),
-                                self.in_corsa,
-                                self.corsa_chiusa(),
-                            );
-                            match fase {
-                                Fase::Empty => {
-                                    ui.add_enabled(false, egui::Button::new(self.tr.convert()));
-                                }
-                                Fase::Ready => {
-                                    // The primary (mockup: the stroke
-                                    // bolt beside the count, 44 px).
-                                    if self
-                                        .porta_iconata(
-                                            ui,
-                                            tratto::fulmine,
-                                            &self.tr.action_convert_n(self.session.rows().len()),
-                                            14.0,
-                                            44.0,
-                                            self.token.accent,
-                                            None,
-                                            !self.in_corsa,
-                                        )
-                                        .clicked()
-                                    {
-                                        self.converti(ctx);
-                                    }
-                                }
-                                Fase::Converting => {
-                                    // The primary is not clickable while
-                                    // the run is open (§6.5). The
-                                    // census 3.3: 220x44 quiet at the
-                                    // right; Cancel (3.2, RB-3) 80.48
-                                    // wide beside it - MANUAL doors (a
-                                    // Button would floor at its own
-                                    // padding law).
-                                    let percen = if avanzamento.total == 0 {
-                                        0
-                                    } else {
-                                        (avanzamento.done as u32 * 100) / avanzamento.total as u32
-                                    };
-                                    let (rett_primaria, _) = ui.allocate_exact_size(
-                                        egui::vec2(220.0, 44.0),
-                                        egui::Sense::hover(),
-                                    );
-                                    {
-                                        let pittore = ui.painter();
-                                        pittore.rect_filled(rett_primaria, 10.0, self.token.field);
-                                        pittore.rect_stroke(
-                                            rett_primaria,
-                                            10.0,
-                                            egui::Stroke::new(1.0_f32, self.token.border),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                        let gallea = galley_semplice(
-                                            ui,
-                                            self.tr.bottom_converting(percen),
-                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                            self.token.faint,
-                                        );
-                                        pittore.testo_centrato_v(
-                                            rett_primaria.center().x - gallea.size().x / 2.0,
-                                            rett_primaria,
-                                            gallea,
-                                            self.token.faint,
-                                        );
-                                    }
-                                    crate::finestra::registro::registra("3.3", rett_primaria);
-                                    ui.add_space(12.0);
-                                    // TODO(backend): RB-3 - the run
-                                    // cancellation is not in the batch
-                                    // yet, the door stays disabled.
-                                    let (rett_cancel, _) = ui.allocate_exact_size(
-                                        egui::vec2(80.48, 44.0),
-                                        egui::Sense::hover(),
-                                    );
-                                    {
-                                        let pittore = ui.painter();
-                                        pittore.rect_filled(rett_cancel, 10.0, self.token.card);
-                                        pittore.rect_stroke(
-                                            rett_cancel,
-                                            10.0,
-                                            egui::Stroke::new(1.0_f32, self.token.border),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                        let gallea = galley_semplice(
-                                            ui,
-                                            self.tr.cancel().to_owned(),
-                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                            self.token.faint,
-                                        );
-                                        pittore.testo_centrato_v(
-                                            rett_cancel.center().x - gallea.size().x / 2.0,
-                                            rett_cancel,
-                                            gallea,
-                                            self.token.faint,
-                                        );
-                                    }
-                                    crate::finestra::registro::registra("3.2", rett_cancel);
-                                }
-                                Fase::Done => {
-                                    // The census 11 (C5): the four
-                                    // secondaries and the dark primary
-                                    // at the right - Export report,
-                                    // Open output folder, Convert
-                                    // again, New batch. MANUAL doors at
-                                    // the census widths, the same
-                                    // actions of the wizard summary
-                                    // (§5.4 - no duplicated logic).
-                                    let cima_barra = ui.max_rect().top() - 12.0;
-                                    // The doors ride RIGHT-ANCHORED (the
-                                    // census 1280 seats: New batch ends
-                                    // at the right padding edge - at
-                                    // 1440 the cluster shifts with it).
-                                    let destra = ui.max_rect().right();
-                                    // New batch (3.5): the dark primary.
-                                    let rett_batch = egui::Rect::from_min_size(
-                                        egui::pos2(destra - 132.42, cima_barra + 13.0),
-                                        egui::vec2(132.42, 44.0),
-                                    );
-                                    let risposta_batch =
-                                        ui.allocate_rect(rett_batch, egui::Sense::click());
-                                    {
-                                        let pittore = ui.painter();
-                                        pittore.rect_filled(rett_batch, 10.0, self.token.text);
-                                        let rett_piu = egui::Rect::from_min_size(
-                                            egui::pos2(
-                                                rett_batch.left() + 18.0,
-                                                rett_batch.top() + 14.0,
-                                            ),
-                                            egui::vec2(16.0, 16.0),
-                                        );
-                                        tratto::piu(pittore, rett_piu, self.token.on_accent);
-                                        let gallea_batch = galley_semplice(
-                                            ui,
-                                            self.tr.action_new_batch().to_owned(),
-                                            egui::FontId::new(
-                                                14.0,
-                                                egui::FontFamily::Name("Inter-SemiBold".into()),
-                                            ),
-                                            self.token.on_accent,
-                                        );
-                                        pittore.testo_centrato_v(
-                                            rett_piu.right() + 6.0,
-                                            rett_batch,
-                                            gallea_batch,
-                                            self.token.on_accent,
-                                        );
-                                        crate::finestra::registro::registra("3.5", rett_batch);
-                                        crate::finestra::registro::registra("3.5.1", rett_piu);
-                                    }
-                                    ui.add_space(12.0);
-                                    // Convert again (3.4): secondary.
-                                    let rett_ancora = egui::Rect::from_min_size(
-                                        egui::pos2(destra - 272.03, cima_barra + 13.0),
-                                        egui::vec2(127.61, 44.0),
-                                    );
-                                    let risposta_ancora =
-                                        ui.allocate_rect(rett_ancora, egui::Sense::click());
-                                    {
-                                        let pittore = ui.painter();
-                                        pittore.rect_filled(rett_ancora, 10.0, self.token.card);
-                                        pittore.rect_stroke(
-                                            rett_ancora,
-                                            10.0,
-                                            egui::Stroke::new(1.0_f32, self.token.border),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                        let gallea_ancora = galley_semplice(
-                                            ui,
-                                            self.tr.convert_again().to_owned(),
-                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                            self.token.text,
-                                        );
-                                        pittore.testo_centrato_v(
-                                            rett_ancora.center().x - gallea_ancora.size().x / 2.0,
-                                            rett_ancora,
-                                            gallea_ancora,
-                                            self.token.text,
-                                        );
-                                        crate::finestra::registro::registra("3.4", rett_ancora);
-                                    }
-                                    ui.add_space(12.0);
-                                    // Open output folder (3.3): secondary
-                                    // with the folder icon.
-                                    let rett_apri = egui::Rect::from_min_size(
-                                        egui::pos2(destra - 468.23, cima_barra + 13.0),
-                                        egui::vec2(184.2, 44.0),
-                                    );
-                                    let risposta_apri =
-                                        ui.allocate_rect(rett_apri, egui::Sense::click());
-                                    {
-                                        let pittore = ui.painter();
-                                        pittore.rect_filled(rett_apri, 10.0, self.token.card);
-                                        pittore.rect_stroke(
-                                            rett_apri,
-                                            10.0,
-                                            egui::Stroke::new(1.0_f32, self.token.border),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                        let rett_cartella = egui::Rect::from_min_size(
-                                            egui::pos2(
-                                                rett_apri.left() + 17.0,
-                                                rett_apri.top() + 14.0,
-                                            ),
-                                            egui::vec2(16.0, 16.0),
-                                        );
-                                        tratto::cartella(pittore, rett_cartella, self.token.text);
-                                        let gallea_apri = galley_semplice(
-                                            ui,
-                                            self.tr.action_open_output().to_owned(),
-                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                            self.token.text,
-                                        );
-                                        pittore.testo_centrato_v(
-                                            rett_cartella.right() + 7.0,
-                                            rett_apri,
-                                            gallea_apri,
-                                            self.token.text,
-                                        );
-                                        crate::finestra::registro::registra("3.3", rett_apri);
-                                        crate::finestra::registro::registra("3.3.1", rett_cartella);
-                                    }
-                                    ui.add_space(12.0);
-                                    // Export report (3.2): the same
-                                    // action of the wizard summary.
-                                    let rett_report = egui::Rect::from_min_size(
-                                        egui::pos2(destra - 602.64, cima_barra + 13.0),
-                                        egui::vec2(122.41, 44.0),
-                                    );
-                                    let risposta_report =
-                                        ui.allocate_rect(rett_report, egui::Sense::click());
-                                    {
-                                        let pittore = ui.painter();
-                                        pittore.rect_filled(rett_report, 10.0, self.token.card);
-                                        pittore.rect_stroke(
-                                            rett_report,
-                                            10.0,
-                                            egui::Stroke::new(1.0_f32, self.token.border),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                        let gallea_report = galley_semplice(
-                                            ui,
-                                            self.tr.action_export_report().to_owned(),
-                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                            self.token.text,
-                                        );
-                                        pittore.testo_centrato_v(
-                                            rett_report.center().x - gallea_report.size().x / 2.0,
-                                            rett_report,
-                                            gallea_report,
-                                            self.token.text,
-                                        );
-                                        crate::finestra::registro::registra("3.2", rett_report);
-                                    }
-                                    // The doors speak through their
-                                    // allocated responses.
-                                    if risposta_batch.clicked() {
-                                        self.nuovo_batch();
-                                    }
-                                    if risposta_ancora.clicked() {
-                                        self.converti(ctx);
-                                    }
-                                    if risposta_apri.clicked() && self.rivela.is_some() {
-                                        self.apri_uscita();
-                                    }
-                                    if risposta_report.clicked() {
-                                        let report = self.report_testuale();
-                                        self.salva_report(report);
-                                    }
-                                }
-                            }
-                        });
+                        self.azioni_barra_single(ui, ctx, avanzamento);
                     });
                 });
         } else {
@@ -1399,5 +714,698 @@ impl Finestra {
                     );
                 });
         }
+    }
+
+    /// The rows of the Single screen list (census 2.2.1.3+).
+    #[allow(clippy::too_many_arguments)]
+    fn righe_single(
+        &mut self,
+        ui: &mut egui::Ui,
+        righe: &[RigaLista],
+        origine: egui::Pos2,
+        largo_interno: f32,
+        largo_doc: f32,
+        x_stato: f32,
+        x_tempo: f32,
+        x_motivo: f32,
+        fondo_carta: f32,
+    ) {
+        egui::ScrollArea::vertical()
+            .id_salt("lista-documenti")
+            .animated(false)
+            .auto_shrink([false, false])
+            // The census cells span the FULL card width: the
+            // solid-scrollbar law would eat 9.4 of it (the
+            // wheel still scrolls - the mockup draws no
+            // bar).
+            .scroll_bar_visibility(
+                eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
+            )
+            .max_height((fondo_carta - ui.cursor().top()).max(120.0))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let mut n = 3_usize;
+                for (r, riga) in righe.iter().enumerate() {
+                    let RigaLista {
+                        nome,
+                        cartella,
+                        stato,
+                        ms,
+                        motivo,
+                        errore,
+                    } = riga;
+                    // The census measures its LAST row with the
+                    // direct-text tree: the FULL list speaks it
+                    // at the ninth row (the mockup table of 06
+                    // carried nine), a FILTERED view speaks it
+                    // at its own last row (the 11 law: the
+                    // fourteen fallback rows, the last one
+                    // nested with its reason at .5).
+                    let ultima = if self.filtro_stato == FiltroStato::All {
+                        r == 8
+                    } else {
+                        r + 1 == righe.len()
+                    };
+                    let caduta = motivo.is_some();
+                    let convertendo = matches!(stato, crate::core::RowStatus::Working);
+                    let fallita = matches!(stato, crate::core::RowStatus::Failed(_));
+                    let alta = if ultima { 49.0 } else { 50.0 };
+                    let (rett_riga, _) = ui
+                        .allocate_exact_size(egui::vec2(largo_interno, alta), egui::Sense::hover());
+                    let y = rett_riga.top();
+                    // The galleys first (the helpers borrow
+                    // the ui mutably - the painter comes
+                    // after).
+                    let gallea_nome = galley_con_puntini(
+                        ui,
+                        nome.clone(),
+                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                        self.token.text,
+                        largo_doc - 32.0,
+                    );
+                    let gallea_percorso = cartella.clone().map(|c| {
+                        galley_con_puntini_in_mezzo(
+                            ui,
+                            c,
+                            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                            self.token.muted,
+                            largo_doc - 32.0,
+                        )
+                    });
+                    // The reason cell speaks THREE languages
+                    // (the user's review, 1 dic 2026): the
+                    // typed failure in danger, the fallback
+                    // feature in warn, the dash elsewhere.
+                    let (gallea_motivo, colore_motivo) = if let Some(errore) = errore {
+                        (
+                            Some(galley_con_puntini(
+                                ui,
+                                errore.clone(),
+                                egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                self.token.danger,
+                                (largo_interno - x_motivo - 32.0).max(60.0),
+                            )),
+                            self.token.danger,
+                        )
+                    } else {
+                        (
+                            motivo.as_ref().map(|m| {
+                                let funzione = m
+                                    .split(',')
+                                    .next()
+                                    .unwrap_or(m)
+                                    .split('@')
+                                    .next()
+                                    .unwrap_or(m);
+                                galley_con_puntini(
+                                    ui,
+                                    self.tr.list_fallback_reason(funzione),
+                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                    self.token.warn,
+                                    (largo_interno - x_motivo - 32.0).max(60.0),
+                                )
+                            }),
+                            self.token.warn,
+                        )
+                    };
+                    let pittore = ui.painter();
+                    // The separator ABOVE the row (the census
+                    // border-top of the cells; the warnSoft
+                    // rows and the last one carry none).
+                    if r > 0 && !caduta && !ultima {
+                        pittore.line_segment(
+                            [
+                                egui::pos2(origine.x, y),
+                                egui::pos2(origine.x + largo_interno, y),
+                            ],
+                            egui::Stroke::new(1.0_f32, self.token.soft),
+                        );
+                    }
+                    // The fallback row wears warnSoft across
+                    // the whole card (census 2.2.1.11/16).
+                    if caduta {
+                        pittore.rect_filled(
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y),
+                                egui::vec2(largo_interno, alta),
+                            ),
+                            0.0,
+                            self.token.warn_soft,
+                        );
+                    }
+                    // --- The census ids, positional: the
+                    // fallback row owns a full-width box
+                    // with nested cells, the last row speaks
+                    // direct text ids, every other row four
+                    // cells. ---
+                    let id_nome;
+                    let id_percorso;
+                    let id_parola;
+                    let id_punto;
+                    let id_tempo;
+                    let id_motivo;
+                    let id_cella_doc: Option<String>;
+                    let id_cella_stato: Option<String>;
+                    if caduta && !ultima {
+                        let id_riga = format!("2.2.1.{n}");
+                        n += 1;
+                        crate::finestra::registro::registra(
+                            &id_riga,
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y),
+                                egui::vec2(largo_interno, 50.0),
+                            ),
+                        );
+                        id_cella_doc = Some(format!("{id_riga}.1"));
+                        id_cella_stato = Some(format!("{id_riga}.2"));
+                        id_nome = format!("{id_riga}.1.1");
+                        id_percorso = format!("{id_riga}.1.2");
+                        id_parola = format!("{id_riga}.2.1");
+                        id_punto = format!("{id_riga}.2.1.1");
+                        id_tempo = format!("{id_riga}.3");
+                        id_motivo = format!("{id_riga}.4");
+                    } else if ultima && caduta {
+                        // The 11 law (C5): the last fallback
+                        // row of a filtered view speaks the
+                        // NESTED tree - the row box, the name
+                        // .1, the path .2, the status .3, the
+                        // time .4 and the reason .5.
+                        let id_riga = format!("2.2.1.{n}");
+                        n += 1;
+                        crate::finestra::registro::registra(
+                            &id_riga,
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y),
+                                egui::vec2(largo_interno, alta),
+                            ),
+                        );
+                        id_cella_doc = None;
+                        id_cella_stato = None;
+                        id_nome = format!("{id_riga}.1");
+                        id_percorso = format!("{id_riga}.2");
+                        id_parola = format!("{id_riga}.3");
+                        id_punto = format!("{id_riga}.3.1");
+                        id_tempo = format!("{id_riga}.4");
+                        id_motivo = format!("{id_riga}.5");
+                    } else if ultima {
+                        // The 06 law: the direct row of the
+                        // FULL list speaks sibling ids.
+                        id_cella_doc = None;
+                        id_cella_stato = None;
+                        id_nome = format!("2.2.1.{n}");
+                        id_percorso = format!("2.2.1.{}", n + 1);
+                        id_parola = format!("2.2.1.{}", n + 2);
+                        id_punto = format!("2.2.1.{}.1", n + 2);
+                        id_tempo = format!("2.2.1.{}", n + 3);
+                        id_motivo = format!("2.2.1.{}", n + 4);
+                        n += 5;
+                    } else {
+                        id_cella_doc = Some(format!("2.2.1.{n}"));
+                        id_cella_stato = Some(format!("2.2.1.{}", n + 1));
+                        id_nome = format!("2.2.1.{n}.1");
+                        id_percorso = format!("2.2.1.{n}.2");
+                        id_parola = format!("2.2.1.{}.1", n + 1);
+                        id_punto = format!("2.2.1.{}.1.1", n + 1);
+                        id_tempo = format!("2.2.1.{}", n + 2);
+                        id_motivo = format!("2.2.1.{}", n + 3);
+                        n += 4;
+                    }
+                    // The doc cell and its two lines.
+                    if let Some(id_cella_doc) = &id_cella_doc {
+                        crate::finestra::registro::registra(
+                            id_cella_doc,
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x, y),
+                                egui::vec2(largo_doc, alta),
+                            ),
+                        );
+                    }
+                    crate::finestra::registro::registra(
+                        &id_nome,
+                        egui::Rect::from_min_size(
+                            egui::pos2(origine.x + 16.0, y + if ultima { 9.0 } else { 9.5 }),
+                            egui::vec2(largo_doc - 32.0, 16.0),
+                        ),
+                    );
+                    crate::finestra::registro::registra(
+                        &id_percorso,
+                        egui::Rect::from_min_size(
+                            egui::pos2(origine.x + 16.0, y + if ultima { 25.0 } else { 25.5 }),
+                            egui::vec2(largo_doc - 32.0, 15.0),
+                        ),
+                    );
+                    pittore.galley(
+                        egui::pos2(origine.x + 16.0, y + if ultima { 9.0 } else { 9.5 }),
+                        gallea_nome,
+                        self.token.text,
+                    );
+                    if let Some(gallea_percorso) = gallea_percorso {
+                        pittore.galley(
+                            egui::pos2(origine.x + 16.0, y + if ultima { 25.0 } else { 25.5 }),
+                            gallea_percorso,
+                            self.token.muted,
+                        );
+                    }
+                    // The status cell, the dot (or the
+                    // spinner) and the word.
+                    if let Some(id_cella_stato) = &id_cella_stato {
+                        crate::finestra::registro::registra(
+                            id_cella_stato,
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x + x_stato, y),
+                                egui::vec2(152.0, alta),
+                            ),
+                        );
+                    }
+                    let colore_stato = if fallita {
+                        self.token.danger
+                    } else if caduta {
+                        self.token.warn
+                    } else if matches!(stato, crate::core::RowStatus::Done) {
+                        self.token.ok
+                    } else if convertendo {
+                        self.token.accent
+                    } else {
+                        self.token.muted
+                    };
+                    let dy_parola = if convertendo {
+                        16.5
+                    } else if ultima {
+                        17.25
+                    } else {
+                        17.75
+                    };
+                    let largo_parola = if convertendo {
+                        86.7
+                    } else if caduta {
+                        64.64
+                    } else if matches!(stato, crate::core::RowStatus::Done) || fallita {
+                        45.7
+                    } else {
+                        61.44
+                    };
+                    crate::finestra::registro::registra(
+                        &id_parola,
+                        egui::Rect::from_min_size(
+                            egui::pos2(origine.x + x_stato + 16.0, y + dy_parola),
+                            egui::vec2(largo_parola, 16.0),
+                        ),
+                    );
+                    if convertendo {
+                        crate::finestra::registro::registra(
+                            &id_punto,
+                            egui::Rect::from_min_size(
+                                egui::pos2(origine.x + x_stato + 16.0, y + 18.5),
+                                egui::vec2(12.0, 12.0),
+                            ),
+                        );
+                        // The spinner speaks a rotating arc
+                        // (the repaint keeps it alive).
+                        ui.ctx().request_repaint();
+                        let centro = egui::pos2(origine.x + x_stato + 23.0, y + 24.5);
+                        let istante = ui.ctx().input(|i| i.time) as f32;
+                        let inizio = istante * 4.0;
+                        let mut precedente: Option<egui::Pos2> = None;
+                        for k in 0..=10 {
+                            let angolo = inizio + (k as f32 / 10.0) * 4.4;
+                            let punto = egui::pos2(
+                                centro.x + angolo.cos() * 5.0,
+                                centro.y + angolo.sin() * 5.0,
+                            );
+                            if let Some(prima) = precedente {
+                                pittore.line_segment(
+                                    [prima, punto],
+                                    egui::Stroke::new(1.6_f32, self.token.accent),
+                                );
+                            }
+                            precedente = Some(punto);
+                        }
+                        pittore.text(
+                            egui::pos2(origine.x + x_stato + 34.0, y + 24.5),
+                            Align2::LEFT_CENTER,
+                            self.tr.row_status(stato),
+                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                            self.token.accent,
+                        );
+                    } else {
+                        crate::finestra::registro::registra(
+                            &id_punto,
+                            egui::Rect::from_min_size(
+                                egui::pos2(
+                                    origine.x + x_stato + 16.0,
+                                    y + if ultima { 21.75 } else { 22.25 },
+                                ),
+                                egui::vec2(7.0, 7.0),
+                            ),
+                        );
+                        let centro_punto = egui::pos2(
+                            origine.x + x_stato + 19.5,
+                            y + if ultima { 25.25 } else { 25.75 },
+                        );
+                        if matches!(
+                            stato,
+                            crate::core::RowStatus::Pending | crate::core::RowStatus::Skipped
+                        ) {
+                            // The queued dot speaks hollow
+                            // (the census borders it).
+                            pittore.circle_stroke(
+                                centro_punto,
+                                3.5,
+                                egui::Stroke::new(1.0_f32, self.token.muted),
+                            );
+                        } else {
+                            pittore.circle_filled(centro_punto, 3.5, colore_stato);
+                        }
+                        pittore.text(
+                            egui::pos2(
+                                origine.x + x_stato + 29.0,
+                                y + if ultima { 25.25 } else { 25.75 },
+                            ),
+                            Align2::LEFT_CENTER,
+                            self.tr.row_status(stato),
+                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                            colore_stato,
+                        );
+                    }
+                    // The time cell: mono, right-aligned.
+                    crate::finestra::registro::registra(
+                        &id_tempo,
+                        egui::Rect::from_min_size(
+                            egui::pos2(origine.x + x_tempo, y),
+                            egui::vec2(112.0, if ultima { 49.0 } else { alta }),
+                        ),
+                    );
+                    let (testo_tempo, colore_tempo) = if let Some(ms) = ms {
+                        (format!("{:.1} ms", *ms as f64), self.token.text)
+                    } else if convertendo {
+                        (".".to_owned(), self.token.faint)
+                    } else {
+                        ("-".to_owned(), self.token.faint)
+                    };
+                    pittore.text(
+                        egui::pos2(origine.x + x_tempo + 96.0, y + 25.0),
+                        Align2::RIGHT_CENTER,
+                        testo_tempo,
+                        egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                        colore_tempo,
+                    );
+                    // The reason cell: the warn word, or the
+                    // faint dash.
+                    crate::finestra::registro::registra(
+                        &id_motivo,
+                        egui::Rect::from_min_size(
+                            egui::pos2(origine.x + x_motivo, y),
+                            egui::vec2(largo_interno - x_motivo, if ultima { 49.0 } else { alta }),
+                        ),
+                    );
+                    if let Some(gallea_motivo) = gallea_motivo {
+                        pittore.galley(
+                            egui::pos2(origine.x + x_motivo + 16.0, y + 17.0),
+                            gallea_motivo,
+                            colore_motivo,
+                        );
+                    } else {
+                        pittore.text(
+                            egui::pos2(origine.x + x_motivo + 16.0, y + 25.0),
+                            Align2::LEFT_CENTER,
+                            "-",
+                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                            self.token.faint,
+                        );
+                    }
+                }
+            });
+    }
+
+    /// The right side of the Single bottom bar: the doors of the phase (§6.5).
+    fn azioni_barra_single(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &Context,
+        avanzamento: crate::core::Progress,
+    ) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // The census gaps speak PURE add_space (the
+            // default item_spacing would add its own).
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let fase = Fase::di(
+                self.session.rows().len(),
+                self.in_corsa,
+                self.corsa_chiusa(),
+            );
+            match fase {
+                Fase::Empty => {
+                    ui.add_enabled(false, egui::Button::new(self.tr.convert()));
+                }
+                Fase::Ready => {
+                    // The primary (mockup: the stroke
+                    // bolt beside the count, 44 px).
+                    if self
+                        .porta_iconata(
+                            ui,
+                            tratto::fulmine,
+                            &self.tr.action_convert_n(self.session.rows().len()),
+                            14.0,
+                            44.0,
+                            self.token.accent,
+                            None,
+                            !self.in_corsa,
+                        )
+                        .clicked()
+                    {
+                        self.converti(ctx);
+                    }
+                }
+                Fase::Converting => {
+                    // The primary is not clickable while
+                    // the run is open (§6.5). The
+                    // census 3.3: 220x44 quiet at the
+                    // right; Cancel (3.2, RB-3) 80.48
+                    // wide beside it - MANUAL doors (a
+                    // Button would floor at its own
+                    // padding law).
+                    let percen = if avanzamento.total == 0 {
+                        0
+                    } else {
+                        (avanzamento.done as u32 * 100) / avanzamento.total as u32
+                    };
+                    let (rett_primaria, _) =
+                        ui.allocate_exact_size(egui::vec2(220.0, 44.0), egui::Sense::hover());
+                    {
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_primaria, 10.0, self.token.field);
+                        pittore.rect_stroke(
+                            rett_primaria,
+                            10.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        let gallea = galley_semplice(
+                            ui,
+                            self.tr.bottom_converting(percen),
+                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                            self.token.faint,
+                        );
+                        pittore.testo_centrato_v(
+                            rett_primaria.center().x - gallea.size().x / 2.0,
+                            rett_primaria,
+                            gallea,
+                            self.token.faint,
+                        );
+                    }
+                    crate::finestra::registro::registra("3.3", rett_primaria);
+                    ui.add_space(12.0);
+                    // TODO(backend): RB-3 - the run
+                    // cancellation is not in the batch
+                    // yet, the door stays disabled.
+                    let (rett_cancel, _) =
+                        ui.allocate_exact_size(egui::vec2(80.48, 44.0), egui::Sense::hover());
+                    {
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_cancel, 10.0, self.token.card);
+                        pittore.rect_stroke(
+                            rett_cancel,
+                            10.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        let gallea = galley_semplice(
+                            ui,
+                            self.tr.cancel().to_owned(),
+                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                            self.token.faint,
+                        );
+                        pittore.testo_centrato_v(
+                            rett_cancel.center().x - gallea.size().x / 2.0,
+                            rett_cancel,
+                            gallea,
+                            self.token.faint,
+                        );
+                    }
+                    crate::finestra::registro::registra("3.2", rett_cancel);
+                }
+                Fase::Done => {
+                    // The census 11 (C5): the four
+                    // secondaries and the dark primary
+                    // at the right - Export report,
+                    // Open output folder, Convert
+                    // again, New batch. MANUAL doors at
+                    // the census widths, the same
+                    // actions of the wizard summary
+                    // (§5.4 - no duplicated logic).
+                    let cima_barra = ui.max_rect().top() - 12.0;
+                    // The doors ride RIGHT-ANCHORED (the
+                    // census 1280 seats: New batch ends
+                    // at the right padding edge - at
+                    // 1440 the cluster shifts with it).
+                    let destra = ui.max_rect().right();
+                    // New batch (3.5): the dark primary.
+                    let rett_batch = egui::Rect::from_min_size(
+                        egui::pos2(destra - 132.42, cima_barra + 13.0),
+                        egui::vec2(132.42, 44.0),
+                    );
+                    let risposta_batch = ui.allocate_rect(rett_batch, egui::Sense::click());
+                    {
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_batch, 10.0, self.token.text);
+                        let rett_piu = egui::Rect::from_min_size(
+                            egui::pos2(rett_batch.left() + 18.0, rett_batch.top() + 14.0),
+                            egui::vec2(16.0, 16.0),
+                        );
+                        tratto::piu(pittore, rett_piu, self.token.on_accent);
+                        let gallea_batch = galley_semplice(
+                            ui,
+                            self.tr.action_new_batch().to_owned(),
+                            egui::FontId::new(
+                                14.0,
+                                egui::FontFamily::Name("Inter-SemiBold".into()),
+                            ),
+                            self.token.on_accent,
+                        );
+                        pittore.testo_centrato_v(
+                            rett_piu.right() + 6.0,
+                            rett_batch,
+                            gallea_batch,
+                            self.token.on_accent,
+                        );
+                        crate::finestra::registro::registra("3.5", rett_batch);
+                        crate::finestra::registro::registra("3.5.1", rett_piu);
+                    }
+                    ui.add_space(12.0);
+                    // Convert again (3.4): secondary.
+                    let rett_ancora = egui::Rect::from_min_size(
+                        egui::pos2(destra - 272.03, cima_barra + 13.0),
+                        egui::vec2(127.61, 44.0),
+                    );
+                    let risposta_ancora = ui.allocate_rect(rett_ancora, egui::Sense::click());
+                    {
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_ancora, 10.0, self.token.card);
+                        pittore.rect_stroke(
+                            rett_ancora,
+                            10.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        let gallea_ancora = galley_semplice(
+                            ui,
+                            self.tr.convert_again().to_owned(),
+                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                            self.token.text,
+                        );
+                        pittore.testo_centrato_v(
+                            rett_ancora.center().x - gallea_ancora.size().x / 2.0,
+                            rett_ancora,
+                            gallea_ancora,
+                            self.token.text,
+                        );
+                        crate::finestra::registro::registra("3.4", rett_ancora);
+                    }
+                    ui.add_space(12.0);
+                    // Open output folder (3.3): secondary
+                    // with the folder icon.
+                    let rett_apri = egui::Rect::from_min_size(
+                        egui::pos2(destra - 468.23, cima_barra + 13.0),
+                        egui::vec2(184.2, 44.0),
+                    );
+                    let risposta_apri = ui.allocate_rect(rett_apri, egui::Sense::click());
+                    {
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_apri, 10.0, self.token.card);
+                        pittore.rect_stroke(
+                            rett_apri,
+                            10.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        let rett_cartella = egui::Rect::from_min_size(
+                            egui::pos2(rett_apri.left() + 17.0, rett_apri.top() + 14.0),
+                            egui::vec2(16.0, 16.0),
+                        );
+                        tratto::cartella(pittore, rett_cartella, self.token.text);
+                        let gallea_apri = galley_semplice(
+                            ui,
+                            self.tr.action_open_output().to_owned(),
+                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                            self.token.text,
+                        );
+                        pittore.testo_centrato_v(
+                            rett_cartella.right() + 7.0,
+                            rett_apri,
+                            gallea_apri,
+                            self.token.text,
+                        );
+                        crate::finestra::registro::registra("3.3", rett_apri);
+                        crate::finestra::registro::registra("3.3.1", rett_cartella);
+                    }
+                    ui.add_space(12.0);
+                    // Export report (3.2): the same
+                    // action of the wizard summary.
+                    let rett_report = egui::Rect::from_min_size(
+                        egui::pos2(destra - 602.64, cima_barra + 13.0),
+                        egui::vec2(122.41, 44.0),
+                    );
+                    let risposta_report = ui.allocate_rect(rett_report, egui::Sense::click());
+                    {
+                        let pittore = ui.painter();
+                        pittore.rect_filled(rett_report, 10.0, self.token.card);
+                        pittore.rect_stroke(
+                            rett_report,
+                            10.0,
+                            egui::Stroke::new(1.0_f32, self.token.border),
+                            egui::StrokeKind::Inside,
+                        );
+                        let gallea_report = galley_semplice(
+                            ui,
+                            self.tr.action_export_report().to_owned(),
+                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                            self.token.text,
+                        );
+                        pittore.testo_centrato_v(
+                            rett_report.center().x - gallea_report.size().x / 2.0,
+                            rett_report,
+                            gallea_report,
+                            self.token.text,
+                        );
+                        crate::finestra::registro::registra("3.2", rett_report);
+                    }
+                    // The doors speak through their
+                    // allocated responses.
+                    if risposta_batch.clicked() {
+                        self.nuovo_batch();
+                    }
+                    if risposta_ancora.clicked() {
+                        self.converti(ctx);
+                    }
+                    if risposta_apri.clicked() && self.rivela.is_some() {
+                        self.apri_uscita();
+                    }
+                    if risposta_report.clicked() {
+                        let report = self.report_testuale();
+                        self.salva_report(report);
+                    }
+                }
+            }
+        });
     }
 }

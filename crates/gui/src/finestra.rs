@@ -301,6 +301,10 @@ pub struct Finestra {
     /// When the view-switch toast started speaking (§7): `None` when
     /// silent; it dismisses itself after five seconds.
     toast_da: Option<Instant>,
+    /// The mockup fixtures freeze the toast (`fissa_toast`): it never
+    /// expires on its own, so the golden frame does not depend on the
+    /// machine load. Always `false` in the product.
+    toast_fisso: bool,
     /// The status filter of the list (§6.3, Single screen): which
     /// pill speaks. At the end of a run with fallbacks it passes to
     /// Fallback by itself.
@@ -378,6 +382,13 @@ impl Finestra {
     pub fn fissa_corsa_iniziata(&mut self, fa_ms: u64) {
         self.corsa_iniziata = Some(Instant::now() - std::time::Duration::from_millis(fa_ms));
         self.orologio_fisso_ms = Some(fa_ms);
+    }
+
+    /// The mockup NRT only: the view-switch toast stays until dismissed
+    /// (its five-second expiry reads the wall clock).
+    #[cfg(feature = "mockup")]
+    pub fn fissa_toast(&mut self) {
+        self.toast_fisso = true;
     }
 
     /// The milliseconds since the run started, as the surface shows
@@ -472,6 +483,7 @@ impl Finestra {
             messaggio: None,
             about_aperto: false,
             toast_da: None,
+            toast_fisso: false,
             filtro_stato: FiltroStato::All,
             pulisce_destinazione: false,
             passo_manuale: None,

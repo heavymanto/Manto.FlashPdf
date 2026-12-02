@@ -24,7 +24,7 @@ impl Finestra {
         // The view-switch toast (§7): bottom center, dark card, it
         // dismisses itself after five seconds or at its Dismiss.
         if let Some(iniziato) = self.toast_da {
-            if iniziato.elapsed().as_secs() >= 5 {
+            if !self.toast_fisso && iniziato.elapsed().as_secs() >= 5 {
                 self.toast_da = None;
             } else {
                 egui::Area::new(egui::Id::new("toast"))

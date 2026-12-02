@@ -376,6 +376,9 @@ pub fn finestra(schema: &str, tema: ThemeId, ctx: &eframe::egui::Context) -> Fin
         }
         _ => {}
     }
+    // The toast (if a view switch raised it) never expires in a
+    // fixture: the golden frame must not depend on the machine load.
+    f.fissa_toast();
     f
 }
 
