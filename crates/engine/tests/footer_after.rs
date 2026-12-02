@@ -77,14 +77,12 @@ fn spec(footer_xml: &str) -> DocxSpec {
     DocxSpec::a4(&[r#"<w:p><w:r><w:t>body</w:t></w:r></w:p>"#])
         .with_styles(&styles())
         .with_footer(footer_xml)
-        .with_sectpr(&format!(
-            concat!(
-                r#"<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/>"#,
-                r#"<w:pgSz w:w="11906" w:h="16838"/>"#,
-                r#"<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720""#,
-                r#" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#,
-            ),
-        ))
+        .with_sectpr(&format!(concat!(
+            r#"<w:sectPr><w:footerReference w:type="default" r:id="rIdF1"/>"#,
+            r#"<w:pgSz w:w="11906" w:h="16838"/>"#,
+            r#"<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720""#,
+            r#" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#,
+        ),))
 }
 
 fn footer_baselines(dir: &TempDir, footer_xml: &str) -> Vec<i32> {
@@ -109,8 +107,10 @@ fn after_zero_line_240_keeps_the_t20a_anchor() {
     // 16478 - 44 = 16434. This must NOT move (the certified bytes).
     let dir = TempDir::new("ftr-pin");
     let baselines = footer_baselines(&dir, &footer(0, 240));
-    assert!(baselines.contains(&16434),
-            "the T20a anchor must hold at after=0 line=240: {baselines:?}");
+    assert!(
+        baselines.contains(&16434),
+        "the T20a anchor must hold at after=0 line=240: {baselines:?}"
+    );
 }
 
 #[test]
@@ -120,8 +120,10 @@ fn after_lifts_the_footer_by_the_full_after() {
     // the footer ignores the after and stays at 16434).
     let dir = TempDir::new("ftr-after");
     let baselines = footer_baselines(&dir, &footer(400, 240));
-    assert!(baselines.contains(&16034),
-            "the after must lift the footer: {baselines:?}");
+    assert!(
+        baselines.contains(&16034),
+        "the after must lift the footer: {baselines:?}"
+    );
 }
 
 #[test]
@@ -132,8 +134,10 @@ fn auto_line_extra_lifts_the_footer_below_the_baseline() {
     // the footer ignores the line and stays at 16434).
     let dir = TempDir::new("ftr-line");
     let baselines = footer_baselines(&dir, &footer(0, 276));
-    assert!(baselines.contains(&16401),
-            "the line extra must lift the footer: {baselines:?}");
+    assert!(
+        baselines.contains(&16401),
+        "the line extra must lift the footer: {baselines:?}"
+    );
 }
 
 #[test]
@@ -143,6 +147,8 @@ fn after_and_line_lift_together() {
     // the golden master measures (today 16434).
     let dir = TempDir::new("ftr-both");
     let baselines = footer_baselines(&dir, &footer(200, 276));
-    assert!(baselines.contains(&16201),
-            "after + line must lift the footer together: {baselines:?}");
+    assert!(
+        baselines.contains(&16201),
+        "after + line must lift the footer together: {baselines:?}"
+    );
 }
