@@ -246,49 +246,6 @@ impl Finestra {
         rett_piede
     }
 
-    /// One door of the classic-window footer (C4): 40 tall, radius 8,
-    /// the centered 14/600 word - quiet when disabled (no click).
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn porta_finestra_classica(
-        &self,
-        ui: &mut egui::Ui,
-        rett: egui::Rect,
-        testo: &str,
-        riempimento: Color32,
-        colore_testo: Color32,
-        bordo: Option<egui::Stroke>,
-        attiva: bool,
-        id: &str,
-    ) -> egui::Response {
-        let pittore = ui.painter();
-        pittore.rect_filled(rett, 8.0, riempimento);
-        if let Some(tratto) = bordo {
-            pittore.rect_stroke(rett, 8.0, tratto, egui::StrokeKind::Inside);
-        }
-        let gallea = galley_semplice(
-            ui,
-            testo.to_owned(),
-            egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
-            colore_testo,
-        );
-        pittore.testo_centrato_v(
-            rett.center().x - gallea.size().x / 2.0,
-            rett,
-            gallea,
-            colore_testo,
-        );
-        crate::finestra::registro::registra(id, rett);
-        ui.interact(
-            rett,
-            ui.id().with("porta-finestra").with(id),
-            if attiva {
-                egui::Sense::click()
-            } else {
-                egui::Sense::hover()
-            },
-        )
-    }
-
     pub(super) fn etichetta_stato(
         &self,
         ui: &mut egui::Ui,
@@ -507,6 +464,8 @@ pub(super) struct Porta<'a> {
     pub(super) bordo: Option<Color32>,
     pub(super) colore: Color32,
     pub(super) attiva: bool,
+    pub(super) raggio: f32,
+    pub(super) corpo: f32,
 }
 
 impl<'a> Porta<'a> {
@@ -529,11 +488,51 @@ impl<'a> Porta<'a> {
             bordo: None,
             colore,
             attiva: true,
+            raggio: 10.0,
+            corpo: 14.0,
+        }
+    }
+
+    /// The door of a classic-window footer (C4): 40 tall, radius 8,
+    /// the 14/600 label, pad 16 (+ the border), icons at a gap of 8.
+    pub(super) fn piede(id: &'a str, testo: &'a str, fondo: Color32, colore: Color32) -> Self {
+        Porta {
+            forte: true,
+            lato_icona: 16.0,
+            gap_sinistra: 8.0,
+            gap_destra: 8.0,
+            pad: 16.0,
+            altezza: 40.0,
+            raggio: 8.0,
+            ..Porta::barra(id, testo, fondo, colore)
         }
     }
 }
 
 impl Finestra {
+    /// The width a `Porta` will take (the same law it paints by).
+    pub(super) fn misura_porta(&self, ui: &egui::Ui, p: &Porta<'_>) -> f32 {
+        if let Some(larga) = p.larga {
+            return larga;
+        }
+        let famiglia = if p.forte {
+            egui::FontFamily::Name("Inter-SemiBold".into())
+        } else {
+            egui::FontFamily::Proportional
+        };
+        let testo = galley_semplice(
+            ui,
+            p.testo.to_owned(),
+            egui::FontId::new(p.corpo, famiglia),
+            p.colore,
+        )
+        .size()
+        .x;
+        let sx = p.sinistra.map_or(0.0, |_| p.lato_icona + p.gap_sinistra);
+        let dx = p.destra.map_or(0.0, |_| p.gap_destra + p.lato_icona);
+        p.pad + sx + testo + dx + p.pad
+    }
+
     /// Paints one `Porta` at the layout cursor and returns its response.
     pub(super) fn porta(&self, ui: &mut egui::Ui, p: Porta<'_>) -> egui::Response {
         let famiglia = if p.forte {
@@ -544,7 +543,7 @@ impl Finestra {
         let gallea = galley_semplice(
             ui,
             p.testo.to_owned(),
-            egui::FontId::new(14.0, famiglia),
+            egui::FontId::new(p.corpo, famiglia),
             p.colore,
         );
         let sx = p.sinistra.map_or(0.0, |_| p.lato_icona + p.gap_sinistra);
@@ -560,11 +559,11 @@ impl Finestra {
             },
         );
         let pittore = ui.painter();
-        pittore.rect_filled(rett, 10.0, p.fondo);
+        pittore.rect_filled(rett, p.raggio, p.fondo);
         if let Some(bordo) = p.bordo {
             pittore.rect_stroke(
                 rett,
-                10.0,
+                p.raggio,
                 egui::Stroke::new(1.0_f32, bordo),
                 egui::StrokeKind::Inside,
             );
@@ -599,8 +598,57 @@ impl Finestra {
             crate::finestra::registro::registra(&format!("{}.{n}", p.id), r);
         }
         if p.attiva && risposta.hovered() {
-            pittore.rect_filled(rett, 10.0, Color32::from_black_alpha(12));
+            pittore.rect_filled(rett, p.raggio, Color32::from_black_alpha(12));
         }
         risposta
+    }
+
+    /// The doors of a classic-window footer (C4), packed from the RIGHT
+    /// edge (pad 16, the doors at +13, a gap of 10). `porte` lists them
+    /// right to left; the responses come back in the same order.
+    pub(super) fn porte_del_piede(
+        &self,
+        ui: &mut egui::Ui,
+        rett_piede: egui::Rect,
+        porte: &[Porta<'_>],
+    ) -> Vec<egui::Response> {
+        let zona = egui::Rect::from_min_max(
+            egui::pos2(rett_piede.left() + 16.0, rett_piede.top() + 13.0),
+            egui::pos2(rett_piede.right() - 16.0, rett_piede.top() + 53.0),
+        );
+        let mut risposte = Vec::new();
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(zona)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                for p in porte {
+                    risposte.push(self.porta(ui, *p));
+                }
+            },
+        );
+        risposte
+    }
+}
+
+/// The busy spinner as a stroke icon: a rotating arc (the repaint keeps
+/// it alive).
+pub(super) fn spinner(pittore: &egui::Painter, rett: egui::Rect, colore: Color32) {
+    pittore.ctx().request_repaint();
+    let centro = rett.center();
+    let raggio = rett.width() / 2.0 - 1.0;
+    let inizio = pittore.ctx().input(|i| i.time) as f32 * 4.0;
+    let mut precedente: Option<egui::Pos2> = None;
+    for k in 0..=10 {
+        let angolo = inizio + (k as f32 / 10.0) * 4.4;
+        let punto = egui::pos2(
+            centro.x + angolo.cos() * raggio,
+            centro.y + angolo.sin() * raggio,
+        );
+        if let Some(prima) = precedente {
+            pittore.line_segment([prima, punto], egui::Stroke::new(2.6_f32, colore));
+        }
+        precedente = Some(punto);
     }
 }

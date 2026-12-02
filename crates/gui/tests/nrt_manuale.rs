@@ -71,6 +71,9 @@ struct Atteso {
     peso: f64,
     corpo: f64,
     testo_lar: f64,
+    testo_x: f64,
+    /// The census padding (top, right, bottom, left).
+    pad: [f64; 4],
     nome: String,
     testo: String,
     x: f64,
@@ -106,6 +109,11 @@ fn carica_da(cartella: &str, schermata: &str) -> Vec<Atteso> {
             peso: e["font"]["weight"].as_f64().unwrap_or(400.0),
             corpo: e["font"]["size"].as_f64().unwrap_or(14.0),
             testo_lar: e["textRect"]["w"].as_f64().unwrap_or(0.0),
+            testo_x: e["textRect"]["x"].as_f64().unwrap_or(0.0),
+            pad: {
+                let p = |i: usize| e["padding"][i].as_f64().unwrap_or(0.0);
+                [p(0), p(1), p(2), p(3)]
+            },
             testo: e["text"].as_str().unwrap_or_default().to_owned(),
             x: e["rect"]["x"].as_f64().unwrap_or(0.0),
             y: e["rect"]["y"].as_f64().unwrap_or(0.0),
@@ -152,6 +160,16 @@ fn legge_porte(
         if a.testo.is_empty() || a.testo_lar <= 0.0 {
             return 0.0;
         }
+        // A FIXED door (its width set, the label centered with more air
+        // than its padding) does not follow its label.
+        let sinistra = a.testo_x - a.x;
+        let destra = a.x + a.lar - (a.testo_x + a.testo_lar);
+        let con_icone = censo
+            .iter()
+            .any(|c| c.padre == a.id && c.nome.starts_with("Icona"));
+        if !con_icone && (sinistra - destra).abs() <= 1.0 && sinistra > a.pad[3] + 4.0 {
+            return 0.0;
+        }
         let famiglia = if a.famiglia.contains("Mono") {
             FontFamily::Monospace
         } else if a.peso >= 700.0 {
@@ -161,66 +179,128 @@ fn legge_porte(
         } else {
             FontFamily::Proportional
         };
-        let nostra = ctx.fonts(|f| {
-            f.layout_no_wrap(
-                a.testo.clone(),
-                FontId::new(a.corpo as f32, famiglia),
-                Color32::WHITE,
-            )
-            .size()
-            .x
-        });
-        if std::env::var("MCP_PROBE_NRT").is_ok() {
-            eprintln!(
-                "PORTA {} «{}» nostra {nostra:.2} census {:.2}",
-                a.id, a.testo, a.testo_lar
-            );
+        // A door whose label continues in child texts (a pill «Fallback
+        // 9»): its own run ends with the space before them.
+        let figli: Vec<&Atteso> = censo
+            .iter()
+            .filter(|c| c.padre == a.id && c.nome.starts_with("Testo «"))
+            .collect();
+        let misura = |t: String| {
+            ctx.fonts(|f| {
+                f.layout_no_wrap(
+                    t,
+                    FontId::new(a.corpo as f32, famiglia.clone()),
+                    Color32::WHITE,
+                )
+                .size()
+                .x as f64
+            })
+        };
+        let mut nostra = if figli.is_empty() {
+            misura(a.testo.clone())
+        } else {
+            misura(format!("{} ", a.testo))
+        };
+        let mut census = a.testo_lar;
+        for c in &figli {
+            nostra += misura(c.testo.clone());
+            census += c.testo_lar;
         }
-        nostra as f64 - a.testo_lar
+        nostra - census
     };
     let porta =
         |a: &Atteso| a.nome.starts_with("Pulsante «") || a.nome.starts_with("Pulsante/link «");
-    let mut righe: std::collections::BTreeMap<(String, i64), Vec<&Atteso>> = Default::default();
-    for a in censo.iter().filter(|a| porta(a)) {
-        righe
-            .entry((a.padre.clone(), a.y.round() as i64))
-            .or_default()
-            .push(a);
-    }
+    // The rows: for every parent holding doors, its children that sit
+    // level with one of them (vertical overlap), sorted by x. A gap over
+    // 24 splits a row into chains; non-door siblings (a separator, a
+    // small label) keep the chain going with no delta of their own; a
+    // wide sibling (a flex column) does not - it absorbs.
+    let mut padri: Vec<&str> = censo
+        .iter()
+        .filter(|a| porta(a))
+        .map(|a| a.padre.as_str())
+        .collect();
+    padri.sort();
+    padri.dedup();
     let mut esito = std::collections::HashMap::new();
     let mut spostamenti: std::collections::HashMap<String, f64> = Default::default();
-    for ((padre, _), mut fila) in righe {
-        fila.sort_by(|a, b| a.x.total_cmp(&b.x));
-        let centro = censo
+    for padre in padri {
+        let porte_qui: Vec<&Atteso> = censo
             .iter()
-            .find(|p| p.id == padre)
-            .map(|p| p.x + p.lar / 2.0)
-            .unwrap_or(f64::INFINITY);
-        let mut grappoli: Vec<Vec<&Atteso>> = Vec::new();
+            .filter(|a| a.padre == padre && porta(a))
+            .collect();
+        let mut fila: Vec<&Atteso> = censo
+            .iter()
+            .filter(|a| {
+                a.padre == padre
+                    && (porta(a) || a.lar <= 48.0)
+                    && porte_qui
+                        .iter()
+                        .any(|d| a.y < d.y + d.alt && a.y + a.alt > d.y)
+            })
+            .collect();
+        fila.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let genitore = censo.iter().find(|p| p.id == padre);
+        let mut catene: Vec<Vec<&Atteso>> = Vec::new();
         for a in fila {
-            match grappoli.last_mut() {
+            match catene.last_mut() {
                 Some(g) if a.x - (g.last().unwrap().x + g.last().unwrap().lar) <= 24.0 => g.push(a),
-                _ => grappoli.push(vec![a]),
+                _ => catene.push(vec![a]),
             }
         }
-        for g in grappoli {
-            let medio = (g[0].x + g.last().unwrap().x + g.last().unwrap().lar) / 2.0;
-            let da_destra = medio >= centro;
-            let delte: Vec<f64> = g.iter().map(|a| delta(a)).collect();
+        for g in catene.into_iter().filter(|g| g.iter().any(|a| porta(a))) {
+            // The anchor: the side whose inner edge of the parent the
+            // chain sits closer to.
+            // Equal air on both sides: a CENTERED chain - it grows half
+            // to each side (and its parent, when the chain fills it,
+            // grows with it).
+            let (sinistra, destra) = genitore.map_or((0.0, f64::INFINITY), |p| {
+                let ultimo = g.last().unwrap();
+                (
+                    g[0].x - (p.x + p.pad[3]),
+                    (p.x + p.lar - p.pad[1]) - (ultimo.x + ultimo.lar),
+                )
+            });
+            let centrata = (sinistra - destra).abs() <= 2.0;
+            let da_destra = !centrata && destra < sinistra;
+            let delte: Vec<f64> = g
+                .iter()
+                .map(|a| if porta(a) { delta(a) } else { 0.0 })
+                .collect();
+            let totale: f64 = delte.iter().sum();
+            if let (true, Some(p)) = (centrata && sinistra.abs() <= 2.0, genitore) {
+                esito.insert(p.id.clone(), (p.x - totale / 2.0, p.lar + totale));
+            }
             for (i, a) in g.iter().enumerate() {
-                let x = if da_destra {
+                let x = if centrata {
+                    a.x - totale / 2.0 + delte[..i].iter().sum::<f64>()
+                } else if da_destra {
                     a.x - delte[i..].iter().sum::<f64>()
                 } else {
                     a.x + delte[..i].iter().sum::<f64>()
                 };
                 esito.insert(a.id.clone(), (x, a.lar + delte[i]));
-                spostamenti.insert(a.id.clone(), x - a.x);
+                if porta(a) {
+                    spostamenti.insert(a.id.clone(), x - a.x);
+                }
             }
         }
     }
+    // The parts inside a door: before the label they ride its left
+    // edge, after the label its right edge.
     for a in censo {
-        if let Some(d) = spostamenti.get(&a.padre) {
-            esito.entry(a.id.clone()).or_insert((a.x + d, a.lar));
+        if let (Some(d), Some(porta)) = (
+            spostamenti.get(&a.padre),
+            censo.iter().find(|p| p.id == a.padre),
+        ) {
+            let dopo_etichetta = porta.testo_lar > 0.0 && a.x >= porta.testo_x + porta.testo_lar;
+            let (x_porta, w_porta) = esito[&porta.id];
+            let spost = if dopo_etichetta {
+                (x_porta + w_porta) - (porta.x + porta.lar)
+            } else {
+                *d
+            };
+            esito.entry(a.id.clone()).or_insert((a.x + spost, a.lar));
         }
     }
     esito
@@ -255,14 +335,14 @@ fn confronta(
     // R5, the DOOR LAW: a labelled control is sized by its label as
     // OUR fonts measure it (see `legge_porte`); its seat follows the
     // labels of the doors packed before it from the row's anchor. The
-    // parts inside a door (its icons) ride the door's shift. A pinned
-    // legacy door (the census width forced) still passes until R6.
+    // parts inside a door (its icons) ride the door's shift. R6: the
+    // law is the ONLY verdict - a door pinned to the census width fails.
     let (x_legge, lar_legge) = porte
         .get(&atteso.id)
         .copied()
         .unwrap_or((atteso.x, atteso.lar));
     let x_ok = |x: f64| (preso.left() as f64 - x).abs() <= toll_x;
-    if !x_ok(atteso.x) && !x_ok(x_legge) {
+    if !x_ok(x_legge) {
         errori.push(format!(
             "x {:.1} ≠ {:.1} (legge porte {:.1})",
             preso.left(),
@@ -271,7 +351,7 @@ fn confronta(
         ));
     }
     let lar_ok = |w: f64| (preso.width() as f64 - w).abs() <= toll_lar;
-    if !lar_ok(atteso.lar) && !lar_ok(lar_legge) {
+    if !lar_ok(lar_legge) {
         errori.push(format!(
             "larghezza {:.1} ≠ {:.1} (legge porte {:.1})",
             preso.width(),

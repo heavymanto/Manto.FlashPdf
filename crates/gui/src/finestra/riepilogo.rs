@@ -492,18 +492,20 @@ impl Finestra {
                         // 2.3.1.1.2): «Show 14
                         // documents», accent, at the
                         // right edge.
-                        let rett_link = egui::Rect::from_min_size(
-                            egui::pos2(
-                                rett_testata.right() - 18.0 - 125.03,
-                                rett_testata.top() + 12.5,
-                            ),
-                            egui::vec2(125.03, 16.0),
-                        );
+                        // R5: the link box IS its galley,
+                        // anchored 18 inside the right edge.
                         let gallea_link = galley_semplice(
                             ui,
                             self.tr.summary_show_n(mostra_link),
                             egui::FontId::new(13.0, egui::FontFamily::Proportional),
                             self.token.accent,
+                        );
+                        let rett_link = egui::Rect::from_min_size(
+                            egui::pos2(
+                                rett_testata.right() - 18.0 - gallea_link.size().x,
+                                rett_testata.top() + 12.5,
+                            ),
+                            egui::vec2(gallea_link.size().x, 16.0),
                         );
                         ui.painter().galley(
                             egui::pos2(

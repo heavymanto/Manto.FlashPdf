@@ -1,4 +1,4 @@
-hash dada8426646103d7
+hash ab535baca7377797
 mesh 49
 vertici 13170
 indici 36480

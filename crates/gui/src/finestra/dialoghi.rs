@@ -159,35 +159,32 @@ impl Finestra {
         }
         // The footer: Cancel and Remove from list.
         let rett_piede = self.piede_finestra_classica(ui, corpo_top + 82.0);
-        let risposta_resta = self.porta_finestra_classica(
+        let risposte = self.porte_del_piede(
             ui,
-            egui::Rect::from_min_size(
-                egui::pos2(rett_piede.left() + 223.78, rett_piede.top() + 13.0),
-                egui::vec2(83.03, 40.0),
-            ),
-            self.tr.cancel(),
-            self.token.card,
-            self.token.text,
-            Some(egui::Stroke::new(1.0_f32, self.token.border)),
-            true,
-            "4.1.3.1",
+            rett_piede,
+            &[
+                Porta::piede(
+                    "4.1.3.2",
+                    self.tr.confirm_remove_go(),
+                    self.token.accent,
+                    self.token.on_accent,
+                ),
+                Porta {
+                    pad: 18.0,
+                    bordo: Some(self.token.border),
+                    ..Porta::piede(
+                        "4.1.3.1",
+                        self.tr.cancel(),
+                        self.token.card,
+                        self.token.text,
+                    )
+                },
+            ],
         );
-        if risposta_resta.clicked() {
+        if risposte[1].clicked() {
             self.annulla_conferma();
         }
-        let risposta_via = self.porta_finestra_classica(
-            ui,
-            egui::Rect::from_min_size(
-                egui::pos2(rett_piede.left() + 316.81, rett_piede.top() + 13.0),
-                egui::vec2(145.19, 40.0),
-            ),
-            self.tr.confirm_remove_go(),
-            self.token.accent,
-            self.token.on_accent,
-            None,
-            true,
-            "4.1.3.2",
-        );
+        let risposta_via = &risposte[0];
         if risposta_via.clicked() {
             self.conferma_rimozione_lista();
         }
@@ -322,35 +319,32 @@ impl Finestra {
         // The footer: Cancel and Clear and convert
         // (at the loader seat - corpo 175).
         let rett_piede = self.piede_finestra_classica(ui, corpo_top + 175.0);
-        let risposta_resta = self.porta_finestra_classica(
+        let risposte = self.porte_del_piede(
             ui,
-            egui::Rect::from_min_size(
-                egui::pos2(rett_piede.left() + 216.58, rett_piede.top() + 13.0),
-                egui::vec2(83.03, 40.0),
-            ),
-            self.tr.cancel(),
-            self.token.card,
-            self.token.text,
-            Some(egui::Stroke::new(1.0_f32, self.token.border)),
-            true,
-            "4.1.3.1",
+            rett_piede,
+            &[
+                Porta::piede(
+                    "4.1.3.2",
+                    self.tr.confirm_clear_ok(),
+                    self.token.danger,
+                    self.token.on_accent,
+                ),
+                Porta {
+                    pad: 18.0,
+                    bordo: Some(self.token.border),
+                    ..Porta::piede(
+                        "4.1.3.1",
+                        self.tr.cancel(),
+                        self.token.card,
+                        self.token.text,
+                    )
+                },
+            ],
         );
-        if risposta_resta.clicked() {
+        if risposte[1].clicked() {
             self.annulla_conferma();
         }
-        let risposta_via = self.porta_finestra_classica(
-            ui,
-            egui::Rect::from_min_size(
-                egui::pos2(rett_piede.left() + 309.61, rett_piede.top() + 13.0),
-                egui::vec2(152.39, 40.0),
-            ),
-            self.tr.confirm_clear_ok(),
-            self.token.danger,
-            self.token.on_accent,
-            None,
-            true,
-            "4.1.3.2",
-        );
+        let risposta_via = &risposte[0];
         if risposta_via.clicked() {
             self.conferma_svuotamento(ctx);
         }
@@ -574,68 +568,33 @@ impl Finestra {
         // The footer: Cancel DISABLED, the busy danger
         // primary with the spinner.
         let rett_piede = self.piede_finestra_classica(ui, corpo_top + 175.0);
-        let _risposta_cancel = self.porta_finestra_classica(
+        self.porte_del_piede(
             ui,
-            egui::Rect::from_min_size(
-                egui::pos2(rett_piede.left() + 152.63, rett_piede.top() + 13.0),
-                egui::vec2(81.03, 40.0),
-            ),
-            self.tr.cancel(),
-            self.token.field,
-            self.token.faint,
-            Some(egui::Stroke::new(1.0_f32, self.token.border)),
-            false,
-            "4.1.3.1",
+            rett_piede,
+            &[
+                Porta {
+                    sinistra: Some(super::componenti::spinner),
+                    attiva: false,
+                    ..Porta::piede(
+                        "4.1.3.2",
+                        self.tr.moving_title(),
+                        self.token.danger,
+                        self.token.on_accent,
+                    )
+                },
+                Porta {
+                    pad: 17.0,
+                    forte: true,
+                    bordo: Some(self.token.border),
+                    attiva: false,
+                    ..Porta::piede(
+                        "4.1.3.1",
+                        self.tr.cancel(),
+                        self.token.field,
+                        self.token.faint,
+                    )
+                },
+            ],
         );
-        let rett_primaria = egui::Rect::from_min_size(
-            egui::pos2(rett_piede.left() + 243.66, rett_piede.top() + 13.0),
-            egui::vec2(218.34, 40.0),
-        );
-        {
-            let pittore = ui.painter();
-            pittore.rect_filled(rett_primaria, 8.0, self.token.danger);
-            let gallea_primaria = galley_semplice(
-                ui,
-                self.tr.moving_title().to_owned(),
-                egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
-                self.token.on_accent,
-            );
-            // The spinner rides BEFORE the word (census
-            // 4.1.3.2.1 at +16 of the door).
-            ui.ctx().request_repaint();
-            let centro_spin =
-                egui::pos2(rett_primaria.left() + 16.0 + 8.0, rett_primaria.center().y);
-            let istante = ui.ctx().input(|i| i.time) as f32;
-            let inizio = istante * 4.0;
-            let mut precedente: Option<egui::Pos2> = None;
-            for k in 0..=10 {
-                let angolo = inizio + (k as f32 / 10.0) * 4.4;
-                let punto = egui::pos2(
-                    centro_spin.x + angolo.cos() * 7.0,
-                    centro_spin.y + angolo.sin() * 7.0,
-                );
-                if let Some(prima) = precedente {
-                    pittore.line_segment(
-                        [prima, punto],
-                        egui::Stroke::new(2.6_f32, self.token.on_accent),
-                    );
-                }
-                precedente = Some(punto);
-            }
-            pittore.testo_centrato_v(
-                rett_primaria.left() + 16.0 + 16.0 + 6.0,
-                rett_primaria,
-                gallea_primaria,
-                self.token.on_accent,
-            );
-            crate::finestra::registro::registra("4.1.3.2", rett_primaria);
-            crate::finestra::registro::registra(
-                "4.1.3.2.1",
-                egui::Rect::from_center_size(
-                    egui::pos2(rett_primaria.left() + 16.0 + 8.0, rett_primaria.center().y),
-                    egui::vec2(16.0, 16.0),
-                ),
-            );
-        }
     }
 }

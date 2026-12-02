@@ -12,6 +12,6 @@
 854.56 18.00 Summary
 502.91 397.50 Drop Word documents here
 473.30 451.50 Single files or whole folders. Everything is converted locally by the Rust engine - thousands of .docx in a few seconds.
-603.29 531.00 Add documents
-786.10 531.00 Add folder
+602.88 531.00 Add documents
+787.59 531.00 Add folder
 620.69 585.00 Include subfolders when adding a folder

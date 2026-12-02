@@ -120,123 +120,57 @@ impl Finestra {
                         ),
                     );
                     ui.add_space(22.0);
-                    // The doors (mockup: 46 px tall, radius 10, the
-                    // stroke icons beside the words; the census
-                    // measures 20 of air on the first door, 22 on the
-                    // second, 10 between). ui.horizontal would NOT
-                    // center inside vertical_centered (Min
-                    // cross-align): the row is measured first,
-                    // allocated centered, then the two doors ride
-                    // pinned scopes.
-                    let misura_porta =
-                        |testo: &str, pad: f32, pad_destro: f32, semibold: bool| -> f32 {
-                            // The mirror MUST speak the same cut as the
-                            // door (a primary door wears SemiBold - the
-                            // Proportional mirror sized the row 4 short
-                            // and the doors overflowed their scopes).
-                            let gallea = galley_semplice(
-                                ui,
-                                testo.to_owned(),
-                                egui::FontId::new(
-                                    14.0,
-                                    if semibold {
-                                        egui::FontFamily::Name("Inter-SemiBold".into())
-                                    } else {
-                                        egui::FontFamily::Proportional
-                                    },
-                                ),
-                                Color32::WHITE,
-                            );
-                            (pad + 14.0 * 1.15 + 6.0 + gallea.size().x + pad_destro).max(52.0)
-                        };
-                    let largo_doc = misura_porta(self.tr.add_files(), 20.0, 20.0, true);
-                    let largo_cart = misura_porta(self.tr.add_folder(), 21.0, 22.4, false);
-                    let (rett_porte, _) = ui.allocate_exact_size(
-                        egui::vec2(largo_doc + 10.0 + largo_cart, 46.0),
-                        egui::Sense::hover(),
-                    );
-                    let r_doc = egui::Rect::from_min_size(
-                        rett_porte.left_top(),
-                        egui::vec2(largo_doc, 46.0),
-                    );
-                    let r_cart = egui::Rect::from_min_size(
-                        egui::pos2(r_doc.right() + 10.0, rett_porte.top()),
-                        egui::vec2(largo_cart, 46.0),
-                    );
-                    let porta_doc = ui
+                    // The doors (R5: `Porta` by rules - 46 tall,
+                    // pad 20 (+1 on the bordered one), the 16 px icon
+                    // at a gap of 8, the 14/600 label, 10 between),
+                    // centered as a group.
+                    let porta_doc = Porta {
+                        forte: true,
+                        sinistra: Some(tratto::documento_piu),
+                        lato_icona: 16.0,
+                        gap_sinistra: 8.0,
+                        pad: 20.0,
+                        altezza: 46.0,
+                        ..Porta::barra(
+                            "2.3.1",
+                            self.tr.add_files(),
+                            self.token.accent,
+                            self.token.on_accent,
+                        )
+                    };
+                    let porta_cart = Porta {
+                        id: "2.3.2",
+                        testo: self.tr.add_folder(),
+                        sinistra: Some(tratto::cartella_piu),
+                        pad: 21.0,
+                        fondo: self.token.card,
+                        bordo: Some(self.token.strong),
+                        colore: self.token.text,
+                        ..porta_doc
+                    };
+                    let largo = self.misura_porta(ui, &porta_doc)
+                        + 10.0
+                        + self.misura_porta(ui, &porta_cart);
+                    let (rett_porte, _) =
+                        ui.allocate_exact_size(egui::vec2(largo, 46.0), egui::Sense::hover());
+                    let (doc, cart) = ui
                         .scope_builder(
                             egui::UiBuilder::new()
-                                .max_rect(r_doc)
+                                .max_rect(rett_porte)
                                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
                             |ui| {
-                                self.porta_iconata_pad(
-                                    ui,
-                                    tratto::documento_piu,
-                                    self.tr.add_files(),
-                                    14.0,
-                                    46.0,
-                                    20.0,
-                                    20.0,
-                                    self.token.accent,
-                                    None,
-                                    true,
-                                )
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                (self.porta(ui, porta_doc), self.porta(ui, porta_cart))
                             },
                         )
                         .inner;
-                    crate::finestra::registro::registra("2.3.1", porta_doc.rect);
-                    crate::finestra::registro::registra(
-                        "2.3.1.1",
-                        egui::Rect::from_min_size(
-                            egui::pos2(
-                                porta_doc.rect.left() + 20.0,
-                                porta_doc.rect.center().y - 8.05,
-                            ),
-                            egui::vec2(16.1, 16.1),
-                        ),
-                    );
-                    if porta_doc.clicked() {
+                    if doc.clicked() {
                         self.aggiungi_file();
                     }
-                    let porta_cart = ui
-                        .scope_builder(
-                            egui::UiBuilder::new()
-                                .max_rect(r_cart)
-                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                            |ui| {
-                                self.porta_iconata_pad(
-                                    ui,
-                                    tratto::cartella_piu,
-                                    self.tr.add_folder(),
-                                    14.0,
-                                    46.0,
-                                    21.0,
-                                    22.4,
-                                    self.token.card,
-                                    Some(egui::Stroke::new(1.0_f32, self.token.strong)),
-                                    true,
-                                )
-                            },
-                        )
-                        .inner;
-                    crate::finestra::registro::registra("2.3.2", porta_cart.rect);
-                    crate::finestra::registro::registra(
-                        "2.3.2.1",
-                        egui::Rect::from_min_size(
-                            egui::pos2(
-                                porta_cart.rect.left() + 21.0,
-                                porta_cart.rect.center().y - 8.05,
-                            ),
-                            egui::vec2(16.1, 16.1),
-                        ),
-                    );
-                    if porta_cart.clicked() {
+                    if cart.clicked() {
                         self.aggiungi_cartella();
                     }
-                    crate::finestra::registro::registra(
-                        "2.3",
-                        egui::Rect::from_min_max(r_doc.left_top(), r_cart.right_bottom()),
-                    );
+                    crate::finestra::registro::registra("2.3", rett_porte);
                     ui.add_space(22.0);
                     // The subfolders checkbox (census 2.4: a 16x16
                     // box, 10 of gap, the label muted at 12.5 - our

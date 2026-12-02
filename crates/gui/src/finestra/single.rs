@@ -94,81 +94,55 @@ impl Finestra {
                 // card at 24,181): origine IS the census header
                 // corner, every offset below speaks it.
                 let origine = ui.cursor().min;
-                let pittore = ui.painter();
                 // ===== The header (census 2.2.1.1): 59 tall. =====
                 crate::finestra::registro::registra(
                     "2.2.1.1",
                     egui::Rect::from_min_size(origine, egui::vec2(largo_interno, 59.0)),
                 );
-                // The input doors (census 2.2.1.1.1/.2): 34 tall on
-                // field, radius 8, the 15 px icon at +13 and the
-                // word at +34 - MANUAL paint, the census widths
-                // pinned (a Button would floor at its own padding
-                // law).
-                let porte = [
-                    (
-                        "2.2.1.1.1",
-                        "2.2.1.1.1.1",
-                        tratto::piu as fn(&egui::Painter, egui::Rect, Color32),
-                        self.tr.add_files(),
-                        145.19_f32,
-                    ),
-                    (
-                        "2.2.1.1.2",
-                        "2.2.1.1.2.1",
-                        tratto::cartella as fn(&egui::Painter, egui::Rect, Color32),
-                        self.tr.add_folder(),
-                        112.08_f32,
-                    ),
-                ];
-                let mut x_porta = origine.x + 14.0;
-                for (i, (id_porta, id_icona, icona, etichetta, largo_porta)) in
-                    porte.into_iter().enumerate()
-                {
-                    let rett_porta = egui::Rect::from_min_size(
-                        egui::pos2(x_porta, origine.y + 12.0),
-                        egui::vec2(largo_porta, 34.0),
-                    );
-                    pittore.rect_filled(rett_porta, 8.0, self.token.field);
-                    pittore.rect_stroke(
-                        rett_porta,
-                        8.0,
-                        egui::Stroke::new(1.0_f32, self.token.border),
-                        egui::StrokeKind::Inside,
-                    );
-                    let rett_icona = egui::Rect::from_min_size(
-                        egui::pos2(rett_porta.left() + 13.0, rett_porta.top() + 9.5),
-                        egui::vec2(15.0, 15.0),
-                    );
-                    icona(pittore, rett_icona, self.token.text);
-                    let gallea_porta = galley_semplice(
-                        ui,
-                        etichetta.to_owned(),
-                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                        self.token.text,
-                    );
-                    pittore.galley(
-                        egui::pos2(rett_porta.left() + 34.0, rett_porta.top() + 9.0),
-                        gallea_porta,
-                        self.token.text,
-                    );
-                    crate::finestra::registro::registra(id_porta, rett_porta);
-                    crate::finestra::registro::registra(id_icona, rett_icona);
-                    if ui
-                        .interact(
-                            rett_porta,
-                            egui::Id::new("porta-lista").with(i),
-                            egui::Sense::click(),
-                        )
-                        .clicked()
-                    {
-                        porta_premuta = Some(i as u8);
-                    }
-                    x_porta += largo_porta + 8.0;
+                // The input doors (R5: `Porta` - 34 tall on field,
+                // radius 8, pad 13 (12 + the border), the 15 px icon
+                // at a gap of 6, the 13 px label, 8 between).
+                let porta_lista = |id, testo, icona: super::componenti::Tratto| Porta {
+                    sinistra: Some(icona),
+                    lato_icona: 15.0,
+                    pad: 13.0,
+                    altezza: 34.0,
+                    raggio: 8.0,
+                    corpo: 13.0,
+                    bordo: Some(self.token.border),
+                    ..Porta::barra(id, testo, self.token.field, self.token.text)
+                };
+                // A child ui that does NOT move the parent cursor (the
+                // header owns its height below).
+                let mut riga_porte = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(egui::Rect::from_min_size(
+                            egui::pos2(origine.x + 14.0, origine.y + 12.0),
+                            egui::vec2(largo_interno, 34.0),
+                        ))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                riga_porte.spacing_mut().item_spacing.x = 8.0;
+                let risposta_file = self.porta(
+                    &mut riga_porte,
+                    porta_lista("2.2.1.1.1", self.tr.add_files(), tratto::piu),
+                );
+                let risposta_cartella = self.porta(
+                    &mut riga_porte,
+                    porta_lista("2.2.1.1.2", self.tr.add_folder(), tratto::cartella),
+                );
+                if risposta_file.clicked() {
+                    porta_premuta = Some(0);
                 }
-                // The hairline (census 2.2.1.1.3): 1x22.
+                if risposta_cartella.clicked() {
+                    porta_premuta = Some(1);
+                }
+                let pittore = ui.painter().clone();
+                let pittore = &pittore;
+                // The hairline (census 2.2.1.1.3): 1x22, 12 after the
+                // doors.
                 let rett_filo = egui::Rect::from_min_size(
-                    egui::pos2(origine.x + 291.27, origine.y + 18.0),
+                    egui::pos2(risposta_cartella.rect.right() + 12.0, origine.y + 18.0),
                     egui::vec2(1.0, 22.0),
                 );
                 pittore.rect_filled(rett_filo, 0.0, self.token.border);
@@ -178,7 +152,7 @@ impl Finestra {
                 // count speaks in warn (the census badge .6.1). The
                 // FAILED pill hides at zero (the census 06 carries
                 // four: no failure speaks mid-run).
-                let mut x_pillola = origine.x + 304.27;
+                let mut x_pillola = rett_filo.right() + 12.0;
                 for filtro in FiltroStato::ALL {
                     let conteggio = self.conteggio(filtro);
                     if matches!(filtro, FiltroStato::Failed) && conteggio == 0 {
@@ -206,7 +180,7 @@ impl Finestra {
                     // weight.
                     let gallea_parola = galley_semplice(
                         ui,
-                        self.tr.pill(filtro).to_owned(),
+                        format!("{} ", self.tr.pill(filtro)),
                         egui::FontId::new(12.0, famiglia.clone()),
                         colore_testo,
                     );
@@ -235,13 +209,8 @@ impl Finestra {
                         formato_conto,
                     );
                     let gallea_pillola = ui.fonts(|fonti| fonti.layout_job(lavoro));
-                    // The census pill (D1): the width = the text
-                    // galley at the STATE weight + the census
-                    // padding, calibrated on the browser residual -
-                    // our galley runs ~0.6-1.0 wider than the
-                    // census textRect, a hair more at the SemiBold
-                    // (the old law spoke the Regular + 19.5).
-                    let largo_pillola = gallea_pillola.size().x + if attivo { 19.0 } else { 18.8 };
+                    // The pill (R5): pad 10 + the text run + pad 10.
+                    let largo_pillola = gallea_pillola.size().x + 20.0;
                     let rett_pillola = egui::Rect::from_min_size(
                         egui::pos2(x_pillola, origine.y + 14.0),
                         egui::vec2(largo_pillola, 30.0),
@@ -284,7 +253,7 @@ impl Finestra {
                             "2.2.1.1.6.1",
                             egui::Rect::from_min_size(
                                 egui::pos2(
-                                    rett_pillola.left() + 12.0 + gallea_parola.size().x,
+                                    rett_pillola.left() + 10.0 + gallea_parola.size().x,
                                     rett_pillola.top() + 7.5,
                                 ),
                                 egui::vec2(gallea_conto.size().x, 15.0),
