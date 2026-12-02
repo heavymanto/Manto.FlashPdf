@@ -263,13 +263,9 @@ impl Finestra {
                             13.0,
                             egui::FontFamily::Name("Inter-SemiBold".into()),
                         );
-                        let nome = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                crate::texts::app_name().to_owned(),
+                        let nome = galley_semplice(ui, crate::texts::app_name().to_owned(),
                                 font,
-                                self.token.text,
-                            )
-                        });
+                                self.token.text);
                         // The census 1.1.1: 142.86 wide - our
                         // SemiBold 13 measures ~2 wider than the
                         // mockup's, the trailing pad shrinks to 6 to
@@ -447,16 +443,12 @@ impl Finestra {
                         // edge bounds the center.
                         let (rett, risposta_lingua) = {
                             let codice = self.tr.lang().code().to_uppercase();
-                            let gallea = ui.fonts(|fonti| {
-                                fonti.layout_no_wrap(
-                                    codice,
+                            let gallea = galley_semplice(ui, codice,
                                     egui::FontId::new(
                                         12.0,
                                         egui::FontFamily::Name("Inter-SemiBold".into()),
                                     ),
-                                    self.token.text,
-                                )
-                            });
+                                    self.token.text);
                             let largo_lingua = 10.0 + gallea.size().x + 6.0 + 12.0 + 8.0;
                             let (rett, risposta) = ui.allocate_exact_size(
                                 egui::vec2(largo_lingua, 34.0),

@@ -141,13 +141,12 @@ impl Finestra {
                         egui::vec2(15.0, 15.0),
                     );
                     icona(pittore, rett_icona, self.token.text);
-                    let gallea_porta = ui.fonts(|fonti| {
-                        fonti.layout_no_wrap(
-                            etichetta.to_owned(),
-                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                            self.token.text,
-                        )
-                    });
+                    let gallea_porta = galley_semplice(
+                        ui,
+                        etichetta.to_owned(),
+                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                        self.token.text,
+                    );
                     pittore.galley(
                         egui::pos2(rett_porta.left() + 34.0, rett_porta.top() + 9.0),
                         gallea_porta,
@@ -205,13 +204,12 @@ impl Finestra {
                     // The word galley on its own: the census badge
                     // seat speaks the word width at the state
                     // weight.
-                    let gallea_parola = ui.fonts(|fonti| {
-                        fonti.layout_no_wrap(
-                            self.tr.pill(filtro).to_owned(),
-                            egui::FontId::new(12.0, famiglia.clone()),
-                            colore_testo,
-                        )
-                    });
+                    let gallea_parola = galley_semplice(
+                        ui,
+                        self.tr.pill(filtro).to_owned(),
+                        egui::FontId::new(12.0, famiglia.clone()),
+                        colore_testo,
+                    );
                     let mut lavoro = egui::text::LayoutJob::default();
                     let formato = egui::TextFormat {
                         font_id: egui::FontId::new(12.0, famiglia.clone()),
@@ -276,13 +274,12 @@ impl Finestra {
                         // speaks the browser residual: the census
                         // word textRect runs ~2 wider than our
                         // galley of the same face.
-                        let gallea_conto = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                crate::texts::migliaia(conteggio),
-                                egui::FontId::new(12.0, famiglia),
-                                self.token.warn,
-                            )
-                        });
+                        let gallea_conto = galley_semplice(
+                            ui,
+                            crate::texts::migliaia(conteggio),
+                            egui::FontId::new(12.0, famiglia),
+                            self.token.warn,
+                        );
                         crate::finestra::registro::registra(
                             "2.2.1.1.6.1",
                             egui::Rect::from_min_size(
@@ -419,13 +416,12 @@ impl Finestra {
                         egui::pos2(origine.x + dx, origine.y + 59.0),
                         egui::vec2(largo_col, 33.5),
                     );
-                    let gallea_colonna = ui.fonts(|fonti| {
-                        fonti.layout_no_wrap(
-                            titolo,
-                            egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                            self.token.muted,
-                        )
-                    });
+                    let gallea_colonna = galley_semplice(
+                        ui,
+                        titolo,
+                        egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                        self.token.muted,
+                    );
                     let x_testo = if a_destra {
                         rett_colonna.right() - 16.0 - gallea_colonna.size().x
                     } else {
@@ -1010,13 +1006,12 @@ impl Finestra {
                                     Some(n) => self.tr.status_converting_threads(n),
                                     None => self.tr.row_working().to_owned(),
                                 };
-                                let gallea_status = ui.fonts(|fonti| {
-                                    fonti.layout_no_wrap(
-                                        testo_status.clone(),
-                                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                        self.token.muted,
-                                    )
-                                });
+                                let gallea_status = galley_semplice(
+                                    ui,
+                                    testo_status.clone(),
+                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                    self.token.muted,
+                                );
                                 let risposta_status = ui.label(
                                     egui::RichText::new(testo_status)
                                         .size(13.0)
@@ -1048,13 +1043,12 @@ impl Finestra {
                                     self.tr.bottom_completed(),
                                     self.tr.bottom_pdfs(fatti, &tempo)
                                 );
-                                let gallea_fatto = ui.fonts(|fonti| {
-                                    fonti.layout_no_wrap(
-                                        testo,
-                                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                        self.token.muted,
-                                    )
-                                });
+                                let gallea_fatto = galley_semplice(
+                                    ui,
+                                    testo,
+                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                    self.token.muted,
+                                );
                                 let largo_fatto = gallea_fatto.size().x;
                                 tratto::spunta(
                                     ui.painter(),
@@ -1148,16 +1142,12 @@ impl Finestra {
                                             egui::Stroke::new(1.0_f32, self.token.border),
                                             egui::StrokeKind::Inside,
                                         );
-                                        let gallea = ui.fonts(|fonti| {
-                                            fonti.layout_no_wrap(
-                                                self.tr.bottom_converting(percen),
-                                                egui::FontId::new(
-                                                    14.0,
-                                                    egui::FontFamily::Proportional,
-                                                ),
-                                                self.token.faint,
-                                            )
-                                        });
+                                        let gallea = galley_semplice(
+                                            ui,
+                                            self.tr.bottom_converting(percen),
+                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                                            self.token.faint,
+                                        );
                                         pittore.galley(
                                             egui::pos2(
                                                 rett_primaria.center().x - gallea.size().x / 2.0,
@@ -1185,16 +1175,12 @@ impl Finestra {
                                             egui::Stroke::new(1.0_f32, self.token.border),
                                             egui::StrokeKind::Inside,
                                         );
-                                        let gallea = ui.fonts(|fonti| {
-                                            fonti.layout_no_wrap(
-                                                self.tr.cancel().to_owned(),
-                                                egui::FontId::new(
-                                                    14.0,
-                                                    egui::FontFamily::Proportional,
-                                                ),
-                                                self.token.faint,
-                                            )
-                                        });
+                                        let gallea = galley_semplice(
+                                            ui,
+                                            self.tr.cancel().to_owned(),
+                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                                            self.token.faint,
+                                        );
                                         pittore.galley(
                                             egui::pos2(
                                                 rett_cancel.center().x - gallea.size().x / 2.0,
@@ -1239,16 +1225,15 @@ impl Finestra {
                                             egui::vec2(16.0, 16.0),
                                         );
                                         tratto::piu(pittore, rett_piu, self.token.on_accent);
-                                        let gallea_batch = ui.fonts(|fonti| {
-                                            fonti.layout_no_wrap(
-                                                self.tr.action_new_batch().to_owned(),
-                                                egui::FontId::new(
-                                                    14.0,
-                                                    egui::FontFamily::Name("Inter-SemiBold".into()),
-                                                ),
-                                                self.token.on_accent,
-                                            )
-                                        });
+                                        let gallea_batch = galley_semplice(
+                                            ui,
+                                            self.tr.action_new_batch().to_owned(),
+                                            egui::FontId::new(
+                                                14.0,
+                                                egui::FontFamily::Name("Inter-SemiBold".into()),
+                                            ),
+                                            self.token.on_accent,
+                                        );
                                         pittore.galley(
                                             egui::pos2(
                                                 rett_piu.right() + 6.0,
@@ -1277,16 +1262,12 @@ impl Finestra {
                                             egui::Stroke::new(1.0_f32, self.token.border),
                                             egui::StrokeKind::Inside,
                                         );
-                                        let gallea_ancora = ui.fonts(|fonti| {
-                                            fonti.layout_no_wrap(
-                                                self.tr.convert_again().to_owned(),
-                                                egui::FontId::new(
-                                                    14.0,
-                                                    egui::FontFamily::Proportional,
-                                                ),
-                                                self.token.text,
-                                            )
-                                        });
+                                        let gallea_ancora = galley_semplice(
+                                            ui,
+                                            self.tr.convert_again().to_owned(),
+                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                                            self.token.text,
+                                        );
                                         pittore.galley(
                                             egui::pos2(
                                                 rett_ancora.center().x
@@ -1325,16 +1306,12 @@ impl Finestra {
                                             egui::vec2(16.0, 16.0),
                                         );
                                         tratto::cartella(pittore, rett_cartella, self.token.text);
-                                        let gallea_apri = ui.fonts(|fonti| {
-                                            fonti.layout_no_wrap(
-                                                self.tr.action_open_output().to_owned(),
-                                                egui::FontId::new(
-                                                    14.0,
-                                                    egui::FontFamily::Proportional,
-                                                ),
-                                                self.token.text,
-                                            )
-                                        });
+                                        let gallea_apri = galley_semplice(
+                                            ui,
+                                            self.tr.action_open_output().to_owned(),
+                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                                            self.token.text,
+                                        );
                                         pittore.galley(
                                             egui::pos2(
                                                 rett_cartella.right() + 7.0,
@@ -1364,16 +1341,12 @@ impl Finestra {
                                             egui::Stroke::new(1.0_f32, self.token.border),
                                             egui::StrokeKind::Inside,
                                         );
-                                        let gallea_report = ui.fonts(|fonti| {
-                                            fonti.layout_no_wrap(
-                                                self.tr.action_export_report().to_owned(),
-                                                egui::FontId::new(
-                                                    14.0,
-                                                    egui::FontFamily::Proportional,
-                                                ),
-                                                self.token.text,
-                                            )
-                                        });
+                                        let gallea_report = galley_semplice(
+                                            ui,
+                                            self.tr.action_export_report().to_owned(),
+                                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                                            self.token.text,
+                                        );
                                         pittore.galley(
                                             egui::pos2(
                                                 rett_report.center().x

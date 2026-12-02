@@ -71,13 +71,12 @@ impl Finestra {
                     ui.add_space(22.0);
                     // The title (census 2.2.1: the BOX is 520 wide,
                     // the word centers in it, 39 tall).
-                    let gallea_titolo = ui.fonts(|fonti| {
-                        fonti.layout_no_wrap(
-                            self.tr.drop_title().to_owned(),
-                            egui::FontId::new(32.0, egui::FontFamily::Name("Inter-Bold".into())),
-                            self.token.text,
-                        )
-                    });
+                    let gallea_titolo = galley_semplice(
+                        ui,
+                        self.tr.drop_title().to_owned(),
+                        egui::FontId::new(32.0, egui::FontFamily::Name("Inter-Bold".into())),
+                        self.token.text,
+                    );
                     let (rett_titolo, _) = ui.allocate_exact_size(
                         egui::vec2(520.0, gallea_titolo.size().y),
                         egui::Sense::hover(),
@@ -135,20 +134,19 @@ impl Finestra {
                             // door (a primary door wears SemiBold - the
                             // Proportional mirror sized the row 4 short
                             // and the doors overflowed their scopes).
-                            let gallea = ui.fonts(|fonti| {
-                                fonti.layout_no_wrap(
-                                    testo.to_owned(),
-                                    egui::FontId::new(
-                                        14.0,
-                                        if semibold {
-                                            egui::FontFamily::Name("Inter-SemiBold".into())
-                                        } else {
-                                            egui::FontFamily::Proportional
-                                        },
-                                    ),
-                                    Color32::WHITE,
-                                )
-                            });
+                            let gallea = galley_semplice(
+                                ui,
+                                testo.to_owned(),
+                                egui::FontId::new(
+                                    14.0,
+                                    if semibold {
+                                        egui::FontFamily::Name("Inter-SemiBold".into())
+                                    } else {
+                                        egui::FontFamily::Proportional
+                                    },
+                                ),
+                                Color32::WHITE,
+                            );
                             (pad + 14.0 * 1.15 + 6.0 + gallea.size().x + pad_destro).max(52.0)
                         };
                     let largo_doc = misura_porta(self.tr.add_files(), 20.0, 20.0, true);
@@ -244,13 +242,12 @@ impl Finestra {
                     // box, 10 of gap, the label muted at 12.5 - our
                     // Inter cut runs ~4% wider than the mockup's,
                     // the size lands the census row of 271.16).
-                    let gallea = ui.fonts(|fonti| {
-                        fonti.layout_no_wrap(
-                            self.tr.include_subfolders().to_owned(),
-                            egui::FontId::new(12.5, egui::FontFamily::Proportional),
-                            self.token.muted,
-                        )
-                    });
+                    let gallea = galley_semplice(
+                        ui,
+                        self.tr.include_subfolders().to_owned(),
+                        egui::FontId::new(12.5, egui::FontFamily::Proportional),
+                        self.token.muted,
+                    );
                     let largo_riga = 16.0 + 20.0 + gallea.size().x;
                     let (rett_riga, risposta_riga) =
                         ui.allocate_exact_size(egui::vec2(largo_riga, 16.0), egui::Sense::click());

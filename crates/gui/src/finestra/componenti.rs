@@ -90,7 +90,7 @@ impl Finestra {
             egui::FontFamily::Proportional
         };
         let font = egui::FontId::new(corpo, famiglia);
-        let gallea = ui.fonts(|fonti| fonti.layout_no_wrap(testo.to_owned(), font, colore_testo));
+        let gallea = galley_semplice(ui, testo.to_owned(), font, colore_testo);
         let lato_icona = corpo * 1.15;
         let larghezza = pad_x + lato_icona + 6.0 + gallea.size().x + pad_destro;
         let (rett, risposta) = ui.allocate_exact_size(
@@ -170,13 +170,12 @@ impl Finestra {
             egui::vec2(18.0, 18.0),
         );
         icona(pittore, rett_icona, colore_icona);
-        let gallea_titolo = ui.fonts(|fonti| {
-            fonti.layout_no_wrap(
-                titolo.to_owned(),
-                egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
-                self.token.text,
-            )
-        });
+        let gallea_titolo = galley_semplice(
+            ui,
+            titolo.to_owned(),
+            egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
+            self.token.text,
+        );
         pittore.galley(
             egui::pos2(origine.x + 44.0, origine.y + 14.0),
             gallea_titolo,
@@ -273,13 +272,12 @@ impl Finestra {
         if let Some(tratto) = bordo {
             pittore.rect_stroke(rett, 8.0, tratto, egui::StrokeKind::Inside);
         }
-        let gallea = ui.fonts(|fonti| {
-            fonti.layout_no_wrap(
-                testo.to_owned(),
-                egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
-                colore_testo,
-            )
-        });
+        let gallea = galley_semplice(
+            ui,
+            testo.to_owned(),
+            egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
+            colore_testo,
+        );
         pittore.galley(
             egui::pos2(
                 rett.center().x - gallea.size().x / 2.0,
@@ -313,13 +311,12 @@ impl Finestra {
         // rides the caller: the step-1 bar numbers the state 3.1
         // (C1, CLAUDE 14:17 - the Back door left), every other
         // step speaks 3.2.
-        let gallea = ui.fonts(|fonti| {
-            fonti.layout_no_wrap(
-                testo.to_owned(),
-                egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                self.token.muted,
-            )
-        });
+        let gallea = galley_semplice(
+            ui,
+            testo.to_owned(),
+            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+            self.token.muted,
+        );
         let (rett, risposta) = ui.allocate_exact_size(gallea.size(), egui::Sense::hover());
         ui.painter()
             .galley(rett.left_top(), gallea, self.token.muted);
@@ -350,13 +347,12 @@ impl Finestra {
         } else {
             egui::FontFamily::Proportional
         };
-        let gallea = ui.fonts(|fonti| {
-            fonti.layout_no_wrap(
-                self.tr.nav_next().to_owned(),
-                egui::FontId::new(14.0, famiglia),
-                colore,
-            )
-        });
+        let gallea = galley_semplice(
+            ui,
+            self.tr.nav_next().to_owned(),
+            egui::FontId::new(14.0, famiglia),
+            colore,
+        );
         let largo = 17.0 + gallea.size().x + 6.0 + 16.1 + 17.0;
         let (rett, risposta) = ui.allocate_exact_size(
             egui::vec2(largo, 44.0),
@@ -414,13 +410,12 @@ impl Finestra {
             // Light and Dark), radius 6, padding 6/10, Inter 400
             // 12 in #F1F3F7, the soft shadow 0 4 12, right-aligned
             // to the door's right edge with 8 of air above it.
-            let gallea_tip = ui.fonts(|fonti| {
-                fonti.layout_no_wrap(
-                    tooltip.to_owned(),
-                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                    Color32::from_rgb(241, 243, 247),
-                )
-            });
+            let gallea_tip = galley_semplice(
+                ui,
+                tooltip.to_owned(),
+                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                Color32::from_rgb(241, 243, 247),
+            );
             let rett_tip = egui::Rect::from_min_size(
                 egui::pos2(
                     rett.right() - gallea_tip.size().x - 20.0,
@@ -449,5 +444,53 @@ impl Finestra {
             );
         }
         risposta
+    }
+
+    /// The veil of the modal dialogs (census 4): the whole window,
+    /// title bar included, dimmed; it swallows every click below.
+    pub(super) fn velo_modale(&self, ctx: &Context) {
+        let schermo = ctx.screen_rect();
+        egui::Area::new(egui::Id::new("velario"))
+            .order(egui::Order::Middle)
+            .fixed_pos(schermo.min)
+            .interactable(true)
+            .show(ctx, |ui| {
+                let (rett, _) = ui.allocate_exact_size(schermo.size(), egui::Sense::click());
+                ui.painter().rect_filled(
+                    rett,
+                    0.0,
+                    Color32::from_rgba_unmultiplied(21, 23, 28, 115),
+                );
+                crate::finestra::registro::registra("4", rett);
+            });
+    }
+
+    /// The classic modal window (C4): 480 wide, radius 12, no padding
+    /// (header, body and footer own their chrome). ONE egui id for the
+    /// confirm and the move, so the ask morphs into the progress; the
+    /// anchor carries the header drag.
+    pub(super) fn finestra_modale(&self) -> egui::Window<'static> {
+        egui::Window::new("conferma")
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .min_width(480.0)
+            .anchor(
+                egui::Align2::CENTER_CENTER,
+                [self.trascina_modale.x, self.trascina_modale.y],
+            )
+            .frame(
+                egui::Frame::NONE
+                    .fill(self.token.card)
+                    .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                    .corner_radius(12.0)
+                    .shadow(egui::Shadow {
+                        offset: [0, 10],
+                        blur: 40,
+                        spread: 0,
+                        color: Color32::from_rgba_unmultiplied(16, 24, 40, 71),
+                    })
+                    .inner_margin(egui::Margin::same(0)),
+            )
     }
 }

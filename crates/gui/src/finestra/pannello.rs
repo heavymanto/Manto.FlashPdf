@@ -61,16 +61,15 @@ impl Finestra {
                         ui.set_max_width(largo);
                         // The title (census 2.2.1): 20 tall (19 on
                         // the single screen).
-                        let gallea_titolo = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                self.tr.output_title().to_owned(),
-                                egui::FontId::new(
-                                    16.0,
-                                    egui::FontFamily::Name("Inter-SemiBold".into()),
-                                ),
-                                self.token.text,
-                            )
-                        });
+                        let gallea_titolo = galley_semplice(
+                            ui,
+                            self.tr.output_title().to_owned(),
+                            egui::FontId::new(
+                                16.0,
+                                egui::FontFamily::Name("Inter-SemiBold".into()),
+                            ),
+                            self.token.text,
+                        );
                         ui.painter().galley(
                             egui::pos2(origine.x, origine.y + 10.0 - gallea_titolo.size().y / 2.0),
                             gallea_titolo,
@@ -86,13 +85,12 @@ impl Finestra {
                         // The Mode group (census 2.2.2): the caption
                         // at +40, two 64-tall radio rows.
                         let y_modalita = origine.y + if single { 35.0 } else { 40.0 };
-                        let gallea_modalita = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                self.tr.output_mode().to_owned(),
-                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                                self.token.muted,
-                            )
-                        });
+                        let gallea_modalita = galley_semplice(
+                            ui,
+                            self.tr.output_mode().to_owned(),
+                            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                            self.token.muted,
+                        );
                         ui.painter().galley(
                             egui::pos2(
                                 origine.x,
@@ -174,16 +172,15 @@ impl Finestra {
                                 },
                                 self.unione == *unito,
                             );
-                            let gallea_titolo = ui.fonts(|fonti| {
-                                fonti.layout_no_wrap(
-                                    titolo.to_string(),
-                                    egui::FontId::new(
-                                        13.0,
-                                        egui::FontFamily::Name("Inter-SemiBold".into()),
-                                    ),
-                                    self.token.text,
-                                )
-                            });
+                            let gallea_titolo = galley_semplice(
+                                ui,
+                                titolo.to_string(),
+                                egui::FontId::new(
+                                    13.0,
+                                    egui::FontFamily::Name("Inter-SemiBold".into()),
+                                ),
+                                self.token.text,
+                            );
                             pittore.galley(
                                 egui::pos2(
                                     rett_riga.left() + if single { 39.0 } else { 43.0 },
@@ -193,13 +190,12 @@ impl Finestra {
                                 gallea_titolo,
                                 self.token.text,
                             );
-                            let gallea_desc = ui.fonts(|fonti| {
-                                fonti.layout_no_wrap(
-                                    descrizione.to_string(),
-                                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                                    self.token.muted,
-                                )
-                            });
+                            let gallea_desc = galley_semplice(
+                                ui,
+                                descrizione.to_string(),
+                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                self.token.muted,
+                            );
                             pittore.galley(
                                 egui::pos2(
                                     rett_riga.left() + if single { 39.0 } else { 43.0 },
@@ -266,13 +262,12 @@ impl Finestra {
                         // The Destination group (census 2.2.3): the
                         // caption at +219, the field at +242.
                         let y_destinazione = origine.y + if single { 202.0 } else { 219.0 };
-                        let gallea_dest = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                self.tr.output_destination().to_owned(),
-                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                                self.token.muted,
-                            )
-                        });
+                        let gallea_dest = galley_semplice(
+                            ui,
+                            self.tr.output_destination().to_owned(),
+                            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                            self.token.muted,
+                        );
                         ui.painter().galley(
                             egui::pos2(
                                 origine.x,
@@ -339,13 +334,12 @@ impl Finestra {
                                 ),
                                 egui::vec2(if single { 159.41 } else { 167.36 }, 14.0),
                             );
-                            let gallea_percorso = ui.fonts(|fonti| {
-                                fonti.layout_no_wrap(
-                                    percorso.clone(),
-                                    egui::FontId::new(14.0, egui::FontFamily::Monospace),
-                                    self.token.text,
-                                )
-                            });
+                            let gallea_percorso = galley_semplice(
+                                ui,
+                                percorso.clone(),
+                                egui::FontId::new(14.0, egui::FontFamily::Monospace),
+                                self.token.text,
+                            );
                             let x = if gallea_percorso.size().x > rett_percorso.width() {
                                 rett_percorso.right() - gallea_percorso.size().x
                             } else {
@@ -393,13 +387,12 @@ impl Finestra {
                                 egui::Stroke::new(1.0_f32, self.token.border),
                                 egui::StrokeKind::Inside,
                             );
-                            let gallea_scegli = ui.fonts(|fonti| {
-                                fonti.layout_no_wrap(
-                                    self.tr.action_choose().to_owned(),
-                                    egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                                    self.token.text,
-                                )
-                            });
+                            let gallea_scegli = galley_semplice(
+                                ui,
+                                self.tr.action_choose().to_owned(),
+                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                self.token.text,
+                            );
                             pittore.galley(
                                 egui::pos2(
                                     rett_scegli.center().x - gallea_scegli.size().x / 2.0,
@@ -433,13 +426,12 @@ impl Finestra {
                         // The Existing files group (census 2.2.4):
                         // the caption at +304, two 33-tall rows.
                         let y_esistenti = origine.y + if single { 283.0 } else { 304.0 };
-                        let gallea_esistenti = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                self.tr.existing_title().to_owned(),
-                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                                self.token.muted,
-                            )
-                        });
+                        let gallea_esistenti = galley_semplice(
+                            ui,
+                            self.tr.existing_title().to_owned(),
+                            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                            self.token.muted,
+                        );
                         ui.painter().galley(
                             egui::pos2(
                                 origine.x,
@@ -551,13 +543,12 @@ impl Finestra {
                             } else {
                                 self.token.faint
                             };
-                            let gallea_titolo = ui.fonts(|fonti| {
-                                fonti.layout_no_wrap(
-                                    titolo.to_string(),
-                                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                                    colore_titolo,
-                                )
-                            });
+                            let gallea_titolo = galley_semplice(
+                                ui,
+                                titolo.to_string(),
+                                egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                colore_titolo,
+                            );
                             pittore.galley(
                                 egui::pos2(
                                     rett_riga.left() + 28.0,

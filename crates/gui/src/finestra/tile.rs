@@ -183,13 +183,12 @@ impl Finestra {
                             egui::Sense::hover(),
                         );
                         let pittore = ui.painter();
-                        let gallea_numero = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                numero.clone(),
-                                egui::FontId::new(24.0, egui::FontFamily::Monospace),
-                                self.token.text,
-                            )
-                        });
+                        let gallea_numero = galley_semplice(
+                            ui,
+                            numero.clone(),
+                            egui::FontId::new(24.0, egui::FontFamily::Monospace),
+                            self.token.text,
+                        );
                         pittore.galley(
                             egui::pos2(
                                 rett_numero.left(),
@@ -199,13 +198,12 @@ impl Finestra {
                             self.token.text,
                         );
                         if !coda.is_empty() {
-                            let gallea_coda = ui.fonts(|fonti| {
-                                fonti.layout_no_wrap(
-                                    coda.clone(),
-                                    egui::FontId::new(16.0, egui::FontFamily::Monospace),
-                                    self.token.muted,
-                                )
-                            });
+                            let gallea_coda = galley_semplice(
+                                ui,
+                                coda.clone(),
+                                egui::FontId::new(16.0, egui::FontFamily::Monospace),
+                                self.token.muted,
+                            );
                             // The census coda box: 19 tall, as wide
                             // as its characters × the 16 px step
                             // (the A2 law).

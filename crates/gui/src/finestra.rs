@@ -499,6 +499,16 @@ impl eframe::App for Finestra {
     }
 }
 
+/// One no-wrap galley (the plain `layout_no_wrap` of the fonts).
+fn galley_semplice(
+    ui: &egui::Ui,
+    testo: impl Into<String>,
+    font: egui::FontId,
+    colore: Color32,
+) -> Arc<egui::Galley> {
+    ui.fonts(|fonti| fonti.layout_no_wrap(testo.into(), font, colore))
+}
+
 /// A no-wrap galley cut with a trailing ellipsis when wider than
 /// `largo` (the painter does not truncate by itself). The name of
 /// a row and the FULL path below it both wear it.
@@ -509,7 +519,7 @@ fn galley_con_puntini(
     colore: Color32,
     largo: f32,
 ) -> std::sync::Arc<egui::Galley> {
-    let gal = ui.fonts(|fonti| fonti.layout_no_wrap(testo.clone(), font.clone(), colore));
+    let gal = galley_semplice(ui, testo.clone(), font.clone(), colore);
     if gal.size().x <= largo {
         return gal;
     }
@@ -529,7 +539,7 @@ fn galley_con_puntini(
     // The loop exits when the ellipsized text overflows the slot by
     // one char: give that char back.
     prefisso.pop();
-    ui.fonts(|fonti| fonti.layout_no_wrap(format!("{prefisso}\u{2026}"), font, colore))
+    galley_semplice(ui, format!("{prefisso}\u{2026}"), font, colore)
 }
 
 /// A no-wrap galley cut in the MIDDLE when wider than `largo`: the
@@ -543,7 +553,7 @@ fn galley_con_puntini_in_mezzo(
     colore: Color32,
     largo: f32,
 ) -> std::sync::Arc<egui::Galley> {
-    let intero = ui.fonts(|fonti| fonti.layout_no_wrap(testo.clone(), font.clone(), colore));
+    let intero = galley_semplice(ui, testo.clone(), font.clone(), colore);
     if intero.size().x <= largo || testo.chars().count() < 16 {
         return intero;
     }
@@ -566,10 +576,10 @@ fn galley_con_puntini_in_mezzo(
         if larghezza >= largo {
             // One char too far: give it back from the tail.
             coda = coda.saturating_sub(1).max(2);
-            return ui.fonts(|fonti| fonti.layout_no_wrap(ricomponi(testa, coda), font, colore));
+            return galley_semplice(ui, ricomponi(testa, coda), font, colore);
         }
         if larghezza >= largo - 7.0 || testa + coda >= lungo {
-            return ui.fonts(|fonti| fonti.layout_no_wrap(ricomponi(testa, coda), font, colore));
+            return galley_semplice(ui, ricomponi(testa, coda), font, colore);
         }
         // Grow the shorter side.
         if testa <= coda {

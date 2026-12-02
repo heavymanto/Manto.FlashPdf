@@ -40,13 +40,12 @@ impl Finestra {
             // right pad absorbs it so the state label lands its census
             // attack edge (165.0).
             let pad_destro_back = if matches!(passo, PassoWizard::Riepilogo) {
-                let galley = ui.fonts(|fonti| {
-                    fonti.layout_no_wrap(
-                        testo_back.to_owned(),
-                        egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                        Color32::WHITE,
-                    )
-                });
+                let galley = galley_semplice(
+                    ui,
+                    testo_back.to_owned(),
+                    egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                    Color32::WHITE,
+                );
                 (128.97 - 17.0 - 14.0 * 1.15 - 6.0 - galley.size().x).max(17.0)
             } else {
                 17.0
@@ -158,16 +157,12 @@ impl Finestra {
                     // is the width its own count paints (porta_iconata
                     // carries no trailing chevron).
                     let testo = self.tr.action_convert_n(self.session.rows().len());
-                    let gallea = ui.fonts(|fonti| {
-                        fonti.layout_no_wrap(
-                            testo,
-                            egui::FontId::new(
-                                14.0,
-                                egui::FontFamily::Name("Inter-SemiBold".into()),
-                            ),
-                            self.token.on_accent,
-                        )
-                    });
+                    let gallea = galley_semplice(
+                        ui,
+                        testo,
+                        egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
+                        self.token.on_accent,
+                    );
                     // The door: bolt + word + chevron with the gap
                     // absorbing our font cut - the census 262.34
                     // lands exact with the census count, a short
@@ -230,16 +225,12 @@ impl Finestra {
                     // the plus stroke icon beside the word (census
                     // 3.5: 132.42 wide, the 16 px icon at +18 - the
                     // right pad absorbs our font cut).
-                    let gallea_batch = ui.fonts(|fonti| {
-                        fonti.layout_no_wrap(
-                            self.tr.action_new_batch().to_owned(),
-                            egui::FontId::new(
-                                14.0,
-                                egui::FontFamily::Name("Inter-SemiBold".into()),
-                            ),
-                            self.token.on_accent,
-                        )
-                    });
+                    let gallea_batch = galley_semplice(
+                        ui,
+                        self.tr.action_new_batch().to_owned(),
+                        egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
+                        self.token.on_accent,
+                    );
                     let pad_destro_batch =
                         (132.42 - 18.0 - 16.1 - 6.0 - gallea_batch.size().x).max(8.0);
                     let porta_batch = self.porta_iconata_pad(
@@ -273,13 +264,12 @@ impl Finestra {
                     // 127.61x44 door): a MANUAL door - a Button would
                     // floor at its own padding law.
                     {
-                        let gallea_ancora = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                self.tr.convert_again().to_owned(),
-                                egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                self.token.text,
-                            )
-                        });
+                        let gallea_ancora = galley_semplice(
+                            ui,
+                            self.tr.convert_again().to_owned(),
+                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                            self.token.text,
+                        );
                         let (rett_ancora, risposta_ancora) =
                             ui.allocate_exact_size(egui::vec2(127.61, 44.0), egui::Sense::click());
                         let pittore = ui.painter();
@@ -311,13 +301,12 @@ impl Finestra {
                     // backend request; the user's review (1 dic 2026)
                     // unblocked it.
                     {
-                        let gallea_report = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                self.tr.action_export_report().to_owned(),
-                                egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                                self.token.text,
-                            )
-                        });
+                        let gallea_report = galley_semplice(
+                            ui,
+                            self.tr.action_export_report().to_owned(),
+                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                            self.token.text,
+                        );
                         let (rett_report, _) =
                             ui.allocate_exact_size(egui::vec2(122.41, 44.0), egui::Sense::hover());
                         let pittore = ui.painter();
@@ -404,17 +393,16 @@ impl Finestra {
                 } else {
                     egui::FontFamily::Proportional
                 };
-                ui.fonts(|fonti| {
-                    fonti.layout_no_wrap(
-                        nome.to_string(),
-                        egui::FontId::new(corpo, famiglia),
-                        if raggiunto {
-                            self.token.text
-                        } else {
-                            self.token.muted
-                        },
-                    )
-                })
+                galley_semplice(
+                    ui,
+                    nome.to_string(),
+                    egui::FontId::new(corpo, famiglia),
+                    if raggiunto {
+                        self.token.text
+                    } else {
+                        self.token.muted
+                    },
+                )
             })
             .collect();
         let respiro_interno = if con_parole { 8.0 } else { 4.0 };
@@ -510,13 +498,12 @@ impl Finestra {
                             egui::Rect::from_center_size(rett_c.center(), egui::vec2(12.0, 12.0)),
                         );
                     } else {
-                        let gallea_numero = ui.fonts(|fonti| {
-                            fonti.layout_no_wrap(
-                                numero.to_string(),
-                                egui::FontId::new(corpo, egui::FontFamily::Proportional),
-                                colore_numero,
-                            )
-                        });
+                        let gallea_numero = galley_semplice(
+                            ui,
+                            numero.to_string(),
+                            egui::FontId::new(corpo, egui::FontFamily::Proportional),
+                            colore_numero,
+                        );
                         pittore.galley(
                             egui::pos2(
                                 rett_c.center().x - gallea_numero.size().x / 2.0,

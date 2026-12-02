@@ -13,6 +13,7 @@
 
 use eframe::egui::{self, Color32, Context, Pos2, Rect, Vec2};
 
+use super::galley_semplice;
 use crate::finestra::{Finestra, registro};
 use crate::tratto;
 
@@ -62,13 +63,12 @@ impl Finestra {
         let pill = Rect::from_min_size(Pos2::new(73.0, 557.69), Vec2::new(176.5, 27.0));
         ui.painter()
             .rect_filled(pill, 6.0, Color32::from_rgb(31, 36, 44));
-        let gallea_pill = ui.fonts(|fonti| {
-            fonti.layout_no_wrap(
-                self.tr.add_to_continue().to_owned(),
-                egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                Color32::from_rgb(241, 243, 247),
-            )
-        });
+        let gallea_pill = galley_semplice(
+            ui,
+            self.tr.add_to_continue().to_owned(),
+            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+            Color32::from_rgb(241, 243, 247),
+        );
         ui.painter().galley(
             Pos2::new(
                 pill.center().x - gallea_pill.size().x / 2.0,
@@ -499,13 +499,12 @@ fn didascalia(
         Rect::from_min_size(Pos2::new(x, 48.0), Vec2::new(373.33, altezza_gruppo)),
     );
     let rett = Rect::from_min_size(Pos2::new(x, 48.0), Vec2::new(373.33, 15.0));
-    let gallea = ui.fonts(|fonti| {
-        fonti.layout_no_wrap(
-            testo.to_owned(),
-            egui::FontId::new(12.0, egui::FontFamily::Name("Inter-SemiBold".into())),
-            colore,
-        )
-    });
+    let gallea = galley_semplice(
+        ui,
+        testo.to_owned(),
+        egui::FontId::new(12.0, egui::FontFamily::Name("Inter-SemiBold".into())),
+        colore,
+    );
     ui.painter().galley(rett.left_top(), gallea, colore);
     registro::registra(id, rett);
 }
@@ -520,7 +519,7 @@ fn parola(
     font: egui::FontId,
     colore: Color32,
 ) {
-    let gallea = ui.fonts(|fonti| fonti.layout_no_wrap(testo.to_owned(), font, colore));
+    let gallea = galley_semplice(ui, testo.to_owned(), font, colore);
     ui.painter().galley(
         Pos2::new(rett.left(), rett.center().y - gallea.size().y / 2.0),
         gallea,
