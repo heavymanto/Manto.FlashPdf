@@ -106,8 +106,17 @@ pub struct MarkerRun {
     /// so these join the R-02 metrics of that line (field-wise max).
     pub marker_metrics: LineMetrics,
     /// X offset from the box left, in twips: `-hanging` of the
-    /// level (golden law L1, `TMP\t16\passo0\word-level-report.txt`).
+    /// level (golden law L1, `TMP\t16\passo0\word-level-report.txt`)
+    /// or `+firstLine` of a firstLine level (DOCX-NEW causa 13,
+    /// golden L2-16) - relative to the THREAD left on arrival, the
+    /// caller rebases it onto the receiving line's box (the
+    /// synthetic numbering first box carries the tab pen).
     pub x_offset_tw: i32,
+    /// The advance of one space in the marker's face and size
+    /// (DOCX-NEW causa 13, law L-NUMTAB): the `w:suff space`
+    /// separator glues exactly one space past the marker's pen end
+    /// (golden L5-60). Zero for the other separators.
+    pub space_tw: i32,
 }
 
 /// One tab anchor (T18c): the x offset, in twips relative to the

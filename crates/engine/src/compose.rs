@@ -42,7 +42,7 @@ use docx_model::{
     NoteKind, Paragraph, ParagraphProps, PosOrAlign, RelativeFrom, Run, RunContent, RunProps,
     Section, TabAlignment, TabStop, Table, TableCell, TableWidth, VMerge, VertAlign, WrapKind,
 };
-use docx_styles::{NumberingFormat, NumberingInstance, Styles, TableResolution};
+use docx_styles::{NumberSuffix, NumberingFormat, NumberingInstance, Styles, TableResolution};
 use fonts::{FontFace, FontMetrics, FontOrigin, FontStore, FontStyle, VMetrics};
 use layout::{
     CellBlock, CellParagraphFlow, Document as LayoutDocument, FlowBlock, LineFlow, LineNoteRef,
@@ -1685,16 +1685,15 @@ pub(crate) fn compose_document(
             // the marker zone of the T16 law L1 and the text stays
             // at `left`. A dangling numId keeps the T12f behavior
             // and applies its surviving indent geometry.
-            let first_box = if resolved
+            // DOCX-NEW causa 13: an effective numbering WITH a
+            // composed marker takes the SYNTHETIC first box below -
+            // the L-NUMTAB tab pen (the narrowed wrap of the first
+            // line, the T18a pattern on the numbering pen).
+            let numbered = resolved
                 .numbering
                 .filter(|numbering| numbering.num_id != 0)
                 .and_then(|numbering| styles.numbering_instance(numbering.num_id))
-                .is_some()
-            {
-                None
-            } else {
-                thread.first.as_ref()
-            };
+                .is_some();
             let walk = Walk {
                 paragraph,
                 styles,
@@ -1721,6 +1720,13 @@ pub(crate) fn compose_document(
             // abstract does not define - keeps the honest fallback
             // reason. A dangling numId (T12f) touches nothing here.
             let mut marker: Option<MarkerRun> = None;
+            // DOCX-NEW causa 13 (laws L-FIRSTLINE-NUM + L-NUMTAB):
+            // the synthetic first-line box of the numbered paragraph
+            // (the tab pen) and the marker's absolute x in walk
+            // coordinates - filled by the marker computation.
+            let mut numbering_first: Option<FirstLineBox> = None;
+            let mut marker_x_tw: i32 = 0;
+            let mut numbering_suffix = NumberSuffix::Tab;
             if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
                 && let Some(instance) = styles.numbering_instance(numbering.num_id)
             {
@@ -1759,6 +1765,7 @@ pub(crate) fn compose_document(
                         None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
                     };
                     marker = walk.marker(instance, ilvl, value, counters, &mut table)?;
+                    numbering_suffix = level.suffix;
                     if counts {
                         // Use-then-increment: the marker just shaped
                         // read `value`; the next paragraph of this level
@@ -1791,6 +1798,87 @@ pub(crate) fn compose_document(
                     });
                 }
             }
+
+            // DOCX-NEW causa 13 (law L-NUMTAB): the tab pen of the
+            // numbered first line - where the text after the marker
+            // starts and what it wraps against (the synthetic
+            // first-line box, the T18a pattern). The pen is the
+            // FIRST STOP past the marker's pen end: the implicit
+            // stop at `left` when the marker fits its zone (the
+            // ai-06 references, the T16b num tab), else the first
+            // stop of the default grid `k * defaultTabStop` anchored
+            // at the section filo (walk coordinates: the wrap
+            // origin is 0) - the parametric probe
+            // `passo0_c13_param.py` measured both 708 and 720
+            // declarations, the goldens L2-16 (k=2), L2-14 (k=3) and
+            // L4-69 (every level) confirm. `w:suff` decides the
+            // separator: `space` glues one space past the pen end
+            // (golden L5-60), `nothing` glues the text at the pen
+            // end (golden L3-112). A missing declaration reads
+            // LibreOffice's metric fallback 1.25 cm = 709 tw (the c9
+            // probe evidence).
+            if let Some(marker) = &marker {
+                let left = thread.left_tw;
+                marker_x_tw = left + marker.x_offset_tw;
+                let advance: i32 = marker
+                    .glyphs
+                    .iter()
+                    .map(|glyph| round_twips(glyph.advance_pt))
+                    .sum();
+                let marker_end = marker_x_tw + advance;
+                let dts = document.default_tab_stop.unwrap_or(709) as i32;
+                let pen = match numbering_suffix {
+                    NumberSuffix::Space => marker_end + marker.space_tw,
+                    NumberSuffix::Nothing => marker_end,
+                    NumberSuffix::Tab => {
+                        // A firstLine level has NO implicit stop - the
+                        // marker zone IS the first line, so the text
+                        // lands on the grid (goldens L2-16 k=2, L4-69
+                        // every level). A hanging level keeps the
+                        // implicit stop at `left` with the measured
+                        // tolerance: the text stays there while the
+                        // pen is inside the FIRST GRID CELL past it -
+                        // the marker's tail overlaps the text (golden
+                        // ai-06: "100.Teschl," renders as one word,
+                        // the pen 772 past `left` 720, the stop past
+                        // it 1440); past the cell the text jumps to
+                        // the first grid stop past the pen (probe
+                        // `probe_c13c_window.py`: pen 760 past the
+                        // 708 cell edge -> 1416).
+                        if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
+                            let k = (marker_end + dts - 1) / dts;
+                            k.max(1) * dts
+                        } else {
+                            let cell = (left / dts + 1) * dts;
+                            if marker_end < cell {
+                                left
+                            } else {
+                                let k = (marker_end + dts - 1) / dts;
+                                k.max(1) * dts
+                            }
+                        }
+                    }
+                };
+                // The pen never leaves the thread box (a stop past
+                // the right edge or a glued hanging marker clamp to
+                // the box; declared edge, zero measured instances).
+                let pen = pen.clamp(left, left + thread.width_tw);
+                let first_width_tw = thread.width_tw - (pen - left);
+                numbering_first = Some(FirstLineBox {
+                    left_tw: pen,
+                    width_tw: first_width_tw,
+                    width_pt: first_width_tw as f64 / 20.0,
+                });
+            }
+            // T18a (I-08 amendment): the numbered paragraph takes
+            // the synthetic pen box when its marker composed, the
+            // resolved first-line box otherwise (a dangling numId
+            // keeps the T12f behavior).
+            let first_box = if numbered {
+                numbering_first.as_ref()
+            } else {
+                thread.first.as_ref()
+            };
 
             // T18c: the honored stop vocabulary of the paragraph -
             // its direct right stops (the corpus shape; every other
@@ -2306,10 +2394,17 @@ pub(crate) fn compose_document(
                 // R-02 metrics - the field-wise max of the two (a
                 // marker on the default face is a no-op, the corpus
                 // pilcrow pattern).
-                if let Some(marker) = marker.take()
+                if let Some(mut marker) = marker.take()
                     && let Some((flow, composed)) = pairs.first_mut()
                 {
                     flow.metrics = merge_metrics(flow.metrics, marker.marker_metrics);
+                    // DOCX-NEW causa 13: the marker's x_offset
+                    // arrives relative to the THREAD left - rebase it
+                    // onto the receiving line's box, which may be the
+                    // synthetic numbering first box (its left is the
+                    // tab pen). A pilcrow line keeps the walk box and
+                    // the original offset.
+                    marker.x_offset_tw = marker_x_tw - flow.box_left_tw;
                     composed.marker = Some(marker);
                 }
                 // T21b (law L1): the line-level footnote references -
@@ -6459,7 +6554,9 @@ impl Walk<'_> {
         )?;
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
-            face,
+            // Cloned: the `w:suff space` separator below shapes one
+            // space with the same face (DOCX-NEW causa 13).
+            face: face.clone(),
             size_pt,
             // The marker keeps the pilcrow calibration: one
             // untracked, un-kerned probe (the corpus levels declare
@@ -6507,11 +6604,48 @@ impl Walk<'_> {
         if glyphs.is_empty() {
             return Ok(None);
         }
+        // DOCX-NEW causa 13 (law L-FIRSTLINE-NUM, golden L2-16 to
+        // the twip): a level whose `w:ind` carries `w:firstLine`
+        // renders its marker at `left + firstLine` - the hanging
+        // zone does not exist. The paragraph's DIRECT firstLine wins
+        // over the level's (the T16b slot precedent); the style
+        // chain's is replaced by the level (probe
+        // `probe_c13b_left_absent.py`).
+        let direct_first_line = self
+            .paragraph
+            .props
+            .indent
+            .as_ref()
+            .and_then(|ind| ind.first_line);
+        let x_offset_tw = match direct_first_line.or(level.first_line_tw) {
+            Some(first_line) => first_line.get(),
+            None => -level.hanging_tw.get(),
+        };
+        // Law L-NUMTAB, `w:suff space` (golden L5-60): the separator
+        // is one space of the marker's own face and size.
+        let space_tw = if level.suffix == NumberSuffix::Space {
+            let space = self.shaper.shape(&[ShapeRun {
+                text: " ".to_string(),
+                face,
+                size_pt,
+                kern: false,
+                tracking_pt: 0.0,
+            }])?;
+            space
+                .break_lines(f64::INFINITY)
+                .into_iter()
+                .next()
+                .map(|line| round_twips(line.width_pt))
+                .unwrap_or(0)
+        } else {
+            0
+        };
         Ok(Some(MarkerRun {
             run: marker_run,
             glyphs,
             actual,
-            x_offset_tw: -level.hanging_tw.get(),
+            x_offset_tw,
+            space_tw,
             marker_metrics,
         }))
     }
