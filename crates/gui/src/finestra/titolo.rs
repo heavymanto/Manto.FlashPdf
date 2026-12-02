@@ -74,14 +74,12 @@ impl Finestra {
                 // included in the height). exact_height speaks the
                 // total: 52 content + 1 border = 53.
                 crate::finestra::registro::registra("1", striscia_barra);
-                // The census group boxes: the two bar groups ride
-                // 432.45-wide flex boxes at the margins (1.1 from x
-                // 10, 1.3 ending at the window edge) - the step
-                // span below centers on what they leave. The SINGLE
-                // screen speaks a different census: bar 49, the
-                // groups at +6, the left one 627 wide (no steps to
-                // leave room for) and the right cluster numbered
-                // 1.2 (the steps own 1.2 on the wizard).
+                // The bar groups: the left group from x 10, the right
+                // cluster ending at the window edge, the steps centered
+                // between them («1fr auto 1fr», registered after the
+                // steps below). The SINGLE screen: bar 49, the groups
+                // at +6, the right cluster numbered 1.2 (the steps own
+                // 1.2 on the wizard).
                 let single = self.preferenze.layout == Layout::SingleScreen;
                 let id_destro = if single { "1.2" } else { "1.3" };
                 // The manual: the left group (About, selector) and

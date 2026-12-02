@@ -159,7 +159,7 @@ impl Finestra {
                         continue;
                     }
                     let attivo = self.filtro_stato == filtro;
-                    // D1 (CLAUDE 18:15): the ACTIVE pill wears the
+                    // D1: the ACTIVE pill wears the
                     // SemiBold (600), the quiet ones the Medium
                     // (500) - like the active step of the wizard,
                     // the pill width follows the weight of its
@@ -519,7 +519,7 @@ impl Finestra {
                                 );
                             }
                             Fase::Done => {
-                                // The census 11 (C5, CLAUDE 14:46):
+                                // The census 11 (C5):
                                 // the ok check and the completed line
                                 // in muted 13 - the box and the check
                                 // carry their own ids.

@@ -22,7 +22,7 @@ impl Finestra {
     pub(super) fn barra_di_navigazione(&mut self, ui: &mut egui::Ui, ctx: &Context) {
         let passo = self.passo_corrente();
         // The left door (census 3.1: 44 tall, the chevron LEFT with
-        // 17 of air) - C1 (CLAUDE 14:17): the FIRST step paints NO
+        // 17 of air) - C1: the FIRST step paints NO
         // Back door at all («le porte che non fanno niente sono
         // rumore», the user's own note); the cancellation of the run
         // stays disabled behind RB-3.
@@ -109,7 +109,7 @@ impl Finestra {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             match passo {
                 PassoWizard::Uno => {
-                    // The Next door (C1/C2, CLAUDE 14:17): census 3.2,
+                    // The Next door (C1/C2): census 3.2,
                     // the two-state law - gray on the empty step, the
                     // soft accent once the list carries documents. The
                     // hint left the bar (C3): it rides the disabled
@@ -152,9 +152,9 @@ impl Finestra {
                     }
                 }
                 PassoWizard::Conversione => {
-                    // The disabled Next of the converting bar (C3,
-                    // CLAUDE 14:17): census 3.3, the gray state - the
-                    // hint rides its hover as a tooltip.
+                    // The disabled Next of the converting bar (C3):
+                    // census 3.3, the gray state - the hint rides its
+                    // hover as a tooltip.
                     let risposta_next = self.porta_next(ui, false, self.tr.auto_next());
                     crate::finestra::registro::registra("3.3", risposta_next.rect);
                     crate::finestra::registro::registra(

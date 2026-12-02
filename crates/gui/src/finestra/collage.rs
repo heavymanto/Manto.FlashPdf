@@ -32,9 +32,9 @@ impl Finestra {
             });
     }
 
-    /// Column 4 (census 07, group 4): the WIZARD NEXT law of C2
-    /// (CLAUDE 14:17) - the dark tooltip pill over the disabled gray
-    /// door, the enabled light-blue one beside.
+    /// Column 4 (census 07, group 4): the WIZARD NEXT law of C2 —
+    /// the dark tooltip pill over the disabled gray door, the
+    /// enabled light-blue one beside.
     fn collage_next(&self, ui: &mut egui::Ui) {
         registro::registra(
             "4",

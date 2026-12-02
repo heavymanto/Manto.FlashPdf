@@ -295,9 +295,9 @@ impl Finestra {
                     ),
                 ];
                 self.le_tile(ui, tiles, "2.2", false);
-                // The two cards (census 2.3): Just converted (913.61
-                // wide) and Fallback so far (302.39), 16 apart, 203
-                // tall at y 362.
+                // The two cards (census 2.3, 203 tall) on the tile
+                // grid: Just converted over three columns, Fallback so
+                // far over the fourth.
                 let gruppi = gruppi_di_fallback(self.session.rows());
                 let ultime: Vec<&crate::core::Row> = self
                     .session

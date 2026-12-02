@@ -138,11 +138,9 @@ impl Finestra {
                 .show(ctx, |ui| self.le_metriche(ui));
         }
         if pannello_a_fianco {
-            // The census gutters: the wizard panel rides 20/24 with a
-            // 340.31 card (light-02); the SINGLE panel rides 16/24
-            // with a 300.36 card (light-06: the card lands at
-            // 955.64..1256 x 181..724, 16 under the metric strip and
-            // 6 over the bottom bar).
+            // The gutters: the wizard panel rides 20/24, the SINGLE
+            // panel 16/24 (16 under the metric strip); the card is the
+            // fixed column of `largo_pannello`.
             let single = self.preferenze.layout == Layout::SingleScreen;
             egui::SidePanel::right("uscita")
                 // The mockup draws NO line at the gutter (the user's
@@ -156,16 +154,15 @@ impl Finestra {
                             left: if single { 16 } else { 20 },
                             right: 24,
                             top: if single { 16 } else { 20 },
-                            // The B1 law, CLAUDE 13:44: the constant 20
-                            // (the aside card ends with the list card).
+                            // A constant 20: the aside card ends with the
+                            // list card.
                             bottom: 20,
                         }),
                 )
                 .resizable(false)
                 .show(ctx, |ui| {
-                    // The B1 law (01/12/2026): the panel width grows a
-                    // hair per pixel beyond 1280, capped (the census
-                    // reads 300.36/300.52 and 340.31/340.47).
+                    // The panel is a FIXED column (R5): 300 on the
+                    // single screen, 340 on the wizard.
                     let single = self.preferenze.layout == Layout::SingleScreen;
                     let largo = self.largo_pannello(single, ctx.screen_rect().width());
                     let (minimo, massimo) = (largo, largo);
@@ -216,11 +213,7 @@ impl Finestra {
                             24
                         },
                         bottom: if self.preferenze.layout == Layout::SingleScreen {
-                            // The B1 law, CLAUDE 13:44: the card margin
-                            // is a CONSTANT 20 (the old census read a
-                            // 543 card overflowing its 530 layout box
-                            // at 1280 - the regenerated mockup lands
-                            // on the box).
+                            // The card margin is a CONSTANT 20.
                             20
                         } else if self.passo_corrente() != PassoWizard::Uno {
                             20

@@ -162,13 +162,10 @@ impl Finestra {
                                 egui::vec2(contenuto, 15.0),
                             ),
                         );
-                        // The value: number + tail runs. The A2 law
-                        // (01/12/2026): the mono boxes speak
-                        // CHARACTERS × STEP - the census reads
-                        // 14.45/char at 24 px and 9.6325/char at
-                        // 16 px (the browser renders sub-pixel, our
-                        // rung rounds): the boxes land exact, the
-                        // galleys ride inside.
+                        // The value: number + tail runs. The A2 law:
+                        // a mono box is CHARACTERS × STEP (the mono
+                        // grid of the mockup: 14.45 at 24 px, 9.6325
+                        // at 16 px); the galleys ride inside.
                         let passo_numero = 14.45_f32;
                         let largo_numero = numero.chars().count() as f32 * passo_numero;
                         let (rett_numero, _) = ui.allocate_exact_size(

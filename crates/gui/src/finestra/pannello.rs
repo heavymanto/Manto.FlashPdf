@@ -26,10 +26,10 @@ impl Finestra {
     pub(super) fn pannello_output(&mut self, ui: &mut egui::Ui) {
         // The census panel: the card fills the panel box. The rows
         // ride PINNED offsets from the card content origin (the
-        // screen-04 law). TWO profiles: the wizard variant (340.31
-        // card, census 02) and the SINGLE variant (300.36 card,
-        // census 06 - margin 18, radio rows 60, flag rows 48 with
-        // the descriptions wrapped to two lines).
+        // screen-04 law). TWO profiles: the wizard variant (census
+        // 02) and the SINGLE variant (census 06 - margin 18, radio
+        // rows 60, flag rows 48 with the descriptions wrapped to two
+        // lines).
         let single = self.preferenze.layout == Layout::SingleScreen;
         // The census id base: 2.2 on the wizard (light-02), 2.2.2
         // on the single screen (light-06 - the panel rides one

@@ -134,7 +134,7 @@ impl Finestra {
         }
     }
 
-    /// The classic-window header (C4, CLAUDE 14:17): 45 tall on
+    /// The classic-window header (C4): 45 tall on
     /// chrome, the 18 px icon, the 14/600 title, the ✕ door (32x32,
     /// radius 6 - muted and live, or faint and disabled). Registers
     /// the census 4.1.1 tree. Returns the header rect.
@@ -260,7 +260,7 @@ impl Finestra {
         // IS the galley (the test verifies the width against the
         // same galley; the attack edge stays census-exact). The ID
         // rides the caller: the step-1 bar numbers the state 3.1
-        // (C1, CLAUDE 14:17 - the Back door left), every other
+        // (C1 - the Back door left), every other
         // step speaks 3.2.
         let gallea = galley_semplice(
             ui,
@@ -275,7 +275,7 @@ impl Finestra {
         risposta
     }
 
-    /// The Next door of the wizard (C2, CLAUDE 14:17): DISABLED
+    /// The Next door of the wizard (C2): DISABLED
     /// speaks gray (field fill, border, faint word, weight 500) and
     /// ENABLED speaks the soft accent (accentSoft fill, accent
     /// border, accent word, weight 600) - both 44 tall, radius 10,
@@ -351,7 +351,7 @@ impl Finestra {
             colore,
         );
         if !abilitato && risposta.hovered() {
-            // D2 (CLAUDE 18:15): the hint is a FIXED-seat tooltip,
+            // D2: the hint is a FIXED-seat tooltip,
             // not egui's cursor-chasing one - the style of the
             // census 07 4.2.1.1: the dark #1F242C pill (same in
             // Light and Dark), radius 6, padding 6/10, Inter 400

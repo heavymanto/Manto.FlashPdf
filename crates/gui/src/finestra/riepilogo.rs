@@ -157,10 +157,10 @@ impl Finestra {
                 // the converting screen, the sub-lines of the
                 // summary.
                 self.le_tile(ui, tiles, "2.2", false);
-                // The two cards of the details (census 2.3, y 364,
-                // 163 tall): the fallback reasons with the
-                // Show-documents link on the left (913.61), the
-                // slowest documents on the right (302.39).
+                // The two cards of the details (census 2.3, 163 tall)
+                // on the tile grid: the fallback reasons with the
+                // Show-documents link over three columns, the slowest
+                // documents over the fourth.
                 if !gruppi.is_empty() || !lente.is_empty() {
                     ui.add_space(16.0);
                     let largo_pannello = ui.available_width();

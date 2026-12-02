@@ -30,7 +30,7 @@ impl Finestra {
             } else {
                 // The veil over the whole screen (census 4).
                 self.velo_modale(ctx);
-                // The classic window (C4, CLAUDE 14:17): 480 wide,
+                // The classic window (C4): 480 wide,
                 // radius 12, NO padding - the header, the body and
                 // the footer own their chrome. The SAME egui id the
                 // moving modal speaks (the user's review, 01/12/2026:
@@ -253,7 +253,7 @@ impl Finestra {
 
     /// The clear-destination confirmation window content (§8.2, census 03).
     fn corpo_conferma_destinazione(&mut self, ui: &mut egui::Ui, ctx: &Context, cartella: PathBuf) {
-        // The classic window (C4, CLAUDE 14:17):
+        // The classic window (C4):
         // 480x287 - the SAME height the moving
         // phase speaks (the user's note, 01/12
         // 2026: the confirm at 246 grew to 287
