@@ -159,7 +159,7 @@ impl Finestra {
                 ui.id().with("modalita").with(i),
                 egui::Sense::click(),
             );
-            let pittore = ui.painter();
+            let pittore = ui.painter().clone();
             pittore.rect_filled(
                 rett_riga,
                 12.0,
@@ -190,7 +190,7 @@ impl Finestra {
                 egui::vec2(16.0, 16.0),
             );
             tratto::radio(
-                pittore,
+                &pittore,
                 rett_radio,
                 if self.unione == *unito {
                     self.token.accent
@@ -199,11 +199,17 @@ impl Finestra {
                 },
                 self.unione == *unito,
             );
-            let gallea_titolo = galley_semplice(
+            // R5: the text column takes the row up to its padding
+            // (border + 14 on the wizard, + 12 on the single screen);
+            // a longer label (Italian) ellipsizes inside it.
+            let x_testi = rett_riga.left() + if single { 39.0 } else { 43.0 };
+            let largo_testi = rett_riga.right() - if single { 13.0 } else { 15.0 } - x_testi;
+            let gallea_titolo = galley_con_puntini(
                 ui,
                 titolo.to_string(),
                 egui::FontId::new(13.0, egui::FontFamily::Name("Inter-SemiBold".into())),
                 self.token.text,
+                largo_testi,
             );
             pittore.galley(
                 egui::pos2(
@@ -214,11 +220,12 @@ impl Finestra {
                 gallea_titolo,
                 self.token.text,
             );
-            let gallea_desc = galley_semplice(
+            let gallea_desc = galley_con_puntini(
                 ui,
                 descrizione.to_string(),
                 egui::FontId::new(12.0, egui::FontFamily::Proportional),
                 self.token.muted,
+                largo_testi,
             );
             pittore.galley(
                 egui::pos2(
@@ -231,14 +238,6 @@ impl Finestra {
             );
             crate::finestra::registro::registra(id_riga, rett_riga);
             crate::finestra::registro::registra(&format!("{id_riga}.1"), rett_radio);
-            // The text group boxes are the law
-            // (census: content-sized, 156.52 and
-            // 150.73 - the galleys ride left inside).
-            let largo_testi = if id_riga.ends_with("2.2") {
-                156.52
-            } else {
-                150.73
-            };
             crate::finestra::registro::registra(
                 &format!("{id_riga}.2"),
                 egui::Rect::from_min_size(
@@ -364,7 +363,7 @@ impl Finestra {
                     self.imposta_svuota_destinazione(acceso);
                 }
             }
-            let pittore = ui.painter();
+            let pittore = ui.painter().clone();
             let rett_casella = egui::Rect::from_min_size(
                 egui::pos2(rett_riga.left(), rett_riga.top() + 1.0),
                 egui::vec2(16.0, 16.0),
@@ -395,7 +394,7 @@ impl Finestra {
             );
             if acceso {
                 tratto::spunta(
-                    pittore,
+                    &pittore,
                     egui::Rect::from_center_size(rett_casella.center(), egui::vec2(10.0, 10.0)),
                     self.token.on_accent,
                 );
@@ -405,11 +404,12 @@ impl Finestra {
             } else {
                 self.token.faint
             };
-            let gallea_titolo = galley_semplice(
+            let gallea_titolo = galley_con_puntini(
                 ui,
                 titolo.to_string(),
                 egui::FontId::new(13.0, egui::FontFamily::Proportional),
                 colore_titolo,
+                (largo - 28.0).max(40.0),
             );
             pittore.galley(
                 egui::pos2(
@@ -442,15 +442,8 @@ impl Finestra {
             );
             crate::finestra::registro::registra(id_riga, rett_riga);
             crate::finestra::registro::registra(&format!("{id_riga}.1"), rett_casella);
-            // The text group boxes are the law
-            // (census: 243.23 and 245.34).
-            let largo_testi = if single {
-                234.36
-            } else if id_riga.ends_with("4.2") {
-                243.23
-            } else {
-                245.34
-            };
+            // R5: the text column takes the row from +28 to its end.
+            let largo_testi = rett_riga.right() - (rett_riga.left() + 28.0);
             crate::finestra::registro::registra(
                 &format!("{id_riga}.2"),
                 egui::Rect::from_min_size(

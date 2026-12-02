@@ -232,13 +232,15 @@ impl Finestra {
             true,
             &self.token,
         );
+        // R5: the text column runs from +28 to the row's end.
+        let largo_testi = riga_sovrascrive.right() - 97.0;
         let gruppo_sovrascrive =
-            Rect::from_min_size(Pos2::new(97.0, 243.0), Vec2::new(243.23, 33.0));
+            Rect::from_min_size(Pos2::new(97.0, 243.0), Vec2::new(largo_testi, 33.0));
         registro::registra("1.2.3.2.2", gruppo_sovrascrive);
         parola(
             ui,
             "1.2.3.2.2.1",
-            Rect::from_min_size(gruppo_sovrascrive.left_top(), Vec2::new(243.23, 16.0)),
+            Rect::from_min_size(gruppo_sovrascrive.left_top(), Vec2::new(largo_testi, 16.0)),
             self.tr.existing_overwrite(),
             egui::FontId::new(13.0, egui::FontFamily::Proportional),
             self.token.text,
@@ -246,7 +248,7 @@ impl Finestra {
         parola(
             ui,
             "1.2.3.2.2.2",
-            Rect::from_min_size(Pos2::new(97.0, 261.0), Vec2::new(243.23, 15.0)),
+            Rect::from_min_size(Pos2::new(97.0, 261.0), Vec2::new(largo_testi, 15.0)),
             self.tr.existing_overwrite_desc(),
             egui::FontId::new(12.0, egui::FontFamily::Proportional),
             self.token.muted,
