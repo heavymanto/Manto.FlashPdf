@@ -919,4 +919,528 @@ impl Finestra {
             self.pannello_output(ui);
         }
     }
+
+    /// The Single screen bottom bar (§6.5): the state on the left, the actions on the right.
+    pub(super) fn barra_inferiore_single(&mut self, ctx: &Context) {
+        // The bottom bar. Single screen (§6.5): the state on the left,
+        // the actions on the right, on `chrome`. Wizard: the fused
+        // status strip of T15w (UX05 owns its navigation bar).
+        if self.preferenze.layout == Layout::SingleScreen {
+            egui::TopBottomPanel::bottom("status")
+                .frame(
+                    egui::Frame::NONE
+                        .fill(self.token.chrome)
+                        .inner_margin(egui::Margin::symmetric(24, 12)),
+                )
+                .show(ctx, |ui| {
+                    // The census 3: the whole bottom bar (the outer
+                    // box, margins included) - FLUID (the B1 law:
+                    // the full window width at any size).
+                    crate::finestra::registro::registra(
+                        "3",
+                        egui::Rect::from_min_max(
+                            egui::pos2(0.0, ui.max_rect().top() - 12.0),
+                            egui::pos2(
+                                ui.ctx().screen_rect().width(),
+                                ui.max_rect().bottom() + 12.0,
+                            ),
+                        ),
+                    );
+                    ui.horizontal(|ui| {
+                        // The left: the state of the phase.
+                        let fase = Fase::di(
+                            self.session.rows().len(),
+                            self.in_corsa,
+                            self.corsa_chiusa(),
+                        );
+                        let avanzamento = self.session.progress();
+                        match fase {
+                            Fase::Empty => {
+                                ui.label(
+                                    egui::RichText::new(
+                                        self.tr.status_ready_engine(env!("CARGO_PKG_VERSION")),
+                                    )
+                                    .size(12.5)
+                                    .color(self.token.muted),
+                                );
+                            }
+                            Fase::Ready => {
+                                let destinazione = match &self.preferenze.destination {
+                                    Destinazione::StessaCartella => {
+                                        self.tr.output_same_folder().to_owned()
+                                    }
+                                    Destinazione::Cartella(dir) => {
+                                        dir.to_string_lossy().into_owned()
+                                    }
+                                };
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{} · {} → {destinazione}",
+                                        self.tr.bottom_documents(self.session.rows().len()),
+                                        if self.preferenze.output == ModoUscita::Merged {
+                                            self.tr.output_merged()
+                                        } else {
+                                            self.tr.output_per_doc()
+                                        },
+                                    ))
+                                    .size(12.5)
+                                    .color(self.token.muted),
+                                );
+                            }
+                            Fase::Converting => {
+                                // The census 3.1: the spinner at the
+                                // left, the thread count beside it
+                                // (RB-2: the count waits for the
+                                // backend - the plain word speaks
+                                // without it).
+                                let risposta_spin = ui.add(egui::Spinner::new().size(14.0));
+                                let _ = risposta_spin;
+                                // The census seats, FLUID in the bar
+                                // (27/28 under its top edge).
+                                let cima_barra = ui.max_rect().top() - 12.0;
+                                crate::finestra::registro::registra(
+                                    "3.1.1",
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(24.0, cima_barra + 28.0),
+                                        egui::vec2(14.0, 14.0),
+                                    ),
+                                );
+                                ui.add_space(8.0);
+                                let testo_status = match self.thread_lavoratori {
+                                    Some(n) => self.tr.status_converting_threads(n),
+                                    None => self.tr.row_working().to_owned(),
+                                };
+                                let gallea_status = ui.fonts(|fonti| {
+                                    fonti.layout_no_wrap(
+                                        testo_status.clone(),
+                                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                        self.token.muted,
+                                    )
+                                });
+                                let risposta_status = ui.label(
+                                    egui::RichText::new(testo_status)
+                                        .size(13.0)
+                                        .color(self.token.muted),
+                                );
+                                let _ = risposta_status;
+                                crate::finestra::registro::registra(
+                                    "3.1",
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(24.0, cima_barra + 27.0),
+                                        // The galley law (A3): the box
+                                        // speaks OUR galley width.
+                                        egui::vec2(gallea_status.size().x, 16.0),
+                                    ),
+                                );
+                            }
+                            Fase::Done => {
+                                // The census 11 (C5, CLAUDE 14:46):
+                                // the ok check and the completed line
+                                // in muted 13 - the box and the check
+                                // carry their own ids.
+                                let cima_barra = ui.max_rect().top() - 12.0;
+                                let fatti = avanzamento.done;
+                                let tempo = self
+                                    .testo_tempo()
+                                    .unwrap_or_else(|| self.tr.non_applicabile().to_owned());
+                                let testo = format!(
+                                    "{} \u{B7} {}",
+                                    self.tr.bottom_completed(),
+                                    self.tr.bottom_pdfs(fatti, &tempo)
+                                );
+                                let gallea_fatto = ui.fonts(|fonti| {
+                                    fonti.layout_no_wrap(
+                                        testo,
+                                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                                        self.token.muted,
+                                    )
+                                });
+                                let largo_fatto = gallea_fatto.size().x;
+                                tratto::spunta(
+                                    ui.painter(),
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(24.0, cima_barra + 28.0),
+                                        egui::vec2(14.0, 14.0),
+                                    ),
+                                    self.token.ok,
+                                );
+                                ui.painter().galley(
+                                    egui::pos2(46.0, cima_barra + 27.0),
+                                    gallea_fatto,
+                                    self.token.muted,
+                                );
+                                crate::finestra::registro::registra(
+                                    "3.1.1",
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(24.0, cima_barra + 28.0),
+                                        egui::vec2(14.0, 14.0),
+                                    ),
+                                );
+                                crate::finestra::registro::registra(
+                                    "3.1",
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(24.0, cima_barra + 27.0),
+                                        // The galley law (A3): the box
+                                        // speaks OUR galley width (the
+                                        // painted word rides after the
+                                        // check at +22).
+                                        egui::vec2(largo_fatto, 16.0),
+                                    ),
+                                );
+                            }
+                        }
+                        // The right: the actions of the phase.
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // The census gaps speak PURE add_space (the
+                            // default item_spacing would add its own).
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let fase = Fase::di(
+                                self.session.rows().len(),
+                                self.in_corsa,
+                                self.corsa_chiusa(),
+                            );
+                            match fase {
+                                Fase::Empty => {
+                                    ui.add_enabled(false, egui::Button::new(self.tr.convert()));
+                                }
+                                Fase::Ready => {
+                                    // The primary (mockup: the stroke
+                                    // bolt beside the count, 44 px).
+                                    if self
+                                        .porta_iconata(
+                                            ui,
+                                            tratto::fulmine,
+                                            &self.tr.action_convert_n(self.session.rows().len()),
+                                            14.0,
+                                            44.0,
+                                            self.token.accent,
+                                            None,
+                                            !self.in_corsa,
+                                        )
+                                        .clicked()
+                                    {
+                                        self.converti(ctx);
+                                    }
+                                }
+                                Fase::Converting => {
+                                    // The primary is not clickable while
+                                    // the run is open (§6.5). The
+                                    // census 3.3: 220x44 quiet at the
+                                    // right; Cancel (3.2, RB-3) 80.48
+                                    // wide beside it - MANUAL doors (a
+                                    // Button would floor at its own
+                                    // padding law).
+                                    let percen = if avanzamento.total == 0 {
+                                        0
+                                    } else {
+                                        (avanzamento.done as u32 * 100) / avanzamento.total as u32
+                                    };
+                                    let (rett_primaria, _) = ui.allocate_exact_size(
+                                        egui::vec2(220.0, 44.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    {
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(rett_primaria, 10.0, self.token.field);
+                                        pittore.rect_stroke(
+                                            rett_primaria,
+                                            10.0,
+                                            egui::Stroke::new(1.0_f32, self.token.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        let gallea = ui.fonts(|fonti| {
+                                            fonti.layout_no_wrap(
+                                                self.tr.bottom_converting(percen),
+                                                egui::FontId::new(
+                                                    14.0,
+                                                    egui::FontFamily::Proportional,
+                                                ),
+                                                self.token.faint,
+                                            )
+                                        });
+                                        pittore.galley(
+                                            egui::pos2(
+                                                rett_primaria.center().x - gallea.size().x / 2.0,
+                                                rett_primaria.center().y - gallea.size().y / 2.0,
+                                            ),
+                                            gallea,
+                                            self.token.faint,
+                                        );
+                                    }
+                                    crate::finestra::registro::registra("3.3", rett_primaria);
+                                    ui.add_space(12.0);
+                                    // TODO(backend): RB-3 - the run
+                                    // cancellation is not in the batch
+                                    // yet, the door stays disabled.
+                                    let (rett_cancel, _) = ui.allocate_exact_size(
+                                        egui::vec2(80.48, 44.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    {
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(rett_cancel, 10.0, self.token.card);
+                                        pittore.rect_stroke(
+                                            rett_cancel,
+                                            10.0,
+                                            egui::Stroke::new(1.0_f32, self.token.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        let gallea = ui.fonts(|fonti| {
+                                            fonti.layout_no_wrap(
+                                                self.tr.cancel().to_owned(),
+                                                egui::FontId::new(
+                                                    14.0,
+                                                    egui::FontFamily::Proportional,
+                                                ),
+                                                self.token.faint,
+                                            )
+                                        });
+                                        pittore.galley(
+                                            egui::pos2(
+                                                rett_cancel.center().x - gallea.size().x / 2.0,
+                                                rett_cancel.center().y - gallea.size().y / 2.0,
+                                            ),
+                                            gallea,
+                                            self.token.faint,
+                                        );
+                                    }
+                                    crate::finestra::registro::registra("3.2", rett_cancel);
+                                }
+                                Fase::Done => {
+                                    // The census 11 (C5): the four
+                                    // secondaries and the dark primary
+                                    // at the right - Export report,
+                                    // Open output folder, Convert
+                                    // again, New batch. MANUAL doors at
+                                    // the census widths, the same
+                                    // actions of the wizard summary
+                                    // (§5.4 - no duplicated logic).
+                                    let cima_barra = ui.max_rect().top() - 12.0;
+                                    // The doors ride RIGHT-ANCHORED (the
+                                    // census 1280 seats: New batch ends
+                                    // at the right padding edge - at
+                                    // 1440 the cluster shifts with it).
+                                    let destra = ui.max_rect().right();
+                                    // New batch (3.5): the dark primary.
+                                    let rett_batch = egui::Rect::from_min_size(
+                                        egui::pos2(destra - 132.42, cima_barra + 13.0),
+                                        egui::vec2(132.42, 44.0),
+                                    );
+                                    let risposta_batch =
+                                        ui.allocate_rect(rett_batch, egui::Sense::click());
+                                    {
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(rett_batch, 10.0, self.token.text);
+                                        let rett_piu = egui::Rect::from_min_size(
+                                            egui::pos2(
+                                                rett_batch.left() + 18.0,
+                                                rett_batch.top() + 14.0,
+                                            ),
+                                            egui::vec2(16.0, 16.0),
+                                        );
+                                        tratto::piu(pittore, rett_piu, self.token.on_accent);
+                                        let gallea_batch = ui.fonts(|fonti| {
+                                            fonti.layout_no_wrap(
+                                                self.tr.action_new_batch().to_owned(),
+                                                egui::FontId::new(
+                                                    14.0,
+                                                    egui::FontFamily::Name("Inter-SemiBold".into()),
+                                                ),
+                                                self.token.on_accent,
+                                            )
+                                        });
+                                        pittore.galley(
+                                            egui::pos2(
+                                                rett_piu.right() + 6.0,
+                                                rett_batch.center().y - gallea_batch.size().y / 2.0,
+                                            ),
+                                            gallea_batch,
+                                            self.token.on_accent,
+                                        );
+                                        crate::finestra::registro::registra("3.5", rett_batch);
+                                        crate::finestra::registro::registra("3.5.1", rett_piu);
+                                    }
+                                    ui.add_space(12.0);
+                                    // Convert again (3.4): secondary.
+                                    let rett_ancora = egui::Rect::from_min_size(
+                                        egui::pos2(destra - 272.03, cima_barra + 13.0),
+                                        egui::vec2(127.61, 44.0),
+                                    );
+                                    let risposta_ancora =
+                                        ui.allocate_rect(rett_ancora, egui::Sense::click());
+                                    {
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(rett_ancora, 10.0, self.token.card);
+                                        pittore.rect_stroke(
+                                            rett_ancora,
+                                            10.0,
+                                            egui::Stroke::new(1.0_f32, self.token.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        let gallea_ancora = ui.fonts(|fonti| {
+                                            fonti.layout_no_wrap(
+                                                self.tr.convert_again().to_owned(),
+                                                egui::FontId::new(
+                                                    14.0,
+                                                    egui::FontFamily::Proportional,
+                                                ),
+                                                self.token.text,
+                                            )
+                                        });
+                                        pittore.galley(
+                                            egui::pos2(
+                                                rett_ancora.center().x
+                                                    - gallea_ancora.size().x / 2.0,
+                                                rett_ancora.center().y
+                                                    - gallea_ancora.size().y / 2.0,
+                                            ),
+                                            gallea_ancora,
+                                            self.token.text,
+                                        );
+                                        crate::finestra::registro::registra("3.4", rett_ancora);
+                                    }
+                                    ui.add_space(12.0);
+                                    // Open output folder (3.3): secondary
+                                    // with the folder icon.
+                                    let rett_apri = egui::Rect::from_min_size(
+                                        egui::pos2(destra - 468.23, cima_barra + 13.0),
+                                        egui::vec2(184.2, 44.0),
+                                    );
+                                    let risposta_apri =
+                                        ui.allocate_rect(rett_apri, egui::Sense::click());
+                                    {
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(rett_apri, 10.0, self.token.card);
+                                        pittore.rect_stroke(
+                                            rett_apri,
+                                            10.0,
+                                            egui::Stroke::new(1.0_f32, self.token.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        let rett_cartella = egui::Rect::from_min_size(
+                                            egui::pos2(
+                                                rett_apri.left() + 17.0,
+                                                rett_apri.top() + 14.0,
+                                            ),
+                                            egui::vec2(16.0, 16.0),
+                                        );
+                                        tratto::cartella(pittore, rett_cartella, self.token.text);
+                                        let gallea_apri = ui.fonts(|fonti| {
+                                            fonti.layout_no_wrap(
+                                                self.tr.action_open_output().to_owned(),
+                                                egui::FontId::new(
+                                                    14.0,
+                                                    egui::FontFamily::Proportional,
+                                                ),
+                                                self.token.text,
+                                            )
+                                        });
+                                        pittore.galley(
+                                            egui::pos2(
+                                                rett_cartella.right() + 7.0,
+                                                rett_apri.center().y - gallea_apri.size().y / 2.0,
+                                            ),
+                                            gallea_apri,
+                                            self.token.text,
+                                        );
+                                        crate::finestra::registro::registra("3.3", rett_apri);
+                                        crate::finestra::registro::registra("3.3.1", rett_cartella);
+                                    }
+                                    ui.add_space(12.0);
+                                    // Export report (3.2): the same
+                                    // action of the wizard summary.
+                                    let rett_report = egui::Rect::from_min_size(
+                                        egui::pos2(destra - 602.64, cima_barra + 13.0),
+                                        egui::vec2(122.41, 44.0),
+                                    );
+                                    let risposta_report =
+                                        ui.allocate_rect(rett_report, egui::Sense::click());
+                                    {
+                                        let pittore = ui.painter();
+                                        pittore.rect_filled(rett_report, 10.0, self.token.card);
+                                        pittore.rect_stroke(
+                                            rett_report,
+                                            10.0,
+                                            egui::Stroke::new(1.0_f32, self.token.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        let gallea_report = ui.fonts(|fonti| {
+                                            fonti.layout_no_wrap(
+                                                self.tr.action_export_report().to_owned(),
+                                                egui::FontId::new(
+                                                    14.0,
+                                                    egui::FontFamily::Proportional,
+                                                ),
+                                                self.token.text,
+                                            )
+                                        });
+                                        pittore.galley(
+                                            egui::pos2(
+                                                rett_report.center().x
+                                                    - gallea_report.size().x / 2.0,
+                                                rett_report.center().y
+                                                    - gallea_report.size().y / 2.0,
+                                            ),
+                                            gallea_report,
+                                            self.token.text,
+                                        );
+                                        crate::finestra::registro::registra("3.2", rett_report);
+                                    }
+                                    // The doors speak through their
+                                    // allocated responses.
+                                    if risposta_batch.clicked() {
+                                        self.nuovo_batch();
+                                    }
+                                    if risposta_ancora.clicked() {
+                                        self.converti(ctx);
+                                    }
+                                    if risposta_apri.clicked() && self.rivela.is_some() {
+                                        self.apri_uscita();
+                                    }
+                                    if risposta_report.clicked() {
+                                        let report = self.report_testuale();
+                                        self.salva_report(report);
+                                    }
+                                }
+                            }
+                        });
+                    });
+                });
+        } else {
+            // The navigation bar of the wizard (UX05, section 5):
+            // fixed at the bottom, on `chrome` with a top border -
+            // Back at the left edge, the state text in muted, the
+            // flexible space, the hint and the primary door at the
+            // right edge.
+            egui::TopBottomPanel::bottom("navigazione")
+                // The census 01 ("3"): 73 tall = 1 border + 14 + 44
+                // + 14, from y 727 to the window's foot.
+                .exact_height(73.0)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(self.token.chrome)
+                        .stroke(egui::Stroke::new(1.0_f32, self.token.border))
+                        .inner_margin(egui::Margin::symmetric(24, 14)),
+                )
+                .show(ctx, |ui| {
+                    let striscia_nav = ui.clip_rect();
+                    crate::finestra::registro::registra("3", striscia_nav);
+                    // The census: the doors and the texts ride a
+                    // 44-tall band at y +15 (742 of 727).
+                    let fascia_nav = egui::Rect::from_min_max(
+                        egui::pos2(striscia_nav.left() + 24.0, striscia_nav.top() + 15.0),
+                        egui::pos2(striscia_nav.right() - 24.0, striscia_nav.top() + 59.0),
+                    );
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(fascia_nav)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            self.barra_di_navigazione(ui, ctx);
+                        },
+                    );
+                });
+        }
+    }
 }

@@ -55,6 +55,7 @@ use crate::tema::{self, ThemeId, Tinta, Token};
 use crate::texts::{Catalog, migliaia};
 use crate::tratto;
 
+mod about;
 /// The doc collages of the manual (screen 07): census pages that lay
 /// real components on a documentation grid - `mockup` only.
 #[cfg(feature = "mockup")]
@@ -62,6 +63,7 @@ mod collage;
 mod comandi;
 mod componenti;
 mod conversione;
+mod dialoghi;
 mod documenti;
 mod giro;
 mod navigazione;
@@ -71,6 +73,8 @@ mod revisione;
 mod riepilogo;
 mod single;
 mod tile;
+mod titolo;
+mod toast;
 
 /// What the worker thread tells the window (the I-13 stadio 3
 /// marshalling channel): the events and the report of a run, or the
