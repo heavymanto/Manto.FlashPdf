@@ -74,6 +74,11 @@ mod riepilogo;
 mod single;
 mod tabella;
 use componenti::Porta;
+
+/// R6: the side card of the detail rows (Fallback so far on the
+/// converting screen, Slowest documents on the summary): a FIXED width,
+/// the first card takes the rest (gap 16).
+const LARGO_CARTA_LATERALE: f32 = 302.0;
 use tabella::{Larghezza, Tabella};
 mod tile;
 mod titolo;

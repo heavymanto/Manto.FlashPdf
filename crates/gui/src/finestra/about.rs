@@ -255,28 +255,16 @@ impl Finestra {
                     colore_valore,
                 );
                 crate::finestra::registro::registra(id, rett_riga);
-                // The text boxes are the law
-                // (census: content-sized,
-                // our cut runs a hair wide).
+                // R6: the text boxes ARE the galleys (the label
+                // at the left, the value right-aligned).
                 crate::finestra::registro::registra(
                     id_voce,
                     egui::Rect::from_min_size(
                         egui::pos2(rett_riga.left() + 12.0, rett_riga.top() + 10.0),
-                        egui::vec2(if id_voce == "4.3.2.1" { 77.94 } else { 47.64 }, 16.0),
+                        egui::vec2(gallea_voce.size().x, 16.0),
                     ),
                 );
-                crate::finestra::registro::registra(
-                    id_valore,
-                    egui::Rect::from_min_size(
-                        egui::pos2(
-                            rett_riga.right()
-                                - 12.0
-                                - if id_valore == "4.3.2.2" { 56.55 } else { 58.88 },
-                            rett_riga.top() + 10.0,
-                        ),
-                        egui::vec2(if id_valore == "4.3.2.2" { 56.55 } else { 58.88 }, 16.0),
-                    ),
-                );
+                crate::finestra::registro::registra(id_valore, rett_valore);
                 if link
                     && ui
                         .interact(

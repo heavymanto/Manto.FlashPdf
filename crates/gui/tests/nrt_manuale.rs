@@ -354,7 +354,7 @@ fn confronta(
     // TEXT box is checked by its seat (x, y, height) - its width speaks
     // the sample data of the mockup (a real path, a longer name) and
     // the browser's font metrics, not a design rule.
-    let testo = atteso.nome.starts_with("Testo «") || atteso.nome.starts_with("Titolo «");
+    let testo = atteso.nome.starts_with("Testo «") || atteso.nome.starts_with("Titolo");
     let toll_x = 2.0_f64;
     let toll_y = 2.0_f64;
     let toll_lar = if testo { f64::INFINITY } else { 2.0 };
@@ -374,7 +374,10 @@ fn confronta(
         .copied()
         .unwrap_or((atteso.x, atteso.lar));
     let x_ok = |x: f64| (preso.left() as f64 - x).abs() <= toll_x;
-    if !x_ok(x_legge) {
+    // A TEXT box is anchored on one side: its left edge, or (a
+    // right-aligned run) its right edge lands on the census.
+    let destra_ok = testo && (preso.right() as f64 - (x_legge + lar_legge)).abs() <= toll_x;
+    if !x_ok(x_legge) && !destra_ok {
         errori.push(format!(
             "x {:.1} ≠ {:.1} (legge porte {:.1})",
             preso.left(),

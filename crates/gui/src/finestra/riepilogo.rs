@@ -172,7 +172,7 @@ impl Finestra {
                     let largo_sinistra = if lente.is_empty() {
                         largo_pannello
                     } else {
-                        (largo_pannello - 318.39).max(300.0)
+                        (largo_pannello - 16.0 - LARGO_CARTA_LATERALE).max(300.0)
                     };
                     // The fallback card.
                     if !gruppi.is_empty() {
@@ -199,7 +199,7 @@ impl Finestra {
                         };
                         let rett_destra = egui::Rect::from_min_size(
                             egui::pos2(origine_carte.x + scarto, origine_carte.y),
-                            egui::vec2(302.39, 163.0),
+                            egui::vec2(LARGO_CARTA_LATERALE, 163.0),
                         );
                         self.carta_lente(ui, rett_destra, &lente);
                     }
@@ -476,6 +476,7 @@ impl Finestra {
                             ),
                             self.token.text,
                         );
+                        let gallea_titolo_largo = gallea_titolo.size().x;
                         ui.painter().galley(
                             egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
                             gallea_titolo,
@@ -485,7 +486,7 @@ impl Finestra {
                             "2.3.1.1.1",
                             egui::Rect::from_min_size(
                                 egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
-                                egui::vec2(114.08, 17.0),
+                                egui::vec2(gallea_titolo_largo, 17.0),
                             ),
                         );
                         // The link (census
@@ -533,7 +534,6 @@ impl Finestra {
                         // the static detail at the
                         // right (RB-7).
                         let id_riga = ["2.3.1.2", "2.3.1.3", "2.3.1.4"];
-                        let larghe_dettaglio = [210.59_f32, 96.55, 173.55];
                         for (i, (conta, feature, _)) in gruppi.iter().take(3).enumerate() {
                             let (rett_riga, _) = ui.allocate_exact_size(
                                 egui::vec2(largo_interno, 40.0),
@@ -569,12 +569,22 @@ impl Finestra {
                             // the right edge, the
                             // galley right-aligned
                             // inside.
+                            // R6: the detail box IS its galley,
+                            // right-aligned 18 inside the row.
+                            let largo_dettaglio = galley_semplice(
+                                ui,
+                                self.tr.fallback_detail(feature).to_owned(),
+                                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                                self.token.muted,
+                            )
+                            .size()
+                            .x;
                             let rett_dettaglio = egui::Rect::from_min_size(
                                 egui::pos2(
-                                    rett_riga.right() - 18.0 - larghe_dettaglio[i],
+                                    rett_riga.right() - 18.0 - largo_dettaglio,
                                     rett_riga.top() + 12.0,
                                 ),
-                                egui::vec2(larghe_dettaglio[i], 15.0),
+                                egui::vec2(largo_dettaglio, 15.0),
                             );
                             if !self.tr.fallback_detail(feature).is_empty() {
                                 let gallea_dettaglio = galley_semplice(
@@ -652,7 +662,7 @@ impl Finestra {
                     .corner_radius(14.0)
                     .inner_margin(egui::Margin::same(0))
                     .show(ui, |ui| {
-                        let largo_interno = 300.39;
+                        let largo_interno = LARGO_CARTA_LATERALE - 2.0;
                         ui.set_min_width(largo_interno);
                         ui.set_max_width(largo_interno);
                         ui.spacing_mut().item_spacing.y = 0.0;
@@ -673,6 +683,7 @@ impl Finestra {
                             ),
                             self.token.text,
                         );
+                        let gallea_titolo_largo = gallea_titolo.size().x;
                         ui.painter().galley(
                             egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
                             gallea_titolo,
@@ -682,7 +693,7 @@ impl Finestra {
                             "2.3.2.1.1",
                             egui::Rect::from_min_size(
                                 egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
-                                egui::vec2(133.02, 17.0),
+                                egui::vec2(gallea_titolo_largo, 17.0),
                             ),
                         );
                         crate::finestra::registro::registra("2.3.2.1", rett_testata);
@@ -690,7 +701,6 @@ impl Finestra {
                         // 2.3.2.2+): the name, the
                         // mono time at the right.
                         let id_riga = ["2.3.2.2", "2.3.2.3", "2.3.2.4"];
-                        let larghe_tempo = [50.58_f32, 50.58, 43.36];
                         for (i, (nome, ms)) in lente.iter().take(3).enumerate() {
                             let (rett_riga, _) = ui.allocate_exact_size(
                                 egui::vec2(largo_interno, 40.0),
@@ -701,18 +711,20 @@ impl Finestra {
                             // The time (census .2):
                             // the fixed box at the
                             // right, mono 12 faint.
-                            let rett_tempo = egui::Rect::from_min_size(
-                                egui::pos2(
-                                    rett_riga.right() - 18.0 - larghe_tempo[i],
-                                    rett_riga.top() + 12.5,
-                                ),
-                                egui::vec2(larghe_tempo[i], 14.0),
-                            );
                             let gallea_tempo = galley_semplice(
                                 ui,
                                 format!("{:.1} ms", *ms as f64),
                                 egui::FontId::new(12.0, egui::FontFamily::Monospace),
                                 self.token.faint,
+                            );
+                            // R6: the time box IS its galley,
+                            // right-aligned 18 inside the row.
+                            let rett_tempo = egui::Rect::from_min_size(
+                                egui::pos2(
+                                    rett_riga.right() - 18.0 - gallea_tempo.size().x,
+                                    rett_riga.top() + 12.5,
+                                ),
+                                egui::vec2(gallea_tempo.size().x, 14.0),
                             );
                             pittore.testo_centrato_v(
                                 rett_tempo.right() - gallea_tempo.size().x,

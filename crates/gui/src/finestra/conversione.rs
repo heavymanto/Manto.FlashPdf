@@ -323,15 +323,13 @@ impl Finestra {
                     // Just converted: the census card, PINNED (the
                     // horizontal flow was adding phantom offsets).
                     // The B1 split law: the Fallback card grows a hair
-                    // (302.39 + 0.001 per pixel), the Just-converted
+                    // (a fixed side card), the Just-converted
                     // card takes the rest.
                     {
                         let larghezza = if gruppi.is_empty() {
                             largo_pannello
                         } else {
-                            let largo_fallback =
-                                302.39 + (largo_pannello - 1232.0).max(0.0) * 0.001;
-                            (largo_pannello - 16.0 - largo_fallback).max(300.0)
+                            (largo_pannello - 16.0 - LARGO_CARTA_LATERALE).max(300.0)
                         };
                         let largo_interno = larghezza - 2.0;
                         let risposta_convertiti =
@@ -341,12 +339,11 @@ impl Finestra {
                             risposta_convertiti.response.rect,
                         );
                         // Fallback so far (census 2.3.2): beside the
-                        // first card - the B1 hair growth (302.39 +
-                        // 0.001 per pixel), the grouped reasons with
+                        // first card - the fixed side card, the grouped
+                        // reasons with
                         // their counts.
                         if !gruppi.is_empty() {
-                            let largo_fallback =
-                                302.39 + (largo_pannello - 1232.0).max(0.0) * 0.001;
+                            let largo_fallback = LARGO_CARTA_LATERALE;
                             let rett_fallback = egui::Rect::from_min_size(
                                 egui::pos2(origine_carte.x + larghezza + 16.0, origine_carte.y),
                                 egui::vec2(largo_fallback, 203.0),
@@ -567,28 +564,37 @@ impl Finestra {
                     egui::pos2(origine.x, origine.y + 74.0),
                     egui::vec2(461.0, 17.0),
                 );
-                ui.painter().galley(
-                    rett_salvo.left_top(),
-                    ui.fonts(|fonti| {
-                        fonti.layout(
-                            salvo.text.clone(),
-                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                            self.token.muted,
-                            rett_salvo.width(),
-                        )
-                    }),
-                    self.token.muted,
-                );
+                // The run paints AS a run (the words muted, the path
+                // mono in the text color - the plain re-layout lost
+                // both).
+                salvo.wrap.max_width = rett_salvo.width();
+                let gallea_salvo = ui.fonts(|fonti| fonti.layout_job(salvo));
+                ui.painter()
+                    .galley(rett_salvo.left_top(), gallea_salvo, self.token.muted);
                 crate::finestra::registro::registra("2.1.1.1.3", rett_salvo);
-                // The mono path run (census 2.1.1.1.3.1).
+                // The mono path run (census 2.1.1.1.3.1): after the
+                // lead words, as wide as its galley.
+                let largo_testa = galley_semplice(
+                    ui,
+                    self.tr.saving_to_lead().to_owned(),
+                    egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                    self.token.muted,
+                )
+                .size()
+                .x;
+                let largo_percorso = galley_semplice(
+                    ui,
+                    destinazione.to_owned(),
+                    egui::FontId::new(14.0, egui::FontFamily::Monospace),
+                    self.token.text,
+                )
+                .size()
+                .x;
                 crate::finestra::registro::registra(
                     "2.1.1.1.3.1",
                     egui::Rect::from_min_size(
-                        // The census lead seat: the path rides
-                        // 65.3 past the row anchor (the A2/A3
-                        // laws - the box is the law).
-                        egui::pos2(rett_salvo.left() + 65.3, rett_salvo.top() + 1.0),
-                        egui::vec2(destinazione.chars().count() as f32 * 8.429, 16.0),
+                        egui::pos2(rett_salvo.left() + largo_testa, rett_salvo.top() + 1.0),
+                        egui::vec2(largo_percorso, 16.0),
                     ),
                 );
                 // The 8 px bar (census 2.1.2 + its fill): y
@@ -646,6 +652,7 @@ impl Finestra {
                     egui::FontId::new(14.0, egui::FontFamily::Name("Inter-SemiBold".into())),
                     self.token.text,
                 );
+                let largo_titolo = gallea_titolo.size().x;
                 ui.painter().galley(
                     egui::pos2(
                         rett_testata.left() + 18.0,
@@ -658,23 +665,23 @@ impl Finestra {
                     "2.3.1.1.1",
                     egui::Rect::from_min_size(
                         egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
-                        egui::vec2(101.73, 17.0),
+                        egui::vec2(largo_titolo, 17.0),
                     ),
                 );
                 // The Live word (census 2.3.1.1.2):
                 // the 23.2 x 15 box at the right.
-                let rett_vivo = egui::Rect::from_min_size(
-                    egui::pos2(
-                        rett_testata.right() - 18.0 - 23.2,
-                        rett_testata.top() + 13.0,
-                    ),
-                    egui::vec2(23.2, 15.0),
-                );
                 let gallea_vivo = galley_semplice(
                     ui,
                     self.tr.live_word().to_owned(),
                     egui::FontId::new(12.0, egui::FontFamily::Proportional),
                     self.token.muted,
+                );
+                let rett_vivo = egui::Rect::from_min_size(
+                    egui::pos2(
+                        rett_testata.right() - 18.0 - gallea_vivo.size().x,
+                        rett_testata.top() + 13.0,
+                    ),
+                    egui::vec2(gallea_vivo.size().x, 15.0),
                 );
                 ui.painter().galley(
                     egui::pos2(
@@ -724,39 +731,13 @@ impl Finestra {
                         },
                     );
                     crate::finestra::registro::registra(id_pallino[i], pallino);
-                    // The name (census: the flex slot
-                    // from +38, 17 tall - NARROWER on
-                    // the reason rows, which carry
-                    // their own slot; both FLUID, the
-                    // B1 law: card - 127 clean,
-                    // card - 233.28 with the reason).
-                    let nome = egui::Rect::from_min_size(
-                        egui::pos2(rett_riga.left() + 38.0, rett_riga.top() + 11.5),
-                        egui::vec2(
-                            if riga.reason.is_some() {
-                                largo_interno - 233.28
-                            } else {
-                                largo_interno - 127.0
-                            },
-                            17.0,
-                        ),
-                    );
-                    let gallea_nome = galley_semplice(
-                        ui,
-                        riga.name.clone(),
-                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                        self.token.text,
-                    );
-                    pittore.testo_centrato_v(nome.left(), nome, gallea_nome, self.token.text);
-                    crate::finestra::registro::registra(id_nome[i], nome);
-                    // The fallback reason (census
-                    // 2.3.1.3.3): the feature word
-                    // only, right before the time -
-                    // and the TYPED FAILURE of a
-                    // failed row speaks in danger
-                    // (the user's review: «perché i
-                    // failed non hanno una
-                    // descrizione del motivo?»).
+                    // The fallback reason (census 2.3.1.3.3): the
+                    // feature word only, right before the time - and
+                    // the TYPED FAILURE of a failed row speaks in
+                    // danger (the user's review: «perché i failed non
+                    // hanno una descrizione del motivo?»). R6: its box
+                    // IS its galley, right-aligned 12 before the time
+                    // slot, capped at half the free row.
                     let messaggio_cella = match (&riga.reason, &riga.status) {
                         (Some(motivo), _) => Some((
                             motivo.split('@').next().unwrap_or(motivo).to_owned(),
@@ -767,22 +748,42 @@ impl Finestra {
                         }
                         _ => None,
                     };
-                    if let Some((testo_cella, colore_cella)) = messaggio_cella {
-                        let rett_motivo = egui::Rect::from_min_max(
-                            egui::pos2(
-                                rett_riga.right() - 78.0 - 12.0 - 94.28,
-                                rett_riga.top() + 12.0,
-                            ),
-                            egui::pos2(rett_riga.right() - 78.0 - 12.0, rett_riga.top() + 27.0),
-                        );
-                        let gallea_motivo = galley_semplice(
+                    let fine_testi = rett_riga.right() - 78.0 - 12.0;
+                    let motivo = messaggio_cella.map(|(testo_cella, colore_cella)| {
+                        let gallea = galley_con_puntini(
                             ui,
                             testo_cella,
                             egui::FontId::new(12.0, egui::FontFamily::Proportional),
                             colore_cella,
+                            ((largo_interno - 127.0) / 2.0).max(60.0),
                         );
+                        let rett = egui::Rect::from_min_max(
+                            egui::pos2(fine_testi - gallea.size().x, rett_riga.top() + 12.0),
+                            egui::pos2(fine_testi, rett_riga.top() + 27.0),
+                        );
+                        (gallea, rett, colore_cella)
+                    });
+                    // The name: the flex slot from +38, 17 tall, up to
+                    // 11 before the reason (or before the time slot).
+                    let fine_nome = motivo
+                        .as_ref()
+                        .map_or(rett_riga.right() - 78.0 - 11.0, |(_, r, _)| r.left() - 11.0);
+                    let nome = egui::Rect::from_min_max(
+                        egui::pos2(rett_riga.left() + 38.0, rett_riga.top() + 11.5),
+                        egui::pos2(fine_nome, rett_riga.top() + 28.5),
+                    );
+                    let gallea_nome = galley_semplice(
+                        ui,
+                        riga.name.clone(),
+                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                        self.token.text,
+                    );
+                    let pittore = ui.painter();
+                    pittore.testo_centrato_v(nome.left(), nome, gallea_nome, self.token.text);
+                    crate::finestra::registro::registra(id_nome[i], nome);
+                    if let Some((gallea_motivo, rett_motivo, colore_cella)) = motivo {
                         pittore.testo_centrato_v(
-                            rett_motivo.right() - gallea_motivo.size().x,
+                            rett_motivo.left(),
                             rett_motivo,
                             gallea_motivo,
                             colore_cella,
@@ -855,6 +856,7 @@ impl Finestra {
                             ),
                             self.token.text,
                         );
+                        let largo_titolo = gallea_titolo.size().x;
                         ui.painter().galley(
                             egui::pos2(
                                 rett_testata.left() + 18.0,
@@ -867,7 +869,7 @@ impl Finestra {
                             "2.3.2.1.1",
                             egui::Rect::from_min_size(
                                 egui::pos2(rett_testata.left() + 18.0, rett_testata.top() + 12.0),
-                                egui::vec2(98.44, 17.0),
+                                egui::vec2(largo_titolo, 17.0),
                             ),
                         );
                         crate::finestra::registro::registra("2.3.2.1", rett_testata);
