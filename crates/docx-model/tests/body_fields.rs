@@ -256,19 +256,31 @@ fn parse_footer(footer_inner: &str) -> Document {
 }
 
 #[test]
-fn simple_field_in_a_part_keeps_the_t20b_perimeter() {
-    // The T20b law is untouched: a `w:fldSimple` inside a footer
-    // part keeps the honest reason at the part location and its
-    // cached runs do not flow (the golden evaluates PAGE per page,
-    // the part is a declared frontier).
+fn page_fldsimple_in_a_part_is_the_per_page_placeholder() {
+    // DOCX-NEW causa 16 re-pin (law L-PARTFLDSIMPLE, errata of the
+    // T20b frontier): a PAGE `w:fldSimple` inside a footer part is
+    // the per-page PLACEHOLDER - no honest reason (the engine
+    // resolves the live value per page), the cached runs never flow
+    // (the stale "1" is not rendered).
     let document = parse_footer(
         r#"<w:p><w:r><w:t xml:space="preserve">Pag. </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>"#,
     );
-    assert_eq!(field_locations(&document), vec!["word/footer1.xml"]);
+    assert_eq!(field_locations(&document), Vec::<&str>::new());
     let part = document
         .header_footer_parts
         .get("word/footer1.xml")
         .expect("the footer part is parsed");
+    let mut instructions = Vec::new();
+    for paragraph in &part.paragraphs {
+        for run in &paragraph.runs {
+            for content in &run.content {
+                if let RunContent::Field(field) = content {
+                    instructions.push(field.instruction.clone());
+                }
+            }
+        }
+    }
+    assert_eq!(instructions, vec![" PAGE ".to_string()]);
     let text: String = part
         .paragraphs
         .iter()

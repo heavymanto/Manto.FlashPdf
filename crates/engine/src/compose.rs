@@ -3003,9 +3003,24 @@ fn part_carries_fields(part: &HeaderFooterPart) -> bool {
                 || matches!(content, RunContent::Hyperlink(link) if link.runs.iter().any(run_has_field))
         })
     }
-    part.paragraphs
-        .iter()
-        .any(|paragraph| paragraph.runs.iter().any(run_has_field))
+    fn paragraph_has_field(paragraph: &docx_model::Paragraph) -> bool {
+        paragraph.runs.iter().any(run_has_field)
+    }
+    // DOCX-NEW causa 16 (law L-PARTFLDSIMPLE): the placeholder can
+    // live inside a part TABLE cell (the L3-27 even-footer bar) -
+    // the blocks walk mirrors the paragraphs one.
+    fn block_has_field(block: &docx_model::Block) -> bool {
+        match block {
+            docx_model::Block::Paragraph(paragraph) => paragraph_has_field(paragraph),
+            docx_model::Block::Table(table) => table.rows.iter().any(|row| {
+                row.cells
+                    .iter()
+                    .any(|cell| cell.content.iter().any(block_has_field))
+            }),
+            _ => false,
+        }
+    }
+    part.paragraphs.iter().any(paragraph_has_field) || part.blocks.iter().any(block_has_field)
 }
 
 /// Which fn/en reference kinds a walk found (T21a): the honest

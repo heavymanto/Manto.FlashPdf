@@ -91,17 +91,9 @@ fn part_field_instructions(document: &docx_model::Document) -> Vec<String> {
         .header_footer_parts
         .get("word/footer1.xml")
         .expect("the footer part is parsed");
+    // The blocks carry every paragraph and table of the part (the
+    // flat `paragraphs` list is the legacy duplicate view).
     let mut found = Vec::new();
-    for paragraph in &part.paragraphs {
-        for run in &paragraph.runs {
-            for content in &run.content {
-                if let RunContent::Field(field) = content {
-                    found.push(field.instruction.clone());
-                }
-            }
-        }
-    }
-    // The blocks (tables) carry content too - causa 3b.
     block_field_instructions(&part.blocks, &mut found);
     found
 }
@@ -149,14 +141,12 @@ fn page_fldsimple_inside_a_part_table_becomes_the_placeholder() {
     // The L3-27 shape: the field lives in a TABLE CELL of the part -
     // the placeholder must attach there (the engine's
     // `part_carries_fields` walks the blocks).
-    let document = parse_footer(
-        concat!(
-            r#"<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
-            r#"<w:tr><w:tc><w:p>"#,
-            r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>2</w:t></w:r></w:fldSimple>"#,
-            r#"</w:p></w:tc></w:tr></w:tbl>"#,
-        ),
-    );
+    let document = parse_footer(concat!(
+        r#"<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
+        r#"<w:tr><w:tc><w:p>"#,
+        r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>2</w:t></w:r></w:fldSimple>"#,
+        r#"</w:p></w:tc></w:tr></w:tbl>"#,
+    ));
     assert_eq!(field_reasons(&document), Vec::<&str>::new());
     assert_eq!(
         part_field_instructions(&document),
@@ -171,14 +161,12 @@ fn tblppr_without_horzanchor_keeps_the_table_in_flow() {
     // no honest `Feature::Table` (measured on the L3-27 golden: the
     // footer bar renders at the filo, tblpY 1 negligible). The
     // declared floating stays `None`.
-    let document = parse_footer(
-        concat!(
-            r#"<w:tbl><w:tblPr>"#,
-            r#"<w:tblpPr w:leftFromText="187" w:rightFromText="187" w:vertAnchor="text" w:tblpY="1"/>"#,
-            r#"</w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
-            r#"<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
-        ),
-    );
+    let document = parse_footer(concat!(
+        r#"<w:tbl><w:tblPr>"#,
+        r#"<w:tblpPr w:leftFromText="187" w:rightFromText="187" w:vertAnchor="text" w:tblpY="1"/>"#,
+        r#"</w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
+        r#"<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
+    ));
     let table_reasons: Vec<&str> = document
         .unsupported_features()
         .iter()

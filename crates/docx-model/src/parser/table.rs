@@ -246,7 +246,8 @@ fn parse_tblppr(
         Some("margin") => Some(VertAnchor::Margin),
         _ => None,
     };
-    let horz = match scanner.attribute(element, "w:horzAnchor")?.as_deref() {
+    let horz_attribute = scanner.attribute(element, "w:horzAnchor")?;
+    let horz = match horz_attribute.as_deref() {
         Some("margin") => Some(HorzAnchor::Margin),
         _ => None,
     };
@@ -254,7 +255,22 @@ fn parse_tblppr(
     let wrapping = scanner
         .attribute(element, "w:textWrapping")?
         .is_some_and(|w| w != "none");
-    if vert.is_none() || horz.is_none() || wrapping {
+    if wrapping {
+        context.note_unsupported(Feature::Table);
+        return Ok(());
+    }
+    // DOCX-NEW causa 16 (law L-TBLPPR-NOHORZ): a `w:tblpPr` whose
+    // `w:horzAnchor` is ABSENT (the ECMA default anchors the column)
+    // leaves the table IN FLOW - no floating, no reason (measured on
+    // the L3-27 golden: the even-footer bar renders at the filo, the
+    // tblpY 1 negligible; a declared tblpY with the default column
+    // anchor has zero measured instances - lacuna, the offset is
+    // not applied). An UNKNOWN VALUE ("page") keeps the honest
+    // reason of the old law.
+    if horz_attribute.is_none() {
+        return Ok(());
+    }
+    if vert.is_none() || horz.is_none() {
         context.note_unsupported(Feature::Table);
         return Ok(());
     }

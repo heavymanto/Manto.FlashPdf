@@ -76,8 +76,11 @@ pub(crate) fn parse_paragraph(
                         }
                         "w:fldSimple" => {
                             if context.is_part() {
-                                let field = parse_fld_simple(scanner, context, &element, false)?;
-                                attach(&mut paragraph, RunContent::Field(field));
+                                if let Some(field) =
+                                    parse_fld_simple(scanner, context, &element, false)?
+                                {
+                                    attach(&mut paragraph, RunContent::Field(field));
+                                }
                             } else {
                                 parse_fld_simple_body(
                                     scanner,
@@ -129,8 +132,11 @@ pub(crate) fn parse_paragraph(
                         }
                         "w:fldSimple" => {
                             if context.is_part() {
-                                let field = parse_fld_simple(scanner, context, &element, true)?;
-                                attach(&mut paragraph, RunContent::Field(field));
+                                if let Some(field) =
+                                    parse_fld_simple(scanner, context, &element, true)?
+                                {
+                                    attach(&mut paragraph, RunContent::Field(field));
+                                }
                             } else {
                                 parse_fld_simple_body(
                                     scanner,
@@ -759,17 +765,28 @@ fn parse_omath_para(
     Ok(())
 }
 
-/// Parse one `w:fldSimple` of a part (R-13 par. 5): the instruction
-/// is kept verbatim, the cached result (the child runs) is skipped
-/// and the honest `Feature::Field` stands (the T20b perimeter).
+/// Parse one `w:fldSimple` of a part (R-13 par. 5, DOCX-NEW causa 16
+/// law L-PARTFLDSIMPLE): a **PAGE or NUMPAGES** instruction - the two
+/// `FieldValues` channels - becomes the per-page PLACEHOLDER
+/// (`RunContent::Field`): the cached result (the child runs) is
+/// skipped, the engine resolves the live value per page (the stale
+/// cache never renders). Any other instruction keeps the T20b
+/// frontier: the honest `Feature::Field` stands and no placeholder
+/// attaches (the live evaluation of STYLEREF and friends is out of
+/// perimeter).
 fn parse_fld_simple(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     element: &BytesStart<'_>,
     empty: bool,
-) -> Result<FieldRef, ModelError> {
-    context.note_unsupported(Feature::Field);
+) -> Result<Option<FieldRef>, ModelError> {
     let instruction = scanner.attribute(element, "w:instr")?.unwrap_or_default();
     scanner.skip_content(empty)?;
-    Ok(FieldRef { instruction })
+    let token = instruction.split_whitespace().next().unwrap_or("");
+    if token.eq_ignore_ascii_case("page") || token.eq_ignore_ascii_case("numpages") {
+        Ok(Some(FieldRef { instruction }))
+    } else {
+        context.note_unsupported(Feature::Field);
+        Ok(None)
+    }
 }
