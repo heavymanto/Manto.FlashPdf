@@ -872,7 +872,7 @@ pub fn palette_png(
     indices: &[u8],
 ) -> Vec<u8> {
     let per_byte = 8 / depth as usize;
-    let row_bytes = (width as usize + per_byte - 1) / per_byte;
+    let row_bytes = (width as usize).div_ceil(per_byte);
     let mut raw = Vec::with_capacity(height as usize * (1 + row_bytes));
     for y in 0..height as usize {
         raw.push(0); // filter: none

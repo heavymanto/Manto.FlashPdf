@@ -47,18 +47,6 @@ mod support;
 use engine::{Engine, EngineOptions};
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
-/// One probe run of six-letter words.
-fn para(text: &str) -> String {
-    format!(
-        concat!(
-            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
-            r#"<w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#,
-        ),
-        text = text,
-    )
-}
-
 /// The fixture styles: docDefaults give the probe face at 11 pt and
 /// zero the paragraph spacing; the default table style carries the
 /// corpus margins (tblInd 0, cellMar 0/108/0/108).

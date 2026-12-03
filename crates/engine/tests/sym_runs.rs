@@ -148,7 +148,7 @@ fn malformed_sym_keeps_the_honest_reason() {
     // No `w:char`: the element cannot name a codepoint, the honest
     // generic reason stands.
     let dir = TempDir::new("sym-malformed");
-    let body = concat!(r#"<w:p><w:r><w:sym w:font="Symbol"/></w:r></w:p>"#,);
+    let body = r#"<w:p><w:r><w:sym w:font="Symbol"/></w:r></w:p>"#;
     let composed = compose(&dir, body);
     assert!(
         matches!(composed.decision, FallbackDecision::Fallback(_)),

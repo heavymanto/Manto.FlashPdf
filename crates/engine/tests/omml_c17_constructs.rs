@@ -369,7 +369,7 @@ fn display_zone_line_takes_the_zone_alignment() {
     // (default left) alignment - the inline law unchanged: the
     // origin is the plain box left 720.
     let dir = TempDir::new("c17-displayjc-inline");
-    let body = concat!(r#"<w:p><m:oMath><m:r><m:t>ab</m:t></m:r></m:oMath></w:p>"#,);
+    let body = r#"<w:p><m:oMath><m:r><m:t>ab</m:t></m:r></m:oMath></w:p>"#;
     let composed = compose(&dir, body);
     let page = &composed.document.pages[0];
     let math = &page.lines[0].math[0];

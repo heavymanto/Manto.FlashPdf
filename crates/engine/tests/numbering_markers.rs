@@ -69,8 +69,8 @@ fn level_face() -> FaceSpec {
 /// the restart instance (startOverride 5 on level 0), abstractNum 8
 /// is a bullet, numId 999 is nowhere to be found (dangling).
 /// Causa 4 (L-LETTERMARK) re-pin: abstractNum 7 counts in `ordinal`
-/// - a raw format that stays non-counting (the T28i fixture carried
-/// lowerLetter here, which now counts, see letter_markers.rs) -
+/// (a raw format that stays non-counting; the T28i fixture carried
+/// lowerLetter here, which now counts, see letter_markers.rs).
 /// abstractNum 6 is the DDS1-shaped bullet (a literal marker with
 /// the level's rPr font and size).
 fn numbering() -> String {
