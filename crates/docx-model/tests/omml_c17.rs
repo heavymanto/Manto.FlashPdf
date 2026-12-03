@@ -79,13 +79,13 @@ fn nary_grow_flag_is_a_benign_property() {
     // INERT in LO (the A/B probe) and must never keep the zone
     // honest.
     let document = parse_body(concat!(
-        r#"<m:oMath><m:r><m:t>=</m:t></m:r>"#,
+        r#"<w:p><m:oMath><m:r><m:t>=</m:t></m:r>"#,
         r#"<m:nary><m:naryPr><m:chr m:val="&#x2211;"/>"#,
         r#"<m:grow m:val="1"/></m:naryPr>"#,
         r#"<m:sub><m:r><m:t>k</m:t></m:r></m:sub>"#,
         r#"<m:sup><m:r><m:t>n</m:t></m:r></m:sup>"#,
         r#"<m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary>"#,
-        r#"</m:oMath>"#,
+        r#"</m:oMath></w:p>"#,
     ));
     let zone = first_zone(&document);
     assert!(
@@ -102,29 +102,32 @@ fn nary_grow_flag_is_a_benign_property() {
 #[test]
 fn radical_parses_the_degree_and_base() {
     let document = parse_body(concat!(
-        r#"<m:oMath><m:rad>"#,
+        r#"<w:p><m:oMath><m:rad>"#,
         r#"<m:radPr><m:degHide m:val="0"/></m:radPr>"#,
         r#"<m:deg><m:r><m:t>3</m:t></m:r></m:deg>"#,
         r#"<m:e><m:r><m:t>z</m:t></m:r></m:e>"#,
-        r#"</m:rad></m:oMath>"#,
+        r#"</m:rad></m:oMath></w:p>"#,
     ));
     let zone = first_zone(&document);
     assert!(zone.unsupported.is_empty());
     let MathNode::Radical { deg, base } = &zone.nodes[0] else {
         panic!("the radical parses, got {:?}", zone.nodes[0]);
     };
-    assert_eq!(deg.as_ref().expect("the degree carries the 3"), &zone_nodes("3"));
+    assert_eq!(
+        deg.as_ref().expect("the degree carries the 3"),
+        &zone_nodes("3")
+    );
     assert_eq!(base, &zone_nodes("z"));
 }
 
 #[test]
 fn radical_deghide_suppresses_the_degree() {
     let document = parse_body(concat!(
-        r#"<m:oMath><m:rad>"#,
+        r#"<w:p><m:oMath><m:rad>"#,
         r#"<m:radPr><m:degHide m:val="1"/></m:radPr>"#,
         r#"<m:deg/>"#,
         r#"<m:e><m:r><m:t>z</m:t></m:r></m:e>"#,
-        r#"</m:rad></m:oMath>"#,
+        r#"</m:rad></m:oMath></w:p>"#,
     ));
     let zone = first_zone(&document);
     let MathNode::Radical { deg, .. } = &zone.nodes[0] else {
@@ -136,10 +139,10 @@ fn radical_deghide_suppresses_the_degree() {
 #[test]
 fn func_parses_the_name_and_argument() {
     let document = parse_body(concat!(
-        r#"<m:oMath><m:func>"#,
+        r#"<w:p><m:oMath><m:func>"#,
         r#"<m:fName><m:r><m:t>sin</m:t></m:r></m:fName>"#,
         r#"<m:e><m:r><m:t>x</m:t></m:r></m:e>"#,
-        r#"</m:func></m:oMath>"#,
+        r#"</m:func></m:oMath></w:p>"#,
     ));
     let zone = first_zone(&document);
     assert!(zone.unsupported.is_empty());
@@ -153,10 +156,10 @@ fn func_parses_the_name_and_argument() {
 #[test]
 fn groupchr_parses_the_char_and_position() {
     let document = parse_body(concat!(
-        r#"<m:oMath><m:groupChr>"#,
+        r#"<w:p><m:oMath><m:groupChr>"#,
         r#"<m:groupChrPr><m:chr m:val="&#x23DF;"/><m:pos m:val="bot"/></m:groupChrPr>"#,
         r#"<m:e><m:r><m:t>ab</m:t></m:r></m:e>"#,
-        r#"</m:groupChr></m:oMath>"#,
+        r#"</m:groupChr></m:oMath></w:p>"#,
     ));
     let zone = first_zone(&document);
     assert!(zone.unsupported.is_empty());
@@ -171,11 +174,11 @@ fn groupchr_parses_the_char_and_position() {
 #[test]
 fn spre_parses_the_pre_scripts() {
     let document = parse_body(concat!(
-        r#"<m:oMath><m:sPre>"#,
+        r#"<w:p><m:oMath><m:sPre>"#,
         r#"<m:sub><m:r><m:t>i</m:t></m:r></m:sub>"#,
         r#"<m:sup><m:r><m:t>n</m:t></m:r></m:sup>"#,
         r#"<m:e><m:r><m:t>X</m:t></m:r></m:e>"#,
-        r#"</m:sPre></m:oMath>"#,
+        r#"</m:sPre></m:oMath></w:p>"#,
     ));
     let zone = first_zone(&document);
     assert!(zone.unsupported.is_empty());

@@ -467,18 +467,19 @@ fn omathpara_wrapper_is_transparent_with_noop_properties() {
 
 #[test]
 fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
-    // `m:rad` and `m:sPre` are outside the minimum perimeter (Q1;
-    // T29 moved `m:d`, `m:m`, `m:eqArr`, `m:limLow` and `m:acc` IN,
-    // T29b moved `m:box` IN as a transparent wrapper): their
-    // subtrees are not modeled, the names are recorded on the zone -
-    // deduplicated, first-encounter order - for the engine walk
-    // reasons. The in-perimeter siblings keep their tree.
+    // `m:bar` and `m:phant` are outside the perimeter (Q1; T29
+    // moved `m:d`, `m:m`, `m:eqArr`, `m:limLow` and `m:acc` IN, T29b
+    // moved `m:box` IN as a transparent wrapper, DOCX-NEW causa 17
+    // moved `m:rad` and `m:sPre` IN): their subtrees are not modeled,
+    // the names are recorded on the zone - deduplicated,
+    // first-encounter order - for the engine walk reasons. The
+    // in-perimeter siblings keep their tree.
     let document = parse_body(concat!(
         r#"<w:p><m:oMath>"#,
         r#"<m:r><m:t>a</m:t></m:r>"#,
-        r#"<m:rad><m:deg><m:r><m:t>n</m:t></m:r></m:deg><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
-        r#"<m:sPre><m:sub><m:r><m:t>c</m:t></m:r></m:sub><m:e><m:r><m:t>d</m:t></m:r></m:e></m:sPre>"#,
-        r#"<m:rad><m:e><m:r><m:t>e</m:t></m:r></m:e></m:rad>"#,
+        r#"<m:bar><m:e><m:r><m:t>n</m:t></m:r></m:e></m:bar>"#,
+        r#"<m:phant><m:e><m:r><m:t>c</m:t></m:r></m:e></m:phant>"#,
+        r#"<m:bar><m:e><m:r><m:t>e</m:t></m:r></m:e></m:bar>"#,
         r#"</m:oMath></w:p>"#,
     ));
     let zones = body_zones(&document);
@@ -488,7 +489,7 @@ fn out_of_perimeter_constructs_are_recorded_on_the_zone() {
         vec![MathNode::TextRun("a".to_owned())],
         "only the in-perimeter constructs build the tree"
     );
-    assert_eq!(zones[0].unsupported, vec!["m:rad", "m:sPre"]);
+    assert_eq!(zones[0].unsupported, vec!["m:bar", "m:phant"]);
     // The parser is silent (pattern T21a): no reason at parse time,
     // the engine walk owns them at the host paragraph.
     assert!(

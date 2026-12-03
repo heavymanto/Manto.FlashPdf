@@ -113,7 +113,7 @@ fn parse_math_nodes(
                         // (the single-side shapes degenerate to their
                         // own constructs, never here).
                         let (base, sub, sup) =
-                            parse_math_script_pair(scanner, context, empty, zone)?;
+                            parse_math_script_pair(scanner, context, empty, zone, "m:sSubSup")?;
                         nodes.push(MathNode::SubSup { base, sub, sup });
                     }
                     "m:d" => {
@@ -175,6 +175,30 @@ fn parse_math_nodes(
                         // `m:accPr/m:chr` glyph above.
                         let (base, chr) = parse_math_acc(scanner, context, empty, zone)?;
                         nodes.push(MathNode::Acc { base, chr });
+                    }
+                    // DOCX-NEW causa 17 (OMML-RESTANTI): the radical,
+                    // the function, the group character and the
+                    // pre-script pair join the perimeter - the laws
+                    // measured in `verbale-c17-passo0.md`.
+                    "m:rad" => {
+                        let (deg, base) = parse_math_radical(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::Radical { deg, base });
+                    }
+                    "m:func" => {
+                        let (name, base) = parse_math_named_pair(
+                            scanner, context, empty, zone, "m:func", "m:fName",
+                        )?;
+                        nodes.push(MathNode::Func { name, base });
+                    }
+                    "m:groupChr" => {
+                        let (base, chr, pos_top) =
+                            parse_math_groupchr(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::GroupChr { base, chr, pos_top });
+                    }
+                    "m:sPre" => {
+                        let (base, sub, sup) =
+                            parse_math_script_pair(scanner, context, empty, zone, "m:sPre")?;
+                        nodes.push(MathNode::SPre { base, sub, sup });
                     }
                     name if is_math_props(name) => {
                         context.note_skipped(name);
@@ -356,6 +380,7 @@ fn parse_math_script_pair(
     context: &mut ParseContext,
     empty: bool,
     zone: &mut MathZone,
+    closing: &str,
 ) -> Result<ScriptPair, ModelError> {
     let mut base = Vec::new();
     let mut sub = Vec::new();
@@ -393,7 +418,7 @@ fn parse_math_script_pair(
                         }
                     }
                 }
-                Event::End(element) if element.name().as_ref() == "m:sSubSup" => break,
+                Event::End(element) if element.name().as_ref() == closing => break,
                 Event::Eof => return Err(scanner.xml_error()),
                 _ => {}
             }
@@ -525,6 +550,259 @@ fn parse_math_delim_props(
     Ok((beg, end))
 }
 
+/// Parse one `m:rad` (DOCX-NEW causa 17): the optional `m:deg`
+/// degree (`m:radPr/m:degHide` suppresses it - the plain square
+/// root) and the `m:e` base, both construct lists. The `m:radPr`
+/// property container is consumed here (it carries the degHide
+/// attribute).
+fn parse_math_radical(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<(Option<Vec<MathNode>>, Vec<MathNode>), ModelError> {
+    let mut deg = None;
+    let mut deg_hide = false;
+    let mut base = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:radPr" => {
+                            // The property container's children: the
+                            // `m:degHide` flag (an OnOff value on the
+                            // child itself; absent value = true). The
+                            // flag is evaluated after the loop - the
+                            // property container precedes `m:deg` in
+                            // document order.
+                            if !empty {
+                                loop {
+                                    let event = scanner.next()?;
+                                    let empty = matches!(event, Event::Empty(_));
+                                    match event {
+                                        Event::Start(element) | Event::Empty(element) => {
+                                            context.count_rsid_attributes(&element);
+                                            match element.name().as_ref() {
+                                                "m:degHide" => {
+                                                    if scanner
+                                                        .attribute(&element, "m:val")?
+                                                        .as_deref()
+                                                        .is_some_and(|value| {
+                                                            value != "0" && value != "false"
+                                                        })
+                                                        || scanner
+                                                            .attribute(&element, "m:val")?
+                                                            .is_none()
+                                                    {
+                                                        deg_hide = true;
+                                                    }
+                                                    if !empty {
+                                                        scanner.skip_content(false)?;
+                                                    }
+                                                }
+                                                name if is_math_props(name) => {
+                                                    context.note_skipped(name);
+                                                    parse_math_props(
+                                                        scanner, context, empty, name,
+                                                    )?;
+                                                }
+                                                name => {
+                                                    record_out_of_perimeter(zone, name);
+                                                    scanner.skip_content(empty)?;
+                                                }
+                                            }
+                                        }
+                                        Event::End(element)
+                                            if element.name().as_ref() == "m:radPr" =>
+                                        {
+                                            break;
+                                        }
+                                        Event::Eof => return Err(scanner.xml_error()),
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
+                        "m:deg" => {
+                            if !empty {
+                                let nodes = parse_math_nodes(scanner, context, "m:deg", zone)?;
+                                if !nodes.is_empty() {
+                                    deg = Some(nodes);
+                                }
+                            }
+                        }
+                        "m:e" => {
+                            if !empty {
+                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                            }
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:rad" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    if deg_hide {
+        deg = None;
+    }
+    Ok((deg, base))
+}
+
+/// Parse one named-pair construct - `m:func` (`m:fName` + `m:e`,
+/// DOCX-NEW causa 17): the property containers are no-ops, both
+/// sides construct lists, a missing side empty.
+fn parse_math_named_pair(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+    closing: &str,
+    first_tag: &str,
+) -> Result<(Vec<MathNode>, Vec<MathNode>), ModelError> {
+    let mut first = Vec::new();
+    let mut base = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        tag if tag == first_tag => {
+                            if !empty {
+                                first = parse_math_nodes(scanner, context, first_tag, zone)?;
+                            }
+                        }
+                        "m:e" => {
+                            if !empty {
+                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                            }
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == closing => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok((first, base))
+}
+
+/// Parse one `m:groupChr` (DOCX-NEW causa 17): the `m:groupChrPr`
+/// property container carries the `m:chr` glyph (U+23DF by default)
+/// and the `m:pos` placement (top/bot, bot by default); the `m:e`
+/// group is a construct list.
+fn parse_math_groupchr(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    zone: &mut MathZone,
+) -> Result<(Vec<MathNode>, String, bool), ModelError> {
+    let mut chr = "\u{23df}".to_owned();
+    let mut pos_top = false;
+    let mut base = Vec::new();
+    if !empty {
+        loop {
+            let event = scanner.next()?;
+            let empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(element) | Event::Empty(element) => {
+                    context.count_rsid_attributes(&element);
+                    match element.name().as_ref() {
+                        "m:groupChrPr" => loop {
+                            let event = scanner.next()?;
+                            let empty = matches!(event, Event::Empty(_));
+                            match event {
+                                Event::Start(element) | Event::Empty(element) => {
+                                    context.count_rsid_attributes(&element);
+                                    match element.name().as_ref() {
+                                        "m:chr" => {
+                                            chr = scanner
+                                                .attribute(&element, "m:val")
+                                                .ok()
+                                                .flatten()
+                                                .unwrap_or_else(|| chr.clone());
+                                            if !empty {
+                                                scanner.skip_content(false)?;
+                                            }
+                                        }
+                                        "m:pos" => {
+                                            pos_top = scanner
+                                                .attribute(&element, "m:val")
+                                                .ok()
+                                                .flatten()
+                                                .is_some_and(|value| value == "top");
+                                            if !empty {
+                                                scanner.skip_content(false)?;
+                                            }
+                                        }
+                                        name if is_math_props(name) => {
+                                            context.note_skipped(name);
+                                            parse_math_props(scanner, context, empty, name)?;
+                                        }
+                                        name => {
+                                            record_out_of_perimeter(zone, name);
+                                            scanner.skip_content(empty)?;
+                                        }
+                                    }
+                                }
+                                Event::End(element)
+                                    if element.name().as_ref() == "m:groupChrPr" =>
+                                {
+                                    break;
+                                }
+                                Event::Eof => return Err(scanner.xml_error()),
+                                _ => {}
+                            }
+                        },
+                        "m:e" => {
+                            if !empty {
+                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                            }
+                        }
+                        name if is_math_props(name) => {
+                            context.note_skipped(name);
+                            parse_math_props(scanner, context, empty, name)?;
+                        }
+                        name => {
+                            record_out_of_perimeter(zone, name);
+                            scanner.skip_content(empty)?;
+                        }
+                    }
+                }
+                Event::End(element) if element.name().as_ref() == "m:groupChr" => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok((base, chr, pos_top))
+}
+
 /// Parse one `m:nary` (T29): the `m:naryPr/m:chr` operator glyph
 /// (the integral by default), the `m:sub`/`m:sup` limits and the
 /// `m:e` base - all construct lists, a missing side empty.
@@ -617,9 +895,14 @@ fn parse_math_nary_props(
                         }
                     }
                     // The remaining naryPr children (m:limLoc,
-                    // m:subHide, m:supHide) are benign properties of
-                    // the perimeter shape - counted, never a reason.
-                    "m:limLoc" | "m:subHide" | "m:supHide" => {
+                    // m:subHide, m:supHide, m:grow) are benign
+                    // properties of the perimeter shape - counted,
+                    // never a reason. DOCX-NEW causa 17: the grow
+                    // flag is GEOMETRICALLY INERT in LO (the A/B
+                    // probe on L6-82 - 24/24 identical rows with and
+                    // without it) but the T29 list missed it, so the
+                    // flag kept nine carriers' whole zones honest.
+                    "m:limLoc" | "m:subHide" | "m:supHide" | "m:grow" => {
                         context.note_skipped("m:naryPr child");
                         scanner.skip_content(empty)?;
                     }

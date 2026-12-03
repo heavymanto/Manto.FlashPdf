@@ -115,4 +115,36 @@ pub enum MathNode {
     /// above (the combining circumflex by default). The census
     /// counts 121 instances on the papers.
     Acc { base: Vec<MathNode>, chr: String },
+    /// One radical (`m:rad`, DOCX-NEW causa 17): the base with its
+    /// optional degree (`m:deg`; `m:degHide` suppresses it - the
+    /// plain square root). The census counts 4 instances on the
+    /// equation carriers (L6-64/79/81/86).
+    Radical {
+        deg: Option<Vec<MathNode>>,
+        base: Vec<MathNode>,
+    },
+    /// One function (`m:func`, DOCX-NEW causa 17): the upright
+    /// `m:fName` runs inline with the `m:e` argument at the same
+    /// baseline (the synthetic LO probe). The census counts 20
+    /// instances (L6-62/79/80/86).
+    Func {
+        name: Vec<MathNode>,
+        base: Vec<MathNode>,
+    },
+    /// One group character (`m:groupChr`, DOCX-NEW causa 17): the
+    /// stretchy `m:chr` glyph above (`m:pos` top) or below (bot) the
+    /// `m:e` group. One instance on the catalog carrier L6-86.
+    GroupChr {
+        base: Vec<MathNode>,
+        chr: String,
+        pos_top: bool,
+    },
+    /// One pre-script pair (`m:sPre`, DOCX-NEW causa 17): the `m:sub`
+    /// and `m:sup` scripts to the LEFT of the `m:e` base, at script
+    /// size. One instance on the catalog carrier L6-86.
+    SPre {
+        base: Vec<MathNode>,
+        sub: Vec<MathNode>,
+        sup: Vec<MathNode>,
+    },
 }

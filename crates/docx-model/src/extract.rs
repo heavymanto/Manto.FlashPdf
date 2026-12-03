@@ -168,6 +168,33 @@ fn math_text(zone: &MathZone, text: &mut String) {
                     node_text(base, text);
                     text.push_str(chr);
                 }
+                // DOCX-NEW causa 17: the reading order the reference's
+                // own channel produces (the synthetic probe): the
+                // radical sign, the degree, the base ('√3z'); the
+                // function name before its argument; the group before
+                // its character ('a⏞'); the pre-scripts before the
+                // base (the sub at the leftmost x, then the sup, then
+                // the base).
+                MathNode::Radical { deg, base } => {
+                    text.push('\u{221a}');
+                    if let Some(deg) = deg {
+                        node_text(deg, text);
+                    }
+                    node_text(base, text);
+                }
+                MathNode::Func { name, base } => {
+                    node_text(name, text);
+                    node_text(base, text);
+                }
+                MathNode::GroupChr { base, chr, .. } => {
+                    node_text(base, text);
+                    text.push_str(chr);
+                }
+                MathNode::SPre { base, sub, sup } => {
+                    node_text(sub, text);
+                    node_text(sup, text);
+                    node_text(base, text);
+                }
             }
         }
     }
