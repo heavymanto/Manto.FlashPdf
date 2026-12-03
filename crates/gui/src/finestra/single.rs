@@ -35,7 +35,7 @@ impl Finestra {
     /// row owns a full-width box with nested cells, the LAST visible
     /// row speaks direct text ids, and the counter walks the same
     /// walk.
-    pub(super) fn lista_single(&mut self, ui: &mut egui::Ui, stretto: bool) {
+    pub(super) fn lista_single(&mut self, ui: &mut egui::Ui) {
         // The census groups: the whole content under the 49 bar, and
         // the list+options split - FLUID (the B1 law: the group
         // speaks the layout box, height - 270 at any window; the
@@ -279,13 +279,40 @@ impl Finestra {
                     }
                     x_pillola += largo_pillola + 8.0;
                 }
-                // The filter (census 2.2.1.1.8): 190x34 at the right
-                // of the header, the lens at +10, the TextEdit riding
-                // the rest.
-                let box_filtro = egui::Rect::from_min_size(
-                    egui::pos2(origine.x + largo_interno - 204.0, origine.y + 12.0),
-                    egui::vec2(190.0, 34.0),
-                );
+                // The filter (census 2.2.1.1.8): at the right of the
+                // header, the lens at +10, the TextEdit riding the
+                // rest. Voce 15: the box used to sit at a FIXED 190
+                // from the right while the pills grow with their
+                // content - below the census 1280 the last chip slid
+                // under the field («In coda» covered by the search).
+                // The law now speaks two shapes: with room to spare
+                // (150 or more left after the pills, a 12 gap) the
+                // box keeps its census measure on the SAME row,
+                // shrinking only down to 150; with less room the
+                // header GROWS a second row and the box drops under
+                // the pills, right-anchored, full 190 - at the census
+                // widths the condition never fires, so the census
+                // lanes never see the second row.
+                let destra_ricerca = origine.x + largo_interno - 14.0;
+                let disponibile = destra_ricerca - x_pillola - 12.0;
+                let (box_filtro, alto_intestazione) = if disponibile >= 150.0 {
+                    let largo = disponibile.min(190.0);
+                    (
+                        egui::Rect::from_min_size(
+                            egui::pos2(destra_ricerca - largo, origine.y + 12.0),
+                            egui::vec2(largo, 34.0),
+                        ),
+                        59.0,
+                    )
+                } else {
+                    (
+                        egui::Rect::from_min_size(
+                            egui::pos2(destra_ricerca - 190.0, origine.y + 60.0),
+                            egui::vec2(190.0, 34.0),
+                        ),
+                        107.0,
+                    )
+                };
                 pittore.rect_filled(box_filtro, 8.0, self.token.field);
                 pittore.rect_stroke(
                     box_filtro,
@@ -311,10 +338,12 @@ impl Finestra {
                 crate::finestra::registro::registra("2.2.1.1.8.2", rett_lente);
                 crate::finestra::registro::registra("2.2.1.1.8.3", box_filtro);
                 // The table (R5, census 2.2.1.2): the shared flex law
-                // of the columns, uniform 50-tall rows.
+                // of the columns, uniform 50-tall rows. It starts
+                // under the header - 59 on one row, 107 when the
+                // search dropped to its own (voce 15).
                 let tabella = Tabella::nuova(
                     "2.2.1.2",
-                    egui::pos2(origine.x, origine.y + 59.0),
+                    egui::pos2(origine.x, origine.y + alto_intestazione),
                     largo_interno,
                     &[
                         Larghezza::Peso(1.0),
@@ -396,13 +425,6 @@ impl Finestra {
         }
         if filtro_cambiato {
             self.applica_opzioni();
-        }
-        // §6.4 on a narrow window: the Output panel stacks under the
-        // list (the side panel left the right edge - the center
-        // keeps its width for the table).
-        if stretto {
-            ui.add_space(16.0);
-            self.pannello_output(ui);
         }
     }
 

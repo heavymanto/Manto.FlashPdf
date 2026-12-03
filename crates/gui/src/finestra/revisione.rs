@@ -19,7 +19,7 @@
 use super::*;
 
 impl Finestra {
-    pub(super) fn revisione(&mut self, ui: &mut egui::Ui, stretto: bool) {
+    pub(super) fn revisione(&mut self, ui: &mut egui::Ui) {
         let righe: Vec<(usize, String, Option<String>, Option<u64>)> = self
             .session
             .rows()
@@ -28,8 +28,20 @@ impl Finestra {
             .filter(|(_, riga)| self.riga_visibile(riga))
             .map(|(i, riga)| (i, riga.name.clone(), self.session.row_folder(i), riga.size))
             .collect();
-        let totale: u64 = righe.iter().filter_map(|(_, _, _, s)| *s).sum();
+        // The header counts speak the WHOLE plan, not the filtered
+        // view (voce 16: the card title said «95 documents» while the
+        // Convert door said «Convert 195 documents» - the status
+        // filter was hiding a hundred queued rows and the two numbers
+        // measured different things without saying so). The filtered
+        // count lives where the filter lives: the status chips.
+        let totale: u64 = self
+            .session
+            .rows()
+            .iter()
+            .filter_map(|riga| riga.size)
+            .sum();
         let cartelle = self.session.folders_count();
+        let tutti = self.session.rows().len();
         // The census group "2": the whole content area under the bar.
         crate::finestra::registro::registra(
             "2",
@@ -63,7 +75,7 @@ impl Finestra {
                 {
                     let gallea_titolo = galley_semplice(
                         ui,
-                        self.tr.bottom_documents(righe.len()),
+                        self.tr.bottom_documents(tutti),
                         egui::FontId::new(18.0, egui::FontFamily::Name("Inter-Bold".into())),
                         self.token.text,
                     );
@@ -215,12 +227,6 @@ impl Finestra {
         }
         if let Some(indice) = da_rimuovere {
             self.rimuovi_documento(indice);
-        }
-        // §5.2: on a narrow window the Output panel stacks under the
-        // list (the side panel left the right edge).
-        if stretto {
-            ui.add_space(12.0);
-            self.pannello_output(ui);
         }
     }
 

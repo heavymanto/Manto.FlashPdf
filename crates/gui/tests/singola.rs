@@ -738,3 +738,33 @@ fn the_cancel_of_a_run_waits_for_the_backend() {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+#[test]
+fn the_search_field_yields_to_the_pills() {
+    // Voce 15: below the census 1280 the pills - whose widths follow
+    // their content - slid UNDER the search box, which sat at a fixed
+    // 190 from the right edge («In coda» covered by the field, the
+    // user's screenshot at ~1240). The box now takes what the pills
+    // leave: at this 1000 px pass the last pill ends before the
+    // placeholder begins, on the same header band.
+    let d = Scratch::new("ricerca-cede");
+    let mut session = Session::new(options());
+    let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx", "d.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    session.add_paths(&percorsi).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let ultima_pillola = rettangolo_testo(&out, "Queued 4").expect("the queued pill is painted");
+    let segnaposto = rettangolo_testo(&out, "Filter by name\u{2026}")
+        .or_else(|| rettangolo_testo(&out, "Filtra per nome\u{2026}"))
+        .expect("the search placeholder is painted");
+    assert!(
+        !segnaposto.intersects(ultima_pillola),
+        "the search field and the last pill never overlap (placeholder {:?}, pill {:?})",
+        segnaposto,
+        ultima_pillola
+    );
+}

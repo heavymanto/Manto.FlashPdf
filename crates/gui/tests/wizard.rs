@@ -728,14 +728,18 @@ fn the_summary_groups_the_fallback_reasons_and_filters_the_list() {
         testi.iter().any(|t| t == "2"),
         "the Table group counts its two documents: {testi:?}"
     );
-    // The link walks to the review, filtered on the fallbacks.
+    // The link walks to the review, filtered on the fallbacks. Voce
+    // 16: the card title counts the WHOLE plan now (the filtered
+    // count lives where the filter lives - the chips, or the "Show 3
+    // documents" link that opened this view), so the title speaks 4
+    // while the list shows only the three fallback rows.
     f.mostra_i_fallback();
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     assert!(
-        testi.iter().any(|t| t.contains("3 documents")),
-        "the review is back with its count: {testi:?}"
+        testi.iter().any(|t| t.contains("4 documents")),
+        "the review title counts the whole plan under the filter: {testi:?}"
     );
     for nome in ["a.docx", "b.docx", "c.docx"] {
         assert!(
@@ -782,18 +786,19 @@ fn the_summary_lists_the_slowest_documents() {
 /// One pass of the window on a NARROW screen, headless.
 fn giro_stretto(f: &mut Finestra, ctx: &Context) -> FullOutput {
     let raw = RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(620.0, 700.0))),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(980.0, 700.0))),
         ..Default::default()
     };
     ctx.run(raw, |ctx| f.giro(ctx))
 }
 
 #[test]
-fn a_narrow_window_stacks_the_review() {
-    // §5.2: "Due colonne (si impilano se la finestra è stretta)": on
-    // a narrow screen the Output panel leaves the right edge and
-    // lands UNDER the list - everything stays readable, nothing is
-    // cut away.
+fn a_narrow_window_keeps_the_panel_beside() {
+    // The stacked variant is GONE (the user's verdict, 3 dic 2026: the
+    // stacking was a surprise nobody understood). At the floor width
+    // - 980, the narrowest the window allows - the Output panel still
+    // rides BESIDE the list: its title shares the height with the
+    // table header instead of landing under it.
     let d = Scratch::new("stretta");
     let alpha = d.docx("alpha.docx");
     let mut session = Session::new(options());
@@ -839,8 +844,8 @@ fn a_narrow_window_stacks_the_review() {
         uscita.expect("the Output title is painted"),
     );
     assert!(
-        uscita.top() > documento.top(),
-        "the Output panel stacks under the list on a narrow screen ({} vs {})",
+        uscita.top() <= documento.bottom(),
+        "the Output panel stays beside the list at the floor width ({} vs {})",
         uscita.top(),
         documento.top()
     );
@@ -1032,4 +1037,41 @@ fn the_wizard_walks_every_door_by_click() {
         2,
         "both walked runs reached the worker"
     );
+}
+
+#[test]
+fn the_review_title_counts_the_whole_plan_under_a_filter() {
+    // Voce 16: the review card title counted the FILTERED rows while
+    // the Convert door counted the plan - the user read «95
+    // documents» on the card and «Convert 195 documents» on the door,
+    // a hundred hidden rows between them and no word about it. The
+    // header now speaks the whole plan (the subtitle size too); the
+    // filtered count lives where the filter lives, in the chips.
+    let d = Scratch::new("titolo-filtrato");
+    let percorsi: Vec<_> = (0..30)
+        .map(|i| d.docx(&format!("doc-{i:02}.docx")))
+        .collect();
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    // The name filter matches only ten of the thirty rows.
+    f.imposta_filtro("doc-0");
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    // The card title counts ALL thirty (it painted ten rows).
+    assert!(
+        testi.iter().any(|t| t == "30 documents"),
+        "the card title counts the whole plan under a filter: {testi:?}"
+    );
+    // The Convert door agrees - same plan, same number.
+    assert!(
+        testi.iter().any(|t| t.contains("Convert 30 documents")),
+        "the Convert door counts the whole plan: {testi:?}"
+    );
+    // And the list really is filtered: ten names painted, twenty not.
+    let dipinte = testi
+        .iter()
+        .filter(|t| t.starts_with("doc-") && t.ends_with(".docx"))
+        .count();
+    assert_eq!(dipinte, 10, "the filter still narrows the rows: {testi:?}");
 }

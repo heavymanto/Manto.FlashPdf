@@ -36,19 +36,18 @@
 //! the engine - built once on the worker thread, reused across runs
 //! - while the tests script one without an engine.
 
-/// The floor of the window (voce 13): the tiles are the binding
-/// constraint. The SbS screens speak four equal slots, (W - 84) / 4;
-/// the Single screen three over the list, (W - 364 - 24) / 3 with
-/// the 300 px Output panel + 16 of gap. A readable slot (label
-/// whole, number intact) is ~190: the Single asks W >= 958, the SbS
-/// W >= 844 - 960 x 640 covers both while still allowing a 25%
-/// shrink from the 1280 default. The builder asks the OS for it
-/// (`with_min_inner_size`) AND [`prepara`](Finestra::prepara)
-/// enforces it every pass: the OS resize of an undecorated window
-/// does not always honor the builder's minimum. The true responsive
-/// layout (4 -> 2x2 -> 1, the narrow census lanes) waits in
-/// EXTRA-FUNZIONALI voce 13.
-pub const MINIMO_FINESTRA: egui::Vec2 = egui::Vec2::new(960.0, 640.0);
+/// The floor of the window: the tiles and the Output panel are the
+/// binding constraints. The SbS screens speak four equal slots, (W - 84) / 4;
+/// the Single screen speaks three slots over the list, (W - 364 - 24) / 3
+/// with the 300 px Output panel + 16 of gap - readable at W >= 958. The
+/// panel rides BESIDE the list at every legal width now (the stacked
+/// variant is gone, the user's verdict of the 3 dic 2026), so the floor
+/// sits at the width where that split reads well: 980 (the panel keeps
+/// its 300, the list keeps its table, the tiles keep their ~197 slots).
+/// The builder asks the OS for it (`with_min_inner_size`) AND
+/// [`prepara`](Finestra::prepara) enforces it every pass: the OS resize
+/// of an undecorated window does not always honor the builder's minimum.
+pub const MINIMO_FINESTRA: egui::Vec2 = egui::Vec2::new(980.0, 640.0);
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

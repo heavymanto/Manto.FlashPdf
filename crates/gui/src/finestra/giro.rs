@@ -124,16 +124,16 @@ impl Finestra {
         // right of the list, section 6.4; the WIZARD shows it beside
         // the review, section 5.2). One paint, two windows - the
         // panel order law: the side panel claims its strip after the
-        // title bar. §5.2 AND §6.4: on a NARROW window BOTH views
-        // stack - the Output panel leaves the right edge and lands
-        // under the list (the user's review, 29 nov 2026: "devo
-        // allargarla parecchio" - the 340 px panel squeezed the
-        // center under the table's minimum and the columns read as
-        // cut; the mockup minimum width is a wide-screen luxury).
-        let schermo_stretto = ctx.screen_rect().width() < 980.0;
+        // title bar. The panel is ALWAYS beside: the stacked variant
+        // (under the list below 980 px, the 29 nov review) is GONE -
+        // the user's verdict of the 3 dic 2026: the stacking was a
+        // surprise nobody understood («non ho ricordi di averti
+        // chiesto una cosa del genere»), and the window floor now
+        // stays at the width where the panel beside reads well
+        // (finestra::MINIMO_FINESTRA = 980: the panel keeps its 300,
+        // the list keeps its table, the tiles keep their slots).
         let mostra_uscita = self.preferenze.layout == Layout::SingleScreen
             || self.passo_corrente() == PassoWizard::Revisione;
-        let pannello_a_fianco = mostra_uscita && !schermo_stretto;
         // THE MOCKUP LAW the user had to point at (30 nov 2026: "3
         // box sono sopra la griglia, il 4 sopra le opzioni"): the
         // metric tiles ride a FULL-WIDTH strip ABOVE the list/options
@@ -158,7 +158,7 @@ impl Finestra {
                 )
                 .show(ctx, |ui| self.le_metriche(ui));
         }
-        if pannello_a_fianco {
+        if mostra_uscita {
             // The gutters: the wizard panel rides 20/24, the SINGLE
             // panel 16/24 (16 under the metric strip); the card is the
             // fixed column of `largo_pannello`.
@@ -225,7 +225,7 @@ impl Finestra {
                     // own left margin.
                     .inner_margin(egui::Margin {
                         left: 24,
-                        right: if pannello_a_fianco { 0 } else { 24 },
+                        right: if mostra_uscita { 0 } else { 24 },
                         top: if self.preferenze.layout == Layout::SingleScreen {
                             16
                         } else if self.passo_corrente() != PassoWizard::Uno {
@@ -250,13 +250,13 @@ impl Finestra {
                     // full-width strip ABOVE the list/options split
                     // (the mockup law). The paint is PINNED to the
                     // census 06 - see lista_single.
-                    self.lista_single(ui, schermo_stretto);
+                    self.lista_single(ui);
                 } else {
                     // The wizard (UX05 §5): one step at a time over the
                     // same state.
                     match self.passo_corrente() {
                         PassoWizard::Uno => self.zona_del_drop(ui),
-                        PassoWizard::Revisione => self.revisione(ui, schermo_stretto),
+                        PassoWizard::Revisione => self.revisione(ui),
                         PassoWizard::Conversione => self.scheda_della_conversione(ui),
                         PassoWizard::Riepilogo => self.riepilogo(ui),
                     }
