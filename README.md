@@ -1,11 +1,34 @@
-# MantoFlashPdf
+<table>
+  <tr>
+    <td valign="middle">
+      <h1>MantoFlashPdf</h1>
+      <h3>Word to PDF in 20 milliseconds per document</h3>
+      <p>
+        <img src="docs/img/badges/115x-en.svg" alt="115 times faster than LibreOffice" />
+        <img src="docs/img/badges/20ms-en.svg" alt="20 milliseconds per document" />
+        <img src="docs/img/badges/50of50-en.svg" alt="50 of 50 documents comparable to LibreOffice" />
+        <img src="docs/img/badges/unsafe.svg" alt="zero unsafe" />
+        <a href="LICENSE"><img src="docs/img/badges/license.svg" alt="AGPL-3.0" /></a>
+      </p>
+      <p>
+        <a href="#download">Download</a> ·
+        <a href="docs/MANUAL.md">Manual</a> ·
+        <a href="#building-from-source">Building from source</a> ·
+        <a href="README.it.md">Italiano</a>
+      </p>
+    </td>
+    <td width="25%" valign="middle" align="center">
+      <a href="https://github.com/heavymanto">
+        <picture>
+          <source media="(max-width: 767px)" srcset="docs/img/mnt_c1_small.png" />
+          <img src="docs/img/mnt_c1.png" alt="Manto, the author of MantoFlashPdf" />
+        </picture>
+      </a>
+    </td>
+  </tr>
+</table>
 
-### Word to PDF in 20 milliseconds per document
-
-![115 times faster than LibreOffice](docs/img/badges/115x-en.svg) ![20 milliseconds per document](docs/img/badges/20ms-en.svg) ![50 of 50 documents comparable to LibreOffice](docs/img/badges/50of50-en.svg) ![zero unsafe](docs/img/badges/unsafe.svg) [![AGPL-3.0](docs/img/badges/license.svg)](LICENSE)
-
-[Download](#download) · [Manual](docs/MANUAL.md) · [Building from source](#building-from-source) · [Italiano](README.it.md)
-
+---
 
 ## Abstract
 
@@ -19,9 +42,14 @@ MantoFlashPdf is a DOCX → PDF converter written in Rust from scratch. It needs
 
 ## Why it exists
 
-For years I have converted Office documents to PDF with LibreOffice from the command line, even keeping persistent instances open to avoid paying the startup on every file. The quality is excellent, but with thousands of documents it is still slow. My benchmark was Aspose: very fast, but closed and paid.
+This project was born from a daily chore: convert a thousand Word documents to PDF, and find yourself waiting most of an hour.
 
-I wanted the speed of the second with the output of the first, in a free program. The architecture makes the difference. LibreOffice is an editor: for every document it builds an editable model, then throws it away. MantoFlashPdf does one thing: it reads the DOCX, lays out the text and writes the PDF. Fonts and the shaping engine stay in memory from one document to the next, and the documents of a batch are converted in parallel on every core.
+The two roads I knew did not convince me:
+
+- **LibreOffice** makes excellent PDFs, but it is a whole program: every conversion starts it from scratch and makes it read every font again. About three seconds a document; a thousand documents, most of an hour.
+- **The fast converters** skip the very work that makes text look right: the line breaks, the pagination, the whole look drift away from what Word shows.
+
+**MantoFlashPdf** takes both: about **20 milliseconds per document** — 115× faster than LibreOffice, same corpus, same machine — and an output that stays comparable to it page by page (50 of 50 documents of the measurement campaign, equations included). The difference is the architecture: LibreOffice is an editor, and for every document it builds an editable model it then throws away. MantoFlashPdf does one thing — it reads the DOCX, lays out the text, writes the PDF — keeps its fonts in memory from one document to the next, and converts the documents of a batch in parallel on every core.
 
 ## Measurements
 
@@ -43,11 +71,28 @@ Word's behavior was reconstructed by measurement, without reading LibreOffice's 
 
 Windows x64 for now. Nothing to install: download the executable and run it.
 
-| Command line | Window | Library |
-|:---:|:---:|:---:|
-| [![Download the CLI](docs/img/badges/dl-cli.svg)](https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-CLI.exe) | [![Download the GUI](docs/img/badges/dl-gui.svg)](https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-GUI.exe) | [![Download the DLL](docs/img/badges/dl-dll.svg)](https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/mantoflashpdf.dll) |
+<div align="center">
+<details>
+<summary><h3>💚 ⬇️ DOWNLOAD ⬇️ 💚</h3></summary>
+<br/>
+<p align="center">
+  <b>We give you the software. You give us a star.</b> ⭐<br/>
+  <i>Stars make dreams — and for a young project they are the proof<br/>
+  it matters. They fuel what comes next.</i>
+  <br/><br/>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf"><img src="https://img.shields.io/badge/%E2%AD%90-GIVE%20US%20A%20STAR-e3b341?style=for-the-badge" alt="Give us a star" /></a>
+  <br/>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.FlashPdf?style=flat-square&label=stars" alt="stars" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.FlashPdf/total?style=flat-square&label=downloads" alt="downloads" /></a>
+  <br/><br/>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-CLI.exe"><img src="docs/img/badges/dl-cli.svg" alt="Download the CLI" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-GUI.exe"><img src="docs/img/badges/dl-gui.svg" alt="Download the GUI" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/mantoflashpdf.dll"><img src="docs/img/badges/dl-dll.svg" alt="Download the DLL" /></a>
+</p>
+</details>
+</div>
 
-Release notes and earlier builds are in [Releases](https://github.com/heavymanto/Manto.FlashPdf/releases). If the project is useful to you, a star on GitHub helps other people find it.
+Release notes and earlier builds are in [Releases](https://github.com/heavymanto/Manto.FlashPdf/releases).
 
 ## Three ways to use it
 
@@ -167,7 +212,5 @@ The next features are about the document list in the window:
 **AGPL-3.0-only**: the full text is in [`LICENSE`](LICENSE) and every source file carries the SPDX header. If you embed MantoFlashPdf in a product or offer it as a network service, your project must be distributed under a compatible license. The author, sole copyright holder, can grant commercial licenses. All dependencies use permissive licenses (MIT, Apache-2.0, BSD, Zlib, MPL, BSL-1.0).
 
 ---
-
-![Manto](docs/img/mnt_c1_small.png)
 
 Written by [Manto](https://github.com/heavymanto). See also [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad).
