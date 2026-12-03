@@ -11,7 +11,7 @@ The project is young: the `main` branch is the supported one.
 
 ## What counts as a security issue here
 
-MantoConvertPdf opens documents it does not control. Reports that matter
+MantoFlashPdf opens documents it does not control. Reports that matter
 most:
 
 - a crash, hang or out-of-bounds read triggered by a crafted DOCX

@@ -23,5 +23,5 @@ measurement if you have one). For a crash: the error text.
 **Environment**
 
 - OS and version:
-- MantoConvertPdf version (`MantoConvertPdf-CLI --version`):
+- MantoFlashPdf version (`MantoFlashPdf-CLI --version`):
 - Does LibreOffice render the same document differently? (yes / no / did not check)

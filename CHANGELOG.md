@@ -3,6 +3,15 @@
 All notable changes to this project are documented here. The format is based
 on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The project is renamed MantoFlashPdf (repository `Manto.FlashPdf`,
+  executables `MantoFlashPdf-CLI.exe` and `MantoFlashPdf-GUI.exe`, library
+  `mantoflashpdf.dll`). Version 0.1.0 below keeps the names it shipped with.
+- README and manual rewritten; the manual is now a user guide.
+
 ## [0.1.0] - 2026-11-27
 
 First public early-access release: DOCX → PDF conversion at native speed,
