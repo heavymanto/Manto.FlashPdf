@@ -1,4 +1,4 @@
-# Contributing to MantoConvertPdf
+# Contributing to MantoFlashPdf
 
 Thank you for the interest. The project lives on two things: an engine whose
 output is measurably comparable to LibreOffice's, and rules that were really

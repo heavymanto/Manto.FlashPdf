@@ -1,232 +1,246 @@
-# MantoConvertPdf — Manual
+# MantoFlashPdf: user manual
 
-**English** · [Italiano](MANUAL.it.md)
+[Italiano](MANUAL.it.md) · **English**
 
-> The repository, the crates and the executables are called **MantoConvertPdf**; the window and
-> the About card call the app **MantoFlashPdf** — the product name (T14c). Same program.
-> The window title carries the shell version, the footer's `Ready · engine x.y.z` carries the
-> engine version.
+MantoFlashPdf converts Word documents (`.docx`) to PDF. It works without Word or LibreOffice and needs no installation. This manual explains how to use it from the window and from the command line.
 
-## How to read this document
-
-| Field | Meaning |
-|---|---|
-| **Entry** | How you reach it: click, key, drag. |
-| **Command** | The command line that does the same (the CLI has its own section). |
-| **Expected response** | What the interface must show or do. This is what a tester checks. |
-| **Must not** | What must never happen (data loss, freezes, a wrong file written). |
-| **Limits and edge cases** | Missing permissions, existing files, huge batches, narrow windows. |
-| **Auto tests** | The automated tests that already cover it, or *none*. |
-
-The interface speaks **English and Italian** (the language menu in the title bar); the strings in
-*italics* below are the English ones. The engine is the same one the CLI drives: same speed,
-same output, same fallback reporting.
+- [Before you start](#before-you-start)
+- [The window](#the-window)
+- [Command line](#command-line)
+- [Fonts](#fonts)
+- [Fallbacks and limits](#fallbacks-and-limits)
+- [Common problems](#common-problems)
 
 ---
 
-## The product in one page
+## Before you start
 
-**Convert `.docx` files to PDF, locally, without Word or LibreOffice installed.** One pipeline of
-pure functions parses OOXML, lays the text out and writes the PDF: no editor model, no
-per-invocation startup — the font store and the shaper are reused across documents. On the bench
-corpus: ~20 ms per document, page-by-page comparable to LibreOffice, byte-deterministic output
-(same input, byte-identical PDF).
+**Requirements.** Windows x64. No other software needed.
 
-| Access | What you get |
+**Installation.** There is none: copy the executables to any folder and run them.
+
+| File | What it is for |
 |---|---|
-| **`MantoConvertPdf-CLI.exe`** | Terminal: one file, folders, globs; merge, JSON report, parallel jobs. |
-| **`MantoConvertPdf-GUI.exe`** | Window: the same engine with a list, live options, progress and summary. |
-| **`mantoconvert.dll`** | C ABI for embedding (outside this manual). |
+| `MantoFlashPdf-GUI.exe` | The window |
+| `MantoFlashPdf-CLI.exe` | The command line |
+| `mantoflashpdf.dll` | The library, for embedding the converter in your own program |
+| `fonts\` (optional) | Extra fonts used when the system lacks them, see [Fonts](#fonts) |
 
-**The window speaks two layouts**, one click apart in the title bar:
-
-| Layout | What it is |
-|---|---|
-| **Step by step** | The guided run: *Documents → Convert → Summary*, one screen per step. |
-| **Single screen** | The dense one: list, output panel and the run share one window. |
-
-Everything is **portable**: no installer, no registry, no `%APPDATA%`. The choices you make
-(language, theme, layout, output mode, destination) live in `settings.txt` **next to the
-executable** — delete the file and the app returns to the factory defaults (English, system
-theme).
+**Settings.** The window saves language, theme, layout and output options in `settings.txt`, next to the executable. It writes nothing to the registry or to `%APPDATA%`. Delete the file to go back to the initial settings.
 
 ---
 
-## The GUI, card by card
+## The window
 
-### Add documents to the list
+The window is in English and Italian. Language, light or dark theme, and layout are changed from the title bar.
 
-| | |
-|---|---|
-| **Entry** | Drag `.docx` files (or a folder) anywhere on the window; or the *Add documents* door; or *Add folder* + *Include subfolders* for the tree. |
-| **Expected response** | The list fills: one row per document with *Document*, *Folder*, *Size*; the footer counts (`Ready · engine x.y.z · N documents`); *Next* wakes up at the first document. |
-| **Must not** | A non-`.docx`, an unreadable or a duplicated path must not crash or silently vanish: it is refused with a message window. |
-| **Limits** | The *Folder* column truncates long paths. Adding a folder with the subfolder flag off reads only its first level. |
-| **Auto tests** | `gui/tests/fonti.rs` (the sources), `gui/tests/lista.rs` (the list), NRT census screens 01–02. |
+There are two layouts:
 
-![The drop zone](img/gui-01-drop.png)
+- **Step by step**: three screens in sequence, *Documents → Convert → Summary*. The easiest way to start.
+- **Single screen**: list, options and progress in one view. Handier when you convert different batches often.
 
-### Review the list
+You can switch layout at any time, even during a conversion: the list and the results stay.
 
-| | |
-|---|---|
-| **Entry** | *Filter by name…* (live), the ✕ on each row (*Remove from list*), *Add more*, *Clear all*. |
-| **Expected response** | The filter narrows the rows as you type; removing a row re-counts the footer; *Clear all* **always asks** (confirmation modal) before emptying the list. |
-| **Must not** | The filter must not touch the batch — it only hides rows; *Clear all* must not fire without the confirmation. |
-| **Limits** | The filter speaks glob (an invalid pattern is refused with a message, not applied). |
-| **Auto tests** | `gui/tests/lista.rs`, `gui/tests/wizard.rs` (the 1b screen), NRT screens 02 and 09. |
+### 1. Add the documents
 
-![The review screen](img/gui-02-review.png)
+![The area where you drop the documents](img/gui-01-drop.png)
 
-### Choose the output
+There are three ways:
 
-| | |
-|---|---|
-| **Entry** | The **Output** panel: *Mode* → *One PDF per document* / *One merged PDF*; *Destination* → *Choose…*; *Existing files* → *Overwrite existing PDFs* / *Clear destination folder first*. |
-| **Expected response** | The chosen destination is shown in full; *Clear destination folder first* warns that it **moves the existing PDFs of that folder to the Recycle Bin** (its own confirmation modal). |
-| **Must not** | The wipe must never touch anything but PDFs in the chosen destination, and never without the confirmation. |
-| **Limits** | A destination that cannot be created is refused with a message. |
-| **Auto tests** | `gui/tests/merge.rs`, `gui/tests/cestino.rs` (the recycle-bin path), NRT screen 03. |
+- drop `.docx` files or folders on the window;
+- press **Add documents** and pick the files;
+- press **Add folder**. With **Include subfolders** on, documents in subfolders are added too; otherwise only the first level.
 
-### Run the conversion (Step by step)
+Files that are not `.docx`, unreadable files and files already in the list are rejected with a message.
 
-| | |
-|---|---|
-| **Entry** | *Convert N documents* (the footer door of step 1b). |
-| **Command** | `MantoConvertPdf-CLI.exe <folder> --recursive --jobs N` does the same batch without the window. |
-| **Expected response** | The converting screen: the tiles tick (*Converted n/N*, *Elapsed*, *Avg per document*, *With fallback*), *Just converted* shows the last rows with their times, the footer offers *Cancel*. |
-| **Must not** | The window must never freeze: the run lives on worker threads, the UI keeps painting. *Cancel* stops the batch cleanly — what is already converted stays on disk. |
-| **Limits** | The *Converting with N threads…* label reports the pool size (every logical core by default). |
-| **Auto tests** | `gui/tests/azioni.rs`, `gui/tests/wizard.rs`, NRT screen 04. |
+### 2. Review the list
 
-![The converting screen](img/gui-04-converting.png)
+![The document list with the output panel](img/gui-02-review.png)
 
-### Read the summary
+The list shows the name, folder and size of each document.
 
-| | |
-|---|---|
-| **Entry** | The summary screen, at the end of every run. |
-| **Expected response** | *Conversion complete · N PDFs in X.XX s*; *Open output folder*; the **Fallback reasons** card (which features fell back, how many times) and the **Slowest documents** card; the footer: *Back to list*, *Export report* (CSV), *Convert again*, *New batch*. |
-| **Must not** | A fallback must never be silent: if the engine substituted a font or skipped a feature, it is counted here. A failed document makes the run report *Failed*, never pretend success. |
-| **Limits** | The CSV report carries one row per document (times, pages, fallbacks). |
-| **Auto tests** | `gui/tests/wizard.rs`, `gui/tests/parity.rs`, NRT screen 05. |
+- **Filter by name…** hides the rows that do not match. Wildcards (`*`, `?`) work too. Hidden rows stay in the batch and are converted.
+- The **✕** at the end of a row removes that document from the list.
+- **Add more** opens the file picker again.
+- **Clear all** removes everything, after a confirmation.
 
-![The summary screen](img/gui-05-summary.png)
+### 3. Choose where to save
 
-### The single screen
+The **Output** panel has three groups of options.
 
-| | |
-|---|---|
-| **Entry** | The layout switch in the title bar → *Single screen*. |
-| **Expected response** | List, filter, output panel and the run share one window; the tiles sit on top (*Documents*, *Converted*, *Elapsed*, *Avg per document*); the footer keeps the live total (`Converting… · n%` then `Completed · N PDFs in X.XX s`). |
-| **Must not** | Switching layout mid-run must not lose the batch or the results; a toast says so the first time. |
-| **Limits** | At narrow widths the columns truncate (the full names ride the tooltips/summary). |
-| **Auto tests** | `gui/tests/singola.rs`, NRT screens 06 and 11. |
+**Mode**
+
+- **One PDF per document**: each document becomes a PDF with the same name.
+- **One merged PDF**: all documents end up in a single PDF, in list order.
+
+**Destination.** The folder to save into, chosen with **Choose…**.
+
+**Existing files**
+
+- **Overwrite existing PDFs**: a PDF with the same name is replaced. When this is off, that document is skipped and reported.
+- **Clear destination folder first**: before converting, moves the PDFs already in the destination to the Recycle Bin. It always asks for confirmation and never touches subfolders or other file types.
+
+### 4. Convert
+
+![Conversion in progress](img/gui-04-converting.png)
+
+The **Convert N documents** button starts the conversion. While it runs, the window shows:
+
+- documents converted out of the total, elapsed time and average per document;
+- how many documents had a fallback (see [Fallbacks and limits](#fallbacks-and-limits));
+- the most recently converted documents, with the time of each.
+
+The conversion uses every core of the computer. **Cancel** stops it: the PDFs already written stay on disk.
+
+### 5. Read the summary
+
+![The summary](img/gui-05-summary.png)
+
+At the end you see the number of PDFs created and the total time. From here you can:
+
+- **Open output folder**: open the folder with the PDFs;
+- check **Fallback reasons**, the elements the engine could not render and how many documents contained them;
+- check **Slowest documents**;
+- **Export report**: save a CSV report with one row per document (time, pages, fallbacks);
+- go **Back to list**, **Convert again** the same batch, or start a **New batch**.
+
+If a document fails to convert, the run is marked as having errors and the document is listed in the summary.
+
+### Single screen
 
 ![The single screen](img/gui-06-single.png)
 
-### The modals
+The same functions in one view: list and filter on the left, the **Output** panel on the right, counters at the top. The footer shows the progress and, at the end, the total.
 
-| | |
+### Confirmation dialogs
+
+Actions that remove documents or move files to the Recycle Bin always ask for confirmation; **Esc** cancels. Information messages close with **Enter** or **Esc**.
+
+### The `settings.txt` file
+
+You can also edit it by hand. One setting per line, as `key=value`; lines starting with `#` are comments.
+
+| Key | Values |
 |---|---|
-| **Entry** | Confirmations (*Clear all*, *Clear destination folder first*, *Remove from list*), the Recycle-Bin progress, and the **message window** (errors, merge reports). |
-| **Expected response** | Every modal is the same classic window: veil, header with icon and app name, body, footer with the doors (*OK* / *Cancel*). `Esc` and `Enter` close it. The Recycle-Bin progress wears a spinner. |
-| **Must not** | A destructive action must ever fire without its confirmation modal. |
-| **Auto tests** | `gui/tests/cestino.rs`, `gui/tests/finestra.rs`, NRT screens 03, 09, 10. |
+| `lang` | `en`, `it` |
+| `theme` | `light`, `dark` (without the line, the Windows theme is followed) |
+| `layout` | `step`, `single` |
+| `output` | `per-document`, `merged` |
+| `destination` | folder path |
+| `overwrite` | `on`, `off` |
+| `clear` | `on`, `off` |
 
-### The title bar
-
-| | |
-|---|---|
-| **Entry** | The app's own chrome (the window has no system decorations). |
-| **Expected response** | Left: the logo and the app name. Center: the **layout switch** (*Step by step* / *Single screen*). Right: the **language menu** (EN/IT), the **theme toggle** (light/dark), **About** and the window controls (minimize, maximize, close). *About* opens a popover: version, license (AGPL-3.0), *Source code*, *Third-party licenses*. |
-| **Must not** | The bar must never hide the steps indicator in the wizard layouts. |
-| **Auto tests** | `gui/tests/barra.rs`, `gui/tests/lang.rs`, `gui/tests/tema.rs`, NRT screen 08. |
-
-### Settings and portability
-
-| | |
-|---|---|
-| **Entry** | `settings.txt` next to the executable — hand-editable, or delete it for the factory defaults. |
-| **Expected response** | One `key=value` per line: `lang` (`en`/`it`), `theme` (`light`/`dark`), `tint`, `layout` (`step`/`single`), `output` (`per-document`/`merged`), `destination`, `overwrite` (`on`/`off`), `clear` (`on`/`off`), `toast`. |
-| **Must not** | A broken or unknown line must never break the start: the tolerant reader ignores it and keeps that key's default. |
-| **Auto tests** | `gui/tests/settings.rs`. |
+A wrong line does not block startup: it is ignored and that key keeps its initial value.
 
 ---
 
-## The command line
+## Command line
 
 ```
-MantoConvertPdf-CLI.exe [OPTIONS] <input> [output]
+MantoFlashPdf-CLI.exe [OPTIONS] <input> [output]
 ```
 
-`<input>` is a `.docx` file, a directory, or a glob pattern. With one file, the optional
-`[output]` is the PDF to write; directories and globs write one PDF per document (into the
-source folder, or `--out-dir`).
+`<input>` can be:
 
-| Option | Meaning |
+- a `.docx` file;
+- a folder: the `.docx` files it contains are converted;
+- a glob, for example `C:\documents\*.docx`.
+
+**Where the PDFs go.** Each PDF takes the document's name (`report.docx` → `report.pdf`) and goes into the input folder, or into the folder given with `--out-dir`. With `--recursive`, the PDFs of documents in subfolders also all end up in that same folder: two documents with the same name in different subfolders produce the same PDF.
+
+**Relative paths.** Relative paths given to `--out-dir`, `--merge` and `--report` start from the input folder, not from the current directory. `--merge merged.pdf` on `C:\documents` writes `C:\documents\merged.pdf`.
+
+**Short form.** `MantoFlashPdf-CLI.exe report.docx report.pdf` converts one document into the given PDF. No options can be added in this form.
+
+| Option | Effect |
 |---|---|
-| `--out-dir <DIR>` | Write one PDF per input into this directory |
-| `--merge <PDF>` | Fuse every input into one PDF, in plan order |
-| `--report <JSON>` | Write the JSON report here |
-| `--pattern <GLOB>` | Filter directory inputs by file name |
-| `--recursive` | Walk subdirectories too (directory inputs only) |
-| `--dry-run` | Plan only: convert nothing, write nothing |
-| `--overwrite` | Replace existing outputs |
-| `--skip` | Leave existing outputs alone |
-| `--jobs <N>` | Worker count of the batch pool (default: every logical core) |
+| `--out-dir <FOLDER>` | Writes the PDFs into this folder |
+| `--merge <PDF>` | Merges all documents into one PDF |
+| `--report <JSON>` | Writes a JSON report with the outcome of each document |
+| `--pattern <GLOB>` | With a folder, converts only the files whose name matches |
+| `--recursive` | With a folder, goes into subfolders too |
+| `--overwrite` | Replaces existing PDFs |
+| `--skip` | Skips documents whose PDF already exists |
+| `--jobs <N>` | Number of threads (default: every core) |
+| `--dry-run` | Shows what would be converted, writes nothing |
 
-**Exit codes:** `0` all converted · `1` conversion failures · `2` usage error.
+Without `--overwrite` or `--skip`, an existing PDF is an error for that document.
 
-```bash
-# one document
-MantoConvertPdf-CLI.exe input.docx output.pdf
+**Exit codes**
 
-# a folder tree, one PDF per document, in parallel
-MantoConvertPdf-CLI.exe C:\docs --recursive --jobs 8
+| Code | Meaning |
+|---|---|
+| `0` | Every document converted |
+| `1` | At least one document not converted |
+| `2` | Malformed command (unknown option, missing arguments) |
 
-# a glob, everything merged into one PDF, with a JSON report
-MantoConvertPdf-CLI.exe C:\docs\*.docx --merge combined.pdf --report report.json
+**Examples**
 
-# what would run, without running it
-MantoConvertPdf-CLI.exe C:\docs --recursive --dry-run
+```bat
+:: one document, PDF with a chosen name
+MantoFlashPdf-CLI.exe report.docx report.pdf
+
+:: a folder tree, every PDF in C:\pdf, 8 threads
+MantoFlashPdf-CLI.exe C:\documents --recursive --out-dir C:\pdf --jobs 8
+
+:: only the files starting with "invoice", overwriting
+MantoFlashPdf-CLI.exe C:\documents --pattern "invoice*.docx" --overwrite
+
+:: everything in one PDF, with a report (both written to C:\documents)
+MantoFlashPdf-CLI.exe C:\documents\*.docx --merge merged.pdf --report report.json
+
+:: check what would be converted
+MantoFlashPdf-CLI.exe C:\documents --recursive --dry-run
 ```
 
-**Auto tests:** `cli/tests/cli_surface.rs` (usage, exit codes), `cli/tests/jobs.rs` (the pool),
-`cli/tests/composition.rs`.
+---
+
+## Fonts
+
+For each piece of text MantoFlashPdf looks for the font in this order:
+
+1. the font named in the document, if installed;
+2. its metric-compatible equivalent, if installed. It has the same widths, so lines break at the same points:
+
+   | In the document | Equivalent |
+   |---|---|
+   | Calibri | Carlito |
+   | Cambria | Caladea |
+   | Arial | Liberation Sans |
+   | Times New Roman | Liberation Serif |
+   | Courier New | Liberation Mono |
+
+3. the fonts in the `fonts\` folder next to the executable (the distribution includes OpenSymbol, used for symbols and equations).
+
+If a PDF looks different from the original, the most common cause is a missing font. Installing the document's font, or its equivalent, usually fixes it. Every substitution appears in the report.
 
 ---
 
-## Under the hood
+## Fallbacks and limits
 
-- **No Word, no LibreOffice** — the engine is a one-way renderer: OOXML in, PDF out. The font
-  cascade falls back from the document's fonts to system fonts to a bundled OFL set
-  (Carlito/Caladea/Liberation).
-- **Honest fallbacks** — every unsupported feature the engine meets is reported (per document,
-  in the summary card and in the reports), never silently degraded. The current perimeter is in
-  the README's *What is supported*.
-- **Deterministic** — same input, byte-identical PDF: no timestamps, no hidden dates. `unsafe`
-  count in the shipped product: zero.
-- **The GUI is a shell over the same session the CLI drives** — the panel choices are the CLI
-  flags in disguise (`--merge`, `--overwrite`, the destination).
+When the engine meets an element it cannot render, it still converts the document and records the element in the report. In the window these cases are counted as **fallbacks** and described under **Fallback reasons**; on the command line they are in the JSON report.
+
+Not supported today:
+
+- formats other than `.docx` (`.doc`, `.odt`, Excel, PowerPoint);
+- anchored images with text wrapping around them (`square`, `tight`);
+- embedded OLE charts and Visio drawings;
+- form fields and comments.
+
+Some fields, such as `DATE`, show the value saved in the document instead of being recomputed.
 
 ---
 
-## UX test sheet
+## Common problems
 
-A pass over the cards, by hand, on a release build:
+**A document shows as «Skipped» or failed because the PDF already exists.**
+In the window, turn on **Overwrite existing PDFs**. On the command line use `--overwrite`, or `--skip` to leave existing PDFs as they are.
 
-| # | Step | Expected |
-|---|---|---|
-| 1 | Launch the GUI | The drop zone, `Ready · engine x.y.z`, *Next* disabled |
-| 2 | Drag a folder of `.docx` | Rows with Document/Folder/Size; footer count |
-| 3 | Drag a `.txt` | Refused with the message window, list untouched |
-| 4 | Type in the filter | Rows narrow live; footer count of the whole batch |
-| 5 | *Clear all* | The confirmation modal appears (every time) |
-| 6 | *Clear destination folder first* + Convert | The Recycle-Bin modal with spinner; only PDFs go |
-| 7 | Convert | Tiles tick; *Cancel* stops cleanly |
-| 8 | Summary | Fallback reasons / Slowest documents; *Export report* writes the CSV |
-| 9 | Title bar → *Single screen* | Layout changes, batch intact, toast the first time |
-| 10 | Language → IT, theme → light | Every label flips; the layout holds (nothing overflows) |
-| 11 | `settings.txt` broken line | The app starts anyway with that key's default |
-| 12 | CLI: `--dry-run` on a folder | The plan prints, nothing written, exit 0 |
+**Lines break at different points than in Word.**
+Almost always a missing font. See [Fonts](#fonts).
+
+**A file is rejected when I add it.**
+The list only accepts files with the `.docx` extension. Save `.doc` files as `.docx` from Word first. A damaged `.docx` is accepted instead, and shows as failed in the summary.
+
+**The window opened in the wrong language.**
+Change it from the title bar: the choice is saved in `settings.txt`.
