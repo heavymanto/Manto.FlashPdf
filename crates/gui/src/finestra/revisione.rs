@@ -234,12 +234,16 @@ impl Finestra {
         fondo_carta: f32,
         da_rimuovere: &mut Option<usize>,
     ) {
+        // The list scrollbar law (componenti::legge_barra_elenco):
+        // VISIBLE when the rows exceed the height, floating so the
+        // census width of the cells never moves. Restored after.
+        let stile_barra = super::componenti::legge_barra_elenco(ui, self.token.faint);
         egui::ScrollArea::vertical()
             .id_salt("revisione-documenti")
             .animated(false)
             .auto_shrink([false, false])
             .scroll_bar_visibility(
-                eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                eframe::egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
             )
             .max_height((fondo_carta - 46.0 - ui.cursor().top()).max(120.0))
             .show(ui, |ui| {
@@ -338,6 +342,7 @@ impl Finestra {
                     crate::finestra::registro::registra(&format!("{id}.4.1"), r_icona);
                 }
             });
+        super::componenti::ripristina_barra_elenco(ui, stile_barra);
     }
 
     /// The header tools of the review card (Filter, Add more, Clear all), right-anchored (B1 law).

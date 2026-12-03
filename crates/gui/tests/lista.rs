@@ -281,14 +281,15 @@ fn rettangoli_pieni(o: &FullOutput) -> Vec<(Rect, Color32)> {
 }
 
 #[test]
-fn the_list_scrolls_barless_at_the_census_width() {
+fn the_list_wears_a_floating_bar_at_the_census_width() {
     // The census 06: the row cells span the FULL card width (913.64
     // inner over a 915.64 card - a solid scrollbar would eat 9.4 of
-    // them), so the list speaks NO bar: the wheel carries the rows
-    // (the law of the test above) and the columns keep their census
-    // measure. The reviser's T15w law (a solid, always-visible
-    // handle) CONTRADICTS the census measure - the note waits in
-    // DOC\UX-NEW\EXTRA-FUNZIONALI.md until the mockup redraws.
+    // them), so the list's bar FLOATS: it allocates no width, the
+    // columns keep their census measure - and the handle is VISIBLE
+    // (the user's voce 12: «la barra non c'è e quindi a prima vista
+    // sembra statica»). The reviser's T15w law (a visible handle
+    // that speaks the zone text color) and the census measure agree
+    // at last: the law is componenti::legge_barra_elenco.
     let d = Scratch::new("scrollbar");
     let percorsi: Vec<_> = (0..60)
         .map(|i| d.docx(&format!("doc-{i:02}.docx")))
@@ -299,23 +300,39 @@ fn the_list_scrolls_barless_at_the_census_width() {
     f.scegli_layout(Layout::SingleScreen);
     let ctx = Context::default();
     ctx.set_fonts(gui::fonti::definizioni());
-    giro(&mut f, &ctx);
-    let out = giro(&mut f, &ctx);
-    // No solid handle stands on the right edge of the list: the
-    // narrow filled rects of a bar are gone on every theme law (the
-    // census draws none).
+    // The bar's appearance is animated (`animate_bool_responsive`):
+    // a headless pass has no clock, so the passes carry one - three
+    // of them, 100 ms apart, let the show animation complete (in the
+    // real window the bar fades in within ~100 ms of the overflow).
+    let mut orologio = 0.0_f64;
+    let mut passo = |f: &mut Finestra, ctx: &Context| -> FullOutput {
+        orologio += 0.1;
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+            time: Some(orologio),
+            ..Default::default()
+        };
+        ctx.run(raw, |ctx| f.giro(ctx))
+    };
+    let _ = passo(&mut f, &ctx);
+    let _ = passo(&mut f, &ctx);
+    let out = passo(&mut f, &ctx);
+    // The handle stands on the right edge of the list: a narrow
+    // filled rect, not the panel color, always visible at rest (the
+    // floating law keeps 0.6 of opacity dormant).
     let pannello = gui::tema::Token::di(ThemeId::Dark, gui::tema::Tinta::Cool).bg;
+    let attesa = gui::tema::Token::di(ThemeId::Dark, gui::tema::Tinta::Cool).faint;
     let bordo = rettangoli_pieni(&out)
         .into_iter()
-        .filter(|(r, _)| r.left() > 560.0 && r.top() > 60.0 && r.top() < 640.0 && r.height() > 50.0)
+        .filter(|(r, _)| r.left() > 560.0 && r.top() > 60.0 && r.top() < 640.0 && r.height() > 12.0)
         .collect::<Vec<_>>();
     let maniglia = bordo
         .iter()
         .filter(|(r, c)| r.width() >= 4.0 && r.width() <= 12.0 && c.a() > 0 && *c != pannello)
         .collect::<Vec<_>>();
     assert!(
-        maniglia.is_empty(),
-        "the list speaks no bar (the census cells span the full card): {maniglia:?}"
+        maniglia.iter().any(|(_, c)| *c == attesa),
+        "the handle speaks the faint token at full opacity (visible on the card): {maniglia:?}"
     );
     // The scroll itself is NOT gone: the rows overflow the fold and
     // the wheel still brings the last one home.

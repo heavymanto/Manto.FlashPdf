@@ -655,3 +655,64 @@ pub(super) fn spinner(pittore: &egui::Painter, rett: egui::Rect, colore: Color32
         precedente = Some(punto);
     }
 }
+
+/// The list scrollbar law (§3.2 of PIANO-ELENCO-E-OPZIONI, the
+/// user's voce 12: «la barra non c'è e quindi a prima vista sembra
+/// statica»). The bar is VISIBLE when the rows exceed the height,
+/// but it FLOATS over the census layout — it allocates no width, so
+/// the pinned full-width cells never move. The T15w solid law (a
+/// bar that owns its space) contradicted the census measure (the
+/// solid bar would eat 9.4 of the cells' width); the floating law
+/// satisfies both: 8 wide AT REST too (never the hairline the eye
+/// never finds), 2 of air from the content, transparent track. The
+/// handle speaks the `faint` token at FULL opacity — egui's
+/// `gamma_multiply` darkens the RGB by the opacity factor, so a
+/// 0.6-resting `strong` handle lands at #343A43 on a #313741 card,
+/// invisible; `faint` solid is visible on both themes. Returns what
+/// it replaced: hand it to [`ripristina_barra_elenco`] after the
+/// list is painted (`end` reads the style of the outer ui).
+pub(super) fn legge_barra_elenco(
+    ui: &mut egui::Ui,
+    maniglia: egui::Color32,
+) -> (egui::style::ScrollStyle, [egui::Color32; 3]) {
+    let precedente_scroll = ui.style().spacing.scroll;
+    let mut s = precedente_scroll;
+    s.floating = true;
+    s.floating_allocated_width = 0.0;
+    s.bar_width = 8.0;
+    s.floating_width = 8.0;
+    s.bar_inner_margin = 2.0;
+    s.bar_outer_margin = 0.0;
+    s.foreground_color = true;
+    s.dormant_background_opacity = 0.0;
+    s.active_background_opacity = 0.0;
+    s.interact_background_opacity = 0.0;
+    s.dormant_handle_opacity = 1.0;
+    s.active_handle_opacity = 1.0;
+    s.interact_handle_opacity = 1.0;
+    ui.style_mut().spacing.scroll = s;
+    let precedente_fg = [
+        ui.style().visuals.widgets.inactive.fg_stroke.color,
+        ui.style().visuals.widgets.hovered.fg_stroke.color,
+        ui.style().visuals.widgets.active.fg_stroke.color,
+    ];
+    {
+        let st = ui.style_mut();
+        st.visuals.widgets.inactive.fg_stroke.color = maniglia;
+        st.visuals.widgets.hovered.fg_stroke.color = maniglia;
+        st.visuals.widgets.active.fg_stroke.color = maniglia;
+    }
+    (precedente_scroll, precedente_fg)
+}
+
+/// Restores what [`legge_barra_elenco`] replaced.
+pub(super) fn ripristina_barra_elenco(
+    ui: &mut egui::Ui,
+    precedente: (egui::style::ScrollStyle, [egui::Color32; 3]),
+) {
+    ui.style_mut().spacing.scroll = precedente.0;
+    let st = ui.style_mut();
+    st.visuals.widgets.inactive.fg_stroke.color = precedente.1[0];
+    st.visuals.widgets.hovered.fg_stroke.color = precedente.1[1];
+    st.visuals.widgets.active.fg_stroke.color = precedente.1[2];
+}

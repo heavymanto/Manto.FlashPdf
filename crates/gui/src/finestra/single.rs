@@ -778,14 +778,17 @@ impl Finestra {
         tabella: &Tabella,
         fondo_carta: f32,
     ) {
+        // The list scrollbar law (componenti::legge_barra_elenco):
+        // VISIBLE when the rows exceed the height, floating so the
+        // census cells keep the FULL card width (the wheel still
+        // scrolls - and now the eye finds the handle). Restored after.
+        let stile_barra = super::componenti::legge_barra_elenco(ui, self.token.faint);
         egui::ScrollArea::vertical()
             .id_salt("lista-documenti")
             .animated(false)
             .auto_shrink([false, false])
-            // The census cells span the FULL card width (the wheel
-            // still scrolls - the mockup draws no bar).
             .scroll_bar_visibility(
-                eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                eframe::egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
             )
             .max_height((fondo_carta - ui.cursor().top()).max(120.0))
             .show(ui, |ui| {
@@ -794,6 +797,7 @@ impl Finestra {
                     self.riga_single(ui, tabella, k, riga);
                 }
             });
+        super::componenti::ripristina_barra_elenco(ui, stile_barra);
     }
 
     /// One row of the Single screen list: name and folder, status,
