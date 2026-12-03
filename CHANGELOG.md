@@ -12,6 +12,9 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The project is renamed MantoFlashPdf (repository `Manto.FlashPdf`,
   executables `MantoFlashPdf-CLI.exe` and `MantoFlashPdf-GUI.exe`, library
   `mantoflashpdf.dll`). Version 0.1.0 below keeps the names it shipped with.
+- The native DLL leaves the download page: its C interface does not exist
+  yet (the `ffi` crate is a placeholder), and a library with nothing to
+  call is a broken promise. It returns the day the ABI lands.
 - README and manual rewritten; the manual is now a user guide
   ([docs/MANUAL.md](docs/MANUAL.md), English and Italian).
 - The GUI is rebuilt around a measured design system: every size follows a

@@ -1,8 +1,10 @@
 # Release: on push of a v* tag, build in release and publish the GitHub
 # Release. The archive carries the two executables (MantoFlashPdf-CLI:
-# terminal, MantoFlashPdf-GUI: desktop) and the native DLL
-# (mantoflashpdf.dll, C ABI), plus the license; everything is portable -
-# settings stay next to the executables, nothing to install.
+# terminal, MantoFlashPdf-GUI: desktop) plus the license; everything is
+# portable - settings stay next to the executables, nothing to install.
+# The native DLL is NOT shipped: its C interface does not exist yet
+# (the ffi crate is a placeholder) - it joins the download page the day
+# the ABI lands (see the roadmap).
 # The release notes are taken from the matching section of CHANGELOG.md.
 # The toolchain is PINNED to the bench rustc (1.99.1, same as ci.yml) so
 # the released binaries are built with the compiler the quality gates
@@ -21,10 +23,22 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+      # The BENCH toolchain: the gnu host, the one the quality gates
+      # ran on (ADR-0013 - the msvc host is not the bench). Building
+      # the default msvc host shipped a GUI WITHOUT the DPI manifest
+      # (the build.rs embeds it via windres, gnu only) - the exact
+      # stretch bug the manifest was written to fix - and a DLL with
+      # no exports. The gnu target on the runner keeps the released
+      # binaries the same family the bench validated.
       - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: MinGW-w64 (the gnu linker and windres)
+        shell: pwsh
+        run: choco install mingw -y --no-progress
       - uses: Swatinem/rust-cache@v2
       - name: Build (release)
-        run: cargo build --release --workspace
+        run: cargo build --release --workspace --target x86_64-pc-windows-gnu
       - name: Package
         shell: pwsh
         run: |
@@ -32,9 +46,9 @@ jobs:
           $name = "MantoFlashPdf-$ver-win-x64"
           $dir = "dist/$name"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item target/release/MantoFlashPdf-CLI.exe $dir
-          Copy-Item target/release/MantoFlashPdf-GUI.exe $dir
-          Copy-Item target/release/mantoflashpdf.dll $dir
+          $bin = "target/x86_64-pc-windows-gnu/release"
+          Copy-Item $bin/MantoFlashPdf-CLI.exe $dir
+          Copy-Item $bin/MantoFlashPdf-GUI.exe $dir
           Copy-Item LICENSE $dir
           Compress-Archive -Path $dir -DestinationPath "dist/$name.zip"
           $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash
@@ -52,7 +66,7 @@ jobs:
           $next = ($lines | Select-String -Pattern '^## \[' | Where-Object { $_.LineNumber -gt $start } | Select-Object -First 1).LineNumber
           if (-not $next) { $next = $lines.Count + 1 }
           $body = $lines[$start..($next-2)] -join "`n"
-          $intro = "Downloads: the Assets section below has the ZIP (Windows x64) with the CLI, the GUI and the DLL, and its SHA256."
+          $intro = "Downloads: the Assets section below has the ZIP (Windows x64) with the CLI and the GUI, and its SHA256."
           $intro + "`n`n---`n`n" + $body | Out-File dist/notes.md -Encoding utf8
       - name: Create release
         shell: pwsh
@@ -62,4 +76,4 @@ jobs:
           $zip = (Get-Content dist/zip-name.txt -Raw).Trim()
           $ver = "${{ github.ref_name }}".TrimStart("v")
           $dir = "dist/MantoFlashPdf-$ver-win-x64"
-          gh release create "${{ github.ref_name }}" "dist/$zip" "dist/$zip.sha256" "$dir/MantoFlashPdf-CLI.exe" "$dir/MantoFlashPdf-GUI.exe" "$dir/mantoflashpdf.dll" --title "MantoFlashPdf ${{ github.ref_name }}" --notes-file dist/notes.md
+          gh release create "${{ github.ref_name }}" "dist/$zip" "dist/$zip.sha256" "$dir/MantoFlashPdf-CLI.exe" "$dir/MantoFlashPdf-GUI.exe" --title "MantoFlashPdf ${{ github.ref_name }}" --notes-file dist/notes.md

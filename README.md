@@ -34,7 +34,7 @@
 
 **Converts Word documents to PDF in about 20 milliseconds each, 115 times faster than LibreOffice, with output that holds up page by page.**
 
-MantoFlashPdf is a DOCX → PDF converter written in Rust from scratch. It needs neither Word nor LibreOffice and has no installer: you copy the executable and run it. Use it from the command line, from a desktop window, or as a DLL inside another program. All three run the same engine.
+MantoFlashPdf is a DOCX → PDF converter written in Rust from scratch. It needs neither Word nor LibreOffice and has no installer: you copy the executable and run it. Use it from the command line or from a desktop window. Both run the same engine.
 
 | From the command line | From the window |
 |:---:|:---:|
@@ -87,20 +87,18 @@ Windows x64 for now. Nothing to install: download the executable and run it.
   <br/><br/>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-CLI.exe"><img src="docs/img/badges/dl-cli.svg" alt="Download the CLI" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-GUI.exe"><img src="docs/img/badges/dl-gui.svg" alt="Download the GUI" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/mantoflashpdf.dll"><img src="docs/img/badges/dl-dll.svg" alt="Download the DLL" /></a>
 </p>
 </details>
 </div>
 
 Release notes and earlier builds are in [Releases](https://github.com/heavymanto/Manto.FlashPdf/releases).
 
-## Three ways to use it
+## Two ways to use it
 
 | | What it does |
 |---|---|
 | **`MantoFlashPdf-CLI.exe`** | Converts a file, a folder (subfolders included if you want) or a glob. One PDF per document or a single merged PDF, JSON report, thread count of your choice. |
 | **`MantoFlashPdf-GUI.exe`** | The same conversion from a window: drop the documents, choose where to save them, convert. English and Italian, light and dark theme. |
-| **`mantoflashpdf.dll`** | C interface to call the converter from other languages. |
 
 ### From the command line
 
@@ -175,7 +173,7 @@ ooxml-pkg → docx-model → docx-styles → fonts → shaping → layout → pd
 | `pdf-out` | PDF writing: CID fonts, subsetting, merging |
 | `engine` | Orchestration and fallback report |
 | `batch` | Batch planning and parallel execution (rayon) |
-| `ffi` · `cli` · `gui` | DLL, command line, window |
+| `ffi` · `cli` · `gui` | The planned C ABI, the command line, the window |
 
 ## Building from source
 
@@ -185,7 +183,7 @@ You need Rust 1.85 or later.
 cargo build --release
 ```
 
-The executables end up in `target/release/`. The window (`gui`) builds on Windows only; the CLI and the DLL also build on Linux, where the CI runs.
+The executables end up in `target/release/`. The window (`gui`) builds on Windows only; the CLI also builds on Linux, where the CI runs.
 
 ## Development
 
@@ -206,6 +204,7 @@ The next features are about the document list in the window:
 - **Drag-and-drop ordering**: rows can be moved with the mouse. With **One merged PDF**, the list order is the page order of the final PDF.
 - **Sort by column**: clicking a header sorts by name, folder or size, ascending or descending.
 - **Resizable columns**: each column's width is set by dragging its edge, with a minimum width so that none disappears.
+- **The C interface**: the `ffi` crate is a placeholder today - the DLL joins the download page the day its ABI lands (few functions, memory owned by the library, no panic across the boundary).
 
 ## License
 

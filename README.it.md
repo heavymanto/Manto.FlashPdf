@@ -34,7 +34,7 @@
 
 **Converte documenti Word in PDF in circa 20 millisecondi l'uno, 115 volte più in fretta di LibreOffice, con un risultato che regge il confronto pagina per pagina.**
 
-MantoFlashPdf è un convertitore DOCX → PDF scritto in Rust da zero. Non richiede Word né LibreOffice e non si installa: è un eseguibile da copiare e lanciare. Si usa da riga di comando, da una finestra o come DLL dentro un altro programma, e in tutti e tre i casi il motore è lo stesso.
+MantoFlashPdf è un convertitore DOCX → PDF scritto in Rust da zero. Non richiede Word né LibreOffice e non si installa: è un eseguibile da copiare e lanciare. Si usa da riga di comando o da una finestra, e in entrambi i casi il motore è lo stesso.
 
 | Da riga di comando | Dalla finestra |
 |:---:|:---:|
@@ -87,20 +87,19 @@ Per ora Windows x64. Non c'è niente da installare: si scarica l'eseguibile e si
   <br/><br/>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-CLI.exe"><img src="docs/img/badges/dl-cli.svg" alt="Scarica la CLI" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-GUI.exe"><img src="docs/img/badges/dl-gui.svg" alt="Scarica la GUI" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/mantoflashpdf.dll"><img src="docs/img/badges/dl-dll.svg" alt="Scarica la DLL" /></a>
 </p>
 </details>
 </div>
 
 Note di versione e build precedenti sono in [Releases](https://github.com/heavymanto/Manto.FlashPdf/releases).
 
-## Tre modi di usarlo
+## Due modi di usarlo
 
 | | Cosa fa |
 |---|---|
 | **`MantoFlashPdf-CLI.exe`** | Converte un file, una cartella (anche con le sottocartelle) o un glob. Un PDF per documento oppure un unico PDF unito, report JSON, numero di thread a scelta. |
 | **`MantoFlashPdf-GUI.exe`** | La stessa conversione da una finestra: si trascinano i documenti, si sceglie dove salvarli, si converte. Italiano e inglese, tema chiaro e scuro. |
-| **`mantoflashpdf.dll`** | Interfaccia C per chiamare il convertitore da altri linguaggi. |
+
 
 ### Da riga di comando
 
@@ -175,7 +174,7 @@ ooxml-pkg → docx-model → docx-styles → fonts → shaping → layout → pd
 | `pdf-out` | Scrittura del PDF: font CID, subsetting, unione |
 | `engine` | Orchestrazione e report dei fallback |
 | `batch` | Pianificazione ed esecuzione in parallelo (rayon) |
-| `ffi` · `cli` · `gui` | DLL, riga di comando, finestra |
+| `ffi` · `cli` · `gui` | L'ABI C prevista, la riga di comando, la finestra |
 
 ## Compilare dai sorgenti
 
@@ -185,7 +184,7 @@ Serve Rust 1.85 o successivo.
 cargo build --release
 ```
 
-Gli eseguibili finiscono in `target/release/`. La finestra (`gui`) si compila solo su Windows; CLI e DLL si compilano anche su Linux, dove gira la CI.
+Gli eseguibili finiscono in `target/release/`. La finestra (`gui`) si compila solo su Windows; la CLI si compila anche su Linux, dove gira la CI.
 
 ## Sviluppo
 
