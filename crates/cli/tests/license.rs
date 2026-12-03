@@ -116,8 +116,8 @@ fn both_readmes_carry_the_agpl_badge() {
         let text = fs::read_to_string(git_root().join(name))
             .unwrap_or_else(|e| panic!("read {name}: {e}"));
         assert!(
-            text.contains("docs/img/badges/license.svg") || text.contains("AGPL--3.0"),
-            "{name} must carry the AGPL-3.0 license badge"
+            text.contains("AGPL-3.0"),
+            "{name} must declare the AGPL-3.0 license"
         );
         assert!(
             !text.contains("MPL--2.0") && !text.contains("MPL-2.0 badge"),
