@@ -99,6 +99,10 @@ pub struct FontSpec {
     pub post: (i16, i16),
     /// Typographic family (nameID 16) when different from nameID 1.
     pub typographic_family: Option<String>,
+    /// Localized family names (L-LOCALNAME, c21): extra nameID 1
+    /// records as (Windows langID, family string) — the shape real
+    /// CJK fonts carry (simsun.ttc: "SimSun" en-US + "宋体" zh-CN).
+    pub localized_names: Vec<(u16, String)>,
     /// Mapped glyphs (T27b): glyph ids are 1-based and ascend with
     /// the codepoint, `.notdef` (glyph 0) keeps the legacy advance.
     /// Empty keeps the legacy one-glyph bytes.
@@ -122,6 +126,7 @@ impl FontSpec {
             cap_height: 700,
             post: (-100, 50),
             typographic_family: None,
+            localized_names: Vec::new(),
             glyphs: Vec::new(),
         }
     }
@@ -534,12 +539,16 @@ fn loca_table(lengths: &[usize]) -> Vec<u8> {
 }
 
 fn name_table(spec: &FontSpec) -> Vec<u8> {
-    let mut records: Vec<(u16, String)> = vec![
-        (1, spec.family.clone()),
-        (2, spec.subfamily.clone()),
-        (4, format!("{} {}", spec.family, spec.subfamily)),
+    // (name ID, Windows langID, value) — the localized family names
+    // are extra nameID 1 records under their own langID (L-LOCALNAME,
+    // c21: the simsun.ttc shape — "SimSun" en-US + "宋体" zh-CN).
+    let mut records: Vec<(u16, u16, String)> = vec![
+        (1, 0x0409, spec.family.clone()),
+        (2, 0x0409, spec.subfamily.clone()),
+        (4, 0x0409, format!("{} {}", spec.family, spec.subfamily)),
         (
             6,
+            0x0409,
             format!(
                 "{}-{}",
                 spec.family.replace(' ', ""),
@@ -547,26 +556,29 @@ fn name_table(spec: &FontSpec) -> Vec<u8> {
             ),
         ),
     ];
+    for (lang, name) in &spec.localized_names {
+        records.push((1, *lang, name.clone()));
+    }
     if let Some(typographic) = &spec.typographic_family {
-        records.push((16, typographic.clone()));
-        records.push((17, spec.subfamily.clone()));
+        records.push((16, 0x0409, typographic.clone()));
+        records.push((17, 0x0409, spec.subfamily.clone()));
     }
     // Name records must be sorted by name ID.
-    records.sort_by_key(|(id, _)| *id);
+    records.sort_by_key(|(id, _, _)| *id);
 
     let mut b = Buf::new();
     b.u16(0); // format
     b.u16(records.len() as u16);
     b.u16((6 + 12 * records.len()) as u16); // string offset
     let mut strings = Buf::new();
-    for (id, value) in &records {
+    for (id, lang, value) in &records {
         let encoded: Vec<u8> = value
             .encode_utf16()
             .flat_map(|unit| unit.to_be_bytes())
             .collect();
         b.u16(3); // platform: Windows
         b.u16(1); // encoding: Unicode BMP
-        b.u16(0x0409); // language: en-US
+        b.u16(*lang); // language
         b.u16(*id);
         b.u16(encoded.len() as u16);
         b.u16(strings.0.len() as u16);
