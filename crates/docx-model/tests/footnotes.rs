@@ -149,8 +149,8 @@ fn footnote_ref_marker_is_benign() {
             "word/footnotes.xml",
             &footnotes_xml(&format!(
                 "{}{}",
-                &footnote(-1, Some("separator"), &separator_para()),
-                &footnote(
+                footnote(-1, Some("separator"), &separator_para()),
+                footnote(
                     2,
                     None,
                     r#"<w:p><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> nota</w:t></w:r></w:p>"#,

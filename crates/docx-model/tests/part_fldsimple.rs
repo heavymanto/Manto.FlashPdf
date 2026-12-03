@@ -31,7 +31,7 @@
 mod common;
 
 use common::{W_NS, docx_bytes, docx_with_parts, wrap_body};
-use docx_model::{Block, Feature, RunContent, parse};
+use docx_model::{RunContent, parse};
 use ooxml_pkg::Package;
 
 fn parse_footer(inner: &str) -> docx_model::Document {

@@ -104,7 +104,13 @@ fn w14_text_effects_are_allowlisted_in_rpr() {
         </w:rPr><w:t>effettato</w:t></w:r></w:p>"#,
     );
     assert_eq!(first_text(&document), "effettato");
-    for element in ["w14:glow", "w14:ligatures", "w14:shadow", "w14:textOutline", "w14:textFill"] {
+    for element in [
+        "w14:glow",
+        "w14:ligatures",
+        "w14:shadow",
+        "w14:textOutline",
+        "w14:textFill",
+    ] {
         assert!(
             !has_unsupported(&document, element),
             "{element} is inert in LO and must not be unsupported"
@@ -189,7 +195,9 @@ fn revision_wrappers_in_parts_flow_too() {
     );
     let header_xml = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="{}" xmlns:r="{}" xmlns:w14="{}"><w:p><w:del w:id="3" w:author="a" w:date="2020-01-01T00:00:00Z"><w:r><w:delText>contenuto</w:delText></w:r></w:del></w:p></w:hdr>"#,
-        common::W_NS, common::R_NS, W14_NS
+        common::W_NS,
+        common::R_NS,
+        W14_NS
     );
     let bytes = common::docx_with_parts(
         &document_xml,

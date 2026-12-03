@@ -150,9 +150,14 @@ pub(crate) fn parse_run(
                     "w:rPr" => {
                         parse_rpr(scanner, context, &mut run, empty)?;
                     }
-                    "w:t" => {
+                    // DOCX-NEW causa 18 (L-DELTEXT): inside a tracked
+                    // deletion the standard carries the text in
+                    // `w:delText`; LibreOffice renders it (the L4-70
+                    // strip probe leaves 16.7% of the rows behind),
+                    // so it flows exactly like `w:t`.
+                    "w:t" | "w:delText" => {
                         if !empty {
-                            let text = collect_text(scanner, "w:t")?;
+                            let text = collect_text(scanner, element.name().as_ref())?;
                             if content_flows(fields, context) {
                                 fields.mark_produced();
                                 run.content.push(RunContent::Text(text));

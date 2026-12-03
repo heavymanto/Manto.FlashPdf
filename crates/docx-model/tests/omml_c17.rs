@@ -35,7 +35,7 @@ mod common;
 
 use common::docx_bytes;
 use docx_model::parse;
-use docx_model::{Block, Document, MathNode, MathZone, Paragraph, RunContent};
+use docx_model::{Block, Document, MathNode, MathZone, RunContent};
 use ooxml_pkg::Package;
 
 const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
@@ -231,9 +231,7 @@ fn omath_para_declared_jc_overrides_the_default() {
 fn bare_omath_zone_stays_inline() {
     // A bare `m:oMath` (no wrapper) keeps the inline placement -
     // the T29c graft law, unchanged.
-    let document = parse_body(concat!(
-        r#"<w:p><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath></w:p>"#,
-    ));
+    let document = parse_body(r#"<w:p><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath></w:p>"#);
     let zone = first_zone(&document);
     assert_eq!(zone.display_jc, None, "no wrapper, no display");
 }

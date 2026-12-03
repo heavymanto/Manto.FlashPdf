@@ -109,6 +109,27 @@ pub(crate) fn parse_paragraph(
                             context.note_skipped("m:oMathPara");
                             parse_omath_para(scanner, context, &mut paragraph)?;
                         }
+                        // DOCX-NEW causa 18 (L-SMARTTAG): the wrapper
+                        // is transparent in LibreOffice (L4-51 unwrap
+                        // probe, righe_ok 100%) - the runs inside flow
+                        // and the element is counted as benign. The
+                        // matching End falls through the catch-all.
+                        "w:smartTag" => {
+                            context.note_skipped("w:smartTag");
+                        }
+                        // DOCX-NEW causa 18 (L-DELTEXT/L-INS): the
+                        // tracked-change wrappers carry content that
+                        // LibreOffice RENDERS (L4-70 strip probe:
+                        // 83.3%) - the runs inside flow, while the
+                        // reason stays honest because the marks
+                        // (author color, strike, underline, change
+                        // bar) are not modeled yet (causa 19).
+                        "w:del" => {
+                            context.note_unsupported(feature_other("w:del"));
+                        }
+                        "w:ins" => {
+                            context.note_unsupported(feature_other("w:ins"));
+                        }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
                             scanner.skip_subtree()?;
@@ -152,6 +173,9 @@ pub(crate) fn parse_paragraph(
                         "m:oMath" => {
                             attach(&mut paragraph, RunContent::Math(MathZone::default()));
                         }
+                        // DOCX-NEW causa 18: a self-closing smartTag
+                        // carries nothing (L-SMARTTAG).
+                        "w:smartTag" => context.note_skipped("w:smartTag"),
                         name if is_allowlisted(name) => context.note_skipped(name),
                         _ => {
                             context.note_unsupported(feature_other(element.name().as_ref()));
