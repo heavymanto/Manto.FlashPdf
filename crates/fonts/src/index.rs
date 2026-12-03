@@ -207,8 +207,17 @@ fn index_file(path: &Path, source: &mut Source, notes: &mut Vec<FontNote>) {
         };
         if let Some(indexed) = extract_face(&face, path, face_index) {
             let index = source.faces.len();
-            register(source, &indexed.family, index, true);
-            if let Some(typographic) = &indexed.typographic_family {
+            // L-LOCALNAME (micro-causa 21): EVERY nameID 1 record
+            // registers its folded key - the localized family names
+            // (simsun.ttc carries "SimSun" en-US and "宋体" zh-CN as
+            // two primary records) become findable like LibreOffice
+            // resolves them. The typographic aliases (nameID 16)
+            // follow the same law, minus the keys nameID 1 already
+            // covers.
+            for family in &indexed.families {
+                register(source, family, index, true);
+            }
+            for typographic in &indexed.typographic_families {
                 register(source, typographic, index, false);
             }
             source.faces.push(indexed.face);
@@ -222,14 +231,16 @@ fn index_file(path: &Path, source: &mut Source, notes: &mut Vec<FontNote>) {
     }
 }
 
-/// One extracted face plus its typographic family name (nameID 16),
-/// when the file declares one different from nameID 1.
+/// One extracted face plus its family names: every nameID 1 record
+/// (the first is the canonical spelling of the face) and the
+/// nameID 16 records different from them.
 struct Extracted {
     face: IndexedFace,
-    /// nameID 1 spelling (also the index key).
-    family: String,
-    /// nameID 16 spelling, when present.
-    typographic_family: Option<String>,
+    /// Every nameID 1 spelling (L-LOCALNAME: the localized names are
+    /// findable keys of the same face; the first is the canonical).
+    families: Vec<String>,
+    /// The nameID 16 spellings whose key no nameID 1 covers.
+    typographic_families: Vec<String>,
 }
 
 /// Reads the identity, style flags and vertical metrics of one face
@@ -244,14 +255,22 @@ struct Extracted {
 /// `use_typographic_metrics`-aware `Face` accessors: R-10 par. 4.6
 /// wants every metric family exposed separately.
 fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option<Extracted> {
-    let family = name_string(face, ttf_parser::name::name_id::FAMILY)?;
+    let families = name_strings(face, ttf_parser::name::name_id::FAMILY);
+    if families.is_empty() {
+        return None;
+    }
+    let canonical = families[0].clone();
     let subfamily =
         name_string(face, ttf_parser::name::name_id::SUBFAMILY).unwrap_or_else(|| "Regular".into());
-    let typographic_family = name_string(face, ttf_parser::name::name_id::TYPOGRAPHIC_FAMILY)
-        .filter(|name| {
-            // Same key as nameID 1: no duplicate registration.
-            fold(name) != fold(&family)
-        });
+    // L-LOCALNAME: the typographic aliases keep their law (T28a -
+    // findable, never outranking) across every record, minus the
+    // keys the primary names already cover.
+    let primary_keys: std::collections::HashSet<String> =
+        families.iter().map(|name| fold(name)).collect();
+    let typographic_families = name_strings(face, ttf_parser::name::name_id::TYPOGRAPHIC_FAMILY)
+        .into_iter()
+        .filter(|name| !primary_keys.contains(&fold(name)))
+        .collect();
 
     let hhea = &face.tables().hhea;
     let os2 = face.tables().os2.as_ref();
@@ -293,7 +312,7 @@ fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option
 
     Some(Extracted {
         face: IndexedFace {
-            family: family.clone(),
+            family: canonical,
             subfamily,
             postscript_name: name_string(face, ttf_parser::name::name_id::POST_SCRIPT_NAME),
             style: FontStyle {
@@ -304,15 +323,25 @@ fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option
             path: path.to_path_buf(),
             face_index,
         },
-        family,
-        typographic_family,
+        families,
+        typographic_families,
     })
 }
 
 /// First decodable string of a name ID, preferring Windows records.
 fn name_string(face: &ttf_parser::Face, id: u16) -> Option<String> {
+    name_strings(face, id).into_iter().next()
+}
+
+/// Every decodable string of a name ID, Windows records first in
+/// table order, deduplicated by value (L-LOCALNAME, micro-causa 21:
+/// a CJK face carries the family under several langIDs - "SimSun"
+/// 0x0409 and "宋体" 0x0804 - and each one is a findable key of the
+/// same face, the way LibreOffice resolves them).
+fn name_strings(face: &ttf_parser::Face, id: u16) -> Vec<String> {
     let names = face.names();
-    let mut fallback = None;
+    let mut windows: Vec<String> = Vec::new();
+    let mut fallback: Vec<String> = Vec::new();
     for index in 0..names.len() {
         let Some(name) = names.get(index) else {
             continue;
@@ -323,12 +352,17 @@ fn name_string(face: &ttf_parser::Face, id: u16) -> Option<String> {
         let Some(value) = name.to_string() else {
             continue;
         };
-        if name.platform_id == ttf_parser::PlatformId::Windows {
-            return Some(value);
+        let bucket = if name.platform_id == ttf_parser::PlatformId::Windows {
+            &mut windows
+        } else {
+            &mut fallback
+        };
+        if !bucket.contains(&value) {
+            bucket.push(value);
         }
-        fallback = fallback.or(Some(value));
     }
-    fallback
+    windows.append(&mut fallback);
+    windows
 }
 
 /// Registers one face under a family key (folded), keeping the
