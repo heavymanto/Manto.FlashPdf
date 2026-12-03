@@ -510,7 +510,6 @@ fn compose_cell_paragraphs(
             spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
             border_bottom: resolved.border_bottom.clone(),
-            mark_revision: false,
             lines,
         });
     }
