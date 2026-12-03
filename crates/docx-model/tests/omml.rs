@@ -137,6 +137,7 @@ fn fraction_tree() -> MathZone {
             },
         ],
         unsupported: Vec::new(),
+        display_jc: None,
     }
 }
 
@@ -161,6 +162,7 @@ fn superscript_zone_parses_into_the_typed_tree() {
             },
         ],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -179,6 +181,7 @@ fn subscript_zone_parses_into_the_typed_tree() {
             sub: vec![MathNode::TextRun("n".to_owned())],
         }],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -204,6 +207,7 @@ fn subsup_zone_parses_into_the_typed_tree() {
             },
         ],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -228,6 +232,7 @@ fn delimiter_zone_parses_into_the_typed_tree() {
             },
         ],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -245,6 +250,7 @@ fn delimiter_zone_honors_the_begchr_endchr_overrides() {
             end: String::new(),
         }],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -266,6 +272,7 @@ fn nary_zone_parses_into_the_typed_tree() {
             base: vec![MathNode::TextRun("x".to_owned())],
         }],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -284,6 +291,7 @@ fn nary_zone_honors_the_chr_override() {
             base: vec![MathNode::TextRun("x".to_owned())],
         }],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -310,6 +318,7 @@ fn matrix_zone_parses_into_the_typed_tree() {
             ],
         }],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -330,6 +339,7 @@ fn eqarr_zone_parses_into_the_typed_tree() {
             ],
         }],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -348,6 +358,7 @@ fn limlow_zone_parses_into_the_typed_tree() {
             lim: vec![MathNode::TextRun("n\u{2192}\u{221e}".to_owned())],
         }],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -367,6 +378,7 @@ fn acc_zone_parses_into_the_typed_tree() {
             chr: "\u{302}".to_owned(),
         }],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -394,6 +406,7 @@ fn box_is_a_transparent_wrapper() {
             MathNode::TextRun("ef".to_owned()),
         ],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -420,6 +433,7 @@ fn limupp_zone_parses_into_the_typed_tree() {
             lim: vec![MathNode::TextRun("0".to_owned())],
         }],
         unsupported: Vec::new(),
+        display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
@@ -449,7 +463,12 @@ fn omathpara_wrapper_is_transparent_with_noop_properties() {
     );
     let document = parse_body(&format!(r#"<w:p>{laundered}</w:p>"#));
     assert_eq!(body_zones(&document).len(), 1, "the wrapper is one zone");
-    assert_eq!(body_zones(&document)[0], &fraction_tree());
+    // DOCX-NEW causa 17 (L-DISPLAYJC): the wrapper marks its zone
+    // DISPLAY with the ECMA default center - the tree is the same,
+    // the placement law changes (the engine's own test pins it).
+    let mut expected = fraction_tree();
+    expected.display_jc = Some(docx_model::Alignment::Center);
+    assert_eq!(body_zones(&document)[0], &expected);
     // The no-op vocabulary (R-16 L12): counted under the names as
     // written, never silent, never a reason.
     assert_eq!(skipped_count(&document, "m:oMathPara"), 1);

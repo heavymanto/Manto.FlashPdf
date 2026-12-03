@@ -21,6 +21,8 @@
 //! the sub-layout is an engine box (I-08, T27b) and the emission
 //! lands in T27c. The parser fills the tree; nothing here renders.
 
+use crate::paragraph::Alignment;
+
 /// One OMML math zone (I-02 amendment): the content of one
 /// `m:oMath` element - inline in the host paragraph, which can mix
 /// text and math (measured, R-16 L10). The `m:oMathPara` wrapper is
@@ -36,6 +38,13 @@ pub struct MathZone {
     /// `Feature::Math` reasons at the host paragraph, once per kind
     /// (pattern T21a).
     pub unsupported: Vec<String>,
+    /// DOCX-NEW causa 17 (law L-DISPLAYJC): the display
+    /// justification of an `m:oMathPara`-wrapped zone - `None` on a
+    /// bare inline zone (the T29c graft law unchanged). The ECMA
+    /// default of the wrapper's `m:jc` is CENTER (the L6-79 golden
+    /// centers every display formula with nothing declared); the
+    /// papers declare `m:jc="center"` explicitly on all 363 zones.
+    pub display_jc: Option<Alignment>,
 }
 
 /// One construct of the minimum perimeter (R-16 Q1): the typed OMML

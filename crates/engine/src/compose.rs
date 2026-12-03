@@ -2215,6 +2215,7 @@ pub(crate) fn compose_document(
                                     composed.box_ascent_pt,
                                     composed.box_descent_pt,
                                     first,
+                                    zone.display_jc,
                                     &mut table,
                                 )?;
                                 let box_w = flow.box_width_tw;
@@ -5751,6 +5752,7 @@ fn compose_cell_paragraph(
                             composed.box_ascent_pt,
                             composed.box_descent_pt,
                             first,
+                            zone.display_jc,
                             fonts,
                         )?;
                         // T31i-c-3 (law L-CELLMATH-ROOM): the cell
@@ -6538,6 +6540,7 @@ impl Walk<'_> {
         box_ascent_pt: f64,
         box_descent_pt: f64,
         first_box: Option<&FirstLineBox>,
+        zone_jc: Option<docx_model::Alignment>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
@@ -6559,7 +6562,13 @@ impl Walk<'_> {
                 page_break_after: false,
             },
             ComposedLine {
-                alignment: self.alignment,
+                // DOCX-NEW causa 17 (law L-DISPLAYJC): a display
+                // zone's justification OVERRIDES the paragraph's -
+                // the ECMA default of `m:oMathPara` is center (the
+                // L6-79 golden), the wrapper's `m:jc` when declared
+                // (the papers, all 363 zones). A bare inline zone
+                // keeps the paragraph's own alignment.
+                alignment: zone_jc.unwrap_or(self.alignment),
                 last_line: true,
                 marker: None,
                 anchors: Vec::new(),
