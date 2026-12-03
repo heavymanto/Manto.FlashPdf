@@ -74,6 +74,7 @@ fn para(style_key: Option<u32>, contextual: bool) -> ParagraphFlow {
         keep_lines: false,
         widow_control: true,
         border_bottom: None,
+        mark_revision: false,
         lines: vec![line()],
     }
 }

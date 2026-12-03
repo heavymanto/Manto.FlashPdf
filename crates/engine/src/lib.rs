@@ -183,6 +183,7 @@ impl Engine {
             metadata(&model.properties, &producer()),
             &walked.layout.textboxes,
             &walked.textbox_lines,
+            &walked.layout,
         );
         Ok(Composed {
             document,

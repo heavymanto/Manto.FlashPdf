@@ -37,6 +37,7 @@ mod merge;
 mod numbers;
 mod pdf_form;
 mod render;
+mod revision;
 mod types;
 mod underline;
 
@@ -45,8 +46,9 @@ pub use pdf_form::validate_pdf_form;
 pub use render::render;
 pub use types::{
     ActualTextSpan, Color, MathGraft, Metadata, PdfOutError, PlacedGlyph, PlacedRun, PostUnderline,
-    RenderDocument, RenderFill, RenderFont, RenderImage, RenderImagePixels, RenderImageXObject,
-    RenderLine, RenderMath, RenderMathAtom, RenderMathBar, RenderPage, RenderRule, RenderTable,
-    RenderTableStroke, RenderTableVertical, RenderTextbox, UnderlineGeometry, WinBox,
+    RenderChangeBar, RenderDocument, RenderFill, RenderFont, RenderImage, RenderImagePixels,
+    RenderImageXObject, RenderLine, RenderMath, RenderMathAtom, RenderMathBar, RenderPage,
+    RenderRule, RenderTable, RenderTableStroke, RenderTableVertical, RenderTextbox, RevisionMark,
+    RevisionMarkKind, UnderlineGeometry, WinBox,
 };
 pub use underline::underline_geometry;

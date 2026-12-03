@@ -37,6 +37,13 @@ pub struct Paragraph {
     /// style-declared mark does not join the cascade (declared
     /// lacuna - the acts declare it in the document part).
     pub mark: Option<Run>,
+    /// The change-bar flag (DOCX-NEW causa 19, law L-CHANGE-BAR):
+    /// this paragraph carries a tracked change - a run-level
+    /// revision, a moved fragment, or a deleted/inserted pilcrow in
+    /// the mark rPr. The golden L4-70 draws one 0.1 pt vertical bar
+    /// per changed paragraph; the pilcrow-only paragraphs draw it
+    /// too.
+    pub mark_revision: bool,
     /// Run sequence.
     pub runs: Vec<Run>,
 }
@@ -62,6 +69,9 @@ pub struct ParagraphProps {
     pub page_break_before: bool,
     /// Keep the last line with the next paragraph.
     pub keep_with_next: bool,
+    /// The change-bar flag (causa 19, L-CHANGE-BAR): raised by the
+    /// parser for a paragraph carrying any tracked change.
+    pub mark_revision: bool,
     /// Keep all lines of the paragraph on one page (`w:keepLines`,
     /// R-12 D7; I-02 amendment T11b). Plain flag like
     /// `keep_with_next`: an explicit off cannot suppress a chain

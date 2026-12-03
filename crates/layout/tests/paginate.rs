@@ -94,6 +94,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        mark_revision: false,
         lines,
     }
 }

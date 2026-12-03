@@ -264,6 +264,7 @@ pub fn compose_document(
                 style_key,
                 widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                 border_bottom: resolved.border_bottom.clone(),
+                mark_revision: false,
                 lines,
             });
             line_texts.push(texts);

@@ -232,11 +232,58 @@ pub fn vert_align_run(
 /// baseline after the body lines, and the cell fonts merged into
 /// the render table (a document without tables merges nothing, so
 /// its bytes cannot move).
-#[allow(clippy::too_many_arguments)] // the assembly consumes the
+#[allow(clippy::too_many_arguments)]
+// the assembly consumes the
 // walk output one stream at a time: fonts, cell fonts, images and
 // metadata are independent tables, bundling them into one struct
 // would hide that the first three merge while the last survives
 // verbatim (T19: `images` joins the list).
+/// DOCX-NEW causa 19 (law L-CHANGE-BAR): the change bars of one
+/// page - one 0.1 pt vertical stroke per CHANGED paragraph, at the
+/// section text left minus 0.25 cm (141.7 tw, the LO measure:
+/// bar x 64.95 pt with a 72 pt margin), spanning the paragraph's
+/// placed lines from the first line's box top to the last line's
+/// box bottom. Body flow only - the golden L4-70 draws exactly one
+/// bar per changed body paragraph (five bars, four of them
+/// pilcrow-only); the note and header/footer areas are a declared
+/// lacuna (zero measured instances).
+fn page_change_bars(page: &Page, layout: &layout::Document) -> Vec<pdf_out::RenderChangeBar> {
+    let mut bars = Vec::new();
+    let Some(frame) = layout.sections.get(page.section) else {
+        return bars;
+    };
+    let bar_x = frame.text_left_tw - 142;
+    let mut index = 0usize;
+    while index < page.lines.len() {
+        let paragraph = page.lines[index].paragraph;
+        let changed = layout
+            .paragraphs
+            .get(paragraph)
+            .is_some_and(|flow| flow.mark_revision);
+        let start = index;
+        while index < page.lines.len() && page.lines[index].paragraph == paragraph {
+            index += 1;
+        }
+        if changed {
+            let first = &page.lines[start];
+            let last = &page.lines[index - 1];
+            bars.push(pdf_out::RenderChangeBar {
+                x_tw: mantoconvert_units::Twips::new(bar_x),
+                top_tw: mantoconvert_units::Twips::new(first.box_tw.y0_tw),
+                bottom_tw: mantoconvert_units::Twips::new(
+                    last.box_tw.y0_tw + last.box_tw.height_tw,
+                ),
+            });
+        }
+    }
+    bars
+}
+
+/// Causa 19: the 12th parameter is the layout document (the change
+/// bars read its paragraphs and sections) - the assembly already
+/// owned eleven; grouping them is a refactor outside this causa
+/// (the `place_row_lines` precedent).
+#[allow(clippy::too_many_arguments)]
 pub fn assemble_document(
     section_sizes: &[(i32, i32)],
     paragraphs: &[Vec<ComposedLine>],
@@ -249,6 +296,7 @@ pub fn assemble_document(
     metadata: Metadata,
     layout_textboxes: &[layout::Textbox],
     textbox_lines: &[Vec<ComposedLine>],
+    layout_doc: &layout::Document,
 ) -> RenderDocument {
     // T17e: the isolation law of T17c ends here - the cell fonts
     // merge into the render table and the cell runs remap onto it.
@@ -478,12 +526,18 @@ pub fn assemble_document(
             {
                 rules.push(to_render_rule(rule));
             }
+            // DOCX-NEW causa 19 (law L-CHANGE-BAR): one 0.1 pt
+            // vertical bar per changed paragraph of this page, at
+            // the section text left minus 0.25 cm, spanning the
+            // paragraph's placed lines.
+            let change_bars = page_change_bars(page, layout_doc);
             RenderPage {
                 width_tw: mantoconvert_units::Twips::new(width_tw),
                 height_tw: mantoconvert_units::Twips::new(height_tw),
                 lines,
                 rules,
                 tables: rendered_tables,
+                change_bars,
                 anchored_images: page
                     .anchored_images
                     .iter()
@@ -2478,6 +2532,7 @@ pub(crate) fn compose_document(
                     style_key,
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
+                    mark_revision: paragraph.mark_revision,
                     lines: flow_lines,
                 }
             } else {
@@ -2492,6 +2547,7 @@ pub(crate) fn compose_document(
                     style_key,
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
+                    mark_revision: paragraph.mark_revision,
                     lines: flow_lines,
                 }
             };
@@ -3542,6 +3598,7 @@ fn compose_note_flow(
             style_key,
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
             border_bottom: resolved.border_bottom.clone(),
+            mark_revision: cloned.mark_revision,
             lines: flow_lines,
         });
         lines.push(placed_lines);
@@ -6159,6 +6216,39 @@ struct Walk<'a> {
     justify_compression: bool,
 }
 
+/// L-PALETTE (DOCX-NEW causa 19): the tracked-change mark of a run -
+/// the stroke pattern by wrapper kind and the color by author (the
+/// palette in order of first appearance, measured on the LO streams;
+/// the moves take the pure green (0,128,0), law L-MOVES).
+fn revision_mark(revision: docx_model::Revision) -> pdf_out::RevisionMark {
+    const PALETTE: [(f64, f64, f64); 6] = [
+        (198.0 / 255.0, 146.0 / 255.0, 0.0),
+        (6.0 / 255.0, 70.0 / 255.0, 162.0 / 255.0),
+        (87.0 / 255.0, 157.0 / 255.0, 28.0 / 255.0),
+        (105.0 / 255.0, 43.0 / 255.0, 157.0 / 255.0),
+        (197.0 / 255.0, 0.0, 11.0 / 255.0),
+        (0.0, 128.0 / 255.0, 128.0 / 255.0),
+    ];
+    const MOVE_GREEN: (f64, f64, f64) = (0.0, 128.0 / 255.0, 0.0);
+    let palette = PALETTE[revision.author as usize % PALETTE.len()];
+    let (kind, color) = match revision.kind {
+        docx_model::RevisionKind::Delete => (pdf_out::RevisionMarkKind::Strike, palette),
+        docx_model::RevisionKind::Insert => (pdf_out::RevisionMarkKind::Underline, palette),
+        docx_model::RevisionKind::MoveFrom => (pdf_out::RevisionMarkKind::DoubleStrike, MOVE_GREEN),
+        docx_model::RevisionKind::MoveTo => {
+            (pdf_out::RevisionMarkKind::DoubleUnderline, MOVE_GREEN)
+        }
+    };
+    pdf_out::RevisionMark {
+        kind,
+        color: pdf_out::Color {
+            r: color.0,
+            g: color.1,
+            b: color.2,
+        },
+    }
+}
+
 /// L-DEF (campaign DOCX-NEW, causa 1 DOCDEFAULTS-COMPOSE): the
 /// emergency family of a resolved run whose whole cascade -
 /// docDefaults included - carries none. The theme minor latin first
@@ -6207,6 +6297,10 @@ impl Walk<'_> {
                 continue;
             }
             let props = self.styles.resolve_run(self.paragraph, chunk.run);
+            // Causa 19 (REVISIONI-MARCHE): a run parsed inside a
+            // tracked-change wrapper paints in the mark color and
+            // carries its stroke pattern.
+            let revision = chunk.run.revision.map(revision_mark);
             // DOCX-NEW causa 8 (law L-SYM): a symbol chunk shapes
             // in its declared family - the `w:sym` font, not the
             // resolved run family. The run's own size and style
@@ -6278,12 +6372,13 @@ impl Walk<'_> {
                     line_runs.push(LineRun {
                         font: font_index,
                         size_pt: segment_size,
-                        color: fill_color(props.color),
+                        color: revision.map_or(fill_color(props.color), |mark| mark.color),
                         underline: props.underline.is_some(),
                         highlight: highlight_color(props.highlight),
                         baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
                         units_per_em: table.face_metrics(font_index).units_per_em,
                         tracking_tw: props.tracking.unwrap_or(0),
+                        revision,
                     });
                 }
                 continue;
@@ -6298,12 +6393,13 @@ impl Walk<'_> {
             line_runs.push(LineRun {
                 font: font_index,
                 size_pt: run_size_pt,
-                color: fill_color(props.color),
+                color: revision.map_or(fill_color(props.color), |mark| mark.color),
                 underline: props.underline.is_some(),
                 highlight: highlight_color(props.highlight),
                 baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
                 units_per_em: table.face_metrics(font_index).units_per_em,
                 tracking_tw: props.tracking.unwrap_or(0),
+                revision,
             });
         }
         Ok((shape_runs, line_runs))
@@ -6346,6 +6442,9 @@ impl Walk<'_> {
                 baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
                 units_per_em: table.face_metrics(font_index).units_per_em,
                 tracking_tw: props.tracking.unwrap_or(0),
+                // The tab leader never carries a tracked change (the
+                // runs it mirrors may; the leader itself is synthetic).
+                revision: None,
             },
         ))
     }
@@ -6732,6 +6831,8 @@ impl Walk<'_> {
             baseline_offset_tw: 0,
             units_per_em: marker_upem,
             tracking_tw: 0,
+            // The synthetic marker never carries a tracked change.
+            revision: None,
         };
         // The marker never joins the label race (fix4, declared
         // lacuna: a custom `lvlText` can carry precomposed letters,
@@ -8358,6 +8459,10 @@ fn compose_textbox(
                     vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
                 });
                 let run_size_pt = placement.map_or(size_pt, |p| p.size_pt);
+                // Causa 19: a tracked-change run inside a textbox
+                // paints in the mark color too (the palette index
+                // rides the Revision itself).
+                let revision = chunk.run.revision.map(revision_mark);
                 shape_runs.push(ShapeRun {
                     text: chunk.text.clone(),
                     face,
@@ -8368,12 +8473,13 @@ fn compose_textbox(
                 line_runs.push(LineRun {
                     font: font_index,
                     size_pt: run_size_pt,
-                    color: fill_color(props.color),
+                    color: revision.map_or(fill_color(props.color), |mark| mark.color),
                     underline: props.underline.is_some(),
                     highlight: highlight_color(props.highlight),
                     baseline_offset_tw: placement.map_or(0, |p| p.baseline_offset_tw),
                     units_per_em: table.face_metrics(font_index).units_per_em,
                     tracking_tw: props.tracking.unwrap_or(0),
+                    revision,
                 });
             }
 

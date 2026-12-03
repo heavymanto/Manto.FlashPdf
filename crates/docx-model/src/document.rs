@@ -83,6 +83,12 @@ pub struct Document {
     /// LibreOffice's metric fallback (1.25 cm = 709 tw, the c9 probe
     /// evidence); the parser sets it after reading the settings part.
     pub default_tab_stop: Option<u32>,
+    /// The tracked-change authors in order of FIRST APPEARANCE
+    /// (DOCX-NEW causa 19, law L-PALETTE): the palette color of a
+    /// revision mark is decided by the author's index here - the
+    /// body parses first, the parts append their new authors after
+    /// (deduplicated by name). `from_parts` defaults it empty.
+    pub revision_authors: Vec<String>,
 }
 
 impl Document {
@@ -108,6 +114,7 @@ impl Document {
             even_and_odd_headers: false,
             compatibility_mode: None,
             default_tab_stop: None,
+            revision_authors: Vec::new(),
         }
     }
 

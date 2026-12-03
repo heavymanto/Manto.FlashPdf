@@ -84,12 +84,14 @@ fn palette_document(underline: bool) -> RenderDocument {
                 }],
 
                 spans: Vec::new(),
+                revision: None,
             }],
         })
         .collect();
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            change_bars: Vec::new(),
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),

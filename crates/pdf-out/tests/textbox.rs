@@ -74,6 +74,7 @@ fn textbox_document() -> RenderDocument {
                     }],
 
                     spans: Vec::new(),
+                    revision: None,
                 }],
             }],
             textboxes: vec![RenderTextbox {
@@ -121,6 +122,7 @@ fn textbox_document() -> RenderDocument {
                         ],
 
                         spans: Vec::new(),
+                        revision: None,
                     }],
                 }],
             }],
@@ -129,6 +131,7 @@ fn textbox_document() -> RenderDocument {
             height_tw: Twips::new(16838),
             rules: Vec::new(),
             tables: Vec::new(),
+            change_bars: Vec::new(),
         }],
         images: Vec::new(),
         fonts: vec![RenderFont {

@@ -43,6 +43,7 @@ fn document(rules: Vec<RenderRule>) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            change_bars: Vec::new(),
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
@@ -65,6 +66,7 @@ fn document(rules: Vec<RenderRule>) -> RenderDocument {
                     }],
 
                     spans: Vec::new(),
+                    revision: None,
                 }],
             }],
             rules,

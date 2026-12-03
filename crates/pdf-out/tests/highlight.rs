@@ -76,6 +76,7 @@ fn highlighted_run() -> PlacedRun {
             x_offset_pt: 0.0,
         }],
         spans: Vec::new(),
+        revision: None,
     }
 }
 
@@ -85,6 +86,7 @@ fn document(runs: Vec<PlacedRun>) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            change_bars: Vec::new(),
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
@@ -159,6 +161,7 @@ fn highlighted_run_template(spec: &FaceSpec) -> PlacedRun {
             x_offset_pt: 0.0,
         }],
         spans: Vec::new(),
+        revision: None,
     }
 }
 

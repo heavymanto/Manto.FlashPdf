@@ -36,6 +36,7 @@ fn paragraph_carries_style_props_and_tabs() {
     let paragraph = Paragraph {
         style_id: Some("Heading1".to_owned()),
         mark: None,
+        mark_revision: false,
         props: ParagraphProps {
             alignment: Some(Alignment::Justify),
             line_spacing: Some(LineSpacing::Multiple(1.15)),
@@ -48,6 +49,7 @@ fn paragraph_carries_style_props_and_tabs() {
                 hanging: None,
             }),
             contextual_spacing: false,
+            mark_revision: false,
             page_break_before: true,
             keep_with_next: true,
             keep_lines: true,
@@ -111,6 +113,7 @@ fn line_spacing_covers_the_three_rules() {
 fn run_carries_formatting() {
     let run = Run {
         style_id: Some("Emphasis".to_owned()),
+        revision: None,
         props: RunProps {
             bold: Some(true),
             italic: Some(false),
@@ -174,6 +177,7 @@ fn run_content_covers_the_contract_kinds() {
             external: true,
             runs: vec![Run {
                 style_id: None,
+                revision: None,
                 props: RunProps::default(),
                 content: vec![RunContent::Text("link text".to_owned())],
             }],
@@ -363,9 +367,11 @@ fn full_document_assembles() {
                 Block::Paragraph(Paragraph {
                     style_id: None,
                     mark: None,
+                    mark_revision: false,
                     props: ParagraphProps::default(),
                     runs: vec![Run {
                         style_id: None,
+                        revision: None,
                         props: RunProps::default(),
                         content: vec![RunContent::Text("body text".to_owned())],
                     }],

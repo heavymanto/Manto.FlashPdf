@@ -48,6 +48,7 @@ fn run(font: usize) -> LineRun {
         baseline_offset_tw: 0,
         units_per_em: 1000,
         tracking_tw: 0,
+        revision: None,
     }
 }
 
@@ -238,6 +239,7 @@ fn the_run_style_travels_to_the_placed_run() {
         baseline_offset_tw: 0,
         units_per_em: 1000,
         tracking_tw: 0,
+        revision: None,
     }];
     let placed = place_line(&line, BOX_LEFT, BOX_WIDTH);
     assert_eq!(placed[0].font, 2);

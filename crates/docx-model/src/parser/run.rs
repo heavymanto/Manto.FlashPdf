@@ -138,7 +138,13 @@ pub(crate) fn parse_run(
     context: &mut ParseContext,
     fields: &mut FieldState,
 ) -> Result<Run, ModelError> {
-    let mut run = Run::default();
+    // DOCX-NEW causa 19: a run parsed inside a tracked-change
+    // wrapper carries its revision (the marks render from it).
+    let revision = context.current_revision();
+    let mut run = Run {
+        revision,
+        ..Run::default()
+    };
     loop {
         let event = scanner.next()?;
         let empty = matches!(event, Event::Empty(_));
@@ -989,6 +995,18 @@ pub(crate) fn parse_rpr(
                         if let Some(value) = scanner.attribute_twips(&element, "w:val")? {
                             run.props.kern = Some(value.get());
                         }
+                        scanner.skip_content(empty)?;
+                    }
+                    // DOCX-NEW causa 19 (L-CHANGE-BAR): a del/ins
+                    // inside an rPr is the paragraph-MARK change (the
+                    // pilcrow) - the parser raises the bar flag
+                    // through the context; the run rPr never carries
+                    // them (CT_RPr has no such child), so the signal
+                    // can only come from `w:pPr/w:rPr`. Still counted
+                    // as benign, never silent.
+                    "w:del" | "w:ins" => {
+                        context.note_revision_mark_in_rpr();
+                        context.note_skipped(element.name().as_ref());
                         scanner.skip_content(empty)?;
                     }
                     name if is_allowlisted(name) => {

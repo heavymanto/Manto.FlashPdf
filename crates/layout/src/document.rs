@@ -204,6 +204,10 @@ pub struct ParagraphFlow {
     /// The paragraph bottom border (R-04 section 4.1 errata):
     /// `None` and `Nil` contribute nothing.
     pub border_bottom: Option<BorderBottom>,
+    /// The change-bar flag (DOCX-NEW causa 19, law L-CHANGE-BAR):
+    /// this paragraph carries a tracked change - the assembly
+    /// draws one 0.1 pt vertical bar per changed paragraph.
+    pub mark_revision: bool,
     /// The broken lines, in order. Never empty: the composition
     /// synthesizes one line for an empty paragraph (R-04 D3).
     pub lines: Vec<LineFlow>,

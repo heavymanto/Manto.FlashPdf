@@ -28,7 +28,9 @@ use std::collections::BTreeMap;
 use cli::align::{ComposedLine, LineGlyph, LineRun};
 use cli::compose::{ToUnicodeBuilder, assemble_document, fill_color, metadata, postscript_name};
 use docx_model::{Alignment, Color as DocxColor, DocProperties};
-use layout::{Box, Page, PageLine};
+use layout::{
+    Box, Document as LayoutDocument, HfVariantClamps, Notes, Page, PageLine, SectionFrame,
+};
 use mantoconvert_units::Twips;
 use pdf_out::{Color, Metadata};
 
@@ -46,6 +48,7 @@ fn black_run() -> LineRun {
         baseline_offset_tw: 0,
         units_per_em: 1000,
         tracking_tw: 0,
+        revision: None,
     }
 }
 
@@ -259,6 +262,37 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     (paragraphs, page)
 }
 
+/// A minimal layout document for the assembly calls (DOCX-NEW causa
+/// 19: the change bars read its paragraphs and sections).
+fn layout_document() -> LayoutDocument {
+    LayoutDocument {
+        sections: vec![SectionFrame {
+            text_top_tw: 1440,
+            text_bottom_tw: 15398,
+            text_left_tw: 1440,
+            column_width_tw: 9026,
+            column_count: 1,
+            column_gap_tw: 0,
+            header_extent_bottom_tw: None,
+            footer_extent_top_tw: None,
+            title_page: false,
+            hf_variants: HfVariantClamps {
+                first_header_bottom_tw: None,
+                first_footer_top_tw: None,
+                even_header_bottom_tw: None,
+                even_footer_top_tw: None,
+                even_active: false,
+            },
+        }],
+        paragraphs: Vec::new(),
+        tables: Vec::new(),
+        blocks: Vec::new(),
+        notes: Notes::none(0),
+        anchored_images: Vec::new(),
+        textboxes: Vec::new(),
+    }
+}
+
 #[test]
 fn the_assembly_places_lines_by_page_and_section() {
     let (paragraphs, page) = two_paragraph_page();
@@ -277,6 +311,7 @@ fn the_assembly_places_lines_by_page_and_section() {
         },
         &[],
         &[],
+        &layout_document(),
     );
 
     assert_eq!(document.pages.len(), 1);
@@ -339,6 +374,7 @@ fn every_page_takes_the_size_of_its_section() {
         Metadata::default(),
         &[],
         &[],
+        &layout_document(),
     );
     assert_eq!(document.pages[0].width_tw, Twips::new(10000));
     assert_eq!(document.pages[0].height_tw, Twips::new(14000));
