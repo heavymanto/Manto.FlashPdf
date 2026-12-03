@@ -194,3 +194,46 @@ fn spre_parses_the_pre_scripts() {
 fn zone_nodes(text: &str) -> Vec<MathNode> {
     vec![MathNode::TextRun(text.to_owned())]
 }
+
+#[test]
+fn omath_para_zone_defaults_to_center() {
+    // DOCX-NEW causa 17 (law L-DISPLAYJC): the `m:oMathPara`
+    // wrapper marks its zones DISPLAY - LibreOffice centers them in
+    // the column by the ECMA default (`m:oMathParaPr/m:jc` default
+    // center; the L6-79 golden renders every display formula
+    // centered with no jc declared anywhere).
+    let document = parse_body(concat!(
+        r#"<w:p><m:oMathPara><m:oMath>"#,
+        r#"<m:r><m:t>a</m:t></m:r>"#,
+        r#"</m:oMath></m:oMathPara></w:p>"#,
+    ));
+    let zone = first_zone(&document);
+    assert_eq!(
+        zone.display_jc,
+        Some(docx_model::Alignment::Center),
+        "the display zone defaults to center"
+    );
+}
+
+#[test]
+fn omath_para_declared_jc_overrides_the_default() {
+    let document = parse_body(concat!(
+        r#"<w:p><m:oMathPara>"#,
+        r#"<m:oMathParaPr><m:jc m:val="left"/></m:oMathParaPr>"#,
+        r#"<m:oMath><m:r><m:t>a</m:t></m:r></m:oMath>"#,
+        r#"</m:oMathPara></w:p>"#,
+    ));
+    let zone = first_zone(&document);
+    assert_eq!(zone.display_jc, Some(docx_model::Alignment::Left));
+}
+
+#[test]
+fn bare_omath_zone_stays_inline() {
+    // A bare `m:oMath` (no wrapper) keeps the inline placement -
+    // the T29c graft law, unchanged.
+    let document = parse_body(concat!(
+        r#"<w:p><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath></w:p>"#,
+    ));
+    let zone = first_zone(&document);
+    assert_eq!(zone.display_jc, None, "no wrapper, no display");
+}

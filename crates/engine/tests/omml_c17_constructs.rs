@@ -341,3 +341,40 @@ fn spre_renders_the_pre_scripts_left_of_the_base() {
     // 59.74 = 54: 89 - 54 = 35 = 20.74 + lsb 15 - ... the invariant
     // is pinned by the pen arithmetic above.
 }
+
+#[test]
+fn display_zone_line_takes_the_zone_alignment() {
+    // DOCX-NEW causa 17 (law L-DISPLAYJC): a display zone's line
+    // takes the ZONE's justification (center by the ECMA default)
+    // over the paragraph's - the L6-79 golden centers every display
+    // formula while the paragraph declares nothing. The centering
+    // rides place_math's own w:jc law: origin = box_left 720 +
+    // round((box 10466 - W 210)/2) = 5848 -> the 'a' pen -15 lands
+    // at 5833, the 'b' pen 105 at 5953.
+    let dir = TempDir::new("c17-displayjc");
+    let body = concat!(
+        r#"<w:p><m:oMathPara><m:oMath>"#,
+        r#"<m:r><m:t>ab</m:t></m:r>"#,
+        r#"</m:oMath></m:oMathPara></w:p>"#,
+    );
+    let composed = compose(&dir, body);
+    assert_eq!(composed.document.pages.len(), 1);
+    let page = &composed.document.pages[0];
+    assert_eq!(page.lines.len(), 1, "the display zone owns its line");
+    let math = &page.lines[0].math[0];
+    assert_eq!(math.atoms.len(), 2);
+    assert_eq!(math.atoms[0].x_tw.get(), 5833, "the zone centered: a");
+    assert_eq!(math.atoms[1].x_tw.get(), 5953, "the zone centered: b");
+    // The same zone WITHOUT the wrapper keeps the paragraph's
+    // (default left) alignment - the inline law unchanged: the
+    // origin is the plain box left 720.
+    let dir = TempDir::new("c17-displayjc-inline");
+    let body = concat!(
+        r#"<w:p><m:oMath><m:r><m:t>ab</m:t></m:r></m:oMath></w:p>"#,
+    );
+    let composed = compose(&dir, body);
+    let page = &composed.document.pages[0];
+    let math = &page.lines[0].math[0];
+    assert_eq!(math.atoms[0].x_tw.get(), 705, "the bare zone keeps left: a");
+    assert_eq!(math.atoms[1].x_tw.get(), 825, "the bare zone keeps left: b");
+}
