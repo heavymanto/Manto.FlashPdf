@@ -76,11 +76,13 @@ Per ora Windows x64. Non c'è niente da installare: si scarica l'eseguibile e si
 <summary><h3>💚 ⬇️ DOWNLOAD ⬇️ 💚</h3></summary>
 <br/>
 <p align="center">
-  <b>Noi ti diamo il programma. Tu ci dai una stella.</b> ⭐<br/>
-  <i>Le stelle fanno i sogni — e per un progetto giovane sono la prova<br/>
-  che conta. Alimentano quello che arriva dopo.</i>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf"><img src="docs/img/star.png" alt="Stella" width="120" /></a>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf"><img src="https://img.shields.io/badge/%E2%AD%90-DACCI%20UNA%20STELLA-e3b341?style=for-the-badge" alt="Dacci una stella" /></a>
+  <b>Noi ti doniamo il software. Tu donaci una stella.</b> ⭐<br/>
+  <i>Le stelle fanno sognare — e per un progetto giovane sono la prova<br/>
+  che serve. Sono il carburante di ciò che verrà.</i>
+  <br/><br/>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf"><img src="https://img.shields.io/badge/%E2%AD%90-LASCIA%20UNA%20STELLA-e3b341?style=for-the-badge" alt="Lascia una stella" /></a>
   <br/>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.FlashPdf?style=flat-square&label=stelle" alt="stelle" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.FlashPdf/total?style=flat-square&label=download" alt="download" /></a>

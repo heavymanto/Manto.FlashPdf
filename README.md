@@ -42,14 +42,14 @@ MantoFlashPdf is a DOCX → PDF converter written in Rust from scratch. It needs
 
 ## Why it exists
 
-This project was born from a daily chore: convert a thousand Word documents to PDF, and find yourself waiting most of an hour.
+I had to convert thousands of Word documents to PDF, and the solutions around did not convince me.
 
-The two roads I knew did not convince me:
+- **LibreOffice** makes high-quality PDFs, but it is slow: about three seconds per document. A thousand documents, almost an hour of waiting.
+- **The fast converters** cost money and the quality is not perfect: the text comes out different from what Word shows.
 
-- **LibreOffice** makes excellent PDFs, but it is a whole program: every conversion starts it from scratch and makes it read every font again. About three seconds a document; a thousand documents, most of an hour.
-- **The fast converters** skip the very work that makes text look right: the line breaks, the pagination, the whole look drift away from what Word shows.
+So I wrote MantoFlashPdf, which takes the best of both: **fast** (about 20 milliseconds per document, 115× faster than LibreOffice) and **faithful** (50 of 50 documents compared page by page against LibreOffice's output, equations included).
 
-**MantoFlashPdf** takes both: about **20 milliseconds per document** — 115× faster than LibreOffice, same corpus, same machine — and an output that stays comparable to it page by page (50 of 50 documents of the measurement campaign, equations included). The difference is the architecture: LibreOffice is an editor, and for every document it builds an editable model it then throws away. MantoFlashPdf does one thing — it reads the DOCX, lays out the text, writes the PDF — keeps its fonts in memory from one document to the next, and converts the documents of a batch in parallel on every core.
+The secret is the architecture. MantoFlashPdf is not an editor: it reads the document, lays out the text and writes the PDF, nothing else. The fonts stay loaded from one document to the next, and the files of a folder convert in parallel.
 
 ## Measurements
 
@@ -76,6 +76,8 @@ Windows x64 for now. Nothing to install: download the executable and run it.
 <summary><h3>💚 ⬇️ DOWNLOAD ⬇️ 💚</h3></summary>
 <br/>
 <p align="center">
+  <a href="https://github.com/heavymanto/Manto.FlashPdf"><img src="docs/img/star.png" alt="Star" width="120" /></a>
+  <br/><br/>
   <b>We give you the software. You give us a star.</b> ⭐<br/>
   <i>Stars make dreams — and for a young project they are the proof<br/>
   it matters. They fuel what comes next.</i>
