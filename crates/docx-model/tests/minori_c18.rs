@@ -212,10 +212,13 @@ fn w14_props3d_and_reflection_are_allowlisted() {
 #[test]
 fn smart_tag_pr_is_allowlisted() {
     // Probe `passo0_c18_probe6.py` on L4-44: the smartTag property
-    // element in rPr is inert (100%) - the tag itself is transparent
-    // (L-SMARTTAG), so its run property carries nothing.
+    // element is inert (100%) - the tag itself is transparent
+    // (L-SMARTTAG), so its property carries nothing. REAL SHAPE: the
+    // misura-21 carrier check showed smartTagPr as a DIRECT CHILD of
+    // w:smartTag (paragraph level), not inside rPr - the GREEN-2
+    // rPr entry alone left six carriers with a spurious reason.
     let document = parse_body(
-        r#"<w:p><w:smartTag w:uri="urn:x" w:element="luogo"><w:r><w:rPr><w:smartTagPr w:uri="urn:x" w:element="luogo"/></w:rPr><w:t>Bolzano</w:t></w:r></w:smartTag></w:p>"#,
+        r#"<w:p><w:smartTag w:uri="urn:x" w:element="luogo"><w:smartTagPr w:uri="urn:x" w:element="luogo"/><w:r><w:t>Bolzano</w:t></w:r></w:smartTag></w:p>"#,
     );
     assert_eq!(first_text(&document), "Bolzano");
     assert!(
@@ -223,6 +226,11 @@ fn smart_tag_pr_is_allowlisted() {
         "the smartTag property is inert and must not be unsupported"
     );
     assert_eq!(skipped_count(&document, "w:smartTagPr"), 1);
+    // The rPr position stays benign too (GREEN-2 entry).
+    let document_rpr = parse_body(
+        r#"<w:p><w:r><w:rPr><w:smartTagPr w:uri="urn:x" w:element="luogo"/></w:rPr><w:t>Bz</w:t></w:r></w:p>"#,
+    );
+    assert!(!has_unsupported(&document_rpr, "w:smartTagPr"));
 }
 
 #[test]
