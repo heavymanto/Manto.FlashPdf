@@ -77,18 +77,25 @@ fn revision_wrappers_stamp_runs_and_register_authors_in_order() {
     let paragraph = first_paragraph(&document);
     assert_eq!(paragraph.runs.len(), 3);
     assert_eq!(
-        paragraph.runs[1].revision.as_ref().map(|r| (r.kind.clone(), r.author)),
+        paragraph.runs[1]
+            .revision
+            .as_ref()
+            .map(|r| (r.kind.clone(), r.author)),
         Some((RevisionKind::Delete, 0)),
         "the del run is stamped Delete with the first-appearing author"
     );
     assert_eq!(
-        paragraph.runs[2].revision.as_ref().map(|r| (r.kind.clone(), r.author)),
+        paragraph.runs[2]
+            .revision
+            .as_ref()
+            .map(|r| (r.kind.clone(), r.author)),
         Some((RevisionKind::Insert, 1)),
         "the ins run is stamped Insert with the second author"
     );
     assert_eq!(paragraph.runs[0].revision, None);
     assert_eq!(
-        document.revision_authors, ["beta", "alpha"],
+        document.revision_authors,
+        ["beta", "alpha"],
         "the registry follows the order of first appearance"
     );
 }
@@ -105,8 +112,14 @@ fn move_wrappers_flow_and_stamp() {
         .sections
         .iter()
         .flat_map(|s| s.body.iter())
-        .filter_map(|b| if let Block::Paragraph(p) = b { Some(p) } else { None })
-        .flat_map(|p| p.runs.iter().enumerate().map(move |(i, r)| (i, r)))
+        .filter_map(|b| {
+            if let Block::Paragraph(p) = b {
+                Some(p)
+            } else {
+                None
+            }
+        })
+        .flat_map(|p| p.runs.iter().enumerate())
         .collect();
     assert_eq!(moved.len(), 4, "all four runs flow");
     assert_eq!(

@@ -25,7 +25,7 @@ use crate::paragraph::{
     Alignment, BorderBottom, Indent, LineSpacing, NumberingRef, Paragraph, ParagraphProps,
     TabAlignment, TabLeader, TabStop,
 };
-use crate::run::{FieldRef, Hyperlink, Run, RunContent};
+use crate::run::{FieldRef, Hyperlink, Revision, RevisionKind, Run, RunContent};
 use crate::table::BorderStyle;
 use crate::unsupported::Feature;
 
@@ -48,6 +48,9 @@ pub(crate) fn parse_paragraph(
     // (R-13 par. 5; the part-mode placeholder law since T20b): see
     // [`FieldState`].
     let mut fields = FieldState::new();
+    // Causa 19 (L-CHANGE-BAR): any tracked change in this paragraph
+    // raises the bar flag.
+    let mut changed = false;
 
     if !empty {
         loop {
@@ -62,6 +65,9 @@ pub(crate) fn parse_paragraph(
                             paragraph.props = props.props;
                             paragraph.props.tabs = props.tabs;
                             paragraph.mark = props.mark;
+                            // Causa 19: the pilcrow del/ins read by
+                            // parse_ppr raises the bar flag too.
+                            changed |= paragraph.props.mark_revision;
                             section_props = props.section;
                         }
                         "w:r" => {
@@ -117,18 +123,38 @@ pub(crate) fn parse_paragraph(
                         "w:smartTag" => {
                             context.note_skipped("w:smartTag");
                         }
-                        // DOCX-NEW causa 18 (L-DELTEXT/L-INS): the
-                        // tracked-change wrappers carry content that
-                        // LibreOffice RENDERS (L4-70 strip probe:
-                        // 83.3%) - the runs inside flow, while the
-                        // reason stays honest because the marks
-                        // (author color, strike, underline, change
-                        // bar) are not modeled yet (causa 19).
-                        "w:del" => {
-                            context.note_unsupported(feature_other("w:del"));
+                        // DOCX-NEW causa 19 (REVISIONI-MARCHE): the
+                        // tracked-change wrappers push their revision
+                        // (L-PALETTE: the author registers at first
+                        // appearance) and the runs inside flow with
+                        // the mark; the End arm pops the stack. The
+                        // causa-18 honest reasons are discharged -
+                        // the marks are rendered downstream.
+                        "w:del" | "w:ins" | "w:moveFrom" | "w:moveTo" => {
+                            let kind = match element.name().as_ref() {
+                                "w:del" => RevisionKind::Delete,
+                                "w:ins" => RevisionKind::Insert,
+                                "w:moveFrom" => RevisionKind::MoveFrom,
+                                _ => RevisionKind::MoveTo,
+                            };
+                            let author =
+                                scanner.attribute(&element, "w:author")?.unwrap_or_default();
+                            let index = context.revision_author_index(&author);
+                            context.push_revision(Revision {
+                                kind,
+                                author: index,
+                            });
+                            changed = true;
                         }
-                        "w:ins" => {
-                            context.note_unsupported(feature_other("w:ins"));
+                        // DOCX-NEW causa 19 (L-MOVES): the move range
+                        // markers are benign fences around the moved
+                        // fragment.
+                        "w:moveFromRangeStart"
+                        | "w:moveFromRangeEnd"
+                        | "w:moveToRangeStart"
+                        | "w:moveToRangeEnd" => {
+                            context.note_skipped(element.name().as_ref());
+                            scanner.skip_subtree()?;
                         }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);
@@ -176,6 +202,20 @@ pub(crate) fn parse_paragraph(
                         // DOCX-NEW causa 18: a self-closing smartTag
                         // carries nothing (L-SMARTTAG).
                         "w:smartTag" => context.note_skipped("w:smartTag"),
+                        // DOCX-NEW causa 19: a self-closing revision
+                        // wrapper carries nothing (counted, never
+                        // silent).
+                        "w:del" | "w:ins" | "w:moveFrom" | "w:moveTo" => {
+                            context.note_skipped(element.name().as_ref());
+                        }
+                        // Causa 19 (L-MOVES): the range markers are
+                        // self-closing fences - benign.
+                        "w:moveFromRangeStart"
+                        | "w:moveFromRangeEnd"
+                        | "w:moveToRangeStart"
+                        | "w:moveToRangeEnd" => {
+                            context.note_skipped(element.name().as_ref());
+                        }
                         name if is_allowlisted(name) => context.note_skipped(name),
                         _ => {
                             context.note_unsupported(feature_other(element.name().as_ref()));
@@ -183,6 +223,16 @@ pub(crate) fn parse_paragraph(
                     }
                 }
                 Event::End(element) if element.name().as_ref() == "w:p" => break,
+                // Causa 19: the tracked-change wrappers close here -
+                // the revision stack pops.
+                Event::End(element)
+                    if matches!(
+                        element.name().as_ref(),
+                        "w:del" | "w:ins" | "w:moveFrom" | "w:moveTo"
+                    ) =>
+                {
+                    context.pop_revision();
+                }
                 Event::Eof => return Err(scanner.xml_error()),
                 // Whitespace and comments between run-level
                 // elements.
@@ -191,6 +241,10 @@ pub(crate) fn parse_paragraph(
         }
     }
 
+    // Causa 19 (L-CHANGE-BAR): the paragraph carries a tracked
+    // change - the bar flag rises for run-level revisions, moved
+    // fragments and pilcrow changes alike.
+    paragraph.mark_revision = changed;
     Ok((paragraph, section_props))
 }
 
@@ -348,6 +402,12 @@ fn parse_ppr(
                         } else {
                             let mut mark = Run::default();
                             super::run::parse_rpr(scanner, context, &mut mark, empty)?;
+                            // Causa 19 (L-CHANGE-BAR): a pilcrow
+                            // del/ins met inside the mark rPr raises
+                            // the bar flag (read-and-reset; a run rPr
+                            // never carries them, CT_RPr has no such
+                            // child).
+                            props.props.mark_revision = context.take_revision_mark_in_rpr();
                             props.mark = Some(mark);
                         }
                     }

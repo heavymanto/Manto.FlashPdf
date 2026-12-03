@@ -141,30 +141,32 @@ fn smart_tag_is_transparent_and_its_content_flows() {
 fn deleted_text_flows_and_stays_honest_about_the_marks() {
     // L-DELTEXT: LibreOffice renders the deleted words (L4-70 probe)
     // - both the standard `w:delText` and a plain `w:t` inside the
-    // wrapper. The content flows; the reason stays honest because the
-    // strike/author color/change bar are not modeled yet.
+    // wrapper. The content flows. Causa 19 ERRATA (re-pin): the
+    // honest reason causa 18 kept for the unmodeled marks is
+    // DISCHARGED - the revision marks are model vocabulary now
+    // (Revision on the run, rendered downstream).
     let document = parse_body(
         r#"<w:p><w:r><w:t xml:space="preserve">resta </w:t></w:r><w:del w:id="1" w:author="a" w:date="2020-01-01T00:00:00Z"><w:r><w:delText xml:space="preserve">cancellato </w:delText></w:r><w:r><w:t>tollerato</w:t></w:r></w:del><w:r><w:t xml:space="preserve"> fine</w:t></w:r></w:p>"#,
     );
     assert_eq!(first_text(&document), "resta cancellato tollerato fine");
     assert!(
-        has_unsupported(&document, "w:del"),
-        "the deletion marks are not modeled - the reason must stay"
+        !has_unsupported(&document, "w:del"),
+        "causa 19: the marks are rendered - no honest reason stays"
     );
 }
 
 #[test]
 fn inserted_text_flows_and_stays_honest_about_the_marks() {
     // L-INS: the wrapper carries no layout (L5-75 unwrap probe,
-    // 100%) - the runs inside flow like normal runs. The reason stays
-    // honest for the underline/author color/change bar.
+    // 100%) - the runs inside flow like normal runs. Causa 19 ERRATA
+    // (re-pin): the honest reason is discharged - the marks render.
     let document = parse_body(
         r#"<w:p><w:r><w:t xml:space="preserve">resta </w:t></w:r><w:ins w:id="1" w:author="a" w:date="2020-01-01T00:00:00Z"><w:r><w:t>inserito</w:t></w:r></w:ins><w:r><w:t xml:space="preserve"> fine</w:t></w:r></w:p>"#,
     );
     assert_eq!(first_text(&document), "resta inserito fine");
     assert!(
-        has_unsupported(&document, "w:ins"),
-        "the insertion marks are not modeled - the reason must stay"
+        !has_unsupported(&document, "w:ins"),
+        "causa 19: the marks are rendered - no honest reason stays"
     );
 }
 

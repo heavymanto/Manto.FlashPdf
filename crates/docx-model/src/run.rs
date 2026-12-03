@@ -32,6 +32,34 @@ pub struct Run {
     pub props: RunProps,
     /// What the run contains.
     pub content: Vec<RunContent>,
+    /// The tracked-change mark (DOCX-NEW causa 19, REVISIONI-MARCHE):
+    /// the wrapper the run was parsed inside. `None` on ordinary
+    /// runs; the marks render from it (author color, strike,
+    /// underline - the measured laws of `verbale-c19-passo0.md`).
+    pub revision: Option<Revision>,
+}
+
+/// The tracked-change mark of a run (I-02 amendment, causa 19).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Revision {
+    /// Which wrapper the run came from.
+    pub kind: RevisionKind,
+    /// Index into `Document::revision_authors` - the order of first
+    /// appearance decides the palette color (law L-PALETTE: the
+    /// first-appearing author always takes (198,146,0), whatever
+    /// the name - the swap probe `probe_c19_2.py`).
+    pub author: u16,
+}
+
+/// The tracked-change kinds (I-02 amendment, causa 19): deletion,
+/// insertion and the two halves of a move (the moved text renders
+/// at BOTH source and destination, law L-MOVES).
+#[derive(Debug, Clone, PartialEq)]
+pub enum RevisionKind {
+    Delete,
+    Insert,
+    MoveFrom,
+    MoveTo,
 }
 
 /// Direct character formatting (I-02). Every field is optional:

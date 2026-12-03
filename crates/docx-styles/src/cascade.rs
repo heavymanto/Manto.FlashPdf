@@ -114,6 +114,9 @@ impl CascadeParagraph {
             keep_lines: self.keep_lines.unwrap_or(false) || direct.keep_lines,
             widow_control: direct.widow_control.or(self.widow_control),
             numbering: direct.numbering.or(self.numbering),
+            // The change-bar flag is direct-only (causa 19): a style
+            // cannot declare a tracked change.
+            mark_revision: direct.mark_revision,
             // Only the direct stops survive (I-03 extension).
             tabs: direct.tabs.clone(),
             border_bottom: direct

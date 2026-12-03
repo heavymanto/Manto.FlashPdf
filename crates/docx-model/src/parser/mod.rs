@@ -51,6 +51,7 @@ use quick_xml::events::{BytesDecl, BytesStart, Event};
 
 use crate::document::{DocProperties, Document, HeaderFooterPart, NoteEntry};
 use crate::error::ModelError;
+use crate::run::Revision;
 use crate::unsupported::{Feature, SkippedElement, Stage, UnsupportedFeature};
 use ooxml_pkg::{Package, PkgError, RelKind, Relationship, TargetMode};
 
@@ -207,13 +208,9 @@ const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     // smartTag property element in rPr is inert - the tag itself is
     // transparent (L-SMARTTAG), its run property carries nothing.
     "w:smartTagPr",
-    // DOCX-NEW causa 18 (probe `passo0_c18_probe5.py`): a `w:del` in
-    // the paragraph-mark rPr is the deletion of the PILCROW - a
-    // display mark only, layout-inert in LibreOffice (L4-70 with
-    // only the four rPr deletions stripped: righe_ok 100%). The
-    // change bar it draws in the margin belongs to causa 19.
-    "w:del",
-    "w:ins",
+    // (The paragraph-mark `w:del`/`w:ins` left this list in causa 19:
+    // they gained an explicit arm in parse_rpr that raises the
+    // change-bar flag, L-CHANGE-BAR.)
 ];
 
 /// Parse the main document part of `package` into the document
@@ -323,6 +320,9 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     document.compatibility_mode = settings::compatibility_mode(package);
     // DOCX-NEW causa 13 (law L-NUMTAB): the default tab grid step.
     document.default_tab_stop = settings::default_tab_stop(package);
+    // DOCX-NEW causa 19 (L-PALETTE): the tracked-change author
+    // registry, body first then the parts' new authors.
+    document.revision_authors = context.revision_authors;
     Ok(document)
 }
 
@@ -342,6 +342,17 @@ pub(crate) struct ParseContext {
     /// vocabulary at the top level only - a nested percentage keeps
     /// the honest `Feature::Table` (law W1 is top-level).
     table_depth: usize,
+    /// The tracked-change authors in order of first appearance
+    /// (causa 19, L-PALETTE): the index decides the palette color.
+    revision_authors: Vec<String>,
+    /// The stack of open tracked-change wrappers (causa 19): runs
+    /// parsed inside take the top of the stack.
+    revision_stack: Vec<Revision>,
+    /// A `w:del`/`w:ins` was met inside an rPr (causa 19): the
+    /// paragraph-MARK change - read and reset by `parse_ppr` after
+    /// the mark rPr. A run rPr never carries them (schema), so the
+    /// flag can only come from the pilcrow.
+    revision_mark_in_rpr: bool,
 }
 
 impl ParseContext {
@@ -353,6 +364,9 @@ impl ParseContext {
             unsupported: Vec::new(),
             skipped: Vec::new(),
             table_depth: 0,
+            revision_authors: Vec::new(),
+            revision_stack: Vec::new(),
+            revision_mark_in_rpr: false,
         }
     }
 
@@ -365,6 +379,9 @@ impl ParseContext {
             unsupported: Vec::new(),
             skipped: Vec::new(),
             table_depth: 0,
+            revision_authors: Vec::new(),
+            revision_stack: Vec::new(),
+            revision_mark_in_rpr: false,
         }
     }
 
@@ -383,6 +400,52 @@ impl ParseContext {
     pub(crate) fn append_reports(&mut self, other: ParseContext) {
         self.unsupported.extend(other.unsupported);
         self.skipped.extend(other.skipped);
+        // Causa 19: the parts append their NEW authors after the
+        // body's (L-PALETTE - dedup by name, first appearance wins).
+        for author in other.revision_authors {
+            if !self.revision_authors.contains(&author) {
+                self.revision_authors.push(author);
+            }
+        }
+    }
+
+    /// The index of a tracked-change author, registering it on
+    /// first sight (causa 19, L-PALETTE: the order of first
+    /// appearance decides the palette color).
+    pub(crate) fn revision_author_index(&mut self, author: &str) -> u16 {
+        if let Some(index) = self.revision_authors.iter().position(|a| a == author) {
+            index as u16
+        } else {
+            self.revision_authors.push(author.to_owned());
+            (self.revision_authors.len() - 1) as u16
+        }
+    }
+
+    /// Open a tracked-change wrapper (causa 19): the runs parsed
+    /// inside take this revision.
+    pub(crate) fn push_revision(&mut self, revision: Revision) {
+        self.revision_stack.push(revision);
+    }
+
+    /// Close the innermost tracked-change wrapper.
+    pub(crate) fn pop_revision(&mut self) {
+        self.revision_stack.pop();
+    }
+
+    /// The revision of the innermost open wrapper, if any.
+    pub(crate) fn current_revision(&self) -> Option<Revision> {
+        self.revision_stack.last().cloned()
+    }
+
+    /// A `w:del`/`w:ins` met inside an rPr (causa 19): the
+    /// paragraph-mark change raises the change-bar flag.
+    pub(crate) fn note_revision_mark_in_rpr(&mut self) {
+        self.revision_mark_in_rpr = true;
+    }
+
+    /// Read and reset the paragraph-mark revision flag.
+    pub(crate) fn take_revision_mark_in_rpr(&mut self) -> bool {
+        std::mem::take(&mut self.revision_mark_in_rpr)
     }
 
     /// Record an unsupported feature once per distinct feature:
