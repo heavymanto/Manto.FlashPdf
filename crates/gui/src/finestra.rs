@@ -269,7 +269,7 @@ pub mod registro {
     pub fn registra(_id: &str, _rect: Rect) {}
 }
 
-/// The window of `MantoConvertPdf-GUI.exe`.
+/// The window of `MantoFlashPdf-GUI.exe`.
 pub struct Finestra {
     /// The session this window presents (I-13 layer 1, injected).
     session: Session,

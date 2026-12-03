@@ -112,21 +112,15 @@ fn official_agpl_license_text_ships_in_the_repository_root() {
 
 #[test]
 fn both_readmes_carry_the_agpl_badge() {
-    // The README punch-up (3 Dec 2026, `75da563`) replaced the
-    // shields.io badges with the local `docs/img/badges/*.svg` set:
-    // the license badge is now `license.svg` and the declaration
-    // lives in the prose ("AGPL-3.0-only", both languages) beside
-    // the LICENSE link. The law is unchanged - both READMEs declare
-    // the AGPL license - only the badge format moved.
     for name in ["README.md", "README.it.md"] {
         let text = fs::read_to_string(git_root().join(name))
             .unwrap_or_else(|e| panic!("read {name}: {e}"));
         assert!(
-            text.contains("AGPL-3.0"),
-            "{name} must declare the AGPL-3.0 license"
+            text.contains("docs/img/badges/license.svg") || text.contains("AGPL--3.0"),
+            "{name} must carry the AGPL-3.0 license badge"
         );
         assert!(
-            !text.contains("MPL--2.0"),
+            !text.contains("MPL--2.0") && !text.contains("MPL-2.0 badge"),
             "{name} still carries the old MPL-2.0 badge"
         );
     }

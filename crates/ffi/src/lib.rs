@@ -14,7 +14,7 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! C ABI surface of the native MantoConvertPdf DLL (cdylib).
+//! C ABI surface of the native MantoFlashPdf DLL (cdylib).
 //!
 //! Placeholder until the FFI task: no `extern "C"` functions yet.
 //! The architecture fixes the rules: few functions, memory managed

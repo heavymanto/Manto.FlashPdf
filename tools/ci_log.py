@@ -12,7 +12,7 @@ import subprocess
 import sys
 import urllib.request
 
-REPO = "heavymanto/MantoConvertPdf"
+REPO = "heavymanto/MantoFlashPdf"
 
 
 def _token() -> str:

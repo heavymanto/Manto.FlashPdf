@@ -14,9 +14,9 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! MantoConvertPdf command line interface (task T14, interface I-12): the
+//! MantoFlashPdf command line interface (task T14, interface I-12): the
 //! whole surface lives in the library - the single-document form
-//! (`MantoConvertPdf-CLI in.docx out.pdf`, unchanged since T12) and the
+//! (`MantoFlashPdf-CLI in.docx out.pdf`, unchanged since T12) and the
 //! batch form (one polymorphic positional plus flags). This binary is one
 //! line over [`cli::run`], which owns the exit codes: 0 success,
 //! 1 conversion failure, 2 usage.

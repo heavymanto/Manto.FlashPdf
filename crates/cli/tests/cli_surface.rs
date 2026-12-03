@@ -55,7 +55,7 @@ fn parse_os(args: &[OsString]) -> Result<Cli, UsageError> {
 
 /// A batch-form CLI over `input` (one positional) plus extra flags.
 fn batch_cli(input: &Path, extra: &[&str]) -> Cli {
-    let mut args: Vec<OsString> = vec!["MantoConvertPdf-CLI".into(), input.as_os_str().to_owned()];
+    let mut args: Vec<OsString> = vec!["MantoFlashPdf-CLI".into(), input.as_os_str().to_owned()];
     args.extend(extra.iter().map(OsString::from));
     parse_os(&args).expect("parse succeeds")
 }
@@ -93,8 +93,8 @@ fn assert_pdf(path: &Path) {
 #[test]
 fn the_binary_is_named_after_the_product() {
     // Micro-task T15c (the family naming, reviser decision 19 nov
-    // 2026): the CLI binary is `MantoConvertPdf-CLI`, side by side
-    // with `MantoConvertPdf-GUI`, like the other Manto products. The
+    // 2026): the CLI binary is `MantoFlashPdf-CLI`, side by side
+    // with `MantoFlashPdf-GUI`, like the other Manto products. The
     // declaration-test precedent (T14c, the signature pins): the
     // artifact name is part of the product surface, and this is the
     // only L1 place it lives.
@@ -104,8 +104,8 @@ fn the_binary_is_named_after_the_product() {
         "the cli crate must declare its binary"
     );
     assert!(
-        manifest.contains("name = \"MantoConvertPdf-CLI\""),
-        "the product binary must be MantoConvertPdf-CLI (family naming), \
+        manifest.contains("name = \"MantoFlashPdf-CLI\""),
+        "the product binary must be MantoFlashPdf-CLI (family naming), \
          not the old mantoconvert"
     );
 }
@@ -116,11 +116,11 @@ fn the_help_usage_names_the_product_binary() {
     // name (argv[0], what the binary filename will be), not the
     // clap `Command::new` string - this pins that behavior with the
     // product name.
-    let err = parse(&["MantoConvertPdf-CLI", "--help"]).expect_err("help is a usage stop");
+    let err = parse(&["MantoFlashPdf-CLI", "--help"]).expect_err("help is a usage stop");
     assert!(err.is_help(), "--help must be the help text, not an error");
     let message = err.to_string();
     assert!(
-        message.contains("Usage: MantoConvertPdf-CLI"),
+        message.contains("Usage: MantoFlashPdf-CLI"),
         "the usage line must name the product binary: {message}"
     );
     assert!(
@@ -133,18 +133,18 @@ fn the_help_usage_names_the_product_binary() {
 fn usage_messages_name_the_product_binary() {
     // Micro-task T14c: the semantic usage errors spell the
     // single-document form with the binary name.
-    let err = parse(&["MantoConvertPdf-CLI", "in.docx", "out.pdf", "--dry-run"])
+    let err = parse(&["MantoFlashPdf-CLI", "in.docx", "out.pdf", "--dry-run"])
         .expect_err("flags are rejected in the single form");
     let message = err.to_string();
     assert!(
-        message.contains("MantoConvertPdf-CLI <in.docx> <out.pdf>"),
+        message.contains("MantoFlashPdf-CLI <in.docx> <out.pdf>"),
         "the usage message must name the product binary: {message}"
     );
 }
 
 #[test]
 fn two_positionals_parse_as_the_single_command() {
-    let cli = parse(&["MantoConvertPdf-CLI", "in.docx", "out.pdf"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "in.docx", "out.pdf"]).expect("parse succeeds");
     match cli.command {
         Command::Single { input, output } => {
             assert_eq!(input, PathBuf::from("in.docx"));
@@ -158,7 +158,7 @@ fn two_positionals_parse_as_the_single_command() {
 fn the_single_command_rejects_any_flag() {
     // I-12: two positionals, no flags at all - not even --report.
     let result = parse(&[
-        "MantoConvertPdf-CLI",
+        "MantoFlashPdf-CLI",
         "in.docx",
         "out.pdf",
         "--report",
@@ -172,7 +172,7 @@ fn the_single_command_rejects_any_flag() {
 
 #[test]
 fn a_missing_input_is_a_usage_error() {
-    assert!(parse(&["MantoConvertPdf-CLI"]).is_err());
+    assert!(parse(&["MantoFlashPdf-CLI"]).is_err());
     assert!(parse(&[]).is_err());
 }
 
@@ -180,7 +180,7 @@ fn a_missing_input_is_a_usage_error() {
 
 #[test]
 fn a_single_file_parses_as_a_batch_of_one() {
-    let cli = parse(&["MantoConvertPdf-CLI", "in.docx"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "in.docx"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -193,7 +193,7 @@ fn a_single_file_parses_as_a_batch_of_one() {
 
 #[test]
 fn a_directory_parses_with_the_defaults() {
-    let cli = parse(&["MantoConvertPdf-CLI", "docs"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "docs"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -214,7 +214,7 @@ fn a_directory_parses_with_the_defaults() {
 #[test]
 fn a_directory_takes_pattern_and_recursive() {
     let cli = parse(&[
-        "MantoConvertPdf-CLI",
+        "MantoFlashPdf-CLI",
         "docs",
         "--pattern",
         "rep-*.docx",
@@ -241,11 +241,11 @@ fn a_directory_takes_pattern_and_recursive() {
 #[test]
 fn the_pattern_flag_requires_a_directory_input() {
     // A file input has one name: filtering it makes no sense.
-    assert!(parse(&["MantoConvertPdf-CLI", "in.docx", "--pattern", "*.docx"]).is_err());
+    assert!(parse(&["MantoFlashPdf-CLI", "in.docx", "--pattern", "*.docx"]).is_err());
     // A glob positional brings its own pattern.
     assert!(
         parse(&[
-            "MantoConvertPdf-CLI",
+            "MantoFlashPdf-CLI",
             "docs/rep-*.docx",
             "--pattern",
             "x.docx"
@@ -256,7 +256,7 @@ fn the_pattern_flag_requires_a_directory_input() {
 
 #[test]
 fn a_glob_positional_splits_into_root_and_pattern() {
-    let cli = parse(&["MantoConvertPdf-CLI", "docs/rep-*.docx"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "docs/rep-*.docx"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -271,7 +271,7 @@ fn a_glob_positional_splits_into_root_and_pattern() {
 
 #[test]
 fn a_bare_glob_uses_the_current_directory_as_root() {
-    let cli = parse(&["MantoConvertPdf-CLI", "rep-?.docx"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "rep-?.docx"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -288,7 +288,7 @@ fn a_bare_glob_uses_the_current_directory_as_root() {
 fn a_glob_input_is_never_recursive() {
     // The I-09 pattern has no `**`: a recursive glob would silently
     // lie about what it matches.
-    assert!(parse(&["MantoConvertPdf-CLI", "docs/rep-*.docx", "--recursive"]).is_err());
+    assert!(parse(&["MantoFlashPdf-CLI", "docs/rep-*.docx", "--recursive"]).is_err());
 }
 
 // -------------------------------------------- parsing: flags, mutual
@@ -297,7 +297,7 @@ fn a_glob_input_is_never_recursive() {
 fn out_dir_and_merge_are_exclusive() {
     assert!(
         parse(&[
-            "MantoConvertPdf-CLI",
+            "MantoFlashPdf-CLI",
             "docs",
             "--out-dir",
             "pdf",
@@ -310,18 +310,18 @@ fn out_dir_and_merge_are_exclusive() {
 
 #[test]
 fn overwrite_and_skip_are_exclusive() {
-    assert!(parse(&["MantoConvertPdf-CLI", "docs", "--overwrite", "--skip"]).is_err());
+    assert!(parse(&["MantoFlashPdf-CLI", "docs", "--overwrite", "--skip"]).is_err());
 }
 
 #[test]
 fn the_existing_flags_parse() {
-    let cli = parse(&["MantoConvertPdf-CLI", "docs", "--overwrite"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "docs", "--overwrite"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
     assert!(matches!(args.existing, Existing::Overwrite));
 
-    let cli = parse(&["MantoConvertPdf-CLI", "docs", "--skip"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "docs", "--skip"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -331,7 +331,7 @@ fn the_existing_flags_parse() {
 #[test]
 fn out_dir_merge_report_and_dry_run_parse() {
     let cli = parse(&[
-        "MantoConvertPdf-CLI",
+        "MantoFlashPdf-CLI",
         "docs",
         "--out-dir",
         "pdf",
@@ -347,8 +347,7 @@ fn out_dir_merge_report_and_dry_run_parse() {
     assert_eq!(args.report, Some(PathBuf::from("r.json")));
     assert!(args.dry_run);
 
-    let cli =
-        parse(&["MantoConvertPdf-CLI", "docs", "--merge", "out.pdf"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "docs", "--merge", "out.pdf"]).expect("parse succeeds");
     let Command::Batch(args) = cli.command else {
         panic!("one positional is the batch form");
     };
@@ -365,7 +364,7 @@ fn the_single_command_converts_and_writes_the_pdf() {
     let input = dir.path().join("doc.docx");
     let output = dir.path().join("doc.pdf");
     let cli = parse_os(&[
-        "MantoConvertPdf-CLI".into(),
+        "MantoFlashPdf-CLI".into(),
         input.into(),
         output.clone().into(),
     ])
@@ -383,7 +382,7 @@ fn a_failed_single_conversion_exits_1() {
     let input = dir.path().join("bad.docx");
     let output = dir.path().join("bad.pdf");
     let cli = parse_os(&[
-        "MantoConvertPdf-CLI".into(),
+        "MantoFlashPdf-CLI".into(),
         input.into(),
         output.clone().into(),
     ])

@@ -73,7 +73,7 @@ fn batch_args(cli: &Cli) -> &cli::BatchArgs {
 /// `--jobs 4` parses in the batch form and lands on the arguments.
 #[test]
 fn jobs_flag_parses_in_batch_form() {
-    let cli = parse(&["MantoConvertPdf-CLI", "--jobs", "4", "root"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "--jobs", "4", "root"]).expect("parse succeeds");
     assert_eq!(batch_args(&cli).jobs, Some(4));
 }
 
@@ -81,14 +81,14 @@ fn jobs_flag_parses_in_batch_form() {
 /// default pool, every logical core).
 #[test]
 fn jobs_defaults_to_none() {
-    let cli = parse(&["MantoConvertPdf-CLI", "root"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "root"]).expect("parse succeeds");
     assert_eq!(batch_args(&cli).jobs, None);
 }
 
 /// `--jobs 1` is valid: one worker, the sequential-flavored pool.
 #[test]
 fn jobs_one_is_valid() {
-    let cli = parse(&["MantoConvertPdf-CLI", "--jobs", "1", "root"]).expect("parse succeeds");
+    let cli = parse(&["MantoFlashPdf-CLI", "--jobs", "1", "root"]).expect("parse succeeds");
     assert_eq!(batch_args(&cli).jobs, Some(1));
 }
 
@@ -96,7 +96,7 @@ fn jobs_one_is_valid() {
 /// not a silent clamp.
 #[test]
 fn jobs_zero_is_rejected() {
-    let err = parse(&["MantoConvertPdf-CLI", "--jobs", "0", "root"]).expect_err("zero is rejected");
+    let err = parse(&["MantoFlashPdf-CLI", "--jobs", "0", "root"]).expect_err("zero is rejected");
     assert!(!err.is_help(), "a value error is not the help text");
 }
 
@@ -104,7 +104,7 @@ fn jobs_zero_is_rejected() {
 /// even `--jobs` (the semantic "takes no flags" error, exit 2).
 #[test]
 fn jobs_is_rejected_in_single_form() {
-    let err = parse(&["MantoConvertPdf-CLI", "in.docx", "out.pdf", "--jobs", "2"])
+    let err = parse(&["MantoFlashPdf-CLI", "in.docx", "out.pdf", "--jobs", "2"])
         .expect_err("the single form takes no flags");
     let message = err.to_string();
     assert!(
@@ -117,7 +117,7 @@ fn jobs_is_rejected_in_single_form() {
 #[test]
 fn jobs_composes_with_out_dir() {
     let cli = parse(&[
-        "MantoConvertPdf-CLI",
+        "MantoFlashPdf-CLI",
         "--jobs",
         "2",
         "--out-dir",
@@ -148,7 +148,7 @@ fn run_with_tolerates_repeated_pool_configuration() {
     // the same fixture correction the T14 determinism test needed.
     for jobs in ["2", "4"] {
         let args: Vec<OsString> = vec![
-            "MantoConvertPdf-CLI".into(),
+            "MantoFlashPdf-CLI".into(),
             "--jobs".into(),
             jobs.into(),
             "--overwrite".into(),

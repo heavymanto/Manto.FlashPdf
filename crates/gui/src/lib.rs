@@ -14,7 +14,7 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! The GUI crate of MantoConvertPdf (interface I-13): a headless
+//! The GUI crate of MantoFlashPdf (interface I-13): a headless
 //! session core (`core`, all of the unit-testable surface) and a thin
 //! egui shell (`finestra`, series T15p-T15t) that only draws and
 //! forwards. The GUI never contains conversion, discovery or merge

@@ -38,17 +38,17 @@ use gui::core::{
 #[test]
 fn the_gui_binary_is_named_after_the_product() {
     // Micro-task T15c (family naming, reviser decision 19 nov 2026):
-    // the GUI binary is `MantoConvertPdf-GUI`, side by side with
-    // `MantoConvertPdf-CLI` - the declaration-test precedent of T14c.
+    // the GUI binary is `MantoFlashPdf-GUI`, side by side with
+    // `MantoFlashPdf-CLI` - the declaration-test precedent of T14c.
     let manifest = include_str!("../Cargo.toml");
     assert!(
         manifest.contains("[[bin]]"),
         "the gui crate must declare its binary"
     );
     assert!(
-        manifest.contains("name = \"MantoConvertPdf-GUI\""),
-        "the product binary must be MantoConvertPdf-GUI (family naming), \
-         not the old MantoConvertPdf"
+        manifest.contains("name = \"MantoFlashPdf-GUI\""),
+        "the product binary must be MantoFlashPdf-GUI (family naming), \
+         not the old MantoFlashPdf"
     );
 }
 

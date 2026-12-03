@@ -75,7 +75,7 @@ fn probe_document(font: RenderFont, glyph_ids: &[u16]) -> RenderDocument {
             title: None,
             author: None,
             subject: None,
-            producer: "MantoConvertPdf test".to_string(),
+            producer: "MantoFlashPdf test".to_string(),
         },
     }
 }

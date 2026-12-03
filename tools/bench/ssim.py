@@ -1,7 +1,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-"""SSIM for the MantoConvertPdf test bench (Wang et al. 2004).
+"""SSIM for the MantoFlashPdf test bench (Wang et al. 2004).
 
 Parameters are fixed by the bench protocol and mirrored in the
 environment manifest:

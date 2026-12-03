@@ -36,12 +36,9 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, ttf};
 #[test]
 fn a_bundle_font_next_to_the_exe_is_in_the_cascade() {
     let prod = TempDir::new("prod-layout");
-    let exe = prod.path().join("MantoConvertPdf-CLI.exe");
-    std::fs::copy(
-        PathBuf::from(env!("CARGO_BIN_EXE_MantoConvertPdf-CLI")),
-        &exe,
-    )
-    .expect("copy the product exe");
+    let exe = prod.path().join("MantoFlashPdf-CLI.exe");
+    std::fs::copy(PathBuf::from(env!("CARGO_BIN_EXE_MantoFlashPdf-CLI")), &exe)
+        .expect("copy the product exe");
     std::fs::create_dir(prod.path().join("fonts")).expect("the fonts dir");
     let mut spec = FaceSpec::probe();
     spec.family = "BundleOnly".to_string();

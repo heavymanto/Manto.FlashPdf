@@ -31,7 +31,7 @@
 //! object/stream extraction, a text-show interpreter (BT/ET with
 //! `Tf`/`Tm`/`Td`/`Tj`/`TJ`, fill color via `rg`), a stroke
 //! interpreter (`w`/`RG`/`m`/`l`/`S`) and a decimal-precision scanner for
-//! the R-06 law. It assumes the MantoConvertPdf content dialect: absolute page
+//! the R-06 law. It assumes the MantoFlashPdf content dialect: absolute page
 //! coordinates (no `cm` inside text runs), one font size per `Tf`.
 //! It decodes both PDF string forms - hex and literal with escapes -
 //! because pdf-writer picks the form by payload content (`Str` law:
@@ -732,7 +732,7 @@ pub struct TextShow {
     pub hex: String,
 }
 
-/// Interprets the text operators of a content stream. The MantoConvertPdf
+/// Interprets the text operators of a content stream. The MantoFlashPdf
 /// dialect uses absolute `Tm` matrices per glyph and one `Tf` per
 /// run; `Td`/`TJ` are handled for completeness.
 pub fn text_shows(stream: &[u8]) -> Vec<TextShow> {

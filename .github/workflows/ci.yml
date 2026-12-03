@@ -1,4 +1,4 @@
-# MantoConvertPdf fast lane CI (T01): format, lint and tests on every push and
+# MantoFlashPdf fast lane CI (T01): format, lint and tests on every push and
 # pull request. The test bench (LibreOffice golden master) runs on the
 # local Windows machine only (T00, AGENTS.md) and is deliberately NOT
 # part of CI. External dependencies enter the workspace only with an

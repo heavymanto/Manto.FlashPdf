@@ -425,7 +425,7 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
 
     // ToUnicode (I-07: always present): subset glyph id -> Unicode.
     let mut cmap = UnicodeCmap::new(
-        Name(b"MantoConvertPdf-Identity-UCS"),
+        Name(b"MantoFlashPdf-Identity-UCS"),
         SystemInfo {
             registry: Str(b"Adobe"),
             ordering: Str(b"UCS"),
@@ -441,7 +441,7 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
     }
     let cmap_data = cmap.finish();
     pdf.cmap(ids.cmap, cmap_data.as_slice())
-        .name(Name(b"MantoConvertPdf-Identity-UCS"))
+        .name(Name(b"MantoFlashPdf-Identity-UCS"))
         .system_info(SystemInfo {
             registry: Str(b"Adobe"),
             ordering: Str(b"UCS"),
@@ -674,7 +674,7 @@ struct PageStroke {
 }
 
 /// Builds the content stream of one page: per-glyph absolute `Tm`
-/// placement (the MantoConvertPdf emission dialect - no kerning math in the
+/// placement (the MantoFlashPdf emission dialect - no kerning math in the
 /// stream, every glyph carries its own matrix) plus the underline
 /// strokes of the law, the pBdr bottom rules (I-07 amendment,
 /// 12 Nov 2026) and the table strokes (I-07 amendment, T17e),

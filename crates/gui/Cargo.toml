@@ -4,7 +4,7 @@
 
 [package]
 name = "gui"
-description = "Desktop GUI of MantoConvertPdf: the headless session (I-13) and the egui shell (ADR-0013)"
+description = "Desktop GUI of MantoFlashPdf: the headless session (I-13) and the egui shell (ADR-0013)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -25,7 +25,7 @@ bench = []
 mockup = []
 
 [[bin]]
-name = "MantoConvertPdf-GUI"
+name = "MantoFlashPdf-GUI"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,7 +1,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-"""Shared drivers for the MantoConvertPdf test bench: LibreOffice and poppler.
+"""Shared drivers for the MantoFlashPdf test bench: LibreOffice and poppler.
 
 Bench-side tooling only: Python, versioned in the repository under
 GIT/tools/bench, never part of the shipped product. Paths follow the

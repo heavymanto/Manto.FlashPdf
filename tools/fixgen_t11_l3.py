@@ -7,7 +7,7 @@ Reads the measured report the L3 gate writes
 (testbench/reports/pages-l3.txt - generated BEFORE the assertions, so a
 failing gate still leaves the full detail behind) and emits
 crates/layout/tests/fixtures/t11/pages_expected.rs: one entry per
-document of the gate with the MantoConvertPdf page count and, when it differs from
+document of the gate with the MantoFlashPdf page count and, when it differs from
 the reference, the frozen reason.
 
 The emitted Rust is NOT rustfmt-formatted: the procedure is
@@ -28,14 +28,14 @@ is reviewed by the human reviewer before the freeze is committed.
 Reason classification (frozen 2026-11-11, first full run; sci-long
 count updated 2026-11-13, T12e; both reasons retired 2026-11-13, T17d):
 - stress/tec-long (-1): tables are not modeled (T11 slice lacuna); the
-  reference spends their height, MantoConvertPdf paginates the text
+  reference spends their height, MantoFlashPdf paginates the text
   alone. RETIRED at T17d: the table block in the paginator closed the
   divergence (105 = 105);
 - stress/sci-long (-1 since T12e, 2026-11-13: was -2 at the first
   freeze; the title tracking/kern fix recovered one page): tables not
   modeled (as above) AND a page break at the start of an otherwise
   empty paragraph: the reference leaves a text-less page before the
-  keepNext heading, MantoConvertPdf keeps the paragraph mark on the
+  keepNext heading, MantoFlashPdf keeps the paragraph mark on the
   previous page. RETIRED at T17d: with the table block the count
   reaches the reference exactly (119 = 119; the two former causes net
   to zero at the page-count granularity of this gate - the per-page
@@ -109,7 +109,7 @@ out.append(
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 //! The frozen expected page counts of the T11 L3 corpus gate (R-14):
-//! the MantoConvertPdf page count of every document of the gate, with the reason
+//! the MantoFlashPdf page count of every document of the gate, with the reason
 //! when it diverges from the reference count in the golden artifact.
 //! The gate asserts the exact equality of the measured and these
 //! frozen counts, and of their document sets, both directions: a
@@ -129,9 +129,9 @@ out.append("/// The expected page count of one document.")
 out.append("pub struct ExpectedDoc {")
 out.append("    pub tier: &'static str,")
 out.append("    pub id: &'static str,")
-out.append("    /// The frozen MantoConvertPdf page count of the freeze run.")
+out.append("    /// The frozen MantoFlashPdf page count of the freeze run.")
 out.append("    pub pages: usize,")
-out.append("    /// Why MantoConvertPdf differs from the reference page count, when it does")
+out.append("    /// Why MantoFlashPdf differs from the reference page count, when it does")
 out.append("    /// (`None` when the counts agree).")
 out.append("    pub reason: Option<&'static str>,")
 out.append("}")
