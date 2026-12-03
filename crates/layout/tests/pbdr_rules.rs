@@ -89,6 +89,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
         style_key: None,
         widow_control: true,
         border_bottom: None,
+        mark_revision: false,
         lines,
     }
 }
@@ -134,6 +135,7 @@ fn rule_follows_the_ratified_law() {
     // sz/8 = 1pt = 20 twips, extents = the column (1000..7000).
     let pages = run(&document(vec![ParagraphFlow {
         border_bottom: Some(title_border(accent())),
+        mark_revision: false,
         ..para(lines(body(), 1))
     }]));
     assert_eq!(pages.len(), 1);
@@ -156,6 +158,7 @@ fn rule_sits_under_the_last_line_only() {
     // 1500 + 100 + 80 = 1680.
     let pages = run(&document(vec![ParagraphFlow {
         border_bottom: Some(title_border(accent())),
+        mark_revision: false,
         ..para(lines(body(), 2))
     }]));
     assert_eq!(pages.len(), 1);
@@ -189,6 +192,7 @@ fn rule_lands_on_the_page_where_the_paragraph_ends() {
         para(lines(body(), 13)),
         ParagraphFlow {
             border_bottom: Some(title_border(accent())),
+            mark_revision: false,
             ..para(lines(body(), 1))
         },
     ]));
@@ -207,6 +211,7 @@ fn exact_rule_uses_the_box_descent() {
     let pages = run(&document(vec![ParagraphFlow {
         line_rule: LineRule::Exact { twips: 400 },
         border_bottom: Some(title_border(accent())),
+        mark_revision: false,
         ..para(lines(body(), 1))
     }]));
     assert_eq!(pages.len(), 1);
@@ -220,6 +225,7 @@ fn rule_without_color_carries_none() {
     // carries `None`, the drawing side decides the fallback.
     let pages = run(&document(vec![ParagraphFlow {
         border_bottom: Some(title_border(None)),
+        mark_revision: false,
         ..para(lines(body(), 1))
     }]));
     assert_eq!(pages.len(), 1);
@@ -234,6 +240,7 @@ fn rules_are_pure_output_for_a_single_paragraph() {
     let plain = run(&document(vec![para(lines(body(), 3))]));
     let bordered = run(&document(vec![ParagraphFlow {
         border_bottom: Some(title_border(accent())),
+        mark_revision: false,
         ..para(lines(body(), 3))
     }]));
     assert_eq!(plain.len(), bordered.len());

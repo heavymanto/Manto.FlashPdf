@@ -40,7 +40,7 @@ pub struct Run {
 }
 
 /// The tracked-change mark of a run (I-02 amendment, causa 19).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Revision {
     /// Which wrapper the run came from.
     pub kind: RevisionKind,
@@ -54,7 +54,7 @@ pub struct Revision {
 /// The tracked-change kinds (I-02 amendment, causa 19): deletion,
 /// insertion and the two halves of a move (the moved text renders
 /// at BOTH source and destination, law L-MOVES).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RevisionKind {
     Delete,
     Insert,

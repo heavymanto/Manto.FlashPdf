@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 heavymanto
 //
 // This program is free software: you can redistribute it and/or modify it
@@ -99,7 +99,8 @@ fn deleted_and_inserted_runs_carry_the_palette_marks() {
     let mark = deleted.revision.as_ref().expect("the del run is marked");
     assert!(matches!(mark.kind, pdf_out::RevisionMarkKind::Strike));
     assert!(
-        approx(mark.color.r, 198.0 / 255.0) && approx(mark.color.g, 146.0 / 255.0)
+        approx(mark.color.r, 198.0 / 255.0)
+            && approx(mark.color.g, 146.0 / 255.0)
             && approx(mark.color.b, 0.0),
         "first author color: {:?}",
         mark.color
@@ -112,7 +113,8 @@ fn deleted_and_inserted_runs_carry_the_palette_marks() {
     let mark = inserted.revision.as_ref().expect("the ins run is marked");
     assert!(matches!(mark.kind, pdf_out::RevisionMarkKind::Underline));
     assert!(
-        approx(mark.color.r, 6.0 / 255.0) && approx(mark.color.g, 70.0 / 255.0)
+        approx(mark.color.r, 6.0 / 255.0)
+            && approx(mark.color.g, 70.0 / 255.0)
             && approx(mark.color.b, 162.0 / 255.0),
         "second author color: {:?}",
         mark.color
@@ -140,8 +142,11 @@ fn moved_fragments_carry_the_green_double_marks() {
         ),
     );
     let runs = first_page_runs(&composed);
-    let marked: Vec<&pdf_out::PlacedRun> =
-        runs.iter().copied().filter(|r| r.revision.is_some()).collect();
+    let marked: Vec<&pdf_out::PlacedRun> = runs
+        .iter()
+        .copied()
+        .filter(|r| r.revision.is_some())
+        .collect();
     assert_eq!(marked.len(), 2, "both moved fragments flow");
     assert!(matches!(
         marked[0].revision.as_ref().unwrap().kind,
@@ -185,9 +190,11 @@ fn changed_paragraphs_emit_change_bars() {
         page.change_bars
     );
     for bar in &page.change_bars {
+        // The law: the section text left minus 0.25 cm (142 tw).
+        // The harness A4 carries a 720-tw left margin (DocxSpec::a4).
         assert!(
-            (bar.x_tw.get() - 1298).abs() <= 2,
-            "bar x {} (text left 1440 minus 0.25 cm)",
+            (bar.x_tw.get() - (720 - 142)).abs() <= 2,
+            "bar x {} (text left 720 minus 0.25 cm)",
             bar.x_tw.get()
         );
         assert!(bar.bottom_tw.get() > bar.top_tw.get(), "spans downward");

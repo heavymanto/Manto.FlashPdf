@@ -69,6 +69,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            change_bars: Vec::new(),
             anchored_images: Vec::new(),
             width_tw: Twips::new(width_tw),
             height_tw: Twips::new(16838),
@@ -91,6 +92,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
                     }],
 
                     spans: Vec::new(),
+                    revision: None,
                 }],
             }],
             rules: Vec::new(),
@@ -164,6 +166,7 @@ fn merge_unifies_the_font_table_and_remaps_the_runs() {
         }],
 
         spans: Vec::new(),
+        revision: None,
     });
 
     let merged = merge(&[x_first, x_second]).expect("the two documents merge");
@@ -238,6 +241,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
                     x_offset_pt: 0.0,
                 }],
                 spans: Vec::new(),
+                revision: None,
             }],
         }],
     });

@@ -25,6 +25,7 @@ use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, Str, T
 use subsetter::GlyphRemapper;
 
 use crate::numbers::{color4, mm100_roundtrip, round4, trunc3};
+use crate::revision::revision_mark_strokes;
 use crate::types::{
     Color, PdfOutError, PlacedRun, RenderDocument, RenderFont, RenderImage, RenderImagePixels,
     RenderImageXObject, RenderMath, RenderPage,
@@ -838,6 +839,25 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                     color: run.color,
                 });
             }
+
+            // DOCX-NEW causa 19 (REVISIONI-MARCHE): the
+            // tracked-change strokes - strike above, underline
+            // below, doubles for the moves - in the mark color,
+            // spanning the run extent like the underline law.
+            if let Some(mark) = &run.revision
+                && !run.glyphs.is_empty()
+            {
+                for (width, offset) in
+                    revision_mark_strokes(mark.kind, &context.document.fonts[run.font], run.size_pt)
+                {
+                    strokes.push(PageStroke {
+                        width_pt: width,
+                        from: (run_start, ylaw.y(y_raw + offset)),
+                        to: (x, ylaw.y(y_raw + offset)),
+                        color: mark.color,
+                    });
+                }
+            }
         }
 
         // T27c (R-16 L11): the math atoms draw like body glyphs -
@@ -1066,6 +1086,25 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
             ),
             // The Word default of a colorless border is black.
             color: rule.color.unwrap_or_default(),
+        });
+    }
+
+    // The change bars (DOCX-NEW causa 19, law L-CHANGE-BAR): one
+    // 0.1 pt black vertical stroke per changed paragraph, after the
+    // rules. The geometry is resolved by the engine; here it is
+    // pure drawing.
+    for bar in &page.change_bars {
+        strokes.push(PageStroke {
+            width_pt: 0.1,
+            from: (
+                round4(bar.x_tw.to_points()),
+                ylaw.y(height - round4(bar.top_tw.to_points())),
+            ),
+            to: (
+                round4(bar.x_tw.to_points()),
+                ylaw.y(height - round4(bar.bottom_tw.to_points())),
+            ),
+            color: Color::default(),
         });
     }
 

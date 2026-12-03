@@ -107,6 +107,7 @@ fn simple_run(spec: &FaceSpec, x_tw: i32, underline: bool) -> PlacedRun {
             x_offset_pt: 0.0,
         }],
         spans: Vec::new(),
+        revision: None,
     }
 }
 
@@ -116,6 +117,7 @@ fn portrait_document(underline: bool) -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            change_bars: Vec::new(),
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
@@ -142,6 +144,7 @@ fn landscape_document() -> RenderDocument {
     RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
+            change_bars: Vec::new(),
             anchored_images: Vec::new(),
             width_tw: Twips::new(16838),
             height_tw: Twips::new(11906),

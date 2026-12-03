@@ -40,6 +40,7 @@ fn run() -> LineRun {
         baseline_offset_tw: 0,
         units_per_em: 1000,
         tracking_tw: 0,
+        revision: None,
     }
 }
 
@@ -47,6 +48,7 @@ fn run() -> LineRun {
 fn tracked_run(tracking_tw: i32) -> LineRun {
     LineRun {
         tracking_tw,
+        revision: None,
         ..run()
     }
 }

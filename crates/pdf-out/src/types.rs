@@ -64,6 +64,25 @@ pub struct RenderPage {
     /// VML textboxes from `w:pict` (T22e): absolute position,
     /// background fill, border stroke, and text content.
     pub textboxes: Vec<RenderTextbox>,
+    /// The change bars (DOCX-NEW causa 19, law L-CHANGE-BAR): one
+    /// 0.1 pt black vertical stroke per changed paragraph, at the
+    /// text left minus 0.25 cm, spanning the paragraph's placed
+    /// lines (top edge of its first line to the bottom of its
+    /// last).
+    pub change_bars: Vec<RenderChangeBar>,
+}
+
+/// One change bar (causa 19, L-CHANGE-BAR): the geometry arrives
+/// resolved from the engine like every rule - here it is pure
+/// drawing (0.1 pt, black).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderChangeBar {
+    /// Left edge of the bar, in twips from the page left.
+    pub x_tw: Twips,
+    /// Top edge, in twips from the page top.
+    pub top_tw: Twips,
+    /// Bottom edge, in twips from the page top (below `top_tw`).
+    pub bottom_tw: Twips,
 }
 
 /// A VML textbox ready for rendering (T22e): absolute position,
@@ -419,6 +438,38 @@ pub struct PlacedRun {
     /// extracts the NFC cluster from the span). Indices address
     /// `glyphs`; empty on every run without decompositions.
     pub spans: Vec<ActualTextSpan>,
+    /// The tracked-change mark (DOCX-NEW causa 19): the strike or
+    /// underline the revision draws over the run extent, in the
+    /// author palette color (the fill color of the glyphs is the
+    /// same - the engine resolves both). `None` on ordinary runs.
+    pub revision: Option<RevisionMark>,
+}
+
+/// The tracked-change mark of a placed run (I-07 amendment, causa
+/// 19): which strokes to draw and in which color.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RevisionMark {
+    /// The stroke pattern.
+    pub kind: RevisionMarkKind,
+    /// The mark color (the author palette entry, or the pure green
+    /// of the moves).
+    pub color: Color,
+}
+
+/// The tracked-change stroke patterns (causa 19): a deletion strikes
+/// above the baseline, an insertion underlines below, and the two
+/// halves of a move draw DOUBLE lines (the moved text renders at
+/// both source and destination, law L-MOVES).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevisionMarkKind {
+    /// `w:del`: one line above the baseline.
+    Strike,
+    /// `w:ins`: one line below (the T12 post-law offset).
+    Underline,
+    /// `w:moveFrom`: two lines above (0.5 pt).
+    DoubleStrike,
+    /// `w:moveTo`: two lines below (0.5 pt).
+    DoubleUnderline,
 }
 
 /// One ActualText span of a placed run (I-07 amendment, T22g): the

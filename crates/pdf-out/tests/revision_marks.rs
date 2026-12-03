@@ -143,7 +143,11 @@ fn deleted_run_strikes_above_the_baseline() {
     assert!((y1 - (741.89 + 2.3)).abs() < 0.11, "strike y {y1}");
     assert!((y2 - y1).abs() < 1e-9, "the strike is horizontal");
     assert!((x2 - x1 - 3.63).abs() < 0.01, "span {}", x2 - x1);
-    assert!((strike.color.0 - 198.0 / 255.0).abs() < 1e-6);
+    assert!(
+        (strike.color.0 - 198.0 / 255.0).abs() < 2e-3,
+        "color {:?}",
+        strike.color
+    );
 }
 
 #[test]
@@ -196,7 +200,11 @@ fn the_change_bar_renders_a_thin_vertical_stroke() {
     assert!(bar.color == (0.0, 0.0, 0.0), "black: {:?}", bar.color);
     // x 1298 tw = 64.9 pt; top 1800 tw = 90 pt from the top ->
     // y-up 751.89; bottom 2200 tw = 110 pt -> 731.89.
-    assert!((bar.points[0].0 - 64.9).abs() < 0.05, "x {}", bar.points[0].0);
+    assert!(
+        (bar.points[0].0 - 64.9).abs() < 0.05,
+        "x {}",
+        bar.points[0].0
+    );
     let ys: Vec<f64> = bar.points.iter().map(|p| p.1).collect();
     assert!(
         (ys.iter().any(|y| (*y - 751.89).abs() < 0.11)

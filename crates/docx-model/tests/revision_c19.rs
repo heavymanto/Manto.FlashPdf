@@ -80,7 +80,7 @@ fn revision_wrappers_stamp_runs_and_register_authors_in_order() {
         paragraph.runs[1]
             .revision
             .as_ref()
-            .map(|r| (r.kind.clone(), r.author)),
+            .map(|r| (r.kind, r.author)),
         Some((RevisionKind::Delete, 0)),
         "the del run is stamped Delete with the first-appearing author"
     );
@@ -88,7 +88,7 @@ fn revision_wrappers_stamp_runs_and_register_authors_in_order() {
         paragraph.runs[2]
             .revision
             .as_ref()
-            .map(|r| (r.kind.clone(), r.author)),
+            .map(|r| (r.kind, r.author)),
         Some((RevisionKind::Insert, 1)),
         "the ins run is stamped Insert with the second author"
     );
@@ -123,11 +123,11 @@ fn move_wrappers_flow_and_stamp() {
         .collect();
     assert_eq!(moved.len(), 4, "all four runs flow");
     assert_eq!(
-        moved[1].1.revision.as_ref().map(|r| r.kind.clone()),
+        moved[1].1.revision.as_ref().map(|r| r.kind),
         Some(RevisionKind::MoveFrom)
     );
     assert_eq!(
-        moved[3].1.revision.as_ref().map(|r| r.kind.clone()),
+        moved[3].1.revision.as_ref().map(|r| r.kind),
         Some(RevisionKind::MoveTo)
     );
     assert_eq!(skipped_count(&document, "w:moveFromRangeStart"), 1);

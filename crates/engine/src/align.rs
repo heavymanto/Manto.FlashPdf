@@ -62,6 +62,11 @@ pub struct LineRun {
     /// Character tracking in twips (T22g): `w:spacing` as the
     /// integer the law adds to the pen of every advancing glyph.
     pub tracking_tw: i32,
+    /// The tracked-change mark (DOCX-NEW causa 19): the strike or
+    /// underline the revision draws, in the author palette color;
+    /// the fill color of the run is the same. `None` on ordinary
+    /// runs.
+    pub revision: Option<pdf_out::RevisionMark>,
 }
 
 /// One glyph of the line being placed.
@@ -537,6 +542,7 @@ fn push_span(
         baseline_offset_tw: Twips::new(run.baseline_offset_tw),
         glyphs: std::mem::take(span_glyphs),
         spans: local_spans(line, first, end),
+        revision: run.revision,
     });
 }
 
@@ -587,6 +593,7 @@ fn place_line_law(
             baseline_offset_tw: Twips::new(marker.run.baseline_offset_tw),
             glyphs,
             spans,
+            revision: marker.run.revision,
         });
     }
     if line.glyphs.is_empty() {
@@ -786,6 +793,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             baseline_offset_tw: Twips::new(marker.run.baseline_offset_tw),
             glyphs,
             spans,
+            revision: marker.run.revision,
         });
     }
     if line.glyphs.is_empty() {
@@ -871,6 +879,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             baseline_offset_tw: Twips::new(run.baseline_offset_tw),
             glyphs,
             spans: local_spans(line, first, index),
+            revision: run.revision,
         });
     }
     placed
