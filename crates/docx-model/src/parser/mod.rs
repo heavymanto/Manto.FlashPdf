@@ -116,6 +116,11 @@ const ALLOWLISTED_ELEMENTS: &[&str] = &[
     "w:commentRangeStart",
     "w:commentRangeEnd",
     "w:commentReference",
+    // DOCX-NEW causa 18 (probe `passo0_c18_probe6.py`): the smartTag
+    // property element - in its real shape a direct child of
+    // `w:smartTag` - is inert in LibreOffice (the tag is transparent,
+    // L-SMARTTAG).
+    "w:smartTagPr",
 ];
 
 /// `w:pPr` children known to WordprocessingML but not carried by
