@@ -100,47 +100,52 @@ fn the_tooltips_are_bilingual() {
 }
 
 #[test]
-fn the_settings_popup_is_bilingual() {
-    // T15m: every string the settings popup shows, in both languages.
+fn the_title_bar_speaks_both_languages() {
+    // UX03: the chrome of the window (§3, §9) - layout names, theme
+    // tips, About rows, the view-switch toast.
     let en = Catalog::default();
-    assert_eq!(en.settings_title(), "Settings");
-    assert_eq!(en.settings_language(), "Language:");
-    assert_eq!(en.settings_theme(), "Theme:");
-    assert_eq!(en.settings_buttons(), "Button style:");
-    assert_eq!(en.settings_style_text(), "Text");
-    assert_eq!(en.settings_style_icons(), "Icons");
-    assert_eq!(en.settings_ok(), "OK");
-    assert_eq!(en.settings_cancel(), "Cancel");
+    assert_eq!(en.layout_step_by_step(), "Step by step");
+    assert_eq!(en.layout_single_screen(), "Single screen");
+    assert_eq!(en.theme_to_dark(), "Switch to dark theme");
+    assert_eq!(en.theme_to_light(), "Switch to light theme");
+    assert_eq!(en.about_license(), "License");
+    assert_eq!(en.about_source(), "Source code");
+    assert_eq!(en.about_third_party(), "Third-party licenses");
     assert_eq!(
-        en.settings_tip(),
-        "Language, theme and button style: they apply as you change them. OK saves, Cancel goes back."
+        en.toast_view_switch(),
+        "Same documents, different view. Switch back anytime."
     );
+    assert_eq!(en.toast_dismiss(), "Dismiss");
 
     let it = Catalog::new(Lang::It);
-    assert_eq!(it.settings_title(), "Impostazioni");
-    assert_eq!(it.settings_language(), "Lingua:");
-    assert_eq!(it.settings_theme(), "Tema:");
-    assert_eq!(it.settings_buttons(), "Stile pulsanti:");
-    assert_eq!(it.settings_style_text(), "Testo");
-    assert_eq!(it.settings_style_icons(), "Icone");
-    assert_eq!(it.settings_ok(), "OK");
-    assert_eq!(it.settings_cancel(), "Annulla");
+    assert_eq!(it.layout_step_by_step(), "Passo per passo");
+    assert_eq!(it.layout_single_screen(), "Schermata unica");
+    assert_eq!(it.theme_to_dark(), "Passa al tema scuro");
+    assert_eq!(it.theme_to_light(), "Passa al tema chiaro");
+    assert_eq!(it.about_license(), "Licenza");
+    assert_eq!(it.about_source(), "Codice sorgente");
+    assert_eq!(it.about_third_party(), "Licenze di terze parti");
     assert_eq!(
-        it.settings_tip(),
-        "Lingua, tema e stile dei pulsanti: si applicano al cambio. OK salva, Annulla torna indietro."
+        it.toast_view_switch(),
+        "Stessi documenti, vista diversa. Puoi tornare quando vuoi."
     );
-    // The theme names the combo carries, in the language it speaks:
-    // the six MantoPad themes (T15q).
-    use gui::temi::term::ThemeId;
-    assert_eq!(en.settings_theme_name(ThemeId::Light), "Light");
-    assert_eq!(en.settings_theme_name(ThemeId::Dark), "Dark");
-    assert_eq!(en.settings_theme_name(ThemeId::Night), "Night");
-    assert_eq!(en.settings_theme_name(ThemeId::Debian), "Debian");
-    assert_eq!(en.settings_theme_name(ThemeId::Console), "Console");
-    assert_eq!(en.settings_theme_name(ThemeId::Minimal), "Minimal");
-    assert_eq!(it.settings_theme_name(ThemeId::Light), "Chiaro");
-    assert_eq!(it.settings_theme_name(ThemeId::Dark), "Scuro");
-    assert_eq!(it.settings_theme_name(ThemeId::Night), "Blu");
+    assert_eq!(it.toast_dismiss(), "Chiudi");
+}
+
+#[test]
+fn the_about_description_and_version_speak_both_languages() {
+    let en = Catalog::default();
+    assert_eq!(
+        en.about_description(),
+        "Converts Word documents to PDF locally, with a Rust engine built for large batches."
+    );
+    assert_eq!(en.about_version("1.2.3"), "Version 1.2.3");
+    let it = Catalog::new(Lang::It);
+    assert_eq!(
+        it.about_description(),
+        "Converte documenti Word in PDF in locale, con un motore Rust pensato per grandi lotti."
+    );
+    assert_eq!(it.about_version("1.2.3"), "Versione 1.2.3");
 }
 
 #[test]
@@ -222,21 +227,22 @@ fn the_run_events_speak_both_languages() {
 #[test]
 fn elapsed_seconds_speak_english_by_default() {
     // T15e D10 kept its Italian comma - now the decimal separator is
-    // a language fact: period in English, comma in Italian.
+    // a language fact: period in English, comma in Italian. Two
+    // decimals: the census (screen 04) reads «0.41 s».
     let en = Catalog::default();
-    assert_eq!(en.elapsed_seconds(500), "0.5 s");
-    assert_eq!(en.elapsed_seconds(1400), "1.4 s");
+    assert_eq!(en.elapsed_seconds(500), "0.50 s");
+    assert_eq!(en.elapsed_seconds(1400), "1.40 s");
     let it = Catalog::new(Lang::It);
-    assert_eq!(it.elapsed_seconds(500), "0,5 s");
-    assert_eq!(it.elapsed_seconds(60_000), "60,0 s");
+    assert_eq!(it.elapsed_seconds(500), "0,50 s");
+    assert_eq!(it.elapsed_seconds(60_000), "60,00 s");
 }
 
 #[test]
 fn the_run_summary_carries_the_elapsed_time_in_language() {
     let en = Catalog::default();
-    assert_eq!(en.status_in_elapsed(1400), "in 1.4 s");
+    assert_eq!(en.status_in_elapsed(1400), "in 1.40 s");
     let it = Catalog::new(Lang::It);
-    assert_eq!(it.status_in_elapsed(1400), "in 1,4 s");
+    assert_eq!(it.status_in_elapsed(1400), "in 1,40 s");
 }
 
 #[test]
@@ -342,6 +348,9 @@ fn the_window_title_is_language_independent() {
     // The product name and its version do not translate.
     assert_eq!(
         gui::texts::window_title(),
-        concat!("MantoConvertPdf ", env!("CARGO_PKG_VERSION"))
+        format!("{} {}", gui::texts::app_name(), env!("CARGO_PKG_VERSION"))
     );
+    // §3.1: the product name of the interface is MantoFlashPdf, ONE
+    // key - the binary and the crates keep their names.
+    assert_eq!(gui::texts::app_name(), "MantoFlashPdf");
 }

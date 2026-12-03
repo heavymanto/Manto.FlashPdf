@@ -1,0 +1,120 @@
+46.00 759.00 Completed · 1,248 PDFs in 0.62 s
+1164.41 757.50 New batch
+1001.00 757.50 Convert again
+829.72 757.50 Open output folder
+673.03 757.50 Export report
+50.00 16.00 MantoFlashPdf
+182.12 16.50 Step by step
+277.72 16.50 Single screen
+1026.59 16.50 EN
+41.00 84.00 Documents
+41.00 101.00 1,248
+41.00 135.00 4.9 KB
+350.34 84.00 Converted
+350.34 101.00 1,248
+422.59 109.00  / 1,248
+659.69 84.00 Elapsed
+659.69 101.00 0.62
+717.50 109.00  s
+659.69 135.00 8 worker threads
+973.03 84.00 Avg per document
+973.03 101.00 3.9
+1016.38 109.00  ms
+973.03 135.00 14 with fallback
+975.00 200.50 Output
+975.00 235.00 Mode
+1014.00 271.50 One PDF per document
+1014.00 290.00 Keeps each file name
+1014.00 339.50 One merged PDF
+1014.00 358.00 All documents, in list order
+975.00 402.00 Destination
+987.09 437.00 D:\Archivio\PDF\2026
+1166.28 438.50 Choose…
+975.00 483.00 Existing files
+1003.00 508.00 Overwrite existing PDFs
+1003.00 526.00 If off, files with the same name are skipped
+1003.00 568.00 Clear destination folder first
+1003.00 586.00 Old PDFs go to the Recycle Bin
+73.00 203.00 Add documents
+227.97 203.00 Add folder
+341.94 203.50 All 1,248
+420.75 203.50 Done 1,234
+514.88 203.50 Fallback 14
+608.12 203.50 Queued 0
+41.00 250.50 Document
+366.00 250.50 Status
+568.78 250.50 Time
+630.00 250.50 Fallback reasons
+41.00 284.50 Relazione_tecnica_impianto_B.docx
+41.00 300.50 /tmp/manto-single-done-…vio\Progetti\Impianto B
+379.00 292.00 Done
+548.72 292.00 19.0 ms
+630.00 292.00 Font substitution: Calibri → Carlito
+41.00 335.00 Capitolato_lavori_2026.docx
+41.00 351.00 /tmp/manto-single-done-…done/Archivio\Progetti
+379.00 342.50 Done
+548.72 342.50 16.0 ms
+630.00 342.50 Font substitution: Calibri → Carlito
+41.00 385.00 Manuale_operativo_rev7.docx
+41.00 401.00 /tmp/manto-single-done-…-done/Archivio\Qualità
+379.00 392.50 Done
+555.72 392.50 9.0 ms
+630.00 392.50 Font substitution: Calibri → Carlito
+41.00 435.00 Offerta_cliente_Neri_v2.docx
+41.00 451.00 /tmp/manto-single-done…-done/Archivio\Offerte
+379.00 442.50 Done
+555.72 442.50 8.0 ms
+630.00 442.50 Font substitution: Calibri → Carlito
+41.00 485.00 Verbale_cda_settembre.docx
+41.00 501.00 /tmp/manto-single-done…-done/Archivio\Verbali
+379.00 492.50 Done
+555.72 492.50 6.0 ms
+630.00 492.50 Font substitution: Calibri → Carlito
+41.00 535.00 Scheda_prodotto_X200.docx
+41.00 551.00 /tmp/manto-single-done-…done/Archivio\Prodotti
+379.00 542.50 Done
+555.72 542.50 6.0 ms
+630.00 542.50 Font substitution: Calibri → Carlito
+41.00 585.00 Report_qualità_Q3.docx
+41.00 601.00 /tmp/manto-single-done-…-done/Archivio\Qualità
+379.00 592.50 Done
+555.72 592.50 5.0 ms
+630.00 592.50 Font substitution: Calibri → Carlito
+41.00 635.00 Procedura_acquisti_rev3.docx
+41.00 651.00 /tmp/manto-single-done…one/Archivio\Procedure
+379.00 642.50 Done
+555.72 642.50 5.0 ms
+630.00 642.50 Font substitution: Calibri → Carlito
+41.00 685.00 Contratto_manutenzione_2026.docx
+41.00 701.00 /tmp/manto-single-done-…rchivio\Contratti\2026
+379.00 692.50 Done
+555.72 692.50 4.0 ms
+630.00 692.50 Embedded OLE chart rasterized
+41.00 735.00 Circolare_interna_11.docx
+41.00 751.00 /tmp/manto-single-done…Archivio\Comunicazioni
+379.00 742.50 Done
+555.72 742.50 4.0 ms
+630.00 742.50 Embedded OLE chart rasterized
+41.00 785.00 Planimetria_sede_note.docx
+41.00 801.00 /tmp/manto-single-done…Archivio\Progetti\Sede
+379.00 792.50 Done
+555.72 792.50 4.0 ms
+630.00 792.50 Embedded OLE chart rasterized
+41.00 835.00 Listino_prezzi_2026.docx
+41.00 851.00 /tmp/manto-single-done…-done/Archivio\Offerte
+379.00 842.50 Done
+555.72 842.50 4.0 ms
+630.00 842.50 Embedded OLE chart rasterized
+41.00 885.00 Verbale_collaudo_linea_3.docx
+41.00 901.00 /tmp/manto-single-done…-done/Archivio\Verbali
+379.00 892.50 Done
+555.72 892.50 3.0 ms
+630.00 892.50 Unsupported field code
+41.00 935.00 Nota_spese_ottobre.docx
+41.00 951.00 /tmp/manto-single-done…chivio\Amministrazione
+379.00 942.50 Done
+555.72 942.50 3.0 ms
+630.00 942.50 Unsupported field code
+771.00 203.50 Filter by name…
+771.00 203.50 
+470.09 748.00 Same documents, different view. Switch back anytime.

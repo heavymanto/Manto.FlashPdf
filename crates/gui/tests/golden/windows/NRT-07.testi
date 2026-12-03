@@ -1,0 +1,25 @@
+48.00 48.00 CLEAR FLAG - SAME FOLDER AS SOURCE
+69.00 98.50 Output
+69.00 135.00 Destination
+82.00 171.00 Same folder as each document
+318.38 171.50 Choose…
+69.00 218.00 Existing files
+97.00 243.00 Overwrite existing PDFs
+97.00 261.00 If off, files with the same name are skipped
+97.00 288.00 Clear destination folder first
+117.00 312.70 Not available when PDFs are saved next to their documents. Choose a separate destination folder to use it.
+453.33 48.00 FIRST VIEW SWITCH - TOAST (AUTO-HIDES)
+520.33 309.83 Same documents, different view. Switch back anytime.
+858.66 48.00 ABOUT - OPENS FROM THE LOGO
+933.66 102.50 MantoFlashPdf
+933.66 123.00 Version 0.9.0
+881.66 161.50 Converts Word documents to PDF locally, with a Rust engine built for large batches.
+894.66 226.00 License
+1137.13 226.00 AGPL-3.0
+894.66 263.00 Source code
+1139.45 263.00 GitHub ↗
+881.66 308.00 Third-party licenses
+48.00 507.69 WIZARD «NEXT» — DISABLED (GREY + TOOLTIP ON HOVER) · ENABLED (LIGHT BLUE)
+81.64 563.69 Add documents to continue
+179.16 606.19 Next
+330.50 606.19 Next

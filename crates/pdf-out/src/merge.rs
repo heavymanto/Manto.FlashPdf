@@ -115,6 +115,20 @@ pub fn merge(documents: &[RenderDocument]) -> Result<RenderDocument, PdfOutError
                 for image in &mut line.images {
                     image.image = image_remap[image.image];
                 }
+                // The math zones are inline boxes of the line: their
+                // atoms carry font indices of their OWN, and the
+                // merge walks them too. The old law forgot them - a
+                // math face met after other faces shifted the merged
+                // table and the atoms kept pointing at their OLD
+                // index, landing on the wrong face (the user's merge
+                // report, 01/12/2026: «math atom glyph 91 is used
+                // but has no ToUnicode entry» on a Calibri-Italic
+                // that never saw math).
+                for zona in &mut line.math {
+                    for atomo in &mut zona.atoms {
+                        atomo.font = remap[atomo.font];
+                    }
+                }
             }
             pages.push(page);
         }

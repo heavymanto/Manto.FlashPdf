@@ -1,0 +1,4 @@
+hash 81531a102b7de675
+mesh 49
+vertici 13206
+indici 36636

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity
+    name="MantoConvertPdf.GUI"
+    version="1.0.0.0"
+    type="win32" />
+  <description>MantoFlashPdf - Word to PDF batch converter</description>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <!-- The window speaks POINTS: with the manifest the process is
+           per-monitor DPI aware from the very start, whatever the
+           launcher inherited (winit's runtime call loses to an
+           inherited context - the app ran bitmap-stretched at 200%
+           and every click landed half a button away). -->
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+    </windowsSettings>
+  </application>
+</assembly>

@@ -118,6 +118,10 @@ pub struct Row {
     pub reason: Option<String>,
     /// The wall-clock conversion time.
     pub ms: Option<u128>,
+    /// The byte size of the input at add time (UX05 §5.2: the Size
+    /// column of the review). `None` when the file could not be
+    /// measured (it vanished between the drop and the read).
+    pub size: Option<u64>,
 }
 
 /// The state of the run.
@@ -220,6 +224,21 @@ impl Session {
         }
     }
 
+    /// Empties the list (§8.3, the New batch door): every input, row
+    /// and plan goes, the output choice goes with it (the next add
+    /// re-anchors it), the progress returns to idle. The options stay
+    /// - they shape the NEXT adds.
+    pub fn svuota(&mut self) {
+        self.inputs.clear();
+        self.row_paths.clear();
+        self.rows.clear();
+        self.plan = None;
+        self.output = None;
+        self.progress = Progress::default();
+        self.line = String::new();
+        self.elapsed_ms = None;
+    }
+
     /// Adds paths (files and/or folders): `.docx` files become rows,
     /// folders are discovered through `batch::plan` with the current
     /// options, anything else is not a document and is ignored. A
@@ -270,6 +289,21 @@ impl Session {
     /// The current output, if the session has one.
     pub fn output(&self) -> Option<&OutputChoice> {
         self.output.as_ref()
+    }
+
+    /// The default anchoring folder of the session (RB-1): the parent
+    /// of the FIRST row - the same law `rebuild` speaks for a
+    /// separate output when nothing was chosen yet. The merge door
+    /// anchors its `merged.pdf` here when the user never picked a
+    /// destination (a RELATIVE path would land in the working
+    /// directory of the process - the user's report, 1 dic 2026:
+    /// «convertendo in merge mi da sempre ko»).
+    pub fn dir_predefinita(&self) -> Option<PathBuf> {
+        self.row_paths
+            .first()
+            .and_then(|p| p.parent())
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|p| p.to_owned())
     }
 
     /// Replaces the options. They shape the next discoveries; the
@@ -445,6 +479,18 @@ impl Session {
     /// The current rows, one per file of the plan.
     pub fn rows(&self) -> &[Row] {
         &self.rows
+    }
+
+    /// The mockup NRT only: sets the fallback reason of a row by
+    /// index. The census of screen 04 measures the fallback panel
+    /// DURING a run, but the batch only reports the reasons at the
+    /// end (RB-4 in RICHIESTE-BACKEND.md) - the fixture simulates
+    /// what the live events will carry.
+    #[cfg(feature = "mockup")]
+    pub fn fissa_reason(&mut self, indice: usize, reason: &str) {
+        if let Some(riga) = self.rows.get_mut(indice) {
+            riga.reason = Some(reason.to_owned());
+        }
     }
 
     /// The overall advancement and the state of the run.
@@ -631,9 +677,64 @@ impl Session {
             status: RowStatus::Pending,
             reason: None,
             ms: None,
+            size: std::fs::metadata(path).map(|m| m.len()).ok(),
         });
         self.rows.push(row);
         self.row_paths.push(path.to_owned());
+    }
+
+    /// The folder a row speaks in the review table (UX05 §5.2): a
+    /// file discovered in a dropped folder speaks the FULL path of
+    /// its directory (the user's review, 29 nov 2026: the relative
+    /// fragment under the name read as a bug); a file added by hand
+    /// speaks its parent directory. `None` when the index is out of
+    /// range.
+    pub fn row_folder(&self, indice: usize) -> Option<String> {
+        let path = self.row_paths.get(indice)?;
+        path.parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.to_string_lossy().into_owned())
+    }
+
+    /// How many folder inputs feed the list (UX05 §5.2: the "{k}
+    /// folders" of the review header).
+    pub fn folders_count(&self) -> usize {
+        self.inputs
+            .iter()
+            .filter(|input| matches!(input, Input::Folder { .. }))
+            .count()
+    }
+
+    /// Whether the given folder CONTAINS one of the source documents
+    /// (UX06 §8.1): a destination that holds an input refuses the
+    /// Clear destination folder first flag - the bin would eat the
+    /// sources themselves.
+    pub fn contiene_un_input(&self, cartella: &Path) -> bool {
+        self.row_paths
+            .iter()
+            .any(|percorso| percorso.parent() == Some(cartella))
+    }
+
+    /// Removes one row (UX05 §5.2: the × of the review table). The
+    /// removal reaches the INPUT - a hand file leaves its input, a
+    /// discovered file leaves its folder snapshot - so a refresh
+    /// cannot resurrect it, and the plan follows the list. An
+    /// out-of-range index removes nothing.
+    pub fn rimuovi(&mut self, indice: usize) -> bool {
+        if indice >= self.rows.len() {
+            return false;
+        }
+        let path = self.row_paths.remove(indice);
+        self.rows.remove(indice);
+        self.inputs
+            .retain(|input| !matches!(input, Input::File(mano) if *mano == path));
+        for input in &mut self.inputs {
+            if let Input::Folder { files, .. } = input {
+                files.retain(|f| *f != path);
+            }
+        }
+        self.rebuild();
+        true
     }
 
     /// The discovery-relevant half of the current options.

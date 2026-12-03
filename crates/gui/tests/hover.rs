@@ -32,13 +32,12 @@
 //! RED: the hovered label is currently painted in the risalto fg.
 
 use batch::ExistingFiles;
-use eframe::egui::epaint::TextShape;
+use eframe::egui::epaint::{RectShape, TextShape};
 use eframe::egui::{Color32, Context, Event, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
 
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
-use gui::temi::stile::Tavolozza;
-use gui::temi::term::ThemeId;
+use gui::tema::{ThemeId, Tinta, Token};
 
 /// The session the shell would build (the T15 shell's own options).
 fn options() -> SessionOptions {
@@ -50,7 +49,11 @@ fn options() -> SessionOptions {
 }
 
 fn finestra(session: Session, theme: ThemeId) -> (Finestra, Context) {
-    (Finestra::nuova(session, theme), Context::default())
+    {
+        let ctx = Context::default();
+        ctx.set_fonts(gui::fonti::definizioni());
+        (Finestra::nuova(session, theme), ctx)
+    }
 }
 
 /// One pass of the window, headless (the `tests\finestra.rs` pattern).
@@ -118,32 +121,176 @@ fn colori_effettivi(t: &TextShape) -> Vec<Color32> {
 }
 
 /// The law: `needle` (the label of a frame-less widget) keeps the
-/// screen text color of the theme while the pointer hovers it.
-fn la_scritta_resta_leggibile(needle: &str) {
+/// color the mockup paints while the pointer hovers it (the label
+/// must not fall to a washed-out hover tint). UX05: the frame-less
+/// labels of the wizard are the checkboxes of the drop zone (first
+/// step - MUTED in the mockup, #4F5766) and of the Output panel
+/// (review - the text color at 500/13). The session is built fresh
+/// per theme (the seeds live on disk).
+fn la_scritta_resta_leggibile(
+    needle: &str,
+    atteso: fn(&Token) -> Color32,
+    costruisci: impl Fn() -> Session,
+) {
     for theme in ThemeId::ALL {
-        let (mut f, ctx) = finestra(Session::new(options()), theme);
+        let (mut f, ctx) = finestra(costruisci(), theme);
         giro(&mut f, &ctx);
         let out = giro(&mut f, &ctx);
         let forma = forma_testo(&out, needle).expect("the label is drawn");
         let centro = rettangolo(forma).center();
         let out = giro_con_puntatore(&mut f, &ctx, centro);
         let forma = forma_testo(&out, needle).expect("the hovered label is still drawn");
-        let tav = Tavolozza::di(theme);
+        let tav = Token::di(theme, Tinta::Cool);
         for colore in colori_effettivi(forma) {
             assert_eq!(
-                colore, tav.schermo_fg,
-                "{theme:?}: the hovered label of {needle:?} keeps the screen text color",
+                colore,
+                atteso(&tav),
+                "{theme:?}: the hovered label of {needle:?} keeps its mockup color",
             );
         }
     }
 }
 
 #[test]
-fn the_hovered_radio_keeps_its_label_readable() {
-    la_scritta_resta_leggibile("One PDF per document");
+fn the_hovered_checkbox_of_the_drop_zone_keeps_its_label_readable() {
+    la_scritta_resta_leggibile(
+        "Include subfolders when adding a folder",
+        |t| t.muted,
+        || Session::new(options()),
+    );
 }
 
 #[test]
-fn the_hovered_checkbox_keeps_its_label_readable() {
-    la_scritta_resta_leggibile("Do not overwrite existing PDFs");
+fn the_hovered_checkbox_of_the_output_panel_keeps_its_label_readable() {
+    let dir = std::env::temp_dir().join(format!("gui-hover-{}-alpha", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the scratch builds");
+    let seed = dir.join("alpha.docx");
+    std::fs::write(&seed, b"placeholder").expect("the seed writes");
+    la_scritta_resta_leggibile(
+        "Overwrite existing PDFs",
+        |t| t.text,
+        || {
+            let mut session = Session::new(options());
+            session
+                .add_paths(std::slice::from_ref(&seed))
+                .expect("the add plans");
+            session
+        },
+    );
+}
+
+/// The filled rects of a pass (the tooltip pill hunt).
+fn riquadri_pieni(o: &FullOutput) -> Vec<RectShape> {
+    fn visita(s: &Shape, v: &mut Vec<RectShape>) {
+        match s {
+            Shape::Rect(r) => {
+                if r.fill != Color32::TRANSPARENT {
+                    v.push(r.clone());
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, v)),
+            _ => {}
+        }
+    }
+    let mut v = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut v);
+    }
+    v
+}
+
+#[test]
+fn the_disabled_next_speaks_the_fixed_census_tooltip() {
+    // D2 (CLAUDE 18:15): the hint over the disabled Next is a
+    // FIXED-seat tooltip - frame, padding and colors of the census
+    // 07 4.2.1.1: the dark #1F242C pill (same in Light and Dark),
+    // radius 6, padding 6/10, Inter 400 12 in #F1F3F7, the soft
+    // 0 4 12 shadow, right-aligned to the door's right edge with
+    // 8 of air above it. It never chases the cursor.
+    for theme in ThemeId::ALL {
+        let (mut f, ctx) = finestra(Session::new(options()), theme);
+        let out = giro(&mut f, &ctx);
+        // The door: the 44-tall field rect that carries the word.
+        let rett_parola = rettangolo(forma_testo(&out, "Next").expect("the Next word paints"));
+        let porta = riquadri_pieni(&out)
+            .into_iter()
+            .find(|r| (r.rect.height() - 44.0).abs() < 2.0 && r.rect.contains(rett_parola.center()))
+            .expect("the disabled Next door paints")
+            .rect;
+        // Quiet pass: no tooltip without the hover.
+        assert!(
+            !riquadri_pieni(&out)
+                .iter()
+                .any(|r| r.fill == Color32::from_rgb(31, 36, 44)),
+            "{theme:?}: the tooltip stays hidden until the hover"
+        );
+        // The hover pass.
+        let out = giro_con_puntatore(&mut f, &ctx, rett_parola.center());
+        let tip = riquadri_pieni(&out)
+            .into_iter()
+            .find(|r| r.fill == Color32::from_rgb(31, 36, 44))
+            .expect("{theme:?}: the census tooltip paints on hover")
+            .clone();
+        // The frame: radius 6, the door's right edge, 8 of air.
+        assert_eq!(
+            tip.corner_radius.nw, 6,
+            "{theme:?}: the tooltip speaks the census radius"
+        );
+        assert!(
+            (tip.rect.right() - porta.right()).abs() < 0.5,
+            "{theme:?}: the tooltip right-aligns to the door ({} vs {})",
+            tip.rect.right(),
+            porta.right()
+        );
+        assert!(
+            (tip.rect.bottom() - (porta.top() - 8.0)).abs() < 0.5,
+            "{theme:?}: the tooltip floats 8 above the door ({} vs {})",
+            tip.rect.bottom(),
+            porta.top() - 8.0
+        );
+        // The word: Inter 400 12 in #F1F3F7 at the 6/10 padding.
+        let forma_tip = forma_testo(&out, "Add documents to continue")
+            .expect("{theme:?}: the tooltip word paints");
+        // The census textRect speaks the DOM LINE BOX - our galley
+        // row (the ink of the mesh runs ~2 lower than the row top).
+        let box_parola = Rect::from_min_size(forma_tip.pos, forma_tip.galley.size());
+        assert_eq!(
+            forma_tip.galley.job.sections[0].format.font_id.size, 12.0,
+            "{theme:?}: the tooltip word wears the census 12"
+        );
+        assert!(
+            colori_effettivi(forma_tip)
+                .into_iter()
+                .all(|c| c == Color32::from_rgb(241, 243, 247)),
+            "{theme:?}: the tooltip word speaks #F1F3F7"
+        );
+        assert!(
+            (box_parola.left() - tip.rect.left() - 10.0).abs() < 1.0,
+            "{theme:?}: the tooltip pads 10 left ({} vs {})",
+            box_parola.left(),
+            tip.rect.left()
+        );
+        assert!(
+            (box_parola.top() - tip.rect.top() - 6.0).abs() < 1.0,
+            "{theme:?}: the tooltip pads 6 top ({} vs {})",
+            box_parola.top(),
+            tip.rect.top()
+        );
+        assert!(
+            (tip.rect.width() - box_parola.width() - 20.0).abs() < 1.5,
+            "{theme:?}: the tooltip pads 10+10 around the word"
+        );
+        assert!(
+            (tip.rect.height() - box_parola.height() - 12.0).abs() < 1.5,
+            "{theme:?}: the tooltip pads 6+6 around the word"
+        );
+        // The soft shadow: 0 4 12 rgba(16,24,40,0.18).
+        assert!(
+            riquadri_pieni(&out).iter().any(|r| {
+                (r.blur_width - 12.0).abs() < 0.5
+                    && r.fill == Color32::from_rgba_unmultiplied(16, 24, 40, 46)
+            }),
+            "{theme:?}: the tooltip carries the census shadow"
+        );
+    }
 }

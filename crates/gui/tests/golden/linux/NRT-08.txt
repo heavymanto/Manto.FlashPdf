@@ -1,0 +1,4 @@
+hash 790c3d45182d0e4b
+mesh 48
+vertici 11242
+indici 32508

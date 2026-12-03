@@ -39,8 +39,13 @@ use engine::FallbackDecision;
 use gui::core::{OutputChoice, RowStatus, Session, SessionOptions};
 use gui::finestra::{CorpoDelWorker, Finestra, ToUi};
 use gui::lang::Lang;
-use gui::temi::term::ThemeId;
+use gui::tema::ThemeId;
 use gui::texts::Catalog;
+
+/// The run deadline of the pump loops: a HANG GUARD only (the scripted
+/// runs resolve in milliseconds; under a loaded parallel suite the debug
+/// GUI passes stretch, and a tight clock made the suite flaky - R6).
+const ATTESA_MS: u64 = 120_000;
 
 /// The session the shell would build (the T15 shell's own options).
 fn options() -> SessionOptions {
@@ -133,7 +138,16 @@ impl Recitato {
         });
         Recitato {
             finestra: Finestra::con_corpo(session, ThemeId::Dark, corpo),
-            ctx: Context::default(),
+            ctx: {
+                // UX01: the Convert door always wears its bolt in the
+                // icon family - the definitions must be installed
+                // BEFORE the first pass (the `informazione.rs`
+                // pattern: `set_fonts` outside a pass binds at the
+                // next `begin_pass`).
+                let ctx = Context::default();
+                ctx.set_fonts(gui::fonti::definizioni());
+                ctx
+            },
             piani,
         }
     }
@@ -204,31 +218,37 @@ fn corsa_pulita(input: &[PathBuf]) -> Copione {
 
 #[test]
 fn the_action_row_and_the_output_panel_speak() {
-    // The composition surface is drawn on every pass: the action
-    // buttons (localized), the filter row, the destination panel with
-    // its radio choice and skip policy, the open-folder button. The
-    // captions come from the catalog, never hardcoded.
+    // UX05 (§5.2): the review speaks - the list card (its header with
+    // the count, the filter field, Add more and Clear all), the
+    // Output panel (the mode cards, the flags, the destination with
+    // its Choose door) and the navigation bar (Back and the Convert
+    // door with its count). The captions come from the catalog,
+    // never hardcoded.
     let d = Scratch::new("azione-row");
     let alpha = d.docx("alpha.docx");
     let mut session = Session::new(options());
     session.add_paths(&[alpha]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
-        "Add documents",
-        "Add folder",
-        "Name filter:",
-        "Include subfolders",
-        "Refresh",
+        "1 document",
+        "Filter by name",
+        "Add more",
+        "Clear all",
+        "Document",
+        "Folder",
+        "Size",
+        "Output",
         "One PDF per document",
         "One merged PDF",
-        "Do not overwrite existing PDFs",
-        "Convert",
-        "Open folder",
-        "Destination:",
+        "Overwrite existing PDFs",
+        "Destination",
+        "Back",
+        "Convert 1 document",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
@@ -240,10 +260,14 @@ fn the_action_row_and_the_output_panel_speak() {
     let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
-        "Aggiungi documenti",
-        "Aggiungi cartella",
-        "Converti",
-        "Apri cartella",
+        "1 documento",
+        "Filtra per nome",
+        "Aggiungi altri",
+        "Svuota elenco",
+        "Un PDF per documento",
+        "Sovrascrivi i PDF esistenti",
+        "Indietro",
+        "Converti 1 documento",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
@@ -258,6 +282,7 @@ fn converti_refuses_an_empty_session_with_a_message() {
     // message popup, closed by its OK button. The run never starts.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     f.converti(&ctx);
     let tr = Catalog::default();
     assert_eq!(f.messaggio(), Some(tr.msg_no_documents()));
@@ -308,7 +333,7 @@ fn converti_hands_the_plan_to_the_worker_and_the_events_come_home() {
         "the run starts over every row"
     );
 
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
 
     // The plan the worker received is the plan the session built.
     let piani = r.piani.lock().unwrap();
@@ -372,7 +397,7 @@ fn the_worker_request_wakes_the_window() {
         .expect("the add plans");
     let mut r = Recitato::nuovo(session, corsa_pulita(std::slice::from_ref(&alpha)));
     r.finestra.converti(&r.ctx);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert!(
         r.ctx.has_requested_repaint(),
         "the worker asked the context for a repaint"
@@ -393,7 +418,7 @@ fn the_engine_failure_speaks_the_typed_message() {
     session.add_paths(&[alpha]).expect("the add plans");
     let mut r = Recitato::nuovo(session, corpo);
     r.finestra.converti(&r.ctx);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert!(!r.finestra.in_corsa(), "the run closed");
     assert!(
         r.finestra
@@ -418,7 +443,7 @@ fn the_run_failure_speaks_the_typed_message() {
     session.add_paths(&[alpha]).expect("the add plans");
     let mut r = Recitato::nuovo(session, corpo);
     r.finestra.converti(&r.ctx);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert!(!r.finestra.in_corsa(), "the run closed");
     assert!(
         r.finestra
@@ -442,13 +467,13 @@ fn a_second_run_starts_over_the_same_session() {
         .expect("the add plans");
     let mut r = Recitato::nuovo(session, corsa_pulita(std::slice::from_ref(&alpha)));
     r.finestra.converti(&r.ctx);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert!(r.finestra.session().rows()[0].status == RowStatus::Done);
     // The second run starts over the same plan.
     r.finestra.converti(&r.ctx);
     assert!(r.finestra.in_corsa());
     assert!(r.finestra.session().rows()[0].status == RowStatus::Pending);
-    r.aspetta_fine(5_000);
+    r.aspetta_fine(ATTESA_MS);
     assert_eq!(r.piani.lock().unwrap().len(), 2, "two plans, one worker");
     assert!(r.finestra.session().rows()[0].status == RowStatus::Done);
 }
@@ -462,6 +487,7 @@ fn dropped_files_become_rows_through_the_same_door() {
     let alpha = d.docx("alpha.docx");
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let raw = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
         dropped_files: vec![eframe::egui::DroppedFile {
@@ -486,6 +512,7 @@ fn the_filter_shapes_future_adds_and_the_refresh_catches_up() {
     d.docx("c.docx");
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     f.aggiungi(std::slice::from_ref(&d.root));
     assert_eq!(f.session().rows().len(), 3);
     f.imposta_filtro("a*");
@@ -557,6 +584,7 @@ fn an_invalid_add_speaks_a_typed_message() {
     // typed message of the popup, never a panic.
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     let fantasma = std::env::temp_dir().join("gui-azioni-fantasma-non-esiste.docx");
     f.aggiungi(&[fantasma]);
     assert!(
@@ -577,6 +605,7 @@ fn the_output_choice_and_the_skip_policy_reach_the_session() {
     let alpha = d.docx("alpha.docx");
     let mut f = Finestra::nuova(Session::new(options()), ThemeId::Dark);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     f.aggiungi(&[alpha]);
     assert!(matches!(
         f.session().output(),
@@ -610,6 +639,148 @@ fn the_output_choice_and_the_skip_policy_reach_the_session() {
         Some(OutputChoice::Separate { dir, .. }) if *dir == scelta
     ));
     let _ = ctx;
+}
+
+// --- STEP 2, F1: the plain run, end to end, REAL files on disk ---
+
+/// A real minimal .docx (the ADR-0003 pattern of the engine L1
+/// tests): a three-part zip - the content types, the package rels,
+/// one A4 document with a paragraph - so the REAL engine has a true
+/// document to convert. No rFonts: the engine falls to its default
+/// face.
+fn docx_reale(percorso: &std::path::Path, testo: &str) -> PathBuf {
+    use std::io::Write as _;
+    let tipi = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
+    let rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
+    let documento = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+            r#"<w:body><w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t xml:space="preserve">{testo}</w:t></w:r></w:p>"#,
+            r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+            r#"<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720""#,
+            r#" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#,
+            r#"</w:body></w:document>"#,
+        ),
+        testo = testo
+    );
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opzioni = zip::write::SimpleFileOptions::default();
+    for (nome, dati) in [
+        ("[Content_Types].xml", tipi.as_bytes()),
+        ("_rels/.rels", rels.as_bytes()),
+        ("word/document.xml", documento.as_bytes()),
+    ] {
+        writer.start_file(nome, opzioni).expect("start_file");
+        writer.write_all(dati).expect("write entry");
+    }
+    let byte = writer.finish().expect("finish zip").into_inner();
+    fs::write(percorso, byte).expect("the real docx writes");
+    percorso.to_path_buf()
+}
+
+/// The rect of a painted text (exact match) - the click SEAT of a
+/// door: the galley rides inside the door, its center hits it.
+fn rett_testo(o: &FullOutput, cercato: &str) -> Option<Rect> {
+    fn visita(s: &eframe::egui::Shape, cercato: &str, trovato: &mut Option<Rect>) {
+        match s {
+            eframe::egui::Shape::Text(t) => {
+                if t.galley.text() == cercato && trovato.is_none() {
+                    *trovato = Some(Rect::from_min_size(t.pos, t.galley.size()));
+                }
+            }
+            eframe::egui::Shape::Vec(tutte) => {
+                tutte.iter().for_each(|x| visita(x, cercato, trovato))
+            }
+            _ => {}
+        }
+    }
+    let mut r = None;
+    for c in &o.shapes {
+        visita(&c.shape, cercato, &mut r);
+    }
+    r
+}
+
+/// A full click at `pos`: the press pass, then the release.
+fn click_su(f: &mut Finestra, ctx: &Context, pos: Pos2) {
+    for premuto in [true, false] {
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+            events: vec![
+                eframe::egui::Event::PointerMoved(pos),
+                eframe::egui::Event::PointerButton {
+                    pos,
+                    button: eframe::egui::PointerButton::Primary,
+                    pressed: premuto,
+                    modifiers: Default::default(),
+                },
+            ],
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| f.giro(ctx));
+    }
+}
+
+#[test]
+fn the_plain_run_writes_real_pdfs_end_to_end() {
+    // STEP 2, F1 of TEST-NRT.md: add documents, press the Convert
+    // DOOR (the click, not the method), the REAL engine runs on the
+    // worker thread, the summary speaks - and the PDFs are on disk
+    // in the destination. No clear flag: an old PDF waiting in the
+    // destination stays exactly where it is.
+    let d = Scratch::new("f1-reale");
+    let percorsi = [
+        docx_reale(&d.root.join("primo.docx"), "The first real document"),
+        docx_reale(&d.root.join("secondo.docx"), "The second real document"),
+    ];
+    let uscita = d.root.join("uscita");
+    fs::create_dir_all(&uscita).expect("the destination builds");
+    fs::write(uscita.join("vecchio.pdf"), b"old").expect("the old pdf writes");
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    session.set_output(OutputChoice::Separate {
+        dir: uscita.clone(),
+        existing: ExistingFiles::Overwrite,
+    });
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    // The review carries the Convert door; an egui window sizes on
+    // the first pass and paints from the second.
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let porta =
+        rett_testo(&out, "Convert 2 documents").expect("the Convert door paints on the review");
+    click_su(&mut f, &ctx, porta.center());
+    assert!(f.in_corsa(), "the run starts from the door click");
+    let inizio = Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < Duration::from_secs(120),
+            "the real run resolved"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    assert!(
+        testi.iter().any(|t| t.contains("Conversion complete")),
+        "the summary speaks: {testi:?}"
+    );
+    for riga in f.session().rows() {
+        assert!(riga.status == RowStatus::Done, "the row resolved: {riga:?}");
+    }
+    for nome in ["primo.pdf", "secondo.pdf"] {
+        let pdf = uscita.join(nome);
+        assert!(pdf.is_file(), "the real PDF was written: {}", pdf.display());
+        assert!(fs::metadata(&pdf).is_ok_and(|m| m.len() > 0));
+    }
+    assert!(
+        uscita.join("vecchio.pdf").is_file(),
+        "the no-flag run does not touch the old PDFs"
+    );
 }
 
 // --- the bench lane: the real worker, a real document ---
@@ -654,6 +825,7 @@ mod bench {
         });
         let mut f = Finestra::nuova(session, ThemeId::Dark);
         let ctx = Context::default();
+        ctx.set_fonts(gui::fonti::definizioni());
         f.converti(&ctx);
         let inizio = Instant::now();
         while f.in_corsa() && inizio.elapsed().as_secs() < 60 {

@@ -43,8 +43,8 @@ use eframe::egui::{
 
 use gui::core::{Session, SessionOptions};
 use gui::finestra::Finestra;
-use gui::temi::stile::Tavolozza;
-use gui::temi::term::ThemeId;
+use gui::settings::Layout;
+use gui::tema::ThemeId;
 
 /// The session the shell would build (the T15 shell's own options).
 fn options() -> SessionOptions {
@@ -104,8 +104,10 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
 /// the content height - the exact amount does not matter, only that
 /// it reaches the end).
 fn giro_con_rotella(f: &mut Finestra, ctx: &Context) -> FullOutput {
-    let mut eventi = vec![Event::PointerMoved(Pos2::new(500.0, 350.0))];
-    for _ in 0..150 {
+    let mut eventi = vec![Event::PointerMoved(Pos2::new(500.0, 520.0))];
+    // The rows grew with the two-line cells of the mockup table:
+    // sixty of them need ~2600 px of scroll to reach the last one.
+    for _ in 0..600 {
         eventi.push(Event::MouseWheel {
             unit: MouseWheelUnit::Point,
             delta: Vec2::new(0.0, -7.0),
@@ -157,7 +159,9 @@ fn the_long_list_scrolls_under_a_fixed_header() {
         .collect();
     session.add_paths(&percorsi).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.scegli_layout(Layout::SingleScreen);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi_visibili(&out);
@@ -201,7 +205,9 @@ fn the_columns_keep_the_nwg_slots() {
     let lungo = d.docx("documento-con-un-nome-veramente-lungo-che-trabocca-la-colonna.docx");
     session.add_paths(&[corto, lungo]).expect("the add plans");
     let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.scegli_layout(Layout::SingleScreen);
     let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
     giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
     let testi = testi_visibili(&out);
@@ -212,12 +218,13 @@ fn the_columns_keep_the_nwg_slots() {
         .map(|(_, r)| r.left())
         .collect();
     assert_eq!(slot_stato.len(), 2, "two planned rows carry the status");
-    // ...in the nwg slot: the Document column is 280 px wide, the
-    // Status column starts right after it (panel margin ~8 px +
-    // spacing ~8 px), well before 330.
+    // ...in its slot: the mockup table carries the two-line document
+    // cell (name + folder below), so the Status column starts after
+    // the card padding and the wrapped header - the law is that a
+    // long name cannot PUSH it.
     for x in &slot_stato {
         assert!(
-            *x < 330.0,
+            *x < 560.0,
             "the Status column stays in its slot even with the long name (x = {x})"
         );
     }
@@ -225,15 +232,33 @@ fn the_columns_keep_the_nwg_slots() {
         (slot_stato[0] - slot_stato[1]).abs() < 0.5,
         "both rows share the same column slot"
     );
-    // And the long name itself is cut at the Document column edge.
+    // And the long name itself is cut at the Document column edge:
+    // the truncated galley is narrower than the whole name (478 px at
+    // the test screen) and sits inside its slot.
     let nome_lungo = testi
         .iter()
-        .find(|(t, _)| t.starts_with("documento-con-un-nome"))
-        .expect("the long name is painted");
+        .find(|(t, _)| t.starts_with("documento-con-un"))
+        .unwrap_or_else(|| {
+            eprintln!("VISIBILI: {testi:?}");
+            panic!("the long name is painted")
+        });
     assert!(
-        nome_lungo.1.width() <= 300.0,
+        nome_lungo.1.width() < 470.0,
         "the long name is cut at the column edge (width = {})",
         nome_lungo.1.width()
+    );
+    // The FULL path below the name (the user's review, 29 nov 2026):
+    // the parent directory of the file, cut in the middle when the
+    // slot is narrow - the head and the tail stay.
+    let percorsi: Vec<&String> = testi
+        .iter()
+        .map(|(t, _)| t)
+        .filter(|t| t.contains('\u{2026}') && (t.contains('\\') || t.contains('/')))
+        .collect();
+    assert_eq!(
+        percorsi.len(),
+        2,
+        "both rows speak the full path under the name, middle-ellipsized: {percorsi:?}"
     );
 }
 
@@ -256,45 +281,75 @@ fn rettangoli_pieni(o: &FullOutput) -> Vec<(Rect, Color32)> {
 }
 
 #[test]
-fn the_scrollbar_of_the_long_list_is_solid_and_visible_at_rest() {
-    // The reviser's report on the real window (20 nov 2026): «la
-    // grafica comincia ad essere pulita ma lo scroll è sparito». The
-    // sonda (TMP\t15w\sonda-scrollbar.txt) measured WHY: egui 0.32
-    // defaults to the FLOATING scroll style - 1.6 px wide, fully
-    // transparent at rest (`dormant_handle_opacity: 0.0`), a pop-up
-    // bar that only appears while the pointer rides it. The law: the
-    // scrollbar of the list is SOLID and ALWAYS visible - a filled
-    // handle at least 4 px wide stands on the right edge of the
-    // list, in a color that is not the panel background, on EVERY
-    // theme (the reviser runs Chiaro).
+fn the_list_wears_a_floating_bar_at_the_census_width() {
+    // The census 06: the row cells span the FULL card width (913.64
+    // inner over a 915.64 card - a solid scrollbar would eat 9.4 of
+    // them), so the list's bar FLOATS: it allocates no width, the
+    // columns keep their census measure - and the handle is VISIBLE
+    // (the user's voce 12: «la barra non c'è e quindi a prima vista
+    // sembra statica»). The reviser's T15w law (a visible handle
+    // that speaks the zone text color) and the census measure agree
+    // at last: the law is componenti::legge_barra_elenco.
     let d = Scratch::new("scrollbar");
     let percorsi: Vec<_> = (0..60)
         .map(|i| d.docx(&format!("doc-{i:02}.docx")))
         .collect();
-    for theme in ThemeId::ALL {
-        let mut session = Session::new(options());
-        session.add_paths(&percorsi).expect("the add plans");
-        let mut f = Finestra::nuova(session, theme);
-        let ctx = Context::default();
-        giro(&mut f, &ctx);
-        let out = giro(&mut f, &ctx);
-        let pannello = Tavolozza::di(theme).schermo_bg;
-        // The handle stands in the right-edge band of the list (the
-        // screen is 1000 px wide, the list ends at the right edge).
-        let bordo = rettangoli_pieni(&out)
-            .into_iter()
-            .filter(|(r, _)| {
-                r.left() > 930.0 && r.top() > 60.0 && r.top() < 640.0 && r.height() > 50.0
-            })
-            .collect::<Vec<_>>();
-        let maniglia = bordo
-            .iter()
-            .filter(|(r, c)| r.width() >= 4.0 && c.a() > 0 && *c != pannello)
-            .collect::<Vec<_>>();
-        assert!(
-            !maniglia.is_empty(),
-            "the scrollbar of {theme:?} is solid and visible at rest (panel {pannello:?}, \
-             right-edge rects: {bordo:?})"
-        );
-    }
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the add plans");
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.scegli_layout(Layout::SingleScreen);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    // The bar's appearance is animated (`animate_bool_responsive`):
+    // a headless pass has no clock, so the passes carry one - three
+    // of them, 100 ms apart, let the show animation complete (in the
+    // real window the bar fades in within ~100 ms of the overflow).
+    let mut orologio = 0.0_f64;
+    let mut passo = |f: &mut Finestra, ctx: &Context| -> FullOutput {
+        orologio += 0.1;
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+            time: Some(orologio),
+            ..Default::default()
+        };
+        ctx.run(raw, |ctx| f.giro(ctx))
+    };
+    let _ = passo(&mut f, &ctx);
+    let _ = passo(&mut f, &ctx);
+    let out = passo(&mut f, &ctx);
+    // The handle stands on the right edge of the list: a narrow
+    // filled rect, not the panel color, always visible at rest (the
+    // floating law keeps 0.6 of opacity dormant).
+    let pannello = gui::tema::Token::di(ThemeId::Dark, gui::tema::Tinta::Cool).bg;
+    let attesa = gui::tema::Token::di(ThemeId::Dark, gui::tema::Tinta::Cool).faint;
+    let bordo = rettangoli_pieni(&out)
+        .into_iter()
+        .filter(|(r, _)| r.left() > 560.0 && r.top() > 60.0 && r.top() < 640.0 && r.height() > 12.0)
+        .collect::<Vec<_>>();
+    let maniglia = bordo
+        .iter()
+        .filter(|(r, c)| r.width() >= 4.0 && r.width() <= 12.0 && c.a() > 0 && *c != pannello)
+        .collect::<Vec<_>>();
+    assert!(
+        maniglia.iter().any(|(_, c)| *c == attesa),
+        "the handle speaks the faint token at full opacity (visible on the card): {maniglia:?}"
+    );
+    // The scroll itself is NOT gone: the rows overflow the fold and
+    // the wheel still brings the last one home.
+    let testi = testi_visibili(&out);
+    assert!(
+        testi.iter().any(|(t, _)| t == "doc-00.docx"),
+        "the first row is above the fold"
+    );
+    assert!(
+        !testi.iter().any(|(t, _)| t == "doc-59.docx"),
+        "the last row starts below the fold"
+    );
+    giro_con_rotella(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = testi_visibili(&out);
+    assert!(
+        testi.iter().any(|(t, _)| t == "doc-59.docx"),
+        "the wheel brings the last row into view (the list scrolls)"
+    );
 }

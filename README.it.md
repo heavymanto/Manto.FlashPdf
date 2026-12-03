@@ -5,8 +5,10 @@
       <h3>Conversione DOCX → PDF a velocità nativa, con output comparabile a LibreOffice</h3>
       <p>
         <img src="https://img.shields.io/badge/115%C3%97-PI%C3%99%20VELOCE%20DI%20LIBREOFFICE-e3b341?style=for-the-badge" alt="115x più veloce di LibreOffice" />
+        <img src="https://img.shields.io/badge/PER%20DOCUMENTO-20%20MILLISECONDI-e3b341?style=for-the-badge" alt="20 millisecondi per documento" />
         <img src="https://img.shields.io/badge/50%20SU%2050-COMPARABILI%20RASTER-e3b341?style=for-the-badge" alt="50 documenti su 50 raster-comparabili" />
         <img src="https://img.shields.io/badge/OUTPUT-DETERMINISTICO%20AL%20BYTE-e3b341?style=for-the-badge" alt="output deterministico al byte" />
+        <img src="https://img.shields.io/badge/GUI-RIDESIGNATA%202026-e3b341?style=for-the-badge" alt="GUI ridesignata nel 2026" />
         <img src="https://img.shields.io/badge/UNSAFE-ZERO-brightgreen?style=for-the-badge" alt="zero unsafe" />
       </p>
       <p>
@@ -17,6 +19,7 @@
       <p>
         <a href="#download"><img src="https://img.shields.io/badge/%F0%9F%94%BD-DOWNLOAD-007ec6?style=flat-square" alt="Download" /></a>
         <a href="#quickstart"><img src="https://img.shields.io/badge/%F0%9F%94%A7-QUICKSTART-007ec6?style=flat-square" alt="Quickstart" /></a>
+        <a href="docs/MANUAL.it.md"><img src="https://img.shields.io/badge/%F0%9F%93%96-MANUALE-007ec6?style=flat-square" alt="Manuale" /></a>
         <a href="#architettura-una-pipeline-tredici-crate"><img src="https://img.shields.io/badge/%E2%9A%99%EF%B8%8F-ARCHITETTURA-007ec6?style=flat-square" alt="Architettura" /></a>
         <a href="#sviluppo"><img src="https://img.shields.io/badge/%F0%9F%A7%AA-SVILUPPO-007ec6?style=flat-square" alt="Sviluppo" /></a>
         <a href="README.md"><img src="https://img.shields.io/badge/%F0%9F%87%AC%F0%9F%87%A7-READ%20IT%20IN%20ENGLISH-007ec6?style=flat-square" alt="Read it in English" /></a>
@@ -39,7 +42,7 @@
 
 **Converte documenti Word in PDF in circa 20 millisecondi per documento — 115× più veloce di LibreOffice sullo stesso corpus — con un output misurabilmente comparabile, pagina per pagina, a quello di LibreOffice.**
 
-Un convertitore DOCX → PDF scritto in Rust da zero, disponibile come **CLI**, **GUI desktop**, **DLL nativa** e (presto) **pacchetto NuGet** — quattro accessi, un solo motore.
+Un convertitore DOCX → PDF scritto in Rust da zero, disponibile come **CLI**, **GUI desktop**, **DLL nativa** e (presto) **pacchetto NuGet** — quattro accessi, un solo motore. La finestra è stata ridesignata nel 2026 attorno a un census di design misurato: calma, dark-first, due layout, italiano e inglese — la velocità del terminale con la comodità di un'app da scrivania.
 
 | `MantoConvertPdf-CLI` — nel terminale | `MantoConvertPdf-GUI` — in una finestra |
 |:---:|:---:|
@@ -93,16 +96,41 @@ Una macchina di banco, un corpus di documenti, LibreOffice 26.2 come golden mast
 
 Nulla di tutto questo è un'impressione: ogni affermazione è una riga di report generata da uno script, le baseline sono congelate, e una modifica che peggiora anche un solo documento non viene integrata. Stesso input, PDF byte-identico — nessun timestamp, nessuna data nascosta, nessun `unsafe` nel prodotto.
 
+**Come nascono i numeri.** Il comportamento dei documenti Word è stato imparato nel modo onesto: misurato black-box contro LibreOffice, mai letto dal suo codice. Ogni documento del corpus viene convertito da entrambi, renderizzato in immagini e confrontato pagina per pagina — la comparazione raster che conta il badge. I tempi arrivano dalla stessa macchina di banco, stesso corpus, LibreOffice 26.2 in batch come riferimento. E ogni regola che il motore rispetta — la spezzatura di riga, la spaziatura, le tabelle, la sostituzione dei font — è scritta in [`docs/regole/`](docs/regole/), ciascuna una misura, non un'ipotesi.
+
 ## Quattro accessi, un solo motore
 
 | Accesso | Cosa ottieni |
 |---|---|
 | **`MantoConvertPdf-CLI.exe`** | Conversione mono-documento e batch: cartelle, glob, `--recursive`, `--merge`, `--report` (JSON), `--jobs`, `--dry-run`, `--overwrite`. Codici di uscita: 0 ok, 1 fallimenti di conversione, 2 errore d'uso. |
-| **`MantoConvertPdf-GUI.exe`** | App desktop (egui/eframe): lista file con filtro live, stato per conversione, impostazioni live, interfaccia inglese/italiana, temi chiaro/scuro. |
+| **`MantoConvertPdf-GUI.exe`** | App desktop (egui/eframe): due layout — la procedura guidata passo-passo e la vista a schermata singola — lista file con filtro live, impostazioni di output live, avanzamento per documento, riepilogo con il report dei fallback; interfaccia italiano/inglese, temi chiaro/scuro. |
 | **`mantoconvert.dll`** | ABI C (`cdylib`) per l'embedding da qualunque linguaggio che parli C. |
 | **Pacchetto NuGet** | Previsto — vedi la [roadmap](#roadmap). |
 
 Il motore converte **senza Word né LibreOffice installati** sulla macchina; la cascata dei font scende dai font del documento ai font di sistema fino a un set OFL distribuito col prodotto (Carlito/Caladea/Liberation).
+
+## La GUI: due layout, un solo motore
+
+**La ridesignata del 2026.** L'intera finestra è stata ricostruita attorno a un census di design misurato: ogni porta, tile e colonna parla una regola, non un pixel copiato a mano. Il risultato è un'interfaccia calma e dark-first — tema chiaro e italiano a un clic di distanza — che non si mette in mezzo e lascia parlare i numeri: le tile segnano i millisecondi reali di ogni documento che atterra.
+
+La finestra parla due layout, a un clic di distanza nella barra del titolo:
+
+| Passo-passo — la corsa guidata | Schermata singola — tutto insieme |
+|:---:|:---:|
+| <img src="docs/img/gui-01-drop.png" alt="Passo-passo: la zona di drop con Aggiungi documenti e Aggiungi cartella" /> | <img src="docs/img/gui-06-single.png" alt="Schermata singola: la lista dei documenti, il pannello di output e la conversione dal vivo condividono una sola finestra" /> |
+
+**Passo-passo** accompagna la corsa:
+
+| 1 · Trascina i documenti | 2 · Converti | 3 · Riepilogo |
+|:---:|:---:|:---:|
+| <img src="docs/img/gui-02-review.png" alt="La revisione: la lista dei file col filtro e il pannello di output — un PDF per documento o un PDF unico, destinazione, sovrascrittura" /> | <img src="docs/img/gui-04-converting.png" alt="La conversione: le tile con tempo trascorso e media per documento, e le righe appena convertite" /> | <img src="docs/img/gui-05-summary.png" alt="Il riepilogo: i totali, l'apertura della cartella di output, i motivi di fallback e i documenti più lenti" /> |
+
+Rivedi la lista e le opzioni di output — un PDF per documento o un PDF unico di merge, cartella di destinazione, sovrascrittura — poi converti con l'avanzamento per documento dal vivo, e atterra su un riepilogo col report dei fallback e la classifica dei documenti più lenti.
+
+**Schermata singola** è la vista fitta: lista file con filtro live, impostazioni di output e corsa condividono una sola finestra — avvia la conversione e continua a lavorare sulla lista; il piède tiene il totale dal vivo.
+
+Ogni scelta dei pannelli è una bandiera della CLI travestita (`--merge`, `--overwrite`, la cartella di destinazione): la GUI guida lo stesso identico motore, alla stessa velocità di millisecondi-per-documento — le tile segnano i tempi reali di ogni documento che atterra. Italiano e inglese, chiaro e scuro, un eseguibile portabile.
+
 
 ## Cosa è supportato
 

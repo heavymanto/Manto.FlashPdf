@@ -1,0 +1,4 @@
+hash f64eef31e8e52200
+mesh 58
+vertici 14234
+indici 37500

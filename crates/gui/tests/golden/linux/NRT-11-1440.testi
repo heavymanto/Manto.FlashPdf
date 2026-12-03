@@ -1,0 +1,120 @@
+46.00 859.00 Completed · 1,248 PDFs in 0.62 s
+1324.41 857.50 New batch
+1161.00 857.50 Convert again
+989.72 857.50 Open output folder
+833.03 857.50 Export report
+50.00 16.00 MantoFlashPdf
+182.12 16.50 Step by step
+277.72 16.50 Single screen
+1186.59 16.50 EN
+41.00 84.00 Documents
+41.00 101.00 1,248
+41.00 135.00 4.9 KB
+403.66 84.00 Converted
+403.66 101.00 1,248
+475.91 109.00  / 1,248
+766.31 84.00 Elapsed
+766.31 101.00 0.62
+824.12 109.00  s
+766.31 135.00 8 worker threads
+1132.97 84.00 Avg per document
+1132.97 101.00 3.9
+1176.31 109.00  ms
+1132.97 135.00 14 with fallback
+1135.00 200.50 Output
+1135.00 235.00 Mode
+1174.00 271.50 One PDF per document
+1174.00 290.00 Keeps each file name
+1174.00 339.50 One merged PDF
+1174.00 358.00 All documents, in list order
+1135.00 402.00 Destination
+1147.09 437.00 D:\Archivio\PDF\2026
+1326.28 438.50 Choose…
+1135.00 483.00 Existing files
+1163.00 508.00 Overwrite existing PDFs
+1163.00 526.00 If off, files with the same name are skipped
+1163.00 568.00 Clear destination folder first
+1163.00 586.00 Old PDFs go to the Recycle Bin
+73.00 203.00 Add documents
+227.97 203.00 Add folder
+341.94 203.50 All 1,248
+420.75 203.50 Done 1,234
+514.88 203.50 Fallback 14
+608.12 203.50 Queued 0
+41.00 250.50 Document
+446.00 250.50 Status
+648.78 250.50 Time
+710.00 250.50 Fallback reasons
+41.00 284.50 Relazione_tecnica_impianto_B.docx
+41.00 300.50 /tmp/manto-single-done-single-…/Archivio\Progetti\Impianto B
+459.00 292.00 Done
+628.72 292.00 19.0 ms
+710.00 292.00 Font substitution: Calibri → Carlito
+41.00 335.00 Capitolato_lavori_2026.docx
+41.00 351.00 /tmp/manto-single-done-single-done/Archivio\Progetti
+459.00 342.50 Done
+628.72 342.50 16.0 ms
+710.00 342.50 Font substitution: Calibri → Carlito
+41.00 385.00 Manuale_operativo_rev7.docx
+41.00 401.00 /tmp/manto-single-done-single-done/Archivio\Qualità
+459.00 392.50 Done
+635.72 392.50 9.0 ms
+710.00 392.50 Font substitution: Calibri → Carlito
+41.00 435.00 Offerta_cliente_Neri_v2.docx
+41.00 451.00 /tmp/manto-single-done-single-done/Archivio\Offerte
+459.00 442.50 Done
+635.72 442.50 8.0 ms
+710.00 442.50 Font substitution: Calibri → Carlito
+41.00 485.00 Verbale_cda_settembre.docx
+41.00 501.00 /tmp/manto-single-done-single-done/Archivio\Verbali
+459.00 492.50 Done
+635.72 492.50 6.0 ms
+710.00 492.50 Font substitution: Calibri → Carlito
+41.00 535.00 Scheda_prodotto_X200.docx
+41.00 551.00 /tmp/manto-single-done-single-done/Archivio\Prodotti
+459.00 542.50 Done
+635.72 542.50 6.0 ms
+710.00 542.50 Font substitution: Calibri → Carlito
+41.00 585.00 Report_qualità_Q3.docx
+41.00 601.00 /tmp/manto-single-done-single-done/Archivio\Qualità
+459.00 592.50 Done
+635.72 592.50 5.0 ms
+710.00 592.50 Font substitution: Calibri → Carlito
+41.00 635.00 Procedura_acquisti_rev3.docx
+41.00 651.00 /tmp/manto-single-done-single-done/Archivio\Procedure
+459.00 642.50 Done
+635.72 642.50 5.0 ms
+710.00 642.50 Font substitution: Calibri → Carlito
+41.00 685.00 Contratto_manutenzione_2026.docx
+41.00 701.00 /tmp/manto-single-done-single-done/Archivio\Contratti\2026
+459.00 692.50 Done
+635.72 692.50 4.0 ms
+710.00 692.50 Embedded OLE chart rasterized
+41.00 735.00 Circolare_interna_11.docx
+41.00 751.00 /tmp/manto-single-done-single-done/Archivio\Comunicazioni
+459.00 742.50 Done
+635.72 742.50 4.0 ms
+710.00 742.50 Embedded OLE chart rasterized
+41.00 785.00 Planimetria_sede_note.docx
+41.00 801.00 /tmp/manto-single-done-single-done/Archivio\Progetti\Sede
+459.00 792.50 Done
+635.72 792.50 4.0 ms
+710.00 792.50 Embedded OLE chart rasterized
+41.00 835.00 Listino_prezzi_2026.docx
+41.00 851.00 /tmp/manto-single-done-single-done/Archivio\Offerte
+459.00 842.50 Done
+635.72 842.50 4.0 ms
+710.00 842.50 Embedded OLE chart rasterized
+41.00 885.00 Verbale_collaudo_linea_3.docx
+41.00 901.00 /tmp/manto-single-done-single-done/Archivio\Verbali
+459.00 892.50 Done
+635.72 892.50 3.0 ms
+710.00 892.50 Unsupported field code
+41.00 935.00 Nota_spese_ottobre.docx
+41.00 951.00 /tmp/manto-single-done-single…one/Archivio\Amministrazione
+459.00 942.50 Done
+635.72 942.50 3.0 ms
+710.00 942.50 Unsupported field code
+931.00 203.50 Filter by name…
+931.00 203.50 
+550.09 848.00 Same documents, different view. Switch back anytime.

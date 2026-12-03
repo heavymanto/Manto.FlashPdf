@@ -28,14 +28,24 @@ use crate::lang::Lang;
 
 // --- window and action row ---
 
-/// The window title: the product name (T14c).
-pub const TITLE: &str = "MantoConvertPdf";
+/// The window title: the product name (T14c) - the one key of
+/// §3.1 (app_name).
+pub const TITLE: &str = "MantoFlashPdf";
+
+/// The product name (§3.1 of the agent instructions): ONE key, read
+/// by the title bar, the About popover and the window title - never
+/// written by hand elsewhere. The repository, the crates and the
+/// binary keep their current names (the full rename is a separate,
+/// post-merge operation of the user).
+pub fn app_name() -> &'static str {
+    "MantoFlashPdf"
+}
 
 /// The window title with the product name and its version (T15h):
 /// the version is single-sourced - the workspace package version,
 /// the same one the Producer writes into the PDFs.
 pub fn window_title() -> String {
-    concat!("MantoConvertPdf ", env!("CARGO_PKG_VERSION")).to_owned()
+    format!("{} {}", app_name(), env!("CARGO_PKG_VERSION"))
 }
 
 // --- status line colors (D5) ---
@@ -75,6 +85,20 @@ pub fn plural(count: usize, one: &str, many: &str) -> String {
     } else {
         format!("{count} {many}")
     }
+}
+
+/// The thousands format of the census («1,248»): Rust integers
+/// speak raw, the mockups group every three digits.
+pub fn migliaia(n: usize) -> String {
+    let grezzo = n.to_string();
+    let mut gruppo = String::new();
+    for (i, carattere) in grezzo.chars().enumerate() {
+        if i > 0 && (grezzo.len() - i).is_multiple_of(3) {
+            gruppo.push(',');
+        }
+        gruppo.push(carattere);
+    }
+    gruppo
 }
 
 // --- the catalog ---
@@ -157,71 +181,305 @@ impl Catalog {
         )
     }
 
-    // --- the settings popup (T15m) ---
+    // --- the chrome of the title bar (UX03, §3/§9) ---
 
-    /// The tooltip of the gear button.
-    pub fn settings_tip(&self) -> &'static str {
-        self.pick(
-            "Language, theme and button style: they apply as you change them. OK saves, Cancel goes back.",
-            "Lingua, tema e stile dei pulsanti: si applicano al cambio. OK salva, Annulla torna indietro.",
-        )
+    /// The name of the wizard layout.
+    pub fn layout_step_by_step(&self) -> &'static str {
+        self.pick("Step by step", "Passo per passo")
     }
 
-    /// The title of the settings popup.
-    pub fn settings_title(&self) -> &'static str {
-        self.pick("Settings", "Impostazioni")
+    /// The name of the single-screen layout.
+    pub fn layout_single_screen(&self) -> &'static str {
+        self.pick("Single screen", "Schermata unica")
     }
 
-    /// The label of the language row.
-    pub fn settings_language(&self) -> &'static str {
-        self.pick("Language:", "Lingua:")
+    /// The first step of the wizard indicator (§3).
+    pub fn step_documents(&self) -> &'static str {
+        self.pick("Documents", "Documenti")
     }
 
-    /// The label of the theme row.
-    pub fn settings_theme(&self) -> &'static str {
-        self.pick("Theme:", "Tema:")
+    /// The second step of the wizard indicator.
+    pub fn step_convert(&self) -> &'static str {
+        self.pick("Convert", "Converti")
     }
 
-    /// The label of the button-style row (T15-icone).
-    pub fn settings_buttons(&self) -> &'static str {
-        self.pick("Button style:", "Stile pulsanti:")
+    /// The third step of the wizard indicator.
+    pub fn step_summary(&self) -> &'static str {
+        self.pick("Summary", "Riepilogo")
     }
 
-    /// The name of the written style, for the settings combo
-    /// (T15-icone).
-    pub fn settings_style_text(&self) -> &'static str {
-        self.pick("Text", "Testo")
+    // --- the Single screen (UX04, §6) ---
+
+    /// The Documents tile.
+    pub fn metric_documents(&self) -> &'static str {
+        self.pick("Documents", "Documenti")
     }
 
-    /// The name of the icon style, for the settings combo
-    /// (T15-icone).
-    pub fn settings_style_icons(&self) -> &'static str {
-        self.pick("Icons", "Icone")
+    /// The Converted tile.
+    pub fn metric_converted(&self) -> &'static str {
+        self.pick("Converted", "Convertiti")
     }
 
-    /// The localized name of a theme, for the settings combo (T15m,
-    /// extended to the six MantoPad themes in T15q): the combo speaks
-    /// the language it is opened in. The four terminal themes keep
-    /// the MantoPad names.
-    pub fn settings_theme_name(&self, theme: crate::temi::term::ThemeId) -> &'static str {
-        use crate::temi::term::ThemeId;
-        match theme {
-            ThemeId::Night => self.pick("Night", "Blu"),
-            ThemeId::Debian => self.pick("Debian", "Debian"),
-            ThemeId::Console => self.pick("Console", "Console"),
-            ThemeId::Minimal => self.pick("Minimal", "Minimal"),
-            ThemeId::Dark => self.pick("Dark", "Scuro"),
-            ThemeId::Light => self.pick("Light", "Chiaro"),
+    /// The Elapsed tile.
+    pub fn metric_elapsed(&self) -> &'static str {
+        self.pick("Elapsed", "Tempo trascorso")
+    }
+
+    /// The Avg per document tile.
+    pub fn metric_avg(&self) -> &'static str {
+        self.pick("Avg per document", "Media per documento")
+    }
+
+    /// The All pill of the status filter.
+    pub fn pill_all(&self) -> &'static str {
+        self.pick("All", "Tutti")
+    }
+
+    /// The Fallback pill of the status filter.
+    pub fn pill_fallback(&self) -> &'static str {
+        self.pick("Fallback", "Fallback")
+    }
+
+    /// The label of a status pill (Done, Queued and Failed speak the
+    /// row statuses of the catalog).
+    pub fn pill(&self, filtro: crate::stato::FiltroStato) -> &'static str {
+        use crate::stato::FiltroStato;
+        match filtro {
+            FiltroStato::All => self.pill_all(),
+            FiltroStato::Done => self.row_done(),
+            FiltroStato::Fallback => self.pill_fallback(),
+            FiltroStato::Queued => self.row_pending(),
+            FiltroStato::Failed => self.row_failed(),
         }
     }
 
-    /// The confirm button: the only path that applies.
-    pub fn settings_ok(&self) -> &'static str {
+    /// The not-applicable value of a tile (the em dash).
+    pub fn non_applicabile(&self) -> &'static str {
+        "—"
+    }
+
+    // --- the Output panel and the bottom bar (UX04b, §5.2/§6.5) ---
+
+    /// The title of the Output panel.
+    pub fn output_title(&self) -> &'static str {
+        self.pick("Output", "Uscita")
+    }
+
+    /// The Mode caption.
+    pub fn output_mode(&self) -> &'static str {
+        self.pick("Mode", "Modalità")
+    }
+
+    /// The per-document mode card.
+    pub fn output_per_doc(&self) -> &'static str {
+        self.pick("One PDF per document", "Un PDF per documento")
+    }
+
+    /// The per-document card description.
+    pub fn output_per_doc_desc(&self) -> &'static str {
+        self.pick("Keeps each file name", "Mantiene i nomi dei file")
+    }
+
+    /// The merged mode card.
+    pub fn output_merged(&self) -> &'static str {
+        self.pick("One merged PDF", "Un unico PDF unito")
+    }
+
+    /// The merged card description.
+    pub fn output_merged_desc(&self) -> &'static str {
+        self.pick(
+            "All documents, in list order",
+            "Tutti i documenti, in ordine di elenco",
+        )
+    }
+
+    /// The Destination caption.
+    pub fn output_destination(&self) -> &'static str {
+        self.pick("Destination", "Destinazione")
+    }
+
+    /// The same-folder destination value.
+    pub fn output_same_folder(&self) -> &'static str {
+        self.pick(
+            "Same folder as each document",
+            "Stessa cartella di ogni documento",
+        )
+    }
+
+    /// The Choose… door.
+    pub fn action_choose(&self) -> &'static str {
+        self.pick("Choose…", "Scegli…")
+    }
+
+    /// The Existing files caption.
+    pub fn existing_title(&self) -> &'static str {
+        self.pick("Existing files", "File esistenti")
+    }
+
+    /// The overwrite flag.
+    pub fn existing_overwrite(&self) -> &'static str {
+        self.pick("Overwrite existing PDFs", "Sovrascrivi i PDF esistenti")
+    }
+
+    /// The overwrite flag description.
+    pub fn existing_overwrite_desc(&self) -> &'static str {
+        self.pick(
+            // The census text (screens 02/06/07): the long sentence.
+            "If off, files with the same name are skipped",
+            "Se disattivo, i file con lo stesso nome vengono saltati",
+        )
+    }
+
+    /// The clear flag.
+    pub fn existing_clear(&self) -> &'static str {
+        self.pick(
+            "Clear destination folder first",
+            "Svuota prima la cartella di destinazione",
+        )
+    }
+
+    /// The clear flag description.
+    pub fn existing_clear_desc(&self) -> &'static str {
+        self.pick(
+            "Old PDFs go to the Recycle Bin",
+            "I vecchi PDF vanno nel Cestino",
+        )
+    }
+
+    /// The disabled note of the clear flag (§8.1).
+    pub fn existing_clear_disabled(&self) -> &'static str {
+        self.pick(
+            // The census text (screen 07 JSON): the long note beside
+            // the info circle.
+            "Not available when PDFs are saved next to their documents. Choose a separate destination folder to use it.",
+            "Non disponibile quando i PDF vengono salvati accanto ai documenti. Scegli una cartella di destinazione separata per usarlo.",
+        )
+    }
+
+    /// The engine line of the empty bar (§6.5).
+    pub fn status_ready_engine(&self, versione: &str) -> String {
+        format!(
+            "{} · {} {versione}",
+            self.pick("Ready", "Pronto"),
+            self.pick("engine", "motore")
+        )
+    }
+
+    /// The list summary of the ready bar: "3 documents".
+    pub fn bottom_documents(&self, n: usize) -> String {
+        match n {
+            1 => self.pick("1 document", "1 documento").to_owned(),
+            n => format!("{} {}", migliaia(n), self.pick("documents", "documenti")),
+        }
+    }
+
+    /// The Completed word of the done bar (§6.5).
+    pub fn bottom_completed(&self) -> &'static str {
+        self.pick("Completed", "Completato")
+    }
+
+    /// The done bar counts: "3 PDFs in 0.5 s".
+    pub fn bottom_pdfs(&self, n: usize, secondi: &str) -> String {
+        match n {
+            1 => format!("1 {} {secondi}", self.pick("PDF in", "PDF in")),
+            n => format!(
+                "{} {} {secondi}",
+                migliaia(n),
+                self.pick("PDFs in", "PDF in")
+            ),
+        }
+    }
+
+    /// The Open output folder door.
+    pub fn action_open_output(&self) -> &'static str {
+        self.pick("Open output folder", "Apri cartella di output")
+    }
+
+    /// The New batch door.
+    pub fn action_new_batch(&self) -> &'static str {
+        self.pick("New batch", "Nuovo lotto")
+    }
+
+    /// The converting right door of the bar (§6.5): the non-clickable
+    /// primary that speaks the percentage.
+    pub fn bottom_converting(&self, percen: u32) -> String {
+        format!("{} · {percen}%", self.pick("Converting", "Conversione"))
+    }
+
+    /// The Convert door of the bar (§6.5): "Convert 12 documents".
+    pub fn action_convert_n(&self, n: usize) -> String {
+        match n {
+            1 => self
+                .pick("Convert 1 document", "Converti 1 documento")
+                .to_owned(),
+            n => format!(
+                "{} {} {}",
+                self.pick("Convert", "Converti"),
+                migliaia(n),
+                self.pick("documents", "documenti")
+            ),
+        }
+    }
+
+    /// The tooltip of the sun (a light window offers the dark theme).
+    pub fn theme_to_dark(&self) -> &'static str {
+        self.pick("Switch to dark theme", "Passa al tema scuro")
+    }
+
+    /// The tooltip of the moon (a dark window offers the light one).
+    pub fn theme_to_light(&self) -> &'static str {
+        self.pick("Switch to light theme", "Passa al tema chiaro")
+    }
+
+    /// The version row of the About popover.
+    pub fn about_version(&self, versione: &str) -> String {
+        format!("{} {versione}", self.pick("Version", "Versione"))
+    }
+
+    /// The description of the About popover.
+    pub fn about_description(&self) -> &'static str {
+        self.pick(
+            "Converts Word documents to PDF locally, with a Rust engine built for large batches.",
+            "Converte documenti Word in PDF in locale, con un motore Rust pensato per grandi lotti.",
+        )
+    }
+
+    /// The license row of the About popover.
+    pub fn about_license(&self) -> &'static str {
+        self.pick("License", "Licenza")
+    }
+
+    /// The source row of the About popover.
+    pub fn about_source(&self) -> &'static str {
+        self.pick("Source code", "Codice sorgente")
+    }
+
+    /// The third-party row of the About popover.
+    pub fn about_third_party(&self) -> &'static str {
+        self.pick("Third-party licenses", "Licenze di terze parti")
+    }
+
+    /// The view-switch toast (§7).
+    pub fn toast_view_switch(&self) -> &'static str {
+        self.pick(
+            "Same documents, different view. Switch back anytime.",
+            "Stessi documenti, vista diversa. Puoi tornare quando vuoi.",
+        )
+    }
+
+    /// The dismiss button of the toast.
+    pub fn toast_dismiss(&self) -> &'static str {
+        self.pick("Dismiss", "Chiudi")
+    }
+
+    /// The confirm button of the message popup (the old settings OK,
+    /// renamed: the settings popup is gone).
+    pub fn ok(&self) -> &'static str {
         self.pick("OK", "OK")
     }
 
-    /// The dismiss button: the draft is thrown away.
-    pub fn settings_cancel(&self) -> &'static str {
+    /// The generic cancel label (the confirm dialogs of §8).
+    pub fn cancel(&self) -> &'static str {
         self.pick("Cancel", "Annulla")
     }
 
@@ -449,8 +707,9 @@ impl Catalog {
     /// comma in Italian).
     pub fn elapsed_seconds(&self, ms: u64) -> String {
         match self.lang {
-            Lang::En => format!("{:.1} s", ms as f64 / 1000.0),
-            Lang::It => format!("{:.1} s", ms as f64 / 1000.0).replace('.', ","),
+            // Two decimals: the census (screen 04) reads «0.41 s».
+            Lang::En => format!("{:.2} s", ms as f64 / 1000.0),
+            Lang::It => format!("{:.2} s", ms as f64 / 1000.0).replace('.', ","),
         }
     }
 
@@ -596,5 +855,563 @@ impl Catalog {
             "The conversion process is not responding: restart the application.",
             "Il processo di conversione non risponde: riavvia l'applicazione.",
         )
+    }
+
+    // --- the wizard (UX05, section 5) ---
+
+    /// The Back door of the navigation bar.
+    pub fn nav_back(&self) -> &'static str {
+        self.pick("Back", "Indietro")
+    }
+
+    /// The Next door of the navigation bar.
+    pub fn nav_next(&self) -> &'static str {
+        self.pick("Next", "Avanti")
+    }
+
+    /// The Back door of the summary: returns to the review.
+    pub fn nav_back_to_list(&self) -> &'static str {
+        self.pick("Back to list", "Torna all'elenco")
+    }
+
+    /// The title of the drop zone (section 5.1).
+    pub fn drop_title(&self) -> &'static str {
+        self.pick("Drop Word documents here", "Trascina qui i documenti Word")
+    }
+
+    /// The invitation under the title of the drop zone.
+    pub fn drop_subtitle(&self) -> &'static str {
+        self.pick(
+            // The hyphen (not the em dash): the census text of
+            // screen 01 speaks "engine - thousands" and the wider
+            // dash would push the wrap past the census box.
+            "Single files or whole folders. Everything is converted locally by the Rust engine - thousands of .docx in a few seconds.",
+            "Singoli file o intere cartelle. Tutto viene convertito in locale dal motore Rust - migliaia di .docx in pochi secondi.",
+        )
+    }
+
+    /// The note at the foot of the review list.
+    pub fn drop_more(&self) -> &'static str {
+        self.pick(
+            "Drop more files or folders anywhere in this window to add them.",
+            "Trascina altri file o cartelle in qualsiasi punto di questa finestra per aggiungerli.",
+        )
+    }
+
+    /// The Add more door of the review header.
+    pub fn add_more(&self) -> &'static str {
+        self.pick("Add more", "Aggiungi altri")
+    }
+
+    /// The Clear all door of the review header.
+    pub fn clear_all(&self) -> &'static str {
+        self.pick("Clear all", "Svuota elenco")
+    }
+
+    /// The hover text of the remove door of a row.
+    pub fn remove_tip(&self) -> &'static str {
+        self.pick("Remove from list", "Rimuovi dall'elenco")
+    }
+
+    /// The subfolders checkbox of the drop zone (the full sentence of
+    /// the spec, section 5.1).
+    pub fn include_subfolders(&self) -> &'static str {
+        self.pick(
+            "Include subfolders when adding a folder",
+            "Includi le sottocartelle quando aggiungi una cartella",
+        )
+    }
+
+    /// The placeholder of the filter field of the review.
+    pub fn filter_placeholder(&self) -> &'static str {
+        self.pick("Filter by name\u{2026}", "Filtra per nome\u{2026}")
+    }
+
+    /// The Folder column of the review table.
+    pub fn col_folder(&self) -> &'static str {
+        self.pick("Folder", "Cartella")
+    }
+
+    /// The Size column of the review table.
+    pub fn col_size(&self) -> &'static str {
+        self.pick("Size", "Dimensione")
+    }
+
+    /// The subtitle of the review header: the folders and the total
+    /// size. With no folder input only the size speaks.
+    pub fn list_subtitle(&self, cartelle: usize, dimensione: &str) -> String {
+        if cartelle == 0 {
+            dimensione.to_owned()
+        } else {
+            format!(
+                "{} \u{00B7} {dimensione}",
+                plural(cartelle, "folder", "folders")
+            )
+        }
+    }
+
+    /// A byte size as the review speaks it (UX05: the Size column
+    /// and the header subtitle).
+    pub fn formato_dimensione(bytes: u64) -> String {
+        const KB: f64 = 1024.0;
+        const MB: f64 = 1024.0 * 1024.0;
+        let valore = bytes as f64;
+        if valore < KB {
+            format!("{bytes} bytes")
+        } else if valore < MB {
+            let kb = valore / KB;
+            if kb < 10.0 {
+                format!("{kb:.1} KB")
+            } else {
+                format!("{kb:.0} KB")
+            }
+        } else {
+            let mb = valore / MB;
+            if mb < 10.0 {
+                format!("{mb:.1} MB")
+            } else {
+                format!("{mb:.0} MB")
+            }
+        }
+    }
+
+    /// The hint of the navigation bar when there is nothing to do.
+    pub fn add_to_continue(&self) -> &'static str {
+        self.pick(
+            "Add documents to continue",
+            "Aggiungi documenti per continuare",
+        )
+    }
+
+    /// The note beside the Cancel door of the converting step.
+    pub fn stopping_note(&self) -> &'static str {
+        self.pick(
+            "Stopping keeps the PDFs already written",
+            "Interrompere mantiene i PDF gi\u{00E0} scritti",
+        )
+    }
+
+    /// The auto-advance note of the converting step.
+    pub fn auto_next(&self) -> &'static str {
+        // C3 (CLAUDE 14:17): the text changed with the tooltip law.
+        self.pick(
+            "Opens automatically when the conversion finishes",
+            "Si apre automaticamente al termine della conversione",
+        )
+    }
+
+    /// The Remaining metric of the converting card.
+    pub fn metric_remaining(&self) -> &'static str {
+        self.pick("Remaining", "Restante")
+    }
+
+    /// The With-fallback metric of the converting card.
+    pub fn metric_with_fallback(&self) -> &'static str {
+        self.pick("With fallback", "Con fallback")
+    }
+
+    /// The busy word of the single-screen status bar when the worker
+    /// count is known (census 06: «Converting with 8 threads…»).
+    pub fn status_converting_threads(&self, n: u8) -> String {
+        format!(
+            "{} {n} {}",
+            self.pick("Converting with", "Conversione con"),
+            self.pick("threads\u{2026}", "thread\u{2026}")
+        )
+    }
+
+    /// The estimate mark of the Remaining metric.
+    pub fn approx(&self, testo: &str) -> String {
+        // The census 06 (01/12/2026): the tilde, not the almost-equal.
+        format!("~ {testo}")
+    }
+
+    /// The title of the Just converted card.
+    pub fn live_title(&self) -> &'static str {
+        self.pick("Just converted", "Appena convertiti")
+    }
+
+    /// The completion line of the summary hero.
+    pub fn summary_complete(&self) -> &'static str {
+        self.pick("Conversion complete", "Conversione completata")
+    }
+
+    /// The headline of the summary hero: the PDFs and the time. The
+    /// count speaks the thousands format of the census («1,248»).
+    pub fn summary_pdfs(&self, n: usize) -> String {
+        format!("{} {}", migliaia(n), self.pick("PDFs", "PDF"))
+    }
+
+    /// The "in" that joins the PDFs and the time of the headline.
+    pub fn summary_in(&self) -> &'static str {
+        self.pick("in", "in")
+    }
+
+    /// The saved-to line of the summary hero.
+    pub fn summary_saved_to(&self, percorso: &str, modo: &str) -> String {
+        format!(
+            "{} {percorso} \u{00B7} {modo}",
+            self.pick("Saved to", "Salvato in")
+        )
+    }
+
+    /// The bare "documents" word of the converting headline (the
+    /// mockup: "812 of 1,248 documents").
+    /// The «of» of the progress headline ("812 of 1,248 documents").
+    pub fn of_word(&self) -> &'static str {
+        self.pick("of", "su")
+    }
+
+    pub fn documents_word(&self) -> &'static str {
+        self.pick("documents", "documenti")
+    }
+
+    /// The lead of the converting "Saving to" line (the mockup
+    /// paints the path mono in the text color).
+    pub fn saving_to_lead(&self) -> &'static str {
+        self.pick("Saving to ", "Salvataggio in ")
+    }
+
+    /// The lead word of the saved-to line (the mockup paints the
+    /// path mono in the text color between two muted runs).
+    pub fn summary_saved_to_lead(&self) -> &'static str {
+        self.pick("Saved to ", "Salvato in ")
+    }
+
+    /// The tail (the dot and the mode) of the saved-to line.
+    pub fn summary_saved_to_tail(&self, modo: &str) -> String {
+        format!(" \u{00B7} {modo}")
+    }
+
+    /// The Convert again door of the summary bar.
+    pub fn convert_again(&self) -> &'static str {
+        self.pick("Convert again", "Riconverti")
+    }
+
+    /// The Export report door of the summary bar (RB-6: the export
+    /// function waits for the backend - the door paints quiet).
+    pub fn action_export_report(&self) -> &'static str {
+        self.pick("Export report", "Esporta report")
+    }
+
+    // --- the existing-files law (UX06, section 8) ---
+
+    /// The title of the clear-destination modal (§8.2).
+    pub fn confirm_clear_title(&self) -> &'static str {
+        self.pick(
+            "Clear destination folder?",
+            "Svuotare la cartella di destinazione?",
+        )
+    }
+
+    /// The body of the clear-destination modal: the real count, what
+    /// happens, what is never touched.
+    pub fn confirm_clear_body(&self, n: usize) -> String {
+        format!(
+            "{} {}",
+            self.confirm_clear_lead(n),
+            self.confirm_clear_tail()
+        )
+    }
+
+    /// The bold lead of the §8.2 body (the mockup paints the count
+    /// in the text color, the rest muted).
+    pub fn confirm_clear_lead(&self, n: usize) -> String {
+        format!("{} {}", n, self.pick("PDF files", "file PDF"))
+    }
+
+    /// The muted tail of the §8.2 body.
+    pub fn confirm_clear_tail(&self) -> &'static str {
+        self.pick(
+            " will be moved to the Recycle Bin before converting. Subfolders and other file types are not touched.",
+            " verranno spostati nel Cestino prima di convertire. Le sottocartelle e gli altri tipi di file non vengono toccati.",
+        )
+    }
+
+    /// The confirming door of the clear-destination modal.
+    pub fn confirm_clear_ok(&self) -> &'static str {
+        self.pick("Clear and convert", "Svuota e converti")
+    }
+
+    /// The bin line of the summary hero (§5.4): speaks only when the
+    /// bin was used.
+    pub fn summary_trashed(&self, n: usize) -> String {
+        format!(
+            "{} {}",
+            n,
+            self.pick(
+                "old PDFs moved to the Recycle Bin before converting",
+                "vecchi PDF spostati nel Cestino prima di convertire",
+            )
+        )
+    }
+
+    /// A failed move to the Recycle Bin.
+    pub fn msg_bin_failed(&self, errore: &str) -> String {
+        format!(
+            "{}\n{errore}",
+            self.pick(
+                "The PDFs could not be moved to the Recycle Bin:",
+                "Impossibile spostare i PDF nel Cestino:"
+            )
+        )
+    }
+
+    // --- the details of the summary (UX07, section 5.4) ---
+
+    /// The title of the fallback reasons card.
+    pub fn summary_fallback_reasons(&self) -> &'static str {
+        self.pick("Fallback reasons", "Motivi di fallback")
+    }
+
+    /// The link of the fallback card: walks to the filtered list.
+    pub fn summary_show_n(&self, n: usize) -> String {
+        format!(
+            "{} {}",
+            self.pick("Show", "Mostra"),
+            plural(n, "document", "documents")
+        )
+    }
+
+    /// The title of the slowest documents card.
+    pub fn summary_slowest(&self) -> &'static str {
+        self.pick("Slowest documents", "Documenti più lenti")
+    }
+
+    // --- the converting screen (mockup wizard-2) ---
+
+    /// The headline of the progress hero: "812 of 1,248 documents".
+    pub fn converting_headline(&self, fatti: usize, totale: usize) -> String {
+        format!(
+            "{} {} {} {}",
+            fatti,
+            self.pick("of", "su"),
+            totale,
+            self.pick("documents", "documenti")
+        )
+    }
+
+    /// The "Live" word of the Just converted header.
+    pub fn live_word(&self) -> &'static str {
+        self.pick("Live", "In diretta")
+    }
+
+    /// The title of the fallback card DURING the run.
+    pub fn fallback_so_far(&self) -> &'static str {
+        self.pick("Fallback so far", "Fallback finora")
+    }
+
+    /// The threads sub-line (RB-2: the count waits for the backend -
+    /// the em dash speaks). The census reads «8 worker threads»:
+    /// the count leads.
+    pub fn worker_threads(&self, threads: &str) -> String {
+        format!(
+            "{threads} {}",
+            self.pick("worker threads", "thread di lavoro")
+        )
+    }
+
+    /// The slowest sub-line of the Avg tile on the summary
+    /// (census 05: «Slowest 18.6 ms»).
+    pub fn slowest_inline(&self, ms: u128) -> String {
+        format!("{} {:.1} ms", self.pick("Slowest", "Più lento"), ms as f64)
+    }
+
+    /// The static detail of a fallback feature (census 05: the
+    /// right-aligned note of each reason row). The engine cannot
+    /// name the actual fonts yet (RB-7): the copy speaks the
+    /// typical case, empty for unknown features.
+    pub fn fallback_detail(&self, feature: &str) -> &'static str {
+        match feature {
+            "Font substitution" => self.pick(
+                "Calibri \u{2192} Carlito, Cambria \u{2192} Caladea",
+                "Calibri \u{2192} Carlito, Cambria \u{2192} Caladea",
+            ),
+            "Embedded object rasterized" => self.pick("OLE charts, Visio", "Grafici OLE, Visio"),
+            "Unsupported field code" => self.pick(
+                "Rendered as last cached value",
+                "Renderizzato con l'ultimo valore in cache",
+            ),
+            _ => "",
+        }
+    }
+
+    /// The reason word of a fallback row in the single list (census
+    /// 06: the feature spoken the way the user reads it, the
+    /// substituted fonts named for the substitution).
+    pub fn list_fallback_reason(&self, feature: &str) -> String {
+        match feature {
+            "Font substitution" => self
+                .pick(
+                    "Font substitution: Calibri \u{2192} Carlito",
+                    "Sostituzione font: Calibri \u{2192} Carlito",
+                )
+                .to_owned(),
+            "Embedded object rasterized" => self
+                .pick(
+                    "Embedded OLE chart rasterized",
+                    "Grafico OLE incorporato rasterizzato",
+                )
+                .to_owned(),
+            altro => altro.to_owned(),
+        }
+    }
+
+    /// The "0 failed" sub-line of the With-fallback tile.
+    pub fn failed_zero(&self) -> &'static str {
+        self.pick("0 failed", "0 falliti")
+    }
+
+    // --- the §8.3 Clear-list modal (census 09) ---
+
+    /// The title of the Clear-list modal (census 09: «Remove 1,248
+    /// documents from the list?»).
+    pub fn confirm_remove_title(&self, n: usize) -> String {
+        format!(
+            "{} {} {}",
+            self.pick("Remove", "Rimuovere"),
+            migliaia(n),
+            self.pick("documents from the list?", "documenti dall'elenco?")
+        )
+    }
+
+    /// The lead of the Clear-list body: what happens to the list.
+    pub fn confirm_remove_lead(&self) -> &'static str {
+        self.pick(
+            "The list is emptied and you go back to step 1. ",
+            "L'elenco viene svuotato e torni al passo 1. ",
+        )
+    }
+
+    /// The bold reassurance of the Clear-list body: the disk is safe.
+    pub fn confirm_remove_bold(&self) -> &'static str {
+        self.pick(
+            "Files on disk are not touched",
+            "I file su disco non vengono toccati",
+        )
+    }
+
+    /// The tail of the Clear-list body.
+    pub fn confirm_remove_tail(&self) -> &'static str {
+        self.pick(
+            ": nothing is deleted or moved.",
+            ": niente viene cancellato o spostato.",
+        )
+    }
+
+    /// The confirming door of the Clear-list modal (census 09).
+    pub fn confirm_remove_go(&self) -> &'static str {
+        self.pick("Remove from list", "Rimuovi dall'elenco")
+    }
+
+    // --- the moving modal (census 10) ---
+
+    /// The primary of the moving modal (census 10: «Moving to Recycle
+    /// Bin…» - the door is NOT clickable while the move runs).
+    pub fn moving_title(&self) -> &'static str {
+        self.pick(
+            "Moving to Recycle Bin\u{2026}",
+            "Sposto nel cestino\u{2026}",
+        )
+    }
+
+    /// The tail of the moving progress line (census 10: «… moved ·
+    /// Esc is disabled until it finishes»).
+    pub fn moving_esc_note(&self) -> &'static str {
+        self.pick(
+            "Esc is disabled until it finishes",
+            "Esc \u{E8} disattivato fino alla fine",
+        )
+    }
+
+    // --- the merge notices and the report (the user's review, 1 dic 2026) ---
+
+    /// The merge notice when some documents failed but the merged
+    /// PDF was written with the converted ones.
+    pub fn msg_merge_partial(&self, uniti: usize, falliti: usize) -> String {
+        match self.lang {
+            Lang::En => format!(
+                "The merged PDF contains {} {}. {} did not convert and {} not in it.",
+                migliaia(uniti),
+                if uniti == 1 { "document" } else { "documents" },
+                migliaia(falliti),
+                if falliti == 1 { "is" } else { "are" }
+            ),
+            Lang::It if falliti == 1 => format!(
+                "Il PDF unito contiene {} documenti. 1 non ha convertito e non \u{E8} incluso.",
+                migliaia(uniti)
+            ),
+            Lang::It => format!(
+                "Il PDF unito contiene {} documenti. {} non hanno convertito e non sono inclusi.",
+                migliaia(uniti),
+                migliaia(falliti)
+            ),
+        }
+    }
+
+    /// The merge notice when nothing converted: no merged PDF.
+    pub fn msg_merge_none(&self, falliti: usize) -> String {
+        match self.lang {
+            Lang::En => format!(
+                "None of the {} documents converted: the merged PDF was not written. See the reasons in the list.",
+                migliaia(falliti)
+            ),
+            Lang::It => format!(
+                "Nessuno dei {} documenti ha convertito: il PDF unito non \u{E8} stato creato. I motivi sono nell'elenco.",
+                migliaia(falliti)
+            ),
+        }
+    }
+
+    /// The write failure of the saved report.
+    pub fn msg_report_failed(&self, errore: &str) -> String {
+        match self.lang {
+            Lang::En => format!("The report was not saved: {errore}"),
+            Lang::It => format!("Il report non \u{E8} stato salvato: {errore}"),
+        }
+    }
+
+    /// The CSV header of the conversion report: the PIPE divides -
+    /// the commas and the semicolons live inside the descriptions
+    /// (the user's review, 01/12/2026).
+    pub fn report_csv_header(&self) -> String {
+        match self.lang {
+            Lang::En => "n|file|status|ms|note".to_owned(),
+            Lang::It => "n|file|stato|ms|nota".to_owned(),
+        }
+    }
+
+    /// The totals row of the CSV report.
+    pub fn report_csv_totals(&self, convertiti: usize, falliti: usize, fallback: usize) -> String {
+        match self.lang {
+            Lang::En => format!(
+                "totals|{} converted|{} failed|{} with fallback",
+                migliaia(convertiti),
+                migliaia(falliti),
+                migliaia(fallback)
+            ),
+            Lang::It => format!(
+                "totali|{} convertiti|{} falliti|{} con fallback",
+                migliaia(convertiti),
+                migliaia(falliti),
+                migliaia(fallback)
+            ),
+        }
+    }
+
+    /// The merge row of the CSV report.
+    pub fn report_csv_merged(&self, file: &str, documenti: usize, pagine: usize) -> String {
+        match self.lang {
+            Lang::En => format!(
+                "merge|{file}|{} documents|{} pages",
+                migliaia(documenti),
+                migliaia(pagine)
+            ),
+            Lang::It => format!(
+                "unione|{file}|{} documenti|{} pagine",
+                migliaia(documenti),
+                migliaia(pagine)
+            ),
+        }
     }
 }

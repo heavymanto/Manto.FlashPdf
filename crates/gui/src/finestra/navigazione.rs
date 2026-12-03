@@ -1,0 +1,454 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! The wizard bottom navigation bar and the step indicator.
+
+use super::*;
+
+impl Finestra {
+    pub(super) fn barra_di_navigazione(&mut self, ui: &mut egui::Ui, ctx: &Context) {
+        let passo = self.passo_corrente();
+        // The left door (census 3.1: 44 tall, the chevron LEFT with
+        // 17 of air) - C1: the FIRST step paints NO
+        // Back door at all («le porte che non fanno niente sono
+        // rumore», the user's own note); the cancellation of the run
+        // stays disabled behind RB-3.
+        if !matches!(passo, PassoWizard::Uno) {
+            let (testo_back, back_abilitato, torna_indietro) = match passo {
+                PassoWizard::Uno => (self.tr.nav_back(), false, false),
+                PassoWizard::Revisione => (self.tr.nav_back(), true, true),
+                // TODO(backend): RB-3 - the run cancellation is not in
+                // the batch yet, the door stays disabled.
+                PassoWizard::Conversione => (self.tr.cancel(), false, false),
+                PassoWizard::Riepilogo => (self.tr.nav_back_to_list(), true, true),
+            };
+            // R5: the door by rules (pad 17, the chevron left).
+            let porta_back = self.porta(
+                ui,
+                Porta {
+                    sinistra: Some(tratto::chevron_sinistra),
+                    bordo: Some(self.token.strong),
+                    attiva: back_abilitato,
+                    ..Porta::barra(
+                        "3.1",
+                        testo_back,
+                        self.token.card,
+                        if back_abilitato {
+                            self.token.text
+                        } else {
+                            self.token.faint
+                        },
+                    )
+                },
+            );
+            if porta_back.clicked() && torna_indietro {
+                match passo {
+                    PassoWizard::Revisione => self.torna_al_passo_uno(),
+                    PassoWizard::Riepilogo => self.torna_alla_revisione(),
+                    _ => {}
+                }
+            }
+            ui.add_space(12.0);
+        }
+        // The state of the step, muted.
+        let riepilogo = match passo {
+            PassoWizard::Uno => self.tr.status_ready_engine(self.versione_parlata()),
+            PassoWizard::Revisione => {
+                let destinazione = match &self.preferenze.destination {
+                    Destinazione::StessaCartella => self.tr.output_same_folder().to_owned(),
+                    Destinazione::Cartella(dir) => dir.to_string_lossy().into_owned(),
+                };
+                format!(
+                    "{} · {} → {destinazione}",
+                    self.tr.bottom_documents(self.session.rows().len()),
+                    if self.preferenze.output == ModoUscita::Merged {
+                        self.tr.output_merged()
+                    } else {
+                        self.tr.output_per_doc()
+                    },
+                )
+            }
+            // §5.4 speaks "Completed at <hh:mm> · <mode>"; the local
+            // clock is not reachable without a new dependency (none
+            // in the graph), so the completion speaks without the
+            // hour - honest over invented.
+            PassoWizard::Riepilogo => format!(
+                "{} · {}",
+                self.tr.bottom_completed(),
+                if self.preferenze.output == ModoUscita::Merged {
+                    self.tr.output_merged()
+                } else {
+                    self.tr.output_per_doc()
+                },
+            ),
+            PassoWizard::Conversione => self.tr.stopping_note().to_owned(),
+        };
+        let _risposta_stato = self.etichetta_stato(
+            ui,
+            &riepilogo,
+            if matches!(passo, PassoWizard::Uno) {
+                "3.1"
+            } else {
+                "3.2"
+            },
+        );
+        // The right cluster: the hint and the primary door.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            match passo {
+                PassoWizard::Uno => {
+                    // The Next door (C1/C2): census 3.2,
+                    // the two-state law - gray on the empty step, the
+                    // soft accent once the list carries documents. The
+                    // hint left the bar (C3): it rides the disabled
+                    // hover as a tooltip.
+                    let abilitato = !self.session.rows().is_empty();
+                    let risposta_next = self.porta_next(ui, abilitato, self.tr.add_to_continue());
+                    crate::finestra::registro::registra("3.2", risposta_next.rect);
+                    crate::finestra::registro::registra(
+                        "3.2.1",
+                        egui::Rect::from_min_size(
+                            egui::pos2(
+                                risposta_next.rect.right() - 33.1,
+                                risposta_next.rect.center().y - 8.05,
+                            ),
+                            egui::vec2(16.1, 16.1),
+                        ),
+                    );
+                    if abilitato && risposta_next.clicked() {
+                        self.torna_alla_revisione();
+                    }
+                }
+                PassoWizard::Revisione => {
+                    // The primary (R5: pad 20, the bolt left, the
+                    // chevron right after a gap of 10).
+                    let testo = self.tr.action_convert_n(self.session.rows().len());
+                    let risposta = self.porta(
+                        ui,
+                        Porta {
+                            forte: true,
+                            sinistra: Some(tratto::fulmine),
+                            destra: Some(tratto::chevron_destra),
+                            lato_icona: 16.0,
+                            gap_destra: 10.0,
+                            pad: 20.0,
+                            ..Porta::barra("3.3", &testo, self.token.accent, self.token.on_accent)
+                        },
+                    );
+                    if risposta.clicked() {
+                        self.converti(ctx);
+                    }
+                }
+                PassoWizard::Conversione => {
+                    // The disabled Next of the converting bar (C3):
+                    // census 3.3, the gray state - the hint rides its
+                    // hover as a tooltip.
+                    let risposta_next = self.porta_next(ui, false, self.tr.auto_next());
+                    crate::finestra::registro::registra("3.3", risposta_next.rect);
+                    crate::finestra::registro::registra(
+                        "3.3.1",
+                        egui::Rect::from_min_size(
+                            egui::pos2(
+                                risposta_next.rect.right() - 33.1,
+                                risposta_next.rect.center().y - 8.05,
+                            ),
+                            egui::vec2(16.1, 16.1),
+                        ),
+                    );
+                }
+                PassoWizard::Riepilogo => {
+                    // R5: the doors of the summary, by rules - right
+                    // to left: New batch (the dark primary, pad 18,
+                    // the plus at a gap of 8), Convert again, Export
+                    // report (RB-6, GUI-side: it saves the report of
+                    // the resolved run).
+                    let batch = self.porta(
+                        ui,
+                        Porta {
+                            forte: true,
+                            sinistra: Some(tratto::piu),
+                            gap_sinistra: 8.0,
+                            pad: 18.0,
+                            ..Porta::barra(
+                                "3.5",
+                                self.tr.action_new_batch(),
+                                self.token.text,
+                                self.token.on_accent,
+                            )
+                        },
+                    );
+                    ui.add_space(12.0);
+                    let ancora = self.porta(
+                        ui,
+                        Porta {
+                            bordo: Some(self.token.strong),
+                            ..Porta::barra(
+                                "3.4",
+                                self.tr.convert_again(),
+                                self.token.card,
+                                self.token.text,
+                            )
+                        },
+                    );
+                    ui.add_space(12.0);
+                    let report = self.porta(
+                        ui,
+                        Porta {
+                            bordo: Some(self.token.border),
+                            ..Porta::barra(
+                                "3.3",
+                                self.tr.action_export_report(),
+                                self.token.field,
+                                self.token.faint,
+                            )
+                        },
+                    );
+                    if batch.clicked() {
+                        self.nuovo_batch();
+                    }
+                    if ancora.clicked() {
+                        self.converti(ctx);
+                    }
+                    if report.clicked() {
+                        let report = self.report_testuale();
+                        self.salva_report(report);
+                    }
+                }
+            }
+        });
+    }
+
+    /// (`Documents`, `Convert`, `Summary`) as circles and connecting
+    /// lines, derived from the phase. Not clickable, an indicator
+    /// only.
+    /// Returns the width of the step group (the title bar sizes its
+    /// side groups around it).
+    pub(super) fn indicatore_dei_passi(&self, ui: &mut egui::Ui) -> f32 {
+        // The zero-based index of the phase: 0 the review, 1 the
+        // conversion, 2 the summary. UX05: the indicator follows the
+        // SCREEN (the manual step of Back included), not the derived
+        // phase alone.
+        let indice = match self.passo_corrente() {
+            PassoWizard::Uno | PassoWizard::Revisione => 0,
+            PassoWizard::Conversione => 1,
+            PassoWizard::Riepilogo => 2,
+        };
+        let passi = [
+            (1, self.tr.step_documents()),
+            (2, self.tr.step_convert()),
+            (3, self.tr.step_summary()),
+        ];
+        // The indicator ADAPTS to the room the bar leaves it: full
+        // on a mockup-wide window (1280), compact on a narrow one,
+        // and bare circles when even the words do not fit - never an
+        // overflow into the right cluster.
+        let stanza = ui.available_width();
+        let (con_parole, lato, connettore, corpo) = if stanza < 280.0 {
+            (false, 16.0, 14.0, 10.0)
+        } else if stanza < 400.0 {
+            (true, 18.0, 16.0, 11.0)
+        } else {
+            // The census stepper: 22 px circles, 32 x 1 connectors,
+            // labels 13 with 7 of gap after the circle (the census
+            // text groups: 22 + 7 + word).
+            (true, 22.0, 32.0, 13.0)
+        };
+        // MEASURE FIRST: the census group (373 wide on screen 01)
+        // rides CENTERED in the free span - a justified or wrapped
+        // label would eat the whole band, so the words are laid out
+        // by hand and a pinned scope owns the exact group rect.
+        // The A1 rule (01/12/2026): the ACTIVE step label speaks
+        // Inter 600 (SemiBold), the others Inter 400 - the bold is
+        // wider, the group re-centers on it.
+        let gallee: Vec<_> = passi
+            .iter()
+            .enumerate()
+            .map(|(i, (_, nome))| {
+                let raggiunto = i <= indice;
+                let famiglia = if i == indice {
+                    egui::FontFamily::Name("Inter-SemiBold".into())
+                } else {
+                    egui::FontFamily::Proportional
+                };
+                galley_semplice(
+                    ui,
+                    nome.to_string(),
+                    egui::FontId::new(corpo, famiglia),
+                    if raggiunto {
+                        self.token.text
+                    } else {
+                        self.token.muted
+                    },
+                )
+            })
+            .collect();
+        let respiro_interno = if con_parole { 8.0 } else { 4.0 };
+        let respiro_esterno = if con_parole { 10.0 } else { 4.0 };
+        let largo_parole: f32 = if con_parole {
+            gallee.iter().map(|g| g.size().x).sum::<f32>()
+                + respiro_interno * passi.len() as f32
+                + lato * passi.len() as f32
+        } else {
+            lato * passi.len() as f32
+        };
+        let largo_gruppo = largo_parole
+            + if passi.len() > 1 {
+                respiro_esterno * 2.0 * (passi.len() - 1) as f32
+                    + connettore * (passi.len() - 1) as f32
+            } else {
+                0.0
+            };
+        let banda = ui.max_rect();
+        let inizio = banda.left() + (banda.width() - largo_gruppo) / 2.0;
+        let rett_gruppo = egui::Rect::from_min_size(
+            egui::pos2(inizio, banda.top()),
+            egui::vec2(largo_gruppo, lato),
+        );
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rett_gruppo)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                // The census rects (the group, the per-step texts,
+                // the circles, the separators) speak the loop
+                // counters.
+                let mut inizio_gruppo = egui::Pos2::ZERO;
+                let mut fine_gruppo = egui::Pos2::ZERO;
+                for (i, (numero, _)) in passi.iter().enumerate() {
+                    if i > 0 {
+                        ui.add_space(respiro_esterno);
+                        // The connecting line: `accent` up to the
+                        // reached step, `strong` after it (census:
+                        // 32 x 1).
+                        let colore = if i <= indice {
+                            self.token.accent
+                        } else {
+                            self.token.strong
+                        };
+                        let (rett, _) = ui
+                            .allocate_exact_size(egui::vec2(connettore, 1.0), egui::Sense::hover());
+                        ui.painter().rect_filled(rett, 0.5_f32, colore);
+                        crate::finestra::registro::registra(
+                            if i == 1 { "1.2.2" } else { "1.2.4" },
+                            rett,
+                        );
+                        ui.add_space(respiro_esterno);
+                    }
+                    // The circle: painted by hand - a Button would
+                    // floor at interact_size (36). A COMPLETED step
+                    // (census 04: 1.2.1.1.1) wears the 12 px stroke
+                    // CHECK, only the CURRENT one speaks its number.
+                    let raggiunto = i <= indice;
+                    let completato = i < indice;
+                    let (rett_c, _) =
+                        ui.allocate_exact_size(egui::vec2(lato, lato), egui::Sense::hover());
+                    let pittore = ui.painter();
+                    if raggiunto {
+                        pittore.rect_filled(rett_c, lato / 2.0, self.token.accent);
+                    } else {
+                        pittore.rect_filled(rett_c, lato / 2.0, self.token.chrome);
+                        pittore.rect_stroke(
+                            rett_c,
+                            lato / 2.0,
+                            egui::Stroke::new(1.0_f32, self.token.strong),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    let colore_numero = if raggiunto {
+                        self.token.on_accent
+                    } else {
+                        self.token.muted
+                    };
+                    if completato {
+                        tratto::spunta(
+                            pittore,
+                            egui::Rect::from_center_size(rett_c.center(), egui::vec2(12.0, 12.0)),
+                            self.token.on_accent,
+                        );
+                        crate::finestra::registro::registra(
+                            match i {
+                                0 => "1.2.1.1.1",
+                                1 => "1.2.3.1.1",
+                                _ => "1.2.5.1.1",
+                            },
+                            egui::Rect::from_center_size(rett_c.center(), egui::vec2(12.0, 12.0)),
+                        );
+                    } else {
+                        let gallea_numero = galley_semplice(
+                            ui,
+                            numero.to_string(),
+                            egui::FontId::new(corpo, egui::FontFamily::Proportional),
+                            colore_numero,
+                        );
+                        pittore.testo_centrato_v(
+                            rett_c.center().x - gallea_numero.size().x / 2.0,
+                            rett_c,
+                            gallea_numero,
+                            colore_numero,
+                        );
+                    }
+                    crate::finestra::registro::registra(
+                        match i {
+                            0 => "1.2.1.1",
+                            1 => "1.2.3.1",
+                            _ => "1.2.5.1",
+                        },
+                        rett_c,
+                    );
+                    if i == 0 {
+                        inizio_gruppo = rett_c.left_top();
+                    }
+                    if con_parole {
+                        ui.add_space(respiro_interno);
+                        // The word: the pre-measured galley, painted
+                        // beside the circle at the census height.
+                        let (rett_t, _) = ui.allocate_exact_size(
+                            egui::vec2(gallee[i].size().x, lato),
+                            egui::Sense::hover(),
+                        );
+                        let colore_parola = if raggiunto {
+                            self.token.text
+                        } else {
+                            self.token.muted
+                        };
+                        ui.painter().galley(
+                            egui::pos2(rett_t.left(), rett_t.center().y - gallee[i].size().y / 2.0),
+                            gallee[i].clone(),
+                            colore_parola,
+                        );
+                        fine_gruppo = egui::pos2(rett_t.right(), rett_c.bottom());
+                        crate::finestra::registro::registra(
+                            match i {
+                                0 => "1.2.1",
+                                1 => "1.2.3",
+                                _ => "1.2.5",
+                            },
+                            egui::Rect::from_min_max(
+                                rett_c.left_top(),
+                                egui::pos2(rett_t.right(), rett_c.bottom()),
+                            ),
+                        );
+                    }
+                }
+                crate::finestra::registro::registra(
+                    "1.2",
+                    egui::Rect::from_min_max(inizio_gruppo, fine_gruppo),
+                );
+            },
+        );
+        largo_gruppo
+    }
+}

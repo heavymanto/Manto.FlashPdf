@@ -1,0 +1,4 @@
+hash d71b28248a853faf
+mesh 14
+vertici 12342
+indici 35232

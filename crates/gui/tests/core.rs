@@ -480,7 +480,7 @@ fn the_finished_line_carries_the_elapsed_time() {
     session.set_run_elapsed(1450);
     let text = session.status_text();
     assert!(
-        text.contains("in 1.4 s"),
+        text.contains("in 1.45 s"),
         "the finished line carries the elapsed time: {text}"
     );
     // A new run starts clean: no stale seconds from the previous one.
@@ -1071,4 +1071,118 @@ fn set_options_shapes_future_folder_adds() {
         .expect("the folder adds again");
     let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, ["a.docx", "c.docx", "a.docx"]);
+}
+
+#[test]
+fn a_row_carries_its_folder_and_its_size() {
+    // UX05 (§5.2): the review table speaks Document, Folder and
+    // Size. The folder is RELATIVE to the folder root that was
+    // dropped ("." for a file that sits in it), the size is the byte
+    // count the file carried at add time. A file added by hand
+    // speaks its parent directory, and no folder input exists.
+    let d = Scratch::new("folder-size");
+    d.docx("plain.docx");
+    d.docx("sub/nested.docx");
+    let mut session = Session::new(SessionOptions {
+        pattern: None,
+        recursive: true,
+        existing: ExistingFiles::Overwrite,
+    });
+    session.add_paths(&[d.as_input()]).expect("the folder adds");
+    assert_eq!(session.folders_count(), 1, "one folder input");
+    let plain = session
+        .rows()
+        .iter()
+        .position(|r| r.name == "plain.docx")
+        .expect("the plain file is a row");
+    let nested = session
+        .rows()
+        .iter()
+        .position(|r| r.name == "nested.docx")
+        .expect("the nested file is a row");
+    assert_eq!(
+        session.row_folder(plain).as_deref(),
+        Some(d.root.to_string_lossy().as_ref()),
+        "a file in the root speaks the FULL root path (the user's review, 29 nov 2026)"
+    );
+    assert_eq!(
+        session.row_folder(nested).as_deref(),
+        Some(d.root.join("sub").to_string_lossy().as_ref()),
+        "the folder speaks the FULL path of the file's directory"
+    );
+    assert_eq!(
+        session.rows()[plain].size,
+        Some(16),
+        "the placeholder seed carries its 16 bytes"
+    );
+    // A file added by hand: no folder input, the parent speaks.
+    let mano = d.docx("solo.docx");
+    session
+        .add_paths(std::slice::from_ref(&mano))
+        .expect("the file adds");
+    assert_eq!(session.folders_count(), 1, "still one folder input");
+    let solo = session
+        .rows()
+        .iter()
+        .position(|r| r.name == "solo.docx")
+        .expect("the hand file is a row");
+    assert_eq!(
+        session.row_folder(solo).as_deref(),
+        Some(d.root.to_string_lossy().as_ref()),
+        "a hand file speaks its parent directory"
+    );
+}
+
+#[test]
+fn a_removed_row_leaves_the_list_and_the_plan() {
+    // UX05 (§5.2): the × of a row removes it from the list. The
+    // removal reaches the INPUT (a refresh cannot resurrect the
+    // file) and the plan. An out-of-range index removes nothing.
+    let d = Scratch::new("remove");
+    let percorsi = [d.docx("a.docx"), d.docx("b.docx"), d.docx("c.docx")];
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("the files add");
+    assert!(session.rimuovi(1), "the middle row removes");
+    let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["a.docx", "c.docx"], "the row left the list");
+    assert_eq!(
+        session.plan().expect("the plan lives").entries.len(),
+        2,
+        "the plan follows the list"
+    );
+    session.refresh().expect("the refresh runs");
+    let names: Vec<&str> = session.rows().iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["a.docx", "c.docx"],
+        "the removed file does not come back with the refresh"
+    );
+    assert!(
+        !session.rimuovi(99),
+        "an out-of-range index removes nothing"
+    );
+    assert_eq!(session.rows().len(), 2, "the list is untouched");
+}
+
+#[test]
+fn a_destination_holding_a_source_refuses_the_clear() {
+    // UX06 (section 8.1): the Clear destination folder first flag is
+    // disabled not only when the PDFs land next to their documents
+    // but also when the chosen destination CONTAINS one of the
+    // source documents - moving the bin over an input would eat the
+    // sources themselves.
+    let d = Scratch::new("dest-sorgente");
+    let dentro = d.docx("dentro.docx");
+    let fuori = d.docx("fuori.docx");
+    let mut session = Session::new(options());
+    session.add_paths(&[dentro, fuori]).expect("the files add");
+    assert!(
+        session.contiene_un_input(&d.root),
+        "the destination folder holds one of the sources"
+    );
+    let altra = Scratch::new("dest-altra");
+    assert!(
+        !session.contiene_un_input(&altra.root),
+        "a foreign folder holds none"
+    );
 }

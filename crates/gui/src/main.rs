@@ -38,8 +38,16 @@ fn main() {
 }
 
 fn run() -> i32 {
+    // The mockup-fidelity loop (the skill, section 5): with the
+    // feature on, --fixture/--theme/--shot paint a screen with the
+    // mockup census and save the screenshot, then close.
+    #[cfg(feature = "mockup")]
+    if let Some(comando) = gui::fixture::leggi_args() {
+        return mockup_run(comando);
+    }
     // The user's language and theme, if they ever chose them: a
-    // missing or broken file is the factory default (English, Dark).
+    // missing or broken file is the factory default (English, follow
+    // the system theme).
     let settings = Settings::load(&Settings::path());
     // The session the window presents (the options the nwg shell
     // built: no filter, no recursion, overwrite on collision).
@@ -48,12 +56,22 @@ fn run() -> i32 {
         recursive: false,
         existing: ExistingFiles::Overwrite,
     });
-    let mut finestra = Finestra::nuova(session, settings.theme);
-    finestra.set_language(settings.lang);
-    finestra.set_stile(settings.stile);
-    // The project icon in the title bar and the taskbar.
+    // A chosen theme is worn as is; a fresh install (no choice yet)
+    // follows the Windows theme when the context already speaks it,
+    // with Dark as the honest fallback (the live follow is UX03, the
+    // title bar owns it).
+    let mut finestra = Finestra::nuova(session, settings.theme.unwrap_or(gui::tema::ThemeId::Dark));
+    // The persisted preferences of the redesign (UX02): language,
+    // collision policy, output mode, destination folder - the theme
+    // is worn above, the tint and the layout speak when their views
+    // arrive.
+    finestra.imposta_preferenze(&settings);
+    // The project icon in the title bar and the taskbar. UX03: the
+    // window drops the system decorations - the chrome is ours
+    // (§3), the resize handles and the drag zone live in the shell.
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_inner_size([1000.0, 700.0])
+        .with_decorations(false)
+        .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([480.0, 320.0])
         .with_title(gui::texts::window_title());
     if let Some(icona) = gui::icona::icona_finestra() {
@@ -67,11 +85,23 @@ fn run() -> i32 {
         "MantoConvertPdf",
         opzioni,
         Box::new(move |cc| {
-            // The icon family is registered BEFORE the first pass
-            // (T15-icone): `set_fonts` becomes active at the start of
-            // the NEXT pass, so a fresh install that wears icons
-            // (from `settings.txt`) can never hit an unbound family.
-            cc.egui_ctx.set_fonts(gui::icone::definizioni());
+            // The fonts are registered BEFORE the first pass (UX01:
+            // Inter, JetBrains Mono and the icon family):
+            // `set_fonts` becomes active at the start of the NEXT
+            // pass, so a fresh install can never hit an unbound
+            // family.
+            cc.egui_ctx.set_fonts(gui::fonti::definizioni());
+            // The system theme, if the context already speaks it and
+            // the user never picked one.
+            if settings.theme.is_none()
+                && let Some(sistema) = cc.egui_ctx.input(|i| i.raw.system_theme)
+            {
+                let tema = match sistema {
+                    eframe::egui::Theme::Light => gui::tema::ThemeId::Light,
+                    eframe::egui::Theme::Dark => gui::tema::ThemeId::Dark,
+                };
+                finestra.set_theme(tema);
+            }
             Ok(Box::new(finestra))
         }),
     ) {
@@ -81,4 +111,96 @@ fn run() -> i32 {
             1
         }
     }
+}
+
+/// The runner of the mockup-fidelity loop: paints the fixture for a
+/// few warm-up frames (the scripted runs resolve meanwhile), asks
+/// the viewport for a screenshot, saves it and closes.
+#[cfg(feature = "mockup")]
+fn mockup_run(comando: gui::fixture::Comando) -> i32 {
+    let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_decorations(false)
+        .with_inner_size([1280.0, 800.0])
+        .with_title(gui::texts::window_title());
+    if let Some(icona) = gui::icona::icona_finestra() {
+        viewport = viewport.with_icon(std::sync::Arc::new(icona));
+    }
+    let opzioni = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+    struct Runner {
+        finestra: gui::finestra::Finestra,
+        percorso: std::path::PathBuf,
+        passi: u32,
+        chiesto: bool,
+    }
+    impl eframe::App for Runner {
+        fn update(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
+            self.finestra.giro(ctx);
+            self.passi += 1;
+            ctx.request_repaint();
+            if !self.chiesto && self.passi >= 30 {
+                ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Screenshot(
+                    eframe::egui::UserData::default(),
+                ));
+                self.chiesto = true;
+            }
+            if self.chiesto {
+                let immagine = ctx.input(|i| {
+                    i.raw.events.iter().find_map(|evento| match evento {
+                        eframe::egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                        _ => None,
+                    })
+                });
+                if let Some(immagine) = immagine {
+                    salva_png(&immagine, &self.percorso);
+                    println!("mockup shot: {}", self.percorso.display());
+                    ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
+                }
+            }
+        }
+    }
+    match eframe::run_native(
+        "MantoConvertPdf",
+        opzioni,
+        Box::new(move |cc| {
+            cc.egui_ctx.set_fonts(gui::fonti::definizioni());
+            // NO zoom: the PerMonitorV2 manifest made the old 2x
+            // HALVE the logical space (640x400) and the shots
+            // drifted from the mockups - the tiles fell under the
+            // fold and the bar overlapped. The shots now speak the
+            // mockup scale, 1:1.
+            let finestra = gui::fixture::finestra(&comando.schema, comando.tema, &cc.egui_ctx);
+            Ok(Box::new(Runner {
+                finestra,
+                percorso: comando.percorso,
+                passi: 0,
+                chiesto: false,
+            }))
+        }),
+    ) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("the mockup window could not start: {e}");
+            1
+        }
+    }
+}
+
+/// The PNG writer of the mockup shots (the png crate already sits in
+/// the graph).
+#[cfg(feature = "mockup")]
+fn salva_png(immagine: &eframe::egui::ColorImage, percorso: &std::path::Path) {
+    let file = std::fs::File::create(percorso).expect("the shot opens");
+    let mut enc = png::Encoder::new(
+        std::io::BufWriter::new(file),
+        immagine.width() as u32,
+        immagine.height() as u32,
+    );
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().expect("the header writes");
+    let bytes: Vec<u8> = immagine.pixels.iter().flat_map(|p| p.to_array()).collect();
+    writer.write_image_data(&bytes).expect("the shot writes");
 }

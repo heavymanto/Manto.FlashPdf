@@ -22,10 +22,15 @@
 
 pub mod core;
 pub mod finestra;
+#[cfg(feature = "mockup")]
+pub mod fixture;
+pub mod fonti;
 pub mod icona;
 
 pub mod icone;
 pub mod lang;
 pub mod settings;
-pub mod temi;
+pub mod stato;
+pub mod tema;
 pub mod texts;
+pub mod tratto;
