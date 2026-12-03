@@ -58,6 +58,20 @@ impl Finestra {
         }
         // The token set of the pass, registered for the popups.
         tema::registra(ctx, &self.token);
+        // The window floor (voce 13), enforced by the shell itself:
+        // the OS resize of an undecorated window does not always
+        // honor the builder's `with_min_inner_size` - when the inner
+        // rect falls below the floor, one InnerSize command lifts it
+        // back (the next pass sees the corrected size and stays
+        // quiet).
+        if let Some(rett) = ctx.input(|i| i.viewport().inner_rect)
+            && (rett.width() < MINIMO_FINESTRA.x - 0.5 || rett.height() < MINIMO_FINESTRA.y - 0.5)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::new(
+                rett.width().max(MINIMO_FINESTRA.x),
+                rett.height().max(MINIMO_FINESTRA.y),
+            )));
+        }
         // The NRT registry: the window itself (census "0").
         registro::registra("0", ctx.screen_rect());
     }
