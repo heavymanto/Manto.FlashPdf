@@ -36,16 +36,20 @@ impl Finestra {
         // level deeper under the list+aside group).
         let base = if single { "2.2.2" } else { "2.2" };
         let rett_pannello = ui.max_rect();
+        // The panel scrollbar law (the voce 12 law, panel edition):
+        // at the 960x640 floor the Output content overflows the
+        // panel height and, bar hidden, the options below the fold
+        // looked GONE (the user's report) - reachable only by a
+        // wheel nobody knows to roll. The floating handle floats
+        // over the census width (no space eaten) and shows itself
+        // when the content overflows. Restored after.
+        let stile_barra = super::componenti::legge_barra_elenco(ui, self.token.faint);
         egui::ScrollArea::vertical()
             .id_salt("pannello-output")
             .animated(false)
             .auto_shrink([false, false])
-            // The census panel spans its FULL width (the
-            // solid-scrollbar law would eat 9.4 of it; the content
-            // fits on the census window - the wheel still scrolls
-            // the stacked variant).
             .scroll_bar_visibility(
-                eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                eframe::egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
             )
             .show(ui, |ui| {
                 let risposta_carta = egui::Frame::NONE
@@ -101,6 +105,7 @@ impl Finestra {
                     });
                 crate::finestra::registro::registra(base, risposta_carta.response.rect);
             });
+        super::componenti::ripristina_barra_elenco(ui, stile_barra);
     }
 
     /// The Mode group of the Output panel (census 2.2.2).
