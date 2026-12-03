@@ -202,12 +202,24 @@ Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and
 
 ## Roadmap
 
-The next features are about the document list in the window:
+**The document list in the window** — the next big one:
 
 - **Drag-and-drop ordering**: rows can be moved with the mouse. With **One merged PDF**, the list order is the page order of the final PDF.
 - **Sort by column**: clicking a header sorts by name, folder or size, ascending or descending.
 - **Resizable columns**: each column's width is set by dragging its edge, with a minimum width so that none disappears.
-- **The C interface**: the `ffi` crate is a placeholder today - the DLL joins the download page the day its ABI lands (few functions, memory owned by the library, no panic across the boundary).
+- **An Options panel**: the output choices and the subfolder setting in one place, saved with your preferences.
+
+**The command line everywhere**:
+
+- **A real font discovery on Linux and macOS**: today those builds see the bundled fonts (Carlito, Caladea, Liberation); the system fonts join them.
+- **The C interface of the DLL**: few functions, memory owned by the library, no panic across the boundary — the day it lands, the DLL rejoins the download page.
+
+**The window on Linux and macOS**: after the font work, the GUI follows.
+
+**Comfort**:
+
+- **External themes**: an optional file, like the language choice — a missing or broken file simply falls back to the built-in theme.
+- **Install scripts**: a command available from any folder, with optional file associations (no admin).
 
 ## License
 

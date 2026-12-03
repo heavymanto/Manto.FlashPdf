@@ -203,11 +203,24 @@ Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e 
 
 ## Roadmap
 
-Le prossime novità riguardano l'elenco dei documenti nella finestra:
+**L'elenco dei documenti nella finestra** — il prossimo progetto grande:
 
 - **Ordine a trascinamento**: le righe si spostano col mouse. Con **Un unico PDF unito** l'ordine dell'elenco è l'ordine delle pagine nel PDF finale.
 - **Ordinamento per colonna**: un clic sull'intestazione ordina per nome, cartella o dimensione, in senso crescente o decrescente.
 - **Colonne ridimensionabili**: la larghezza di ogni colonna si regola trascinandone il bordo, con una larghezza minima perché nessuna sparisca.
+- **Un pannello Options**: le scelte di output e l'opzione sottocartelle in un posto solo, salvate con le tue preferenze.
+
+**La riga di comando ovunque**:
+
+- **Una vera scoperta dei font su Linux e macOS**: oggi quelle build vedono i font incorporati (Carlito, Caladea, Liberation); si aggiungono quelli di sistema.
+- **L'interfaccia C della DLL**: poche funzioni, memoria posseduta dalla libreria, nessun panic oltre il confine — il giorno in cui esiste, la DLL torna nella pagina di download.
+
+**La finestra su Linux e macOS**: dopo il lavoro sui font, segue la GUI.
+
+**Comodità**:
+
+- **Temi esterni**: un file opzionale, come la lingua — un file mancante o rotto ricade semplicemente sul tema incorporato.
+- **Script di installazione**: un comando disponibile da qualunque cartella, con associazioni file opzionali (senza admin).
 
 ## Licenza
 
