@@ -71,6 +71,13 @@ impl Finestra {
                 rett.width().max(MINIMO_FINESTRA.x),
                 rett.height().max(MINIMO_FINESTRA.y),
             )));
+            // egui paints on input only: without this request the
+            // pass that would VERIFY the correction never runs -
+            // the drag's modal loop defers the command, the mouse
+            // goes quiet and the window stayed below the floor (the
+            // user's screenshot: 935 px, right edge clipped). The
+            // request repeats until the rect reads legal again.
+            ctx.request_repaint();
         }
         // The NRT registry: the window itself (census "0").
         registro::registra("0", ctx.screen_rect());
