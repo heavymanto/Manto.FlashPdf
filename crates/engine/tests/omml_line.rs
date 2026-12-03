@@ -274,15 +274,16 @@ fn unsupported_constructs_keep_their_reason_when_the_zone_renders() {
     let zone = concat!(
         r#"<m:oMath>"#,
         r#"<m:r><m:t>a</m:t></m:r>"#,
-        r#"<m:rad><m:deg><m:r><m:t>n</m:t></m:r></m:deg><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
+        r#"<m:bar><m:e><m:r><m:t>n</m:t></m:r></m:e></m:bar>"#,
         r#"</m:oMath>"#,
     );
     let composed = compose(&dir, &paragraph(zone), true);
-    // The zone renders its in-perimeter part, but the radical is out
-    // of the minimum perimeter (R-16 Q1): the construct reason stays
-    // while the zone reason discharges with the render.
+    // The zone renders its in-perimeter part, but the bar is out
+    // of the perimeter (Q1 - DOCX-NEW causa 17 moved m:rad IN):
+    // the construct reason stays while the zone reason discharges
+    // with the render.
     assert_eq!(
         reasons(&composed),
-        vec!["Math(\"m:rad\")@body[0]".to_owned()]
+        vec!["Math(\"m:bar\")@body[0]".to_owned()]
     );
 }

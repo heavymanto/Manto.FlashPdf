@@ -135,15 +135,16 @@ fn zone_keeps_the_honest_math_reason_at_the_host_paragraph() {
 
 #[test]
 fn out_of_perimeter_constructs_reason_once_per_kind() {
-    // Two `m:rad` and one `m:sPre` inside one zone (T29 moved `m:d`,
+    // Two `m:bar` and one `m:phant` inside one zone (T29 moved `m:d`,
     // `m:m`, `m:eqArr`, `m:limLow` and `m:acc` into the perimeter,
-    // T29b moved `m:box` in as a transparent wrapper): the zone
-    // reason plus one reason per construct kind, deduplicated.
+    // T29b moved `m:box` in as a transparent wrapper, DOCX-NEW causa
+    // 17 moved `m:rad` and `m:sPre` in): the zone reason plus one
+    // reason per construct kind, deduplicated.
     let dir = TempDir::new("math-kinds");
     let zone = zone_with(concat!(
-        r#"<m:rad><m:e><m:r><m:t>b</m:t></m:r></m:e></m:rad>"#,
-        r#"<m:sPre><m:sub><m:r><m:t>c</m:t></m:r></m:sub><m:e><m:r><m:t>d</m:t></m:r></m:e></m:sPre>"#,
-        r#"<m:rad><m:e><m:r><m:t>e</m:t></m:r></m:e></m:rad>"#,
+        r#"<m:bar><m:e><m:r><m:t>b</m:t></m:r></m:e></m:bar>"#,
+        r#"<m:phant><m:e><m:r><m:t>c</m:t></m:r></m:e></m:phant>"#,
+        r#"<m:bar><m:e><m:r><m:t>e</m:t></m:r></m:e></m:bar>"#,
     ));
     let body = paragraph(&zone);
     let composed = compose(&dir, &body, None, None);
@@ -151,8 +152,8 @@ fn out_of_perimeter_constructs_reason_once_per_kind() {
         reasons(&composed),
         vec![
             "Math(\"m:oMath\")@body[0]".to_owned(),
-            "Math(\"m:rad\")@body[0]".to_owned(),
-            "Math(\"m:sPre\")@body[0]".to_owned(),
+            "Math(\"m:bar\")@body[0]".to_owned(),
+            "Math(\"m:phant\")@body[0]".to_owned(),
         ],
         "the zone reason first, then one per construct kind in first-encounter order"
     );

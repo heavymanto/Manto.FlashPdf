@@ -720,17 +720,22 @@ fn parse_fld_simple_body(
     Ok(())
 }
 
-/// Parse one `m:oMathPara` (R-16 L9): the wrapper is transparent -
-/// every `m:oMath` child is its own zone on the host paragraph, the
-/// `m:oMathParaPr` properties are a counted no-op (its own `m:jc`
-/// was never sampled, R-16 lacuna 5.5), anything else is unknown
-/// WordprocessingML and keeps the honest `Feature::Other` of the
-/// paragraph level.
+/// Parse one `m:oMathPara` (R-16 L9): the wrapper is transparent in
+/// the TREE - every `m:oMath` child is its own zone on the host
+/// paragraph. DOCX-NEW causa 17 (law L-DISPLAYJC, the errata of the
+/// R-16 lacuna 5.5): the wrapper marks its zones DISPLAY with the
+/// wrapper's justification - the `m:oMathParaPr/m:jc` value
+/// (left/right; center and centerGroup both center), the ECMA
+/// DEFAULT center when nothing is declared (the L6-79 golden
+/// centers every display formula with no jc anywhere; the papers
+/// declare center on all 363 zones).
 fn parse_omath_para(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     paragraph: &mut Paragraph,
 ) -> Result<(), ModelError> {
+    let mut zones: Vec<MathZone> = Vec::new();
+    let mut jc: Option<Alignment> = None;
     loop {
         let event = scanner.next()?;
         let empty = matches!(event, Event::Empty(_));
@@ -740,11 +745,52 @@ fn parse_omath_para(
                 match element.name().as_ref() {
                     "m:oMath" => {
                         let zone = parse_math_zone(scanner, context, empty)?;
-                        attach(paragraph, RunContent::Math(zone));
+                        zones.push(zone);
                     }
                     "m:oMathParaPr" => {
                         context.note_skipped("m:oMathParaPr");
-                        scanner.skip_content(empty)?;
+                        if !empty {
+                            loop {
+                                let event = scanner.next()?;
+                                let empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(element) | Event::Empty(element) => {
+                                        context.count_rsid_attributes(&element);
+                                        match element.name().as_ref() {
+                                            "m:jc" => {
+                                                let value = scanner
+                                                    .attribute(&element, "m:val")?
+                                                    .unwrap_or_default();
+                                                jc = Some(match value.as_str() {
+                                                    "left" => Alignment::Left,
+                                                    "right" => Alignment::Right,
+                                                    // center, centerGroup and anything
+                                                    // unknown: the default.
+                                                    _ => Alignment::Center,
+                                                });
+                                                if !empty {
+                                                    scanner.skip_content(false)?;
+                                                }
+                                            }
+                                            name if is_allowlisted(name) => {
+                                                context.note_skipped(name);
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            _ => {
+                                                scanner.skip_content(empty)?;
+                                            }
+                                        }
+                                    }
+                                    Event::End(element)
+                                        if element.name().as_ref() == "m:oMathParaPr" =>
+                                    {
+                                        break;
+                                    }
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                        }
                     }
                     name if is_allowlisted(name) => {
                         context.note_skipped(name);
@@ -761,6 +807,12 @@ fn parse_omath_para(
             // Whitespace between the zones.
             _ => {}
         }
+    }
+    // L-DISPLAYJC: the ECMA default of the wrapper's justification.
+    let jc = jc.unwrap_or(Alignment::Center);
+    for mut zone in zones {
+        zone.display_jc = Some(jc);
+        attach(paragraph, RunContent::Math(zone));
     }
     Ok(())
 }

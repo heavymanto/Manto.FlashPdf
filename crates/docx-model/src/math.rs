@@ -21,6 +21,8 @@
 //! the sub-layout is an engine box (I-08, T27b) and the emission
 //! lands in T27c. The parser fills the tree; nothing here renders.
 
+use crate::paragraph::Alignment;
+
 /// One OMML math zone (I-02 amendment): the content of one
 /// `m:oMath` element - inline in the host paragraph, which can mix
 /// text and math (measured, R-16 L10). The `m:oMathPara` wrapper is
@@ -36,6 +38,13 @@ pub struct MathZone {
     /// `Feature::Math` reasons at the host paragraph, once per kind
     /// (pattern T21a).
     pub unsupported: Vec<String>,
+    /// DOCX-NEW causa 17 (law L-DISPLAYJC): the display
+    /// justification of an `m:oMathPara`-wrapped zone - `None` on a
+    /// bare inline zone (the T29c graft law unchanged). The ECMA
+    /// default of the wrapper's `m:jc` is CENTER (the L6-79 golden
+    /// centers every display formula with nothing declared); the
+    /// papers declare `m:jc="center"` explicitly on all 363 zones.
+    pub display_jc: Option<Alignment>,
 }
 
 /// One construct of the minimum perimeter (R-16 Q1): the typed OMML
@@ -115,4 +124,36 @@ pub enum MathNode {
     /// above (the combining circumflex by default). The census
     /// counts 121 instances on the papers.
     Acc { base: Vec<MathNode>, chr: String },
+    /// One radical (`m:rad`, DOCX-NEW causa 17): the base with its
+    /// optional degree (`m:deg`; `m:degHide` suppresses it - the
+    /// plain square root). The census counts 4 instances on the
+    /// equation carriers (L6-64/79/81/86).
+    Radical {
+        deg: Option<Vec<MathNode>>,
+        base: Vec<MathNode>,
+    },
+    /// One function (`m:func`, DOCX-NEW causa 17): the upright
+    /// `m:fName` runs inline with the `m:e` argument at the same
+    /// baseline (the synthetic LO probe). The census counts 20
+    /// instances (L6-62/79/80/86).
+    Func {
+        name: Vec<MathNode>,
+        base: Vec<MathNode>,
+    },
+    /// One group character (`m:groupChr`, DOCX-NEW causa 17): the
+    /// stretchy `m:chr` glyph above (`m:pos` top) or below (bot) the
+    /// `m:e` group. One instance on the catalog carrier L6-86.
+    GroupChr {
+        base: Vec<MathNode>,
+        chr: String,
+        pos_top: bool,
+    },
+    /// One pre-script pair (`m:sPre`, DOCX-NEW causa 17): the `m:sub`
+    /// and `m:sup` scripts to the LEFT of the `m:e` base, at script
+    /// size. One instance on the catalog carrier L6-86.
+    SPre {
+        base: Vec<MathNode>,
+        sub: Vec<MathNode>,
+        sup: Vec<MathNode>,
+    },
 }
