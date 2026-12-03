@@ -593,7 +593,7 @@ fn os2_table(spec: &FontSpec) -> Vec<u8> {
     }
     // The OS/2 vendor id is a fixed 4-byte tag: `MRP0` is the
     // historical fixture-internal tag (kept as-is by the
-    // MantoConvertPdf rename - it is not product surface, and any
+    // MantoFlashPdf rename - it is not product surface, and any
     // other length would shift the whole table).
     b.bytes(b"MRP0"); // vendor id
     let mut selection: u16 = 0;

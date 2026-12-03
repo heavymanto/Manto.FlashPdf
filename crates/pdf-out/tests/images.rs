@@ -134,7 +134,7 @@ fn document(pages: Vec<RenderPage>, images: Vec<RenderImageXObject>) -> RenderDo
             title: None,
             author: None,
             subject: None,
-            producer: "MantoConvertPdf test".to_string(),
+            producer: "MantoFlashPdf test".to_string(),
         },
     }
 }

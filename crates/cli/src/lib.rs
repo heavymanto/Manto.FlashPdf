@@ -14,8 +14,8 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! MantoConvertPdf command line library (task T14, interface I-12): the
-//! complete user surface. The single-document form (`MantoConvertPdf-CLI in.docx
+//! MantoFlashPdf command line library (task T14, interface I-12): the
+//! complete user surface. The single-document form (`MantoFlashPdf-CLI in.docx
 //! out.pdf`) keeps the T12/T13 behavior (byte-identical gate); the
 //! batch form - one polymorphic positional plus flags - drives
 //! `batch` (I-09) over one engine. The CLI holds no conversion,
@@ -65,7 +65,7 @@ pub struct Cli {
 /// One of the two forms of the command line (I-12).
 #[derive(Debug, Clone)]
 pub enum Command {
-    /// `MantoConvertPdf-CLI in.docx out.pdf` - unchanged since T12 (the
+    /// `MantoFlashPdf-CLI in.docx out.pdf` - unchanged since T12 (the
     /// byte-identical gate): two positionals, no flags, exit 0/1.
     Single {
         /// The input `.docx`.
@@ -183,7 +183,7 @@ impl UsageError {
         if self.help {
             println!("{}", self.message);
         } else {
-            eprintln!("MantoConvertPdf-CLI: {}", self.message);
+            eprintln!("MantoFlashPdf-CLI: {}", self.message);
         }
     }
 }
@@ -233,7 +233,7 @@ where
             || jobs.is_some();
         if flagged {
             return Err(UsageError::semantic(
-                "the single-document form (MantoConvertPdf-CLI <in.docx> <out.pdf>) takes no flags",
+                "the single-document form (MantoFlashPdf-CLI <in.docx> <out.pdf>) takes no flags",
             ));
         }
         return Ok(Cli {
@@ -323,7 +323,7 @@ where
     let engine = match Engine::new(&engine::EngineOptions::default()) {
         Ok(engine) => engine,
         Err(err) => {
-            eprintln!("MantoConvertPdf-CLI: {err}");
+            eprintln!("MantoFlashPdf-CLI: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -336,12 +336,12 @@ fn run_single(engine: &Engine, input: &Path, output: &Path) -> ExitCode {
         Ok(conversion) => match write_file(output, &conversion.pdf) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
-                eprintln!("MantoConvertPdf-CLI: the output does not write: {err}");
+                eprintln!("MantoFlashPdf-CLI: the output does not write: {err}");
                 ExitCode::FAILURE
             }
         },
         Err(err) => {
-            eprintln!("MantoConvertPdf-CLI: {err}");
+            eprintln!("MantoFlashPdf-CLI: {err}");
             ExitCode::FAILURE
         }
     }
@@ -369,7 +369,7 @@ fn run_batch(engine: &Engine, args: &BatchArgs) -> ExitCode {
         | InputArg::Glob { pattern: text, .. } => match Pattern::new(text) {
             Ok(pattern) => Some(pattern),
             Err(err) => {
-                eprintln!("MantoConvertPdf-CLI: {err}");
+                eprintln!("MantoFlashPdf-CLI: {err}");
                 return ExitCode::from(2);
             }
         },
@@ -421,7 +421,7 @@ fn run_batch(engine: &Engine, args: &BatchArgs) -> ExitCode {
                 BatchError::InvalidRoot(_) | BatchError::InvalidPattern(_) => 2,
                 _ => 1,
             };
-            eprintln!("MantoConvertPdf-CLI: {err}");
+            eprintln!("MantoFlashPdf-CLI: {err}");
             return ExitCode::from(code);
         }
     };
@@ -441,14 +441,14 @@ fn run_batch(engine: &Engine, args: &BatchArgs) -> ExitCode {
     let outcome = match batch::run(engine, &plan, &progress) {
         Ok(outcome) => outcome,
         Err(err) => {
-            eprintln!("MantoConvertPdf-CLI: {err}");
+            eprintln!("MantoFlashPdf-CLI: {err}");
             return ExitCode::FAILURE;
         }
     };
     if let Some(report_path) = &args.report {
         let path = resolve(report_path, &anchor);
         if let Err(err) = report::write(&path, &outcome, &anchor) {
-            eprintln!("MantoConvertPdf-CLI: the report does not write: {err}");
+            eprintln!("MantoFlashPdf-CLI: the report does not write: {err}");
             return ExitCode::FAILURE;
         }
     }
@@ -466,7 +466,7 @@ fn run_batch(engine: &Engine, args: &BatchArgs) -> ExitCode {
 /// The clap command (ADR-0008: Builder API, minimal features).
 fn clap_command() -> clap::Command {
     use clap::Arg;
-    clap::Command::new("MantoConvertPdf-CLI")
+    clap::Command::new("MantoFlashPdf-CLI")
         .about("Convert DOCX to PDF: one file, or a whole batch")
         .arg(
             Arg::new("input")
@@ -479,7 +479,9 @@ fn clap_command() -> clap::Command {
             Arg::new("output")
                 .value_parser(clap::value_parser!(PathBuf))
                 .index(2)
-                .help("The output PDF (single-document form: MantoConvertPdf-CLI <in.docx> <out.pdf>)"),
+                .help(
+                    "The output PDF (single-document form: MantoFlashPdf-CLI <in.docx> <out.pdf>)",
+                ),
         )
         .arg(
             Arg::new("out-dir")

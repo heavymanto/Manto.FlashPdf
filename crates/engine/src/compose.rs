@@ -157,7 +157,7 @@ pub fn glyph_width_units(advance_units: i32, units_per_em: u16) -> u16 {
 /// The fixed producer string (I-07 Q4): the product name and
 /// version, deterministic per build. Engine-internal since T13.
 pub(crate) fn producer() -> String {
-    format!("MantoConvertPdf {}", env!("CARGO_PKG_VERSION"))
+    format!("MantoFlashPdf {}", env!("CARGO_PKG_VERSION"))
 }
 
 /// The placement of one vertAlign run (T12d law, ratified 12 Nov

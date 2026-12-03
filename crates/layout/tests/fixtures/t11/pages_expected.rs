@@ -15,7 +15,7 @@
 // <https://www.gnu.org/licenses/>.
 
 //! The frozen expected page counts of the T11 L3 corpus gate (R-14):
-//! the MantoConvertPdf page count of every document of the gate, with the reason
+//! the MantoFlashPdf page count of every document of the gate, with the reason
 //! when it diverges from the reference count in the golden artifact.
 //! The gate asserts the exact equality of the measured and these
 //! frozen counts, and of their document sets, both directions: a
@@ -34,9 +34,9 @@
 pub struct ExpectedDoc {
     pub tier: &'static str,
     pub id: &'static str,
-    /// The frozen MantoConvertPdf page count of the freeze run.
+    /// The frozen MantoFlashPdf page count of the freeze run.
     pub pages: usize,
-    /// Why MantoConvertPdf differs from the reference page count, when it does
+    /// Why MantoFlashPdf differs from the reference page count, when it does
     /// (`None` when the counts agree).
     pub reason: Option<&'static str>,
 }

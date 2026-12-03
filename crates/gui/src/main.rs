@@ -14,8 +14,8 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! `MantoConvertPdf-GUI.exe` (I-13): the desktop window. The CLI stays
-//! `MantoConvertPdf-CLI.exe` - the two executables are side by side,
+//! `MantoFlashPdf-GUI.exe` (I-13): the desktop window. The CLI stays
+//! `MantoFlashPdf-CLI.exe` - the two executables are side by side,
 //! self-describing, and independent (family naming, reviser decision
 //! 19 nov 2026; no no-args dispatch, pre-T14 decision unchanged).
 //!
@@ -86,7 +86,7 @@ fn run() -> i32 {
         ..Default::default()
     };
     match eframe::run_native(
-        "MantoConvertPdf",
+        "MantoFlashPdf",
         opzioni,
         Box::new(move |cc| {
             // The fonts are registered BEFORE the first pass (UX01:
@@ -166,7 +166,7 @@ fn mockup_run(comando: gui::fixture::Comando) -> i32 {
         }
     }
     match eframe::run_native(
-        "MantoConvertPdf",
+        "MantoFlashPdf",
         opzioni,
         Box::new(move |cc| {
             cc.egui_ctx.set_fonts(gui::fonti::definizioni());

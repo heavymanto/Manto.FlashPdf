@@ -16,7 +16,7 @@
 
 //! L1 tests of the merge amendment of the render contract (task T13,
 //! interface I-07, Q6 ratified 11 Nov 2026): `merge` fuses the
-//! `RenderDocument`s MantoConvertPdf produced in the same batch - pages
+//! `RenderDocument`s MantoFlashPdf produced in the same batch - pages
 //! concatenated in order, font table unified with remapped run
 //! references, document metadata dropped but the producer kept.
 //!
@@ -102,7 +102,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
             title: Some("Source".to_string()),
             author: None,
             subject: None,
-            producer: "MantoConvertPdf test".to_string(),
+            producer: "MantoFlashPdf test".to_string(),
         },
     }
 }
@@ -267,17 +267,17 @@ fn merge_drops_the_document_metadata_but_keeps_the_producer() {
         title: Some("First".to_string()),
         author: Some("A".to_string()),
         subject: Some("S".to_string()),
-        producer: "MantoConvertPdf first".to_string(),
+        producer: "MantoFlashPdf first".to_string(),
     };
     let mut second = one_page_document(11906, &face_b(), 0);
-    second.metadata.producer = "MantoConvertPdf second".to_string();
+    second.metadata.producer = "MantoFlashPdf second".to_string();
 
     let merged = merge(&[first, second]).expect("the two documents merge");
     assert_eq!(merged.metadata.title, None, "no invented title");
     assert_eq!(merged.metadata.author, None);
     assert_eq!(merged.metadata.subject, None);
     assert_eq!(
-        merged.metadata.producer, "MantoConvertPdf first",
+        merged.metadata.producer, "MantoFlashPdf first",
         "the producer of the first document carries over"
     );
 }

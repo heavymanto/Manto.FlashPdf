@@ -118,7 +118,7 @@ fn document(runs: Vec<PlacedRun>) -> RenderDocument {
             title: None,
             author: None,
             subject: None,
-            producer: "MantoConvertPdf test".to_string(),
+            producer: "MantoFlashPdf test".to_string(),
         },
     }
 }

@@ -260,7 +260,7 @@ impl Settings {
             None => String::new(),
         };
         format!(
-            "# MantoConvertPdf settings: language, theme, tint, layout, output and existing-files choices.\n\
+            "# MantoFlashPdf settings: language, theme, tint, layout, output and existing-files choices.\n\
              # Delete this file to return to the defaults (English, follow the system theme).\n\
              lang={}\n\
              {tema}\

@@ -21,7 +21,7 @@
 //! every sectPr and is skipped and counted like the other benign
 //! elements; with an active `w:type` (`lines`, `linesAndChars`,
 //! `snapToChars`) it stays `Feature::Other`, because a live line grid
-//! changes the layout and MantoConvertPdf does not model it (MVP).
+//! changes the layout and MantoFlashPdf does not model it (MVP).
 //!
 //! Evidence behind the amendment (sonda `TMP/t14/passo0/
 //! docgrid-ab-report.txt`): all 102 corpus `w:docGrid` elements carry

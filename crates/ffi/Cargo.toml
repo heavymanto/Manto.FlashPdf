@@ -4,16 +4,16 @@
 
 [package]
 name = "ffi"
-description = "C ABI of the native MantoConvertPdf DLL"
+description = "C ABI of the native MantoFlashPdf DLL"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [lib]
-# The product DLL is `mantoconvert.dll` (the reviewer's decision,
+# The product DLL is `mantoflashpdf.dll` (the reviewer's decision,
 # 12 Nov 2026): the native access point is named after the product.
-name = "mantoconvert"
+name = "mantoflashpdf"
 crate-type = ["cdylib"]
 
 [lints]

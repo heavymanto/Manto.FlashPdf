@@ -15,7 +15,7 @@
 // <https://www.gnu.org/licenses/>.
 
 //! The merge amendment of the render contract (I-07, Q6 ratified
-//! 11 Nov 2026): fuses the render documents MantoConvertPdf produced in the
+//! 11 Nov 2026): fuses the render documents MantoFlashPdf produced in the
 //! same batch into one. Pages concatenate in the input order (the
 //! plan order of I-09), the font table unifies with the run
 //! references remapped, and the document metadata drops except the

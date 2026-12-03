@@ -148,7 +148,7 @@ fn divergence_context(ours: &str, golden: &str) -> String {
         format!("…{context}…")
     };
     format!(
-        "word flow diverges at char {divergence}\n  MantoConvertPdf:    {}\n  golden: {}",
+        "word flow diverges at char {divergence}\n  MantoFlashPdf:    {}\n  golden: {}",
         show(ours),
         show(golden)
     )
@@ -227,7 +227,7 @@ fn assert_sentence_multiset_equal(ours: &str, golden: &str, label: &str) {
         }
     }
     panic!(
-        "{label}: sentence multiset differs ({} missing from MantoConvertPdf, {} extra)\n  \
+        "{label}: sentence multiset differs ({} missing from MantoFlashPdf, {} extra)\n  \
          missing: {missing:?}\n  extra: {extra:?}\n{}",
         missing.len(),
         extra.len(),

@@ -231,7 +231,7 @@ def write_html(summary: dict, html_path: Path,
     c = summary["counts"]
     html = f"""<!doctype html>
 <html lang="it"><head><meta charset="utf-8">
-<title>MantoConvertPdf bench — confronto</title>
+<title>MantoFlashPdf bench — confronto</title>
 <style>
 body {{ font-family: sans-serif; margin: 2rem; }}
 table {{ border-collapse: collapse; }}
@@ -243,7 +243,7 @@ section {{ margin-top: 3rem; }}
 #summary td {{ text-align: right; }}
 #summary td:nth-child(1), #summary td:nth-child(2) {{ text-align: left; }}
 </style></head><body>
-<h1>MantoConvertPdf bench — confronto</h1>
+<h1>MantoFlashPdf bench — confronto</h1>
 <p>generato {summary['generated']} · dpi {summary['dpi']} ·
 soglie identico ≥ {summary['thresholds']['ssim_identico']},
 accettabile ≥ {summary['thresholds']['ssim_accettabile']}</p>

@@ -14,7 +14,7 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! The name of the native DLL (micro-task T14c, the MantoConvertPdf
+//! The name of the native DLL (micro-task T14c, the MantoFlashPdf
 //! rename): the `ffi` crate builds the C ABI of the product as a
 //! `cdylib`, and the artifact name is the product name. The name
 //! lives in the crate manifest, so the pin reads the manifest -
@@ -24,15 +24,15 @@
 //! the artifact is still `ffi.dll`.
 
 #[test]
-fn the_native_dll_is_named_mantoconvert() {
+fn the_native_dll_is_named_mantoflashpdf() {
     let manifest = include_str!("../Cargo.toml");
     assert!(
         manifest.contains("[lib]"),
         "the ffi crate must declare its lib section"
     );
     assert!(
-        manifest.contains("name = \"mantoconvert\""),
-        "the cdylib artifact must be mantoconvert.dll (the product name), \
+        manifest.contains("name = \"mantoflashpdf\""),
+        "the cdylib artifact must be mantoflashpdf.dll (the product name), \
          not the anonymous ffi.dll"
     );
 }
