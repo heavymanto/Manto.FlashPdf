@@ -263,15 +263,18 @@ fn empty_selfclosing_part_is_an_empty_part() {
 
 #[test]
 fn field_in_part_reports_at_the_part_location() {
-    // The part vocabulary carries no fields (T20b): a field inside
-    // a part reports `Feature::Field` located at the part's
-    // canonical name, and a body field without a cached result
-    // (T22c law C1: no `separate`) keeps its own "body" line - the
-    // two never deduplicate (the transparency report stays
-    // per-location).
+    // The part vocabulary carries no live-evaluated fields except
+    // the PAGE/NUMPAGES placeholders (DOCX-NEW causa 16): a body
+    // field without a cached result (T22c law C1: no `separate`)
+    // keeps its own "body" line, the footer's PAGE fldSimple is the
+    // placeholder (no reason) - the two never deduplicate (the
+    // transparency report stays per-location). The footer's
+    // non-evaluable STYLEREF keeps the part frontier.
     let body = r#"<w:p><w:r><w:t>testo</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p><w:sectPr><w:footerReference w:type="default" r:id="rId7"/><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#;
-    let footer =
-        ftr(r#"<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>7</w:t></w:r></w:fldSimple></w:p>"#);
+    let footer = ftr(concat!(
+        r#"<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>7</w:t></w:r></w:fldSimple></w:p>"#,
+        r#"<w:p><w:fldSimple w:instr=" STYLEREF 1 "><w:r><w:t>x</w:t></w:r></w:fldSimple></w:p>"#,
+    ));
     let document = parse_parts(
         body,
         &rels(&[("rId7", "footer", "footer1.xml")]),

@@ -386,23 +386,30 @@ fn first_section_without_references_is_blank() {
 // --- the honest reasons ------------------------------------------------------------
 
 #[test]
-fn field_in_footer_keeps_the_part_unrendered() {
-    // T20b perimeter: a field-carrying footer renders nothing and
-    // reports `Feature::Field` at the part location (com-09/tec-09
-    // stay untouched). The body is unaffected.
+fn page_fldsimple_footer_renders_per_page() {
+    // DOCX-NEW causa 16 re-pin (law L-PARTFLDSIMPLE, errata of the
+    // T20b frontier this test used to pin): a PAGE `w:fldSimple` in
+    // a footer part is the per-page PLACEHOLDER - no honest reason,
+    // the part renders through `HfSlot::PerPage` with the LIVE value
+    // (page 1 here; the stale cached "3" never flows). com-09/tec-09
+    // carry this exact shape - their footers come back.
     let dir = TempDir::new("hf-field");
     let footer = ftr(
         r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="14"/><w:szCs w:val="14"/></w:rPr><w:t xml:space="preserve">Pagina </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple></w:p>"#,
     );
     let spec = base(&["Corpo"]).with_footer(&footer);
     let composed = compose(&dir, &spec);
+    assert_eq!(composed.decision, FallbackDecision::Convert);
     assert!(
-        reasons(&composed).contains(&"Field@word/footer1.xml".to_string()),
-        "expected Field@word/footer1.xml, got {:?}",
+        !reasons(&composed).contains(&"Field@word/footer1.xml".to_string()),
+        "the PAGE placeholder carries no reason, got {:?}",
         reasons(&composed)
     );
     let page = &composed.document.pages[0];
-    assert!(!has_line_at(page, 16434));
+    assert!(
+        has_line_at(page, 16450),
+        "the footer line renders on the anchor (7 pt run: 16838 - 360 - 28)"
+    );
     assert!(has_line_at(page, 896));
 }
 

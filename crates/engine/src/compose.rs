@@ -1580,6 +1580,7 @@ pub(crate) fn compose_document(
                         // centers inside its own column (the
                         // 07533/31041 goldens: W = column, no move).
                         Some(wrap_widths[section_index].0),
+                        None,
                         &mut tables,
                         &mut cell_math,
                         &mut cell_images,
@@ -3003,9 +3004,24 @@ fn part_carries_fields(part: &HeaderFooterPart) -> bool {
                 || matches!(content, RunContent::Hyperlink(link) if link.runs.iter().any(run_has_field))
         })
     }
-    part.paragraphs
-        .iter()
-        .any(|paragraph| paragraph.runs.iter().any(run_has_field))
+    fn paragraph_has_field(paragraph: &docx_model::Paragraph) -> bool {
+        paragraph.runs.iter().any(run_has_field)
+    }
+    // DOCX-NEW causa 16 (law L-PARTFLDSIMPLE): the placeholder can
+    // live inside a part TABLE cell (the L3-27 even-footer bar) -
+    // the blocks walk mirrors the paragraphs one.
+    fn block_has_field(block: &docx_model::Block) -> bool {
+        match block {
+            docx_model::Block::Paragraph(paragraph) => paragraph_has_field(paragraph),
+            docx_model::Block::Table(table) => table.rows.iter().any(|row| {
+                row.cells
+                    .iter()
+                    .any(|cell| cell.content.iter().any(block_has_field))
+            }),
+            _ => false,
+        }
+    }
+    part.paragraphs.iter().any(paragraph_has_field) || part.blocks.iter().any(block_has_field)
 }
 
 /// Which fn/en reference kinds a walk found (T21a): the honest
@@ -4164,6 +4180,14 @@ fn compose_hf_lines(
     // during the walk, one (rhythm, box, v-offset) per anchor - the y
     // resolves on the anchor paragraph's top like the floats'.
     let mut textboxes_pending: Vec<(usize, HfPartTextbox, i32)> = Vec::new();
+    // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating part
+    // tables composed OUT of the stack, waiting for their anchor
+    // paragraph - `(entries, tblpY)` pairs; the y resolves on the
+    // anchor's line top after the stack placement (the floats'
+    // pattern). A part with no paragraph after the table drops the
+    // float (probe v4: LO renders nothing without an anchor).
+    let mut float_tables_pending: Vec<(Vec<HfTableEntry>, i32)> = Vec::new();
+    let mut float_tables: Vec<(usize, Vec<HfTableEntry>, i32)> = Vec::new();
     // DOCX-NEW causa 3b stage A: the part composes from the blocks
     // view (paragraphs and tables in document order). A table keeps
     // an honest typed reason until stage B composes it - more
@@ -4218,6 +4242,7 @@ fn compose_hf_lines(
                     // construction - their alignment box is the
                     // filo itself.
                     Some(filo_tw),
+                    values.copied(),
                     &mut part_tables,
                     &mut cell_math,
                     &mut cell_images,
@@ -4227,6 +4252,37 @@ fn compose_hf_lines(
                         push_reason_once(fallback_reasons, Feature::Math(math_name), name);
                     }
                     fallback_reasons.append(&mut cell_images.reasons);
+                    // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): a
+                    // `w:tblpPr` table (`vertAnchor="text"`, no
+                    // `w:horzAnchor`) ESCAPES the part stack - it
+                    // composes on the body's machine but places on
+                    // the anchor paragraph's line top (probe v7/v11),
+                    // never joining the stack (the paragraph
+                    // bottom-anchors alone, the c15 law). The X law
+                    // (probes v13/v5/v6): the border at the anchor
+                    // text left - here the filo, the part threads -
+                    // minus the FIRST cell margin plus `tblpX` - the
+                    // float's CONTENT realigns with the anchor
+                    // paragraph's text, a declared `tblInd` is inert.
+                    let part_float =
+                        docx_table.props.floating.as_ref().filter(|props| {
+                            props.horz_anchor == docx_model::HorzAnchor::AnchorText
+                        });
+                    if let Some(props) = part_float {
+                        let first_left = docx_table
+                            .rows
+                            .first()
+                            .and_then(|row| row.cells.first())
+                            .and_then(|cell| cell.cell_margins.left)
+                            .unwrap_or(part_tables[index].resolution.cell_margins.left)
+                            .get();
+                        let tblp_x = props.tblp_x.map(|tw| tw.get()).unwrap_or(0);
+                        part_tables[index].left_offset_tw = tblp_x - first_left;
+                        let (entries, _) =
+                            flatten_hf_table(&part_tables[index], fallback_reasons, name);
+                        float_tables_pending.push((entries, props.tblp_y.get()));
+                        continue;
+                    }
                     let (entries, height_tw) =
                         flatten_hf_table(&part_tables[index], fallback_reasons, name);
                     let rhythm_index = rhythms.len();
@@ -4270,6 +4326,13 @@ fn compose_hf_lines(
             before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             border: resolved.border_bottom.clone(),
         });
+        // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): this paragraph is
+        // the ANCHOR of every float table declared before it - the
+        // pending pairs bind to its rhythm, the resolution reads the
+        // line top below.
+        for (entries, tblp_y) in float_tables_pending.drain(..) {
+            float_tables.push((rhythm_index, entries, tblp_y));
+        }
         let walk = Walk {
             paragraph,
             styles,
@@ -4689,6 +4752,29 @@ fn compose_hf_lines(
             }
         }
     }
+    // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating tables
+    // place OUT of the stack - the table TOP at the anchor
+    // paragraph's line top plus `tblpY` (probes v7/v11: the rows
+    // grow below an immovable top), every entry at its own
+    // table-top-relative baseline (the L-HFTBL group convention -
+    // the reference is the table top). An anchor whose rhythm never
+    // resolved drops the float (the empty-stack early return above
+    // already covers the anchor-less part, probe v4).
+    for (rhythm, entries, tblp_y) in float_tables {
+        let Some(top) = rhythm_top[rhythm] else {
+            continue;
+        };
+        let table_top = top + tblp_y;
+        for entry in entries {
+            placed.push(HfLine {
+                line: entry.line,
+                baseline_tw: table_top + entry.baseline_rel_tw,
+                box_left_tw: page.margins.left.get() + entry.flow.box_left_tw,
+                box_width_tw: entry.flow.box_width_tw,
+                clamp_tw,
+            });
+        }
+    }
     Ok((
         placed,
         floats_pending
@@ -4856,6 +4942,14 @@ struct CellContext<'a, 'i, 'c> {
     shaper: &'a Shaper,
     fonts: &'a mut FontTable,
     tables: &'a mut Vec<ComposedTable>,
+    /// DOCX-NEW causa 16 (law L-PARTFLDSIMPLE): the per-page field
+    /// values a PART composition carries - a PAGE/NUMPAGES
+    /// placeholder inside a part TABLE cell resolves to its live
+    /// text (the L3-27 even-footer bar). `None` everywhere else
+    /// (the body cells carry no placeholders: the parser's body
+    /// `w:fldSimple` law is T22c, the note walk never resolves).
+    /// `FieldValues` is `Copy` - no extra lifetime.
+    values: Option<FieldValues>,
     /// The math names that stay honest in this table's cells (T31c):
     /// the zone element of a guard-failed zone plus the
     /// out-of-perimeter constructs of every zone - composed or not -
@@ -4911,6 +5005,7 @@ fn compose_table(
     floating: Option<(i32, i32)>,
     available_tw: Option<i32>,
     jc_box_tw: Option<i32>,
+    values: Option<FieldValues>,
     tables: &mut Vec<ComposedTable>,
     math_names: &mut Vec<String>,
     images: &mut CellImages<'_>,
@@ -5078,6 +5173,7 @@ fn compose_table(
                         shaper,
                         fonts,
                         tables,
+                        values,
                         math_names,
                         images,
                     },
@@ -5370,7 +5466,7 @@ fn compose_cell_blocks(
     let mut after_table = false;
     for block in &cell.content {
         if let Block::Paragraph(paragraph) = block {
-            if after_table && paragraph_collapses(paragraph) {
+            if after_table && paragraph_collapses(paragraph, ctx.values) {
                 // LN4: the paragraph disappears from both the
                 // paragraphs and the blocks - it owns no line.
                 after_table = false;
@@ -5409,6 +5505,7 @@ fn compose_cell_blocks(
                     Some((left_rel, tblp_y)),
                     None,
                     None,
+                    ctx.values,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -5461,6 +5558,7 @@ fn compose_cell_blocks(
                     None,
                     None,
                     None,
+                    ctx.values,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -5480,12 +5578,17 @@ fn compose_cell_blocks(
 /// Whether a paragraph would compose to pilcrow lines only (the
 /// LN4 emptiness discriminator): every chunk empty and no image -
 /// the same condition that routes the walk to the pilcrow path.
-fn paragraph_collapses(paragraph: &Paragraph) -> bool {
-    segments(paragraph).iter().all(|segment| {
-        segment.image.is_none()
-            && segment.math.is_none()
-            && segment.chunks.iter().all(|chunk| chunk.text.is_empty())
-    })
+/// DOCX-NEW causa 16: a placeholder that resolves to live text (a
+/// part PAGE cell) is NOT empty - the values the caller carries
+/// decide, mirroring `compose_cell_paragraph`.
+fn paragraph_collapses(paragraph: &Paragraph, values: Option<FieldValues>) -> bool {
+    segments_with(paragraph, values.as_ref(), None, false)
+        .iter()
+        .all(|segment| {
+            segment.image.is_none()
+                && segment.math.is_none()
+                && segment.chunks.iter().all(|chunk| chunk.text.is_empty())
+        })
 }
 
 /// Composes one cell paragraph (T17c) on the cell box (law
@@ -5553,7 +5656,7 @@ fn compose_cell_paragraph(
     // and its name in `math_names` (the table-level reason); a zone
     // that composes discharges the zone-element name, its
     // out-of-perimeter constructs stay.
-    let segment_list = segments(paragraph);
+    let segment_list = segments_with(paragraph, ctx.values.as_ref(), None, false);
     let mut graft: Option<(usize, i32)> = None;
     let mut produced = false;
     // T31o: whether the PREVIOUS segment was an image that produced
@@ -7257,13 +7360,6 @@ impl<'a> Segment<'a> {
             math: None,
         }
     }
-}
-
-/// The paragraph split into breaking units (R-12 D8, T18b; the
-/// field values since T20b): see [`segments_with`]. The first unit
-/// is always present, possibly empty.
-fn segments(paragraph: &Paragraph) -> Vec<Segment<'_>> {
-    segments_with(paragraph, None, None, false)
 }
 
 /// T27b: the segments a math-free context composes (cells, notes,
