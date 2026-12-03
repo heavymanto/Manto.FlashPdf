@@ -42,14 +42,14 @@ MantoFlashPdf è un convertitore DOCX → PDF scritto in Rust da zero. Non richi
 
 ## Perché esiste
 
-Questo progetto nasce da una seccatura quotidiana: convertire a PDF mille documenti Word e ritrovarsi ad aspettare la buona parte di un'ora.
+Dovevo convertire a PDF migliaia di documenti Word, e le soluzioni che c'erano non mi andavano bene.
 
-Le due strade che conoscevo non mi convincevano:
+- **LibreOffice** fa PDF di grande qualità, ma è lento: circa tre secondi per ogni documento. Mille documenti, quasi un'ora di attesa.
+- **I convertitori veloci** costano e la qualità non è perfetta: il testo esce diverso da come lo mostra Word.
 
-- **LibreOffice** fa PDF eccellenti, ma è un programma intero: ogni conversione lo fa partire da zero e gli fa rileggere tutti i font. Circa tre secondi a documento; mille documenti, la buona parte di un'ora.
-- **I convertitori veloci** saltano proprio il lavoro che rende bene il testo: a fine pagina le righe spezzate, la paginazione e l'aspetto non sono più quelli che Word mostra.
+Così ho scritto MantoFlashPdf, che prende il meglio delle due cose: **veloce** (circa 20 millisecondi per documento, 115 volte più veloce di LibreOffice) e **fedele** (50 documenti su 50 confrontati pagina per pagina con l'output di LibreOffice, formule comprese).
 
-**MantoFlashPdf** prende entrambe le cose: circa **20 millisecondi a documento** — 115 volte più veloce di LibreOffice, stesso corpus, stessa macchina — e un risultato che regge il confronto pagina per pagina con il suo (50 documenti su 50 della campagna di misura, formule comprese). La differenza la fa l'architettura: LibreOffice è un editor, e per ogni documento costruisce un modello modificabile che poi butta via. MantoFlashPdf fa una cosa sola — legge il DOCX, impagina il testo, scrive il PDF — tiene i font in memoria da un documento all'altro e converte i documenti di un lotto in parallelo su tutti i core.
+Il segreto è l'architettura. MantoFlashPdf non è un editor: legge il documento, impagina il testo e scrive il PDF, nient'altro. I font restano caricati da un documento all'altro e i file di una cartella vengono convertiti in parallelo.
 
 ## Misure
 
@@ -73,7 +73,7 @@ Per ora Windows x64. Non c'è niente da installare: si scarica l'eseguibile e si
 
 <div align="center">
 <details>
-<summary><h3>💚 ⬇️ SCARICA ⬇️ 💚</h3></summary>
+<summary><h3>💚 ⬇️ DOWNLOAD ⬇️ 💚</h3></summary>
 <br/>
 <p align="center">
   <b>Noi ti diamo il programma. Tu ci dai una stella.</b> ⭐<br/>
