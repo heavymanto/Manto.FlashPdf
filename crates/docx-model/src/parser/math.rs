@@ -47,6 +47,14 @@ const MATH_PROPS_CONTAINERS: &[&str] = &[
     "m:ctrlPr",
     "m:oMathParaPr",
     "m:boxPr",
+    // DOCX-NEW causa 17: the property containers of the four new
+    // constructs (the L6-79 `m:func` shapes carry `m:funcPr` with a
+    // `m:ctrlPr` inside - the container recorded as out-of-perimeter
+    // and kept the whole zone honest).
+    "m:funcPr",
+    "m:sPrePr",
+    "m:radPr",
+    "m:groupChrPr",
 ];
 
 /// Whether one element is a math property container.
