@@ -194,6 +194,14 @@ const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     "w14:shadow",
     "w14:textOutline",
     "w14:textFill",
+    // Same family, measured on L5-103 (probe `passo0_c18_probe6.py`:
+    // stripping both leaves righe_ok 100%).
+    "w14:props3d",
+    "w14:reflection",
+    // DOCX-NEW causa 18 (probe `passo0_c18_probe6.py` on L4-44): the
+    // smartTag property element in rPr is inert - the tag itself is
+    // transparent (L-SMARTTAG), its run property carries nothing.
+    "w:smartTagPr",
     // DOCX-NEW causa 18 (probe `passo0_c18_probe5.py`): a `w:del` in
     // the paragraph-mark rPr is the deletion of the PILCROW - a
     // display mark only, layout-inert in LibreOffice (L4-70 with
