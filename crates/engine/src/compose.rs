@@ -4180,6 +4180,14 @@ fn compose_hf_lines(
     // during the walk, one (rhythm, box, v-offset) per anchor - the y
     // resolves on the anchor paragraph's top like the floats'.
     let mut textboxes_pending: Vec<(usize, HfPartTextbox, i32)> = Vec::new();
+    // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating part
+    // tables composed OUT of the stack, waiting for their anchor
+    // paragraph - `(entries, tblpY)` pairs; the y resolves on the
+    // anchor's line top after the stack placement (the floats'
+    // pattern). A part with no paragraph after the table drops the
+    // float (probe v4: LO renders nothing without an anchor).
+    let mut float_tables_pending: Vec<(Vec<HfTableEntry>, i32)> = Vec::new();
+    let mut float_tables: Vec<(usize, Vec<HfTableEntry>, i32)> = Vec::new();
     // DOCX-NEW causa 3b stage A: the part composes from the blocks
     // view (paragraphs and tables in document order). A table keeps
     // an honest typed reason until stage B composes it - more
@@ -4244,6 +4252,37 @@ fn compose_hf_lines(
                         push_reason_once(fallback_reasons, Feature::Math(math_name), name);
                     }
                     fallback_reasons.append(&mut cell_images.reasons);
+                    // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): a
+                    // `w:tblpPr` table (`vertAnchor="text"`, no
+                    // `w:horzAnchor`) ESCAPES the part stack - it
+                    // composes on the body's machine but places on
+                    // the anchor paragraph's line top (probe v7/v11),
+                    // never joining the stack (the paragraph
+                    // bottom-anchors alone, the c15 law). The X law
+                    // (probes v13/v5/v6): the border at the anchor
+                    // text left - here the filo, the part threads -
+                    // minus the FIRST cell margin plus `tblpX` - the
+                    // float's CONTENT realigns with the anchor
+                    // paragraph's text, a declared `tblInd` is inert.
+                    let part_float =
+                        docx_table.props.floating.as_ref().filter(|props| {
+                            props.horz_anchor == docx_model::HorzAnchor::AnchorText
+                        });
+                    if let Some(props) = part_float {
+                        let first_left = docx_table
+                            .rows
+                            .first()
+                            .and_then(|row| row.cells.first())
+                            .and_then(|cell| cell.cell_margins.left)
+                            .unwrap_or(part_tables[index].resolution.cell_margins.left)
+                            .get();
+                        let tblp_x = props.tblp_x.map(|tw| tw.get()).unwrap_or(0);
+                        part_tables[index].left_offset_tw = tblp_x - first_left;
+                        let (entries, _) =
+                            flatten_hf_table(&part_tables[index], fallback_reasons, name);
+                        float_tables_pending.push((entries, props.tblp_y.get()));
+                        continue;
+                    }
                     let (entries, height_tw) =
                         flatten_hf_table(&part_tables[index], fallback_reasons, name);
                     let rhythm_index = rhythms.len();
@@ -4287,6 +4326,13 @@ fn compose_hf_lines(
             before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             border: resolved.border_bottom.clone(),
         });
+        // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): this paragraph is
+        // the ANCHOR of every float table declared before it - the
+        // pending pairs bind to its rhythm, the resolution reads the
+        // line top below.
+        for (entries, tblp_y) in float_tables_pending.drain(..) {
+            float_tables.push((rhythm_index, entries, tblp_y));
+        }
         let walk = Walk {
             paragraph,
             styles,
@@ -4704,6 +4750,29 @@ fn compose_hf_lines(
                     });
                 }
             }
+        }
+    }
+    // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): the floating tables
+    // place OUT of the stack - the table TOP at the anchor
+    // paragraph's line top plus `tblpY` (probes v7/v11: the rows
+    // grow below an immovable top), every entry at its own
+    // table-top-relative baseline (the L-HFTBL group convention -
+    // the reference is the table top). An anchor whose rhythm never
+    // resolved drops the float (the empty-stack early return above
+    // already covers the anchor-less part, probe v4).
+    for (rhythm, entries, tblp_y) in float_tables {
+        let Some(top) = rhythm_top[rhythm] else {
+            continue;
+        };
+        let table_top = top + tblp_y;
+        for entry in entries {
+            placed.push(HfLine {
+                line: entry.line,
+                baseline_tw: table_top + entry.baseline_rel_tw,
+                box_left_tw: page.margins.left.get() + entry.flow.box_left_tw,
+                box_width_tw: entry.flow.box_width_tw,
+                clamp_tw,
+            });
         }
     }
     Ok((
@@ -7292,10 +7361,6 @@ impl<'a> Segment<'a> {
         }
     }
 }
-
-/// The paragraph split into breaking units (R-12 D8, T18b; the
-/// field values since T20b): see [`segments_with`]. The first unit
-/// is always present, possibly empty.
 
 /// T27b: the segments a math-free context composes (cells, notes,
 /// header/footer parts, textboxes - the T27a perimeter: a zone

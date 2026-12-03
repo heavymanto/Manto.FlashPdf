@@ -30,7 +30,7 @@
 
 mod common;
 
-use common::{W_NS, docx_with_parts, wrap_body};
+use common::{W_NS, docx_bytes, docx_with_parts, wrap_body};
 use docx_model::{Block, Feature, RunContent, parse};
 use ooxml_pkg::Package;
 
@@ -155,18 +155,22 @@ fn page_fldsimple_inside_a_part_table_becomes_the_placeholder() {
 }
 
 #[test]
-fn tblppr_without_horzanchor_keeps_the_table_in_flow() {
-    // Law L-TBLPPR-NOHORZ: a `w:tblpPr` without `w:horzAnchor` (the
-    // ECMA default anchors to the column) leaves the table IN FLOW -
-    // no honest `Feature::Table` (measured on the L3-27 golden: the
-    // footer bar renders at the filo, tblpY 1 negligible). The
-    // declared floating stays `None`.
-    let document = parse_footer(concat!(
+fn tblppr_without_horzanchor_keeps_the_body_table_in_flow() {
+    // Law L-TBLPPR-NOHORZ (the BODY half - probe v14: the in-flow
+    // border renders at the filo): a body `w:tblpPr` without
+    // `w:horzAnchor` leaves the table IN FLOW - no honest
+    // `Feature::Table`, the declared floating stays `None`. The PART
+    // half is the causa-16 errata L-PARTTBLFLOAT (a footer/header
+    // table with `vertAnchor="text"` floats with the anchor-text
+    // base - pinned in `part_tblfloat.rs`).
+    let package = Package::from_bytes(&docx_bytes(&wrap_body(concat!(
         r#"<w:tbl><w:tblPr>"#,
         r#"<w:tblpPr w:leftFromText="187" w:rightFromText="187" w:vertAnchor="text" w:tblpY="1"/>"#,
         r#"</w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
         r#"<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
-    ));
+    ))))
+    .expect("package opens");
+    let document = parse(&package).expect("parse succeeds");
     let table_reasons: Vec<&str> = document
         .unsupported_features()
         .iter()
@@ -174,17 +178,11 @@ fn tblppr_without_horzanchor_keeps_the_table_in_flow() {
         .map(|found| found.location.as_str())
         .collect();
     assert_eq!(table_reasons, Vec::<&str>::new());
-    let part = document
-        .header_footer_parts
-        .get("word/footer1.xml")
-        .expect("the footer part is parsed");
-    let block = part.blocks.first().expect("the table is a block");
-    if let Block::Table(table) = block {
-        assert!(
-            table.props.floating.is_none(),
-            "no horzAnchor means the in-flow placement"
-        );
-    } else {
-        panic!("the first block is the table");
-    }
+    let docx_model::Block::Table(table) = &document.sections[0].body[0] else {
+        panic!("the first body block is the table");
+    };
+    assert!(
+        table.props.floating.is_none(),
+        "no horzAnchor means the in-flow placement in the body"
+    );
 }

@@ -211,9 +211,7 @@ fn float_without_an_anchor_paragraph_renders_nothing() {
     let composed = compose(&dir, &spec);
     let page = &composed.document.pages[0];
     assert!(
-        page.lines
-            .iter()
-            .all(|line| line.baseline_tw.get() < 1000),
+        page.lines.iter().all(|line| line.baseline_tw.get() < 1000),
         "no line in the footer zone without an anchor paragraph"
     );
 }

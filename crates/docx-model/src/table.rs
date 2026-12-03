@@ -204,6 +204,13 @@ pub enum HorzAnchor {
     /// The host cell's left border edge (the measured case).
     #[default]
     Margin,
+    /// The anchor-text X base (DOCX-NEW causa 16, law L-PARTTBLFLOAT):
+    /// a part `w:tblpPr` WITHOUT `w:horzAnchor` (the ECMA column
+    /// default) floats with its CONTENT aligned to the anchor
+    /// paragraph's text - the border at `text_left - first cellMar +
+    /// tblpX` (the L3-27 probe v13: tblpX shifts the border
+    /// linearly, v5/v6: a declared tblInd is inert).
+    AnchorText,
 }
 
 /// The per-side cell-margin declarations of a `w:tblCellMar`

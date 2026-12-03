@@ -259,15 +259,35 @@ fn parse_tblppr(
         context.note_unsupported(Feature::Table);
         return Ok(());
     }
-    // DOCX-NEW causa 16 (law L-TBLPPR-NOHORZ): a `w:tblpPr` whose
-    // `w:horzAnchor` is ABSENT (the ECMA default anchors the column)
-    // leaves the table IN FLOW - no floating, no reason (measured on
-    // the L3-27 golden: the even-footer bar renders at the filo, the
-    // tblpY 1 negligible; a declared tblpY with the default column
-    // anchor has zero measured instances - lacuna, the offset is
-    // not applied). An UNKNOWN VALUE ("page") keeps the honest
-    // reason of the old law.
+    // DOCX-NEW causa 16 (law L-PARTTBLFLOAT, errata of the
+    // L-TBLPPR-NOHORZ reading): a `w:tblpPr` whose `w:horzAnchor` is
+    // ABSENT (the ECMA default anchors the column) splits by
+    // context. In a header/footer PART a `vertAnchor="text"` table
+    // FLOATS out of the part's text stack with the anchor-text X
+    // base (measured black-box on the L3-27 golden, probes
+    // `probe_c16_law*.py`: top = the anchor paragraph's line top +
+    // tblpY - v7/v11, the rows grow below an immovable top; border =
+    // anchor text left - first cellMar + tblpX - v13 linear; without
+    // an anchor paragraph LO renders nothing - v4). The L4-95 header
+    // carries the same shape (tblpY -27). Everything else stays IN
+    // FLOW, no reason (the body keeps the causa-16 law: the v14
+    // probe renders the in-flow border at the filo, tblpY plays no
+    // role, zero corpus instances; a part `vertAnchor` other than
+    // "text" is an unmeasured lacuna). An UNKNOWN horzAnchor VALUE
+    // ("page") keeps the honest reason of the old law.
     if horz_attribute.is_none() {
+        if context.is_part() && vert == Some(VertAnchor::Text) {
+            table.props.floating = Some(FloatingTableProps {
+                vert_anchor: VertAnchor::Text,
+                horz_anchor: HorzAnchor::AnchorText,
+                tblp_x,
+                tblp_y: scanner
+                    .attribute_twips(element, "w:tblpY")?
+                    .unwrap_or_default(),
+                left_from_text: scanner.attribute_twips(element, "w:leftFromText")?,
+                right_from_text: scanner.attribute_twips(element, "w:rightFromText")?,
+            });
+        }
         return Ok(());
     }
     if vert.is_none() || horz.is_none() {
