@@ -128,6 +128,22 @@ const NARY_LIMIT_GAP_PT: f64 = 0.9;
 const SCRIPT_ATTACH_EM: f64 = 0.144;
 const SUP_BASELINE_EM: f64 = 0.5;
 const SUB_BASELINE_EM: f64 = 0.2333;
+/// DOCX-NEW causa 17 (L-RADICAL): the sign renders at this multiple
+/// of the parent size (the synthetic probe: 14.7 pt on the 12 pt
+/// body) with the horizontal squash below.
+const RADICAL_SCALE: f64 = 14.7 / 12.0;
+/// The golden's own Tm (`0.8125 0 0 1`): the sign squashed
+/// horizontally.
+const RADICAL_SQUASH: f64 = 0.8125;
+/// The base sits this far (of the parent size) past the sign's ink
+/// end (the probe: 1.5 pt at 12 pt).
+const RADICAL_BASE_GAP_EM: f64 = 0.125;
+/// The radical bar thickness (the probe: 0.4 pt at 12 pt).
+const RADICAL_BAR_EM: f64 = 1.0 / 30.0;
+/// DOCX-NEW causa 17 (L-GROUPCHR): the group character renders at
+/// this multiple of the parent size (the probe: 18 pt on the 12 pt
+/// body), stretched horizontally to cover the group's ink span.
+const GROUPCHR_SCALE: f64 = 1.5;
 
 /// The faces of the L1 map plus its fallback, already selected
 /// through the `FontTable` (the render font indices travel on the
@@ -265,6 +281,11 @@ struct AtomDraft {
     /// on every plain atom; a stretched delimiter keeps the parent
     /// x size and covers vertically at this one.
     y_size_pt: f64,
+    /// The horizontal scale (DOCX-NEW causa 17, I-07 amendment):
+    /// equals `size_pt` everywhere except the horizontally-scaled
+    /// math glyphs (the radical sign's squash, the group char's
+    /// cover stretch).
+    x_size_pt: f64,
     glyph: u16,
     text: char,
     x_tw: f64,
@@ -304,6 +325,11 @@ struct Composer<'a> {
     /// -0.45 anchor error = 11.203 - 10.693). A flat zone keeps the
     /// T31f pavement (the 13.82 gapped box).
     bare_line: bool,
+    /// DOCX-NEW causa 17 (L-FUNC): the function-name context forces
+    /// the UPRIGHT face on the letters (the golden's /F1 regular -
+    /// the L1 map alone classifies them italic). `false` everywhere
+    /// else.
+    upright: bool,
 }
 
 impl<'a> Composer<'a> {
@@ -320,6 +346,7 @@ impl<'a> Composer<'a> {
             row_top_pt: f64::NEG_INFINITY,
             row_bottom_pt: f64::NEG_INFINITY,
             bare_line: false,
+            upright: false,
         }
     }
 
@@ -408,7 +435,7 @@ impl<'a> Composer<'a> {
                         // fallback atoms are upright and never merge.
                         let class = classify(character);
                         let (face, mut font) = match class {
-                            Some(class) if class.italic() => {
+                            Some(class) if class.italic() && !self.upright => {
                                 (&self.faces.italic, self.faces.italic_font)
                             }
                             Some(_) => (&self.faces.regular, self.faces.regular_font),
@@ -450,6 +477,7 @@ impl<'a> Composer<'a> {
                             font,
                             size_pt,
                             y_size_pt: size_pt,
+                            x_size_pt: size_pt,
                             glyph: ink.gid,
                             text: character,
                             x_tw: pen,
@@ -732,6 +760,7 @@ impl<'a> Composer<'a> {
                             font: op_font,
                             size_pt: nary_size_pt,
                             y_size_pt: nary_size_pt,
+                            x_size_pt: nary_size_pt,
                             glyph: ink.gid,
                             text: character,
                             x_tw: slot,
@@ -1215,11 +1244,305 @@ impl<'a> Composer<'a> {
                     self.ink_x1 = self.ink_x1.max(after);
                     prev_end = Some(after);
                 }
+                // DOCX-NEW causa 17 (OMML-RESTANTI): the four measured
+                // constructs compose - the laws in
+                // `verbale-c17-passo0.md` (the synthetic LO probe).
+                MathNode::Func { name, base } => {
+                    // L-FUNC: the name runs UPRIGHT (the golden's
+                    // /F1 regular face - the function context forces
+                    // it over the L1 italic map) at the slot; the
+                    // argument follows one G past the name's ink, on
+                    // the same baseline.
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let mut name_composer = Composer::new(self.faces);
+                    name_composer.upright = true;
+                    name_composer.nodes(name, size_pt, baseline_pt, Start::Ink(slot));
+                    let name_end = if name_composer.ink_x1.is_finite() {
+                        name_composer.ink_x1
+                    } else {
+                        slot
+                    };
+                    let base_start = if name_composer.ink_x1.is_finite() {
+                        Start::Ink(name_end + gap_tw(size_tw))
+                    } else {
+                        Start::Ink(slot)
+                    };
+                    let mut base_composer = Composer::new(self.faces);
+                    base_composer.nodes(base, size_pt, baseline_pt, base_start);
+                    let after = if base_composer.ink_x1.is_finite() {
+                        base_composer.ink_x1
+                    } else {
+                        name_end
+                    };
+                    self.merge_sub(name_composer, 0.0);
+                    self.merge_sub(base_composer, 0.0);
+                    self.ink_x1 = self.ink_x1.max(after);
+                    prev_end = Some(after);
+                }
+                MathNode::Radical { deg, base } => {
+                    // L-RADICAL: the sign renders from the
+                    // symbol-first chain at RADICAL_SCALE with the
+                    // golden's horizontal squash, its ink center on
+                    // the row's flat-room center (the nary
+                    // L-NARYANCHOR law); the base one BASE_GAP past
+                    // the sign's ink end; the bar spans [sign ink
+                    // end, base ink end]; the degree at the script
+                    // size, its baseline one script size above the
+                    // sign's, centered on the sign's ink.
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let character = '\u{221a}';
+                    let mut ink = if self.faces.symbol_available {
+                        self.faces.symbol.glyph_ink(character)
+                    } else {
+                        None
+                    };
+                    let mut sign_font = self.faces.symbol_font;
+                    if ink.is_none() {
+                        ink = self.faces.regular.glyph_ink(character);
+                        sign_font = self.faces.regular_font;
+                    }
+                    if let Some(ink) = ink {
+                        let sign_size_pt = f64::from(round_twips(RADICAL_SCALE * size_pt)) / 20.0;
+                        let x_size_pt = sign_size_pt * RADICAL_SQUASH;
+                        let x_size_tw = x_size_pt * 20.0;
+                        let ink_x0 = slot + ink.ink_x0_em * x_size_tw;
+                        let ink_x1 = slot + ink.ink_x1_em * x_size_tw;
+                        let ink_center = (ink.ink_y1_em + ink.ink_y0_em) / 2.0 * sign_size_pt;
+                        let flat_center =
+                            (self.faces.bare_ascent_em - self.faces.descent_em) / 2.0 * size_pt;
+                        let sign_baseline = baseline_pt + ink_center - flat_center;
+                        self.atoms.push(AtomDraft {
+                            font: sign_font,
+                            size_pt: sign_size_pt,
+                            y_size_pt: sign_size_pt,
+                            x_size_pt,
+                            glyph: ink.gid,
+                            text: character,
+                            x_tw: slot,
+                            baseline_pt: sign_baseline,
+                            advance_em: ink.advance_em,
+                        });
+                        self.track(&ink, sign_size_pt, sign_baseline, ink_x0, ink_x1);
+                        // The degree: the script size, one script
+                        // size above the sign's baseline, centered on
+                        // the sign's ink span (merged before the base
+                        // - the document order).
+                        if let Some(deg) = deg {
+                            let script_size_pt =
+                                f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
+                            let mut deg_composer = Composer::new(self.faces);
+                            deg_composer.nodes(
+                                deg,
+                                script_size_pt,
+                                sign_baseline - script_size_pt,
+                                Start::Pen(0.0),
+                            );
+                            if deg_composer.ink_x0.is_finite() {
+                                let sign_center = (ink_x0 + ink_x1) / 2.0;
+                                let deg_center = (deg_composer.ink_x0 + deg_composer.ink_x1) / 2.0;
+                                let shift = sign_center - deg_center;
+                                self.merge_shifted(deg_composer, shift, 0.0);
+                            }
+                        }
+                        // The base: one BASE_GAP past the sign's ink.
+                        let mut base_composer = Composer::new(self.faces);
+                        base_composer.nodes(
+                            base,
+                            size_pt,
+                            baseline_pt,
+                            Start::Ink(ink_x1 + RADICAL_BASE_GAP_EM * size_tw),
+                        );
+                        let base_end = if base_composer.ink_x1.is_finite() {
+                            base_composer.ink_x1
+                        } else {
+                            ink_x1
+                        };
+                        self.merge_sub(base_composer, 0.0);
+                        // The bar spans [sign ink end, base ink end],
+                        // its top just below the sign's ink top.
+                        let thickness_pt = RADICAL_BAR_EM * size_pt;
+                        self.bars.push(BarDraft {
+                            x0_tw: ink_x1,
+                            x1_tw: base_end.max(ink_x1),
+                            top_pt: -sign_baseline + ink.ink_y1_em * sign_size_pt + thickness_pt,
+                            thickness_pt,
+                        });
+                        let after = base_end.max(ink_x1);
+                        self.ink_x1 = self.ink_x1.max(after);
+                        prev_end = Some(after);
+                    } else {
+                        // No sign glyph on any face: the radical
+                        // degenerates to its base (the honest
+                        // transparent gap, the L1 law).
+                        let mut base_composer = Composer::new(self.faces);
+                        base_composer.nodes(base, size_pt, baseline_pt, Start::Ink(slot));
+                        let after = if base_composer.ink_x1.is_finite() {
+                            base_composer.ink_x1
+                        } else {
+                            slot
+                        };
+                        self.merge_sub(base_composer, 0.0);
+                        self.ink_x1 = self.ink_x1.max(after);
+                        prev_end = Some(after);
+                    }
+                }
+                MathNode::GroupChr { base, chr, pos_top } => {
+                    // L-GROUPCHR: the group composes at the slot; the
+                    // character renders from the symbol-first chain
+                    // at GROUPCHR_SCALE, its ink stretched
+                    // horizontally to cover the group's ink span and
+                    // placed above (pos top: its ink bottom on the
+                    // group's ink top) or below (pos bot: its ink top
+                    // on the group's ink bottom).
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let mut group_composer = Composer::new(self.faces);
+                    group_composer.nodes(base, size_pt, baseline_pt, Start::Ink(slot));
+                    let group_shift = if group_composer.ink_x0.is_finite() {
+                        slot - group_composer.ink_x0
+                    } else {
+                        0.0
+                    };
+                    let group_span = group_composer.width_tw();
+                    let group_top = group_composer.top_pt;
+                    let group_bottom = group_composer.bottom_pt;
+                    self.merge_shifted(group_composer, group_shift, 0.0);
+                    let Some(character) = chr.chars().next() else {
+                        prev_end = Some(slot + group_span);
+                        continue;
+                    };
+                    let mut ink = if self.faces.symbol_available {
+                        self.faces.symbol.glyph_ink(character)
+                    } else {
+                        None
+                    };
+                    let mut char_font = self.faces.symbol_font;
+                    if ink.is_none() {
+                        ink = self.faces.regular.glyph_ink(character);
+                        char_font = self.faces.regular_font;
+                    }
+                    if let Some(ink) = ink {
+                        let char_size_pt = f64::from(round_twips(GROUPCHR_SCALE * size_pt)) / 20.0;
+                        let char_size_tw = char_size_pt * 20.0;
+                        let char_span_tw = (ink.ink_x1_em - ink.ink_x0_em) * char_size_tw;
+                        let x_size_pt = if char_span_tw > 0.0 && group_span > 0.0 {
+                            char_size_pt * group_span / char_span_tw
+                        } else {
+                            char_size_pt
+                        };
+                        let x_size_tw = x_size_pt * 20.0;
+                        let group_x0 = slot;
+                        let pen = group_x0 - ink.ink_x0_em * x_size_tw;
+                        let ink_x0 = pen + ink.ink_x0_em * x_size_tw;
+                        let ink_x1 = pen + ink.ink_x1_em * x_size_tw;
+                        // pos top: the char's ink bottom (down-pos
+                        // `baseline - ink_y0 x size`) on the group's
+                        // ink top (a negative down-positive value);
+                        // pos bot: the char's ink top on the group's
+                        // ink bottom (positive).
+                        let baseline = if *pos_top {
+                            -group_top + ink.ink_y0_em * char_size_pt
+                        } else {
+                            group_bottom + ink.ink_y1_em * char_size_pt
+                        };
+                        self.atoms.push(AtomDraft {
+                            font: char_font,
+                            size_pt: char_size_pt,
+                            y_size_pt: char_size_pt,
+                            x_size_pt,
+                            glyph: ink.gid,
+                            text: character,
+                            x_tw: pen,
+                            baseline_pt: baseline,
+                            advance_em: ink.advance_em,
+                        });
+                        // A drawing, not a line-rhythm atom (the T31d
+                        // L1 precedent): ink only.
+                        self.track_ink_only(&ink, char_size_pt, baseline, ink_x0, ink_x1);
+                    }
+                    let after = slot + group_span;
+                    self.ink_x1 = self.ink_x1.max(after);
+                    prev_end = Some(after);
+                }
+                MathNode::SPre { base, sub, sup } => {
+                    // L-SPRE: the pre-scripts at the script size with
+                    // the MIRROR offsets of the L5 post-script law
+                    // (the sup 0.2333 em ABOVE, the sub 0.5 em BELOW -
+                    // the synthetic probe), their ink right edges one
+                    // script-attach left of the base's ink start.
+                    let slot = match prev_end {
+                        Some(end) => end + gap_tw(size_tw),
+                        None => match start {
+                            Start::Pen(pen) => pen,
+                            Start::Ink(x) => x,
+                        },
+                    };
+                    let mut base_composer = Composer::new(self.faces);
+                    base_composer.nodes(base, size_pt, baseline_pt, Start::Ink(slot));
+                    let script_size_pt =
+                        f64::from(round_twips(SCRIPT_SIZE_FACTOR * size_pt)) / 20.0;
+                    let attach_tw = f64::from(round_twips(SCRIPT_ATTACH_EM * script_size_pt));
+                    let script_right = if base_composer.ink_x0.is_finite() {
+                        base_composer.ink_x0 - attach_tw
+                    } else {
+                        slot - attach_tw
+                    };
+                    let mut sub_composer = Composer::new(self.faces);
+                    sub_composer.nodes(
+                        sub,
+                        script_size_pt,
+                        baseline_pt + SUP_BASELINE_EM * size_pt,
+                        Start::Pen(0.0),
+                    );
+                    let mut sup_composer = Composer::new(self.faces);
+                    sup_composer.nodes(
+                        sup,
+                        script_size_pt,
+                        baseline_pt - SUB_BASELINE_EM * size_pt,
+                        Start::Pen(0.0),
+                    );
+                    // The ink RIGHT edges land one attach left of the
+                    // base's ink start (the mirror of the post-script
+                    // attach). The merges follow the document order:
+                    // sub, sup, base.
+                    let end = base_composer
+                        .ink_x1
+                        .max(sub_composer.ink_x1)
+                        .max(sup_composer.ink_x1);
+                    if sub_composer.ink_x1.is_finite() {
+                        let shift = script_right - sub_composer.ink_x1;
+                        self.merge_shifted(sub_composer, shift, 0.0);
+                    }
+                    if sup_composer.ink_x1.is_finite() {
+                        let shift = script_right - sup_composer.ink_x1;
+                        self.merge_shifted(sup_composer, shift, 0.0);
+                    }
+                    self.merge_sub(base_composer, 0.0);
+                    self.ink_x1 = self.ink_x1.max(end);
+                    prev_end = Some(end);
+                }
                 // The enum is non-exhaustive (I-02 style): the
-                // parser only builds the four perimeter variants -
-                // everything else lands in `zone.unsupported` with
-                // its honest `Feature::Math` reason (T27a), so
-                // there is nothing to compose here.
+                // constructs the composer does not model yet stay
+                // recorded on `zone.unsupported` with their honest
+                // `Feature::Math` reason (T27a) - there is nothing to
+                // compose here.
                 _ => {}
             }
         }
@@ -1408,6 +1731,7 @@ impl<'a> Composer<'a> {
             font: self.faces.regular_font,
             size_pt: parent_size_pt,
             y_size_pt,
+            x_size_pt: parent_size_pt,
             glyph: ink.gid,
             text: character,
             x_tw: pen,
@@ -1499,6 +1823,7 @@ impl<'a> Composer<'a> {
                 font: atom.font,
                 size_pt: atom.size_pt,
                 y_size_pt: atom.y_size_pt,
+                x_size_pt: atom.x_size_pt,
                 glyph: atom.glyph,
                 text: atom.text,
                 x_tw: Twips::new(twips(atom.x_tw - shift)),

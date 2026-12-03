@@ -255,6 +255,13 @@ pub struct RenderMathAtom {
     /// covers the content vertically at this size while its x
     /// geometry stays at `size_pt`.
     pub y_size_pt: f64,
+    /// The HORIZONTAL scale in pt (DOCX-NEW causa 17, I-07
+    /// amendment): equals `size_pt` on every atom except the
+    /// horizontally-scaled math glyphs - the radical sign renders at
+    /// its scale with the golden's own squash (`Tm 0.8125 0 0 1`,
+    /// the synthetic probe), the group character stretches to cover
+    /// its group. The Tm's x element is `x_size_pt / size_pt`.
+    pub x_size_pt: f64,
     /// The glyph id in the face (the cmap's own).
     pub glyph: u16,
     /// The source character - the ToUnicode entry of the glyph.

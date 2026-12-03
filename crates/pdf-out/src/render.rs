@@ -861,9 +861,13 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 // T31d (the grown-delimiter law L2): the vertical
                 // scale rides the Tm's d element - 1.0 on every plain
                 // atom (byte-identical), the y/x ratio of a stretched
-                // delimiter.
+                // delimiter. DOCX-NEW causa 17: the horizontal scale
+                // rides the a element the same way (the radical
+                // sign's 0.8125 squash, the group char's cover
+                // stretch) - 1.0 on every atom that predates it.
                 let sy = (atom.y_size_pt / atom.size_pt) as f32;
-                content.set_text_matrix([1.0, 0.0, 0.0, sy, x as f32, y as f32]);
+                let sx = (atom.x_size_pt / atom.size_pt) as f32;
+                content.set_text_matrix([sx, 0.0, 0.0, sy, x as f32, y as f32]);
                 let cid = context.subsets[atom.font]
                     .remapper
                     .get(atom.glyph)

@@ -100,7 +100,13 @@ fn open_symbol() -> FaceSpec {
 
 fn compose(dir: &TempDir, body: &str) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
-    dir.write("LiberationSerif-Italic.ttf", &ttf(&FaceSpec::math_italic()));
+    // The italic face extended with the pre-script letters.
+    let italic = FaceSpec::math_italic()
+        .with_glyph('i', 1024)
+        .with_ink('i', 128, 896, -384, 896)
+        .with_glyph('n', 1024)
+        .with_ink('n', 128, 896, -384, 896);
+    dir.write("LiberationSerif-Italic.ttf", &ttf(&italic));
     dir.write("LiberationSerif.ttf", &ttf(&regular_extended()));
     dir.write("OpenSymbol.ttf", &ttf(&open_symbol()));
     let spec = DocxSpec::a4(&[])
@@ -124,7 +130,10 @@ fn zone(composed: &engine::Composed) -> &RenderMath {
 }
 
 /// One atom summary: (font name, text, size, x_tw, baseline).
-fn summary(doc: &pdf_out::RenderDocument, atom: &pdf_out::RenderMathAtom) -> (String, char, f64, i32, f64) {
+fn summary(
+    doc: &pdf_out::RenderDocument,
+    atom: &pdf_out::RenderMathAtom,
+) -> (String, char, f64, i32, f64) {
     (
         doc.fonts[atom.font].name.clone(),
         atom.text,
@@ -151,22 +160,24 @@ fn func_renders_the_name_upright_inline_with_the_argument() {
     let math = zone(&composed);
     assert_eq!(math.atoms.len(), 3, "one atom per glyph: s, i, x");
     let doc = &composed.document;
-    // The pen frame normalizes to the zone ink origin (the 's' ink
-    // at 0): s pen -15 (lsb), i pen 105 (merge), x pen 260 (the
-    // name ink end 225 + G 50 - lsb 15).
+    // The zone places at the line box left (720, the omml fixture
+    // convention): the pen frame normalizes to the zone ink origin
+    // first (the 's' ink at 0: s pen -15 lsb, i pen 105 merge, x pen
+    // 245 = the name ink end 225 + G 50 - lsb 15), then the
+    // placement adds 720: s 705, i 825, x 965.
     assert_eq!(
         summary(doc, &math.atoms[0]),
-        ("LiberationSerif".to_owned(), 's', 12.0, -15, 0.0),
+        ("LiberationSerif".to_owned(), 's', 12.0, 705, 0.0),
         "the name's first glyph, upright"
     );
     assert_eq!(
         summary(doc, &math.atoms[1]),
-        ("LiberationSerif".to_owned(), 'i', 12.0, 105, 0.0),
+        ("LiberationSerif".to_owned(), 'i', 12.0, 825, 0.0),
         "the name's second glyph, merged pen-to-advance"
     );
     assert_eq!(
         summary(doc, &math.atoms[2]),
-        ("LiberationSerif-Italic".to_owned(), 'x', 12.0, 260, 0.0),
+        ("LiberationSerif-Italic".to_owned(), 'x', 12.0, 965, 0.0),
         "the argument, one G past the name's ink"
     );
 }
@@ -211,20 +222,21 @@ fn radical_renders_the_sign_bar_degree_and_base() {
         sign.baseline_pt
     );
     // The base: italic 'x' at the sign's ink end + BASE_GAP. The
-    // squashed sign ink: x [256, 1024]/2048 x 294 x 0.8125 =
-    // [37.8, 151.2] tw -> the base ink starts at 151.2 + 30 = 181.2
-    // -> pen 181.2 - 15 = 166.2 -> the zone ink origin is the sign's
-    // 37.8: x_tw = 166.2 - 37.8 = 128.4 -> 128 (twips floor).
+    // squashed sign ink: x [256, 1024]/2048 x 238.875 (the x size
+    // 14.7 x 0.8125) = [29.86, 119.44] tw -> the base ink starts at
+    // 149.44 -> pen 134.44 -> the zone ink origin is the sign's
+    // 29.86: the frame x 104.58 + the line placement 720 = 824.58
+    // -> 825.
     let base = &math.atoms[2];
     assert_eq!(doc.fonts[base.font].name, "LiberationSerif-Italic");
     assert_eq!(base.text, 'x');
-    assert_eq!(base.x_tw.get(), 128, "the base one BASE_GAP past the sign");
-    // The bar spans [sign ink end, base ink end]: [151.2, 285] ->
-    // [114 (113.4 floor), 247] relative to the ink origin 37.8.
+    assert_eq!(base.x_tw.get(), 825, "the base one BASE_GAP past the sign");
+    // The bar spans [sign ink end, base ink end]: [119.44, 239.44]
+    // -> the frame [89.58, 209.58] + the placement 720 -> [810, 930].
     assert_eq!(math.bars.len(), 1, "one radical bar");
     let bar = &math.bars[0];
-    assert_eq!(bar.x0_tw.get(), 113);
-    assert_eq!(bar.x1_tw.get(), 247);
+    assert_eq!(bar.x0_tw.get(), 810);
+    assert_eq!(bar.x1_tw.get(), 930);
     // The degree: script size 7.2, baseline one script size above
     // the sign's.
     let degree = &math.atoms[1];
@@ -259,11 +271,12 @@ fn groupchr_scales_the_char_over_the_group() {
     assert_eq!(doc.fonts[brace.font].name, "OpenSymbol");
     assert_eq!(brace.text, '\u{23df}');
     assert_eq!(brace.size_pt, 18.0, "the 1.5x scale");
-    // pos bot: the brace's ink TOP (y1 = 0 em) sits on the group's
-    // ink bottom (-2.25): the brace baseline lands AT the group
-    // bottom.
+    // pos bot: the brace's ink TOP (y1 = 0 em, at its own baseline)
+    // sits on the group's ink bottom (+2.25 DOWN-POSITIVE - 'a' y0
+    // -384/2048 x 12 below the main baseline): the brace baseline
+    // lands AT the group bottom.
     assert!(
-        (brace.baseline_pt - (-2.25)).abs() < 1e-9,
+        (brace.baseline_pt - 2.25).abs() < 1e-9,
         "pos bot: the ink top on the group's ink bottom, got {}",
         brace.baseline_pt
     );
@@ -304,11 +317,11 @@ fn spre_renders_the_pre_scripts_left_of_the_base() {
     assert_eq!(x.text, 'x');
     assert_eq!(x.size_pt, 12.0, "the base at the parent size");
     assert_eq!(x.baseline_pt, 0.0, "the base on the main baseline");
-    // Both scripts: script size, right edges at 15 - 20.74 = -5.74.
-    // 'n' ink [pen + 9, pen + 63] -> pen = -68.74 -> ink x0 -59.74;
-    // the same for 'i'. The zone origin -59.74: x_tw of the base =
-    // 15 - (-59.74) = 74.74 -> 74.
-    assert_eq!(x.x_tw.get(), 74, "the base right of the scripts");
+    // Both scripts: script size, right edges at 0 - 20.74 = -20.74.
+    // 'n' ink [pen + 9, pen + 63] -> pen = -83.74 -> ink x0 -74.74;
+    // the same for 'i'. The zone origin -74.74: the base frame x
+    // -15 - (-74.74) = 59.74 + the placement 720 -> 780.
+    assert_eq!(x.x_tw.get(), 780, "the base right of the scripts");
     for (atom, baseline) in [(&math.atoms[1], -2.7996), (&math.atoms[0], 6.0)] {
         assert_eq!(atom.size_pt, 7.2, "the script size");
         assert_eq!(

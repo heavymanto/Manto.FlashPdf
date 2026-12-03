@@ -314,6 +314,7 @@ fn merge_remaps_the_fonts_of_the_math_atoms() {
             font: 0,
             size_pt: 12.0,
             y_size_pt: 12.0,
+            x_size_pt: 12.0,
             glyph: support::glyph_id(&face_b(), 'B'),
             text: 'B',
             x_tw: Twips::new(0),
