@@ -116,6 +116,11 @@ const ALLOWLISTED_ELEMENTS: &[&str] = &[
     "w:commentRangeStart",
     "w:commentRangeEnd",
     "w:commentReference",
+    // DOCX-NEW causa 18 (probe `passo0_c18_probe6.py`): the smartTag
+    // property element - in its real shape a direct child of
+    // `w:smartTag` - is inert in LibreOffice (the tag is transparent,
+    // L-SMARTTAG).
+    "w:smartTagPr",
 ];
 
 /// `w:pPr` children known to WordprocessingML but not carried by
@@ -183,6 +188,32 @@ const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     "w:rtl",
     "w:cs",
     "w:rPrChange",
+    // DOCX-NEW causa 18 (L-W14-INERT): the Word 2010 text effects are
+    // inert in LibreOffice - the A/B probes on L6-64 and L4-125
+    // render righe_ok 100% with the elements stripped - so they are
+    // counted, never silent, but carry no `Feature::Other`. The
+    // effect children (schemeClr, srgbClr, noFill...) live inside
+    // the skipped subtree.
+    "w14:glow",
+    "w14:ligatures",
+    "w14:shadow",
+    "w14:textOutline",
+    "w14:textFill",
+    // Same family, measured on L5-103 (probe `passo0_c18_probe6.py`:
+    // stripping both leaves righe_ok 100%).
+    "w14:props3d",
+    "w14:reflection",
+    // DOCX-NEW causa 18 (probe `passo0_c18_probe6.py` on L4-44): the
+    // smartTag property element in rPr is inert - the tag itself is
+    // transparent (L-SMARTTAG), its run property carries nothing.
+    "w:smartTagPr",
+    // DOCX-NEW causa 18 (probe `passo0_c18_probe5.py`): a `w:del` in
+    // the paragraph-mark rPr is the deletion of the PILCROW - a
+    // display mark only, layout-inert in LibreOffice (L4-70 with
+    // only the four rPr deletions stripped: righe_ok 100%). The
+    // change bar it draws in the margin belongs to causa 19.
+    "w:del",
+    "w:ins",
 ];
 
 /// Parse the main document part of `package` into the document
