@@ -138,8 +138,8 @@ jobs:
           gh release create "${{ github.ref_name }}" `
             "dist/MantoFlashPdf-$ver-win-x64.zip" `
             "dist/MantoFlashPdf-$ver-win-x64.zip.sha256" `
-            "dist/MantoFlashPdf-CLI.exe" `
-            "dist/MantoFlashPdf-GUI.exe" `
+            "dist/MantoFlashPdf-$ver-win-x64/MantoFlashPdf-CLI.exe" `
+            "dist/MantoFlashPdf-$ver-win-x64/MantoFlashPdf-GUI.exe" `
             "dist/MantoFlashPdf-$ver-linux-x64.tar.gz" `
             "dist/MantoFlashPdf-$ver-linux-x64.tar.gz.sha256" `
             "dist/MantoFlashPdf-$ver-macos-aarch64.tar.gz" `
