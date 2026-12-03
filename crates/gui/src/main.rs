@@ -72,7 +72,15 @@ fn run() -> i32 {
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_decorations(false)
         .with_inner_size([1280.0, 800.0])
-        .with_min_inner_size([480.0, 320.0])
+        // The floor of the window (voce 13): the tiles are the
+        // binding constraint. The SbS screens speak four equal
+        // slots ((W - 84) / 4), the Single screen three over the
+        // list ((W - 364 - 24) / 3, the Output panel is 300 + 16 of
+        // gap); a readable slot (label whole, number intact) is
+        // ~190 - the Single asks W >= 958, the SbS W >= 844. 960 x
+        // 640 covers both; the true responsive layout (4 -> 2x2 ->
+        // 1, the narrow census lanes) waits in EXTRA-FUNZIONALI.
+        .with_min_inner_size([960.0, 640.0])
         .with_title(gui::texts::window_title());
     if let Some(icona) = gui::icona::icona_finestra() {
         viewport = viewport.with_icon(std::sync::Arc::new(icona));
