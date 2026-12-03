@@ -5,6 +5,17 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-04
+
+The multi-platform release (the Manto.RustPad packaging pattern):
+
+- **Linux x64 and macOS (aarch64)**: the command line ships as a
+  tar.gz with its SHA256. The window stays a Windows program for now —
+  the font engine knows the Windows directories and the port is on the
+  roadmap — so those packages carry the CLI only.
+- The download page speaks three platforms: Windows x64 (CLI and GUI),
+  Linux x64, macOS.
+
 ## [0.9.1] - 2026-12-03
 
 Released within the hour of 0.9.0, which was pulled: its CI build used a

@@ -69,7 +69,7 @@ Word's behavior was reconstructed by measurement, without reading LibreOffice's 
 
 ## Download
 
-Windows x64 for now. Nothing to install: download the executable and run it.
+Windows x64 has the window and the command line; Linux x64 and macOS have the command line (the window is a Windows program for now — the port is on the roadmap). Nothing to install: extract and run.
 
 <div align="center">
 <details>
@@ -87,13 +87,14 @@ Windows x64 for now. Nothing to install: download the executable and run it.
   <a href="https://github.com/heavymanto/Manto.FlashPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.FlashPdf?style=flat-square&label=stars" alt="stars" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.FlashPdf/total?style=flat-square&label=downloads" alt="downloads" /></a>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-CLI.exe"><img src="docs/img/badges/dl-cli.svg" alt="Download the CLI" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-GUI.exe"><img src="docs/img/badges/dl-gui.svg" alt="Download the GUI" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.2/MantoFlashPdf-0.9.2-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.2/MantoFlashPdf-0.9.2-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.2/MantoFlashPdf-0.9.2-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
 </p>
 </details>
 </div>
 
-Release notes and earlier builds are in [Releases](https://github.com/heavymanto/Manto.FlashPdf/releases).
+On Windows you can also take the single executables: [MantoFlashPdf-CLI.exe](https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-CLI.exe) · [MantoFlashPdf-GUI.exe](https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-GUI.exe). Release notes and earlier builds are in [Releases](https://github.com/heavymanto/Manto.FlashPdf/releases).
 
 ## Two ways to use it
 

@@ -69,7 +69,7 @@ Il comportamento di Word è stato ricostruito misurando, senza leggere il codice
 
 ## Download
 
-Per ora Windows x64. Non c'è niente da installare: si scarica l'eseguibile e si lancia.
+Windows x64 ha la finestra e la riga di comando; Linux x64 e macOS hanno la riga di comando (per ora la finestra è un programma Windows — il porting è in roadmap). Niente da installare: si estrae e si lancia.
 
 <div align="center">
 <details>
@@ -87,13 +87,14 @@ Per ora Windows x64. Non c'è niente da installare: si scarica l'eseguibile e si
   <a href="https://github.com/heavymanto/Manto.FlashPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.FlashPdf?style=flat-square&label=stelle" alt="stelle" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.FlashPdf/total?style=flat-square&label=download" alt="download" /></a>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-CLI.exe"><img src="docs/img/badges/dl-cli.svg" alt="Scarica la CLI" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-GUI.exe"><img src="docs/img/badges/dl-gui.svg" alt="Scarica la GUI" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.2/MantoFlashPdf-0.9.2-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.2/MantoFlashPdf-0.9.2-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.2/MantoFlashPdf-0.9.2-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
 </p>
 </details>
 </div>
 
-Note di versione e build precedenti sono in [Releases](https://github.com/heavymanto/Manto.FlashPdf/releases).
+Su Windows puoi prendere anche i singoli eseguibili: [MantoFlashPdf-CLI.exe](https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-CLI.exe) · [MantoFlashPdf-GUI.exe](https://github.com/heavymanto/Manto.FlashPdf/releases/latest/download/MantoFlashPdf-GUI.exe). Note di versione e build precedenti sono in [Releases](https://github.com/heavymanto/Manto.FlashPdf/releases).
 
 ## Due modi di usarlo
 
