@@ -390,6 +390,9 @@ impl Finestra {
                     1,
                     Some(self.token.field),
                     false,
+                    // Only the descriptive columns drag (CLAUDE's
+                    // «voce 16»): Document and Reason.
+                    &[1, 4],
                 );
                 if esito_testa.ordinamento {
                     self.clic_intestazione_documento();

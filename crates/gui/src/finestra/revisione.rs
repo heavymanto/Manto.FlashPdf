@@ -177,6 +177,9 @@ impl Finestra {
                     1,
                     None,
                     true,
+                    // Only the descriptive columns drag (CLAUDE's
+                    // «voce 16»): Document and Folder.
+                    &[1, 2],
                 );
                 if esito_testa.ordinamento {
                     self.clic_intestazione_documento();

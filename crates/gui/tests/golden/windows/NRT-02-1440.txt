@@ -1,4 +1,4 @@
-hash 99ed895114fa0916
+hash 38e1e60106651af6
 mesh 57
-vertici 12750
-indici 33270
+vertici 12766
+indici 33330
