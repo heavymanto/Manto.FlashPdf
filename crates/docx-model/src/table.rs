@@ -143,6 +143,52 @@ pub struct TableProps {
     /// keeps the honest reason). `start` parses as `Left` and
     /// `end` as `Right` (measured on the L2-18 golden).
     pub alignment: Option<TableAlignment>,
+    /// The conditional-format selection flags (`w:tblLook`,
+    /// DOCX-NEW2 causa C5a, laws L-BAND1..3): which `w:tblStylePr`
+    /// blocks of the style apply - the first row, the last row,
+    /// the first/last column, and whether the horizontal/vertical
+    /// banding is disabled. The DEFAULT (no `w:tblLook` element)
+    /// selects nothing and disables both bands: an element absent
+    /// entirely carries no conditional formatting.
+    pub look: TableLook,
+}
+
+/// The `w:tblLook` conditional-format flags (I-02, DOCX-NEW2 causa
+/// C5a): the per-condition switches of the table style's
+/// `w:tblStylePr` blocks. `no_h_band`/`no_v_band` are inverted
+/// flags (`w:noHBand="1"` DISABLES the horizontal banding) kept
+/// under their OOXML names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TableLook {
+    /// Format the first row (`w:firstRow`).
+    pub first_row: bool,
+    /// Format the last row (`w:lastRow`).
+    pub last_row: bool,
+    /// Format the first column (`w:firstColumn`).
+    pub first_col: bool,
+    /// Format the last column (`w:lastColumn`).
+    pub last_col: bool,
+    /// `w:noHBand`: the horizontal banding is DISABLED. The default
+    /// (no `w:tblLook`) is `true` - no conditional format at all.
+    pub no_h_band: bool,
+    /// `w:noVBand`: the vertical banding is DISABLED.
+    pub no_v_band: bool,
+}
+
+impl Default for TableLook {
+    /// No `w:tblLook` element: nothing is selected and both bands
+    /// are disabled - an absent element carries no conditional
+    /// formatting.
+    fn default() -> Self {
+        Self {
+            first_row: false,
+            last_row: false,
+            first_col: false,
+            last_col: false,
+            no_h_band: true,
+            no_v_band: true,
+        }
+    }
 }
 
 /// The table alignment of a `w:tblPr/w:jc` (I-02, DOCX-NEW causa

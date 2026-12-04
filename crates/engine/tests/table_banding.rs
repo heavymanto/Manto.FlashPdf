@@ -135,7 +135,7 @@ fn cell_direct_shd(text: &str, fill: &str) -> String {
 
 /// The table with a caller-chosen `w:tblLook` (the conditional
 /// selection flags).
-fn table(rows: &[&str], look: &str) -> String {
+fn table(rows: &[String], look: &str) -> String {
     format!(
         concat!(
             r#"<w:tbl><w:tblPr><w:tblStyle w:val="Bande"/>"#,
@@ -189,9 +189,8 @@ fn first_row_and_bands_fill_the_cells() {
     // band1/band2 starting from band1 at row 1 (measured on the
     // golden: 4F81BD / D3DFEE / white / D3DFEE).
     let dir = TempDir::new("band-on");
-    let rows = vec![cell("head"), cell("r1"), cell("r2"), cell("r3")];
-    let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
-    let composed = compose(&dir, &table(&refs, LOOK_ON));
+    let rows = [cell("head"), cell("r1"), cell("r2"), cell("r3")];
+    let composed = compose(&dir, &table(&rows, LOOK_ON));
     assert_eq!(composed.tables.len(), 1);
     let cells: Vec<_> = composed.tables[0]
         .rows
@@ -200,12 +199,7 @@ fn first_row_and_bands_fill_the_cells() {
         .collect();
     assert_eq!(
         cells,
-        vec![
-            Some(HEADER_FILL),
-            Some(BAND_FILL),
-            None,
-            Some(BAND_FILL),
-        ],
+        vec![Some(HEADER_FILL), Some(BAND_FILL), None, Some(BAND_FILL),],
         "row 0 = firstRow fill, then band1/none/band1 (L-BAND1)"
     );
 }
@@ -215,9 +209,8 @@ fn without_first_row_the_bands_start_at_row_zero() {
     // L-BAND2: with firstRow=0 the band count starts at row 0
     // (row 0 = band1 fill, row 1 = none, row 2 = band1).
     let dir = TempDir::new("band-nofirst");
-    let rows = vec![cell("r0"), cell("r1"), cell("r2")];
-    let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
-    let composed = compose(&dir, &table(&refs, LOOK_NO_FIRST));
+    let rows = [cell("r0"), cell("r1"), cell("r2")];
+    let composed = compose(&dir, &table(&rows, LOOK_NO_FIRST));
     let cells: Vec<_> = composed.tables[0]
         .rows
         .iter()
@@ -235,9 +228,8 @@ fn no_h_band_disables_the_bands() {
     // L-BAND3: noHBand=1 keeps the firstRow fill and drops every
     // band.
     let dir = TempDir::new("band-off");
-    let rows = vec![cell("head"), cell("r1"), cell("r2")];
-    let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
-    let composed = compose(&dir, &table(&refs, LOOK_NO_BAND));
+    let rows = [cell("head"), cell("r1"), cell("r2")];
+    let composed = compose(&dir, &table(&rows, LOOK_NO_BAND));
     let cells: Vec<_> = composed.tables[0]
         .rows
         .iter()
@@ -256,13 +248,12 @@ fn direct_cell_shd_wins_over_the_band() {
     // conditional fills (row 2 = band2 = none, but the direct
     // fill renders; row 1 = band1 but the direct fill wins).
     let dir = TempDir::new("band-direct");
-    let rows = vec![
+    let rows = [
         cell_direct_shd("head", "FF0000"),
         cell_direct_shd("r1", "FF0000"),
         cell("r2"),
     ];
-    let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
-    let composed = compose(&dir, &table(&refs, LOOK_ON));
+    let composed = compose(&dir, &table(&rows, LOOK_ON));
     let cells: Vec<_> = composed.tables[0]
         .rows
         .iter()

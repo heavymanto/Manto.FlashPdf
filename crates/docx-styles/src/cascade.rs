@@ -218,6 +218,9 @@ pub(crate) struct CascadeTable {
     pub margin_left: Option<Twips>,
     pub margin_right: Option<Twips>,
     pub indent: Option<Twips>,
+    /// The conditional formats (`w:tblStylePr`, DOCX-NEW2 causa
+    /// C5a): per condition, the nearest style declaring it wins.
+    pub conditional: crate::resolver::TableConditional,
 }
 
 impl CascadeTable {
@@ -242,6 +245,39 @@ impl CascadeTable {
             (&mut self.margin_left, &higher.margin_left),
             (&mut self.margin_right, &higher.margin_right),
             (&mut self.indent, &higher.indent),
+        ] {
+            if theirs.is_some() {
+                *mine = *theirs;
+            }
+        }
+        // C5a: the conditional fills, per condition nearest-wins.
+        for (mine, theirs) in [
+            (
+                &mut self.conditional.first_row,
+                &higher.conditional.first_row,
+            ),
+            (&mut self.conditional.last_row, &higher.conditional.last_row),
+            (
+                &mut self.conditional.first_col,
+                &higher.conditional.first_col,
+            ),
+            (&mut self.conditional.last_col, &higher.conditional.last_col),
+            (
+                &mut self.conditional.band1_horz,
+                &higher.conditional.band1_horz,
+            ),
+            (
+                &mut self.conditional.band2_horz,
+                &higher.conditional.band2_horz,
+            ),
+            (
+                &mut self.conditional.band1_vert,
+                &higher.conditional.band1_vert,
+            ),
+            (
+                &mut self.conditional.band2_vert,
+                &higher.conditional.band2_vert,
+            ),
         ] {
             if theirs.is_some() {
                 *mine = *theirs;

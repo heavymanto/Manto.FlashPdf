@@ -37,8 +37,8 @@ use mantoconvert_units::Twips;
 use crate::error::ModelError;
 use crate::table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
-    HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableRow, TableWidth, TrHeight,
-    VAlign, VMerge, VertAnchor,
+    HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableLook, TableRow, TableWidth,
+    TrHeight, VAlign, VMerge, VertAnchor,
 };
 use crate::unsupported::Feature;
 
@@ -202,6 +202,30 @@ fn parse_tblpr(
                         // Feature::Table reason.
                         "w:tblpPr" => {
                             parse_tblppr(scanner, context, &child, table)?;
+                        }
+                        // DOCX-NEW2 causa C5a (laws L-BAND1..3): the
+                        // conditional-format selection flags. The
+                        // element parses wholesale - every flag
+                        // absent from a PRESENT element reads as
+                        // off, and the bands stay enabled unless
+                        // `w:noHBand`/`w:noVBand` say otherwise
+                        // (Word's default for a present look).
+                        "w:tblLook" => {
+                            let flag = |name: &str| -> Result<bool, ModelError> {
+                                Ok(matches!(
+                                    scanner.attribute(&child, name)?.as_deref(),
+                                    Some("1") | Some("true") | Some("on")
+                                ))
+                            };
+                            table.props.look = TableLook {
+                                first_row: flag("w:firstRow")?,
+                                last_row: flag("w:lastRow")?,
+                                first_col: flag("w:firstColumn")?,
+                                last_col: flag("w:lastColumn")?,
+                                no_h_band: flag("w:noHBand")?,
+                                no_v_band: flag("w:noVBand")?,
+                            };
+                            scanner.skip_content(element_empty)?;
                         }
                         name if is_allowlisted(name) => {
                             context.note_skipped(name);

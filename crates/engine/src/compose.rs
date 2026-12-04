@@ -5362,9 +5362,40 @@ fn compose_table(
     };
     let left_offset_tw = left_offset_tw + align_extra_tw;
     let row_count = table.rows.len();
+    // DOCX-NEW2 causa C5a (laws L-BAND1..3): the conditional fills
+    // the table's `w:tblLook` selects. Computed once per row - the
+    // first row takes its own conditions (the firstRow fill, when
+    // the style declares one), the last row its own, and the rows
+    // in between alternate band1Horz/band2Horz with a band index
+    // that starts at the first banded row (`ri` minus the first-row
+    // exemption), L-BAND2: without firstRow the bands start at row
+    // 0. L-BAND4: the band is always one row - LibreOffice ignores
+    // `w:tblStyleRowBandSize`. L-BAND5: vMerge continuation rows
+    // count (they are grid rows). A cell's own `w:shd` wins (the
+    // direct law L6, pinned by the tests).
+    let look = table.props.look;
+    let conditional = resolution.conditional;
+    let row_shd = |ri: usize, row_last: bool| -> Option<docx_model::Color> {
+        if look.first_row && ri == 0 {
+            return conditional.first_row;
+        }
+        if look.last_row && row_last && conditional.last_row.is_some() {
+            return conditional.last_row;
+        }
+        if look.no_h_band {
+            return None;
+        }
+        let band = ri - usize::from(look.first_row);
+        if band.is_multiple_of(2) {
+            conditional.band1_horz
+        } else {
+            conditional.band2_horz
+        }
+    };
     let mut rows = Vec::with_capacity(row_count);
     for (ri, row) in table.rows.iter().enumerate() {
         let row_last = ri + 1 == row_count;
+        let band_shd = row_shd(ri, row_last);
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut column = 0usize;
         let mut height_tw = 0;
@@ -5425,7 +5456,7 @@ fn compose_table(
                 ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
-                    shd: cell.shd,
+                    shd: cell.shd.or(band_shd),
                     borders,
                     v_align: cell.v_align,
                     paragraphs: Vec::new(),
@@ -5456,7 +5487,7 @@ fn compose_table(
                 let composed = ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
-                    shd: cell.shd,
+                    shd: cell.shd.or(band_shd),
                     borders,
                     v_align: cell.v_align,
                     paragraphs,

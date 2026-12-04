@@ -244,6 +244,19 @@ fn parse_style(
                         "w:tblPr" => {
                             parse_tblpr(scanner, &mut style.declaration, empty)?;
                         }
+                        // DOCX-NEW2 causa C5a (laws L-BAND1..3): the
+                        // conditional formats of a table style - the
+                        // `w:shd` fill each `w:tblStylePr` condition
+                        // declares. The borders and run properties
+                        // of the blocks are C5b/C5c territory.
+                        "w:tblStylePr" => {
+                            parse_tblstylepr(
+                                scanner,
+                                &mut style.declaration.table.conditional,
+                                &child,
+                                empty,
+                            )?;
+                        }
                         // Name, aliases, next, uiPriority, qFormat,
                         // rsid and the conditional formats
                         // (`w:tblStylePr`, inert for the measured
@@ -502,6 +515,86 @@ fn parse_border_bottom(
         space_pt,
         color,
     }))
+}
+
+/// One `w:tblStylePr` of a table style (DOCX-NEW2 causa C5a, I-03
+/// amendment): the condition's cell fill (`w:tcPr/w:shd`) joins the
+/// cascade - `w:tblLook` selects which conditions apply. The
+/// borders and run properties the block may also carry are C5b/C5c
+/// territory (counted as dropped, never silent). An unknown
+/// `w:type` is dropped the same way.
+fn parse_tblstylepr(
+    scanner: &mut Scanner<'_>,
+    conditional: &mut crate::resolver::TableConditional,
+    element: &quick_xml::events::BytesStart<'_>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    let kind = attribute(scanner, element, "w:type")?;
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
+                "w:tcPr" => {
+                    parse_cond_tcpr(scanner, conditional, kind.as_deref(), element_empty)?;
+                }
+                _ => scanner.skip_content(element_empty)?,
+            },
+            Event::End(element) if element.name().as_ref() == "w:tblStylePr" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// The `w:tcPr` of one conditional block (C5a): the `w:shd` fill.
+fn parse_cond_tcpr(
+    scanner: &mut Scanner<'_>,
+    conditional: &mut crate::resolver::TableConditional,
+    kind: Option<&str>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                if element.name().as_ref() == "w:shd" {
+                    let fill = attribute(scanner, &element, "w:fill")?;
+                    let color = fill.as_deref().and_then(rgb);
+                    if let (Some(kind), Some(color)) = (kind, color) {
+                        let slot = match kind {
+                            "firstRow" => &mut conditional.first_row,
+                            "lastRow" => &mut conditional.last_row,
+                            "firstCol" => &mut conditional.first_col,
+                            "lastCol" => &mut conditional.last_col,
+                            "band1Horz" => &mut conditional.band1_horz,
+                            "band2Horz" => &mut conditional.band2_horz,
+                            "band1Vert" => &mut conditional.band1_vert,
+                            "band2Vert" => &mut conditional.band2_vert,
+                            _ => {
+                                scanner.skip_content(element_empty)?;
+                                continue;
+                            }
+                        };
+                        *slot = Some(color);
+                    }
+                    scanner.skip_content(element_empty)?;
+                } else {
+                    scanner.skip_content(element_empty)?;
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "w:tcPr" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
 }
 
 /// One `w:tblPr` inside a table style (T17b, I-03 amendment): the

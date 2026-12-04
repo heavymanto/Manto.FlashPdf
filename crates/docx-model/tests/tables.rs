@@ -30,7 +30,7 @@ mod common;
 
 use common::{docx_bytes, wrap_body};
 use docx_model::parse;
-use docx_model::{Block, Color, Document, Feature, TableAlignment, TableWidth, VMerge};
+use docx_model::{Block, Color, Document, Feature, TableAlignment, TableLook, TableWidth, VMerge};
 use mantoconvert_units::Twips;
 use ooxml_pkg::Package;
 
@@ -445,10 +445,13 @@ fn nested_table_without_a_grid_keeps_the_feature() {
 }
 
 #[test]
-fn tbl_look_is_skipped_and_counted() {
-    // The conditional-format hints are inert for the measured
-    // vocabulary (no banded styles): benign, skipped and counted,
-    // never an unsupported feature.
+fn tbl_look_parses_into_the_flags() {
+    // C5a re-pin (DOCX-NEW2 causa C5a, laws L-BAND1..3): the
+    // conditional-format hints LEFT the benign allowlist - they
+    // parse into `TableProps.look` (the `w:tblStylePr` fills they
+    // select render since C5a). Never a fallback reason, never
+    // counted as skipped. The `w:val="04A0"` bitmask is redundant
+    // with the attributes - the explicit flags win.
     let document = parse_body(&format!(
         r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
@@ -457,12 +460,26 @@ fn tbl_look_is_skipped_and_counted() {
         "tblLook is not a fallback reason, got {:?}",
         features(&document)
     );
-    let counted = document
-        .skipped_elements()
-        .iter()
-        .find(|skipped| skipped.element == "w:tblLook")
-        .expect("tblLook is counted");
-    assert_eq!(counted.count, 1);
+    assert!(
+        !document
+            .skipped_elements()
+            .iter()
+            .any(|skipped| skipped.element == "w:tblLook"),
+        "tblLook is parsed, not skipped"
+    );
+    let table = first_table(&document);
+    assert_eq!(
+        table.props.look,
+        TableLook {
+            first_row: true,
+            last_row: false,
+            first_col: true,
+            last_col: false,
+            no_h_band: false,
+            no_v_band: true,
+        },
+        "the look flags parse verbatim"
+    );
 }
 
 #[test]

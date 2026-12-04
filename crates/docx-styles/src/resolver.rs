@@ -35,7 +35,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use docx_model::{Indent, Paragraph, ParagraphProps, Run, RunProps, Table, TableBorders};
+use docx_model::{Color, Indent, Paragraph, ParagraphProps, Run, RunProps, Table, TableBorders};
 use mantoconvert_units::Twips;
 use ooxml_pkg::{Package, RelKind, TargetMode};
 use quick_xml::events::Event;
@@ -111,6 +111,39 @@ pub struct TableResolution {
     pub borders: TableBorders,
     pub cell_margins: CellMargins,
     pub indent: Option<Twips>,
+    /// The conditional formats of the style chain (DOCX-NEW2 causa
+    /// C5a, laws L-BAND1..3): the `w:tblStylePr` fills per
+    /// condition - the closest style of the chain declaring a
+    /// condition wins it. The table's `w:tblLook` (I-02) selects
+    /// which conditions apply; a resolution without conditional
+    /// formats carries all-`None`.
+    pub conditional: TableConditional,
+}
+
+/// The conditional formats of a table style (I-03, DOCX-NEW2 causa
+/// C5a): one slot per `w:tblStylePr` condition, each carrying the
+/// cell fill (`w:shd`) the condition declares. `None` = the
+/// condition is not declared by the style (the look selecting it
+/// changes nothing). The borders and run properties of the
+/// conditional blocks are C5b/C5c territory.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TableConditional {
+    /// `w:tblStylePr w:type="firstRow"`.
+    pub first_row: Option<Color>,
+    /// `w:tblStylePr w:type="lastRow"`.
+    pub last_row: Option<Color>,
+    /// `w:tblStylePr w:type="firstCol"`.
+    pub first_col: Option<Color>,
+    /// `w:tblStylePr w:type="lastCol"`.
+    pub last_col: Option<Color>,
+    /// `w:tblStylePr w:type="band1Horz"`.
+    pub band1_horz: Option<Color>,
+    /// `w:tblStylePr w:type="band2Horz"`.
+    pub band2_horz: Option<Color>,
+    /// `w:tblStylePr w:type="band1Vert"`.
+    pub band1_vert: Option<Color>,
+    /// `w:tblStylePr w:type="band2Vert"`.
+    pub band2_vert: Option<Color>,
 }
 
 /// The resolved cell margins of a table (T17b/T28j): the four
@@ -516,6 +549,9 @@ impl Styles {
         TableResolution {
             borders,
             cell_margins,
+            // C5a: the conditional fills of the chain, per
+            // condition nearest-wins (the overlay in the cascade).
+            conditional: chain.map(|chain| chain.conditional).unwrap_or_default(),
             // T28x-d (the letters' OGGETTO tables, clean-pair probe
             // on the LO golden master): a table WITHOUT a
             // `w:tblStyle` reference does not read the default

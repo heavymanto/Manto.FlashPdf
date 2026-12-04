@@ -81,11 +81,10 @@ pub(crate) fn parse_twips_measure(raw: &str) -> Result<mantoconvert_units::Twips
 /// carry no text and no layout meaning. `w:rsid*` attributes are
 /// counted the same way, under one name.
 ///
-/// `w:tblLook` joined this list in T17a: the conditional-format
-/// hints (banding, first row) are inert for the measured table
-/// vocabulary - the corpus styles carry no banded conditional
-/// formats - so it is skipped and counted, never a fallback
-/// reason.
+/// `w:tblLook` LEFT this list in DOCX-NEW2 causa C5a: the
+/// conditional-format flags now parse into `TableProps.look` (the
+/// `w:tblStylePr` fills they select render since C5a) - a look
+/// selecting conditions the style does not declare stays inert.
 ///
 /// `w:separator`/`w:continuationSeparator` joined in T21a (verbale
 /// lacuna 2): the marker runs of the notes-part boilerplate entries
@@ -110,7 +109,6 @@ const ALLOWLISTED_ELEMENTS: &[&str] = &[
     "w:bookmarkStart",
     "w:bookmarkEnd",
     "w:lastRenderedPageBreak",
-    "w:tblLook",
     "w:tblCaption",
     "w:separator",
     "w:continuationSeparator",

@@ -26,7 +26,7 @@ use docx_model::{
     FootnoteNumRestart, HeadersFooters, Hyperlink, ImageRef, Indent, LineSpacing, Margins,
     NumberingRef, Orientation, PageNumFmt, PageSetup, Paragraph, ParagraphProps, Run, RunContent,
     RunProps, Section, SectionBreakKind, SkippedElement, Stage, TabAlignment, TabLeader, TabStop,
-    Table, TableBorders, TableCell, TableProps, TableRow, TableWidth, UnderlineStyle,
+    Table, TableBorders, TableCell, TableLook, TableProps, TableRow, TableWidth, UnderlineStyle,
     UnsupportedFeature, VAlign, VMerge, VertAlign, WrapKind,
 };
 use mantoconvert_units::{Emu, HalfPoints, Twips};
@@ -276,6 +276,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
         props: TableProps {
             floating: None,
             alignment: None,
+            look: TableLook::default(),
             width: TableWidth::Fixed(Twips::new(9350)),
             borders: TableBorders {
                 top: Some(Border {
