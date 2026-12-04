@@ -80,7 +80,42 @@ pub(crate) fn parse_body(
     if !open.body.is_empty() || sections.is_empty() {
         sections.push(open.finalize(body_props));
     }
+
+    // Causa C2 (law L-C2 errata): the style-mapped TOC field's
+    // effect is part-wide, not positional - LibreOffice rewrites
+    // the document model when it imports the field, so every
+    // style-carrying paragraph of the body resolves its direct
+    // `w:spacing` from the style chain, BEFORE the field too
+    // (measured on the golden: the real document's title, which
+    // precedes the field, renders at the style's before of 400
+    // instead of the direct 480; bisect of the document, flip at
+    // the field's `end`). The parse-time flag only reached the
+    // paragraphs after the field - this walk extends it to the
+    // whole part.
+    if context.after_toc_field {
+        for section in &mut sections {
+            mark_toc_field_blocks(&mut section.body);
+        }
+    }
     Ok(sections)
+}
+
+/// Set the causa-C2 flag on every paragraph of the block tree -
+/// paragraphs, table cells and nested tables alike (the field's
+/// model rewrite spares nothing).
+fn mark_toc_field_blocks(blocks: &mut Vec<Block>) {
+    for block in blocks {
+        match block {
+            Block::Paragraph(paragraph) => paragraph.after_toc_field = true,
+            Block::Table(table) => {
+                for row in &mut table.rows {
+                    for cell in &mut row.cells {
+                        mark_toc_field_blocks(&mut cell.content);
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn handle_body_element(

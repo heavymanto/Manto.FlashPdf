@@ -133,17 +133,36 @@ fn is_evaluable(instruction: &str) -> bool {
     })
 }
 
-/// Whether a completed field instruction is a TOC field (causa C2,
-/// law L-C2): the first whitespace token, case-insensitive, is
-/// TOC. LibreOffice converts such a field into a native index and
-/// from there on resolves the direct `w:spacing` of the
-/// style-carrying paragraphs from the style (measured on the
-/// golden; a PAGE field does not trigger).
+/// Whether a completed field instruction is a TOC field carrying
+/// the style-mapping switch (causa C2, law L-C2 with its errata):
+/// the first whitespace token, case-insensitive, is TOC AND the
+/// instruction carries the `\t` switch WITH its argument. Only the
+/// style-mapped TOC makes LibreOffice rewrite the document model
+/// and resolve the direct `w:spacing` from the style - a plain
+/// ` TOC \h \u `, a ` TOC \t ` without argument and every other
+/// switch (`\o \f \p \b \z \n`) leave the direct spacing in place
+/// (switch matrix on the golden, `c2bis_switch_matrix.py`).
 fn is_toc(instruction: &str) -> bool {
-    instruction
-        .split_whitespace()
-        .next()
-        .is_some_and(|token| token.eq_ignore_ascii_case("toc"))
+    let tokens: Vec<&str> = instruction.split_whitespace().collect();
+    if !tokens
+        .first()
+        .is_some_and(|t| t.eq_ignore_ascii_case("toc"))
+    {
+        return false;
+    }
+    for (i, token) in tokens.iter().enumerate().skip(1) {
+        let lower = token.to_ascii_lowercase();
+        if lower == "\\t" {
+            // The argument is the next token - absent or another
+            // switch means no mapping (measured: bare `\t` inert).
+            return tokens.get(i + 1).is_some_and(|arg| !arg.starts_with('\\'));
+        }
+        if lower.starts_with("\\t") {
+            // Argument attached to the switch, e.g. `\t"Heading..."`.
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether one visible run content may render (T22c body, T28x-c
