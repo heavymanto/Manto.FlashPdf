@@ -24,10 +24,10 @@ use docx_model::{
     Alignment, Block, Border, BorderStyle, BreakKind, CellBorderDecls, CellMarginDecls, Color,
     ColumnLayout, Dimensions, DocProperties, Document, Feature, FieldRef, FootnoteId,
     FootnoteNumRestart, HeadersFooters, Hyperlink, ImageRef, Indent, LineSpacing, Margins,
-    NumberingRef, Orientation, PageSetup, Paragraph, ParagraphProps, Run, RunContent, RunProps,
-    Section, SkippedElement, Stage, TabAlignment, TabLeader, TabStop, Table, TableBorders,
-    TableCell, TableProps, TableRow, TableWidth, UnderlineStyle, UnsupportedFeature, VAlign,
-    VMerge, VertAlign, WrapKind,
+    NumberingRef, Orientation, PageNumFmt, PageSetup, Paragraph, ParagraphProps, Run, RunContent,
+    RunProps, Section, SkippedElement, Stage, TabAlignment, TabLeader, TabStop, Table,
+    TableBorders, TableCell, TableProps, TableRow, TableWidth, UnderlineStyle, UnsupportedFeature,
+    VAlign, VMerge, VertAlign, WrapKind,
 };
 use mantoconvert_units::{Emu, HalfPoints, Twips};
 
@@ -363,6 +363,8 @@ fn full_document_assembles() {
             title_page: false,
             columns: ColumnLayout::Single,
             footnote_num_restart: FootnoteNumRestart::Continuous,
+            page_num_start: None,
+            page_num_fmt: PageNumFmt::Decimal,
             body: vec![
                 Block::Paragraph(Paragraph {
                     style_id: None,

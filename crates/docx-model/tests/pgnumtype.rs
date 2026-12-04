@@ -34,9 +34,10 @@ fn parse_body(inner: &str) -> Document {
 }
 
 fn has_pgnum_reason(document: &Document) -> bool {
-    document.unsupported_features().iter().any(|found| {
-        matches!(found.feature, Feature::Other(ref name) if name == "w:pgNumType")
-    })
+    document
+        .unsupported_features()
+        .iter()
+        .any(|found| matches!(found.feature, Feature::Other(ref name) if name == "w:pgNumType"))
 }
 
 #[test]

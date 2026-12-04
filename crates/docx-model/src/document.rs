@@ -157,6 +157,14 @@ pub struct Section {
     /// modeled downstream (declared lacuna, zero instances in the
     /// park).
     pub footnote_num_restart: FootnoteNumRestart,
+    /// N2-3 (law L-PN1): `w:pgNumType/@w:start` - the section's page
+    /// numbering restarts from N. `None` means no restart: the
+    /// numbering continues from the previous section (L-PN3).
+    pub page_num_start: Option<u32>,
+    /// N2-3 (law L-PN2): `w:pgNumType/@w:fmt` - the shape of the
+    /// page number. The engine renders it through the shared
+    /// counter formats.
+    pub page_num_fmt: PageNumFmt,
     /// The section body: paragraphs and tables, in order.
     pub body: Vec<Block>,
 }
@@ -174,6 +182,39 @@ pub enum FootnoteNumRestart {
     /// `eachPage`: parsed, not modeled downstream (declared
     /// lacuna).
     EachPage,
+}
+
+/// The shape of the page number of `w:pgNumType/@w:fmt` (N2-3,
+/// law L-PN2): the values the shared counter render knows. An
+/// unknown value never parses - the parser keeps its honest
+/// `Feature::Other` forever.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageNumFmt {
+    /// `decimal` or absent: plain arabic digits (the default).
+    #[default]
+    Decimal,
+    /// `lowerRoman`: i, ii, iii (measured x, xi at start=10).
+    LowerRoman,
+    /// `upperRoman`: I, II, III.
+    UpperRoman,
+    /// `lowerLetter`: a, b, c.
+    LowerLetter,
+    /// `upperLetter`: A, B, C.
+    UpperLetter,
+}
+
+impl PageNumFmt {
+    /// The ECMA-376 `w:fmt` token, `None` when unknown.
+    pub fn parse(token: &str) -> Option<Self> {
+        match token {
+            "decimal" => Some(Self::Decimal),
+            "lowerRoman" => Some(Self::LowerRoman),
+            "upperRoman" => Some(Self::UpperRoman),
+            "lowerLetter" => Some(Self::LowerLetter),
+            "upperLetter" => Some(Self::UpperLetter),
+            _ => None,
+        }
+    }
 }
 
 /// A body block (I-02): the two top-level content kinds.

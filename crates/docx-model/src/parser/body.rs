@@ -150,6 +150,8 @@ impl OpenSection {
             columns: props.columns,
             title_page: props.title_page,
             footnote_num_restart: props.footnote_num_restart.unwrap_or_default(),
+            page_num_start: props.page_num_start,
+            page_num_fmt: props.page_num_fmt.unwrap_or_default(),
             body: std::mem::take(&mut self.body),
         }
     }

@@ -20,7 +20,7 @@
 use quick_xml::events::{BytesStart, Event};
 
 use crate::document::{
-    ColumnLayout, FootnoteNumRestart, HeadersFooters, Margins, Orientation, PageSetup,
+    ColumnLayout, FootnoteNumRestart, HeadersFooters, Margins, Orientation, PageNumFmt, PageSetup,
 };
 use crate::error::ModelError;
 use crate::unsupported::Feature;
@@ -51,6 +51,10 @@ pub(crate) struct SectionProps {
     /// (the merge keeps the earlier value when a later sectPr
     /// carries none).
     pub(crate) footnote_num_restart: Option<FootnoteNumRestart>,
+    /// N2-3 (L-PN1): `w:pgNumType/@w:start`, `None` until declared.
+    pub(crate) page_num_start: Option<u32>,
+    /// N2-3 (L-PN2): `w:pgNumType/@w:fmt`, `None` until declared.
+    pub(crate) page_num_fmt: Option<PageNumFmt>,
 }
 
 /// The fallback text margin of a missing `w:pgMar` attribute
@@ -82,6 +86,8 @@ impl Default for SectionProps {
             has_pgsz: false,
             has_pgmar: false,
             footnote_num_restart: None,
+            page_num_start: None,
+            page_num_fmt: None,
         }
     }
 }
@@ -132,6 +138,14 @@ impl SectionProps {
         self.title_page |= later.title_page;
         if later.footnote_num_restart.is_some() {
             self.footnote_num_restart = later.footnote_num_restart;
+        }
+        // N2-3: the page-numbering declarations follow the same
+        // last-carrier-wins law.
+        if later.page_num_start.is_some() {
+            self.page_num_start = later.page_num_start;
+        }
+        if later.page_num_fmt.is_some() {
+            self.page_num_fmt = later.page_num_fmt;
         }
     }
 
@@ -326,6 +340,43 @@ fn handle_section_element(
                 context.note_skipped("w:docGrid");
             } else {
                 context.note_unsupported(feature_other("w:docGrid"));
+            }
+            scanner.skip_content(empty)?;
+        }
+        "w:pgNumType" => {
+            // N2-3 (laws L-PN1..L-PN4, `TMP\docx-new2\
+            // verbale-n2-3.md`): the page-numbering restart and
+            // shape. An attributeless element is inert (L-PN4) -
+            // benign, skipped and counted. A declared `w:fmt` the
+            // render does not know stays `Feature::Other` forever.
+            // A parseable declaration enters the vocabulary AND
+            // KEEPS its honest reason: the page evaluation lands
+            // at stage B (engine) - the reason moves there, it
+            // never disappears in a commit the walk cannot honor
+            // yet (the T21a pattern).
+            let start = scanner.attribute_u32(element, "w:start")?;
+            let fmt = match scanner.attribute(element, "w:fmt")? {
+                Some(token) => match PageNumFmt::parse(&token) {
+                    Some(fmt) => Some(fmt),
+                    None => {
+                        context.note_unsupported(feature_other("w:pgNumType"));
+                        scanner.skip_content(empty)?;
+                        return Ok(());
+                    }
+                },
+                None => None,
+            };
+            if start.is_none() && fmt.is_none() {
+                // L-PN4 pure: nothing to honor.
+                context.note_skipped("w:pgNumType");
+            } else {
+                if let Some(start) = start {
+                    props.page_num_start = Some(start);
+                }
+                if let Some(fmt) = fmt {
+                    props.page_num_fmt = Some(fmt);
+                }
+                context.note_unsupported(feature_other("w:pgNumType"));
             }
             scanner.skip_content(empty)?;
         }

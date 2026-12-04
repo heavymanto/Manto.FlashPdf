@@ -44,7 +44,7 @@ mod unsupported;
 
 pub use document::{
     Block, ColumnLayout, DocProperties, Document, FootnoteNumRestart, HeaderFooterPart,
-    HeadersFooters, Margins, NoteEntry, NoteKind, Orientation, PageSetup, Section,
+    HeadersFooters, Margins, NoteEntry, NoteKind, Orientation, PageNumFmt, PageSetup, Section,
 };
 pub use error::ModelError;
 pub use extract::ParagraphText;
