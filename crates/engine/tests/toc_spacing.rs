@@ -142,10 +142,7 @@ fn a_toc_field_makes_the_style_spacing_win_after_it() {
         &TempDir::new("toc-field"),
         &(TOC_FIELD.to_owned() + &body(240, 240) + &h3(280)),
     );
-    let without = compose(
-        &TempDir::new("no-field"),
-        &(body(240, 240) + &h3(280)),
-    );
+    let without = compose(&TempDir::new("no-field"), &(body(240, 240) + &h3(280)));
     assert_eq!(
         with.decision,
         FallbackDecision::Convert,
@@ -169,10 +166,7 @@ fn a_huge_direct_before_is_ignored_after_a_toc_field() {
         &TempDir::new("toc-field-huge"),
         &(TOC_FIELD.to_owned() + &body(240, 240) + &h3(2000)),
     );
-    let without = compose(
-        &TempDir::new("no-field-280"),
-        &(body(240, 240) + &h3(280)),
-    );
+    let without = compose(&TempDir::new("no-field-280"), &(body(240, 240) + &h3(280)));
     let step_with = body_to_h3_step(&with);
     let step_without = body_to_h3_step(&without);
     assert_eq!(
@@ -190,10 +184,7 @@ fn a_page_field_does_not_trigger_the_style_resolution() {
         &TempDir::new("page-field"),
         &(PAGE_FIELD.to_owned() + &body(240, 240) + &h3(280)),
     );
-    let without = compose(
-        &TempDir::new("no-field-page"),
-        &(body(240, 240) + &h3(280)),
-    );
+    let without = compose(&TempDir::new("no-field-page"), &(body(240, 240) + &h3(280)));
     assert_eq!(
         body_to_h3_step(&with) - body_to_h3_step(&without),
         0,
@@ -211,10 +202,7 @@ fn a_styleless_paragraph_keeps_the_direct_spacing_after_the_field() {
         &TempDir::new("toc-field-body"),
         &(TOC_FIELD.to_owned() + &body(240, 400) + &h3(280)),
     );
-    let without = compose(
-        &TempDir::new("no-field-body"),
-        &(body(240, 400) + &h3(280)),
-    );
+    let without = compose(&TempDir::new("no-field-body"), &(body(240, 400) + &h3(280)));
     assert_eq!(
         body_to_h3_step(&with) - body_to_h3_step(&without),
         0,

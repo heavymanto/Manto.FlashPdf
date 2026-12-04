@@ -42,7 +42,13 @@ pub(crate) fn parse_paragraph(
     context: &mut ParseContext,
     empty: bool,
 ) -> Result<(Paragraph, Option<SectionProps>), ModelError> {
-    let mut paragraph = Paragraph::default();
+    // Causa C2 (law L-C2): the document-level flag read BEFORE this
+    // paragraph's own runs - the field ¶ itself stays clean, every
+    // following one carries it.
+    let mut paragraph = Paragraph {
+        after_toc_field: context.after_toc_field,
+        ..Paragraph::default()
+    };
     let mut section_props = None;
     // Complex-field state, shared by every run of the paragraph
     // (R-13 par. 5; the part-mode placeholder law since T20b): see
@@ -245,6 +251,12 @@ pub(crate) fn parse_paragraph(
     // change - the bar flag rises for run-level revisions, moved
     // fragments and pilcrow changes alike.
     paragraph.mark_revision = changed;
+    // Causa C2 (law L-C2): a TOC field's separate arrived inside
+    // this paragraph - every paragraph parsed from here on carries
+    // the flag.
+    if fields.saw_toc_field() {
+        context.after_toc_field = true;
+    }
     Ok((paragraph, section_props))
 }
 

@@ -44,6 +44,18 @@ pub struct Paragraph {
     /// per changed paragraph; the pilcrow-only paragraphs draw it
     /// too.
     pub mark_revision: bool,
+    /// The L-C2 flag (DOCX-NEW causa C2): this paragraph FOLLOWS a
+    /// TOC field in document order. On such documents LibreOffice
+    /// resolves the direct `w:spacing` before/after of the
+    /// style-carrying paragraphs from the STYLE chain, ignoring the
+    /// direct values (measured on the golden: a Heading3 direct
+    /// before=280 renders as the style's 320 - fixed even at
+    /// before=2000 - and a Heading2 direct after=80 as the style's
+    /// 120; a PAGE field does not trigger, the TOC field does even
+    /// unbalanced, and paragraphs without a resolved style keep
+    /// their direct spacing). `docx-styles` honors the flag at
+    /// `resolve_paragraph`.
+    pub after_toc_field: bool,
     /// Run sequence.
     pub runs: Vec<Run>,
 }

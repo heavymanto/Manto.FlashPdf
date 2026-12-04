@@ -54,8 +54,14 @@ pub(crate) struct FieldState {
     /// The open fields, innermost last.
     open: Vec<OpenField>,
     /// The instruction of the open field, for the part
-    /// classification of [`is_evaluable`].
+    /// classification of [`is_evaluable`] and the TOC detection of
+    /// [`is_toc`] (causa C2).
     instruction: String,
+    /// A field whose instruction starts with TOC saw its
+    /// `separate` in this paragraph (causa C2, law L-C2): the
+    /// parser raises the document-level `after_toc_field` flag
+    /// when the paragraph completes.
+    toc_field: bool,
 }
 
 /// One open field (T22c, law C1): whether its `fldChar separate`
@@ -78,6 +84,7 @@ impl FieldState {
         Self {
             open: Vec::new(),
             instruction: String::new(),
+            toc_field: false,
         }
     }
 
@@ -107,6 +114,13 @@ impl FieldState {
             field.produced = true;
         }
     }
+
+    /// Whether a TOC field saw its `separate` in this paragraph
+    /// (causa C2, law L-C2): the caller raises the document-level
+    /// flag when the paragraph completes.
+    pub(crate) fn saw_toc_field(&self) -> bool {
+        self.toc_field
+    }
 }
 
 /// Whether a completed field instruction is evaluable in a part
@@ -117,6 +131,19 @@ fn is_evaluable(instruction: &str) -> bool {
     instruction.split_whitespace().next().is_some_and(|token| {
         token.eq_ignore_ascii_case("page") || token.eq_ignore_ascii_case("numpages")
     })
+}
+
+/// Whether a completed field instruction is a TOC field (causa C2,
+/// law L-C2): the first whitespace token, case-insensitive, is
+/// TOC. LibreOffice converts such a field into a native index and
+/// from there on resolves the direct `w:spacing` of the
+/// style-carrying paragraphs from the style (measured on the
+/// golden; a PAGE field does not trigger).
+fn is_toc(instruction: &str) -> bool {
+    instruction
+        .split_whitespace()
+        .next()
+        .is_some_and(|token| token.eq_ignore_ascii_case("toc"))
 }
 
 /// Whether one visible run content may render (T22c body, T28x-c
@@ -274,6 +301,16 @@ pub(crate) fn parse_run(
                                     if context.is_part() {
                                         field.evaluable = is_evaluable(fields.instruction.trim());
                                     }
+                                    // Causa C2 (law L-C2): a TOC field's
+                                    // separate flips the document-level
+                                    // flag when this paragraph
+                                    // completes - LibreOffice resolves
+                                    // the direct `w:spacing` of the
+                                    // following style-carrying
+                                    // paragraphs from the style.
+                                    if is_toc(fields.instruction.trim()) {
+                                        fields.toc_field = true;
+                                    }
                                 }
                             }
                             // Other markers are markers only.
@@ -283,17 +320,19 @@ pub(crate) fn parse_run(
                     }
                     "w:instrText" => {
                         // Field instruction: never visible in either
-                        // mode. In the body it is consumed and
-                        // discarded (R-13 par. 5); in a part it is
-                        // accumulated for the `end` classification
-                        // (T20b). A stray instruction outside any
-                        // field still reports the feature.
+                        // mode. It accumulates for the `end`
+                        // classification (T20b) and the TOC detection
+                        // of causa C2 (the body too - the flag needs
+                        // the instruction at the `separate`); the
+                        // body render discards it (R-13 par. 5). A
+                        // stray instruction outside any field still
+                        // reports the feature.
                         if fields.open.is_empty() {
                             context.note_unsupported(Feature::Field);
                         }
                         if !empty {
                             let text = collect_text(scanner, "w:instrText")?;
-                            if context.is_part() && !fields.open.is_empty() {
+                            if !fields.open.is_empty() {
                                 fields.instruction.push_str(&text);
                             }
                         }

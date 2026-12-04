@@ -329,11 +329,29 @@ impl Styles {
     /// The effective properties of one paragraph (R-01 par. 4.1):
     /// docDefaults + paragraph style chain + direct pPr.
     pub fn resolve_paragraph(&self, paragraph: &Paragraph) -> ParagraphProps {
-        let base = self
-            .paragraph_entry(paragraph.style_id.as_deref())
+        let entry = self.paragraph_entry(paragraph.style_id.as_deref());
+        let base = entry
             .map(|entry| &entry.para_merge)
             .unwrap_or(&self.base_paragraph);
         let mut props = base.finish(&paragraph.props);
+        // Causa C2 (law L-C2, `TMP\docx-new2\verbale-c2.md`): on a
+        // document carrying a TOC field, LibreOffice resolves the
+        // direct `w:spacing` before/after of the paragraphs after
+        // the field from the STYLE chain - the direct values are
+        // replaced, not clamped (measured with direct before
+        // 0/280/320/2000: fixed at the style's 320). The exemption:
+        // a paragraph without a resolved style, or whose chain
+        // declares no spacing, keeps the direct values (the golden
+        // renders the styleless paragraphs' direct spacing
+        // unchanged).
+        if paragraph.after_toc_field && entry.is_some() {
+            if base.spacing_before.is_some() {
+                props.spacing_before = base.spacing_before;
+            }
+            if base.spacing_after.is_some() {
+                props.spacing_after = base.spacing_after;
+            }
+        }
         // R-05 par. 4.6 errata. An effective numPr (direct or from
         // the style chain - `finish` merged them) whose numId is 0
         // or absent from word/numbering.xml switches off the whole

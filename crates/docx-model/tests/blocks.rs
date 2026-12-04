@@ -37,6 +37,7 @@ fn paragraph_carries_style_props_and_tabs() {
         style_id: Some("Heading1".to_owned()),
         mark: None,
         mark_revision: false,
+        after_toc_field: false,
         props: ParagraphProps {
             alignment: Some(Alignment::Justify),
             line_spacing: Some(LineSpacing::Multiple(1.15)),
@@ -371,6 +372,7 @@ fn full_document_assembles() {
                     style_id: None,
                     mark: None,
                     mark_revision: false,
+                    after_toc_field: false,
                     props: ParagraphProps::default(),
                     runs: vec![Run {
                         style_id: None,
