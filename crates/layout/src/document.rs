@@ -414,6 +414,21 @@ enum Placed {
     Table(PageTable),
 }
 
+/// One topAndBottom barrier (N2-1 stage C, law L-W5): the region
+/// geometry of an anchored image, in the anchor paragraph's flow
+/// coordinates.
+struct Barrier {
+    /// The index into `Document::anchored_images`.
+    image_index: usize,
+    /// The posV offset (twips from the anchor paragraph's top).
+    offset_tw: i32,
+    /// The image height (twips).
+    height_tw: i32,
+    /// The top and bottom wrap distances (twips).
+    dist_t_tw: i32,
+    dist_b_tw: i32,
+}
+
 /// The result of placing one row's lines (I-06 amendment, T17d):
 /// the placed fragment, its running content bottom, the nested
 /// fragments the row's cell blocks placed (T22b) and the remaining
@@ -1954,7 +1969,11 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
 /// Assign anchored (floating) images to their pages (T22d).
 /// For each anchored image, find the page containing its paragraph
 /// and calculate its absolute position on that page.
-fn assign_anchored_images(pages: &mut [Page], doc: &Document) {
+fn assign_anchored_images(
+    pages: &mut [Page],
+    doc: &Document,
+    barrier_tops: &std::collections::HashMap<usize, i32>,
+) {
     // Build paragraph -> page index map
     let mut para_to_page = std::collections::HashMap::new();
     for page in pages.iter() {
@@ -1977,14 +1996,14 @@ fn assign_anchored_images(pages: &mut [Page], doc: &Document) {
     }
 
     // Group anchored images by target page
-    let mut images_by_page: std::collections::HashMap<usize, Vec<AnchoredImage>> =
+    let mut images_by_page: std::collections::HashMap<usize, Vec<(usize, AnchoredImage)>> =
         std::collections::HashMap::new();
-    for img in &doc.anchored_images {
+    for (image_index, img) in doc.anchored_images.iter().enumerate() {
         if let Some(&page_idx) = para_to_page.get(&img.paragraph_index) {
             images_by_page
                 .entry(page_idx)
                 .or_default()
-                .push(img.clone());
+                .push((image_index, img.clone()));
         }
         // If paragraph not found (e.g., in a table cell not walked),
         // skip - the fallback reason already covers it
@@ -1994,8 +2013,22 @@ fn assign_anchored_images(pages: &mut [Page], doc: &Document) {
     for (page_idx, images) in images_by_page {
         let page = &mut pages[page_idx];
         let frame = &doc.sections[page.section];
-        for img in images {
-            let positioned = position_anchored_image(img, frame, doc, page);
+        for (image_index, img) in images {
+            // N2-1 stage C (law L-W5): a barrier image stays at its
+            // NATURAL anchor - the anchor paragraph's natural first
+            // line top plus the posV offset - even when the barrier
+            // pushed the paragraph's own lines below the region.
+            let barrier_y = barrier_tops.get(&image_index).and_then(|&natural_top| {
+                if let docx_model::PosOrAlign::Offset(offset) = img.position.vertical.pos_or_align {
+                    Some(natural_top + offset)
+                } else {
+                    None
+                }
+            });
+            let mut positioned = position_anchored_image(img, frame, doc, page);
+            if let Some(y_tw) = barrier_y {
+                positioned.y_tw = y_tw;
+            }
             page.anchored_images.push(positioned);
         }
     }
@@ -2299,6 +2332,34 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // aggregated prefix whose stack renders there).
     let mut notes = NoteState::default();
 
+    // N2-1 stage C (law L-W5): the topAndBottom barriers - one per
+    // anchor paragraph carrying a topAndBottom image with a
+    // paragraph-relative vertical axis (the measured law). The
+    // natural-top map carries the anchor paragraph's natural first
+    // line top for the image positioning (the pushed lines move,
+    // the image does not).
+    let mut barriers: std::collections::HashMap<usize, Barrier> = std::collections::HashMap::new();
+    for (image_index, img) in doc.anchored_images.iter().enumerate() {
+        if img.position.wrap == docx_model::AnchorWrap::TopAndBottom
+            && img.position.vertical.relative_from == docx_model::RelativeFrom::Paragraph
+            && let docx_model::PosOrAlign::Offset(offset) = img.position.vertical.pos_or_align
+            && !barriers.contains_key(&img.paragraph_index)
+        {
+            barriers.insert(
+                img.paragraph_index,
+                Barrier {
+                    image_index,
+                    offset_tw: offset,
+                    height_tw: (img.position.extent_cy / 635) as i32,
+                    dist_t_tw: (img.position.dist_top.get() / 635) as i32,
+                    dist_b_tw: (img.position.dist_bottom.get() / 635) as i32,
+                },
+            );
+        }
+    }
+    let mut active_barrier: Option<(i32, i32)> = None;
+    let mut barrier_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
+
     let mut bi = 0usize;
     // The line a re-entered paragraph block resumes from (the
     // keepNext retreat); 0 for a fresh block.
@@ -2361,8 +2422,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // Candidate baseline (R-12 D3 for a page top,
                     // R-02 within the paragraph, R-04 section 4.1
                     // errata at a boundary, the outgoing table law
-                    // after a table block).
-                    let baseline = match last {
+                    // after a table block). N2-1 stage C: the
+                    // topAndBottom barrier may move it below the
+                    // region.
+                    let mut baseline = match last {
                         None => {
                             let mut baseline = area_top + ascent_tw(&eff);
                             if at_document_start {
@@ -2429,6 +2492,90 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             baseline_tw + step
                         }
                     };
+
+                    // N2-1 stage C (law L-W5, `TMP\docx-new2\verbale-n2-1.md`):
+                    // the topAndBottom barrier - the lines whose
+                    // R-02 box intersects the region
+                    // [img_top - distT, img_bottom + distB] place
+                    // BELOW the region bottom, the already-placed
+                    // trailing ones included (the probe S4: the
+                    // heading above the anchor paragraph rides
+                    // below, keeping its order). The image stays at
+                    // the natural anchor (the natural-top map the
+                    // assign reads). A fresh page (last == None)
+                    // clears the barrier - the region never crosses
+                    // a page break (declared lacuna).
+                    if last.is_none() {
+                        active_barrier = None;
+                    }
+                    if li == 0
+                        && let Some(barrier) = barriers.get(&pi)
+                    {
+                        let para_top = baseline - ascent_tw(&eff);
+                        let region_top = para_top + barrier.offset_tw - barrier.dist_t_tw;
+                        let region_bottom =
+                            para_top + barrier.offset_tw + barrier.height_tw + barrier.dist_b_tw;
+                        // The retro-push: the trailing placed lines
+                        // of the flow that intersect the region
+                        // re-place below its bottom, in order, with
+                        // their own rhythm.
+                        let mut popped: Vec<PageLine> = Vec::new();
+                        while let Some(Placed::Line(tail)) = current.last() {
+                            let l_top = tail.box_tw.y0_tw;
+                            let l_bottom = l_top + tail.box_tw.height_tw;
+                            if l_top < region_bottom && l_bottom > region_top {
+                                if let Some(Placed::Line(line)) = current.pop() {
+                                    popped.insert(0, line);
+                                }
+                            } else {
+                                break;
+                            }
+                        }
+                        if !popped.is_empty() {
+                            let mut prev: Option<((usize, usize), i32)> = None;
+                            for mut line in popped {
+                                let line_para = &doc.paragraphs[line.paragraph];
+                                let line_eff = effective_metrics(
+                                    &line_para.line_rule,
+                                    &line_para.lines[line.line],
+                                );
+                                let new_baseline = match prev {
+                                    None => region_bottom + ascent_tw(&line_eff),
+                                    Some((prev_pair, prev_b)) => {
+                                        prev_b
+                                            + step_between(
+                                                doc,
+                                                prev_pair,
+                                                (line.paragraph, line.line),
+                                            )
+                                    }
+                                };
+                                line.baseline_tw = new_baseline;
+                                line.box_tw.y0_tw = new_baseline - ascent_tw(&line_eff);
+                                prev = Some(((line.paragraph, line.line), new_baseline));
+                                current.push(Placed::Line(line));
+                            }
+                            // The anchor paragraph's first line
+                            // re-anchors after the re-placed tail
+                            // (the walk's `last` is rewritten when
+                            // this line itself places).
+                            if let Some(Placed::Line(tail)) = current.last() {
+                                baseline = tail.baseline_tw
+                                    + step_between(doc, (tail.paragraph, tail.line), (pi, 0));
+                            }
+                        }
+                        barrier_tops.insert(barrier.image_index, para_top);
+                        active_barrier = Some((region_top, region_bottom));
+                    }
+                    if let Some((region_top, region_bottom)) = active_barrier {
+                        let top = baseline - ascent_tw(&eff);
+                        let bottom = baseline + descent_tw(&eff);
+                        if top < region_bottom && bottom > region_top {
+                            baseline = region_bottom + ascent_tw(&eff);
+                        } else if top >= region_bottom {
+                            active_barrier = None;
+                        }
+                    }
 
                     // The fit test (R-12 D2): `baseline + descent
                     // <= bottom`, on the effective area (T20a,
@@ -3692,7 +3839,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         &mut notes,
     );
     // T22d: assign anchored images to their pages
-    assign_anchored_images(&mut pages, doc);
+    assign_anchored_images(&mut pages, doc, &barrier_tops);
     // T22e: assign VML textboxes to their pages
     assign_textboxes(&mut pages, doc);
     Ok(pages)

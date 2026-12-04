@@ -359,7 +359,7 @@ fn a_top_and_bottom_anchor_pushes_its_lines_below_the_region() {
         baselines[0], 2896,
         "the anchor paragraph's first line is pushed below the region bottom"
     );
-    assert_eq!(baselines[1], 3153, "the following lines keep the rhythm");
+    assert_eq!(baselines[1], 3149, "the following lines keep the rhythm");
 }
 
 #[test]
@@ -372,11 +372,12 @@ fn a_top_and_bottom_barrier_pushes_the_line_above_too() {
     // region [793, 2973]: the heading re-places at 2973 + 176 =
     // 3149.
     let dir = TempDir::new("wrap-topbot-retro");
-    let body = text_paragraph("Heading sopra") + &wrap_paragraph(
-        r#"<wp:wrapTopAndBottom/>"#,
-        r#"distT="114300" distB="0" distL="0" distR="0""#,
-        &words(150),
-    );
+    let body = text_paragraph("Heading sopra")
+        + &wrap_paragraph(
+            r#"<wp:wrapTopAndBottom/>"#,
+            r#"distT="114300" distB="0" distL="0" distR="0""#,
+            &words(150),
+        );
     let composed = compose(&dir, &body);
 
     assert_eq!(composed.decision, FallbackDecision::Convert);

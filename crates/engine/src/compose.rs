@@ -2185,6 +2185,21 @@ pub(crate) fn compose_document(
                                         }
                                     }
                                     docx_model::AnchorWrap::Tight { polygon: false } => {}
+                                    docx_model::AnchorWrap::TopAndBottom => {
+                                        // N2-1 stage C (law L-W5): the
+                                        // barrier lives in the layout -
+                                        // the image collects when the
+                                        // measured law's vertical axis
+                                        // is paragraph-relative.
+                                        if position.vertical.relative_from
+                                            != RelativeFrom::Paragraph
+                                        {
+                                            fallback_reasons.push(FallbackReason {
+                                                feature: Feature::AnchoredImage,
+                                                location: format!("body[{block_index}]"),
+                                            });
+                                        }
+                                    }
                                     _ => {
                                         fallback_reasons.push(FallbackReason {
                                             feature: Feature::AnchoredImage,
