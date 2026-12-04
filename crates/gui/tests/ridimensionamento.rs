@@ -81,6 +81,29 @@ fn rettangolo_testo(o: &FullOutput, cercato: &str) -> Option<Rect> {
     out
 }
 
+/// The rest notches of the header (CLAUDE's «voce 16»): the 1x14
+/// filled rectangles painted on the draggable boundaries. The
+/// rightmost one rides the boundary of the last notch column.
+fn tacce_riposo(o: &FullOutput) -> Vec<Rect> {
+    fn visita(s: &Shape, out: &mut Vec<Rect>) {
+        match s {
+            Shape::Rect(r) => {
+                if (r.rect.width() - 1.0).abs() < 0.6 && (r.rect.height() - 14.0).abs() < 0.6 {
+                    out.push(r.rect);
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for c in &o.shapes {
+        visita(&c.shape, &mut out);
+    }
+    out.sort_by_key(|r| r.left() as i32);
+    out
+}
+
 #[test]
 fn il_drag_del_bordo_non_muove_niente_a_sinistra() {
     let d = Scratch::new("legge");
@@ -231,4 +254,162 @@ fn il_drag_del_bordo_non_muove_niente_a_sinistra() {
         (doc_pavimento - (doc_prima - 12.0)).abs() <= 1.0,
         "la colonna # e' scesa al pavimento 48 (da {doc_prima} a {doc_pavimento})"
     );
+}
+
+#[test]
+fn sul_sbs_il_bordo_tra_cartella_e_misura_segue_il_puntatore() {
+    // The user's defect of the 4 dic: «sul SbS se sposto a dx il
+    // separatore tra folder e size, folder schiaccia a sx e passa
+    // sopra al path». No free flex lives past that boundary (Size
+    // and the Remove door are fixed), so the column IMMEDIATELY
+    // right of the edge pays: the boundary follows the pointer,
+    // Size narrows, nothing to the left moves, the door stays.
+    let d = Scratch::new("sbs");
+    let percorsi = [d.docx("a.docx")];
+    let mut session = Session::new(options());
+    session.add_paths(&percorsi).expect("add");
+    // No layout choice: the default wizard opens the 1b review.
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+
+    let schermo = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+    let passo = |eventi: Vec<Event>, f: &mut Finestra, ctx: &Context| -> FullOutput {
+        let raw = RawInput {
+            screen_rect: Some(schermo),
+            events: eventi,
+            ..Default::default()
+        };
+        ctx.run(raw, |ctx| f.giro(ctx))
+    };
+    let trascina = |f: &mut Finestra, da: Pos2, delta: f32| {
+        passo(vec![Event::PointerMoved(da)], f, &ctx);
+        passo(
+            vec![Event::PointerButton {
+                pos: da,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+            f,
+            &ctx,
+        );
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            passo(
+                vec![Event::PointerMoved(Pos2::new(da.x + delta * t, da.y))],
+                f,
+                &ctx,
+            );
+        }
+        passo(
+            vec![Event::PointerButton {
+                pos: Pos2::new(da.x + delta, da.y),
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+            f,
+            &ctx,
+        );
+        // The pointer leaves the header, so the notch returns to its
+        // rest size and the measurement reads it.
+        passo(vec![Event::PointerMoved(Pos2::new(10.0, 400.0))], f, &ctx);
+    };
+
+    // Due giri a riposo per stabilizzare il layout.
+    passo(vec![], &mut f, &ctx);
+    let out = passo(vec![], &mut f, &ctx);
+
+    // The notches of the 1b: Document's and Folder's. Folder's (the
+    // boundary with Size) is the rightmost.
+    let tacche = tacce_riposo(&out);
+    assert!(
+        tacche.len() >= 2,
+        "le tacche dell'intestazione 1b ({})",
+        tacche.len()
+    );
+    let tacca_folder = *tacche.last().expect("la tacca di Folder");
+    let tacca_doc = tacche[tacche.len() - 2];
+    let doc_prima = rettangolo_testo(&out, "Document")
+        .expect("la testata Document")
+        .left();
+    let cartella_prima = rettangolo_testo(&out, "Folder")
+        .expect("la testata Folder")
+        .left();
+    let misura_prima = rettangolo_testo(&out, "Size")
+        .expect("la testata Size")
+        .left();
+    let bordo = Pos2::new(tacca_folder.right(), tacca_folder.center().y);
+
+    // A rightward drag: Folder grows, Size pays, the boundary
+    // follows the pointer.
+    trascina(&mut f, bordo, 40.0);
+    let out = passo(vec![], &mut f, &ctx);
+    let tacche = tacce_riposo(&out);
+    let tacca_folder_dopo = *tacche.last().expect("la tacca di Folder dopo");
+    println!(
+        "SBS-DX: tacca {} -> {}",
+        tacca_folder.right(),
+        tacca_folder_dopo.right()
+    );
+    assert!(
+        (tacca_folder_dopo.right() - tacca_folder.right() - 40.0).abs() <= 1.5,
+        "il bordo Folder/Size segue il puntatore di 40"
+    );
+    assert_eq!(
+        rettangolo_testo(&out, "Document")
+            .expect("la testata Document dopo")
+            .left(),
+        doc_prima,
+        "Document non si muove"
+    );
+    assert_eq!(
+        rettangolo_testo(&out, "Folder")
+            .expect("la testata Folder dopo")
+            .left(),
+        cartella_prima,
+        "Folder non scivola piu' a sinistra"
+    );
+    // Size is right-aligned and its right edge is pinned: its title
+    // only shifts if the whole column moved.
+    let misura_dopo = rettangolo_testo(&out, "Size")
+        .expect("la testata Size dopo")
+        .left();
+    assert!(
+        (misura_dopo - misura_prima).abs() <= 26.0,
+        "il titolo Size segue solo l'assottigliarsi della colonna ({misura_prima} -> {misura_dopo})"
+    );
+
+    // A leftward drag: Folder narrows, Size grows, the boundary
+    // follows again.
+    let bordo2 = Pos2::new(tacca_folder_dopo.right(), tacca_folder_dopo.center().y);
+    trascina(&mut f, bordo2, -100.0);
+    let out = passo(vec![], &mut f, &ctx);
+    let tacche = tacce_riposo(&out);
+    let tacca_folder_fine = *tacche.last().expect("la tacca di Folder alla fine");
+    println!(
+        "SBS-SX: tacca {} -> {}",
+        tacca_folder_dopo.right(),
+        tacca_folder_fine.right()
+    );
+    assert!(
+        (tacca_folder_fine.right() - tacca_folder.right() + 60.0).abs() <= 1.5,
+        "il bordo torna indietro di 100 (netto -60 dal via)"
+    );
+    assert_eq!(
+        rettangolo_testo(&out, "Folder")
+            .expect("la testata Folder alla fine")
+            .left(),
+        cartella_prima,
+        "Folder resta piantata"
+    );
+    assert_eq!(
+        rettangolo_testo(&out, "Document")
+            .expect("la testata Document alla fine")
+            .left(),
+        doc_prima,
+        "Document resta piantato"
+    );
+    let _ = tacca_doc;
 }
