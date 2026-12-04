@@ -15,9 +15,10 @@
 //! document carries no VML fallback (the causa-3c law keeps the
 //! fallback winning when it exists). The DrawingML geometry maps
 //! straight: `wp:extent` and `wp:posOffset` are EMU (twips = EMU /
-//! 635), `relativeFrom` picks the origin. A shape whose anchor
-//! wraps (square, topAndBottom, ...) keeps the honest reason until
-//! stage B serves the wrap.
+//! 635), `relativeFrom` picks the origin. Stage B (law L-WPS3):
+//! the wrap element and the `wp:anchor` distances parse as DATA -
+//! the image law L-HFANCHOR mirror, the consumers decide; the
+//! engine owns the honest reasons for the wraps it cannot serve.
 
 mod common;
 
@@ -31,11 +32,16 @@ use ooxml_pkg::Package;
 /// 635000/190500 EMU = 1000/300 tw from the paragraph) and one text
 /// paragraph inside the shape.
 fn wps_choice(wrap: &str) -> String {
+    wps_choice_at(wrap, r#"distT="0" distB="0" distL="0" distR="0""#)
+}
+
+/// The same shape with caller-chosen `wp:anchor` distances.
+fn wps_choice_at(wrap: &str, dists: &str) -> String {
     format!(
         concat!(
             r#"<mc:AlternateContent>"#,
             r#"<mc:Choice Requires="wps"><w:drawing>"#,
-            r#"<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0""#,
+            r#"<wp:anchor {dists} simplePos="0""#,
             r#" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
             r#"<wp:simplePos x="0" y="0"/>"#,
             r#"<wp:positionH relativeFrom="paragraph"><wp:posOffset>635000</wp:posOffset></wp:positionH>"#,
@@ -51,6 +57,7 @@ fn wps_choice(wrap: &str) -> String {
             r#"</wps:wsp></wp:anchor></w:drawing></mc:Choice>"#,
             r#"</mc:AlternateContent>"#,
         ),
+        dists = dists,
         wrap = wrap
     )
 }
@@ -116,18 +123,58 @@ fn a_wps_choice_without_fallback_parses_as_a_textbox() {
 }
 
 #[test]
-fn a_wps_shape_with_wrap_keeps_the_honest_reason() {
-    // Stage A parses the shape but does not serve the wrap yet
-    // (stage B owns the bands and the barrier): the honest reason
-    // stands for the wrapping anchors.
-    let document = document_with(&wps_choice("<wp:wrapTopAndBottom/>"));
-    assert!(
-        has_reason(&document, "mc:AlternateContent"),
-        "a wrapping wps anchor keeps its reason"
+fn a_wps_wrap_parses_as_data() {
+    // L-WPS3 (stage B): the wrap element and the anchor distances
+    // parse as DATA - the image law L-HFANCHOR mirror. The served
+    // wraps (square, topAndBottom) carry no parse-level reason:
+    // the engine owns the honest reasons for the axes it cannot
+    // serve.
+    let document = document_with(&wps_choice_at(
+        r#"<wp:wrapTopAndBottom/>"#,
+        r#"distT="114300" distB="63500" distL="0" distR="190500""#,
+    ));
+    let textbox = first_textbox(&document).expect("the wps shape parses as a textbox");
+    assert_eq!(
+        textbox.position.wrap,
+        docx_model::AnchorWrap::TopAndBottom,
+        "the wrap element parses as data"
     );
-    // The textbox still parses: the geometry and the text are not
-    // the wrap.
-    assert!(first_textbox(&document).is_some());
+    assert_eq!(textbox.position.dist_top.get(), 114300, "distT in EMU");
+    assert_eq!(textbox.position.dist_bottom.get(), 63500, "distB in EMU");
+    assert_eq!(textbox.position.dist_left.get(), 0, "distL in EMU");
+    assert_eq!(textbox.position.dist_right.get(), 190500, "distR in EMU");
+    assert!(
+        !has_reason(&document, "mc:AlternateContent"),
+        "a served wrap carries no parse-level reason"
+    );
+
+    let document = document_with(&wps_choice(
+        r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+    ));
+    let textbox = first_textbox(&document).expect("the wps shape parses as a textbox");
+    assert_eq!(
+        textbox.position.wrap,
+        docx_model::AnchorWrap::Square,
+        "the square wrap parses as data"
+    );
+    assert!(
+        !has_reason(&document, "mc:AlternateContent"),
+        "the square wrap carries no parse-level reason"
+    );
+}
+
+#[test]
+fn a_wps_shape_with_an_unserved_wrap_parses_the_wrap_as_data() {
+    // A wrap outside the served vocabulary (`wp:wrapThrough`)
+    // parses as `Other` data - the honest reason is the engine's
+    // (it knows the shape renders and only the wrap is missing).
+    let document = document_with(&wps_choice(r#"<wp:wrapThrough wrappingType="bothSides"/>"#));
+    let textbox = first_textbox(&document).expect("the wps shape parses as a textbox");
+    assert_eq!(
+        textbox.position.wrap,
+        docx_model::AnchorWrap::Other("wp:wrapThrough".to_string()),
+        "the unserved wrap parses as Other data"
+    );
 }
 
 #[test]

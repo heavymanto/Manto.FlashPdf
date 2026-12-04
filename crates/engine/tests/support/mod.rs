@@ -1301,6 +1301,8 @@ const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 const WP_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PIC_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const WPS_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
 const IMAGE_REL_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 const HEADER_REL_TYPE: &str =
@@ -1383,13 +1385,16 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
     let needs_r =
         !spec.media.is_empty() || !spec.header_refs.is_empty() || !spec.footer_refs.is_empty();
     // T27a: the math namespace is always declared - the math fixtures
-    // write `m:` elements in the extra body.
+    // write `m:` elements in the extra body. N2-5: the markup-
+    // compatibility and wps namespaces too - the wps shape fixtures
+    // write `mc:`/`wps:` elements bare.
     let math_ns = format!(r#" xmlns:m="{M_NS}""#);
+    let wps_ns = format!(r#" xmlns:mc="{MC_NS}" xmlns:wps="{WPS_NS}""#);
     let namespaces = if spec.media.is_empty() {
         if needs_r {
-            format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}"{math_ns}"#)
+            format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}"{math_ns}{wps_ns}"#)
         } else {
-            format!(r#"xmlns:w="{W_NS}"{math_ns}"#)
+            format!(r#"xmlns:w="{W_NS}"{math_ns}{wps_ns}"#)
         }
     } else {
         format!(
@@ -1399,6 +1404,7 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
             ),
             W_NS, R_NS, WP_NS, A_NS, PIC_NS
         ) + &math_ns
+            + &wps_ns
     };
     let mut body = String::new();
     for text in &spec.paragraphs {
