@@ -268,6 +268,55 @@ fn a_wps_top_and_bottom_shape_on_an_unmeasured_axis_keeps_the_reason() {
 }
 
 #[test]
+fn a_wps_top_and_bottom_shape_with_a_vml_fallback_still_pushes_its_lines() {
+    // The errata of the causa-3c law (N2-5 stage B): every wrapping
+    // shape of the campaign carries a VML fallback - the Choice
+    // wins (the VML vocabulary cannot express the wrap), so the
+    // barrier engages through the fallback. Same arithmetic as the
+    // no-fallback twin: region [720, 2720], first baseline 2896.
+    let dir = TempDir::new("wps-wrap-topbot-fallback");
+    let body = wps_shape_paragraph(
+        r#"<wp:wrapTopAndBottom/>"#,
+        r#"distT="0" distB="0" distL="0" distR="0""#,
+        &words(150),
+    )
+    .replace(
+        "</mc:AlternateContent>",
+        concat!(
+            r#"<mc:Fallback><w:pict><v:shape style="position:absolute;"#,
+            r#"margin-left:50pt;margin-top:10pt;width:60pt;height:30pt">"#,
+            r#"<v:textbox><w:txbxContent>"#,
+            r#"<w:p><w:r><w:t>VML perde</w:t></w:r></w:p>"#,
+            r#"</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>"#,
+            r#"</mc:AlternateContent>"#,
+        ),
+    ) + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the wrapping choice beats the fallback, no reason"
+    );
+    let textboxes = &composed.document.pages[0].textboxes;
+    assert_eq!(textboxes.len(), 1, "the barrier shape renders once");
+    assert_eq!(
+        textboxes[0].height_tw,
+        Twips::new(2000),
+        "the Choice extent wins (the VML twin said 600)"
+    );
+    let baselines: Vec<i32> = composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect();
+    assert_eq!(
+        baselines[0], 2896,
+        "the anchor paragraph's first line is pushed below the region bottom"
+    );
+}
+
+#[test]
 fn a_wps_shape_with_an_unserved_wrap_keeps_the_honest_reason() {
     // `wp:wrapThrough` is outside the served vocabulary: the shape
     // renders but the wrap keeps the honest `TextBox` reason.

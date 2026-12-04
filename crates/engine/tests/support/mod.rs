@@ -1303,6 +1303,7 @@ const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PIC_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const WPS_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+const V_NS: &str = "urn:schemas-microsoft-com:vml";
 const IMAGE_REL_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 const HEADER_REL_TYPE: &str =
@@ -1389,7 +1390,9 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
     // compatibility and wps namespaces too - the wps shape fixtures
     // write `mc:`/`wps:` elements bare.
     let math_ns = format!(r#" xmlns:m="{M_NS}""#);
-    let wps_ns = format!(r#" xmlns:mc="{MC_NS}" xmlns:wps="{WPS_NS}""#);
+    let wps_ns = format!(
+        r#" xmlns:mc="{MC_NS}" xmlns:wps="{WPS_NS}" xmlns:v="{V_NS}""#
+    );
     let namespaces = if spec.media.is_empty() {
         if needs_r {
             format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}"{math_ns}{wps_ns}"#)

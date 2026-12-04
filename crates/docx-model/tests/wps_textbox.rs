@@ -70,7 +70,8 @@ fn document_with(shape: &str) -> Document {
             r#" xmlns:r="{}""#,
             r#" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing""#,
             r#" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#,
-            r#" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">"#,
+            r#" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape""#,
+            r#" xmlns:v="urn:schemas-microsoft-com:vml">"#,
             r#"<w:body><w:p><w:r>{}</w:r></w:p>"#,
             r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#,
             r#"</w:body></w:document>"#,
@@ -172,6 +173,57 @@ fn a_wps_shape_with_an_unserved_wrap_parses_the_wrap_as_data() {
         textbox.position.wrap,
         docx_model::AnchorWrap::Other("wp:wrapThrough".to_string()),
         "the unserved wrap parses as Other data"
+    );
+}
+
+#[test]
+fn a_wps_choice_with_a_wrap_beats_the_vml_fallback() {
+    // Errata of the causa-3c law (N2-5 stage B): the fallback wins
+    // for the wrap-less shapes (the measured law - the two halves
+    // carry the same geometry on every measured document); a Choice
+    // carrying a wrap WINS - the VML vocabulary cannot express the
+    // wrap and LibreOffice renders the Choice half (the S1/S2
+    // probes). The geometry and the wrap come from the Choice.
+    let shape = format!(
+        concat!(
+            r#"<mc:AlternateContent>"#,
+            r#"<mc:Choice Requires="wps"><w:drawing>"#,
+            r#"<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0""#,
+            r#" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+            r#"<wp:simplePos x="0" y="0"/>"#,
+            r#"<wp:positionH relativeFrom="paragraph"><wp:posOffset>635000</wp:posOffset></wp:positionH>"#,
+            r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>190500</wp:posOffset></wp:positionV>"#,
+            r#"<wp:extent cx="1270000" cy="635000"/>"#,
+            r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+            r#"<wp:wrapTopAndBottom/>"#,
+            r#"<wp:docPr id="1" name="Shape1"/>"#,
+            r#"<wps:wsp><wps:cNvSpPr txBox="1"/>"#,
+            r#"<wps:txbx><w:txbxContent>"#,
+            r#"<w:p><w:r><w:t xml:space="preserve">Choice</w:t></w:r></w:p>"#,
+            r#"</w:txbxContent></wps:txbx></wps:wsp>"#,
+            r#"</wp:anchor></w:drawing></mc:Choice>"#,
+            r#"<mc:Fallback><w:pict><v:shape style="{}">"#,
+            r#"<v:textbox><w:txbxContent>"#,
+            r#"<w:p><w:r><w:t>VML perde</w:t></w:r></w:p>"#,
+            r#"</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>"#,
+            r#"</mc:AlternateContent>"#,
+        ),
+        "position:absolute;margin-left:50pt;margin-top:10pt;width:60pt;height:30pt"
+    );
+    let document = document_with(&shape);
+    let textbox = first_textbox(&document).expect("the wps shape parses as a textbox");
+    assert_eq!(
+        textbox.position.wrap,
+        docx_model::AnchorWrap::TopAndBottom,
+        "the Choice carries the wrap"
+    );
+    assert_eq!(
+        textbox.position.width_tw, 2000,
+        "the Choice geometry wins (the VML twin said 1200)"
+    );
+    assert!(
+        !has_reason(&document, "mc:AlternateContent"),
+        "the wrapping choice serves the shape, no reason"
     );
 }
 
