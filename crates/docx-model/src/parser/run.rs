@@ -1678,8 +1678,25 @@ fn parse_alternate_content(
                     // hits the pict law below.
                     "mc:Fallback" => {}
                     "w:pict" => {
-                        parse_pict(scanner, context, element_empty, run)?;
-                        found_pict = true;
+                        // N2-5 stage B (errata of the causa-3c law):
+                        // a Choice carrying a wrap WINS over the
+                        // fallback - the VML vocabulary cannot express
+                        // the wrap and LibreOffice renders the Choice
+                        // half (the S1/S2 probes); the fallback keeps
+                        // winning for the wrap-less shapes (the
+                        // measured law - the two halves carry the same
+                        // geometry on every measured document). The
+                        // Choice precedes the Fallback by schema, so
+                        // the wrap is known here.
+                        if choice
+                            .as_ref()
+                            .is_some_and(|c| c.position.wrap != AnchorWrap::None)
+                        {
+                            scanner.skip_content(element_empty)?;
+                        } else {
+                            parse_pict(scanner, context, element_empty, run)?;
+                            found_pict = true;
+                        }
                     }
                     name => {
                         context.note_skipped(name);

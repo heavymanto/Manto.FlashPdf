@@ -1390,9 +1390,7 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
     // compatibility and wps namespaces too - the wps shape fixtures
     // write `mc:`/`wps:` elements bare.
     let math_ns = format!(r#" xmlns:m="{M_NS}""#);
-    let wps_ns = format!(
-        r#" xmlns:mc="{MC_NS}" xmlns:wps="{WPS_NS}" xmlns:v="{V_NS}""#
-    );
+    let wps_ns = format!(r#" xmlns:mc="{MC_NS}" xmlns:wps="{WPS_NS}" xmlns:v="{V_NS}""#);
     let namespaces = if spec.media.is_empty() {
         if needs_r {
             format!(r#"xmlns:w="{W_NS}" xmlns:r="{R_NS}"{math_ns}{wps_ns}"#)
