@@ -51,10 +51,33 @@ fn styles() -> String {
 
 /// One TOC field paragraph: begin + instruction + separate + the
 /// cached entry text + end (all in one paragraph - the flag needs
-/// only the field's separate).
+/// only the field's separate). The instruction carries the `\t`
+/// switch with a style-mapping argument - the ERRATA of the law:
+/// ONLY the style-mapped TOC (`\t` + argument) makes LibreOffice
+/// resolve the direct spacing from the style (a bare ` TOC \h \u `
+/// or ` TOC \t ` without argument does not trigger, switch matrix
+/// `c2bis_switch_matrix.py`).
 const TOC_FIELD: &str = concat!(
     r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+    r#"<w:r><w:instrText xml:space="preserve"> TOC \t "Heading 3,3," </w:instrText></w:r>"#,
+    r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+    r#"<w:r><w:t>toc entry</w:t></w:r>"#,
+    r#"<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+);
+
+/// The plain TOC twin (no `\t` mapping - no trigger, errata).
+const PLAIN_TOC_FIELD: &str = concat!(
+    r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
     r#"<w:r><w:instrText xml:space="preserve"> TOC \h \u </w:instrText></w:r>"#,
+    r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+    r#"<w:r><w:t>toc entry</w:t></w:r>"#,
+    r#"<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
+);
+
+/// The bare `\t` twin (switch without argument - no trigger).
+const BARE_T_FIELD: &str = concat!(
+    r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+    r#"<w:r><w:instrText xml:space="preserve"> TOC \t </w:instrText></w:r>"#,
     r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
     r#"<w:r><w:t>toc entry</w:t></w:r>"#,
     r#"<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#,
@@ -207,5 +230,65 @@ fn a_styleless_paragraph_keeps_the_direct_spacing_after_the_field() {
         body_to_h3_step(&with) - body_to_h3_step(&without),
         0,
         "the styleless body keeps its direct after=400"
+    );
+}
+
+#[test]
+fn a_plain_toc_field_does_not_trigger_the_style_resolution() {
+    // ERRATA of the law: only the style-mapped TOC (`\t` with an
+    // argument) triggers - a plain ` TOC \h \u ` field leaves the
+    // direct spacing in place (switch matrix on the golden).
+    let with = compose(
+        &TempDir::new("plain-toc"),
+        &(PLAIN_TOC_FIELD.to_owned() + &body(240, 240) + &h3(280)),
+    );
+    let without = compose(
+        &TempDir::new("no-field-plain"),
+        &(body(240, 240) + &h3(280)),
+    );
+    assert_eq!(
+        body_to_h3_step(&with) - body_to_h3_step(&without),
+        0,
+        "a TOC field without the style-mapping switch does not trigger"
+    );
+}
+
+#[test]
+fn a_bare_t_switch_without_argument_does_not_trigger() {
+    // The `\t` switch WITHOUT its style-mapping argument is inert
+    // (measured: ` TOC \\t ` renders the direct spacing).
+    let with = compose(
+        &TempDir::new("bare-t"),
+        &(BARE_T_FIELD.to_owned() + &body(240, 240) + &h3(280)),
+    );
+    let without = compose(&TempDir::new("no-field-bare"), &(body(240, 240) + &h3(280)));
+    assert_eq!(
+        body_to_h3_step(&with) - body_to_h3_step(&without),
+        0,
+        "the bare \\t switch (no argument) does not trigger"
+    );
+}
+
+#[test]
+fn a_paragraph_before_the_field_resolves_from_the_style() {
+    // ERRATA of the law: the scope is the WHOLE body, not only the
+    // paragraphs after the field - the style-mapped TOC field makes
+    // LibreOffice rewrite the document model, so a style-carrying
+    // paragraph BEFORE the field also resolves its direct spacing
+    // from the style chain (the real document's title: direct
+    // before=480 rendered at the style's 400, +4 pt drift on p1).
+    // Layout: body, H3(280), FIELD - the H3 precedes the field.
+    let with = compose(
+        &TempDir::new("before-field"),
+        &(body(240, 240) + &h3(280) + TOC_FIELD),
+    );
+    let without = compose(
+        &TempDir::new("no-field-before"),
+        &(body(240, 240) + &h3(280)),
+    );
+    assert_eq!(
+        body_to_h3_step(&with) - body_to_h3_step(&without),
+        40,
+        "the style before (320) replaces the direct (280) even BEFORE the field"
     );
 }
