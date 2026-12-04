@@ -14,10 +14,11 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! The resize of the columns (Sprint B6): a REAL pointer drag on the
-//! boundary between two header cells widens the column to its left,
-//! and the width never sinks under the floor. The regression test of
-//! the interaction, not just the stored state.
+//! The resize law of the columns (Sprint B6): a REAL pointer drag on
+//! a header boundary grows the column to its left while NOTHING to
+//! the left of the edge moves and the last column never moves - the
+//! user's defects of the 4 dic («posso trascinare status sopra la
+//! colonna precedente... non mi piace che la X si sposti»).
 
 use batch::ExistingFiles;
 use eframe::egui::{
@@ -81,8 +82,8 @@ fn rettangolo_testo(o: &FullOutput, cercato: &str) -> Option<Rect> {
 }
 
 #[test]
-fn un_drag_sul_bordo_allarga_la_colonna_e_una_seconda_la_stringe_al_pavimento() {
-    let d = Scratch::new("reale");
+fn il_drag_del_bordo_non_muove_niente_a_sinistra() {
+    let d = Scratch::new("legge");
     let percorsi = [d.docx("a.docx"), d.docx("b.docx"), d.docx("c.docx")];
     let mut session = Session::new(options());
     session.add_paths(&percorsi).expect("add");
@@ -105,100 +106,129 @@ fn un_drag_sul_bordo_allarga_la_colonna_e_una_seconda_la_stringe_al_pavimento() 
     passo(vec![], &mut f, &ctx);
     let out = passo(vec![], &mut f, &ctx);
 
-    // The # column edge drags too (the user's voice of the 4 dic:
-    // «il drag lo si mette su tutte le colonne» - the rest notch is
-    // a hint, not the law). The boundary between # and Document sits
-    // one padding - 16 - left of the Document title.
-    let titolo = rettangolo_testo(&out, "Document").expect("la testata Document");
-    let prima = titolo.left();
-    let bordo = Pos2::new(prima - 16.0, titolo.center().y);
-
-    // A drag VERO on the boundary: press, move right by 40 (frame by
-    // frame), release. The position column grows 60 -> 100 and every
-    // column after it shifts right by 40.
-    passo(vec![Event::PointerMoved(bordo)], &mut f, &ctx);
-    passo(
-        vec![Event::PointerButton {
-            pos: bordo,
-            button: PointerButton::Primary,
-            pressed: true,
-            modifiers: Modifiers::NONE,
-        }],
-        &mut f,
-        &ctx,
-    );
-    for passo_i in 1..=8 {
-        let t = passo_i as f32 / 8.0;
+    // A full pointer drag: press at `da`, travel `delta` frame by
+    // frame, release.
+    let trascina = |f: &mut Finestra, da: Pos2, delta: f32| {
+        passo(vec![Event::PointerMoved(da)], f, &ctx);
         passo(
-            vec![Event::PointerMoved(Pos2::new(bordo.x + 40.0 * t, bordo.y))],
-            &mut f,
+            vec![Event::PointerButton {
+                pos: da,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+            f,
             &ctx,
         );
-    }
-    passo(
-        vec![Event::PointerButton {
-            pos: Pos2::new(bordo.x + 40.0, bordo.y),
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: Modifiers::NONE,
-        }],
-        &mut f,
-        &ctx,
-    );
+        for i in 1..=8 {
+            let t = i as f32 / 8.0;
+            passo(
+                vec![Event::PointerMoved(Pos2::new(da.x + delta * t, da.y))],
+                f,
+                &ctx,
+            );
+        }
+        passo(
+            vec![Event::PointerButton {
+                pos: Pos2::new(da.x + delta, da.y),
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+            f,
+            &ctx,
+        );
+    };
+
+    // The user's defect: dragging the boundary between Status and
+    // Time used to slide Status over Document (the pre-edge flex
+    // absorbed). The law now: Document and Status stay pinned, only
+    // Time (and the Reason flex behind it) travel.
+    let doc_prima = rettangolo_testo(&out, "Document")
+        .expect("la testata Document")
+        .left();
+    let stato_prima = rettangolo_testo(&out, "Status")
+        .expect("la testata Status")
+        .left();
+    let tempo = rettangolo_testo(&out, "Time").expect("la testata Time");
+    let tempo_prima = tempo.left();
+    let y = tempo.center().y;
+    // The boundary sits at the RIGHT edge of Status: its title is
+    // left-aligned one padding in, and the column is Fissa(152). (The
+    // Time title is RIGHT-aligned - it cannot betray the boundary.)
+    let bordo = Pos2::new(stato_prima - 16.0 + 152.0, y);
+    trascina(&mut f, bordo, 40.0);
     let out = passo(vec![], &mut f, &ctx);
-    let allargato = rettangolo_testo(&out, "Document").expect("la testata dopo l'allargamento");
-    println!("ALLARGATO: {} -> {}", prima, allargato.left());
+    let doc_dopo = rettangolo_testo(&out, "Document")
+        .expect("la testata Document dopo")
+        .left();
+    let stato_dopo = rettangolo_testo(&out, "Status")
+        .expect("la testata Status dopo")
+        .left();
+    let tempo_dopo = rettangolo_testo(&out, "Time")
+        .expect("la testata Time dopo")
+        .left();
+    println!(
+        "STATUS: doc {} -> {}, stato {} -> {}, tempo {} -> {}",
+        doc_prima, doc_dopo, stato_prima, stato_dopo, tempo_prima, tempo_dopo
+    );
     assert_eq!(
-        allargato.left() - prima,
+        doc_dopo, doc_prima,
+        "niente a sinistra del bordo si muove (Document)"
+    );
+    assert_eq!(
+        stato_dopo, stato_prima,
+        "Status non scivola piu' sulla colonna precedente"
+    );
+    assert_eq!(
+        tempo_dopo - tempo_prima,
         40.0,
-        "la colonna posizione e' cresciuta di 40"
+        "Time scorre di 40 (il flex Reason paga)"
     );
 
-    // A second drag, far LEFT (-200): the width floors at 48, so the
-    // column only gives back 100 - 48 = 52 (net -12 from the start).
-    let titolo2 = rettangolo_testo(&out, "Document").expect("la testata alla ripresa");
-    let prima2 = titolo2.left();
-    let bordo2 = Pos2::new(prima2 - 16.0, titolo2.center().y);
-    passo(vec![Event::PointerMoved(bordo2)], &mut f, &ctx);
-    passo(
-        vec![Event::PointerButton {
-            pos: bordo2,
-            button: PointerButton::Primary,
-            pressed: true,
-            modifiers: Modifiers::NONE,
-        }],
+    // The rubber wall: a huge right drag exhausts the Reason room,
+    // and a further drag moves NOTHING (the table never overflows,
+    // the last column never moves). The boundary traveled +40 with
+    // the first drag.
+    trascina(
         &mut f,
-        &ctx,
-    );
-    for passo_i in 1..=8 {
-        let t = passo_i as f32 / 8.0;
-        passo(
-            vec![Event::PointerMoved(Pos2::new(
-                bordo2.x - 200.0 * t,
-                bordo2.y,
-            ))],
-            &mut f,
-            &ctx,
-        );
-    }
-    passo(
-        vec![Event::PointerButton {
-            pos: Pos2::new(bordo2.x - 200.0, bordo2.y),
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: Modifiers::NONE,
-        }],
-        &mut f,
-        &ctx,
+        Pos2::new(stato_prima - 16.0 + 152.0 + 40.0, y),
+        2000.0,
     );
     let out = passo(vec![], &mut f, &ctx);
-    let stretto = rettangolo_testo(&out, "Document").expect("la testata dopo il pavimento");
-    println!("STRETTO: {} -> {}", prima2, stretto.left());
+    let tempo_muro = rettangolo_testo(&out, "Time")
+        .expect("la testata Time al muro")
+        .left();
+    let corsa = tempo_muro - tempo_dopo;
+    println!("MURO: corsa {corsa}");
     assert!(
-        (prima - stretto.left() - 12.0).abs() <= 1.0,
-        "la colonna e' scesa al pavimento 48 (da {} a {}, atteso {} - 12)",
-        prima,
-        stretto.left(),
-        prima
+        corsa > 40.0 && corsa < 2000.0,
+        "il drag si ferma alla stanza del flex (corsa {corsa})"
+    );
+    trascina(
+        &mut f,
+        Pos2::new(stato_prima - 16.0 + 152.0 + 40.0 + corsa, y),
+        30.0,
+    );
+    let out = passo(vec![], &mut f, &ctx);
+    let tempo_fine = rettangolo_testo(&out, "Time")
+        .expect("la testata Time oltre il muro")
+        .left();
+    assert_eq!(tempo_fine, tempo_muro, "oltre il muro non si muove nulla");
+
+    // The floor: a far-left drag on the # boundary sinks the
+    // position column to 48 (net -12 from its 60 default).
+    let doc_ancora = rettangolo_testo(&out, "Document")
+        .expect("la testata Document al pavimento")
+        .left();
+    trascina(&mut f, Pos2::new(doc_ancora - 16.0, y), -200.0);
+    let out = passo(vec![], &mut f, &ctx);
+    let doc_pavimento = rettangolo_testo(&out, "Document")
+        .expect("la testata Document dopo il pavimento")
+        .left();
+    println!("PAVIMENTO: {doc_prima} -> {doc_pavimento}");
+    assert!(
+        (doc_pavimento - (doc_prima - 12.0)).abs() <= 1.0,
+        "la colonna # e' scesa al pavimento 48 (da {doc_prima} a {doc_pavimento})"
     );
 }

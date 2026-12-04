@@ -18,6 +18,17 @@
 
 use super::*;
 
+/// The census-default column spec of the 1b table (B6): the resize
+/// law (`applica_bordo_colonna`) pins and overrides speak through
+/// `colonne_1b` on top of these.
+const SPEC_1B: [Larghezza; 5] = [
+    Larghezza::Fissa(60.0),
+    Larghezza::Peso(5.0),
+    Larghezza::Peso(4.0),
+    Larghezza::Fissa(116.0),
+    Larghezza::Fissa(76.0),
+];
+
 impl Finestra {
     pub(super) fn revisione(&mut self, ui: &mut egui::Ui) {
         let righe: Vec<(usize, String, Option<String>, Option<u64>)> = self
@@ -137,17 +148,13 @@ impl Finestra {
                 // of the columns, uniform 40-tall rows. The spec
                 // (B6): the census defaults with the resized columns
                 // speaking their stored width.
-                let spec_1b: Vec<Larghezza> = [
-                    Larghezza::Fissa(60.0),
-                    Larghezza::Peso(5.0),
-                    Larghezza::Peso(4.0),
-                    Larghezza::Fissa(116.0),
-                    Larghezza::Fissa(76.0),
-                ]
-                .into_iter()
-                .enumerate()
-                .map(|(c, predefinita)| self.colonne_1b[c].map_or(predefinita, Larghezza::Fissa))
-                .collect();
+                let spec_1b: Vec<Larghezza> = SPEC_1B
+                    .iter()
+                    .enumerate()
+                    .map(|(c, predefinita)| {
+                        self.colonne_1b[c].map_or(*predefinita, Larghezza::Fissa)
+                    })
+                    .collect();
                 let tabella = Tabella::nuova(
                     "2.1.2",
                     egui::pos2(origine.x, origine.y + 71.0),
@@ -184,12 +191,17 @@ impl Finestra {
                 if esito_testa.ordinamento {
                     self.clic_intestazione_documento();
                 }
-                // The resize edge (B6): the width of the column to
-                // the left of the dragged boundary moves, the flex
-                // columns absorb, nothing shrinks under 48.
+                // The resize edge (B6): the shared law - nothing left
+                // of the edge moves, the absorber pays, the last
+                // column never moves.
                 if let Some((colonna, delta)) = esito_testa.bordo {
-                    let nuova = (tabella.w[colonna] + delta).max(48.0);
-                    self.colonne_1b[colonna] = Some(nuova);
+                    super::tabella::applica_bordo_colonna(
+                        &mut self.colonne_1b,
+                        &SPEC_1B,
+                        &tabella,
+                        colonna,
+                        delta,
+                    );
                 }
                 // The degenerate Remove text node of the census.
                 crate::finestra::registro::registra(
@@ -294,7 +306,7 @@ impl Finestra {
                     egui::FontId::new(12.0, egui::FontFamily::Monospace),
                     this.token.faint,
                 );
-                ui.painter().testo_centrato_v(
+                ui.painter().testo_in_cella(
                     c_pos.right() - 10.0 - g_pos.size().x,
                     c_pos,
                     g_pos,
@@ -372,7 +384,7 @@ impl Finestra {
                     egui::FontId::new(12.0, egui::FontFamily::Monospace),
                     this.token.muted,
                 );
-                ui.painter().testo_centrato_v(
+                ui.painter().testo_in_cella(
                     c_misura.right() - pad - g_misura.size().x,
                     c_misura,
                     g_misura,

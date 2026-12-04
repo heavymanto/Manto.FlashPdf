@@ -145,6 +145,69 @@ impl Tabella {
     }
 }
 
+/// Applies the drag of a resize edge (B6, the user's defects of the
+/// 4 dic: «posso trascinare status sopra la colonna precedente... non
+/// mi piace che la X si sposti»): the column to the LEFT of the edge
+/// changes width while NOTHING to the left of the edge moves and the
+/// LAST column never moves.
+///
+/// The law: every flex column before the edge pins at its current
+/// width; the free flex columns AFTER the edge absorb the delta
+/// (they share it, the Tabella::nuova law) - falling back, when no
+/// flex lives past the edge, to the rightmost free flex before it
+/// (there the dragged edge itself freezes, a rubber wall, because
+/// the room has to come from the left). The delta clamps to the
+/// absorbers' total room above their padding floor and to the
+/// resized column's own 48 floor, so the table never overflows and
+/// the last column never moves.
+pub(super) fn applica_bordo_colonna(
+    stato: &mut [Option<f32>],
+    predefinite: &[Larghezza],
+    tabella: &Tabella,
+    colonna: usize,
+    delta: f32,
+) {
+    // Is j a free flex column (census default, never pinned, never
+    // resized)? A plain fn, not a closure: it borrows `stato` and
+    // the pinning below writes it.
+    fn libera(stato: &[Option<f32>], predefinite: &[Larghezza], j: usize) -> bool {
+        matches!(predefinite[j], Larghezza::Peso(_)) && stato[j].is_none()
+    }
+    // The absorbers: the free flex columns past the edge; when none
+    // lives there, the rightmost free flex before it absorbs alone.
+    let dopo: Vec<usize> = ((colonna + 1)..predefinite.len())
+        .filter(|&j| libera(stato, predefinite, j))
+        .collect();
+    let prima = (0..colonna).rev().find(|&j| libera(stato, predefinite, j));
+    let stanza = if dopo.is_empty() {
+        match prima {
+            // The room has to come from the left: only one column
+            // pays (the others pin), and the edge freezes.
+            Some(a) => (tabella.w[a] - 2.0 * tabella.pad).max(0.0),
+            None => return, // every flex column is pinned or resized
+        }
+    } else {
+        dopo.iter()
+            .map(|&j| (tabella.w[j] - 2.0 * tabella.pad).max(0.0))
+            .sum()
+    };
+    // The pre-edge flex columns pin at their current width - nothing
+    // left of the edge ever moves again. Only in the FALLBACK case
+    // (no flex past the edge) does one pre-edge column stay free to
+    // pay.
+    let escludi = if dopo.is_empty() { prima } else { None };
+    for j in 0..colonna {
+        if libera(stato, predefinite, j) && escludi != Some(j) {
+            stato[j] = Some(tabella.w[j]);
+        }
+    }
+    // The clamp: the resized column's own floor, and the absorbers'
+    // total room above their padding floor.
+    let minimo = -(tabella.w[colonna] - 48.0);
+    let delta = delta.clamp(minimo, stanza);
+    stato[colonna] = Some((tabella.w[colonna] + delta).max(48.0));
+}
+
 /// What the header answered: the sorting click of the Document
 /// column, and the edge drag that resizes the column to its left
 /// (B6: the column index and the horizontal delta of this frame).
@@ -221,7 +284,7 @@ impl Finestra {
                     cella.left() + tabella.pad
                 };
                 let largo_gallea = gallea.size().x;
-                pittore.testo_centrato_v(x, cella, gallea, self.token.muted);
+                pittore.testo_in_cella(x, cella, gallea, self.token.muted);
                 // The sorting chevron of the sortable column (Sprint
                 // B; the Document header - array index 1 in both
                 // views since the position column took the head).

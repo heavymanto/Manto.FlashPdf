@@ -578,6 +578,20 @@ trait PittoreExt {
         gallea: Arc<egui::Galley>,
         colore: Color32,
     );
+
+    /// The table-cell twin of `testo_centrato_v`: same paint, but the
+    /// text never leaves its cell - a narrowed column CLIPS its
+    /// content instead of spilling it over the neighbour (the user's
+    /// voice of the 4 dic: «le colonne si possono sovrapporre e le X
+    /// passano sotto»). The clip rides ONLY when the galley's INK
+    /// would really cross: every clip rect splits the tessellation
+    /// into its own mesh and the golden fingerprint reads the mesh
+    /// count (the lesson of the one grid: same vertices, different
+    /// grouping, red baseline), so a resting cell keeps the plain
+    /// path and the baseline bytes. Outside the tables a text may
+    /// lawfully breathe past its rect (the long reasons of the
+    /// details panel) - those callers keep `testo_centrato_v`.
+    fn testo_in_cella(&self, x: f32, rett: egui::Rect, gallea: Arc<egui::Galley>, colore: Color32);
 }
 
 impl PittoreExt for egui::Painter {
@@ -593,6 +607,21 @@ impl PittoreExt for egui::Painter {
             gallea,
             colore,
         );
+    }
+
+    fn testo_in_cella(&self, x: f32, rett: egui::Rect, gallea: Arc<egui::Galley>, colore: Color32) {
+        let pos = egui::pos2(x, rett.center().y - gallea.size().y / 2.0);
+        let inchiostro = gallea.mesh_bounds.translate(pos.to_vec2());
+        if inchiostro.left() < rett.left() - 1.0
+            || inchiostro.right() > rett.right() + 1.0
+            || inchiostro.top() < rett.top() - 1.0
+            || inchiostro.bottom() > rett.bottom() + 1.0
+        {
+            self.with_clip_rect(rett.intersect(self.clip_rect()))
+                .galley(pos, gallea, colore);
+        } else {
+            self.galley(pos, gallea, colore);
+        }
     }
 }
 
