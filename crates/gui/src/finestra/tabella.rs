@@ -145,6 +145,18 @@ impl Tabella {
     }
 }
 
+/// What the header answered: the sorting click of the Document
+/// column, and the edge drag that resizes the column to its left
+/// (B6: the column index and the horizontal delta of this frame).
+#[derive(Default)]
+pub(super) struct EsitoTestata {
+    /// The Document header was clicked (the three-state cycle).
+    pub ordinamento: bool,
+    /// An edge between two columns is being dragged: the column to
+    /// the LEFT of the edge, and its width delta for this frame.
+    pub bordo: Option<(usize, f32)>,
+}
+
 impl Finestra {
     /// Paint the header of `tabella`: the titles (12/500 muted) at the
     /// left padding, or right-aligned where `a_destra`; an optional
@@ -169,7 +181,8 @@ impl Finestra {
         colonna_ordinabile: usize,
         fondo: Option<Color32>,
         bordo_sotto: bool,
-    ) -> bool {
+    ) -> EsitoTestata {
+        let mut esito = EsitoTestata::default();
         let rett = tabella.rett_testata();
         let pittore = ui.painter();
         if let Some(fondo) = fondo {
@@ -189,7 +202,6 @@ impl Finestra {
         };
         let id = tabella.id_testata();
         crate::finestra::registro::registra(&id, rett);
-        let mut clic = false;
         for (c, titolo) in titoli.iter().enumerate() {
             let cella = egui::Rect::from_min_size(
                 egui::pos2(rett.left() + tabella.x[c], rett.top()),
@@ -226,7 +238,7 @@ impl Finestra {
                 if c == colonna_ordinabile {
                     // The clickable sorting cell (Sprint B): the whole
                     // sortable column header answers the pointer.
-                    clic = ui
+                    esito.ordinamento = ui
                         .interact(
                             cella,
                             egui::Id::new("testata-documento"),
@@ -241,7 +253,33 @@ impl Finestra {
             // never change).
             crate::finestra::registro::registra(&format!("{id}.{}", id_colonne[c]), cella);
         }
-        clic
+        // The resize edges (B6): a 6 px zone around every boundary
+        // between two columns, in the header band. Dragging moves the
+        // width of the column to the LEFT of the edge; the caller
+        // applies it (the flex columns absorb the difference). The
+        // zones speak hover-only visuals (the census lanes never
+        // hover), so nothing pinned moves.
+        for (c, id_bordo) in id_colonne.iter().enumerate().skip(1) {
+            let zona = egui::Rect::from_min_size(
+                egui::pos2(rett.left() + tabella.x[c] - 3.0, rett.top()),
+                egui::vec2(6.0, alta_celle),
+            );
+            let risposta = ui.interact(
+                zona,
+                egui::Id::new("bordo-colonna").with(&id).with(id_bordo),
+                egui::Sense::drag(),
+            );
+            if risposta.hovered() || risposta.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+            if risposta.dragged() {
+                let delta = risposta.drag_delta().x;
+                if delta != 0.0 {
+                    esito.bordo = Some((c - 1, delta));
+                }
+            }
+        }
+        esito
     }
 
     /// The top separator of a row (every row but the first), inside

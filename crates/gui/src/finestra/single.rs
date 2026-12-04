@@ -342,25 +342,27 @@ impl Finestra {
                 // of the columns, uniform 50-tall rows. It starts
                 // under the header - 59 on one row, 107 when the
                 // search dropped to its own (voce 15).
+                // The column spec (B6): the census defaults with the
+                // resized columns speaking their stored width.
+                let spec_single: Vec<Larghezza> = [
+                    Larghezza::Fissa(60.0),
+                    Larghezza::Peso(1.0),
+                    Larghezza::Fissa(152.0),
+                    Larghezza::Fissa(112.0),
+                    Larghezza::Peso(1.0),
+                    Larghezza::Fissa(76.0),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(c, predefinita)| {
+                    self.colonne_single[c].map_or(predefinita, Larghezza::Fissa)
+                })
+                .collect();
                 let tabella = Tabella::nuova(
                     "2.2.1.2",
                     egui::pos2(origine.x, origine.y + alto_intestazione),
                     largo_interno,
-                    &[
-                        // The position column (CLAUDE's census of the 4
-                        // dic): the row number in the head - the page
-                        // order of the merged PDF. Fixed 60.
-                        Larghezza::Fissa(60.0),
-                        Larghezza::Peso(1.0),
-                        Larghezza::Fissa(152.0),
-                        Larghezza::Fissa(112.0),
-                        Larghezza::Peso(1.0),
-                        // The Remove column (the user's voice of the 4
-                        // dic: «la X c'e' solo su 1» - the Single
-                        // speaks the same door as the 1b). Census
-                        // 06/11 of CLAUDE, 4 dic: fixed 76.
-                        Larghezza::Fissa(76.0),
-                    ],
+                    &spec_single,
                     16.0,
                     34.0,
                     50.0,
@@ -369,7 +371,7 @@ impl Finestra {
                 // (Sprint B). The id map speaks CLAUDE's law: the
                 // position column rides the head but carries the
                 // LAST id (6).
-                let clic_ordinamento = self.testata_tabella(
+                let esito_testa = self.testata_tabella(
                     ui,
                     &tabella,
                     &[
@@ -389,8 +391,13 @@ impl Finestra {
                     Some(self.token.field),
                     false,
                 );
-                if clic_ordinamento {
+                if esito_testa.ordinamento {
                     self.clic_intestazione_documento();
+                }
+                // The resize edge (B6).
+                if let Some((colonna, delta)) = esito_testa.bordo {
+                    let nuova = (tabella.w[colonna] + delta).max(48.0);
+                    self.colonne_single[colonna] = Some(nuova);
                 }
                 // The degenerate Remove text node of the census (the
                 // label speaks the accessibility only, 1x1, never
@@ -987,9 +994,29 @@ impl Finestra {
                 );
                 registra(&format!("{id}.1.1"), r_nome);
                 registra(&format!("{id}.1.2"), r_percorso);
-                pittore.galley(r_nome.min, gallea_nome, this.token.text);
-                if let Some(gallea_percorso) = gallea_percorso {
-                    pittore.galley(r_percorso.min, gallea_percorso, this.token.muted);
+                pittore.galley(r_nome.min, gallea_nome.clone(), this.token.text);
+                // The tooltips of the truncated cells (B6, the user:
+                // «compaia un tooltip se la descrizione e' troppo
+                // corta»): the hover speaks the full text. The
+                // galley_con_puntini ellipsis marks the truncation.
+                if gallea_nome.text().contains('\u{2026}') {
+                    ui.interact(
+                        r_nome,
+                        ui.id().with("tip-nome").with(k),
+                        egui::Sense::hover(),
+                    )
+                    .on_hover_text(nome.clone());
+                }
+                if let Some(gallea_percorso) = gallea_percorso.clone() {
+                    pittore.galley(r_percorso.min, gallea_percorso.clone(), this.token.muted);
+                    if gallea_percorso.text().contains('\u{2026}') {
+                        ui.interact(
+                            r_percorso,
+                            ui.id().with("tip-percorso").with(k),
+                            egui::Sense::hover(),
+                        )
+                        .on_hover_text(cartella.clone().unwrap_or_default());
+                    }
                 }
                 // Status: the dot (or the spinner) and the word.
                 let y_stato = c_stato.center().y - 8.0;
@@ -1074,7 +1101,22 @@ impl Finestra {
                     egui::vec2(largo_motivo, 16.0),
                 );
                 registra(&format!("{id}.4"), r_motivo);
-                pittore.testo_centrato_v(r_motivo.left(), c_motivo, gallea_motivo, colore_motivo);
+                pittore.testo_centrato_v(
+                    r_motivo.left(),
+                    c_motivo,
+                    gallea_motivo.clone(),
+                    colore_motivo,
+                );
+                // The tooltip of the truncated reason (B6): the hover
+                // speaks the full feature@location (or the error).
+                if gallea_motivo.text().contains('\u{2026}') {
+                    ui.interact(
+                        r_motivo,
+                        ui.id().with("tip-motivo").with(k),
+                        egui::Sense::hover(),
+                    )
+                    .on_hover_text(motivo.clone().unwrap_or_default());
+                }
                 // The remove door (the user's voice of the 4 dic:
                 // «la X c'e' solo su 1» - the Single speaks the same
                 // law as the 1b; CLAUDE's census of the 4 dic): 32x32

@@ -134,22 +134,25 @@ impl Finestra {
                 // never moved the cursor).
                 ui.allocate_exact_size(egui::vec2(largo_interno, 71.0), egui::Sense::hover());
                 // The table (R5, census 2.1.2): the shared flex law
-                // of the columns, uniform 40-tall rows.
+                // of the columns, uniform 40-tall rows. The spec
+                // (B6): the census defaults with the resized columns
+                // speaking their stored width.
+                let spec_1b: Vec<Larghezza> = [
+                    Larghezza::Fissa(60.0),
+                    Larghezza::Peso(5.0),
+                    Larghezza::Peso(4.0),
+                    Larghezza::Fissa(116.0),
+                    Larghezza::Fissa(76.0),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(c, predefinita)| self.colonne_1b[c].map_or(predefinita, Larghezza::Fissa))
+                .collect();
                 let tabella = Tabella::nuova(
                     "2.1.2",
                     egui::pos2(origine.x, origine.y + 71.0),
                     largo_interno,
-                    &[
-                        // The position column (CLAUDE's census of the 4
-                        // dic, «voce 15»): the row number in the head -
-                        // the order of the lot, which with One merged
-                        // PDF is the page order. Fixed 60.
-                        Larghezza::Fissa(60.0),
-                        Larghezza::Peso(5.0),
-                        Larghezza::Peso(4.0),
-                        Larghezza::Fissa(116.0),
-                        Larghezza::Fissa(76.0),
-                    ],
+                    &spec_1b,
                     18.0,
                     34.0,
                     40.0,
@@ -159,7 +162,7 @@ impl Finestra {
                 // sorting, so the census lanes never see it. The id
                 // map speaks CLAUDE's law: the position column rides
                 // the head but carries the LAST id (5).
-                let clic_ordinamento = self.testata_tabella(
+                let esito_testa = self.testata_tabella(
                     ui,
                     &tabella,
                     &[
@@ -175,8 +178,15 @@ impl Finestra {
                     None,
                     true,
                 );
-                if clic_ordinamento {
+                if esito_testa.ordinamento {
                     self.clic_intestazione_documento();
+                }
+                // The resize edge (B6): the width of the column to
+                // the left of the dragged boundary moves, the flex
+                // columns absorb, nothing shrinks under 48.
+                if let Some((colonna, delta)) = esito_testa.bordo {
+                    let nuova = (tabella.w[colonna] + delta).max(48.0);
+                    self.colonne_1b[colonna] = Some(nuova);
                 }
                 // The degenerate Remove text node of the census.
                 crate::finestra::registro::registra(
@@ -289,10 +299,7 @@ impl Finestra {
                 );
                 // The census row id of the position column (CLAUDE's
                 // law: the last id, .5 in the 1b).
-                crate::finestra::registro::registra(
-                    &format!("{}.5", tabella.id_riga(k)),
-                    c_pos,
-                );
+                crate::finestra::registro::registra(&format!("{}.5", tabella.id_riga(k)), c_pos);
                 // Name and folder: clipped to their cells.
                 let c_nome = tabella.cella(riga, 1, bordo);
                 let g_nome = galley_semplice(
@@ -307,7 +314,18 @@ impl Finestra {
                 );
                 ui.painter()
                     .with_clip_rect(c_nome.shrink2(egui::vec2(pad, 0.0)))
-                    .testo_centrato_v(c_nome.left() + pad, c_nome, g_nome, this.token.text);
+                    .testo_centrato_v(c_nome.left() + pad, c_nome, g_nome.clone(), this.token.text);
+                // The tooltip of the truncated name (B6, the user:
+                // «compaia un tooltip se la descrizione e' troppo
+                // corta»): the hover on the cell speaks the full text.
+                if g_nome.size().x >= c_nome.width() - 2.0 * pad - 0.5 {
+                    ui.interact(
+                        r_nome,
+                        ui.id().with("tip-nome").with(k),
+                        egui::Sense::hover(),
+                    )
+                    .on_hover_text(nome.clone());
+                }
                 let c_cartella = tabella.cella(riga, 2, bordo);
                 let g_cartella = galley_semplice(
                     ui,
@@ -327,9 +345,19 @@ impl Finestra {
                     .testo_centrato_v(
                         c_cartella.left() + pad,
                         c_cartella,
-                        g_cartella,
+                        g_cartella.clone(),
                         this.token.muted,
                     );
+                // The tooltip of the truncated folder (B6): the hover
+                // speaks the full path.
+                if g_cartella.size().x >= c_cartella.width() - 2.0 * pad - 0.5 {
+                    ui.interact(
+                        r_cartella,
+                        ui.id().with("tip-cartella").with(k),
+                        egui::Sense::hover(),
+                    )
+                    .on_hover_text(cartella.clone().unwrap_or_default());
+                }
                 // Size: mono, right-aligned in its cell.
                 let c_misura = tabella.cella(riga, 3, bordo);
                 let testo_misura = dimensione

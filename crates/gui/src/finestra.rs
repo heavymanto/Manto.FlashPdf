@@ -373,6 +373,11 @@ pub struct Finestra {
     /// The pending confirmation (§8.2/§8.3): the action behind the
     /// modal.
     conferma: Option<Conferma>,
+    /// The resizable column widths (B6): `None` = the census default
+    /// (the Larghezza spec speaks), `Some(w)` = fixed at w. One array
+    /// per view; session state, not persisted.
+    colonne_1b: [Option<f32>; 5],
+    colonne_single: [Option<f32>; 6],
     /// How many old PDFs the Recycle Bin took before the last run
     /// (§5.4): the summary hero speaks it only when the bin was
     /// used.
@@ -539,6 +544,8 @@ impl Finestra {
             passo_manuale: None,
             soglia_passo_2_ms: SOGLIA_PASSO_2_MS,
             conferma: None,
+            colonne_1b: [None; 5],
+            colonne_single: [None; 6],
             cestinati: None,
             thread_lavoratori: None,
             versione_mockup: None,
