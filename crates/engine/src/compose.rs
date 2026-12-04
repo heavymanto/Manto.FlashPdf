@@ -1532,6 +1532,11 @@ pub(crate) fn compose_document(
     // render fonts, so the PDF bytes cannot move (byte-identity
     // over the campaign pairs); T17e merges the two tables.
     let mut cell_fonts = FontTable::new();
+    // N2-2: the document's embedded fonts join both tables (the
+    // cell text and the parts ask for families the store may not
+    // have - the embedded carry serves them too, L-EMB4).
+    table.load_embedded(package);
+    cell_fonts.load_embedded(package);
     let mut paragraphs: Vec<ParagraphFlow> = Vec::new();
     let mut lines: Vec<Vec<ComposedLine>> = Vec::new();
     let mut tables: Vec<ComposedTable> = Vec::new();
@@ -7099,6 +7104,21 @@ fn expand_level_text(
 /// families over thousands of paragraphs and loading re-parses the
 /// face - faces deduplicated by (effective family, subfamily), the
 /// ToUnicode maps and the /W width maps accumulated per face.
+/// The per-document embedded font slots (N2-2, laws L-EMB2..L-EMB4,
+/// `TMP\docx-new2\verbale-n2-2.md`): the four style declarations of
+/// one family, de-obfuscated and parsed in memory. The composition
+/// consults them BEFORE the store cascade (L-EMB3: the embedded
+/// face wins); the shared store is never touched - the map lives in
+/// the per-document `FontTable`, so nothing leaks across the batch
+/// (L-EMB4).
+#[derive(Default)]
+struct EmbeddedFaces {
+    regular: Option<fonts::EmbeddedFont>,
+    bold: Option<fonts::EmbeddedFont>,
+    italic: Option<fonts::EmbeddedFont>,
+    bold_italic: Option<fonts::EmbeddedFont>,
+}
+
 pub(crate) struct FontTable {
     by_request: HashMap<(String, bool, bool), usize>,
     by_face: HashMap<(String, String), usize>,
@@ -7111,6 +7131,10 @@ pub(crate) struct FontTable {
     /// Per-glyph widths in the 1000-unit glyph space (I-07
     /// amendment), accumulated per face.
     widths: Vec<BTreeMap<u16, u16>>,
+    /// The document's embedded fonts (N2-2): declared family ->
+    /// the four style slots. Empty for a document without
+    /// `word/fontTable.xml` embeds.
+    embedded: HashMap<String, EmbeddedFaces>,
     /// The parsed OpenSymbol face of the math fallback (T30b),
     /// loaded once on the first math zone. The render font registers
     /// ONLY when a fallback atom actually occurs (the determinism
@@ -7132,8 +7156,44 @@ impl FontTable {
             fonts: Vec::new(),
             builders: Vec::new(),
             widths: Vec::new(),
+            embedded: HashMap::new(),
             symbol_face: None,
             lucida_face: None,
+        }
+    }
+
+    /// Loads the document's embedded fonts (N2-2): reads the
+    /// `word/fontTable.xml` declarations, resolves each `.odttf`
+    /// part and de-obfuscates it (L-EMB1). A declaration whose part
+    /// does not read, de-obfuscate or parse degrades to the
+    /// ordinary cascade for that family (the verbale's v1 scope) -
+    /// the embedded fonts are the document's own carry, never a
+    /// failure of the conversion.
+    fn load_embedded(&mut self, package: &Package) {
+        let Ok(entries) = package.font_table_entries() else {
+            return;
+        };
+        for entry in entries {
+            let Some(target) = package.font_table_target(&entry.id) else {
+                continue;
+            };
+            let Ok(bytes) = package.read_part(&target) else {
+                continue;
+            };
+            let Ok(deobfuscated) = fonts::deobfuscate_odttf(&bytes, &entry.font_key) else {
+                continue;
+            };
+            let Ok(face) = fonts::embedded_face(&deobfuscated) else {
+                continue;
+            };
+            let slots = self.embedded.entry(entry.family).or_default();
+            let slot = match entry.kind {
+                ooxml_pkg::EmbeddedFontKind::Regular => &mut slots.regular,
+                ooxml_pkg::EmbeddedFontKind::Bold => &mut slots.bold,
+                ooxml_pkg::EmbeddedFontKind::Italic => &mut slots.italic,
+                ooxml_pkg::EmbeddedFontKind::BoldItalic => &mut slots.bold_italic,
+            };
+            *slot = Some(face);
         }
     }
 
@@ -7155,6 +7215,51 @@ impl FontTable {
         let request = (family.to_string(), bold, italic);
         if let Some(&index) = self.by_request.get(&request) {
             return Ok((self.faces[index].clone(), index));
+        }
+        // N2-2 (law L-EMB3): the document's embedded fonts are
+        // consulted FIRST - the declared family's own slot serves
+        // the request, the store cascade never runs for it (the
+        // basic-text defect: Source Code Pro is not installed, the
+        // document carries the face).
+        if let Some(slots) = self.embedded.get(family) {
+            let face = match (bold, italic) {
+                (true, true) => slots.bold_italic.as_ref(),
+                (true, false) => slots.bold.as_ref(),
+                (false, true) => slots.italic.as_ref(),
+                (false, false) => slots.regular.as_ref(),
+            };
+            if let Some(embedded) = face {
+                let index = self.fonts.len();
+                self.fonts.push(RenderFont {
+                    // Law L-PSNAME: the embedded font carries the
+                    // face's REAL PostScript name (nameID 6).
+                    name: embedded
+                        .postscript_name
+                        .clone()
+                        .unwrap_or_else(|| postscript_name(family, &embedded.subfamily)),
+                    bytes: embedded.face.bytes.clone(),
+                    face_index: embedded.face.face_index,
+                    units_per_em: embedded.metrics.units_per_em,
+                    underline: PostUnderline {
+                        position_units: embedded.metrics.post.underline_position,
+                        thickness_units: embedded.metrics.post.underline_thickness,
+                    },
+                    // T23: the win box of the highlight law, from the
+                    // OS/2 pair the embedded parse read (I-04).
+                    win: pdf_out::WinBox {
+                        ascent_units: embedded.metrics.os2_win.ascent,
+                        descent_units: embedded.metrics.os2_win.descent,
+                    },
+                    to_unicode: BTreeMap::new(),
+                    widths: BTreeMap::new(),
+                });
+                self.builders.push(ToUnicodeBuilder::new());
+                self.widths.push(BTreeMap::new());
+                self.faces.push(embedded.face.clone());
+                self.metrics.push(embedded.metrics);
+                self.by_request.insert(request, index);
+                return Ok((self.faces[index].clone(), index));
+            }
         }
         let selected = store.select(family, FontStyle { bold, italic });
         let face_key = (selected.family.clone(), selected.subfamily.clone());

@@ -38,10 +38,7 @@ use support::{FontSpec, ttf};
 /// key.
 fn obfuscate(font: &[u8], guid: &str) -> Vec<u8> {
     let mut key: Vec<u8> = Vec::new();
-    let hex: Vec<u8> = guid
-        .bytes()
-        .filter(|b| b.is_ascii_hexdigit())
-        .collect();
+    let hex: Vec<u8> = guid.bytes().filter(|b| b.is_ascii_hexdigit()).collect();
     for pair in hex.chunks(2) {
         let hi = (pair[0] as char).to_digit(16).unwrap() as u8;
         let lo = (pair.get(1).map(|b| (*b as char).to_digit(16).unwrap()) as Option<u32>)
@@ -70,11 +67,8 @@ fn odttf_round_trip_deobfuscates_the_first_32_bytes() {
     assert_eq!(&odttf[32..], &font[32..], "the rest is verbatim");
     dir.write("font1.odttf", &odttf);
     let part = std::fs::read(dir.path().join("font1.odttf")).expect("the part reads back");
-    let deobfuscated = deobfuscate_odttf(
-        &part,
-        "{810FD621-B43B-4C6F-8F52-E4085956D483}",
-    )
-    .expect("the odttf de-obfuscates");
+    let deobfuscated = deobfuscate_odttf(&part, "{810FD621-B43B-4C6F-8F52-E4085956D483}")
+        .expect("the odttf de-obfuscates");
     assert_eq!(deobfuscated, font, "the round trip restores the font");
 }
 

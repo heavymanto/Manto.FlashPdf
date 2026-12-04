@@ -231,6 +231,72 @@ impl Package {
             .or_else(|| self.find_part("docProps/core.xml"))
     }
 
+    /// The resolved target part of one `word/fontTable.xml`
+    /// relationship id (the `.odttf` part the engine reads).
+    pub fn font_table_target(&self, id: &str) -> Option<String> {
+        let part = self.find_part("word/fontTable.xml")?;
+        self.relationships
+            .get(&part.name)?
+            .iter()
+            .find(|rel| rel.id == id && rel.mode == TargetMode::Internal)
+            .map(|rel| rel.target.clone())
+    }
+
+    /// The embedded font declarations of `word/fontTable.xml`
+    /// (N2-2, law L-EMB2; canonical path, the `theme_part`
+    /// precedent - no relationship needed). An absent part is no
+    /// entries; a present but malformed part is the typed package
+    /// error.
+    pub fn font_table_entries(&self) -> Result<Vec<crate::font_table::FontTableEntry>, PkgError> {
+        let Some(part) = self.find_part("word/fontTable.xml") else {
+            return Ok(Vec::new());
+        };
+        let bytes = self.read_part(&part.name)?;
+        let xml = std::str::from_utf8(&bytes).map_err(|_| {
+            PkgError::RelsInvalid(format!("part '{}' is not valid UTF-8", part.name))
+        })?;
+        let mut entries = Vec::new();
+        let mut family = String::new();
+        crate::xml::walk_elements(xml, &mut |element, xml_version| {
+            use crate::font_table::EmbeddedFontKind;
+            match element.name().as_ref() {
+                "w:font" => {
+                    if let Some(name) =
+                        crate::xml::optional_attribute(element, "w:name", xml_version)?
+                    {
+                        family = name;
+                    }
+                }
+                kind @ ("w:embedRegular" | "w:embedBold" | "w:embedItalic"
+                | "w:embedBoldItalic") => {
+                    let id = crate::xml::required_attribute(element, "r:id", xml_version)?;
+                    let font_key =
+                        crate::xml::required_attribute(element, "w:fontKey", xml_version)?;
+                    if family.is_empty() {
+                        return Err(format!("embed '{kind}' outside a w:font declaration"));
+                    }
+                    entries.push(crate::font_table::FontTableEntry {
+                        family: family.clone(),
+                        kind: match kind {
+                            "w:embedRegular" => EmbeddedFontKind::Regular,
+                            "w:embedBold" => EmbeddedFontKind::Bold,
+                            "w:embedItalic" => EmbeddedFontKind::Italic,
+                            _ => EmbeddedFontKind::BoldItalic,
+                        },
+                        id,
+                        font_key,
+                    });
+                }
+                _ => {}
+            }
+            Ok(())
+        })
+        .map_err(|detail| {
+            PkgError::RelsInvalid(format!("part '{}' is malformed: {detail}", part.name))
+        })?;
+        Ok(entries)
+    }
+
     /// Parts under `word/media/`, in ZIP order.
     pub fn media_parts(&self) -> &[PartInfo] {
         &self.media_parts

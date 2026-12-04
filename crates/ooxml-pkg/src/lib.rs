@@ -38,12 +38,14 @@
 
 mod content_types;
 mod error;
+mod font_table;
 mod options;
 mod package;
 mod relationships;
 mod xml;
 
 pub use error::PkgError;
+pub use font_table::{EmbeddedFontKind, FontTableEntry};
 pub use options::PackageOptions;
 pub use package::{Package, PartInfo, PartStream};
 pub use relationships::{RelKind, Relationship, TargetMode};

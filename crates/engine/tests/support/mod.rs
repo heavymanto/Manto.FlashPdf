@@ -1204,12 +1204,7 @@ impl DocxSpec {
     /// GUID of the `w:fontKey` and the plain TTF bytes - the builder
     /// obfuscates them (L-EMB1) and wires the `word/fontTable.xml`
     /// part with its relationships (L-EMB2).
-    pub fn with_embedded_font(
-        mut self,
-        family: &str,
-        guid: &str,
-        ttf_bytes: Vec<u8>,
-    ) -> Self {
+    pub fn with_embedded_font(mut self, family: &str, guid: &str, ttf_bytes: Vec<u8>) -> Self {
         self.embedded_fonts
             .push((family.to_string(), guid.to_string(), ttf_bytes));
         self

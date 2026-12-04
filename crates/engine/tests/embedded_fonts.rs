@@ -116,7 +116,7 @@ fn an_embedded_font_serves_a_family_the_store_does_not_have() {
         "the render font carries the embedded face's identity, got {names:?}"
     );
     assert!(
-        !names.iter().any(|name| name.contains("Probe-Regular")),
+        !names.contains(&"Probe-Regular"),
         "the LastResort cascade face is not used for an embedded family, got {names:?}"
     );
 }
