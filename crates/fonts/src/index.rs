@@ -243,18 +243,27 @@ struct Extracted {
     typographic_families: Vec<String>,
 }
 
+/// The identity, style and metrics of one face - the parse core the
+/// directory index and the in-memory embedded reader (N2-2, law
+/// L-EMB4) share.
+pub(crate) struct FaceCore {
+    pub family: String,
+    pub subfamily: String,
+    /// The face's real PostScript name (nameID 6), law L-PSNAME.
+    pub postscript_name: Option<String>,
+    pub style: FontStyle,
+    pub metrics: FontMetrics,
+}
+
 /// Reads the identity, style flags and vertical metrics of one face
-/// from its tables. The style flags come from ttf-parser's
-/// `is_bold()`/`is_italic()`: OS/2 `fsSelection`, plus a non-zero
-/// `post.italicAngle` which `is_italic()` also honors. R-10 par. 4.4
-/// names `head::macStyle` as the co-source, but ttf-parser 0.25 does
-/// not expose it (errata candidate: the corpus fonts and the fixtures
-/// set fsSelection/macStyle consistently, so the divergence is not
-/// observable here). The hhea
-/// values are the raw table fields, not the
-/// `use_typographic_metrics`-aware `Face` accessors: R-10 par. 4.6
-/// wants every metric family exposed separately.
-fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option<Extracted> {
+/// from its tables (the shared core of `extract_face`). The style
+/// flags come from ttf-parser's `is_bold()`/`is_italic()`: OS/2
+/// `fsSelection`, plus a non-zero `post.italicAngle` which
+/// `is_italic()` also honors. The hhea values are the raw table
+/// fields, not the `use_typographic_metrics`-aware `Face`
+/// accessors: R-10 par. 4.6 wants every metric family exposed
+/// separately.
+pub(crate) fn face_core(face: &ttf_parser::Face) -> Option<FaceCore> {
     let families = name_strings(face, ttf_parser::name::name_id::FAMILY);
     if families.is_empty() {
         return None;
@@ -262,15 +271,6 @@ fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option
     let canonical = families[0].clone();
     let subfamily =
         name_string(face, ttf_parser::name::name_id::SUBFAMILY).unwrap_or_else(|| "Regular".into());
-    // L-LOCALNAME: the typographic aliases keep their law (T28a -
-    // findable, never outranking) across every record, minus the
-    // keys the primary names already cover.
-    let primary_keys: std::collections::HashSet<String> =
-        families.iter().map(|name| fold(name)).collect();
-    let typographic_families = name_strings(face, ttf_parser::name::name_id::TYPOGRAPHIC_FAMILY)
-        .into_iter()
-        .filter(|name| !primary_keys.contains(&fold(name)))
-        .collect();
 
     let hhea = &face.tables().hhea;
     let os2 = face.tables().os2.as_ref();
@@ -310,16 +310,52 @@ fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option
             .unwrap_or_default(),
     };
 
+    Some(FaceCore {
+        family: canonical,
+        subfamily,
+        postscript_name: name_string(face, ttf_parser::name::name_id::POST_SCRIPT_NAME),
+        style: FontStyle {
+            bold: face.is_bold(),
+            italic: face.is_italic(),
+        },
+        metrics,
+    })
+}
+
+/// Reads the identity, style flags and vertical metrics of one face
+/// from its tables. The style flags come from ttf-parser's
+/// `is_bold()`/`is_italic()`: OS/2 `fsSelection`, plus a non-zero
+/// `post.italicAngle` which `is_italic()` also honors. R-10 par. 4.4
+/// names `head::macStyle` as the co-source, but ttf-parser 0.25 does
+/// not expose it (errata candidate: the corpus fonts and the fixtures
+/// set fsSelection/macStyle consistently, so the divergence is not
+/// observable here). The hhea
+/// values are the raw table fields, not the
+/// `use_typographic_metrics`-aware `Face` accessors: R-10 par. 4.6
+/// wants every metric family exposed separately.
+fn extract_face(face: &ttf_parser::Face, path: &Path, face_index: u32) -> Option<Extracted> {
+    let families = name_strings(face, ttf_parser::name::name_id::FAMILY);
+    if families.is_empty() {
+        return None;
+    }
+    // L-LOCALNAME: the typographic aliases keep their law (T28a -
+    // findable, never outranking) across every record, minus the
+    // keys the primary names already cover.
+    let primary_keys: std::collections::HashSet<String> =
+        families.iter().map(|name| fold(name)).collect();
+    let typographic_families = name_strings(face, ttf_parser::name::name_id::TYPOGRAPHIC_FAMILY)
+        .into_iter()
+        .filter(|name| !primary_keys.contains(&fold(name)))
+        .collect();
+    let core = face_core(face)?;
+
     Some(Extracted {
         face: IndexedFace {
-            family: canonical,
-            subfamily,
-            postscript_name: name_string(face, ttf_parser::name::name_id::POST_SCRIPT_NAME),
-            style: FontStyle {
-                bold: face.is_bold(),
-                italic: face.is_italic(),
-            },
-            metrics,
+            family: core.family,
+            subfamily: core.subfamily,
+            postscript_name: core.postscript_name,
+            style: core.style,
+            metrics: core.metrics,
             path: path.to_path_buf(),
             face_index,
         },

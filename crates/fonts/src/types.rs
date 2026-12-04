@@ -304,4 +304,8 @@ pub enum FontError {
     },
     /// The face was indexed but does not parse anymore.
     InvalidFont { path: PathBuf },
+    /// An embedded DOCX font (N2-2, law L-EMB1/L-EMB4) that does not
+    /// de-obfuscate or parse - the composition falls back to the
+    /// ordinary cascade for that family.
+    InvalidEmbeddedFont,
 }
