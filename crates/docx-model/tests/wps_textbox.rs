@@ -68,7 +68,9 @@ fn document_with(shape: &str) -> Document {
             r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>"#,
             r#"</w:body></w:document>"#,
         ),
-        common::W_NS, common::R_NS, shape
+        common::W_NS,
+        common::R_NS,
+        shape
     );
     let package = Package::from_bytes(&docx_bytes(&xml)).expect("package opens");
     parse(&package).expect("parse succeeds")

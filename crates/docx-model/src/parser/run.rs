@@ -1384,11 +1384,195 @@ fn parse_pict(
     Ok(())
 }
 
+/// The DrawingML half of one `mc:AlternateContent` (N2-5, law
+/// L-WPS1, `TMP\docx-new2\verbale-n2-5.md`): the `wps` choice
+/// modern Word writes for its textboxes. The anchor geometry maps
+/// straight - `wp:extent` and `wp:posOffset` are EMU (twips = EMU /
+/// 635), `relativeFrom` picks the origin (paragraph anchors the
+/// text origin) - and the `w:txbxContent` paragraphs parse exactly
+/// like the VML ones (T22f). A wrapping anchor (`wp:wrapSquare`,
+/// `wp:wrapTopAndBottom`, ...) flags the shape: stage A parses the
+/// geometry and the text but the wrap service is stage B - the
+/// caller keeps the honest reason for it.
+struct WpsChoice {
+    position: TextboxPosition,
+    paragraphs: Vec<Paragraph>,
+    wraps: bool,
+}
+
+/// Read the text content of one element (the `wp:posOffset` body).
+fn wps_element_text(scanner: &mut Scanner<'_>, closing: &str) -> Result<String, ModelError> {
+    let mut text = String::new();
+    loop {
+        let event = scanner.next()?;
+        match event {
+            Event::Text(content) => {
+                text.push_str(&content.xml_content(scanner.xml_version()));
+            }
+            Event::CData(content) => {
+                text.push_str(&content.into_inner());
+            }
+            Event::End(element) if element.name().as_ref() == closing => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(text)
+}
+
+/// Parse the content of one `mc:Choice` (already opened): the
+/// anchor events keep coming and the notable names are matched at
+/// any depth - the closing tags of the wrappers fall through.
+fn parse_wps_choice(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    choice: &mut Option<WpsChoice>,
+) -> Result<(), ModelError> {
+    let depth = scanner.depth;
+    let mut position = TextboxPosition {
+        inset_left_tw: 144,
+        inset_top_tw: 72,
+        inset_right_tw: 144,
+        inset_bottom_tw: 72,
+        ..Default::default()
+    };
+    let mut paragraphs: Vec<Paragraph> = Vec::new();
+    let mut wraps = false;
+    let mut seen_shape = false;
+    // Which position axis the next `wp:posOffset` belongs to (false
+    // = H, true = V): the position element sets it, the offset
+    // consumes it.
+    let mut axis: Option<bool> = None;
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    "wp:extent" => {
+                        let cx: i64 = scanner
+                            .attribute(element, "cx")?
+                            .and_then(|raw| raw.parse().ok())
+                            .unwrap_or(0);
+                        let cy: i64 = scanner
+                            .attribute(element, "cy")?
+                            .and_then(|raw| raw.parse().ok())
+                            .unwrap_or(0);
+                        position.width_tw = (cx / 635) as i32;
+                        position.height_tw = (cy / 635) as i32;
+                        scanner.skip_content(element_empty)?;
+                    }
+                    "wp:positionH" => {
+                        position.h_relative =
+                            wps_relative(&scanner.attribute(element, "relativeFrom")?);
+                        axis = Some(false);
+                        // The posOffset child flows as its own event.
+                        if element_empty {
+                            axis = None;
+                        }
+                    }
+                    "wp:positionV" => {
+                        position.v_relative =
+                            wps_relative(&scanner.attribute(element, "relativeFrom")?);
+                        axis = Some(true);
+                        if element_empty {
+                            axis = None;
+                        }
+                    }
+                    "wp:posOffset" => {
+                        let text = wps_element_text(scanner, "wp:posOffset")?;
+                        let emu: i64 = text.trim().parse().unwrap_or(0);
+                        if axis == Some(true) {
+                            position.top_tw = (emu / 635) as i32;
+                        } else {
+                            position.left_tw = (emu / 635) as i32;
+                        }
+                        axis = None;
+                    }
+                    "wp:wrapSquare" | "wp:wrapTopAndBottom" | "wp:wrapTight" => {
+                        wraps = true;
+                        scanner.skip_content(element_empty)?;
+                    }
+                    "wp:wrapNone" => {
+                        scanner.skip_content(element_empty)?;
+                    }
+                    // The wrapper elements stay transparent: their
+                    // children (the anchor, the shape) flow as their
+                    // own events.
+                    "w:drawing" | "wp:anchor" | "wps:wsp" | "wps:txbx" => {}
+                    "w:txbxContent" => {
+                        // The content paragraphs parse exactly like
+                        // the VML ones (T22f): the bespoke parser
+                        // dropped every direct prop.
+                        let content_depth = scanner.depth;
+                        loop {
+                            let event = scanner.next()?;
+                            match event {
+                                Event::Start(ref element) | Event::Empty(ref element)
+                                    if element.name().as_ref() == "w:p" =>
+                                {
+                                    let (paragraph, _) = parse_paragraph(
+                                        scanner,
+                                        context,
+                                        matches!(event, Event::Empty(_)),
+                                    )?;
+                                    paragraphs.push(paragraph);
+                                }
+                                Event::End(_) if scanner.depth < content_depth => break,
+                                Event::Start(ref element) => {
+                                    context.note_skipped(element.name().as_ref());
+                                    scanner.skip_content(false)?;
+                                }
+                                Event::Empty(ref element) => {
+                                    context.note_skipped(element.name().as_ref());
+                                }
+                                Event::Eof => return Err(scanner.xml_error()),
+                                _ => {}
+                            }
+                        }
+                        seen_shape = true;
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(element_empty)?;
+                    }
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    if seen_shape || wraps {
+        *choice = Some(WpsChoice {
+            position,
+            paragraphs,
+            wraps,
+        });
+    }
+    Ok(())
+}
+
+/// The `relativeFrom` origin of a DrawingML anchor axis (N2-5):
+/// `paragraph` anchors the text origin (the VML `Text`), the others
+/// map by name.
+fn wps_relative(raw: &Option<String>) -> TextboxRelative {
+    match raw.as_deref() {
+        Some("margin") => TextboxRelative::Margin,
+        Some("page") => TextboxRelative::Page,
+        Some("line") => TextboxRelative::Line,
+        _ => TextboxRelative::Text,
+    }
+}
+
 /// Parse an `mc:AlternateContent` (DOCX-NEW causa 3c, law L-HFTXBX):
 /// the fallback's VML `w:pict` is the measured vocabulary (T22f) -
 /// the DrawingML choice skips whole (its geometry equals the
 /// fallback's on every measured document). A wrapper with no usable
 /// fallback pict keeps the honest generic reason.
+/// N2-5 (law L-WPS1): a wrapper with NO fallback reads the DrawingML
+/// half - the wps choice parses as a textbox with the anchor
+/// geometry; the fallback still wins when it exists.
 fn parse_alternate_content(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -1401,16 +1585,24 @@ fn parse_alternate_content(
     }
     let depth = scanner.depth;
     let mut found_pict = false;
+    // N2-5 (law L-WPS1): the DrawingML half collects here when the
+    // wrapper carries no fallback pict.
+    let mut choice: Option<WpsChoice> = None;
     loop {
         let event = scanner.next()?;
         let element_empty = matches!(event, Event::Empty(_));
         match event {
             Event::Start(ref element) | Event::Empty(ref element) => {
                 match element.name().as_ref() {
-                    // The DrawingML half: outside the vocabulary, the
-                    // fallback carries the same geometry.
+                    // The DrawingML half: the wps vocabulary when no
+                    // fallback pict exists, skipped whole otherwise
+                    // (the fallback wins, the causa-3c law).
                     "mc:Choice" => {
-                        scanner.skip_content(element_empty)?;
+                        if element_empty {
+                            scanner.skip_content(true)?;
+                        } else {
+                            parse_wps_choice(scanner, context, &mut choice)?;
+                        }
                     }
                     // The VML half: transparent - the `w:pict` inside
                     // hits the pict law below.
@@ -1431,7 +1623,24 @@ fn parse_alternate_content(
         }
     }
     if !found_pict {
-        context.note_unsupported(feature_other("mc:AlternateContent"));
+        // N2-5 (law L-WPS1): without a fallback pict the DrawingML
+        // half serves the shape - the geometry and the text parse;
+        // a wrapping anchor keeps the honest reason (stage B owns
+        // the wrap service).
+        if let Some(wps) = choice {
+            run.content.push(RunContent::Textbox(Textbox {
+                paragraphs: wps.paragraphs,
+                position: wps.position,
+                fill: None,
+                stroke: None,
+                stroke_width_tw: 0,
+            }));
+            if wps.wraps {
+                context.note_unsupported(feature_other("mc:AlternateContent"));
+            }
+        } else {
+            context.note_unsupported(feature_other("mc:AlternateContent"));
+        }
     }
     Ok(())
 }
