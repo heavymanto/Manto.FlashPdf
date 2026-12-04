@@ -25,9 +25,9 @@ use docx_model::{
     ColumnLayout, Dimensions, DocProperties, Document, Feature, FieldRef, FootnoteId,
     FootnoteNumRestart, HeadersFooters, Hyperlink, ImageRef, Indent, LineSpacing, Margins,
     NumberingRef, Orientation, PageNumFmt, PageSetup, Paragraph, ParagraphProps, Run, RunContent,
-    RunProps, Section, SkippedElement, Stage, TabAlignment, TabLeader, TabStop, Table,
-    TableBorders, TableCell, TableProps, TableRow, TableWidth, UnderlineStyle, UnsupportedFeature,
-    VAlign, VMerge, VertAlign, WrapKind,
+    RunProps, Section, SectionBreakKind, SkippedElement, Stage, TabAlignment, TabLeader, TabStop,
+    Table, TableBorders, TableCell, TableProps, TableRow, TableWidth, UnderlineStyle,
+    UnsupportedFeature, VAlign, VMerge, VertAlign, WrapKind,
 };
 use mantoconvert_units::{Emu, HalfPoints, Twips};
 
@@ -365,6 +365,7 @@ fn full_document_assembles() {
             footnote_num_restart: FootnoteNumRestart::Continuous,
             page_num_start: None,
             page_num_fmt: PageNumFmt::Decimal,
+            break_kind: SectionBreakKind::NextPage,
             body: vec![
                 Block::Paragraph(Paragraph {
                     style_id: None,

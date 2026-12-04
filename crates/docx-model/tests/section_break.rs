@@ -43,7 +43,10 @@ fn continuous_is_parsed() {
     let document = parse_body(
         r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:type w:val="continuous"/></w:sectPr>"#,
     );
-    assert_eq!(document.sections[0].break_kind, SectionBreakKind::Continuous);
+    assert_eq!(
+        document.sections[0].break_kind,
+        SectionBreakKind::Continuous
+    );
     assert!(!has_wtype_reason(&document));
 }
 

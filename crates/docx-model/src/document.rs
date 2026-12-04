@@ -165,8 +165,44 @@ pub struct Section {
     /// page number. The engine renders it through the shared
     /// counter formats.
     pub page_num_fmt: PageNumFmt,
+    /// N2-4 (L-WT1): the break kind of `w:sectPr/w:type`. `NextPage`
+    /// is the ECMA default (and the golden master's `oddPage`,
+    /// L-WT6); `Continuous` keeps the flow on the same page.
+    pub break_kind: SectionBreakKind,
     /// The section body: paragraphs and tables, in order.
     pub body: Vec<Block>,
+}
+
+/// The section-break kind of `w:sectPr/w:type` (N2-4, laws
+/// L-WT1..L-WT6): `continuous` keeps the flow on the same page
+/// (the modeled change); the ECMA default and the golden master's
+/// `oddPage` both behave as `NextPage` (L-WT6: no canonical skip
+/// measured in either probed break position). `evenPage` has zero
+/// instances and no measurement - the parser keeps its honest
+/// reason for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SectionBreakKind {
+    /// `nextPage`, `oddPage` or absent: the section opens a new
+    /// page (the ECMA default, the pre-N2-4 behavior).
+    #[default]
+    NextPage,
+    /// `continuous`: the flow continues on the same page from the
+    /// current content bottom (L-WT1), with the section's own
+    /// columns (L-WT2) and margins (-WT3).
+    Continuous,
+}
+
+impl SectionBreakKind {
+    /// The ECMA-376 `w:type` token. `None` for the values the
+    /// vocabulary does not model (`evenPage` and anything else -
+    /// the honest reason).
+    pub fn parse(token: &str) -> Option<Self> {
+        match token {
+            "nextPage" | "oddPage" => Some(Self::NextPage),
+            "continuous" => Some(Self::Continuous),
+            _ => None,
+        }
+    }
 }
 
 /// The note-numbering restart of `w:numRestart` (T31s).

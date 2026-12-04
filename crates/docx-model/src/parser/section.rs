@@ -21,6 +21,7 @@ use quick_xml::events::{BytesStart, Event};
 
 use crate::document::{
     ColumnLayout, FootnoteNumRestart, HeadersFooters, Margins, Orientation, PageNumFmt, PageSetup,
+    SectionBreakKind,
 };
 use crate::error::ModelError;
 use crate::unsupported::Feature;
@@ -55,6 +56,8 @@ pub(crate) struct SectionProps {
     pub(crate) page_num_start: Option<u32>,
     /// N2-3 (L-PN2): `w:pgNumType/@w:fmt`, `None` until declared.
     pub(crate) page_num_fmt: Option<PageNumFmt>,
+    /// N2-4 (L-WT1): `w:sectPr/w:type`, `None` until declared.
+    pub(crate) break_kind: Option<SectionBreakKind>,
 }
 
 /// The fallback text margin of a missing `w:pgMar` attribute
@@ -88,6 +91,7 @@ impl Default for SectionProps {
             footnote_num_restart: None,
             page_num_start: None,
             page_num_fmt: None,
+            break_kind: None,
         }
     }
 }
@@ -146,6 +150,10 @@ impl SectionProps {
         }
         if later.page_num_fmt.is_some() {
             self.page_num_fmt = later.page_num_fmt;
+        }
+        // N2-4: the break kind too.
+        if later.break_kind.is_some() {
+            self.break_kind = later.break_kind;
         }
     }
 
@@ -375,6 +383,34 @@ fn handle_section_element(
                 if let Some(fmt) = fmt {
                     props.page_num_fmt = Some(fmt);
                 }
+            }
+            scanner.skip_content(empty)?;
+        }
+        "w:type" => {
+            // N2-4 (laws L-WT1..L-WT6, `TMP\docx-new2\
+            // verbale-n2-4.md`): the section-break kind. The
+            // modeled vocabulary is `continuous` (the flow stays
+            // on the page) and the next-page family - the ECMA
+            // default and the golden master's `oddPage` (L-WT6: no
+            // canonical skip measured) - which is inert (benign,
+            // skipped and counted). `evenPage` and anything else
+            // have no measurement: the honest reason survives.
+            if let Some(token) = scanner.attribute(element, "w:val")? {
+                match SectionBreakKind::parse(&token) {
+                    Some(kind) => {
+                        props.break_kind = Some(kind);
+                        if kind == SectionBreakKind::NextPage {
+                            // The explicit default is inert.
+                            context.note_skipped("w:type");
+                        }
+                    }
+                    None => {
+                        context.note_unsupported(feature_other("w:type"));
+                    }
+                }
+            } else {
+                // A bare `w:type` is the default.
+                context.note_skipped("w:type");
             }
             scanner.skip_content(empty)?;
         }
