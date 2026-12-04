@@ -1390,14 +1390,12 @@ fn parse_pict(
 /// straight - `wp:extent` and `wp:posOffset` are EMU (twips = EMU /
 /// 635), `relativeFrom` picks the origin (paragraph anchors the
 /// text origin) - and the `w:txbxContent` paragraphs parse exactly
-/// like the VML ones (T22f). A wrapping anchor (`wp:wrapSquare`,
-/// `wp:wrapTopAndBottom`, ...) flags the shape: stage A parses the
-/// geometry and the text but the wrap service is stage B - the
-/// caller keeps the honest reason for it.
+/// like the VML ones (T22f). Stage B (law L-WPS3): the wrap
+/// element and the `wp:anchor` distances parse as DATA - the image
+/// law L-HFANCHOR mirror, the consumers decide.
 struct WpsChoice {
     position: TextboxPosition,
     paragraphs: Vec<Paragraph>,
-    wraps: bool,
 }
 
 /// Read the text content of one element (the `wp:posOffset` body).
@@ -1437,7 +1435,7 @@ fn parse_wps_choice(
         ..Default::default()
     };
     let mut paragraphs: Vec<Paragraph> = Vec::new();
-    let mut wraps = false;
+    let mut wrap = AnchorWrap::None;
     let mut seen_shape = false;
     // Which position axis the next `wp:posOffset` belongs to (false
     // = H, true = V): the position element sets it, the offset
@@ -1489,8 +1487,48 @@ fn parse_wps_choice(
                         }
                         axis = None;
                     }
-                    "wp:wrapSquare" | "wp:wrapTopAndBottom" | "wp:wrapTight" => {
-                        wraps = true;
+                    "wp:align" => {
+                        // The axis alternative to posOffset: the
+                        // alignment keyword (left/center/right/...),
+                        // consumed by the axis the last position
+                        // element opened.
+                        let text = wps_element_text(scanner, "wp:align")?;
+                        let keyword = text.trim().to_string();
+                        if axis == Some(true) {
+                            position.v_align = Some(keyword);
+                        } else {
+                            position.h_align = Some(keyword);
+                        }
+                        axis = None;
+                    }
+                    "wp:wrapSquare" => {
+                        // The image law twin (L-W1): bothSides or
+                        // absent is the square; any other wrapText
+                        // stays outside the vocabulary.
+                        wrap = match scanner.attribute(element, "wrapText")?.as_deref() {
+                            Some("bothSides") | None => AnchorWrap::Square,
+                            Some(_) => AnchorWrap::Other("wp:wrapSquare".to_string()),
+                        };
+                        scanner.skip_content(element_empty)?;
+                    }
+                    "wp:wrapTopAndBottom" => {
+                        wrap = AnchorWrap::TopAndBottom;
+                        scanner.skip_content(element_empty)?;
+                    }
+                    "wp:wrapTight" => {
+                        // The polygon child (if any) flows as its
+                        // own event below and upgrades the wrap -
+                        // the tight itself stays transparent.
+                        wrap = AnchorWrap::Tight { polygon: false };
+                    }
+                    "wp:wrapPolygon" => {
+                        if wrap == (AnchorWrap::Tight { polygon: false }) {
+                            wrap = AnchorWrap::Tight { polygon: true };
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
+                    "wp:wrapThrough" => {
+                        wrap = AnchorWrap::Other("wp:wrapThrough".to_string());
                         scanner.skip_content(element_empty)?;
                     }
                     "wp:wrapNone" => {
@@ -1499,7 +1537,37 @@ fn parse_wps_choice(
                     // The wrapper elements stay transparent: their
                     // children (the anchor, the shape) flow as their
                     // own events.
-                    "w:drawing" | "wp:anchor" | "wps:wsp" | "wps:txbx" => {}
+                    "w:drawing" | "wps:wsp" | "wps:txbx" => {}
+                    "wp:anchor" => {
+                        // N2-1 law L-W1: the four wrap distances,
+                        // EMU verbatim (absent = 0, the ECMA
+                        // default). The anchor stays transparent -
+                        // its children flow as their own events.
+                        position.dist_top = Emu::new(
+                            scanner
+                                .attribute(element, "distT")?
+                                .and_then(|raw| raw.parse().ok())
+                                .unwrap_or(0),
+                        );
+                        position.dist_bottom = Emu::new(
+                            scanner
+                                .attribute(element, "distB")?
+                                .and_then(|raw| raw.parse().ok())
+                                .unwrap_or(0),
+                        );
+                        position.dist_left = Emu::new(
+                            scanner
+                                .attribute(element, "distL")?
+                                .and_then(|raw| raw.parse().ok())
+                                .unwrap_or(0),
+                        );
+                        position.dist_right = Emu::new(
+                            scanner
+                                .attribute(element, "distR")?
+                                .and_then(|raw| raw.parse().ok())
+                                .unwrap_or(0),
+                        );
+                    }
                     "w:txbxContent" => {
                         // The content paragraphs parse exactly like
                         // the VML ones (T22f): the bespoke parser
@@ -1543,11 +1611,13 @@ fn parse_wps_choice(
             _ => {}
         }
     }
-    if seen_shape || wraps {
+    // A choice with a txbxContent or a wrap (the L5-104 barrier
+    // shape carries no text at all) serves the shape.
+    if seen_shape || wrap != AnchorWrap::None {
+        position.wrap = wrap;
         *choice = Some(WpsChoice {
             position,
             paragraphs,
-            wraps,
         });
     }
     Ok(())
@@ -1624,9 +1694,9 @@ fn parse_alternate_content(
     }
     if !found_pict {
         // N2-5 (law L-WPS1): without a fallback pict the DrawingML
-        // half serves the shape - the geometry and the text parse;
-        // a wrapping anchor keeps the honest reason (stage B owns
-        // the wrap service).
+        // half serves the shape - the geometry, the text and the
+        // wrap parse (the wrap as data, law L-WPS3 - the engine
+        // owns the honest reasons for the wraps it cannot serve).
         if let Some(wps) = choice {
             run.content.push(RunContent::Textbox(Textbox {
                 paragraphs: wps.paragraphs,
@@ -1635,9 +1705,6 @@ fn parse_alternate_content(
                 stroke: None,
                 stroke_width_tw: 0,
             }));
-            if wps.wraps {
-                context.note_unsupported(feature_other("mc:AlternateContent"));
-            }
         } else {
             context.note_unsupported(feature_other("mc:AlternateContent"));
         }

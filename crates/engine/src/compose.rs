@@ -2148,6 +2148,55 @@ pub(crate) fn compose_document(
                             stroke_width_tw: textbox.stroke_width_tw,
                             lines: Vec::new(), // Lines stored in WalkOutput.textbox_lines
                         });
+                        // N2-5 stage B (law L-WPS3): the wrap of the
+                        // shape anchor enters the N2-1 machine - the
+                        // image laws L-W1..L-W6 re-apply to the
+                        // shapes. A square (or a polygon-carrying
+                        // tight) narrows the thread of this paragraph
+                        // and the following ones; a topAndBottom
+                        // collects as the layout barrier (the
+                        // paragraph-relative vertical axis only, the
+                        // measured law); a bare tight renders through
+                        // (the probe S3 twin); everything else keeps
+                        // the honest reason.
+                        match &textbox.position.wrap {
+                            docx_model::AnchorWrap::Square
+                            | docx_model::AnchorWrap::Tight { polygon: true } => {
+                                match wrap_region_of(
+                                    &anchor_position_of_textbox(&textbox.position),
+                                    line_rule(resolved.line_spacing),
+                                    walk.box_left_tw,
+                                    walk.box_width_tw,
+                                ) {
+                                    Some(region) => wrap_bands = Some(region),
+                                    None => {
+                                        // An axis outside the measured
+                                        // law: the honest reason stays.
+                                        fallback_reasons.push(FallbackReason {
+                                            feature: Feature::TextBox,
+                                            location: format!("body[{block_index}]"),
+                                        });
+                                    }
+                                }
+                            }
+                            docx_model::AnchorWrap::Tight { polygon: false } => {}
+                            docx_model::AnchorWrap::TopAndBottom => {
+                                if textbox.position.v_relative != docx_model::TextboxRelative::Text
+                                {
+                                    fallback_reasons.push(FallbackReason {
+                                        feature: Feature::TextBox,
+                                        location: format!("body[{block_index}]"),
+                                    });
+                                }
+                            }
+                            docx_model::AnchorWrap::None => {}
+                            docx_model::AnchorWrap::Other(_) => {
+                                fallback_reasons.push(FallbackReason {
+                                    feature: Feature::TextBox,
+                                    location: format!("body[{block_index}]"),
+                                });
+                            }
+                        }
                         // A textbox does not consume a line in the
                         // body flow; when it is the paragraph's only
                         // segment the pilcrow keeps the paragraph in
@@ -8097,6 +8146,48 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
             }
         })
         .collect()
+}
+
+/// The anchor position of a WPS textbox (N2-5 stage B, law
+/// L-WPS3): the `TextboxPosition` re-expressed in the image
+/// anchor vocabulary - the wrap machine (`wrap_region_of`, the
+/// N2-1 laws L-W1..L-W6) consumes the same axes. The extent
+/// returns to EMU (twips * 635); the `Text` origin is the image
+/// `Paragraph` one (the VML textboxes never carry a wrap, so the
+/// adapter only ever serves the DrawingML shapes).
+fn anchor_position_of_textbox(
+    position: &docx_model::TextboxPosition,
+) -> docx_model::AnchorPosition {
+    let origin = |relative: docx_model::TextboxRelative| match relative {
+        docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line => {
+            RelativeFrom::Paragraph
+        }
+        docx_model::TextboxRelative::Margin => RelativeFrom::Margin,
+        docx_model::TextboxRelative::Page => RelativeFrom::Page,
+    };
+    let axis = |offset: i32, align: &Option<String>| match align {
+        Some(keyword) => PosOrAlign::Align(keyword.clone()),
+        None => PosOrAlign::Offset(offset),
+    };
+    docx_model::AnchorPosition {
+        horizontal: docx_model::AnchorAxis {
+            relative_from: origin(position.h_relative),
+            pos_or_align: axis(position.left_tw, &position.h_align),
+        },
+        vertical: docx_model::AnchorAxis {
+            relative_from: origin(position.v_relative),
+            pos_or_align: axis(position.top_tw, &position.v_align),
+        },
+        extent_cx: position.width_tw as i64 * 635,
+        extent_cy: position.height_tw as i64 * 635,
+        behind_doc: false,
+        allow_overlap: true,
+        wrap: position.wrap.clone(),
+        dist_top: position.dist_top,
+        dist_bottom: position.dist_bottom,
+        dist_left: position.dist_left,
+        dist_right: position.dist_right,
+    }
 }
 
 /// The wrap region of an anchor (N2-1 laws L-W1..L-W3,

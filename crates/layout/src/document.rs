@@ -468,12 +468,17 @@ enum Placed {
     Table(PageTable),
 }
 
-/// One topAndBottom barrier (N2-1 stage C, law L-W5): the region
-/// geometry of an anchored image, in the anchor paragraph's flow
+/// One topAndBottom barrier (N2-1 stage C, law L-W5; N2-5 stage B
+/// extends it to the WPS shapes, law L-WPS3): the region geometry
+/// of an anchored image or shape, in the anchor paragraph's flow
 /// coordinates.
 struct Barrier {
-    /// The index into `Document::anchored_images`.
-    image_index: usize,
+    /// The index into `Document::anchored_images` when the barrier
+    /// renders an image.
+    image_index: Option<usize>,
+    /// The index into `Document::textboxes` when the barrier
+    /// renders a WPS shape (N2-5).
+    textbox_index: Option<usize>,
     /// The posV offset (twips from the anchor paragraph's top).
     offset_tw: i32,
     /// The image height (twips).
@@ -2145,7 +2150,11 @@ fn find_paragraph_baseline_on_page(
 /// Assign VML textboxes to their pages (T22e).
 /// For each textbox, find the page containing its paragraph
 /// and calculate its absolute position on that page.
-fn assign_textboxes(pages: &mut [Page], doc: &Document) {
+fn assign_textboxes(
+    pages: &mut [Page],
+    doc: &Document,
+    textbox_tops: &std::collections::HashMap<usize, i32>,
+) {
     // Build paragraph -> page index map (reuse the same logic as anchored images)
     let mut para_to_page = std::collections::HashMap::new();
     for page in pages.iter() {
@@ -2167,15 +2176,16 @@ fn assign_textboxes(pages: &mut [Page], doc: &Document) {
         }
     }
 
-    // Group textboxes by target page
-    let mut textboxes_by_page: std::collections::HashMap<usize, Vec<Textbox>> =
+    // Group textboxes by target page (N2-5: the textbox index
+    // rides along - the barrier natural-top map keys on it).
+    let mut textboxes_by_page: std::collections::HashMap<usize, Vec<(usize, Textbox)>> =
         std::collections::HashMap::new();
-    for tb in &doc.textboxes {
+    for (textbox_index, tb) in doc.textboxes.iter().enumerate() {
         if let Some(&page_idx) = para_to_page.get(&tb.paragraph_index) {
             textboxes_by_page
                 .entry(page_idx)
                 .or_default()
-                .push(tb.clone());
+                .push((textbox_index, tb.clone()));
         }
     }
 
@@ -2183,7 +2193,14 @@ fn assign_textboxes(pages: &mut [Page], doc: &Document) {
     for (page_idx, textboxes) in textboxes_by_page {
         let page = &mut pages[page_idx];
         let frame = &doc.sections[page.section];
-        for mut tb in textboxes {
+        for (textbox_index, mut tb) in textboxes {
+            // Width and height are already in twips in TextboxPosition
+            // (N2-5: they must be set BEFORE the x resolution - the
+            // `right` alignment places the box's right edge at the
+            // frame's edge, a zero width overflowed the filo; a
+            // latent VML-path defect, the VML never aligned).
+            tb.width_tw = tb.position.width_tw;
+            tb.height_tw = tb.position.height_tw;
             // Convert TextboxPosition to AnchorAxis for horizontal resolution
             let h_axis = docx_model::AnchorAxis {
                 relative_from: match tb.position.h_relative {
@@ -2192,7 +2209,12 @@ fn assign_textboxes(pages: &mut [Page], doc: &Document) {
                     docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
                     docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
                 },
-                pos_or_align: docx_model::PosOrAlign::Offset(tb.position.left_tw),
+                pos_or_align: match &tb.position.h_align {
+                    // N2-5 stage B: the DrawingML `wp:align`
+                    // keyword - the axis alternative to posOffset.
+                    Some(keyword) => docx_model::PosOrAlign::Align(keyword.clone()),
+                    None => docx_model::PosOrAlign::Offset(tb.position.left_tw),
+                },
             };
             tb.x_tw = resolve_horizontal(&h_axis, frame, tb.section_index, tb.width_tw);
 
@@ -2206,13 +2228,22 @@ fn assign_textboxes(pages: &mut [Page], doc: &Document) {
                     docx_model::TextboxRelative::Page => docx_model::RelativeFrom::Page,
                     docx_model::TextboxRelative::Line => docx_model::RelativeFrom::Paragraph,
                 },
-                pos_or_align: docx_model::PosOrAlign::Offset(tb.position.top_tw),
+                pos_or_align: match &tb.position.v_align {
+                    Some(keyword) => docx_model::PosOrAlign::Align(keyword.clone()),
+                    None => docx_model::PosOrAlign::Offset(tb.position.top_tw),
+                },
             };
             tb.y_tw = resolve_vertical(&v_axis, baseline_tw, frame);
 
-            // Width and height are already in twips in TextboxPosition
-            tb.width_tw = tb.position.width_tw;
-            tb.height_tw = tb.position.height_tw;
+            // N2-5 stage B (law L-WPS3, the L-W5 mirror): a barrier
+            // shape stays at its NATURAL anchor - the anchor
+            // paragraph's natural first line top plus the posV
+            // offset - even when the barrier pushed the paragraph's
+            // own lines below the region.
+            if let Some(&natural_top) = textbox_tops.get(&textbox_index) {
+                tb.y_tw = natural_top + tb.position.top_tw;
+            }
+
             pages[page_idx].textboxes.push(tb);
         }
     }
@@ -2407,6 +2438,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // natural-top map carries the anchor paragraph's natural first
     // line top for the image positioning (the pushed lines move,
     // the image does not).
+    // N2-5 stage B (law L-WPS3): the WPS shapes join the same
+    // machine - a topAndBottom shape is a barrier on its anchor
+    // paragraph (the L5-104 law), and its own natural-top map
+    // keeps the shape at the natural anchor while the text moves
+    // below.
     let mut barriers: std::collections::HashMap<usize, Barrier> = std::collections::HashMap::new();
     for (image_index, img) in doc.anchored_images.iter().enumerate() {
         if img.position.wrap == docx_model::AnchorWrap::TopAndBottom
@@ -2417,7 +2453,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             barriers.insert(
                 img.paragraph_index,
                 Barrier {
-                    image_index,
+                    image_index: Some(image_index),
+                    textbox_index: None,
                     offset_tw: offset,
                     height_tw: (img.position.extent_cy / 635) as i32,
                     dist_t_tw: (img.position.dist_top.get() / 635) as i32,
@@ -2426,8 +2463,27 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             );
         }
     }
+    for (textbox_index, tb) in doc.textboxes.iter().enumerate() {
+        if tb.position.wrap == docx_model::AnchorWrap::TopAndBottom
+            && tb.position.v_relative == docx_model::TextboxRelative::Text
+            && !barriers.contains_key(&tb.paragraph_index)
+        {
+            barriers.insert(
+                tb.paragraph_index,
+                Barrier {
+                    image_index: None,
+                    textbox_index: Some(textbox_index),
+                    offset_tw: tb.position.top_tw,
+                    height_tw: tb.position.height_tw,
+                    dist_t_tw: (tb.position.dist_top.get() / 635) as i32,
+                    dist_b_tw: (tb.position.dist_bottom.get() / 635) as i32,
+                },
+            );
+        }
+    }
     let mut active_barrier: Option<(i32, i32)> = None;
     let mut barrier_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
+    let mut textbox_tops: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
 
     let mut bi = 0usize;
     // The line a re-entered paragraph block resumes from (the
@@ -2673,7 +2729,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     + step_between(doc, (tail.paragraph, tail.line), (pi, 0));
                             }
                         }
-                        barrier_tops.insert(barrier.image_index, para_top);
+                        if let Some(image_index) = barrier.image_index {
+                            barrier_tops.insert(image_index, para_top);
+                        }
+                        if let Some(textbox_index) = barrier.textbox_index {
+                            textbox_tops.insert(textbox_index, para_top);
+                        }
                         active_barrier = Some((region_top, region_bottom));
                     }
                     if let Some((region_top, region_bottom)) = active_barrier {
@@ -3983,6 +4044,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // T22d: assign anchored images to their pages
     assign_anchored_images(&mut pages, doc, &barrier_tops);
     // T22e: assign VML textboxes to their pages
-    assign_textboxes(&mut pages, doc);
+    assign_textboxes(&mut pages, doc, &textbox_tops);
     Ok(pages)
 }

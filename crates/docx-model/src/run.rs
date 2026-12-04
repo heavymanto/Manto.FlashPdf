@@ -19,8 +19,10 @@
 //! references).
 
 use crate::Paragraph;
+use crate::image::AnchorWrap;
 use crate::image::ImageRef;
 use crate::math::MathZone;
+use mantoconvert_units::Emu;
 use mantoconvert_units::HalfPoints;
 
 /// A run: one sequence of text with uniform formatting (I-02).
@@ -308,6 +310,23 @@ pub struct TextboxPosition {
     pub inset_top_tw: i32,
     pub inset_right_tw: i32,
     pub inset_bottom_tw: i32,
+    /// The wrap style of the anchor (N2-5 stage B, law L-WPS3): the
+    /// DrawingML `wp:anchor` wrap element, parsed as DATA - the
+    /// image law L-HFANCHOR mirror, the consumers decide. The VML
+    /// `w:pict` never carries one (`None`, floating).
+    pub wrap: AnchorWrap,
+    /// The four wrap distances of the `wp:anchor` (EMU verbatim;
+    /// N2-1 law L-W1). The absent attribute is 0 (ECMA default).
+    pub dist_top: Emu,
+    pub dist_bottom: Emu,
+    pub dist_left: Emu,
+    pub dist_right: Emu,
+    /// The DrawingML alignment keyword of `wp:positionH/wp:align`
+    /// (N2-5 stage B): `left`, `center`, `right`, ... - the axis
+    /// alternative to `wp:posOffset`. `None` = the offset.
+    pub h_align: Option<String>,
+    /// The DrawingML alignment keyword of `wp:positionV/wp:align`.
+    pub v_align: Option<String>,
 }
 
 /// Relative origin for textbox positioning.

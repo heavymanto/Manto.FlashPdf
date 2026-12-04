@@ -148,9 +148,7 @@ fn a_wps_wrap_parses_as_data() {
         "a served wrap carries no parse-level reason"
     );
 
-    let document = document_with(&wps_choice(
-        r#"<wp:wrapSquare wrapText="bothSides"/>"#,
-    ));
+    let document = document_with(&wps_choice(r#"<wp:wrapSquare wrapText="bothSides"/>"#));
     let textbox = first_textbox(&document).expect("the wps shape parses as a textbox");
     assert_eq!(
         textbox.position.wrap,
