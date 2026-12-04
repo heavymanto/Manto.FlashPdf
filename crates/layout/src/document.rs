@@ -2097,7 +2097,7 @@ fn assign_textboxes(pages: &mut [Page], doc: &Document) {
                 },
                 pos_or_align: docx_model::PosOrAlign::Offset(tb.position.left_tw),
             };
-            tb.x_tw = resolve_horizontal(&h_axis, frame, tb.section_index);
+            tb.x_tw = resolve_horizontal(&h_axis, frame, tb.section_index, tb.width_tw);
 
             // Resolve vertical position - find baseline of paragraph on this page
             let baseline_tw =
@@ -2133,11 +2133,11 @@ fn position_anchored_image(
     let baseline_tw = find_paragraph_baseline_on_page(page, doc, img.paragraph_index, frame);
 
     // Resolve horizontal position
-    let x_tw = resolve_horizontal(&img.position.horizontal, frame, img.section_index);
+    let width_tw = (img.position.extent_cx / 635) as i32;
+    let x_tw = resolve_horizontal(&img.position.horizontal, frame, img.section_index, width_tw);
     // Resolve vertical position
     let y_tw = resolve_vertical(&img.position.vertical, baseline_tw, frame);
     // Convert extent from EMU to twips (1 twip = 635 EMU)
-    let width_tw = (img.position.extent_cx / 635) as i32;
     let height_tw = (img.position.extent_cy / 635) as i32;
 
     AnchoredImage {
@@ -2164,8 +2164,16 @@ fn position_anchored_image(
     }
 }
 
-/// Resolve horizontal position from AnchorAxis (T22d).
-fn resolve_horizontal(axis: &docx_model::AnchorAxis, frame: &SectionFrame, _section: usize) -> i32 {
+/// Resolve horizontal position from AnchorAxis (T22d; N2-1 stage B
+/// fix: `align=right` places the image's RIGHT edge at the frame's
+/// right - the width leaves the origin, the former law overflowed
+/// the page by the whole extent).
+fn resolve_horizontal(
+    axis: &docx_model::AnchorAxis,
+    frame: &SectionFrame,
+    _section: usize,
+    width_tw: i32,
+) -> i32 {
     use docx_model::{PosOrAlign, RelativeFrom};
     let origin = match axis.relative_from {
         RelativeFrom::Column => frame.column_left_tw(0),
@@ -2179,8 +2187,8 @@ fn resolve_horizontal(axis: &docx_model::AnchorAxis, frame: &SectionFrame, _sect
             // Simplified: center/right on column width
             let col_width = frame.column_width_tw;
             match align.as_str() {
-                "center" => origin + col_width / 2,
-                "right" => origin + col_width,
+                "center" => origin + (col_width - width_tw) / 2,
+                "right" => origin + col_width - width_tw,
                 _ => origin,
             }
         }

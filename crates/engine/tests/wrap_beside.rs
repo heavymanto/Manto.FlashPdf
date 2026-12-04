@@ -97,7 +97,12 @@ fn text_paragraph(text: &str) -> String {
 /// The left-floated twin (the sample's p3 shape): align left,
 /// distR = 9 pt on the anchor.
 fn left_wrap_paragraph(wrap_element: &str, text: &str) -> String {
-    wrap_paragraph_at(wrap_element, "<wp:align>left</wp:align>", r#"distT="0" distB="0" distL="0" distR="114300""#, text)
+    wrap_paragraph_at(
+        wrap_element,
+        "<wp:align>left</wp:align>",
+        r#"distT="0" distB="0" distL="0" distR="114300""#,
+        text,
+    )
 }
 
 /// The wrap paragraph with a caller-chosen H align.
@@ -150,10 +155,7 @@ fn compose(dir: &TempDir, body: &str) -> Composed {
         &docx_bytes(&DocxSpec {
             extra_body: body.to_string(),
             styles_xml: Some(styles()),
-            media: vec![(
-                "word/media/image1.png".to_string(),
-                flat_png(6, 3, 2, 0x7B),
-            )],
+            media: vec![("word/media/image1.png".to_string(), flat_png(6, 3, 2, 0x7B))],
             ..DocxSpec::a4(&[])
         }),
     );
@@ -229,34 +231,34 @@ fn a_square_wrapped_anchor_renders_and_narrows_the_beside_lines() {
     );
     assert_eq!(
         runs[0],
-        (720, 76),
+        (722, 76),
         "the anchor paragraph's first line is narrowed to 11 words"
     );
     assert_eq!(
         runs[7],
-        (720, 76),
+        (722, 76),
         "the eighth line is still inside the region (top 1771 < 2000)"
     );
     assert_eq!(
         runs[8],
-        (720, 97),
+        (722, 97),
         "the ninth line (top 2024 >= 2000) returns to the 14-word filo"
     );
-    assert!(runs.iter().all(|&(x, _)| x == 720));
+    assert!(runs.iter().all(|&(x, _)| x == 722));
 }
 
 #[test]
 fn a_tight_wrapped_anchor_with_polygon_behaves_like_square() {
     let dir = TempDir::new("wrap-tight");
-    let body = wrap_paragraph(POLY, DISTS_9PT, &words(150))
-        + &text_paragraph(&words(60));
+    let body = wrap_paragraph(POLY, DISTS_9PT, &words(150)) + &text_paragraph(&words(60));
     let composed = compose(&dir, &body);
 
     assert_eq!(composed.decision, FallbackDecision::Convert);
     let runs = first_runs(&composed);
-    assert_eq!(runs[0], (720, 76), "the polygon tight narrows like square");
+    assert_eq!(runs[0], (722, 76), "the polygon tight narrows like square");
     assert_eq!(
-        runs[8], (720, 97),
+        runs[8],
+        (722, 97),
         "and returns to the 14-word filo after the region"
     );
     assert_eq!(composed.document.pages[0].anchored_images.len(), 1);
@@ -268,20 +270,20 @@ fn a_left_wrapped_anchor_moves_the_pen_to_the_boundary() {
     // thread starts at img right + dist = 2720 + 180 = 2900 (the
     // pen observably moves), the width is the same 8286.
     let dir = TempDir::new("wrap-left");
-    let body = left_wrap_paragraph(POLY, &words(150))
-        + &text_paragraph(&words(60));
+    let body = left_wrap_paragraph(POLY, &words(150)) + &text_paragraph(&words(60));
     let composed = compose(&dir, &body);
 
     assert_eq!(composed.decision, FallbackDecision::Convert);
     let runs = first_runs(&composed);
     assert_eq!(
         runs[0],
-        (2900, 76),
+        (2902, 76),
         "the beside lines start at the image right edge + distR"
     );
     assert_eq!(
-        runs[8], (720, 97),
-        "after the region the pen returns to the left margin"
+        runs[8],
+        (722, 97),
+        "after the region the pen returns to the left margin (+2 emission bias)"
     );
     let images = &composed.document.pages[0].anchored_images;
     assert_eq!(images.len(), 1);
@@ -314,7 +316,8 @@ fn a_tight_anchor_without_polygon_renders_but_never_narrows() {
         &runs[..runs.len().min(3)]
     );
     assert_eq!(
-        runs[0], (720, 97),
+        runs[0],
+        (722, 97),
         "no line is narrowed without the polygon"
     );
 }

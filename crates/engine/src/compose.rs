@@ -1572,10 +1572,20 @@ pub(crate) fn compose_document(
     // T21b: the line-level references the layout binds a page's
     // footnote area to (law L1), in walk order.
     let mut note_refs: Vec<LineNoteRef> = Vec::new();
+    // N2-1 stage B: the active beside-wrap region (None while no
+    // wrapped anchor is open). A new section or a non-paragraph
+    // block closes it - the flow cursor only walks paragraphs.
+    let mut wrap_bands: Option<WrapBands>;
 
     for (section_index, section) in document.sections.iter().enumerate() {
+        // N2-1 stage B: the region never crosses a section (the
+        // flow cursor resets with the section frame).
+        wrap_bands = None;
         for (block_index, block) in section.body.iter().enumerate() {
             let Block::Paragraph(paragraph) = block else {
+                // N2-1 stage B: a table block closes the region
+                // (the flow cursor only walks paragraphs).
+                wrap_bands = None;
                 // T17e: an in-vocabulary table is parsed (T17a),
                 // composed (T17c), interleaved (T17d) and rendered
                 // - the walk no longer owns a `Feature::Table`
@@ -1731,6 +1741,31 @@ pub(crate) fn compose_document(
             // notes and parts never compose: their own sites keep
             // the static push.
             let resolved = styles.resolve_paragraph(paragraph);
+            // N2-1 stage B: the wrap cursor loads the paragraph's
+            // resolved rhythm (the boundary terms of the R-04
+            // errata).
+            if let Some(bands) = wrap_bands.as_mut() {
+                bands.begin_paragraph(
+                    resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
+                    resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
+                    resolved
+                        .border_bottom
+                        .as_ref()
+                        .map(|border| {
+                            // The layout's border_bottom_tw law:
+                            // space + sz/8 pt, `nil` suppressed.
+                            if border.style == docx_model::BorderStyle::Nil {
+                                0
+                            } else {
+                                round_twips(
+                                    border.space_pt as f64 + border.width_eighths as f64 / 8.0,
+                                )
+                            }
+                        })
+                        .unwrap_or(0),
+                    line_rule(resolved.line_spacing),
+                );
+            }
             let (wrap_tw, wrap_pt) = wrap_widths[section_index];
             let thread = thread(&resolved, wrap_tw, wrap_pt);
             // T18a (I-08 amendment, ratifica differita): the
@@ -2061,6 +2096,12 @@ pub(crate) fn compose_document(
                 if let Some(image_ref) = &segment.image {
                     // T29c: an image line never receives a graft.
                     graft = None;
+                    // N2-1 stage B: an inline image or a textbox is
+                    // outside the band driver (a declared lacuna) -
+                    // the region closes.
+                    if !matches!(image_ref.wrap, WrapKind::Floating(_)) {
+                        wrap_bands = None;
+                    }
                     // T22f: a VML textbox carries no image part, so
                     // the dispatch happens BEFORE the interning -
                     // `intern("")` always failed and the whole T22e
@@ -2110,23 +2151,46 @@ pub(crate) fn compose_document(
                         Some(index) => {
                             // T22d: check if this is a floating (anchored) image
                             if let WrapKind::Floating(position) = &image_ref.wrap {
-                                // DOCX-NEW causa 5 (law L-HFANCHOR):
-                                // the wrap is data - the BODY keeps
-                                // the wrapNone-only T22d law (the
-                                // honest reason moved here from the
-                                // parse); the parts render any wrap.
-                                if position.wrap != docx_model::AnchorWrap::None {
-                                    fallback_reasons.push(FallbackReason {
-                                        feature: Feature::AnchoredImage,
-                                        location: format!("body[{block_index}]"),
-                                    });
-                                    let only_segment = segment_list.len() == 1;
-                                    if only_segment {
-                                        let (flow, placed) = walk.pilcrow(&mut table)?;
-                                        flow_lines.push(flow);
-                                        placed_lines.push(placed);
+                                // N2-1 stage B (laws L-W1..L-W4,
+                                // `TMP\docx-new2\verbale-n2-1.md`): a
+                                // square or a polygon-carrying tight
+                                // WRAPS - the image renders (the
+                                // wrapNone collection path) and the
+                                // region narrows the thread of this
+                                // paragraph and the following ones. A
+                                // bare tight renders without any wrap
+                                // (the probe S3: the text runs
+                                // through). Everything else keeps the
+                                // honest reason (topAndBottom is
+                                // stage C, the barrier push).
+                                match &position.wrap {
+                                    docx_model::AnchorWrap::Square
+                                    | docx_model::AnchorWrap::Tight { polygon: true } => {
+                                        match wrap_region_of(
+                                            position,
+                                            line_rule(resolved.line_spacing),
+                                            walk.box_left_tw,
+                                            walk.box_width_tw,
+                                        ) {
+                                            Some(region) => wrap_bands = Some(region),
+                                            None => {
+                                                // An axis outside the
+                                                // measured law: the
+                                                // honest reason stays.
+                                                fallback_reasons.push(FallbackReason {
+                                                    feature: Feature::AnchoredImage,
+                                                    location: format!("body[{block_index}]"),
+                                                });
+                                            }
+                                        }
                                     }
-                                    continue;
+                                    docx_model::AnchorWrap::Tight { polygon: false } => {}
+                                    _ => {
+                                        fallback_reasons.push(FallbackReason {
+                                            feature: Feature::AnchoredImage,
+                                            location: format!("body[{block_index}]"),
+                                        });
+                                    }
                                 }
                                 // Collect for layout to position absolutely
                                 // x_tw/y_tw/width_tw/height_tw will be resolved during layout
@@ -2211,6 +2275,9 @@ pub(crate) fn compose_document(
                 // out-of-perimeter constructs keep theirs. A zone the
                 // guard probe rejects keeps the full T27a list.
                 if let Some(zone) = &segment.math {
+                    // N2-1 stage B: a math zone is outside the band
+                    // driver (a declared lacuna) - the region closes.
+                    wrap_bands = None;
                     let first = if number == 0 { first_box } else { None };
                     match table.compose_math(store, zone)? {
                         Some(composed) => {
@@ -2329,6 +2396,12 @@ pub(crate) fn compose_document(
                 // keeps its own honest reason at the carrying block
                 // (zero instances in the park census) and its chunk
                 // renders nothing - the text flows on unsegmented.
+                // N2-1 stage B: the tab path is outside the band
+                // driver (a declared lacuna, zero instances in the
+                // censused carriers) - the region closes before it.
+                if takes_tab_path {
+                    wrap_bands = None;
+                }
                 if segment.chunks.iter().any(|chunk| chunk.ptab.is_some()) {
                     push_reason_once(
                         &mut fallback_reasons,
@@ -2368,7 +2441,10 @@ pub(crate) fn compose_document(
                     // owns the paragraph's first line), note chunks
                     // (the reference line arithmetic) and a first
                     // line too wide for the remaining room.
+                    // N2-1 stage B: the graft path is outside the
+                    // band driver too (a declared lacuna).
                     let can_graft = graft.is_some()
+                        && wrap_bands.is_none()
                         && marker.is_none()
                         && segment.chunks.iter().all(|chunk| chunk.note.is_none())
                         && !segment.chunks.is_empty();
@@ -2434,6 +2510,12 @@ pub(crate) fn compose_document(
                             }
                         }
                         grafted
+                    } else if let Some(bands) = wrap_bands.as_mut() {
+                        // N2-1 stage B (law L-W4): the band driver
+                        // owns the plain text of a wrapped region.
+                        compose_segment_bands(
+                            &walk, &mirrored, number, first_box, bands, &mut table,
+                        )?
                     } else {
                         compose_segment(&walk, &mirrored, number, first_box, &mut table)?
                     }
@@ -7299,6 +7381,16 @@ struct FirstLineBox {
     width_pt: f64,
 }
 
+impl Clone for FirstLineBox {
+    fn clone(&self) -> Self {
+        FirstLineBox {
+            left_tw: self.left_tw,
+            width_tw: self.width_tw,
+            width_pt: self.width_pt,
+        }
+    }
+}
+
 /// The R-05 thread boxes of a paragraph: the box every line owns
 /// (the column minus the left/right indents) and, when the resolved
 /// indent carries `hanging` or `firstLine`, the first line's own
@@ -7826,6 +7918,286 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
             }
         })
         .collect()
+}
+
+/// The wrap region of an anchor (N2-1 laws L-W1..L-W3,
+/// `TMP\docx-new2\verbale-n2-1.md`): the image rect from the
+/// position axes - H margin/column (align right at the filo, left
+/// at the left edge, center, or an offset from it; one column is
+/// the margin frame of the walk box, a multi-column section
+/// approximates to the current column - declared), V
+/// paragraph-relative only (the measured law) - inflated by the
+/// four `wp:anchor` distances, and the narrowed thread on the side
+/// the image sits (the side with less room). Flow coordinates are
+/// twips from the anchor paragraph's first line top. `None` = an
+/// axis outside the measured law, the honest reason stays.
+fn wrap_region_of(
+    position: &docx_model::AnchorPosition,
+    rule: LineRule,
+    box_left_tw: i32,
+    box_width_tw: i32,
+) -> Option<WrapBands> {
+    if position.vertical.relative_from != RelativeFrom::Paragraph {
+        return None;
+    }
+    let PosOrAlign::Offset(v_off) = &position.vertical.pos_or_align else {
+        return None;
+    };
+    let img_width_tw = emu_to_twips(position.extent_cx);
+    let img_height_tw = emu_to_twips(position.extent_cy);
+    let box_right_tw = box_left_tw + box_width_tw;
+    let img_x0 = match &position.horizontal.pos_or_align {
+        PosOrAlign::Align(keyword) => match keyword.as_str() {
+            "left" => box_left_tw,
+            "right" => box_right_tw - img_width_tw,
+            "center" => box_left_tw + (box_width_tw - img_width_tw) / 2,
+            _ => return None,
+        },
+        PosOrAlign::Offset(h_off) => box_left_tw + h_off,
+    };
+    let img_x1 = img_x0 + img_width_tw;
+    let dist_l = emu_to_twips(position.dist_left.get());
+    let dist_r = emu_to_twips(position.dist_right.get());
+    let dist_t = emu_to_twips(position.dist_top.get());
+    let dist_b = emu_to_twips(position.dist_bottom.get());
+    // L-W4: the side with more room hosts the text; the boundary
+    // is the image edge inflated by its own distance.
+    let room_left = img_x0 - dist_l - box_left_tw;
+    let room_right = box_right_tw - (img_x1 + dist_r);
+    let (narrow_left_tw, narrow_width_tw) = if room_left >= room_right {
+        (box_left_tw, (img_x0 - dist_l - box_left_tw).max(0))
+    } else {
+        let left = img_x1 + dist_r;
+        (left, (box_right_tw - left).max(0))
+    };
+    Some(WrapBands {
+        narrow_left_tw,
+        narrow_width_tw,
+        narrow_width_pt: narrow_width_tw as f64 / 20.0,
+        region_top_tw: v_off - dist_t,
+        region_bottom_tw: v_off + img_height_tw + dist_b,
+        last: None,
+        baseline: None,
+        new_paragraph: true,
+        prev_after_tw: 0,
+        prev_border_tw: 0,
+        curr_before_tw: 0,
+        curr_rule: rule,
+    })
+}
+
+/// The beside-wrap band state (N2-1 stage B, laws L-W2/L-W4/L-W6,
+/// `TMP\docx-new2\verbale-n2-1.md`): one active region, its
+/// narrowed thread and the flow cursor. Flow coordinates are twips
+/// from the anchor paragraph's first line top; the cursor advances
+/// with the same arithmetic the paginator places the body lines
+/// with (`line_advance_tw` within a paragraph, the R-04 errata
+/// boundary across two) - a declared duplication, the wrap-active
+/// span only. The paginator's retraction and page moves stay
+/// outside (a region crossing a page break is a declared lacuna).
+struct WrapBands {
+    /// The narrowed thread: left edge and width.
+    narrow_left_tw: i32,
+    narrow_width_tw: i32,
+    narrow_width_pt: f64,
+    /// The region in flow twips: a line whose box intersects it
+    /// breaks against the narrowed thread (L-W4).
+    region_top_tw: i32,
+    region_bottom_tw: i32,
+    /// The last landed line: baseline, effective metrics, rule.
+    last: Option<(i32, LineMetrics, LineRule)>,
+    /// The baseline of the last landed line (`None` only before
+    /// the anchor paragraph's first line).
+    baseline: Option<i32>,
+    /// Whether the next line opens a new paragraph (the boundary
+    /// step applies instead of the line step).
+    new_paragraph: bool,
+    /// The departing paragraph's spacing after and border (the
+    /// R-04 errata terms) and the arriving one's before.
+    prev_after_tw: i32,
+    prev_border_tw: i32,
+    curr_before_tw: i32,
+    /// The current paragraph's line rule.
+    curr_rule: LineRule,
+}
+
+impl WrapBands {
+    /// Loads a paragraph's resolved props: the current values move
+    /// to the departing side, the boundary terms are ready.
+    fn begin_paragraph(&mut self, before_tw: i32, after_tw: i32, border_tw: i32, rule: LineRule) {
+        self.prev_after_tw = after_tw;
+        self.prev_border_tw = border_tw;
+        self.curr_before_tw = before_tw;
+        self.curr_rule = rule;
+        self.new_paragraph = true;
+    }
+
+    /// The baseline a line with the given effective metrics lands
+    /// at (pure): the ascent from the anchor paragraph's top for
+    /// the very first line, the R-04 errata boundary across a
+    /// paragraph, the R-02 line step within one.
+    fn landing(&self, eff: &LineMetrics) -> i32 {
+        let ascent_tw = (eff.ascent_pt * 20.0).round() as i32;
+        match (&self.last, self.new_paragraph) {
+            (None, _) => ascent_tw,
+            (Some((baseline, prev_eff, prev_rule)), true) => {
+                baseline
+                    + shaping::boundary_advance_tw(prev_eff, eff, prev_rule)
+                    + self.prev_after_tw.max(self.curr_before_tw)
+                    + self.prev_border_tw
+            }
+            (Some((baseline, prev_eff, _)), false) => {
+                baseline + line_advance_tw(prev_eff, eff, &self.curr_rule)
+            }
+        }
+    }
+
+    /// Lands the line: the cursor moves.
+    fn land(&mut self, eff: LineMetrics) {
+        let baseline = self.landing(&eff);
+        self.baseline = Some(baseline);
+        self.last = Some((baseline, eff, self.curr_rule));
+        self.new_paragraph = false;
+    }
+
+    /// Whether a line landing at `baseline` with `eff` intersects
+    /// the region (the R-02 box: one ascent above, one descent
+    /// below the baseline).
+    fn intersects(&self, baseline: i32, eff: &LineMetrics) -> bool {
+        let ascent_tw = (eff.ascent_pt * 20.0).round() as i32;
+        let descent_tw = (eff.descent_pt * 20.0).round() as i32;
+        let top = baseline - ascent_tw;
+        let bottom = baseline + descent_tw;
+        top < self.region_bottom_tw && bottom > self.region_top_tw
+    }
+}
+
+/// The effective metrics twin of the paginator's law for the wrap
+/// cursor (the T12a/T28s box laws - `exact` and the
+/// auto-below-single percent box replace the font parts): the same
+/// declared duplication as `hf_effective_metrics`, on the raw line
+/// metrics.
+fn band_effective(rule: &LineRule, metrics: &LineMetrics) -> LineMetrics {
+    match *rule {
+        LineRule::Exact { twips } => {
+            let ascent_tw = (twips as f64 * 0.8).round() as i32;
+            LineMetrics {
+                ascent_pt: ascent_tw as f64 / 20.0,
+                descent_pt: (twips - ascent_tw) as f64 / 20.0,
+                single_tw: metrics.single_tw,
+            }
+        }
+        LineRule::Auto { line: n } if n < 240 => {
+            let (ascent_tw, descent_tw) = shaping::auto_box_tw(metrics.single_tw, n);
+            LineMetrics {
+                ascent_pt: ascent_tw as f64 / 20.0,
+                descent_pt: descent_tw as f64 / 20.0,
+                single_tw: metrics.single_tw,
+            }
+        }
+        _ => *metrics,
+    }
+}
+
+/// The beside-wrap band driver (N2-1 stage B, law L-W4): breaks
+/// the plain text segments of a paragraph against the active wrap
+/// region. The band of a line is decided by its landing position -
+/// the lines whose R-02 box intersects the region break at the
+/// narrowed thread, the others at the full one; a band change
+/// mid-segment re-breaks the remainder from the switching line's
+/// first glyph (`break_lines_from`). The narrow lines carry their
+/// own box (the `first_box` mechanism generalized per line), so
+/// the `w:jc` placement and the E-rule stretch read the narrowed
+/// thread. Declared lacunae (v1): tabs, note chunks and grafts
+/// close the region; the first-line indent intersects the band
+/// box.
+#[allow(clippy::too_many_arguments)]
+fn compose_segment_bands(
+    walk: &Walk<'_>,
+    chunks: &[Chunk<'_>],
+    number: usize,
+    first_box: Option<&FirstLineBox>,
+    bands: &mut WrapBands,
+    table: &mut FontTable,
+) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    let (shape_runs, line_runs) = walk.runs(chunks, table)?;
+    let Some(shaped) = (if shape_runs.is_empty() {
+        None
+    } else {
+        Some(walk.shaper.shape(&shape_runs)?)
+    }) else {
+        let (flow, placed) = walk.pilcrow(table)?;
+        let eff = band_effective(&bands.curr_rule, &flow.metrics);
+        bands.land(eff);
+        return Ok(vec![(flow, placed)]);
+    };
+    let mut pairs: Vec<(LineFlow, ComposedLine)> = Vec::new();
+    // The band the next line breaks at. The walk starts full and
+    // switches on the first line whose landing intersects the
+    // region - one extra break pass, self-correcting.
+    let mut narrow = false;
+    let mut cursor = 0usize;
+    let mut guard = 0;
+    loop {
+        guard += 1;
+        if guard > 6 {
+            // A degenerate oscillation cannot happen by
+            // construction (the switch point is monotone); the
+            // guard only bounds a bug.
+            break;
+        }
+        let width_pt = if narrow {
+            bands.narrow_width_pt
+        } else {
+            walk.width_pt
+        };
+        let broken = shaped.break_lines_from(cursor, width_pt, walk.compression());
+        if broken.is_empty() {
+            break;
+        }
+        let mut switched: Option<(usize, bool)> = None;
+        for line in &broken {
+            let eff = band_effective(&bands.curr_rule, &line.metrics);
+            let landing = bands.landing(&eff);
+            let line_narrow = bands.intersects(landing, &eff);
+            if line_narrow != narrow {
+                switched = Some((line.glyph_start, line_narrow));
+                break;
+            }
+            // The box of this line: the band's, intersected with
+            // the paragraph's first-line box on its own first
+            // line.
+            let first = number == 0 && pairs.is_empty();
+            let line_box = match (narrow, first.then_some(first_box).flatten()) {
+                (true, Some(f)) => {
+                    let left = f.left_tw.max(bands.narrow_left_tw);
+                    let right =
+                        (f.left_tw + f.width_tw).min(bands.narrow_left_tw + bands.narrow_width_tw);
+                    Some(FirstLineBox {
+                        left_tw: left,
+                        width_tw: (right - left).max(0),
+                        width_pt: ((right - left).max(0)) as f64 / 20.0,
+                    })
+                }
+                (true, None) => Some(FirstLineBox {
+                    left_tw: bands.narrow_left_tw,
+                    width_tw: bands.narrow_width_tw,
+                    width_pt: bands.narrow_width_pt,
+                }),
+                (false, f) => f.cloned(),
+            };
+            pairs.push(walk.line(&shaped, line, &line_runs, line_box.as_ref(), table)?);
+            bands.land(eff);
+        }
+        match switched {
+            Some((glyph_start, to_narrow)) => {
+                cursor = glyph_start;
+                narrow = to_narrow;
+            }
+            None => break,
+        }
+    }
+    Ok(pairs)
 }
 
 /// The plain segment path (T18c extraction of the former inline

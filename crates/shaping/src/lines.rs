@@ -77,10 +77,36 @@ impl ShapedText {
         rest_width_pt: f64,
         compression: f64,
     ) -> Vec<Line> {
+        self.break_range(0, first_width_pt, rest_width_pt, compression)
+    }
+
+    /// N2-1 stage B (law L-W4, `TMP\docx-new2\verbale-n2-1.md`):
+    /// breaks the shaped text from a glyph index at ONE width - the
+    /// beside-wrap band driver discards the line that exits the
+    /// current band and re-breaks the remainder at the next band's
+    /// width. The paragraph-end and compression laws are the
+    /// `break_lines_justify_with` ones; the range's first line
+    /// breaks at `width_pt` like every following one (the range is
+    /// not the paragraph's head, the first-line thread does not
+    /// apply).
+    pub fn break_lines_from(&self, start: usize, width_pt: f64, compression: f64) -> Vec<Line> {
+        self.break_range(start, width_pt, width_pt, compression)
+    }
+
+    /// The break loop over `[start, total)`: the first line of the
+    /// RANGE breaks against `first_width_pt`, every following one
+    /// against `rest_width_pt`.
+    fn break_range(
+        &self,
+        start: usize,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+    ) -> Vec<Line> {
         let opportunities = self.opportunities();
         let total = self.glyphs.len();
         let mut lines = Vec::new();
-        let mut start = 0usize;
+        let mut start = start;
 
         while start < total {
             // The thread of the line being built: the first line
