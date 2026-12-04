@@ -1,4 +1,4 @@
-hash b22145788e06afed
-mesh 58
-vertici 14294
-indici 38388
+hash 9db804ca7c856cb8
+mesh 59
+vertici 14382
+indici 38520

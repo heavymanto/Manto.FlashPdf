@@ -41,80 +41,95 @@
 420.75 203.50 Done 1,234
 514.88 203.50 Fallback 14
 608.12 203.50 Queued 0
-41.00 250.50 Document
-408.00 250.50 Status
-610.78 250.50 Time
-672.00 250.50 Fallback reasons
-41.00 284.50 Relazione_tecnica_impianto_B.docx
-41.00 300.50 C:\Users\Manto\AppData\Loc…chivio\Progetti\Impianto B
-421.00 292.00 Done
-590.72 292.00 19.0 ms
-672.00 292.00 Font substitution: Calibri → Carlito
-41.00 335.00 Capitolato_lavori_2026.docx
-41.00 351.00 C:\Users\Manto\AppData\Loc…le-done\Archivio\Progetti
-421.00 342.50 Done
-590.72 342.50 16.0 ms
-672.00 342.50 Font substitution: Calibri → Carlito
-41.00 385.00 Manuale_operativo_rev7.docx
-41.00 401.00 C:\Users\Manto\AppData\Loc…gle-done\Archivio\Qualità
-421.00 392.50 Done
-597.72 392.50 9.0 ms
-672.00 392.50 Font substitution: Calibri → Carlito
-41.00 435.00 Offerta_cliente_Neri_v2.docx
-41.00 451.00 C:\Users\Manto\AppData\Lo…gle-done\Archivio\Offerte
-421.00 442.50 Done
-597.72 442.50 8.0 ms
-672.00 442.50 Font substitution: Calibri → Carlito
-41.00 485.00 Verbale_cda_settembre.docx
-41.00 501.00 C:\Users\Manto\AppData\Lo…gle-done\Archivio\Verbali
-421.00 492.50 Done
-597.72 492.50 6.0 ms
-672.00 492.50 Font substitution: Calibri → Carlito
-41.00 535.00 Scheda_prodotto_X200.docx
-41.00 551.00 C:\Users\Manto\AppData\Loc…le-done\Archivio\Prodotti
-421.00 542.50 Done
-597.72 542.50 6.0 ms
-672.00 542.50 Font substitution: Calibri → Carlito
-41.00 585.00 Report_qualità_Q3.docx
-41.00 601.00 C:\Users\Manto\AppData\Loc…gle-done\Archivio\Qualità
-421.00 592.50 Done
-597.72 592.50 5.0 ms
-672.00 592.50 Font substitution: Calibri → Carlito
-41.00 635.00 Procedura_acquisti_rev3.docx
-41.00 651.00 C:\Users\Manto\AppData\Lo…-done\Archivio\Procedure
-421.00 642.50 Done
-597.72 642.50 5.0 ms
-672.00 642.50 Font substitution: Calibri → Carlito
-41.00 685.00 Contratto_manutenzione_2026.docx
-41.00 701.00 C:\Users\Manto\AppData\Loc…e\Archivio\Contratti\2026
-421.00 692.50 Done
-597.72 692.50 4.0 ms
-672.00 692.50 Embedded OLE chart rasterized
-41.00 735.00 Circolare_interna_11.docx
-41.00 751.00 C:\Users\Manto\AppData\Lo…ne\Archivio\Comunicazioni
-421.00 742.50 Done
-597.72 742.50 4.0 ms
-672.00 742.50 Embedded OLE chart rasterized
-41.00 785.00 Planimetria_sede_note.docx
-41.00 801.00 C:\Users\Manto\AppData\Loc…ne\Archivio\Progetti\Sede
-421.00 792.50 Done
-597.72 792.50 4.0 ms
-672.00 792.50 Embedded OLE chart rasterized
-41.00 835.00 Listino_prezzi_2026.docx
-41.00 851.00 C:\Users\Manto\AppData\Lo…gle-done\Archivio\Offerte
-421.00 842.50 Done
-597.72 842.50 4.0 ms
-672.00 842.50 Embedded OLE chart rasterized
-41.00 885.00 Verbale_collaudo_linea_3.docx
-41.00 901.00 C:\Users\Manto\AppData\Lo…gle-done\Archivio\Verbali
-421.00 892.50 Done
-597.72 892.50 3.0 ms
-672.00 892.50 Unsupported field code
-41.00 935.00 Nota_spese_ottobre.docx
-41.00 951.00 C:\Users\Manto\AppData\Lo…\Archivio\Amministrazione
-421.00 942.50 Done
-597.72 942.50 3.0 ms
-672.00 942.50 Unsupported field code
+61.16 250.50 #
+101.00 250.50 Document
+438.00 250.50 Status
+640.78 250.50 Time
+702.00 250.50 Fallback reasons
+67.72 292.00 1
+101.00 284.50 Relazione_tecnica_impianto_B.docx
+101.00 300.50 C:\Users\Manto\AppData\L…vio\Progetti\Impianto B
+451.00 292.00 Done
+620.72 292.00 19.0 ms
+702.00 292.00 Font substitution: Calibri → Carlito
+67.72 342.50 2
+101.00 335.00 Capitolato_lavori_2026.docx
+101.00 351.00 C:\Users\Manto\AppData\…-done\Archivio\Progetti
+451.00 342.50 Done
+620.72 342.50 16.0 ms
+702.00 342.50 Font substitution: Calibri → Carlito
+67.72 392.50 3
+101.00 385.00 Manuale_operativo_rev7.docx
+101.00 401.00 C:\Users\Manto\AppData\…e-done\Archivio\Qualità
+451.00 392.50 Done
+627.72 392.50 9.0 ms
+702.00 392.50 Font substitution: Calibri → Carlito
+67.72 442.50 4
+101.00 435.00 Offerta_cliente_Neri_v2.docx
+101.00 451.00 C:\Users\Manto\AppData\…e-done\Archivio\Offerte
+451.00 442.50 Done
+627.72 442.50 8.0 ms
+702.00 442.50 Font substitution: Calibri → Carlito
+67.72 492.50 5
+101.00 485.00 Verbale_cda_settembre.docx
+101.00 501.00 C:\Users\Manto\AppData\…e-done\Archivio\Verbali
+451.00 492.50 Done
+627.72 492.50 6.0 ms
+702.00 492.50 Font substitution: Calibri → Carlito
+67.72 542.50 6
+101.00 535.00 Scheda_prodotto_X200.docx
+101.00 551.00 C:\Users\Manto\AppData\…-done\Archivio\Prodotti
+451.00 542.50 Done
+627.72 542.50 6.0 ms
+702.00 542.50 Font substitution: Calibri → Carlito
+67.72 592.50 7
+101.00 585.00 Report_qualità_Q3.docx
+101.00 601.00 C:\Users\Manto\AppData\…e-done\Archivio\Qualità
+451.00 592.50 Done
+627.72 592.50 5.0 ms
+702.00 592.50 Font substitution: Calibri → Carlito
+67.72 642.50 8
+101.00 635.00 Procedura_acquisti_rev3.docx
+101.00 651.00 C:\Users\Manto\AppData\…one\Archivio\Procedure
+451.00 642.50 Done
+627.72 642.50 5.0 ms
+702.00 642.50 Font substitution: Calibri → Carlito
+67.72 692.50 9
+101.00 685.00 Contratto_manutenzione_2026.docx
+101.00 701.00 C:\Users\Manto\AppData\…Archivio\Contratti\2026
+451.00 692.50 Done
+627.72 692.50 4.0 ms
+702.00 692.50 Embedded OLE chart rasterized
+60.72 742.50 10
+101.00 735.00 Circolare_interna_11.docx
+101.00 751.00 C:\Users\Manto\AppData\…Archivio\Comunicazioni
+451.00 742.50 Done
+627.72 742.50 4.0 ms
+702.00 742.50 Embedded OLE chart rasterized
+60.72 792.50 11
+101.00 785.00 Planimetria_sede_note.docx
+101.00 801.00 C:\Users\Manto\AppData\…\Archivio\Progetti\Sede
+451.00 792.50 Done
+627.72 792.50 4.0 ms
+702.00 792.50 Embedded OLE chart rasterized
+60.72 842.50 12
+101.00 835.00 Listino_prezzi_2026.docx
+101.00 851.00 C:\Users\Manto\AppData\…e-done\Archivio\Offerte
+451.00 842.50 Done
+627.72 842.50 4.0 ms
+702.00 842.50 Embedded OLE chart rasterized
+60.72 892.50 13
+101.00 885.00 Verbale_collaudo_linea_3.docx
+101.00 901.00 C:\Users\Manto\AppData\…e-done\Archivio\Verbali
+451.00 892.50 Done
+627.72 892.50 3.0 ms
+702.00 892.50 Unsupported field code
+60.72 942.50 14
+101.00 935.00 Nota_spese_ottobre.docx
+101.00 951.00 C:\Users\Manto\AppData\…chivio\Amministrazione
+451.00 942.50 Done
+627.72 942.50 3.0 ms
+702.00 942.50 Unsupported field code
 931.00 203.50 Filter by name…
 931.00 203.50 
 550.09 848.00 Same documents, different view. Switch back anytime.

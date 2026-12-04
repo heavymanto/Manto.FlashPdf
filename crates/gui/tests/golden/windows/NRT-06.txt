@@ -1,4 +1,4 @@
-hash 5bb2c6619a7a3413
+hash 443f561d53f6afd4
 mesh 14
-vertici 10934
-indici 33402
+vertici 10810
+indici 33216

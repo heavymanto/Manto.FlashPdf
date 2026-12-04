@@ -155,12 +155,18 @@ impl Finestra {
     /// with the three-state cycle. The chevron rides AFTER the
     /// census title (nothing pinned moves) and only speaks under a
     /// sorting, so the census lanes never see it.
+    #[allow(clippy::too_many_arguments)] // a header call is the whole
+    // table: the titles, the alignments, the census id map, the
+    // sortable column, the fill and the border. The grid carries the
+    // same view-whole-config shape.
     pub(super) fn testata_tabella(
         &self,
         ui: &egui::Ui,
         tabella: &Tabella,
         titoli: &[&str],
         a_destra: &[bool],
+        id_colonne: &[usize],
+        colonna_ordinabile: usize,
         fondo: Option<Color32>,
         bordo_sotto: bool,
     ) -> bool {
@@ -203,8 +209,10 @@ impl Finestra {
                 };
                 let largo_gallea = gallea.size().x;
                 pittore.testo_centrato_v(x, cella, gallea, self.token.muted);
-                // The sorting chevron of the first column (Sprint B).
-                if c == 0 && self.ordinamento != Ordinamento::Aggiunta {
+                // The sorting chevron of the sortable column (Sprint
+                // B; the Document header - array index 1 in both
+                // views since the position column took the head).
+                if c == colonna_ordinabile && self.ordinamento != Ordinamento::Aggiunta {
                     let freccia = egui::Rect::from_min_size(
                         egui::pos2(x + largo_gallea + 6.0, cella.center().y - 5.0),
                         egui::vec2(10.0, 10.0),
@@ -215,9 +223,9 @@ impl Finestra {
                         tratto::chevron_giu(pittore, freccia, self.token.muted);
                     }
                 }
-                if c == 0 {
+                if c == colonna_ordinabile {
                     // The clickable sorting cell (Sprint B): the whole
-                    // first column header answers the pointer.
+                    // sortable column header answers the pointer.
                     clic = ui
                         .interact(
                             cella,
@@ -227,7 +235,11 @@ impl Finestra {
                         .clicked();
                 }
             }
-            crate::finestra::registro::registra(&format!("{id}.{}", c + 1), cella);
+            // The census suffix of the column: the position column
+            // rides the head of the array but speaks the LAST id
+            // (CLAUDE's census of the 4 dic: the existing column ids
+            // never change).
+            crate::finestra::registro::registra(&format!("{id}.{}", id_colonne[c]), cella);
         }
         clic
     }

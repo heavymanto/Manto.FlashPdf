@@ -347,6 +347,10 @@ impl Finestra {
                     egui::pos2(origine.x, origine.y + alto_intestazione),
                     largo_interno,
                     &[
+                        // The position column (CLAUDE's census of the 4
+                        // dic): the row number in the head - the page
+                        // order of the merged PDF. Fixed 60.
+                        Larghezza::Fissa(60.0),
                         Larghezza::Peso(1.0),
                         Larghezza::Fissa(152.0),
                         Larghezza::Fissa(112.0),
@@ -362,11 +366,14 @@ impl Finestra {
                     50.0,
                 );
                 // The Document header answers the sorting cycle
-                // (Sprint B).
+                // (Sprint B). The id map speaks CLAUDE's law: the
+                // position column rides the head but carries the
+                // LAST id (6).
                 let clic_ordinamento = self.testata_tabella(
                     ui,
                     &tabella,
                     &[
+                        "#",
                         self.tr.column_document(),
                         self.tr.column_status(),
                         self.tr.column_time(),
@@ -376,7 +383,9 @@ impl Finestra {
                         // speaks the accessibility only).
                         "",
                     ],
-                    &[false, false, true, false, false],
+                    &[true, false, false, true, false, false],
+                    &[6, 1, 2, 3, 4, 5],
+                    1,
                     Some(self.token.field),
                     false,
                 );
@@ -390,7 +399,7 @@ impl Finestra {
                     &format!("{}.5", tabella.id_testata()),
                     egui::Rect::from_min_size(
                         egui::pos2(
-                            tabella.rett_testata().left() + tabella.x[4] + 16.0,
+                            tabella.rett_testata().left() + tabella.x[5] + 16.0,
                             tabella.rett_testata().top() + 16.5,
                         ),
                         egui::vec2(1.0, 1.0),
@@ -866,10 +875,29 @@ impl Finestra {
                 let fallita = matches!(stato, crate::core::RowStatus::Failed(_));
                 let pad = tabella.pad;
                 let id = tabella.id_riga(k);
-                let c_doc = tabella.cella(riga, 0, bordo);
-                let c_stato = tabella.cella(riga, 1, bordo);
-                let c_tempo = tabella.cella(riga, 2, bordo);
-                let c_motivo = tabella.cella(riga, 3, bordo);
+                // The position number (CLAUDE's census of the 4 dic):
+                // mono 12 in faint, right-aligned - the right edge 10
+                // inside the column.
+                let c_pos = tabella.cella(riga, 0, bordo);
+                let g_pos = galley_semplice(
+                    ui,
+                    format!("{}", elemento.indice + 1),
+                    egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                    this.token.faint,
+                );
+                ui.painter().testo_centrato_v(
+                    c_pos.right() - 10.0 - g_pos.size().x,
+                    c_pos,
+                    g_pos,
+                    this.token.faint,
+                );
+                // The census row id of the position column (CLAUDE's
+                // law: the last id, .6 in the Single).
+                crate::finestra::registro::registra(&format!("{id}.6"), c_pos);
+                let c_doc = tabella.cella(riga, 1, bordo);
+                let c_stato = tabella.cella(riga, 2, bordo);
+                let c_tempo = tabella.cella(riga, 3, bordo);
+                let c_motivo = tabella.cella(riga, 4, bordo);
                 let largo_doc = c_doc.width() - 2.0 * pad;
                 let largo_motivo = c_motivo.width() - 2.0 * pad;
                 // The galleys first (the helpers borrow the ui - the
@@ -1055,7 +1083,7 @@ impl Finestra {
                 // and, while a run is open, only on the QUEUED rows
                 // (they leave the batch); inert elsewhere - same
                 // pixels, no hover.
-                let c_via = tabella.cella(riga, 4, bordo);
+                let c_via = tabella.cella(riga, 5, bordo);
                 let r_bottone = egui::Rect::from_min_size(
                     egui::pos2(c_via.left() + 12.0, riga.top() + 9.0),
                     egui::vec2(32.0, 32.0),

@@ -140,6 +140,11 @@ impl Finestra {
                     egui::pos2(origine.x, origine.y + 71.0),
                     largo_interno,
                     &[
+                        // The position column (CLAUDE's census of the 4
+                        // dic, «voce 15»): the row number in the head -
+                        // the order of the lot, which with One merged
+                        // PDF is the page order. Fixed 60.
+                        Larghezza::Fissa(60.0),
                         Larghezza::Peso(5.0),
                         Larghezza::Peso(4.0),
                         Larghezza::Fissa(116.0),
@@ -151,17 +156,22 @@ impl Finestra {
                 );
                 // The Document header answers the sorting cycle
                 // (Sprint B); the chevron paints only under a
-                // sorting, so the census lanes never see it.
+                // sorting, so the census lanes never see it. The id
+                // map speaks CLAUDE's law: the position column rides
+                // the head but carries the LAST id (5).
                 let clic_ordinamento = self.testata_tabella(
                     ui,
                     &tabella,
                     &[
+                        "#",
                         self.tr.column_document(),
                         self.tr.col_folder(),
                         self.tr.col_size(),
                         "",
                     ],
-                    &[false, false, true, false],
+                    &[true, false, false, true, false],
+                    &[5, 1, 2, 3, 4],
+                    1,
                     None,
                     true,
                 );
@@ -172,7 +182,7 @@ impl Finestra {
                 crate::finestra::registro::registra(
                     &format!("{}.4", tabella.id_testata()),
                     egui::Rect::from_min_size(
-                        egui::pos2(origine.x + tabella.x[3] + 18.0, origine.y + 71.0 + 16.0),
+                        egui::pos2(origine.x + tabella.x[4] + 18.0, origine.y + 71.0 + 16.0),
                         egui::vec2(1.0, 1.0),
                     ),
                 );
@@ -261,8 +271,30 @@ impl Finestra {
             |this, ui, k, riga, bordo, elemento| {
                 let (indice, nome, cartella, dimensione) = elemento;
                 let pad = tabella.pad;
+                // The position number (CLAUDE's census of the 4 dic):
+                // mono 12 in faint, right-aligned - the text's right
+                // edge sits 10 inside the column.
+                let c_pos = tabella.cella(riga, 0, bordo);
+                let g_pos = galley_semplice(
+                    ui,
+                    format!("{}", indice + 1),
+                    egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                    this.token.faint,
+                );
+                ui.painter().testo_centrato_v(
+                    c_pos.right() - 10.0 - g_pos.size().x,
+                    c_pos,
+                    g_pos,
+                    this.token.faint,
+                );
+                // The census row id of the position column (CLAUDE's
+                // law: the last id, .5 in the 1b).
+                crate::finestra::registro::registra(
+                    &format!("{}.5", tabella.id_riga(k)),
+                    c_pos,
+                );
                 // Name and folder: clipped to their cells.
-                let c_nome = tabella.cella(riga, 0, bordo);
+                let c_nome = tabella.cella(riga, 1, bordo);
                 let g_nome = galley_semplice(
                     ui,
                     nome.clone(),
@@ -276,7 +308,7 @@ impl Finestra {
                 ui.painter()
                     .with_clip_rect(c_nome.shrink2(egui::vec2(pad, 0.0)))
                     .testo_centrato_v(c_nome.left() + pad, c_nome, g_nome, this.token.text);
-                let c_cartella = tabella.cella(riga, 1, bordo);
+                let c_cartella = tabella.cella(riga, 2, bordo);
                 let g_cartella = galley_semplice(
                     ui,
                     cartella.clone().unwrap_or_default(),
@@ -299,7 +331,7 @@ impl Finestra {
                         this.token.muted,
                     );
                 // Size: mono, right-aligned in its cell.
-                let c_misura = tabella.cella(riga, 2, bordo);
+                let c_misura = tabella.cella(riga, 3, bordo);
                 let testo_misura = dimensione
                     .map(crate::texts::Catalog::formato_dimensione)
                     .unwrap_or_else(|| "\u{2014}".to_owned());
@@ -317,7 +349,7 @@ impl Finestra {
                 );
                 // The remove door: 32x32 at +12 of its cell, the
                 // 14 px stroke x inside.
-                let c_via = tabella.cella(riga, 3, bordo);
+                let c_via = tabella.cella(riga, 4, bordo);
                 let r_bottone = egui::Rect::from_min_size(
                     egui::pos2(c_via.left() + 12.0, c_via.center().y - 16.0),
                     egui::vec2(32.0, 32.0),
