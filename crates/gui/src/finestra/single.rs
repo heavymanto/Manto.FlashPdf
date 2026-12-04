@@ -806,286 +806,221 @@ impl Finestra {
         tabella: &Tabella,
         fondo_carta: f32,
     ) {
-        // The list scrollbar law (componenti::legge_barra_elenco):
-        // VISIBLE when the rows exceed the height, floating so the
-        // census cells keep the FULL card width (the wheel still
-        // scrolls - and now the eye finds the handle). Restored after.
-        let stile_barra = super::componenti::legge_barra_elenco(ui, self.token.faint);
-        egui::ScrollArea::vertical()
-            .id_salt("lista-documenti")
-            .animated(false)
-            .auto_shrink([false, false])
-            .scroll_bar_visibility(
-                eframe::egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
-            )
-            .max_height((fondo_carta - ui.cursor().top()).max(120.0))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                // The drag map (Sprint B): the visible rows with
-                // their rects and session indexes.
-                let mut mappa_righe: Vec<(usize, egui::Rect)> = Vec::new();
-                let mut rilascio = false;
-                for (k, riga) in righe.iter().enumerate() {
-                    let (rett, trascinata, rilasciata) = self.riga_single(ui, tabella, k, riga);
-                    mappa_righe.push((riga.indice, rett));
-                    if trascinata {
-                        self.trascina = Some(riga.indice);
-                    }
-                    rilascio |= rilasciata;
+        // The ONE grid (finestra::griglia): geometry, drag,
+        // separators, registration and scrollbar are its; the Single
+        // cells paint through the callback.
+        self.griglia(
+            ui,
+            "lista-documenti",
+            tabella,
+            righe,
+            fondo_carta,
+            0.0,
+            |elemento| elemento.indice,
+            |this, ui, elemento, riga| {
+                // The fallback row wears warnSoft (UNDER the
+                // separator, as it always did).
+                if elemento.motivo.is_some() {
+                    ui.painter().rect_filled(riga, 0.0, this.token.warn_soft);
                 }
-                // The drag speaks (Sprint B): the insertion line
-                // rides under the pointer and the drop commits the
-                // SESSION position of the boundary.
-                if let Some(da) = self.trascina {
-                    let puntatore = ui.input(|i| i.pointer.latest_pos());
-                    let premuto = ui.input(|i| i.pointer.primary_down());
-                    let mut bersaglio = None;
-                    if let Some(p) = puntatore {
-                        let mut linea = None;
-                        for (indice, riga) in &mappa_righe {
-                            if p.y < riga.center().y {
-                                bersaglio = Some(*indice);
-                                linea = Some(riga.top());
-                                break;
-                            }
-                        }
-                        if bersaglio.is_none()
-                            && let Some((ultimo, riga)) = mappa_righe.last()
-                        {
-                            bersaglio = Some(ultimo + 1);
-                            linea = Some(riga.bottom());
-                        }
-                        if let Some(y) = linea {
-                            let da_x = mappa_righe
-                                .first()
-                                .map(|(_, r)| r.left() + 18.0)
-                                .unwrap_or(0.0);
-                            let a_x = mappa_righe.last().map(|(_, r)| r.right()).unwrap_or(0.0);
-                            ui.painter().line_segment(
-                                [egui::pos2(da_x, y), egui::pos2(a_x, y)],
-                                egui::Stroke::new(2.0_f32, self.token.accent),
+            },
+            |this, ui, k, riga, bordo, elemento| {
+                let RigaLista {
+                    nome,
+                    cartella,
+                    stato,
+                    ms,
+                    motivo,
+                    errore,
+                    ..
+                } = elemento;
+                let caduta = motivo.is_some();
+                let convertendo = matches!(stato, crate::core::RowStatus::Working);
+                let fallita = matches!(stato, crate::core::RowStatus::Failed(_));
+                let pad = tabella.pad;
+                let id = tabella.id_riga(k);
+                let c_doc = tabella.cella(riga, 0, bordo);
+                let c_stato = tabella.cella(riga, 1, bordo);
+                let c_tempo = tabella.cella(riga, 2, bordo);
+                let c_motivo = tabella.cella(riga, 3, bordo);
+                let largo_doc = c_doc.width() - 2.0 * pad;
+                let largo_motivo = c_motivo.width() - 2.0 * pad;
+                // The galleys first (the helpers borrow the ui - the
+                // painter comes after).
+                let gallea_nome = galley_con_puntini(
+                    ui,
+                    nome.clone(),
+                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                    this.token.text,
+                    largo_doc,
+                );
+                let gallea_percorso = cartella.clone().map(|c| {
+                    galley_con_puntini_in_mezzo(
+                        ui,
+                        c,
+                        egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                        this.token.muted,
+                        largo_doc,
+                    )
+                });
+                let colore_stato = if fallita {
+                    this.token.danger
+                } else if caduta {
+                    this.token.warn
+                } else if matches!(stato, crate::core::RowStatus::Done) {
+                    this.token.ok
+                } else if convertendo {
+                    this.token.accent
+                } else {
+                    this.token.muted
+                };
+                let gallea_stato = galley_semplice(
+                    ui,
+                    this.tr.row_status(stato).to_owned(),
+                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                    colore_stato,
+                );
+                // The reason cell speaks THREE languages (the user's
+                // review, 1 dic 2026): the typed failure in danger, the
+                // fallback feature in warn, the dash elsewhere.
+                let (testo_motivo, colore_motivo) = if let Some(errore) = errore {
+                    (errore.clone(), this.token.danger)
+                } else if let Some(m) = motivo {
+                    let funzione = m
+                        .split(',')
+                        .next()
+                        .unwrap_or(m)
+                        .split('@')
+                        .next()
+                        .unwrap_or(m);
+                    (this.tr.list_fallback_reason(funzione), this.token.warn)
+                } else {
+                    ("-".to_owned(), this.token.faint)
+                };
+                let gallea_motivo = galley_con_puntini(
+                    ui,
+                    testo_motivo,
+                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                    colore_motivo,
+                    largo_motivo.max(60.0),
+                );
+                let (testo_tempo, colore_tempo) = if let Some(ms) = ms {
+                    (format!("{:.1} ms", *ms as f64), this.token.text)
+                } else if convertendo {
+                    (".".to_owned(), this.token.faint)
+                } else {
+                    ("-".to_owned(), this.token.faint)
+                };
+                let gallea_tempo = galley_semplice(
+                    ui,
+                    testo_tempo,
+                    egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                    colore_tempo,
+                );
+                let pittore = ui.painter();
+                let registra = crate::finestra::registro::registra;
+                // Document: name and folder, 16 + 15 centered.
+                registra(&format!("{id}.1"), c_doc);
+                let y_nome = c_doc.center().y - 15.5;
+                let r_nome = egui::Rect::from_min_size(
+                    egui::pos2(c_doc.left() + pad, y_nome),
+                    egui::vec2(largo_doc, 16.0),
+                );
+                let r_percorso = egui::Rect::from_min_size(
+                    egui::pos2(c_doc.left() + pad, y_nome + 16.0),
+                    egui::vec2(largo_doc, 15.0),
+                );
+                registra(&format!("{id}.1.1"), r_nome);
+                registra(&format!("{id}.1.2"), r_percorso);
+                pittore.galley(r_nome.min, gallea_nome, this.token.text);
+                if let Some(gallea_percorso) = gallea_percorso {
+                    pittore.galley(r_percorso.min, gallea_percorso, this.token.muted);
+                }
+                // Status: the dot (or the spinner) and the word.
+                let y_stato = c_stato.center().y - 8.0;
+                let x_stato = c_stato.left() + pad;
+                let (largo_segno, r_segno) = if convertendo {
+                    (
+                        18.0,
+                        egui::Rect::from_min_size(
+                            egui::pos2(x_stato, y_stato + 2.0),
+                            egui::vec2(12.0, 12.0),
+                        ),
+                    )
+                } else {
+                    (
+                        13.0,
+                        egui::Rect::from_min_size(
+                            egui::pos2(x_stato, y_stato + 4.5),
+                            egui::vec2(7.0, 7.0),
+                        ),
+                    )
+                };
+                registra(
+                    &format!("{id}.2"),
+                    egui::Rect::from_min_size(
+                        egui::pos2(x_stato, y_stato),
+                        egui::vec2(largo_segno + gallea_stato.size().x, 16.0),
+                    ),
+                );
+                registra(&format!("{id}.2.1"), r_segno);
+                if convertendo {
+                    // The spinner speaks a rotating arc (the repaint
+                    // keeps it alive).
+                    ui.ctx().request_repaint();
+                    let centro = r_segno.center();
+                    let inizio = ui.ctx().input(|i| i.time) as f32 * 4.0;
+                    let mut precedente: Option<egui::Pos2> = None;
+                    for passo in 0..=10 {
+                        let angolo = inizio + (passo as f32 / 10.0) * 4.4;
+                        let punto = egui::pos2(
+                            centro.x + angolo.cos() * 5.0,
+                            centro.y + angolo.sin() * 5.0,
+                        );
+                        if let Some(prima) = precedente {
+                            pittore.line_segment(
+                                [prima, punto],
+                                egui::Stroke::new(1.6_f32, colore_stato),
                             );
                         }
+                        precedente = Some(punto);
                     }
-                    if rilascio || !premuto {
-                        if let Some(a) = bersaglio {
-                            self.trascina_riga(da, a);
-                        }
-                        self.trascina = None;
-                    }
+                } else if matches!(
+                    stato,
+                    crate::core::RowStatus::Pending | crate::core::RowStatus::Skipped
+                ) {
+                    // The queued dot speaks hollow (the census borders
+                    // it).
+                    pittore.circle_stroke(
+                        r_segno.center(),
+                        3.5,
+                        egui::Stroke::new(1.0_f32, this.token.muted),
+                    );
+                } else {
+                    pittore.circle_filled(r_segno.center(), 3.5, colore_stato);
                 }
-            });
-        super::componenti::ripristina_barra_elenco(ui, stile_barra);
-    }
-
-    /// One row of the Single screen list: name and folder, status,
-    /// time, reason (census 2.2.1.2.(k+2) and its four cells).
-    /// Returns its rect and whether a drag rides or releases on it
-    /// (Sprint B).
-    fn riga_single(
-        &mut self,
-        ui: &mut egui::Ui,
-        tabella: &Tabella,
-        k: usize,
-        riga: &RigaLista,
-    ) -> (egui::Rect, bool, bool) {
-        let RigaLista {
-            nome,
-            cartella,
-            stato,
-            ms,
-            motivo,
-            errore,
-            ..
-        } = riga;
-        let caduta = motivo.is_some();
-        let convertendo = matches!(stato, crate::core::RowStatus::Working);
-        let fallita = matches!(stato, crate::core::RowStatus::Failed(_));
-        let (rett_riga, risposta) = ui.allocate_exact_size(
-            egui::vec2(tabella.largo, tabella.alta_riga),
-            egui::Sense::click_and_drag(),
+                pittore.testo_centrato_v(
+                    x_stato + largo_segno,
+                    c_stato,
+                    gallea_stato,
+                    colore_stato,
+                );
+                // Time: the full cell, mono, right-aligned.
+                registra(&format!("{id}.3"), c_tempo);
+                pittore.testo_centrato_v(
+                    c_tempo.right() - pad - gallea_tempo.size().x,
+                    c_tempo,
+                    gallea_tempo,
+                    colore_tempo,
+                );
+                // Reason: the warn word, the danger error or the faint dash.
+                let r_motivo = egui::Rect::from_min_size(
+                    egui::pos2(c_motivo.left() + pad, c_motivo.center().y - 8.0),
+                    egui::vec2(largo_motivo, 16.0),
+                );
+                registra(&format!("{id}.4"), r_motivo);
+                pittore.testo_centrato_v(r_motivo.left(), c_motivo, gallea_motivo, colore_motivo);
+            },
         );
-        let trascinata = risposta.dragged();
-        let rilasciata = risposta.drag_stopped();
-        let bordo = k > 0;
-        let pad = tabella.pad;
-        let id = tabella.id_riga(k);
-        let c_doc = tabella.cella(rett_riga, 0, bordo);
-        let c_stato = tabella.cella(rett_riga, 1, bordo);
-        let c_tempo = tabella.cella(rett_riga, 2, bordo);
-        let c_motivo = tabella.cella(rett_riga, 3, bordo);
-        let largo_doc = c_doc.width() - 2.0 * pad;
-        let largo_motivo = c_motivo.width() - 2.0 * pad;
-        // The galleys first (the helpers borrow the ui - the
-        // painter comes after).
-        let gallea_nome = galley_con_puntini(
-            ui,
-            nome.clone(),
-            egui::FontId::new(13.0, egui::FontFamily::Proportional),
-            self.token.text,
-            largo_doc,
-        );
-        let gallea_percorso = cartella.clone().map(|c| {
-            galley_con_puntini_in_mezzo(
-                ui,
-                c,
-                egui::FontId::new(12.0, egui::FontFamily::Proportional),
-                self.token.muted,
-                largo_doc,
-            )
-        });
-        let colore_stato = if fallita {
-            self.token.danger
-        } else if caduta {
-            self.token.warn
-        } else if matches!(stato, crate::core::RowStatus::Done) {
-            self.token.ok
-        } else if convertendo {
-            self.token.accent
-        } else {
-            self.token.muted
-        };
-        let gallea_stato = galley_semplice(
-            ui,
-            self.tr.row_status(stato).to_owned(),
-            egui::FontId::new(13.0, egui::FontFamily::Proportional),
-            colore_stato,
-        );
-        // The reason cell speaks THREE languages (the user's
-        // review, 1 dic 2026): the typed failure in danger, the
-        // fallback feature in warn, the dash elsewhere.
-        let (testo_motivo, colore_motivo) = if let Some(errore) = errore {
-            (errore.clone(), self.token.danger)
-        } else if let Some(m) = motivo {
-            let funzione = m
-                .split(',')
-                .next()
-                .unwrap_or(m)
-                .split('@')
-                .next()
-                .unwrap_or(m);
-            (self.tr.list_fallback_reason(funzione), self.token.warn)
-        } else {
-            ("-".to_owned(), self.token.faint)
-        };
-        let gallea_motivo = galley_con_puntini(
-            ui,
-            testo_motivo,
-            egui::FontId::new(13.0, egui::FontFamily::Proportional),
-            colore_motivo,
-            largo_motivo.max(60.0),
-        );
-        let (testo_tempo, colore_tempo) = if let Some(ms) = ms {
-            (format!("{:.1} ms", *ms as f64), self.token.text)
-        } else if convertendo {
-            (".".to_owned(), self.token.faint)
-        } else {
-            ("-".to_owned(), self.token.faint)
-        };
-        let gallea_tempo = galley_semplice(
-            ui,
-            testo_tempo,
-            egui::FontId::new(12.0, egui::FontFamily::Monospace),
-            colore_tempo,
-        );
-        // The fallback row wears warnSoft, then the separator.
-        if caduta {
-            ui.painter()
-                .rect_filled(rett_riga, 0.0, self.token.warn_soft);
-        }
-        if bordo {
-            self.separatore_riga(ui, rett_riga);
-        }
-        let pittore = ui.painter();
-        let registra = crate::finestra::registro::registra;
-        registra(&id, rett_riga);
-        // Document: name and folder, 16 + 15 centered.
-        registra(&format!("{id}.1"), c_doc);
-        let y_nome = c_doc.center().y - 15.5;
-        let r_nome = egui::Rect::from_min_size(
-            egui::pos2(c_doc.left() + pad, y_nome),
-            egui::vec2(largo_doc, 16.0),
-        );
-        let r_percorso = egui::Rect::from_min_size(
-            egui::pos2(c_doc.left() + pad, y_nome + 16.0),
-            egui::vec2(largo_doc, 15.0),
-        );
-        registra(&format!("{id}.1.1"), r_nome);
-        registra(&format!("{id}.1.2"), r_percorso);
-        pittore.galley(r_nome.min, gallea_nome, self.token.text);
-        if let Some(gallea_percorso) = gallea_percorso {
-            pittore.galley(r_percorso.min, gallea_percorso, self.token.muted);
-        }
-        // Status: the dot (or the spinner) and the word.
-        let y_stato = c_stato.center().y - 8.0;
-        let x_stato = c_stato.left() + pad;
-        let (largo_segno, r_segno) = if convertendo {
-            (
-                18.0,
-                egui::Rect::from_min_size(
-                    egui::pos2(x_stato, y_stato + 2.0),
-                    egui::vec2(12.0, 12.0),
-                ),
-            )
-        } else {
-            (
-                13.0,
-                egui::Rect::from_min_size(egui::pos2(x_stato, y_stato + 4.5), egui::vec2(7.0, 7.0)),
-            )
-        };
-        registra(
-            &format!("{id}.2"),
-            egui::Rect::from_min_size(
-                egui::pos2(x_stato, y_stato),
-                egui::vec2(largo_segno + gallea_stato.size().x, 16.0),
-            ),
-        );
-        registra(&format!("{id}.2.1"), r_segno);
-        if convertendo {
-            // The spinner speaks a rotating arc (the repaint keeps
-            // it alive).
-            ui.ctx().request_repaint();
-            let centro = r_segno.center();
-            let inizio = ui.ctx().input(|i| i.time) as f32 * 4.0;
-            let mut precedente: Option<egui::Pos2> = None;
-            for passo in 0..=10 {
-                let angolo = inizio + (passo as f32 / 10.0) * 4.4;
-                let punto =
-                    egui::pos2(centro.x + angolo.cos() * 5.0, centro.y + angolo.sin() * 5.0);
-                if let Some(prima) = precedente {
-                    pittore.line_segment([prima, punto], egui::Stroke::new(1.6_f32, colore_stato));
-                }
-                precedente = Some(punto);
-            }
-        } else if matches!(
-            stato,
-            crate::core::RowStatus::Pending | crate::core::RowStatus::Skipped
-        ) {
-            // The queued dot speaks hollow (the census borders it).
-            pittore.circle_stroke(
-                r_segno.center(),
-                3.5,
-                egui::Stroke::new(1.0_f32, self.token.muted),
-            );
-        } else {
-            pittore.circle_filled(r_segno.center(), 3.5, colore_stato);
-        }
-        pittore.testo_centrato_v(x_stato + largo_segno, c_stato, gallea_stato, colore_stato);
-        // Time: the full cell, mono, right-aligned.
-        registra(&format!("{id}.3"), c_tempo);
-        pittore.testo_centrato_v(
-            c_tempo.right() - pad - gallea_tempo.size().x,
-            c_tempo,
-            gallea_tempo,
-            colore_tempo,
-        );
-        // Reason: the warn word, the danger error or the faint dash.
-        let r_motivo = egui::Rect::from_min_size(
-            egui::pos2(c_motivo.left() + pad, c_motivo.center().y - 8.0),
-            egui::vec2(largo_motivo, 16.0),
-        );
-        registra(&format!("{id}.4"), r_motivo);
-        pittore.testo_centrato_v(r_motivo.left(), c_motivo, gallea_motivo, colore_motivo);
-        (rett_riga, trascinata, rilasciata)
     }
 }

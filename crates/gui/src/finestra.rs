@@ -79,6 +79,7 @@ mod conversione;
 mod dialoghi;
 mod documenti;
 mod giro;
+mod griglia;
 mod navigazione;
 mod pannello;
 mod report;

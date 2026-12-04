@@ -246,177 +246,104 @@ impl Finestra {
         fondo_carta: f32,
         da_rimuovere: &mut Option<usize>,
     ) {
-        // The list scrollbar law (componenti::legge_barra_elenco):
-        // VISIBLE when the rows exceed the height, floating so the
-        // census width of the cells never moves. Restored after.
-        let stile_barra = super::componenti::legge_barra_elenco(ui, self.token.faint);
-        egui::ScrollArea::vertical()
-            .id_salt("revisione-documenti")
-            .animated(false)
-            .auto_shrink([false, false])
-            .scroll_bar_visibility(
-                eframe::egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
-            )
-            .max_height((fondo_carta - 46.0 - ui.cursor().top()).max(120.0))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                // The drag map (Sprint B): every painted row with its
-                // rect and its SESSION index - the drop target speaks
-                // session positions, so a filtered list still drags
-                // to the right place.
-                let mut mappa_righe: Vec<(usize, egui::Rect)> = Vec::new();
-                let mut rilascio: Option<usize> = None;
-                for (k, (indice, nome, cartella, dimensione)) in righe.iter().enumerate() {
-                    let (riga, risposta) = ui.allocate_exact_size(
-                        egui::vec2(tabella.largo, tabella.alta_riga),
-                        egui::Sense::click_and_drag(),
+        // The ONE grid (finestra::griglia): geometry, drag,
+        // separators, registration and scrollbar are its; the 1b
+        // cells paint through the callback.
+        self.griglia(
+            ui,
+            "revisione-documenti",
+            tabella,
+            righe,
+            fondo_carta,
+            46.0,
+            |elemento| elemento.0,
+            |_this, _ui, _elemento, _riga| {},
+            |this, ui, k, riga, bordo, elemento| {
+                let (indice, nome, cartella, dimensione) = elemento;
+                let pad = tabella.pad;
+                // Name and folder: clipped to their cells.
+                let c_nome = tabella.cella(riga, 0, bordo);
+                let g_nome = galley_semplice(
+                    ui,
+                    nome.clone(),
+                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                    this.token.text,
+                );
+                let r_nome = egui::Rect::from_min_size(
+                    egui::pos2(c_nome.left() + pad, c_nome.center().y - 8.0),
+                    egui::vec2(g_nome.size().x.min(c_nome.width() - 2.0 * pad), 16.0),
+                );
+                ui.painter()
+                    .with_clip_rect(c_nome.shrink2(egui::vec2(pad, 0.0)))
+                    .testo_centrato_v(c_nome.left() + pad, c_nome, g_nome, this.token.text);
+                let c_cartella = tabella.cella(riga, 1, bordo);
+                let g_cartella = galley_semplice(
+                    ui,
+                    cartella.clone().unwrap_or_default(),
+                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                    this.token.muted,
+                );
+                let r_cartella = egui::Rect::from_min_size(
+                    egui::pos2(c_cartella.left() + pad, c_cartella.center().y - 8.0),
+                    egui::vec2(
+                        g_cartella.size().x.min(c_cartella.width() - 2.0 * pad),
+                        16.0,
+                    ),
+                );
+                ui.painter()
+                    .with_clip_rect(c_cartella.shrink2(egui::vec2(pad, 0.0)))
+                    .testo_centrato_v(
+                        c_cartella.left() + pad,
+                        c_cartella,
+                        g_cartella,
+                        this.token.muted,
                     );
-                    mappa_righe.push((*indice, riga));
-                    // The drag of the row (Sprint B): while it moves
-                    // the window remembers the session index it
-                    // carries; the release speaks below.
-                    if risposta.dragged() {
-                        self.trascina = Some(*indice);
-                    }
-                    if risposta.drag_stopped() {
-                        rilascio = Some(*indice);
-                    }
-                    let bordo = k > 0;
-                    if bordo {
-                        self.separatore_riga(ui, riga);
-                    }
-                    let id = tabella.id_riga(k);
-                    let pad = tabella.pad;
-                    // Name and folder: clipped to their cells.
-                    let c_nome = tabella.cella(riga, 0, bordo);
-                    let g_nome = galley_semplice(
-                        ui,
-                        nome.clone(),
-                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                        self.token.text,
-                    );
-                    let r_nome = egui::Rect::from_min_size(
-                        egui::pos2(c_nome.left() + pad, c_nome.center().y - 8.0),
-                        egui::vec2(g_nome.size().x.min(c_nome.width() - 2.0 * pad), 16.0),
-                    );
-                    ui.painter()
-                        .with_clip_rect(c_nome.shrink2(egui::vec2(pad, 0.0)))
-                        .testo_centrato_v(c_nome.left() + pad, c_nome, g_nome, self.token.text);
-                    let c_cartella = tabella.cella(riga, 1, bordo);
-                    let g_cartella = galley_semplice(
-                        ui,
-                        cartella.clone().unwrap_or_default(),
-                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                        self.token.muted,
-                    );
-                    let r_cartella = egui::Rect::from_min_size(
-                        egui::pos2(c_cartella.left() + pad, c_cartella.center().y - 8.0),
-                        egui::vec2(
-                            g_cartella.size().x.min(c_cartella.width() - 2.0 * pad),
-                            16.0,
-                        ),
-                    );
-                    ui.painter()
-                        .with_clip_rect(c_cartella.shrink2(egui::vec2(pad, 0.0)))
-                        .testo_centrato_v(
-                            c_cartella.left() + pad,
-                            c_cartella,
-                            g_cartella,
-                            self.token.muted,
-                        );
-                    // Size: mono, right-aligned in its cell.
-                    let c_misura = tabella.cella(riga, 2, bordo);
-                    let testo_misura = dimensione
-                        .map(crate::texts::Catalog::formato_dimensione)
-                        .unwrap_or_else(|| "\u{2014}".to_owned());
-                    let g_misura = galley_semplice(
-                        ui,
-                        testo_misura,
-                        egui::FontId::new(12.0, egui::FontFamily::Monospace),
-                        self.token.muted,
-                    );
-                    ui.painter().testo_centrato_v(
-                        c_misura.right() - pad - g_misura.size().x,
-                        c_misura,
-                        g_misura,
-                        self.token.muted,
-                    );
-                    // The remove door: 32x32 at +12 of its cell, the
-                    // 14 px stroke x inside.
-                    let c_via = tabella.cella(riga, 3, bordo);
-                    let r_bottone = egui::Rect::from_min_size(
-                        egui::pos2(c_via.left() + 12.0, c_via.center().y - 16.0),
-                        egui::vec2(32.0, 32.0),
-                    );
-                    let r_icona =
-                        egui::Rect::from_center_size(r_bottone.center(), egui::vec2(14.0, 14.0));
-                    tratto::x(ui.painter(), r_icona, self.token.muted);
-                    if ui
-                        .interact(
-                            r_bottone,
-                            ui.id().with("rimuovi").with(k),
-                            egui::Sense::click(),
-                        )
-                        .on_hover_text(self.tr.remove_tip())
-                        .clicked()
-                    {
-                        *da_rimuovere = Some(*indice);
-                    }
-                    crate::finestra::registro::registra(&id, riga);
-                    crate::finestra::registro::registra(&format!("{id}.1"), r_nome);
-                    crate::finestra::registro::registra(&format!("{id}.2"), r_cartella);
-                    crate::finestra::registro::registra(&format!("{id}.3"), c_misura);
-                    crate::finestra::registro::registra(&format!("{id}.4"), r_bottone);
-                    crate::finestra::registro::registra(&format!("{id}.4.1"), r_icona);
+                // Size: mono, right-aligned in its cell.
+                let c_misura = tabella.cella(riga, 2, bordo);
+                let testo_misura = dimensione
+                    .map(crate::texts::Catalog::formato_dimensione)
+                    .unwrap_or_else(|| "\u{2014}".to_owned());
+                let g_misura = galley_semplice(
+                    ui,
+                    testo_misura,
+                    egui::FontId::new(12.0, egui::FontFamily::Monospace),
+                    this.token.muted,
+                );
+                ui.painter().testo_centrato_v(
+                    c_misura.right() - pad - g_misura.size().x,
+                    c_misura,
+                    g_misura,
+                    this.token.muted,
+                );
+                // The remove door: 32x32 at +12 of its cell, the
+                // 14 px stroke x inside.
+                let c_via = tabella.cella(riga, 3, bordo);
+                let r_bottone = egui::Rect::from_min_size(
+                    egui::pos2(c_via.left() + 12.0, c_via.center().y - 16.0),
+                    egui::vec2(32.0, 32.0),
+                );
+                let r_icona =
+                    egui::Rect::from_center_size(r_bottone.center(), egui::vec2(14.0, 14.0));
+                tratto::x(ui.painter(), r_icona, this.token.muted);
+                if ui
+                    .interact(
+                        r_bottone,
+                        ui.id().with("rimuovi").with(k),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_text(this.tr.remove_tip())
+                    .clicked()
+                {
+                    *da_rimuovere = Some(*indice);
                 }
-                // The drag speaks (Sprint B): while a row travels the
-                // insertion line rides under the pointer - between
-                // two visible rows, or past the last one - and the
-                // drop speaks the SESSION position of the boundary
-                // (a filtered list drags to the right place anyway).
-                if let Some(da) = self.trascina {
-                    let puntatore = ui.input(|i| i.pointer.latest_pos());
-                    let premuto = ui.input(|i| i.pointer.primary_down());
-                    let mut bersaglio = None;
-                    if let Some(p) = puntatore {
-                        let mut linea = None;
-                        for (indice, riga) in &mappa_righe {
-                            if p.y < riga.center().y {
-                                bersaglio = Some(*indice);
-                                linea = Some(riga.top());
-                                break;
-                            }
-                        }
-                        if bersaglio.is_none()
-                            && let Some((ultimo, riga)) = mappa_righe.last()
-                        {
-                            bersaglio = Some(ultimo + 1);
-                            linea = Some(riga.bottom());
-                        }
-                        if let Some(y) = linea {
-                            let da_x = mappa_righe
-                                .first()
-                                .map(|(_, r)| r.left() + 18.0)
-                                .unwrap_or(0.0);
-                            let a_x = mappa_righe.last().map(|(_, r)| r.right()).unwrap_or(0.0);
-                            ui.painter().line_segment(
-                                [egui::pos2(da_x, y), egui::pos2(a_x, y)],
-                                egui::Stroke::new(2.0_f32, self.token.accent),
-                            );
-                        }
-                    }
-                    // The release: a drag_stopped on a row, or the
-                    // button let go anywhere - the order commits and
-                    // the manual order takes over.
-                    if rilascio.is_some() || !premuto {
-                        if let Some(a) = bersaglio {
-                            self.trascina_riga(da, a);
-                        }
-                        self.trascina = None;
-                    }
-                }
-            });
-        super::componenti::ripristina_barra_elenco(ui, stile_barra);
+                let id = tabella.id_riga(k);
+                crate::finestra::registro::registra(&format!("{id}.1"), r_nome);
+                crate::finestra::registro::registra(&format!("{id}.2"), r_cartella);
+                crate::finestra::registro::registra(&format!("{id}.3"), c_misura);
+                crate::finestra::registro::registra(&format!("{id}.4"), r_bottone);
+                crate::finestra::registro::registra(&format!("{id}.4.1"), r_icona);
+            },
+        );
     }
 
     /// The header tools of the review card (Filter, Add more, Clear all), right-anchored (B1 law).
