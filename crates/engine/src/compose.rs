@@ -1468,8 +1468,7 @@ pub(crate) fn compose_document(
         .sections
         .iter()
         .map(|section| {
-            let page = &section.page;
-            // T22a (law L1): the equal grid - per-column width
+            let page = &section.page; // T22a (law L1): the equal grid - per-column width
             // `(filo - (N-1)*gap)/N`, the `w:space` gap, integer
             // division (the campaign references divide exactly; a
             // non-dividing filo floors - declared gap).
@@ -1497,6 +1496,22 @@ pub(crate) fn compose_document(
             }
         })
         .collect();
+    // N2-4 (law L-WT7, the L5-108 regression, probe
+    // `sonda_landscape.py`): a continuous section whose page FORMAT
+    // differs from the previous one - a `w:pgSz` change, the
+    // landscape rotations of the direzione-testo documents - BREAKS
+    // the page in the golden master. The engine degrades the break
+    // kind there; the layout never sees a page-format change on a
+    // continuous flow. (The first section's kind is inert.)
+    for (index, frame) in sections.iter_mut().enumerate().skip(1) {
+        let page = &document.sections[index].page;
+        let previous = &document.sections[index - 1].page;
+        if frame.break_kind == docx_model::SectionBreakKind::Continuous
+            && (page.width != previous.width || page.height != previous.height)
+        {
+            frame.break_kind = docx_model::SectionBreakKind::NextPage;
+        }
+    }
     // T22a: the wrap width of each section's body threads - the
     // per-column box for a multi-column section, the exact pre-T22a
     // arithmetic for a single column (byte-identity of the
