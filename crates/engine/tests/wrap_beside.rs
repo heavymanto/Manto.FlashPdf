@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the beside-wrap law end to end (campaign DOCX-NEW2,
+//! cause N2-1 stage B; laws L-W1..L-W4/L-W6 in
+//! `TMP\docx-new2\verbale-n2-1.md`, black-box evidence on the
+//! sample-files.com image-document and the synthetic probes
+//! S1-S11, no LibreOffice source read):
+//!
+//! - a `wp:wrapSquare` anchor (margin align right, paragraph
+//!   offset 0) DISCHARGES the `Feature::AnchoredImage` reason: the
+//!   image renders (collected for the absolute positioning) and the
+//!   lines of the anchor paragraph and the following ones break
+//!   against the narrowed thread - `img_left - distL` - while
+//!   their box vertically intersects the region, the full filo
+//!   after (L-W4);
+//! - a `wp:wrapTight` with the full-rect polygon behaves the same
+//!   (the measured sample);
+//! - a `wp:wrapTight` WITHOUT the polygon renders the image but
+//!   never narrows the text (the probe S3: LibreOffice lets the
+//!   text run through);
+//! - a `wp:wrapTopAndBottom` keeps its honest reason (the barrier
+//!   push is stage C).
+//!
+//! Fixture arithmetic (the probe face, 11 pt, after=0, line=276):
+//! A4 11906, margins 720 -> filo 10466. The figure: extent
+//! 1270000 x 1270000 EMU = 2000 x 2000 tw (100 x 100 pt), aligned
+//! right -> x0 = 720 + 10466 - 2000 = 9186; distL = 180 tw (9 pt)
+//! -> the narrow thread: left 720, width 9186 - 180 - 720 = 8286.
+//! The region [0, 2000] tw from the anchor paragraph top; the
+//! pitch 253 tw (A 176 + D 44 + extra 33) -> the lines with box
+//! top < 2000 are narrow (8 of them), the rest full.
+//!
+//! RED stage: runtime - the anchor branch still pushes the honest
+//! `Feature::AnchoredImage` for every non-None wrap, so the
+//! Convert decision and the narrowed boxes fail for the intended
+//! reason.
+
+mod support;
+
+use docx_model::Feature;
+use engine::{Composed, Engine, EngineOptions, FallbackDecision};
+
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, ttf};
+
+use mantoconvert_units::Twips;
+
+/// The fixture styles: the probe face at 11 pt, zero spacing (the
+/// first_line_indent.rs arithmetic).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
+            r#"</w:pPr></w:pPrDefault></w:docDefaults></w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// `n` six-letter words separated by single spaces.
+fn words(n: usize) -> String {
+    vec!["aaaaaa"; n].join(" ")
+}
+
+/// One anchor paragraph: the wrapped drawing run at the paragraph
+/// start, then a probe run carrying `text` (aligned right, the
+/// sample's p2 shape).
+fn wrap_paragraph(wrap_element: &str, dists: &str, text: &str) -> String {
+    wrap_paragraph_at(wrap_element, "<wp:align>right</wp:align>", dists, text)
+}
+
+/// A plain text paragraph (the region spans into it, L-W6).
+fn text_paragraph(text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr>"#,
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#,
+        ),
+        text = text,
+    )
+}
+
+/// The left-floated twin (the sample's p3 shape): align left,
+/// distR = 9 pt on the anchor.
+fn left_wrap_paragraph(wrap_element: &str, text: &str) -> String {
+    wrap_paragraph_at(wrap_element, "<wp:align>left</wp:align>", r#"distT="0" distB="0" distL="0" distR="114300""#, text)
+}
+
+/// The wrap paragraph with a caller-chosen H align.
+fn wrap_paragraph_at(wrap_element: &str, pos_h: &str, dists: &str, text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr>"#,
+            r#"<w:r><w:drawing>"#,
+            r#"<wp:anchor behindDoc="0" {dists} simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+            r#"<wp:simplePos x="0" y="0"/>"#,
+            r#"<wp:positionH relativeFrom="margin">{pos_h}</wp:positionH>"#,
+            r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>"#,
+            r#"<wp:extent cx="1270000" cy="1270000"/>"#,
+            r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+            r#"<wp:docPr id="2" name="Img 2"/>"#,
+            r#"{wrap_element}"#,
+            r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="2" name="p.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+            r#"<pic:blipFill><a:blip r:embed="{embed}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>"#,
+            r#"</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#,
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#,
+        ),
+        dists = dists,
+        pos_h = pos_h,
+        wrap_element = wrap_element,
+        embed = "rIdMedia1",
+        text = text,
+    )
+}
+
+/// The full-rect wrapPolygon of the measured sample.
+const POLY: &str = concat!(
+    r#"<wp:wrapTight wrapText="bothSides"><wp:wrapPolygon edited="0">"#,
+    r#"<wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/>"#,
+    r#"<wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/>"#,
+    r#"<wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrapTight>"#,
+);
+
+/// The 9 pt left distance of the sample's square (114300 EMU).
+const DISTS_9PT: &str = r#"distT="0" distB="0" distL="114300" distR="0""#;
+
+fn compose(dir: &TempDir, body: &str) -> Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(&DocxSpec {
+            extra_body: body.to_string(),
+            styles_xml: Some(styles()),
+            media: vec![(
+                "word/media/image1.png".to_string(),
+                flat_png(6, 3, 2, 0x7B),
+            )],
+            ..DocxSpec::a4(&[])
+        }),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The (x, glyph count) of the first run of every body line of
+/// page 0 - the render-level observable of the narrowed thread: a
+/// beside line on the RIGHT carries fewer words at the same left
+/// edge, a beside line on the LEFT moves the pen to the boundary.
+fn first_runs(composed: &Composed) -> Vec<(i32, usize)> {
+    composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| {
+            let run = &line.runs[0];
+            (run.x_tw.get(), run.glyphs.len())
+        })
+        .collect()
+}
+
+fn has_anchored_image_reason(composed: &Composed) -> bool {
+    match &composed.decision {
+        FallbackDecision::Convert => false,
+        FallbackDecision::Fallback(reasons) => reasons
+            .iter()
+            .any(|reason| matches!(reason.feature, Feature::AnchoredImage)),
+    }
+}
+
+#[test]
+fn a_square_wrapped_anchor_renders_and_narrows_the_beside_lines() {
+    let dir = TempDir::new("wrap-square");
+    let body = wrap_paragraph(
+        r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+        DISTS_9PT,
+        &words(150),
+    ) + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a square-wrapped anchor is no fallback reason"
+    );
+    assert!(!has_anchored_image_reason(&composed));
+
+    // The image renders, absolutely positioned: aligned right at
+    // the text edge, 2000 tw wide (L-W3).
+    let images = &composed.document.pages[0].anchored_images;
+    assert_eq!(images.len(), 1, "the wrapped image is collected");
+    assert_eq!(
+        images[0].x_tw,
+        Twips::new(9186),
+        "right edge at the filo: 720 + 10466 - 2000"
+    );
+    assert_eq!(images[0].width_tw, Twips::new(2000));
+
+    // The beside lines break against the narrowed thread (L-W4):
+    // width 8286 = 9186 - 180 - 720 fits 11 words (76 glyphs:
+    // 11*6 letters + 10 spaces); the full filo fits 14 (97
+    // glyphs). The pen stays at the left margin - the image is on
+    // the right.
+    let runs = first_runs(&composed);
+    assert!(
+        runs.len() > 12,
+        "the long text wraps into several lines: {:?}",
+        runs.len()
+    );
+    assert_eq!(
+        runs[0],
+        (720, 76),
+        "the anchor paragraph's first line is narrowed to 11 words"
+    );
+    assert_eq!(
+        runs[7],
+        (720, 76),
+        "the eighth line is still inside the region (top 1771 < 2000)"
+    );
+    assert_eq!(
+        runs[8],
+        (720, 97),
+        "the ninth line (top 2024 >= 2000) returns to the 14-word filo"
+    );
+    assert!(runs.iter().all(|&(x, _)| x == 720));
+}
+
+#[test]
+fn a_tight_wrapped_anchor_with_polygon_behaves_like_square() {
+    let dir = TempDir::new("wrap-tight");
+    let body = wrap_paragraph(POLY, DISTS_9PT, &words(150))
+        + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let runs = first_runs(&composed);
+    assert_eq!(runs[0], (720, 76), "the polygon tight narrows like square");
+    assert_eq!(
+        runs[8], (720, 97),
+        "and returns to the 14-word filo after the region"
+    );
+    assert_eq!(composed.document.pages[0].anchored_images.len(), 1);
+}
+
+#[test]
+fn a_left_wrapped_anchor_moves_the_pen_to_the_boundary() {
+    // The sample's p3 shape: tight LEFT, distR = 9 pt. The narrow
+    // thread starts at img right + dist = 2720 + 180 = 2900 (the
+    // pen observably moves), the width is the same 8286.
+    let dir = TempDir::new("wrap-left");
+    let body = left_wrap_paragraph(POLY, &words(150))
+        + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let runs = first_runs(&composed);
+    assert_eq!(
+        runs[0],
+        (2900, 76),
+        "the beside lines start at the image right edge + distR"
+    );
+    assert_eq!(
+        runs[8], (720, 97),
+        "after the region the pen returns to the left margin"
+    );
+    let images = &composed.document.pages[0].anchored_images;
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].x_tw, Twips::new(720), "aligned left at the filo");
+}
+
+#[test]
+fn a_tight_anchor_without_polygon_renders_but_never_narrows() {
+    // The probe S3 law: no polygon, no wrap - the text runs through
+    // at the full filo, the image still renders.
+    let dir = TempDir::new("wrap-tight-bare");
+    let body = wrap_paragraph(
+        r#"<wp:wrapTight wrapText="bothSides"/>"#,
+        DISTS_9PT,
+        &words(150),
+    ) + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    assert!(!has_anchored_image_reason(&composed));
+    assert_eq!(
+        composed.document.pages[0].anchored_images.len(),
+        1,
+        "the bare tight image still renders"
+    );
+    let runs = first_runs(&composed);
+    assert!(
+        runs.iter().all(|&(_, g)| g == 97 || g <= 97),
+        "every line carries the full-filo word count: {:?}",
+        &runs[..runs.len().min(3)]
+    );
+    assert_eq!(
+        runs[0], (720, 97),
+        "no line is narrowed without the polygon"
+    );
+}
+
+#[test]
+fn a_top_and_bottom_anchor_keeps_its_honest_reason() {
+    // The barrier push is stage C: until then the honest reason
+    // stays (the staging is pinned so the reason cannot vanish
+    // silently).
+    let dir = TempDir::new("wrap-topbot");
+    let body = wrap_paragraph(
+        r#"<wp:wrapTopAndBottom/>"#,
+        r#"distT="72000" distB="72000" distL="0" distR="0""#,
+        &words(150),
+    ) + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert!(
+        has_anchored_image_reason(&composed),
+        "topAndBottom stays honest until stage C"
+    );
+}
