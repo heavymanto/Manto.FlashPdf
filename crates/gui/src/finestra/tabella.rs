@@ -149,6 +149,12 @@ impl Finestra {
     /// Paint the header of `tabella`: the titles (12/500 muted) at the
     /// left padding, or right-aligned where `a_destra`; an optional
     /// fill and an optional bottom border, both inside the header.
+    /// The FIRST column is the name sorting (Sprint B): it paints
+    /// the direction chevron when a sorting speaks, and returns
+    /// `true` when the user clicks the cell - the caller answers
+    /// with the three-state cycle. The chevron rides AFTER the
+    /// census title (nothing pinned moves) and only speaks under a
+    /// sorting, so the census lanes never see it.
     pub(super) fn testata_tabella(
         &self,
         ui: &egui::Ui,
@@ -157,7 +163,7 @@ impl Finestra {
         a_destra: &[bool],
         fondo: Option<Color32>,
         bordo_sotto: bool,
-    ) {
+    ) -> bool {
         let rett = tabella.rett_testata();
         let pittore = ui.painter();
         if let Some(fondo) = fondo {
@@ -177,6 +183,7 @@ impl Finestra {
         };
         let id = tabella.id_testata();
         crate::finestra::registro::registra(&id, rett);
+        let mut clic = false;
         for (c, titolo) in titoli.iter().enumerate() {
             let cella = egui::Rect::from_min_size(
                 egui::pos2(rett.left() + tabella.x[c], rett.top()),
@@ -194,10 +201,35 @@ impl Finestra {
                 } else {
                     cella.left() + tabella.pad
                 };
+                let largo_gallea = gallea.size().x;
                 pittore.testo_centrato_v(x, cella, gallea, self.token.muted);
+                // The sorting chevron of the first column (Sprint B).
+                if c == 0 && self.ordinamento != Ordinamento::Aggiunta {
+                    let freccia = egui::Rect::from_min_size(
+                        egui::pos2(x + largo_gallea + 6.0, cella.center().y - 5.0),
+                        egui::vec2(10.0, 10.0),
+                    );
+                    if self.ordinamento == Ordinamento::Crescente {
+                        tratto::chevron_su(pittore, freccia, self.token.muted);
+                    } else {
+                        tratto::chevron_giu(pittore, freccia, self.token.muted);
+                    }
+                }
+                if c == 0 {
+                    // The clickable sorting cell (Sprint B): the whole
+                    // first column header answers the pointer.
+                    clic = ui
+                        .interact(
+                            cella,
+                            egui::Id::new("testata-documento"),
+                            egui::Sense::click(),
+                        )
+                        .clicked();
+                }
             }
             crate::finestra::registro::registra(&format!("{id}.{}", c + 1), cella);
         }
+        clic
     }
 
     /// The top separator of a row (every row but the first), inside

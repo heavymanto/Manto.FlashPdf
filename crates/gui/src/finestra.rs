@@ -136,6 +136,20 @@ pub enum PassoManuale {
     Revisione,
 }
 
+/// The name sorting of the list (Sprint B): the three states of the
+/// Document header click. A drag takes the order back to `Aggiunta`
+/// - the manual order rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Ordinamento {
+    /// The order the documents arrived in (and any manual drag).
+    #[default]
+    Aggiunta,
+    /// By file name, ascending, natural (doc-2 before doc-10).
+    Crescente,
+    /// By file name, descending.
+    Decrescente,
+}
+
 /// The screen the wizard shows (UX05 §5): the derived phase plus the
 /// manual override and the skip law, all in one place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -335,6 +349,13 @@ pub struct Finestra {
     /// pill speaks. At the end of a run with fallbacks it passes to
     /// Fallback by itself.
     filtro_stato: FiltroStato,
+    /// The name sorting of the list (Sprint B): the three states of
+    /// the Document header click - add order, ascending, descending.
+    /// A drag takes the order back to manual (`Aggiunta`).
+    ordinamento: Ordinamento,
+    /// The row a drag is carrying (Sprint B): the index of the row
+    /// in the SESSION order, `None` at rest.
+    trascina: Option<usize>,
     /// The `Clear destination folder first` flag (§8.1): it refuses
     /// to stay on while the PDFs are saved next to their documents.
     pulisce_destinazione: bool,
@@ -511,6 +532,8 @@ impl Finestra {
             toast_da: None,
             toast_fisso: false,
             filtro_stato: FiltroStato::All,
+            ordinamento: Ordinamento::Aggiunta,
+            trascina: None,
             pulisce_destinazione: false,
             passo_manuale: None,
             soglia_passo_2_ms: SOGLIA_PASSO_2_MS,
@@ -675,6 +698,10 @@ struct RigaLista {
     /// user's review, 1 dic 2026: «perché i failed non hanno una
     /// descrizione del motivo?»).
     errore: Option<String>,
+    /// The SESSION index of the row (Sprint B): the drag target
+    /// speaks session positions, so a filtered list still drops to
+    /// the right place.
+    indice: usize,
 }
 
 /// The fallback reasons grouped by feature (UX07 §5.4): how many

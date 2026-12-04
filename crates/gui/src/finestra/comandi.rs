@@ -104,6 +104,42 @@ impl Finestra {
         self.filtro_stato = filtro;
     }
 
+    /// The Document header click (Sprint B): the three states of the
+    /// name sorting - ascending, descending, back to the add order.
+    /// The session physically reorders (the plan follows: with One
+    /// merged PDF the list order IS the page order), so what the
+    /// user sees is what the merge does.
+    pub fn clic_intestazione_documento(&mut self) {
+        self.ordinamento = match self.ordinamento {
+            Ordinamento::Aggiunta => {
+                self.session.ordina_per_nome(true);
+                Ordinamento::Crescente
+            }
+            Ordinamento::Crescente => {
+                self.session.ordina_per_nome(false);
+                Ordinamento::Decrescente
+            }
+            Ordinamento::Decrescente => {
+                self.session.ordina_per_aggiunta();
+                Ordinamento::Aggiunta
+            }
+        };
+    }
+
+    /// A row drag ends (Sprint B): the row moves to its new place and
+    /// the MANUAL order takes over - any name sorting switches off,
+    /// from here the user commands.
+    pub fn trascina_riga(&mut self, da: usize, a: usize) {
+        self.session.riordina(da, a);
+        self.ordinamento = Ordinamento::Aggiunta;
+    }
+
+    /// The name sorting the list speaks (Sprint B): the arrow of the
+    /// Document header.
+    pub fn ordinamento(&self) -> Ordinamento {
+        self.ordinamento
+    }
+
     /// Chooses the `Clear destination folder first` flag (§8.1): the
     /// door REFUSES to stay on while the PDFs are saved next to their
     /// documents - a separate destination folder is required. The

@@ -149,7 +149,10 @@ impl Finestra {
                     34.0,
                     40.0,
                 );
-                self.testata_tabella(
+                // The Document header answers the sorting cycle
+                // (Sprint B); the chevron paints only under a
+                // sorting, so the census lanes never see it.
+                let clic_ordinamento = self.testata_tabella(
                     ui,
                     &tabella,
                     &[
@@ -162,6 +165,9 @@ impl Finestra {
                     None,
                     true,
                 );
+                if clic_ordinamento {
+                    self.clic_intestazione_documento();
+                }
                 // The degenerate Remove text node of the census.
                 crate::finestra::registro::registra(
                     &format!("{}.4", tabella.id_testata()),
@@ -254,11 +260,27 @@ impl Finestra {
             .max_height((fondo_carta - 46.0 - ui.cursor().top()).max(120.0))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
+                // The drag map (Sprint B): every painted row with its
+                // rect and its SESSION index - the drop target speaks
+                // session positions, so a filtered list still drags
+                // to the right place.
+                let mut mappa_righe: Vec<(usize, egui::Rect)> = Vec::new();
+                let mut rilascio: Option<usize> = None;
                 for (k, (indice, nome, cartella, dimensione)) in righe.iter().enumerate() {
-                    let (riga, _) = ui.allocate_exact_size(
+                    let (riga, risposta) = ui.allocate_exact_size(
                         egui::vec2(tabella.largo, tabella.alta_riga),
-                        egui::Sense::hover(),
+                        egui::Sense::click_and_drag(),
                     );
+                    mappa_righe.push((*indice, riga));
+                    // The drag of the row (Sprint B): while it moves
+                    // the window remembers the session index it
+                    // carries; the release speaks below.
+                    if risposta.dragged() {
+                        self.trascina = Some(*indice);
+                    }
+                    if risposta.drag_stopped() {
+                        rilascio = Some(*indice);
+                    }
                     let bordo = k > 0;
                     if bordo {
                         self.separatore_riga(ui, riga);
@@ -346,6 +368,52 @@ impl Finestra {
                     crate::finestra::registro::registra(&format!("{id}.3"), c_misura);
                     crate::finestra::registro::registra(&format!("{id}.4"), r_bottone);
                     crate::finestra::registro::registra(&format!("{id}.4.1"), r_icona);
+                }
+                // The drag speaks (Sprint B): while a row travels the
+                // insertion line rides under the pointer - between
+                // two visible rows, or past the last one - and the
+                // drop speaks the SESSION position of the boundary
+                // (a filtered list drags to the right place anyway).
+                if let Some(da) = self.trascina {
+                    let puntatore = ui.input(|i| i.pointer.latest_pos());
+                    let premuto = ui.input(|i| i.pointer.primary_down());
+                    let mut bersaglio = None;
+                    if let Some(p) = puntatore {
+                        let mut linea = None;
+                        for (indice, riga) in &mappa_righe {
+                            if p.y < riga.center().y {
+                                bersaglio = Some(*indice);
+                                linea = Some(riga.top());
+                                break;
+                            }
+                        }
+                        if bersaglio.is_none()
+                            && let Some((ultimo, riga)) = mappa_righe.last()
+                        {
+                            bersaglio = Some(ultimo + 1);
+                            linea = Some(riga.bottom());
+                        }
+                        if let Some(y) = linea {
+                            let da_x = mappa_righe
+                                .first()
+                                .map(|(_, r)| r.left() + 18.0)
+                                .unwrap_or(0.0);
+                            let a_x = mappa_righe.last().map(|(_, r)| r.right()).unwrap_or(0.0);
+                            ui.painter().line_segment(
+                                [egui::pos2(da_x, y), egui::pos2(a_x, y)],
+                                egui::Stroke::new(2.0_f32, self.token.accent),
+                            );
+                        }
+                    }
+                    // The release: a drag_stopped on a row, or the
+                    // button let go anywhere - the order commits and
+                    // the manual order takes over.
+                    if rilascio.is_some() || !premuto {
+                        if let Some(a) = bersaglio {
+                            self.trascina_riga(da, a);
+                        }
+                        self.trascina = None;
+                    }
                 }
             });
         super::componenti::ripristina_barra_elenco(ui, stile_barra);

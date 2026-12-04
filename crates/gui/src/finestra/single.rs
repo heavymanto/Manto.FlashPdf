@@ -73,6 +73,7 @@ impl Finestra {
                     crate::core::RowStatus::Failed(messaggio) => Some(messaggio.clone()),
                     _ => None,
                 },
+                indice: i,
             })
             .collect();
         let fondo_carta = ui.max_rect().bottom();
@@ -355,7 +356,9 @@ impl Finestra {
                     34.0,
                     50.0,
                 );
-                self.testata_tabella(
+                // The Document header answers the sorting cycle
+                // (Sprint B).
+                let clic_ordinamento = self.testata_tabella(
                     ui,
                     &tabella,
                     &[
@@ -368,6 +371,9 @@ impl Finestra {
                     Some(self.token.field),
                     false,
                 );
+                if clic_ordinamento {
+                    self.clic_intestazione_documento();
+                }
                 crate::finestra::registro::registra(
                     "2.2.1.2",
                     tabella.rett_visibile(righe.len(), fondo_carta),
@@ -815,8 +821,58 @@ impl Finestra {
             .max_height((fondo_carta - ui.cursor().top()).max(120.0))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
+                // The drag map (Sprint B): the visible rows with
+                // their rects and session indexes.
+                let mut mappa_righe: Vec<(usize, egui::Rect)> = Vec::new();
+                let mut rilascio = false;
                 for (k, riga) in righe.iter().enumerate() {
-                    self.riga_single(ui, tabella, k, riga);
+                    let (rett, trascinata, rilasciata) = self.riga_single(ui, tabella, k, riga);
+                    mappa_righe.push((riga.indice, rett));
+                    if trascinata {
+                        self.trascina = Some(riga.indice);
+                    }
+                    rilascio |= rilasciata;
+                }
+                // The drag speaks (Sprint B): the insertion line
+                // rides under the pointer and the drop commits the
+                // SESSION position of the boundary.
+                if let Some(da) = self.trascina {
+                    let puntatore = ui.input(|i| i.pointer.latest_pos());
+                    let premuto = ui.input(|i| i.pointer.primary_down());
+                    let mut bersaglio = None;
+                    if let Some(p) = puntatore {
+                        let mut linea = None;
+                        for (indice, riga) in &mappa_righe {
+                            if p.y < riga.center().y {
+                                bersaglio = Some(*indice);
+                                linea = Some(riga.top());
+                                break;
+                            }
+                        }
+                        if bersaglio.is_none()
+                            && let Some((ultimo, riga)) = mappa_righe.last()
+                        {
+                            bersaglio = Some(ultimo + 1);
+                            linea = Some(riga.bottom());
+                        }
+                        if let Some(y) = linea {
+                            let da_x = mappa_righe
+                                .first()
+                                .map(|(_, r)| r.left() + 18.0)
+                                .unwrap_or(0.0);
+                            let a_x = mappa_righe.last().map(|(_, r)| r.right()).unwrap_or(0.0);
+                            ui.painter().line_segment(
+                                [egui::pos2(da_x, y), egui::pos2(a_x, y)],
+                                egui::Stroke::new(2.0_f32, self.token.accent),
+                            );
+                        }
+                    }
+                    if rilascio || !premuto {
+                        if let Some(a) = bersaglio {
+                            self.trascina_riga(da, a);
+                        }
+                        self.trascina = None;
+                    }
                 }
             });
         super::componenti::ripristina_barra_elenco(ui, stile_barra);
@@ -824,7 +880,15 @@ impl Finestra {
 
     /// One row of the Single screen list: name and folder, status,
     /// time, reason (census 2.2.1.2.(k+2) and its four cells).
-    fn riga_single(&mut self, ui: &mut egui::Ui, tabella: &Tabella, k: usize, riga: &RigaLista) {
+    /// Returns its rect and whether a drag rides or releases on it
+    /// (Sprint B).
+    fn riga_single(
+        &mut self,
+        ui: &mut egui::Ui,
+        tabella: &Tabella,
+        k: usize,
+        riga: &RigaLista,
+    ) -> (egui::Rect, bool, bool) {
         let RigaLista {
             nome,
             cartella,
@@ -832,14 +896,17 @@ impl Finestra {
             ms,
             motivo,
             errore,
+            ..
         } = riga;
         let caduta = motivo.is_some();
         let convertendo = matches!(stato, crate::core::RowStatus::Working);
         let fallita = matches!(stato, crate::core::RowStatus::Failed(_));
-        let (rett_riga, _) = ui.allocate_exact_size(
+        let (rett_riga, risposta) = ui.allocate_exact_size(
             egui::vec2(tabella.largo, tabella.alta_riga),
-            egui::Sense::hover(),
+            egui::Sense::click_and_drag(),
         );
+        let trascinata = risposta.dragged();
+        let rilasciata = risposta.drag_stopped();
         let bordo = k > 0;
         let pad = tabella.pad;
         let id = tabella.id_riga(k);
@@ -1019,5 +1086,6 @@ impl Finestra {
         );
         registra(&format!("{id}.4"), r_motivo);
         pittore.testo_centrato_v(r_motivo.left(), c_motivo, gallea_motivo, colore_motivo);
+        (rett_riga, trascinata, rilasciata)
     }
 }

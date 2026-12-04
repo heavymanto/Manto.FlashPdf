@@ -135,6 +135,13 @@ pub fn chevron_giu(pittore: &Painter, rett: Rect, colore: Color32) {
     t.linea(&[(6.0, 9.0), (12.0, 15.0), (18.0, 9.0)]);
 }
 
+/// The chevron pointing up (the ascending arrow of the sorted
+/// column, Sprint B).
+pub fn chevron_su(pittore: &Painter, rett: Rect, colore: Color32) {
+    let t = Tratto::nuovo(pittore, rett, colore, 2.2);
+    t.linea(&[(6.0, 15.0), (12.0, 9.0), (18.0, 15.0)]);
+}
+
 /// The plus (Add more).
 pub fn piu(pittore: &Painter, rett: Rect, colore: Color32) {
     let t = Tratto::nuovo(pittore, rett, colore, 2.0);
