@@ -351,6 +351,11 @@ impl Finestra {
                         Larghezza::Fissa(152.0),
                         Larghezza::Fissa(112.0),
                         Larghezza::Peso(1.0),
+                        // The Remove column (the user's voice of the 4
+                        // dic: «la X c'e' solo su 1» - the Single
+                        // speaks the same door as the 1b). Census
+                        // 06/11 of CLAUDE, 4 dic: fixed 76.
+                        Larghezza::Fissa(76.0),
                     ],
                     16.0,
                     34.0,
@@ -366,14 +371,31 @@ impl Finestra {
                         self.tr.column_status(),
                         self.tr.column_time(),
                         self.tr.column_reasons(),
+                        // The Remove header: an empty label (the
+                        // census draws none - the id 2.2.1.2.1.5
+                        // speaks the accessibility only).
+                        "",
                     ],
-                    &[false, false, true, false],
+                    &[false, false, true, false, false],
                     Some(self.token.field),
                     false,
                 );
                 if clic_ordinamento {
                     self.clic_intestazione_documento();
                 }
+                // The degenerate Remove text node of the census (the
+                // label speaks the accessibility only, 1x1, never
+                // drawn): +16 in the column, +16.5 in the header.
+                crate::finestra::registro::registra(
+                    &format!("{}.5", tabella.id_testata()),
+                    egui::Rect::from_min_size(
+                        egui::pos2(
+                            tabella.rett_testata().left() + tabella.x[4] + 16.0,
+                            tabella.rett_testata().top() + 16.5,
+                        ),
+                        egui::vec2(1.0, 1.0),
+                    ),
+                );
                 crate::finestra::registro::registra(
                     "2.2.1.2",
                     tabella.rett_visibile(righe.len(), fondo_carta),
@@ -384,7 +406,11 @@ impl Finestra {
                     egui::vec2(largo_interno, 59.0 + 34.0),
                     egui::Sense::hover(),
                 );
-                self.righe_single(ui, &righe, &tabella, fondo_carta);
+                let mut da_rimuovere: Option<usize> = None;
+                self.righe_single(ui, &righe, &tabella, fondo_carta, &mut da_rimuovere);
+                if let Some(indice) = da_rimuovere {
+                    self.rimuovi_documento(indice);
+                }
                 // The filter TextEdit rides LAST (the scope_builder
                 // law: it drags the parent cursor to the child rect
                 // bottom - after the rows the drag is harmless, the
@@ -805,6 +831,7 @@ impl Finestra {
         righe: &[RigaLista],
         tabella: &Tabella,
         fondo_carta: f32,
+        da_rimuovere: &mut Option<usize>,
     ) {
         // The ONE grid (finestra::griglia): geometry, drag,
         // separators, registration and scrollbar are its; the Single
@@ -1020,6 +1047,38 @@ impl Finestra {
                 );
                 registra(&format!("{id}.4"), r_motivo);
                 pittore.testo_centrato_v(r_motivo.left(), c_motivo, gallea_motivo, colore_motivo);
+                // The remove door (the user's voice of the 4 dic:
+                // «la X c'e' solo su 1» - the Single speaks the same
+                // law as the 1b; CLAUDE's census of the 4 dic): 32x32
+                // at +12 of its column, centered in the 50-tall row
+                // (+9); the 14 px stroke x in faint. Active at rest
+                // and, while a run is open, only on the QUEUED rows
+                // (they leave the batch); inert elsewhere - same
+                // pixels, no hover.
+                let c_via = tabella.cella(riga, 4, bordo);
+                let r_bottone = egui::Rect::from_min_size(
+                    egui::pos2(c_via.left() + 12.0, riga.top() + 9.0),
+                    egui::vec2(32.0, 32.0),
+                );
+                let r_icona =
+                    egui::Rect::from_center_size(r_bottone.center(), egui::vec2(14.0, 14.0));
+                tratto::x(pittore, r_icona, this.token.faint);
+                let rimovibile =
+                    !this.in_corsa() || matches!(stato, crate::core::RowStatus::Pending);
+                if rimovibile
+                    && ui
+                        .interact(
+                            r_bottone,
+                            ui.id().with("rimuovi").with(k),
+                            egui::Sense::click(),
+                        )
+                        .on_hover_text(this.tr.remove_tip())
+                        .clicked()
+                {
+                    *da_rimuovere = Some(elemento.indice);
+                }
+                registra(&format!("{id}.5"), r_bottone);
+                registra(&format!("{id}.5.1"), r_icona);
             },
         );
     }
