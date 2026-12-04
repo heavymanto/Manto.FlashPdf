@@ -1170,6 +1170,11 @@ pub struct DocxSpec {
     /// `word/_rels/<name>.rels` - the per-part rels of a header
     /// carrying an image, for instance.
     pub part_rels: Vec<(String, String)>,
+    /// Embedded DOCX fonts (N2-2, law L-EMB1/L-EMB2): (declared
+    /// family, GUID of the fontKey, the plain TTF bytes). The
+    /// builder obfuscates the bytes into `word/fonts/fontN.odttf`
+    /// and wires `word/fontTable.xml` with its relationships.
+    pub embedded_fonts: Vec<(String, String, Vec<u8>)>,
 }
 
 impl DocxSpec {
@@ -1191,7 +1196,23 @@ impl DocxSpec {
             header_refs: Vec::new(),
             footer_refs: Vec::new(),
             part_rels: Vec::new(),
+            embedded_fonts: Vec::new(),
         }
+    }
+
+    /// Adds an embedded DOCX font (N2-2): the declared family, the
+    /// GUID of the `w:fontKey` and the plain TTF bytes - the builder
+    /// obfuscates them (L-EMB1) and wires the `word/fontTable.xml`
+    /// part with its relationships (L-EMB2).
+    pub fn with_embedded_font(
+        mut self,
+        family: &str,
+        guid: &str,
+        ttf_bytes: Vec<u8>,
+    ) -> Self {
+        self.embedded_fonts
+            .push((family.to_string(), guid.to_string(), ttf_bytes));
+        self
     }
 
     /// Adds raw body XML (unsupported-feature probes).
@@ -1501,7 +1522,62 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
             types_xml = types_xml.replace("</Types>", &format!("{default}</Types>"));
         }
     }
+    // N2-2 (laws L-EMB1/L-EMB2): the embedded DOCX fonts - the
+    // obfuscated parts, the fontTable declaration and its
+    // relationships, the content types.
+    if !spec.embedded_fonts.is_empty() {
+        types_xml = types_xml.replace(
+            "</Types>",
+            concat!(
+                r#"<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>"#,
+                r#"<Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/>"#,
+                "</Types>",
+            ),
+        );
+    }
     let rels = document_rels(spec);
+    // N2-2 (laws L-EMB1/L-EMB2): the embedded font parts - the
+    // obfuscated odttf twins of the plain TTF bytes, the fontTable
+    // declaration with its relationships (owned buffers; the
+    // entries vec borrows).
+    let mut embedded_entries: Vec<(String, Vec<u8>)> = Vec::new();
+    if !spec.embedded_fonts.is_empty() {
+        let mut table = format!(
+            concat!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+                r#"<w:fonts xmlns:w="{}">"#,
+            ),
+            W_NS
+        );
+        let mut table_rels = format!(
+            concat!(
+                r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+                r#"<Relationships xmlns="{}">"#,
+            ),
+            "http://schemas.openxmlformats.org/package/2006/relationships"
+        );
+        for (n, (family, guid, ttf_bytes)) in spec.embedded_fonts.iter().enumerate() {
+            let rid = format!("rIdE{}", n + 1);
+            table.push_str(&format!(
+                r#"<w:font w:name="{family}"><w:embedRegular r:id="{rid}" w:fontKey="{{{guid}}}"/></w:font>"#
+            ));
+            table_rels.push_str(&format!(
+                r#"<Relationship Id="{rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font" Target="fonts/font{}.odttf"/>"#,
+                n + 1
+            ));
+            embedded_entries.push((
+                format!("word/fonts/font{}.odttf", n + 1),
+                obfuscate_odttf(ttf_bytes, guid),
+            ));
+        }
+        table.push_str("</w:fonts>");
+        table_rels.push_str("</Relationships>");
+        embedded_entries.push(("word/fontTable.xml".to_string(), table.into_bytes()));
+        embedded_entries.push((
+            "word/_rels/fontTable.xml.rels".to_string(),
+            table_rels.into_bytes(),
+        ));
+    }
     // The per-part rels of the T20a fixtures: `word/_rels/<name>.rels`.
     let part_rels_files: Vec<(String, &String)> = spec
         .part_rels
@@ -1547,9 +1623,31 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         for (part, bytes) in &spec.media {
             entries.push((part.as_str(), bytes.as_slice()));
         }
+        for (part, bytes) in &embedded_entries {
+            entries.push((part.as_str(), bytes.as_slice()));
+        }
         entries
     };
     zip_bytes(&entries)
+}
+
+/// The L-EMB1 obfuscation writer (the fixture twin of the
+/// de-obfuscation the engine performs): XOR the first 32 bytes with
+/// the reversed GUID key.
+pub fn obfuscate_odttf(font: &[u8], guid: &str) -> Vec<u8> {
+    let hex: Vec<u8> = guid.bytes().filter(|b| b.is_ascii_hexdigit()).collect();
+    let mut key: Vec<u8> = Vec::with_capacity(16);
+    for pair in hex.chunks(2) {
+        let hi = (pair[0] as char).to_digit(16).expect("hex digit");
+        let lo = (pair[1] as char).to_digit(16).expect("hex digit");
+        key.push(((hi << 4) | lo) as u8);
+    }
+    key.reverse();
+    let mut out = font.to_vec();
+    for (i, byte) in out.iter_mut().take(32).enumerate() {
+        *byte ^= key[i % 16];
+    }
+    out
 }
 
 /// A minimal one-cell table, for the `Feature::Table` probes (no
