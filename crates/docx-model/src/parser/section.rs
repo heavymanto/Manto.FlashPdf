@@ -349,11 +349,10 @@ fn handle_section_element(
             // shape. An attributeless element is inert (L-PN4) -
             // benign, skipped and counted. A declared `w:fmt` the
             // render does not know stays `Feature::Other` forever.
-            // A parseable declaration enters the vocabulary AND
-            // KEEPS its honest reason: the page evaluation lands
-            // at stage B (engine) - the reason moves there, it
-            // never disappears in a commit the walk cannot honor
-            // yet (the T21a pattern).
+            // A parseable declaration enters the vocabulary with NO
+            // reason: the page evaluation (stage B, engine) serves
+            // it - the reason moved with the service, the T21a
+            // pattern.
             let start = scanner.attribute_u32(element, "w:start")?;
             let fmt = match scanner.attribute(element, "w:fmt")? {
                 Some(token) => match PageNumFmt::parse(&token) {
@@ -376,7 +375,6 @@ fn handle_section_element(
                 if let Some(fmt) = fmt {
                     props.page_num_fmt = Some(fmt);
                 }
-                context.note_unsupported(feature_other("w:pgNumType"));
             }
             scanner.skip_content(empty)?;
         }

@@ -70,15 +70,19 @@ fn lower_roman_fmt_is_parsed() {
 }
 
 #[test]
-fn a_parseable_declaration_keeps_its_honest_reason() {
-    // Stage A pin: the reason still stands - the page evaluation
-    // lands at stage B. Never a silent behavioral change.
+fn a_parseable_declaration_carries_no_parser_reason() {
+    // Errata of the stage A pin (documented in the stage B GREEN):
+    // the reason MOVED with the service - the engine's page
+    // evaluation serves a parseable start/fmt, so the parser emits
+    // nothing for it. The honest reason survives only for a `w:fmt`
+    // the render does not know (the test below).
     let document = parse_body(
         r#"<w:p><w:r><w:t>testo</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgNumType w:start="5"/></w:sectPr>"#,
     );
+    assert_eq!(document.sections[0].page_num_start, Some(5));
     assert!(
-        has_pgnum_reason(&document),
-        "until stage B serves the evaluation, the reason must stay"
+        !has_pgnum_reason(&document),
+        "a served declaration carries no parser reason"
     );
 }
 

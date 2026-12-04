@@ -57,16 +57,14 @@ fn ftr(inner: &str) -> String {
 /// One centered footer paragraph with a complex PAGE field (the
 /// campaign shape of the L2-17 sample).
 fn page_footer() -> String {
-    ftr(&format!(
-        concat!(
-            r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
-            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
-            r#"<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>"#,
-            r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
-            r#"<w:r><w:t xml:space="preserve">9</w:t></w:r>"#,
-            r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
-            r#"</w:p>"#,
-        )
+    ftr(concat!(
+        r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#,
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+        r#"<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+        r#"<w:r><w:t xml:space="preserve">9</w:t></w:r>"#,
+        r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r#"</w:p>"#,
     ))
 }
 
@@ -118,8 +116,15 @@ fn footer_glyphs(page: &pdf_out::RenderPage) -> Vec<u16> {
         .lines
         .iter()
         .find(|line| line.baseline_tw.get() == 16434)
-        .unwrap_or_else(|| panic!("no footer line, baselines: {:?}", page
-            .lines.iter().map(|l| l.baseline_tw.get()).collect::<Vec<i32>>()));
+        .unwrap_or_else(|| {
+            panic!(
+                "no footer line, baselines: {:?}",
+                page.lines
+                    .iter()
+                    .map(|l| l.baseline_tw.get())
+                    .collect::<Vec<i32>>()
+            )
+        });
     line.runs
         .iter()
         .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.id))

@@ -2954,14 +2954,39 @@ pub enum HfKind {
 /// The evaluated field values of one rendered page (T20b, law L6):
 /// PAGE is the document-wide page number and NUMPAGES the total
 /// page count - both evaluated per page at compose time, never read
-/// from the cached XML result.
+/// from the cached XML result. N2-3 (L-PN1/L-PN2): the PAGE number
+/// is the LOGICAL number of the section's run - a section that
+/// declares `w:start` restarts there - and `page_fmt` shapes it
+/// (the section's own `w:fmt`, never inherited, measured on the
+/// probe: a bare section after a lowerRoman one is decimal again).
 #[derive(Debug, Clone, Copy)]
 pub struct FieldValues {
-    /// PAGE: the page number, 1-based, counted across the whole
-    /// document (never per-section).
+    /// PAGE: the logical page number of the section's run, 1-based
+    /// (a `w:start=N` section numbers its first page N, a bare one
+    /// continues the document run).
     pub page: u32,
+    /// N2-3: the shape of the page number (the section's own
+    /// `w:pgNumType/@w:fmt`).
+    pub page_fmt: docx_model::PageNumFmt,
     /// NUMPAGES: the total number of pages of the document.
     pub total_pages: u32,
+}
+
+/// Renders one logical page number in its section's shape (N2-3,
+/// law L-PN2): through the shared counter formats of the numbering
+/// vocabulary - the roman and letter sequences the marker walk
+/// already measured.
+fn render_page_number(value: u32, fmt: docx_model::PageNumFmt) -> String {
+    let format = match fmt {
+        docx_model::PageNumFmt::Decimal => NumberingFormat::Decimal,
+        docx_model::PageNumFmt::LowerRoman => NumberingFormat::Other("lowerRoman".to_owned()),
+        docx_model::PageNumFmt::UpperRoman => NumberingFormat::Other("upperRoman".to_owned()),
+        docx_model::PageNumFmt::LowerLetter => NumberingFormat::Other("lowerLetter".to_owned()),
+        docx_model::PageNumFmt::UpperLetter => NumberingFormat::Other("upperLetter".to_owned()),
+    };
+    format
+        .render_counter(value)
+        .unwrap_or_else(|| value.to_string())
 }
 
 impl FieldValues {
@@ -2974,7 +2999,7 @@ impl FieldValues {
     fn resolve(&self, instruction: &str) -> Option<String> {
         let token = instruction.split_whitespace().next()?;
         match token.to_ascii_lowercase().as_str() {
-            "page" => Some(self.page.to_string()),
+            "page" => Some(render_page_number(self.page, self.page_fmt)),
             "numpages" => Some(self.total_pages.to_string()),
             _ => None,
         }
@@ -3772,9 +3797,12 @@ fn hf_slot(
     // metrics) and the part's honest reasons; the per-page lines
     // compose after the pagination with the real values. A part
     // whose representative stack is empty stays blank on every
-    // page.
+    // page. N2-3: the representative number is the section's own
+    // first page (a `w:start` section shows its start - the shape
+    // rides with it).
     let representative = FieldValues {
-        page: 1,
+        page: section.page_num_start.unwrap_or(1),
+        page_fmt: section.page_num_fmt,
         total_pages: 1,
     };
     let (lines, part_floats, part_textboxes) = compose_hf_lines(
@@ -3824,7 +3852,8 @@ pub(crate) fn resolve_hf_pages(
     walked: &mut WalkOutput,
 ) -> Result<(), EngineError> {
     let total_pages = u32::try_from(pages.len()).unwrap_or(u32::MAX);
-    // The global page number of every page, grouped by section.
+    // The pages of every section, in document order (the global
+    // number is only the fallback of the logical run below).
     let mut section_pages: Vec<Vec<u32>> = vec![Vec::new(); walked.hf.len()];
     for (index, page) in pages.iter().enumerate() {
         let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
@@ -3833,10 +3862,20 @@ pub(crate) fn resolve_hf_pages(
         }
     }
     let mut hf = std::mem::take(&mut walked.hf);
+    // N2-3 (L-PN1/L-PN3): the document page run with per-section
+    // restarts - a section that declares `w:start=N` numbers its
+    // first page N, a bare one continues the run (measured: after a
+    // lowerRoman start=10 section of two pages, the bare section
+    // renders 12, 13). The shape is the section's own (never
+    // inherited, L-PN2).
+    let mut natural: u32 = 1;
     for (section_index, section_hf) in hf.iter_mut().enumerate() {
         let Some(section) = document.sections.get(section_index) else {
             continue;
         };
+        let base = section.page_num_start.unwrap_or(natural);
+        let count = section_pages[section_index].len() as u32;
+        natural = base.saturating_add(count);
         // T28d: every variant slot composes - the assembly picks
         // which one a page carries.
         for slot in [
@@ -3850,8 +3889,12 @@ pub(crate) fn resolve_hf_pages(
             let HfSlot::PerPage(per_page) = slot else {
                 continue;
             };
-            for &page in &section_pages[section_index] {
-                let values = FieldValues { page, total_pages };
+            for (offset, _) in section_pages[section_index].iter().enumerate() {
+                let values = FieldValues {
+                    page: base.saturating_add(offset as u32),
+                    page_fmt: section.page_num_fmt,
+                    total_pages,
+                };
                 // T28x-g: the per-page recomposition carries the
                 // same page-independent floats as the representative
                 // - already collected there, dropped here.
