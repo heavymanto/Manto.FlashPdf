@@ -181,7 +181,7 @@ impl Finestra {
         colonna_ordinabile: usize,
         fondo: Option<Color32>,
         bordo_sotto: bool,
-        colonne_trascinabili: &[usize],
+        colonne_con_tacca: &[usize],
     ) -> EsitoTestata {
         let mut esito = EsitoTestata::default();
         let rett = tabella.rett_testata();
@@ -254,16 +254,18 @@ impl Finestra {
             // never change).
             crate::finestra::registro::registra(&format!("{id}.{}", id_colonne[c]), cella);
         }
-        // The resize notch (B6, CLAUDE's census of the 4 dic «voce
-        // 16»): only the DESCRIPTIVE columns carry a draggable right
-        // edge - the notch tells the truth (where it is, one drags;
-        // where it is not, no). At rest a 1x14 notch in border, 10
-        // under the header's top, on the column's last pixel; on
-        // hover it grows to the full 2x34 header band in muted with
-        // the <-> cursor; while dragged it speaks accent. It never
+        // The resize edges (B6, the user's voice of the 4 dic: «il
+        // drag lo si mette su tutte le colonne»): EVERY boundary
+        // between two columns drags - the column to the LEFT of the
+        // edge changes width (floor 48; the flex columns absorb down
+        // to their own padding floor). The REST notch stays only on
+        // CLAUDE's «voce 16» columns - his census pins those pixels -
+        // as a hint of the richest spots; on ANY edge the hover grows
+        // the notch to the full 2x34 header band in muted with the
+        // <-> cursor, and the drag speaks accent. Nothing ever
         // descends into the rows.
-        for &c in colonne_trascinabili {
-            let bordo_x = rett.left() + tabella.x[c + 1];
+        for c in 1..tabella.w.len() {
+            let bordo_x = rett.left() + tabella.x[c];
             let zona = egui::Rect::from_min_size(
                 egui::pos2(bordo_x - 3.0, rett.top()),
                 egui::vec2(6.0, alta_celle),
@@ -273,31 +275,45 @@ impl Finestra {
                 egui::Id::new("bordo-colonna").with(&id).with(id_colonne[c]),
                 egui::Sense::drag(),
             );
+            let con_tacca = colonne_con_tacca.contains(&(c - 1));
             let (largo, alto, colore) = if risposta.dragged() {
                 (2.0, alta_celle, self.token.accent)
             } else if risposta.hovered() {
                 (2.0, alta_celle, self.token.muted)
-            } else {
+            } else if con_tacca {
                 (1.0, 14.0, self.token.border)
+            } else {
+                (0.0, 0.0, self.token.border)
             };
-            let tacca = egui::Rect::from_min_size(
-                egui::pos2(bordo_x - 1.0, rett.top() + 10.0),
-                egui::vec2(largo, alto),
-            );
-            pittore.rect_filled(tacca, 0.0, colore);
+            if largo > 0.0 {
+                let tacca = egui::Rect::from_min_size(
+                    egui::pos2(bordo_x - 1.0, rett.top() + 10.0),
+                    egui::vec2(largo, alto),
+                );
+                pittore.rect_filled(tacca, 0.0, colore);
+            }
             if risposta.hovered() || risposta.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
             if risposta.dragged() {
                 let delta = risposta.drag_delta().x;
                 if delta != 0.0 {
-                    esito.bordo = Some((c, delta));
+                    esito.bordo = Some((c - 1, delta));
                 }
             }
-            // The census id of the notch: a child of the column
+            // The census id of the rest notch: a child of the column
             // header (1b 2.1.2.1.1.1 / 2.1.2.1.2.1, Single
-            // 2.2.1.2.1.1.1 / 2.2.1.2.1.4.1).
-            crate::finestra::registro::registra(&format!("{id}.{}.1", id_colonne[c]), tacca);
+            // 2.2.1.2.1.1.1 / 2.2.1.2.1.4.1). Only the notch columns
+            // register - the census never sees the others.
+            if con_tacca {
+                crate::finestra::registro::registra(
+                    &format!("{id}.{}.1", id_colonne[c - 1]),
+                    egui::Rect::from_min_size(
+                        egui::pos2(bordo_x - 1.0, rett.top() + 10.0),
+                        egui::vec2(1.0, 14.0),
+                    ),
+                );
+            }
         }
         esito
     }

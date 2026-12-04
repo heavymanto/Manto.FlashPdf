@@ -177,8 +177,8 @@ impl Finestra {
                     1,
                     None,
                     true,
-                    // Only the descriptive columns drag (CLAUDE's
-                    // «voce 16»): Document and Folder.
+                    // The rest notch stays on the descriptive columns
+                    // (CLAUDE's «voce 16» census); every edge drags.
                     &[1, 2],
                 );
                 if esito_testa.ordinamento {

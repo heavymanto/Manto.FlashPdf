@@ -390,8 +390,8 @@ impl Finestra {
                     1,
                     Some(self.token.field),
                     false,
-                    // Only the descriptive columns drag (CLAUDE's
-                    // «voce 16»): Document and Reason.
+                    // The rest notch stays on the descriptive columns
+                    // (CLAUDE's «voce 16» census); every edge drags.
                     &[1, 4],
                 );
                 if esito_testa.ordinamento {
