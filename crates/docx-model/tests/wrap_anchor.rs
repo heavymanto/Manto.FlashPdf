@@ -36,7 +36,7 @@
 
 mod common;
 
-use common::{PACKAGE_RELS, CONTENT_TYPES, wrap_body, zip_bytes};
+use common::{CONTENT_TYPES, PACKAGE_RELS, wrap_body, zip_bytes};
 use docx_model::parse;
 use docx_model::{AnchorWrap, RunContent, WrapKind};
 use mantoconvert_units::Emu;
@@ -197,10 +197,7 @@ fn wrap_through_stays_other() {
         r#"distT="0" distB="0" distL="0" distR="0""#,
     ));
     let pos = floating_position(&document);
-    assert_eq!(
-        pos.wrap,
-        AnchorWrap::Other("wp:wrapThrough".to_string())
-    );
+    assert_eq!(pos.wrap, AnchorWrap::Other("wp:wrapThrough".to_string()));
 }
 
 #[test]
@@ -213,8 +210,5 @@ fn square_with_rare_wraptext_stays_other() {
         r#"distT="0" distB="0" distL="0" distR="0""#,
     ));
     let pos = floating_position(&document);
-    assert_eq!(
-        pos.wrap,
-        AnchorWrap::Other("wp:wrapSquare".to_string())
-    );
+    assert_eq!(pos.wrap, AnchorWrap::Other("wp:wrapSquare".to_string()));
 }

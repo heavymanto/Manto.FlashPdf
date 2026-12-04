@@ -442,6 +442,10 @@ fn parse_drawing(
         behind_doc: false,
         allow_overlap: false,
         wrap: AnchorWrap::default(),
+        dist_top: None,
+        dist_bottom: None,
+        dist_left: None,
+        dist_right: None,
     };
     let mut seen_anchor = false;
     loop {
@@ -483,6 +487,21 @@ fn parse_drawing(
                             }
                             if let Some(v) = scanner.attribute(&element, "allowOverlap")? {
                                 anchor.allow_overlap = v.parse::<i32>().unwrap_or(0) != 0;
+                            }
+                            // N2-1 law L-W1: the four wrap distances
+                            // live on wp:anchor (EMU verbatim, absent
+                            // = 0 - the ECMA default).
+                            if let Some(v) = scanner.attribute(&element, "distT")? {
+                                anchor.dist_top = v.parse::<i64>().ok();
+                            }
+                            if let Some(v) = scanner.attribute(&element, "distB")? {
+                                anchor.dist_bottom = v.parse::<i64>().ok();
+                            }
+                            if let Some(v) = scanner.attribute(&element, "distL")? {
+                                anchor.dist_left = v.parse::<i64>().ok();
+                            }
+                            if let Some(v) = scanner.attribute(&element, "distR")? {
+                                anchor.dist_right = v.parse::<i64>().ok();
                             }
                             collect_anchor(scanner, context, empty, &mut anchor)?;
                         }
@@ -527,6 +546,11 @@ fn parse_drawing(
                 behind_doc: anchor.behind_doc,
                 allow_overlap: anchor.allow_overlap,
                 wrap: anchor.wrap,
+                // N2-1 law L-W1: EMU verbatim, absent = 0.
+                dist_top: Emu::new(anchor.dist_top.unwrap_or(0)),
+                dist_bottom: Emu::new(anchor.dist_bottom.unwrap_or(0)),
+                dist_left: Emu::new(anchor.dist_left.unwrap_or(0)),
+                dist_right: Emu::new(anchor.dist_right.unwrap_or(0)),
             };
             run.content.push(RunContent::Image(ImageRef {
                 part: relationship.target.clone(),
@@ -620,8 +644,9 @@ fn collect_inline(
     Ok(())
 }
 
-/// What one `wp:anchor` with `wrapNone` carries (T22d law): the
-/// position axes (H/V), the extent, and the flags.
+/// What one `wp:anchor` carries (T22d law + N2-1 L-W1): the
+/// position axes (H/V), the extent, the flags, and the four wrap
+/// distances.
 struct AnchorDrawing {
     extent: Option<Dimensions>,
     embed: Option<String>,
@@ -630,6 +655,10 @@ struct AnchorDrawing {
     behind_doc: bool,
     allow_overlap: bool,
     wrap: AnchorWrap,
+    dist_top: Option<i64>,
+    dist_bottom: Option<i64>,
+    dist_left: Option<i64>,
+    dist_right: Option<i64>,
 }
 
 /// Walk one `wp:anchor` whose `Start` was just read: collects the
@@ -675,16 +704,24 @@ fn collect_anchor(
                         anchor.wrap = AnchorWrap::None;
                         scanner.skip_content(empty)?;
                     }
-                    // DOCX-NEW causa 5 (law L-HFANCHOR): the wrap
-                    // type is DATA - square parses as `Square`, the
-                    // others carry their raw name. The consumers
-                    // decide (the body keeps the wrapNone-only T22d
-                    // law, a part renders any wrap as floating).
+                    // DOCX-NEW causa 5 (law L-HFANCHOR) + N2-1 laws
+                    // L-W4/L-W5: the wrap type is DATA. Square and
+                    // the tight-with-polygon parse as their typed
+                    // variants, topAndBottom as the barrier, a rare
+                    // wrapText and the through stay the honest
+                    // Other carrying the raw name.
                     "wp:wrapSquare" => {
-                        anchor.wrap = AnchorWrap::Square;
+                        anchor.wrap =
+                            wrap_side_kind(scanner, context, empty, element, "wp:wrapSquare")?;
+                    }
+                    "wp:wrapTight" => {
+                        anchor.wrap = wrap_tight(scanner, context, empty, element)?;
+                    }
+                    "wp:wrapTopAndBottom" => {
+                        anchor.wrap = AnchorWrap::TopAndBottom;
                         scanner.skip_content(empty)?;
                     }
-                    "wp:wrapTight" | "wp:wrapThrough" | "wp:wrapTopAndBottom" => {
+                    "wp:wrapThrough" => {
                         anchor.wrap = AnchorWrap::Other(name.to_string());
                         scanner.skip_content(empty)?;
                     }
@@ -700,6 +737,78 @@ fn collect_anchor(
         }
     }
     Ok(())
+}
+
+/// The side-wrap kind of `wp:wrapSquare` (N2-1 law L-W4): the
+/// censured `wrapText="bothSides"` parses as the typed Square; a
+/// rare wrapText value (largest, 1 instance) stays the honest
+/// Other carrying the raw name.
+fn wrap_side_kind(
+    scanner: &mut Scanner<'_>,
+    _context: &mut ParseContext,
+    empty: bool,
+    element: &BytesStart<'_>,
+    name: &str,
+) -> Result<AnchorWrap, ModelError> {
+    let wrap_text = scanner.attribute(element, "wrapText")?;
+    let kind = match wrap_text.as_deref() {
+        Some("bothSides") | None => AnchorWrap::Square,
+        Some(_) => AnchorWrap::Other(name.to_string()),
+    };
+    scanner.skip_content(empty)?;
+    Ok(kind)
+}
+
+/// The tight wrap (N2-1 law L-W4): a `wp:wrapPolygon` child engages
+/// the wrap on the image rect (the full-rect polygon behaves like
+/// square - the measured sample); without the polygon LibreOffice
+/// never engages the wrap (the probe S3 text runs through the
+/// image), so the flag carries the distinction. A rare wrapText
+/// value stays the honest Other.
+fn wrap_tight(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    empty: bool,
+    element: &BytesStart<'_>,
+) -> Result<AnchorWrap, ModelError> {
+    let wrap_text = scanner.attribute(element, "wrapText")?;
+    let other = || AnchorWrap::Other("wp:wrapTight".to_string());
+    if empty {
+        return Ok(match wrap_text.as_deref() {
+            Some("bothSides") | None => AnchorWrap::Tight { polygon: false },
+            Some(_) => other(),
+        });
+    }
+    let depth = scanner.depth;
+    let mut polygon = false;
+    loop {
+        let event = scanner.next()?;
+        let empty_inner = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref inner) | Event::Empty(ref inner) => {
+                match inner.name().as_ref() {
+                    "wp:wrapPolygon" => {
+                        polygon = true;
+                        // The polygon geometry is out of scope (the
+                        // bbox is the image rect, declared law) -
+                        // the subtree is consumed whole.
+                        scanner.skip_content(empty_inner)?;
+                    }
+                    child => {
+                        context.note_skipped(child);
+                        scanner.skip_content(empty_inner)?;
+                    }
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(match wrap_text.as_deref() {
+        Some("bothSides") | None => AnchorWrap::Tight { polygon },
+        Some(_) => other(),
+    })
 }
 
 /// Parse one position axis (H or V): relativeFrom + posOffset or align.

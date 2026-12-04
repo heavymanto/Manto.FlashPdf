@@ -64,9 +64,10 @@ pub enum RelativeFrom {
 }
 
 /// The wrap style of an anchored image (DOCX-NEW causa 5, law
-/// L-HFANCHOR extension): the parse reads it as DATA - the
-/// consumers decide. The body keeps the T22d wrapNone-only law
-/// (everything else stays honestly unrendered); a header/footer
+/// L-HFANCHOR extension; N2-1 laws L-W1..L-W6 in
+/// `TMP\docx-new2\verbale-n2-1.md`): the parse reads it as DATA -
+/// the consumers decide. The body renders the wrapNone-only T22d
+/// law plus the N2-1 beside-wrap and barrier laws; a header/footer
 /// part renders ANY wrap as floating (the wrap never engages in an
 /// anchor-only part; the wrap-around-text behavior is a declared
 /// lacuna).
@@ -75,9 +76,19 @@ pub enum AnchorWrap {
     /// `wp:wrapNone`.
     #[default]
     None,
-    /// `wp:wrapSquare`.
+    /// `wp:wrapSquare` (wrapText bothSides, the censused 54/59).
     Square,
-    /// Every other wrap element (tight, through, topAndBottom),
+    /// `wp:wrapTight`. `polygon: true` when a `wp:wrapPolygon`
+    /// child is present - the full-rect polygon wraps like square
+    /// on the image rect (L-W4); without the polygon LibreOffice
+    /// never engages the wrap (the probe S3 text runs through the
+    /// image), so the composition skips the wrap and renders.
+    Tight { polygon: bool },
+    /// `wp:wrapTopAndBottom` (L-W5): a full-width barrier - the
+    /// lines intersecting the region are pushed below its bottom,
+    /// including already-placed ones.
+    TopAndBottom,
+    /// Every other wrap element (through, a rare wrapText),
     /// carrying its raw name.
     Other(String),
 }
@@ -123,6 +134,15 @@ pub struct AnchorPosition {
     pub allow_overlap: bool,
     /// The wrap style (law L-HFANCHOR: data, the consumers decide).
     pub wrap: AnchorWrap,
+    /// The four wrap distances declared on `wp:anchor` (EMU
+    /// verbatim; N2-1 law L-W1 - the sample's square carries
+    /// distL=114300 = 9 pt). The absent attribute is 0 (ECMA
+    /// default; `effectExtent` is all-zero on every censused
+    /// instance).
+    pub dist_top: Emu,
+    pub dist_bottom: Emu,
+    pub dist_left: Emu,
+    pub dist_right: Emu,
 }
 
 /// How an image sits in the text (I-02, extended at T22d).
@@ -138,7 +158,8 @@ pub enum WrapKind {
     /// A VML textbox (`w:pict` with `v:shape` + `v:textbox` + `w:txbxContent`).
     /// The textbox contains its own paragraphs, positioned absolutely.
     Textbox(Textbox),
-    /// Anchored but not `wrapNone` (wrapSquare, wrapTight, etc.):
-    /// reported as `Feature::AnchoredImage`, not rendered.
+    /// Anchored but not `wp:anchor` at all (never produced by the
+    /// parse - a run-level image without a drawing): reported as
+    /// `Feature::AnchoredImage`, not rendered.
     Anchored,
 }
