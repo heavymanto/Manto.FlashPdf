@@ -45,6 +45,7 @@ use shaping::{LineMetrics, LineRule};
 /// x=1000, 6000 twips wide.
 fn frame() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
@@ -61,6 +62,7 @@ fn frame() -> SectionFrame {
 /// The same frame with two columns of 2940 tw (gap 120).
 fn two_column_frame() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         column_count: 2,
         column_width_tw: 2940,
         column_gap_tw: 120,

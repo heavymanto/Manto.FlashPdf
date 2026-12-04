@@ -43,6 +43,7 @@ use shaping::{LineMetrics, LineRule};
 /// The standard frame, no header/footer extents.
 fn frame() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
@@ -126,6 +127,7 @@ fn baselines(page: &Page) -> Vec<i32> {
 /// The frame with a header extent pushing the top to 1600.
 fn clamped_top() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         header_extent_bottom_tw: Some(1600),
         ..frame()
     }
@@ -134,6 +136,7 @@ fn clamped_top() -> SectionFrame {
 /// The frame with a footer extent pulling the bottom to 4200.
 fn clamped_bottom() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         footer_extent_top_tw: Some(4200),
         ..frame()
     }
@@ -181,6 +184,7 @@ fn title_page_lifts_the_header_clamp_on_the_first_page_only() {
     first.page_break_after = true;
     let pages = run(&document(
         SectionFrame {
+            break_kind: docx_model::SectionBreakKind::NextPage,
             title_page: true,
             ..clamped_top()
         },
@@ -198,6 +202,7 @@ fn title_page_lifts_the_footer_clamp_on_the_first_page_only() {
     // lines (1200..3900); the 24th lands alone on page 3.
     let pages = run(&document(
         SectionFrame {
+            break_kind: docx_model::SectionBreakKind::NextPage,
             title_page: true,
             ..clamped_bottom()
         },
@@ -220,6 +225,7 @@ fn degenerate_clamp_still_places_the_progress_line() {
     // line places anyway at 6000 + 200 = 6200 (one page, one line).
     let pages = run(&document(
         SectionFrame {
+            break_kind: docx_model::SectionBreakKind::NextPage,
             header_extent_bottom_tw: Some(6000),
             ..frame()
         },

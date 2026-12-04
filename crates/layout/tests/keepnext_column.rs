@@ -48,6 +48,7 @@ use shaping::{LineMetrics, LineRule};
 /// 13 body lines per column.
 fn frame() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,

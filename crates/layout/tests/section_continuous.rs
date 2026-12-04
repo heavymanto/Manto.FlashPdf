@@ -19,7 +19,7 @@
 //! footer). The explicit `nextPage` keeps the pre-N2-4 behavior.
 
 use docx_model::SectionBreakKind;
-use layout::{Document, FlowBlock, LineFlow, Notes, Page, ParagraphFlow, SectionFrame, paginate};
+use layout::{Document, LineFlow, Notes, Page, ParagraphFlow, SectionFrame, paginate};
 use shaping::{LineMetrics, LineRule};
 
 /// The body line metrics: A=200, D=100, single=300 twips.

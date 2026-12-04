@@ -38,6 +38,7 @@ use shaping::{LineMetrics, LineRule};
 /// x=1000, 6000 twips wide.
 fn frame() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
@@ -576,6 +577,7 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
     // page with its own geometry - first baseline 600 + 200 = 800,
     // box from x=2000.
     let second = SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         text_top_tw: 600,
         text_bottom_tw: 3000,
         text_left_tw: 2000,
@@ -652,6 +654,7 @@ fn non_positive_text_area_is_rejected() {
             textboxes: Vec::new(),
             anchored_images: Vec::new(),
             sections: vec![SectionFrame {
+                break_kind: docx_model::SectionBreakKind::NextPage,
                 text_bottom_tw: bottom,
                 ..frame()
             }],
@@ -707,6 +710,7 @@ fn line_taller_than_the_page_is_placed_anyway() {
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![SectionFrame {
+            break_kind: docx_model::SectionBreakKind::NextPage,
             text_bottom_tw: 1300,
             ..frame()
         }],

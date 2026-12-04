@@ -70,6 +70,17 @@ pub struct SectionFrame {
     /// document) keeps the default clamps everywhere except the
     /// lifted title page: byte-identical arithmetic.
     pub hf_variants: HfVariantClamps,
+    /// N2-4 (laws L-WT1..L-WT5): how this section BEGINS (the
+    /// `w:type` of its own sectPr, measured on the wtype probes -
+    /// the alternative reading, a closing break, is refuted by the
+    /// wtype2 footer map). `Continuous` keeps the flow on the page
+    /// the previous section opened: the columns restart from the
+    /// current content bottom (L-WT2) and the page keeps the
+    /// opening section's header/footer (L-WT5). The next-page
+    /// family (the ECMA default and the golden master's `oddPage`,
+    /// L-WT6) is the pre-N2-4 behavior. Section 0's value is inert
+    /// (nothing precedes it).
+    pub break_kind: docx_model::SectionBreakKind,
 }
 
 /// The per-page-variant header/footer clamps of one section (T28d,
@@ -112,6 +123,49 @@ impl SectionFrame {
 struct ColumnCursor {
     current: u32,
     start: usize,
+    /// N2-4 (law L-WT2): the column top of a mid-page continuous
+    /// section - the content bottom where its columns began. `None`
+    /// on a fresh page (the area top anchors, R-12 D4); every
+    /// `close_page` resets the cursor and with it this override.
+    top_override: Option<i32>,
+}
+
+/// The content bottom of the flow under construction (N2-4, law
+/// L-WT2): the bottom of the last placed unit - a paragraph line's
+/// descent, a table row's full box (the departing line's descent
+/// plus the row's slack and bottom margin). `None` when nothing is
+/// placed yet (the continuous branch never runs on an empty page).
+fn content_bottom_tw(last: &Option<LastUnit>, doc: &Document) -> Option<i32> {
+    match last {
+        Some(LastUnit::Para {
+            paragraph,
+            line,
+            baseline_tw,
+        }) => {
+            let para = &doc.paragraphs[*paragraph];
+            let eff = effective_metrics(&para.line_rule, &para.lines[*line]);
+            Some(baseline_tw + descent_tw(&eff))
+        }
+        Some(LastUnit::Cell {
+            table,
+            row,
+            cell,
+            paragraph,
+            line,
+            baseline_tw,
+            slack_tw,
+        }) => {
+            let cell_para = &doc.tables[*table].rows[*row].cells[*cell].paragraphs[*paragraph];
+            let eff = effective_metrics(&cell_para.line_rule, &cell_para.lines[*line]);
+            Some(
+                baseline_tw
+                    + descent_tw(&eff)
+                    + slack_tw
+                    + doc.tables[*table].rows[*row].margin_bottom_tw,
+            )
+        }
+        None => None,
+    }
 }
 
 /// The note-aggregation state of the walk (T31l, law L-NOTECONT;
@@ -970,15 +1024,25 @@ fn retract_table_rows(current: &mut Vec<Placed>, table: usize) {
 /// endnote lines placed in flow route to their own output and the
 /// footnote area (with its separator) lays bottom-anchored on the
 /// page of the surviving references.
+// N2-4: the page_section pair (who opened the page, who is live
+// now) is one law (L-WT5), not two parameters of design.
+#[allow(clippy::too_many_arguments)]
 fn close_page(
     pages: &mut Vec<Page>,
     current: &mut Vec<Placed>,
-    section: usize,
+    page_section: &mut usize,
+    live_section: usize,
     doc: &Document,
     first_page_of_section: &mut bool,
     column: &mut ColumnCursor,
     notes: &mut NoteState,
 ) {
+    // N2-4 (law L-WT5): the page being closed belongs to the
+    // section that OPENED it (`page_section`) - a mid-page
+    // continuous section never claims it - and the page that opens
+    // next belongs to the live section.
+    let section = *page_section;
+    *page_section = live_section;
     if current.is_empty() {
         return;
     }
@@ -2309,6 +2373,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // paragraph sets its own section (and a page with no lines
     // never materializes).
     let mut current_section = 0usize;
+    // N2-4 (law L-WT5): the section that OPENED the page under
+    // construction - the page's header/footer owner. It follows the
+    // live section on every page break and never follows a
+    // mid-page continuous section change.
+    let mut page_section = 0usize;
     let mut last: Option<LastUnit> = None;
     // R-04 D5: `before` applies exactly once, at the document
     // start - never again, not even when a paragraph restarts
@@ -2376,18 +2445,53 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                     // Section change (R-12 D9: nextPage default).
                     if li == 0 && current_section != para.section {
-                        close_page(
-                            &mut pages,
-                            &mut current,
-                            current_section,
-                            doc,
-                            &mut first_page_of_section,
-                            &mut column,
-                            &mut notes,
-                        );
-                        current_section = para.section;
-                        first_page_of_section = true;
-                        last = None;
+                        // N2-4 (laws L-WT1..L-WT5): a section whose
+                        // own break kind is `continuous` keeps the
+                        // flow on the page the previous section
+                        // opened. The columns restart from the
+                        // current content bottom (L-WT2: the column
+                        // cursor resets with the bottom as its top
+                        // override - the first line anchors there
+                        // through the natural R-04 boundary, the two
+                        // readings coincide); the page is NOT its
+                        // first page (L-WT5: the opening section
+                        // keeps the header/footer - the page_section
+                        // variable below); the natural boundary with
+                        // the previous unit stays. A mid-page
+                        // `continuous` on an EMPTY page falls
+                        // through to the next-page branch (nothing
+                        // to continue: the fresh page top).
+                        let continuous_bottom = if doc.sections[para.section].break_kind
+                            == docx_model::SectionBreakKind::Continuous
+                            && !current.is_empty()
+                        {
+                            content_bottom_tw(&last, doc)
+                        } else {
+                            None
+                        };
+                        if let Some(bottom) = continuous_bottom {
+                            current_section = para.section;
+                            first_page_of_section = false;
+                            column = ColumnCursor {
+                                current: 0,
+                                start: current.len(),
+                                top_override: Some(bottom),
+                            };
+                        } else {
+                            current_section = para.section;
+                            close_page(
+                                &mut pages,
+                                &mut current,
+                                &mut page_section,
+                                current_section,
+                                doc,
+                                &mut first_page_of_section,
+                                &mut column,
+                                &mut notes,
+                            );
+                            first_page_of_section = true;
+                            last = None;
+                        }
                     }
 
                     // Hard break (R-12 D8): the previous line closed
@@ -2397,6 +2501,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         close_page(
                             &mut pages,
                             &mut current,
+                            &mut page_section,
                             current_section,
                             doc,
                             &mut first_page_of_section,
@@ -2427,7 +2532,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // region.
                     let mut baseline = match last {
                         None => {
-                            let mut baseline = area_top + ascent_tw(&eff);
+                            // N2-4 (law L-WT2): a mid-page continuous
+                            // section's column anchors at its content
+                            // bottom instead of the area top.
+                            let top = column.top_override.unwrap_or(area_top);
+                            let mut baseline = top + ascent_tw(&eff);
                             if at_document_start {
                                 baseline += para.spacing_before_tw;
                             }
@@ -3030,6 +3139,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     close_page(
                         &mut pages,
                         &mut current,
+                        &mut page_section,
                         current_section,
                         doc,
                         &mut first_page_of_section,
@@ -3054,18 +3164,43 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                 // Section change (R-12 D9: nextPage default).
                 if current_section != table.section {
-                    close_page(
-                        &mut pages,
-                        &mut current,
-                        current_section,
-                        doc,
-                        &mut first_page_of_section,
-                        &mut column,
-                        &mut notes,
-                    );
-                    current_section = table.section;
-                    first_page_of_section = true;
-                    last = None;
+                    // N2-4: the table follows the section's own
+                    // break kind - a continuous section keeps the
+                    // flow on the open page (L-WT1/L-WT2), a
+                    // next-page one breaks (the assignment comes
+                    // first so the closing page hands over to the
+                    // live section, the page_section law L-WT5).
+                    let continuous_bottom = if doc.sections[table.section].break_kind
+                        == docx_model::SectionBreakKind::Continuous
+                        && !current.is_empty()
+                    {
+                        content_bottom_tw(&last, doc)
+                    } else {
+                        None
+                    };
+                    if let Some(bottom) = continuous_bottom {
+                        current_section = table.section;
+                        first_page_of_section = false;
+                        column = ColumnCursor {
+                            current: 0,
+                            start: current.len(),
+                            top_override: Some(bottom),
+                        };
+                    } else {
+                        current_section = table.section;
+                        close_page(
+                            &mut pages,
+                            &mut current,
+                            &mut page_section,
+                            current_section,
+                            doc,
+                            &mut first_page_of_section,
+                            &mut column,
+                            &mut notes,
+                        );
+                        first_page_of_section = true;
+                        last = None;
+                    }
                 }
 
                 // Hard break (R-12 D8): the paragraph line before
@@ -3075,6 +3210,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     close_page(
                         &mut pages,
                         &mut current,
+                        &mut page_section,
                         current_section,
                         doc,
                         &mut first_page_of_section,
@@ -3398,6 +3534,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             close_page(
                                 &mut pages,
                                 &mut current,
+                                &mut page_section,
                                 current_section,
                                 doc,
                                 &mut first_page_of_section,
@@ -3593,6 +3730,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     close_page(
                                         &mut pages,
                                         &mut current,
+                                        &mut page_section,
                                         current_section,
                                         doc,
                                         &mut first_page_of_section,
@@ -3658,6 +3796,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     close_page(
                                         &mut pages,
                                         &mut current,
+                                        &mut page_section,
                                         current_section,
                                         doc,
                                         &mut first_page_of_section,
@@ -3729,6 +3868,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             close_page(
                 &mut pages,
                 &mut current,
+                &mut page_section,
                 current_section,
                 doc,
                 &mut first_page_of_section,
@@ -3820,6 +3960,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             close_page(
                 &mut pages,
                 &mut current,
+                &mut page_section,
                 current_section,
                 doc,
                 &mut first_page_of_section,
@@ -3832,6 +3973,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     close_page(
         &mut pages,
         &mut current,
+        &mut page_section,
         current_section,
         doc,
         &mut first_page_of_section,

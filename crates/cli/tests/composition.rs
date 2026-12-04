@@ -283,6 +283,7 @@ fn layout_document() -> LayoutDocument {
                 even_footer_top_tw: None,
                 even_active: false,
             },
+            break_kind: docx_model::SectionBreakKind::NextPage,
         }],
         paragraphs: Vec::new(),
         tables: Vec::new(),

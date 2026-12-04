@@ -40,6 +40,7 @@ use shaping::{LineMetrics, LineRule};
 /// x=1000, 6000 twips wide.
 fn frame() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
@@ -281,6 +282,7 @@ fn fit_test_uses_box_descent() {
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![SectionFrame {
+            break_kind: docx_model::SectionBreakKind::NextPage,
             text_bottom_tw: 2380,
             ..frame()
         }],

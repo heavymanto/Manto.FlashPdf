@@ -62,6 +62,7 @@ use shaping::{LineMetrics, LineRule};
 /// x=1000, 6000 twips wide.
 fn frame() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,
@@ -78,6 +79,7 @@ fn frame() -> SectionFrame {
 /// A frame with a custom text bottom (the split tests).
 fn frame_bottom(bottom: i32) -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         text_bottom_tw: bottom,
         ..frame()
     }

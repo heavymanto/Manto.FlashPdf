@@ -49,6 +49,7 @@ use shaping::{LineMetrics, LineRule};
 /// from x=1000, 2800 tw wide, 400 tw gap.
 fn frame() -> SectionFrame {
     SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
         text_top_tw: 1000,
         text_bottom_tw: 5000,
         text_left_tw: 1000,

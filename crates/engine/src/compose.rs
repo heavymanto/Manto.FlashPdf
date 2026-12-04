@@ -1493,6 +1493,7 @@ pub(crate) fn compose_document(
                 footer_extent_top_tw: None,
                 title_page: false,
                 hf_variants: layout::HfVariantClamps::default(),
+                break_kind: section.break_kind,
             }
         })
         .collect();
