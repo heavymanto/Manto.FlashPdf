@@ -323,20 +323,79 @@ fn a_tight_anchor_without_polygon_renders_but_never_narrows() {
 }
 
 #[test]
-fn a_top_and_bottom_anchor_keeps_its_honest_reason() {
-    // The barrier push is stage C: until then the honest reason
-    // stays (the staging is pinned so the reason cannot vanish
-    // silently).
-    let dir = TempDir::new("wrap-topbot");
+fn a_top_and_bottom_anchor_pushes_its_lines_below_the_region() {
+    // L-W5 (probes S10/S4): the anchor paragraph's own first line
+    // lands BELOW the region bottom - the image stays at the
+    // natural anchor. Region: extent 2000 tw, offset 0, distT/B 0
+    // -> [720, 2720] from the paragraph top 720; the natural first
+    // baseline 896 is inside, pushed to 2720 + 176 = 2896.
+    let dir = TempDir::new("wrap-topbot-push");
     let body = wrap_paragraph(
         r#"<wp:wrapTopAndBottom/>"#,
-        r#"distT="72000" distB="72000" distL="0" distR="0""#,
+        r#"distT="0" distB="0" distL="0" distR="0""#,
         &words(150),
     ) + &text_paragraph(&words(60));
     let composed = compose(&dir, &body);
 
-    assert!(
-        has_anchored_image_reason(&composed),
-        "topAndBottom stays honest until stage C"
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a topAndBottom anchor is no fallback reason once the barrier lives"
     );
+    let images = &composed.document.pages[0].anchored_images;
+    assert_eq!(images.len(), 1, "the barrier image renders");
+    assert_eq!(images[0].width_tw, Twips::new(2000));
+    assert_eq!(
+        images[0].y_tw,
+        Twips::new(720),
+        "the image stays at the natural paragraph top (L-W5)"
+    );
+    let baselines: Vec<i32> = composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect();
+    assert_eq!(
+        baselines[0], 2896,
+        "the anchor paragraph's first line is pushed below the region bottom"
+    );
+    assert_eq!(baselines[1], 3153, "the following lines keep the rhythm");
+}
+
+#[test]
+fn a_top_and_bottom_barrier_pushes_the_line_above_too() {
+    // L-W5 (probe S4): the barrier region inflated by distT reaches
+    // the line ABOVE the anchor paragraph - the already-placed
+    // heading is pushed below the region bottom, keeping its order
+    // before the anchor paragraph's lines. Region: heading line
+    // [720, 940], anchor paragraph top 973, distT 180 tw ->
+    // region [793, 2973]: the heading re-places at 2973 + 176 =
+    // 3149.
+    let dir = TempDir::new("wrap-topbot-retro");
+    let body = text_paragraph("Heading sopra") + &wrap_paragraph(
+        r#"<wp:wrapTopAndBottom/>"#,
+        r#"distT="114300" distB="0" distL="0" distR="0""#,
+        &words(150),
+    );
+    let composed = compose(&dir, &body);
+
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let baselines: Vec<i32> = composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect();
+    assert_eq!(
+        baselines[0], 3149,
+        "the heading line intersecting the region top is pushed below it"
+    );
+    assert!(
+        baselines[1] > 3149,
+        "the anchor paragraph's lines follow the pushed heading"
+    );
+    let images = &composed.document.pages[0].anchored_images;
+    assert_eq!(images.len(), 1);
+    // The natural anchor top of the second paragraph: 973 (the
+    // heading's rhythm below it), the image rides at +0 offset.
+    assert_eq!(images[0].y_tw, Twips::new(973));
 }
