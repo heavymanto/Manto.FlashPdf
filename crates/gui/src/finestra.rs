@@ -372,6 +372,20 @@ pub struct Finestra {
     /// The pending confirmation (§8.2/§8.3): the action behind the
     /// modal.
     conferma: Option<Conferma>,
+    /// The auto-scroll of the Single list follows the run front
+    /// (CLAUDE's voice 19): `true` when the USER took the list and
+    /// the following waits for the front to return into the dead
+    /// zone. Resets at every Convert.
+    segui_sospeso: bool,
+    /// The chase is riding (CLAUDE's voice 19): the front left the
+    /// dead zone and the view is travelling to the ⅓ anchor - the
+    /// dead zone decides WHEN a chase starts, never when it stops.
+    segui_in_caccia: bool,
+    /// The scroll offset the auto-scroll itself wrote last frame
+    /// (CLAUDE's voice 19): any drift from it is the USER's hand
+    /// (wheel or bar) and suspends the following. `None` = baseline
+    /// at the next frame.
+    offset_atteso: Option<f32>,
     /// The resizable column widths (B6): `None` = the census default
     /// (the Larghezza spec speaks), `Some(w)` = fixed at w. One array
     /// per view; session state, not persisted.
@@ -542,6 +556,9 @@ impl Finestra {
             passo_manuale: None,
             soglia_passo_2_ms: SOGLIA_PASSO_2_MS,
             conferma: None,
+            segui_sospeso: false,
+            segui_in_caccia: false,
+            offset_atteso: None,
             colonne_1b: [None; 4],
             colonne_single: [None; 6],
             cestinati: None,

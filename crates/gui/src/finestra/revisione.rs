@@ -428,6 +428,9 @@ impl Finestra {
                 crate::finestra::registro::registra(&format!("{id}.3"), r_bottone);
                 crate::finestra::registro::registra(&format!("{id}.3.1"), r_icona);
             },
+            // The auto-scroll speaks only on the Single (CLAUDE's
+            // voice 19: the wizard owns its converting dashboard).
+            None,
         );
     }
 

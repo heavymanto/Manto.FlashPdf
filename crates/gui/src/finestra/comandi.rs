@@ -790,6 +790,12 @@ impl Finestra {
         self.session.start_run();
         self.corsa_iniziata = Some(Instant::now());
         self.somma_ms = 0;
+        // The auto-scroll of the run (CLAUDE's voice 19) starts
+        // fresh: no suspension carried over, the offset baselines
+        // at the first frame of the run.
+        self.segui_sospeso = false;
+        self.segui_in_caccia = false;
+        self.offset_atteso = None;
         // The run owns the screen now: the manual step goes, the bin
         // memory of the previous run goes with it (the confirm door
         // sets it back when the bin was used).

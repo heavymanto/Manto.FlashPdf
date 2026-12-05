@@ -66,11 +66,19 @@ impl Finestra {
         indice_di: impl Fn(&R) -> usize,
         mut sfondo: impl FnMut(&mut Self, &mut egui::Ui, &R, egui::Rect),
         mut celle: impl FnMut(&mut Self, &mut egui::Ui, usize, egui::Rect, bool, &R),
+        segui: Option<usize>,
     ) {
         // The list scrollbar law (componenti::legge_barra_elenco):
         // VISIBLE when the rows exceed the height, floating so the
         // census width of the cells never moves. Restored after.
         let stile_barra = super::componenti::legge_barra_elenco(ui, self.token.faint);
+        // The scroll state id (what id_salt builds below: the parent
+        // ui's persistent id combined with the salt).
+        let id_scroll_id = ui.make_persistent_id(egui::Id::new(id_scroll));
+        // What the follow law (CLAUDE's voice 19) reads from the
+        // painted pass: the front row's top inside the view, the
+        // visible height and the content height.
+        let mut fronte_nella_vista: Option<(f32, f32, f32)> = None;
         egui::ScrollArea::vertical()
             .id_salt(id_scroll)
             .animated(false)
@@ -161,7 +169,97 @@ impl Finestra {
                         self.trascina = None;
                     }
                 }
+                // The follow law reads the front row where it was
+                // painted: its top inside the view, the visible
+                // height, the content height.
+                if let Some(fronte) = segui
+                    && let Some((_, r_fronte)) = mappa_righe.iter().find(|(i, _)| *i == fronte)
+                {
+                    let vista = ui.clip_rect();
+                    fronte_nella_vista = Some((
+                        r_fronte.top() - vista.top(),
+                        vista.height(),
+                        mappa_righe.last().map(|(_, r)| r.bottom()).unwrap_or(0.0)
+                            - mappa_righe.first().map(|(_, r)| r.top()).unwrap_or(0.0),
+                    ));
+                }
             });
+        // The auto-scroll of the run (CLAUDE's voice 19, the user:
+        // «durante l'elaborazione la lista scorresse a mano che
+        // vengono processati»): the FRONT of the run - the first row
+        // not yet finished - rides a dead zone from the top of the
+        // view to two thirds of its height; past it (or above it)
+        // the view CHASES the anchor at one third, smoothly,
+        // recalculated every frame. The user's hand (wheel or bar)
+        // suspends the following; it resumes when the user scrolls
+        // the front back into the dead zone. No scroll at rest, no
+        // scroll on the census lanes: the law only speaks while a
+        // front row is handed over.
+        if segui.is_none() {
+            // The follow is off (another view, a filter, a sorting):
+            // the baseline resets, so a drift is never misread as
+            // the user's hand when the follow returns.
+            self.offset_atteso = None;
+        }
+        if let Some((y, h, contenuto)) = fronte_nella_vista
+            && let Some(mut stato) =
+                egui::containers::scroll_area::State::load(ui.ctx(), id_scroll_id)
+        {
+            let attuale = stato.offset.y;
+            match self.offset_atteso {
+                // The baseline: the first frame of a run (or after a
+                // pause of the follow) only learns where the view is.
+                None => self.offset_atteso = Some(attuale),
+                // A drift the follow did not write is the user's
+                // hand: the following suspends.
+                Some(atteso) => {
+                    if (attuale - atteso).abs() > 1.0 {
+                        self.segui_sospeso = true;
+                    }
+                }
+            }
+            let zona_morta = 0.0..=h * 2.0 / 3.0;
+            let ancora = h / 3.0;
+            if self.segui_sospeso {
+                // The user scrolls the front back into the dead
+                // zone: the following resumes from there.
+                if zona_morta.contains(&y) {
+                    self.segui_sospeso = false;
+                    self.segui_in_caccia = false;
+                    self.offset_atteso = Some(attuale);
+                }
+            } else {
+                // The dead zone decides WHEN a chase starts - never
+                // when it stops: past the fold (or above the view)
+                // the chase rides until the front sits at the ⅓
+                // anchor, then it rests until the front crosses the
+                // fold again (a step every third of the view).
+                if !zona_morta.contains(&y) {
+                    self.segui_in_caccia = true;
+                }
+                if self.segui_in_caccia {
+                    let mira = (attuale + y - ancora).clamp(0.0, (contenuto - h).max(0.0));
+                    if (mira - attuale).abs() < 0.5 {
+                        // Arrived: the front rests at the anchor.
+                        self.segui_in_caccia = false;
+                        self.offset_atteso = Some(attuale);
+                    } else {
+                        // The chase: a smooth step every frame (the
+                        // spinner already repaints the run).
+                        let nuovo = attuale + (mira - attuale) * 0.4;
+                        stato.offset.y = nuovo;
+                        stato.store(ui.ctx(), id_scroll_id);
+                        self.offset_atteso = Some(nuovo);
+                        ui.ctx().request_repaint();
+                    }
+                } else {
+                    // Quiet in the dead zone: whatever the view
+                    // holds is the new baseline the user's hand will
+                    // drift from.
+                    self.offset_atteso = Some(attuale);
+                }
+            }
+        }
         super::componenti::ripristina_barra_elenco(ui, stile_barra);
     }
 }

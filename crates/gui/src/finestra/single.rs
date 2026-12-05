@@ -884,6 +884,32 @@ impl Finestra {
         // The ONE grid (finestra::griglia): geometry, drag,
         // separators, registration and scrollbar are its; the Single
         // cells paint through the callback.
+        // The auto-scroll front (CLAUDE's voice 19): during a run,
+        // with no filter and the list in plan order, the first row
+        // not yet finished. Any other state (a filter, a sorting, a
+        // drag, a modal) speaks no front - the follow stays off.
+        let fronte = if self.in_corsa
+            && self.filtro_stato == FiltroStato::All
+            && self.filtro.trim().is_empty()
+            && matches!(
+                self.ordinamento,
+                Ordinamento::Aggiunta | Ordinamento::Crescente(Chiave::Posizione)
+            )
+            && self.trascina.is_none()
+            && self.conferma.is_none()
+        {
+            righe
+                .iter()
+                .find(|r| {
+                    matches!(
+                        self.session.rows()[r.indice].status,
+                        crate::core::RowStatus::Pending | crate::core::RowStatus::Working
+                    )
+                })
+                .map(|r| r.indice)
+        } else {
+            None
+        };
         self.griglia(
             ui,
             "lista-documenti",
@@ -1177,6 +1203,7 @@ impl Finestra {
                 registra(&format!("{id}.5"), r_bottone);
                 registra(&format!("{id}.5.1"), r_icona);
             },
+            fronte,
         );
     }
 }
