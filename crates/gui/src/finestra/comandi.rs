@@ -881,11 +881,14 @@ impl Finestra {
     /// The filters drawer's auto-open (CLAUDE's voice 21, his
     /// recommendation, the mockup 11 speaks it): at the run's end,
     /// with errors or fallbacks, the drawer opens ONCE - the exact
-    /// moment the pills serve. The user's touch during the run wins;
-    /// nothing gets selected by itself. A PUB door: the production
-    /// path speaks it from [`Self::chiudi_corsa`]; the census
-    /// fixture speaks it after planting the fallback reasons (in the
-    /// real flow they ride the report the close already drained).
+    /// moment the pills serve. It rides WITH the §6.3 Fallback pass
+    /// (his verdict, 5 dic 16:25): the short list and the pill that
+    /// shortened it speak together. The user's touch during the run
+    /// (the toggle or a pill) wins over both automations. A PUB
+    /// door: the production path speaks it from
+    /// [`Self::chiudi_corsa`]; the census fixture speaks it after
+    /// planting the fallback reasons (in the real flow they ride the
+    /// report the close already drained).
     pub fn valuta_auto_apertura_cassetto(&mut self) {
         if !self.cassetto_toccato
             && self.session.rows().iter().any(|riga| {
@@ -930,9 +933,14 @@ impl Finestra {
                 });
             }
         }
-        // §6.3: at the end of a run the filter passes by itself to
-        // Fallback when there are fallbacks (otherwise it stays).
-        if self.session.rows().iter().any(|riga| riga.reason.is_some()) {
+        // §6.3 (CLAUDE's verdict, 5 dic 16:25 - it WINS over voice
+        // 21's point 2, withdrawn): at the end of a run with
+        // fallbacks the filter passes by itself to Fallback and the
+        // drawer opens with it - the short list and its explanation
+        // speak in the same instant. But the user's touch during the
+        // run (the Filters toggle or a pill) wins over BOTH
+        // automations: the pill stays where the user left it.
+        if !self.cassetto_toccato && self.session.rows().iter().any(|riga| riga.reason.is_some()) {
             self.filtro_stato = FiltroStato::Fallback;
         }
         self.rivela = self.session.plan().and_then(|piano| match &piano.output {

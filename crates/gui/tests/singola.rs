@@ -543,6 +543,92 @@ fn the_filter_passes_to_fallback_by_itself_at_the_end() {
     );
 }
 
+#[test]
+fn the_users_touch_wins_over_the_end_of_run_automations() {
+    // CLAUDE's verdict, 5 dic 16:25 (the §6.3 conflict): the
+    // Fallback pass and the drawer's auto-open ride together at the
+    // run's end - UNLESS the user touched the Filters toggle or a
+    // pill during the run. Then the user's choice wins over BOTH:
+    // the pill stays where it was left, the drawer stays closed.
+    let d = Scratch::new("tocco");
+    let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
+    // The run is HELD until the touch lands (a gate, not a clock):
+    // the scripted body would otherwise close the run before the
+    // drawer opens.
+    let (apri, cancello) = std::sync::mpsc::channel::<()>();
+    let cancello = Arc::new(Mutex::new(cancello));
+    let interno = corpo_misto(piani.clone());
+    let corpo: CorpoDelWorker = Arc::new(move |rx, a_casa, ctx| {
+        let (avanti, piani_trattenuti) = std::sync::mpsc::channel();
+        let cancello = cancello.clone();
+        std::thread::spawn(move || {
+            for piano in rx {
+                let _ = cancello.lock().unwrap().recv();
+                let _ = avanti.send(piano);
+            }
+        });
+        interno(piani_trattenuti, a_casa, ctx)
+    });
+    let mut session = Session::new(options());
+    let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    session.add_paths(&percorsi).expect("the add plans");
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo);
+    f.scegli_layout(gui::settings::Layout::SingleScreen);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    f.converti(&ctx);
+    let out = giro(&mut f, &ctx);
+    assert!(f.in_corsa(), "the held run is still open");
+    // The touch, DURING the run: open the drawer, press the All
+    // pill (a click is a touch - the filter itself does not move,
+    // it already sits on All), close the drawer.
+    clicca(&mut f, &ctx, &out, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    let out_aperto = giro(&mut f, &ctx);
+    let testi_aperti = solo_testi(&out_aperto);
+    assert!(
+        testi_aperti.iter().any(|t| t == "All 3"),
+        "the pills ride the open drawer mid-run: {testi_aperti:?}"
+    );
+    clicca(&mut f, &ctx, &out_aperto, "All 3");
+    clicca(&mut f, &ctx, &out_aperto, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    // Release the gate and let the run resolve (the middle document
+    // carries a fallback reason, the §6.3 trigger).
+    let _ = apri.send(());
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    // The drawer did NOT reopen: the pills stay hidden.
+    assert!(
+        !testi.iter().any(|t| t == "All 3"),
+        "the touched drawer stays closed at the run's end: {testi:?}"
+    );
+    // The filter did NOT pass to Fallback: the All view still
+    // paints the clean row (under Fallback only b.docx would stay).
+    assert!(
+        testi.iter().any(|t| t == "a.docx"),
+        "the user's All choice survives the run's end: {testi:?}"
+    );
+    assert!(
+        testi.iter().any(|t| t == "b.docx"),
+        "the fallback row stays under the user's All: {testi:?}"
+    );
+}
+
 // --- UX04b: the Output panel (§5.2/§6.4) and the bottom bar (§6.5) ---
 
 #[test]

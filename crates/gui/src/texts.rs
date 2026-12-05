@@ -286,6 +286,40 @@ impl Catalog {
         self.pick("Filters", "Filtri")
     }
 
+    /// The tooltips of the four post-run doors (the user, 5 dic:
+    /// «di primo acchito non dicono molto, un bel tooltip ci
+    /// starebbe bene»).
+    pub fn tip_new_batch(&self) -> &'static str {
+        self.pick(
+            "Empty the list and start from scratch",
+            "Svuota l'elenco e riparti da zero",
+        )
+    }
+
+    /// Its tooltip.
+    pub fn tip_convert_again(&self) -> &'static str {
+        self.pick(
+            "Convert the same documents again",
+            "Riconverti gli stessi documenti",
+        )
+    }
+
+    /// Its tooltip.
+    pub fn tip_open_output(&self) -> &'static str {
+        self.pick(
+            "Open the folder that holds the PDFs",
+            "Apri la cartella che contiene i PDF",
+        )
+    }
+
+    /// Its tooltip.
+    pub fn tip_export_report(&self) -> &'static str {
+        self.pick(
+            "Save the conversion report as a text file",
+            "Salva il rapporto della conversione in un file di testo",
+        )
+    }
+
     /// Its tooltip.
     pub fn filters_toggle_tip(&self) -> &'static str {
         self.pick(

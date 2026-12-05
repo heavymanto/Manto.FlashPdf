@@ -174,47 +174,53 @@ impl Finestra {
                     // the plus at a gap of 8), Convert again, Export
                     // report (RB-6, GUI-side: it saves the report of
                     // the resolved run).
-                    let batch = self.porta(
-                        ui,
-                        Porta {
-                            forte: true,
-                            sinistra: Some(tratto::piu),
-                            gap_sinistra: 8.0,
-                            pad: 18.0,
-                            ..Porta::barra(
-                                "3.5",
-                                self.tr.action_new_batch(),
-                                self.token.text,
-                                self.token.on_accent,
-                            )
-                        },
-                    );
+                    let batch = self
+                        .porta(
+                            ui,
+                            Porta {
+                                forte: true,
+                                sinistra: Some(tratto::piu),
+                                gap_sinistra: 8.0,
+                                pad: 18.0,
+                                ..Porta::barra(
+                                    "3.5",
+                                    self.tr.action_new_batch(),
+                                    self.token.text,
+                                    self.token.on_accent,
+                                )
+                            },
+                        )
+                        .on_hover_text(self.tr.tip_new_batch());
                     ui.add_space(12.0);
-                    let ancora = self.porta(
-                        ui,
-                        Porta {
-                            bordo: Some(self.token.strong),
-                            ..Porta::barra(
-                                "3.4",
-                                self.tr.convert_again(),
-                                self.token.card,
-                                self.token.text,
-                            )
-                        },
-                    );
+                    let ancora = self
+                        .porta(
+                            ui,
+                            Porta {
+                                bordo: Some(self.token.strong),
+                                ..Porta::barra(
+                                    "3.4",
+                                    self.tr.convert_again(),
+                                    self.token.card,
+                                    self.token.text,
+                                )
+                            },
+                        )
+                        .on_hover_text(self.tr.tip_convert_again());
                     ui.add_space(12.0);
-                    let report = self.porta(
-                        ui,
-                        Porta {
-                            bordo: Some(self.token.border),
-                            ..Porta::barra(
-                                "3.3",
-                                self.tr.action_export_report(),
-                                self.token.field,
-                                self.token.faint,
-                            )
-                        },
-                    );
+                    let report = self
+                        .porta(
+                            ui,
+                            Porta {
+                                bordo: Some(self.token.border),
+                                ..Porta::barra(
+                                    "3.3",
+                                    self.tr.action_export_report(),
+                                    self.token.field,
+                                    self.token.faint,
+                                )
+                            },
+                        )
+                        .on_hover_text(self.tr.tip_export_report());
                     if batch.clicked() {
                         self.nuovo_batch();
                     }

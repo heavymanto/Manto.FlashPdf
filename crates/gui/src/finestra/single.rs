@@ -689,6 +689,11 @@ impl Finestra {
             }
         }
         if let Some(filtro) = pillola_premuta {
+            // CLAUDE's refinement (5 dic 16:25, the §6.3 verdict): a
+            // touched pill is a touched drawer - the user's choice
+            // wins over BOTH end-of-run automations, the §6.3
+            // Fallback pass and the drawer's auto-open.
+            self.cassetto_toccato = true;
             self.imposta_filtro_stato(filtro);
         }
         if filtro_cambiato {
@@ -985,62 +990,70 @@ impl Finestra {
                     // New batch (the dark primary), Convert again,
                     // Open output folder, Export report - the same
                     // actions of the wizard summary (§5.4).
-                    let batch = self.porta(
-                        ui,
-                        Porta {
-                            forte: true,
-                            sinistra: Some(tratto::piu),
-                            gap_sinistra: 8.0,
-                            pad: 18.0,
-                            ..Porta::barra(
-                                "3.5",
-                                self.tr.action_new_batch(),
-                                self.token.text,
-                                self.token.on_accent,
-                            )
-                        },
-                    );
+                    let batch = self
+                        .porta(
+                            ui,
+                            Porta {
+                                forte: true,
+                                sinistra: Some(tratto::piu),
+                                gap_sinistra: 8.0,
+                                pad: 18.0,
+                                ..Porta::barra(
+                                    "3.5",
+                                    self.tr.action_new_batch(),
+                                    self.token.text,
+                                    self.token.on_accent,
+                                )
+                            },
+                        )
+                        .on_hover_text(self.tr.tip_new_batch());
                     ui.add_space(12.0);
-                    let ancora = self.porta(
-                        ui,
-                        Porta {
-                            bordo: Some(self.token.border),
-                            ..Porta::barra(
-                                "3.4",
-                                self.tr.convert_again(),
-                                self.token.card,
-                                self.token.text,
-                            )
-                        },
-                    );
+                    let ancora = self
+                        .porta(
+                            ui,
+                            Porta {
+                                bordo: Some(self.token.border),
+                                ..Porta::barra(
+                                    "3.4",
+                                    self.tr.convert_again(),
+                                    self.token.card,
+                                    self.token.text,
+                                )
+                            },
+                        )
+                        .on_hover_text(self.tr.tip_convert_again());
                     ui.add_space(12.0);
-                    let apri = self.porta(
-                        ui,
-                        Porta {
-                            sinistra: Some(tratto::cartella),
-                            gap_sinistra: 8.0,
-                            bordo: Some(self.token.border),
-                            ..Porta::barra(
-                                "3.3",
-                                self.tr.action_open_output(),
-                                self.token.card,
-                                self.token.text,
-                            )
-                        },
-                    );
+                    let apri = self
+                        .porta(
+                            ui,
+                            Porta {
+                                sinistra: Some(tratto::cartella),
+                                gap_sinistra: 8.0,
+                                bordo: Some(self.token.border),
+                                ..Porta::barra(
+                                    "3.3",
+                                    self.tr.action_open_output(),
+                                    self.token.card,
+                                    self.token.text,
+                                )
+                            },
+                        )
+                        .on_hover_text(self.tr.tip_open_output());
                     ui.add_space(12.0);
-                    let report = self.porta(
-                        ui,
-                        Porta {
-                            bordo: Some(self.token.border),
-                            ..Porta::barra(
-                                "3.2",
-                                self.tr.action_export_report(),
-                                self.token.card,
-                                self.token.text,
-                            )
-                        },
-                    );
+                    let report = self
+                        .porta(
+                            ui,
+                            Porta {
+                                bordo: Some(self.token.border),
+                                ..Porta::barra(
+                                    "3.2",
+                                    self.tr.action_export_report(),
+                                    self.token.card,
+                                    self.token.text,
+                                )
+                            },
+                        )
+                        .on_hover_text(self.tr.tip_export_report());
                     if batch.clicked() {
                         self.nuovo_batch();
                     }
