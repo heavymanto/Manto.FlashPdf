@@ -209,7 +209,7 @@ fn the_first_step_is_one_drop_zone_between_the_bars() {
     // toolbar and of the review never paint here (the step indicator
     // of the title bar legitimately says "Documents" - that is the
     // chrome, not the content).
-    for assente in ["Filter by name", "Add more", "Options", "Folder"] {
+    for assente in ["Filter by name", "Add more", "Output", "Folder"] {
         assert!(
             !testi_passo.iter().any(|(t, _, _)| t.contains(assente)),
             "the first step carries no {assente:?}: {:?}",
@@ -234,15 +234,15 @@ fn the_review_speaks_two_columns() {
     let testi_passo = testi(&out);
     let barra = riferimento_barra(&testi_passo);
     let (documento, _) = esatto(&testi_passo, "Document");
-    let (opzioni, _) = esatto(&testi_passo, "Options");
+    let (opzioni, _) = esatto(&testi_passo, "Output");
     let (indietro, _) = esatto(&testi_passo, "Back");
     assert!(
         documento.left() < opzioni.left(),
-        "the list sits left of the Options panel ({} vs {})",
+        "the list sits left of the Output panel ({} vs {})",
         documento.left(),
         opzioni.left()
     );
-    for (nome, rett) in [("the list", documento), ("the Options panel", opzioni)] {
+    for (nome, rett) in [("the list", documento), ("the Output panel", opzioni)] {
         assert!(
             rett.top() > barra.bottom(),
             "{nome} sits below the title bar ({} vs {})",

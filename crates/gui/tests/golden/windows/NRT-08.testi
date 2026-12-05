@@ -11,7 +11,7 @@
 642.25 18.00 Convert
 751.48 18.00 3
 774.56 18.00 Summary
-939.00 96.50 Options
+939.00 96.50 Output
 939.00 136.00 Mode
 982.00 174.50 One PDF per document
 982.00 193.00 Keeps each file name
@@ -25,9 +25,6 @@
 967.00 443.00 If off, files with the same name are skipped
 967.00 470.00 Clear destination folder first
 967.00 488.00 Old PDFs go to the Recycle Bin
-939.00 523.00 Sources
-967.00 548.00 Include subfolders
-967.00 566.00 Also for dropped folders
 43.00 89.50 1,248 documents
 43.00 113.00 3 folders · 412 MB
 59.16 154.00 #
@@ -5031,7 +5028,7 @@
 467.09 101.50 Filter by name…
 467.09 101.50 
 85.00 83.50 MantoFlashPdf
-85.00 104.00 Version 0.9.14
+85.00 104.00 Version 0.9.16
 33.00 139.00 Converts Word documents to PDF locally, with a Rust engine built for large batches.
 46.00 207.00 License
 273.66 207.00 AGPL-3.0

@@ -156,6 +156,15 @@ pub fn lente(pittore: &Painter, rett: Rect, colore: Color32) {
     t.linea(&[(16.5, 16.5), (20.0, 20.0)]);
 }
 
+/// The funnel (the Filters toggle, CLAUDE's voice 21): the wide
+/// mouth, the slopes, the stem.
+pub fn imbuto(pittore: &Painter, rett: Rect, colore: Color32) {
+    let t = Tratto::nuovo(pittore, rett, colore, 1.8);
+    t.linea(&[(4.0, 5.0), (20.0, 5.0)]);
+    t.linea(&[(4.0, 5.0), (10.0, 12.0), (10.0, 18.0)]);
+    t.linea(&[(20.0, 5.0), (14.0, 12.0), (14.0, 18.0)]);
+}
+
 /// The refresh arrows (Refresh list).
 pub fn refresh(pittore: &Painter, rett: Rect, colore: Color32) {
     let t = Tratto::nuovo(pittore, rett, colore, 1.8);

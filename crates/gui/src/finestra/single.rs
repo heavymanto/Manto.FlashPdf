@@ -118,10 +118,32 @@ impl Finestra {
                 // card at 24,181): origine IS the census header
                 // corner, every offset below speaks it.
                 let origine = ui.cursor().min;
-                // ===== The header (census 2.2.1.1): 59 tall. =====
+                // ===== The toolbar (census 2.2.1.1, CLAUDE's voice
+                // 21): 59 closed, 99 open - the FILTERS DRAWER rides
+                // under the actions, hidden by default (the user's
+                // «cosi' e' pulito»), animated on the height. =====
+                let bersaglio_apertura = if self.cassetto_filtri { 40.0 } else { 0.0 };
+                if (self.cassetto_apertura - bersaglio_apertura).abs() > 0.5 {
+                    // The chase (the same law of the auto-scroll):
+                    // the table slides, no fade.
+                    self.cassetto_apertura += (bersaglio_apertura - self.cassetto_apertura) * 0.4;
+                    if (self.cassetto_apertura - bersaglio_apertura).abs() < 0.5 {
+                        self.cassetto_apertura = bersaglio_apertura;
+                    }
+                    ui.ctx().request_repaint();
+                }
+                let apertura = self.cassetto_apertura;
+                let alto_toolbar = 59.0 + apertura;
                 crate::finestra::registro::registra(
                     "2.2.1.1",
-                    egui::Rect::from_min_size(origine, egui::vec2(largo_interno, 59.0)),
+                    egui::Rect::from_min_size(origine, egui::vec2(largo_interno, alto_toolbar)),
+                );
+                crate::finestra::registro::registra(
+                    "2.2.1.1.1",
+                    egui::Rect::from_min_size(
+                        egui::pos2(origine.x + 14.0, origine.y + 12.0),
+                        egui::vec2(largo_interno - 28.0, 34.0),
+                    ),
                 );
                 // The input doors (R5: `Porta` - 34 tall on field,
                 // radius 8, pad 13 (12 + the border), the 15 px icon
@@ -137,7 +159,7 @@ impl Finestra {
                     ..Porta::barra(id, testo, self.token.field, self.token.text)
                 };
                 // A child ui that does NOT move the parent cursor (the
-                // header owns its height below).
+                // toolbar owns its height below).
                 let mut riga_porte = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(egui::Rect::from_min_size(
@@ -149,11 +171,11 @@ impl Finestra {
                 riga_porte.spacing_mut().item_spacing.x = 8.0;
                 let risposta_file = self.porta(
                     &mut riga_porte,
-                    porta_lista("2.2.1.1.1", self.tr.add_files(), tratto::piu),
+                    porta_lista("2.2.1.1.1.1", self.tr.add_files(), tratto::piu),
                 );
                 let risposta_cartella = self.porta(
                     &mut riga_porte,
-                    porta_lista("2.2.1.1.2", self.tr.add_folder(), tratto::cartella),
+                    porta_lista("2.2.1.1.1.2", self.tr.add_folder(), tratto::cartella),
                 );
                 if risposta_file.clicked() {
                     porta_premuta = Some(0);
@@ -163,180 +185,346 @@ impl Finestra {
                 }
                 let pittore = ui.painter().clone();
                 let pittore = &pittore;
-                // The hairline (census 2.2.1.1.3): 1x22, 12 after the
-                // doors.
-                let rett_filo = egui::Rect::from_min_size(
-                    egui::pos2(risposta_cartella.rect.right() + 12.0, origine.y + 18.0),
-                    egui::vec2(1.0, 22.0),
+                // The subfolders flag (CLAUDE's voice 20/21): ONE
+                // home, beside the door it governs. The seat rides
+                // the door law (legge_porte, R5): the census gap is
+                // 14 after Add folder, measured on its own doors -
+                // our Inter cut runs ~2 wider, and the door-relative
+                // law tracks it. The 16 px box rides vertically
+                // centered in the row; the label Inter 400 13 muted 6
+                // after it; the tooltip speaks the dropped folders
+                // too.
+                let acceso = self.preferenze.subfolders;
+                let x_casella = risposta_cartella.rect.right() + 14.0;
+                let rett_casella = egui::Rect::from_min_size(
+                    egui::pos2(x_casella, origine.y + 12.0 + 9.0),
+                    egui::vec2(16.0, 16.0),
                 );
-                pittore.rect_filled(rett_filo, 0.0, self.token.border);
-                crate::finestra::registro::registra("2.2.1.1.3", rett_filo);
-                // The pills (census 2.2.1.1.4-.7): 30 tall, radius
-                // 999, the counts beside the words - the Fallback
-                // count speaks in warn (the census badge .6.1). The
-                // FAILED pill hides at zero (the census 06 carries
-                // four: no failure speaks mid-run).
-                let mut x_pillola = rett_filo.right() + 12.0;
-                for filtro in FiltroStato::ALL {
-                    let conteggio = self.conteggio(filtro);
-                    if matches!(filtro, FiltroStato::Failed) && conteggio == 0 {
-                        continue;
-                    }
-                    let attivo = self.filtro_stato == filtro;
-                    // D1: the ACTIVE pill wears the
-                    // SemiBold (600), the quiet ones the Medium
-                    // (500) - like the active step of the wizard,
-                    // the pill width follows the weight of its
-                    // state, so the same text measures two widths
-                    // on 06 (All active) and 11 (Fallback active).
-                    let famiglia = if attivo {
-                        egui::FontFamily::Name("Inter-SemiBold".into())
+                pittore.rect_filled(
+                    rett_casella,
+                    4.0,
+                    if acceso {
+                        self.token.accent
                     } else {
-                        egui::FontFamily::Name("Inter-Medium".into())
-                    };
-                    let colore_testo = if attivo {
-                        self.token.text
+                        self.token.field
+                    },
+                );
+                pittore.rect_stroke(
+                    rett_casella,
+                    4.0,
+                    egui::Stroke::new(
+                        1.0_f32,
+                        if acceso {
+                            self.token.accent
+                        } else {
+                            self.token.strong
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                if acceso {
+                    tratto::spunta(
+                        pittore,
+                        egui::Rect::from_center_size(rett_casella.center(), egui::vec2(10.0, 10.0)),
+                        self.token.on_accent,
+                    );
+                }
+                let gallea_flag = galley_semplice(
+                    ui,
+                    self.tr.sources_subfolders().to_owned(),
+                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                    self.token.muted,
+                );
+                pittore.galley(
+                    egui::pos2(
+                        rett_casella.right() + 6.0,
+                        rett_casella.center().y - gallea_flag.size().y / 2.0,
+                    ),
+                    gallea_flag.clone(),
+                    self.token.muted,
+                );
+                let rett_flag = egui::Rect::from_min_size(
+                    rett_casella.left_top(),
+                    egui::vec2(16.0 + 6.0 + gallea_flag.size().x, 16.0),
+                );
+                if ui
+                    .interact(
+                        rett_flag,
+                        ui.id().with("flag-sottocartelle"),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_text(self.tr.subfolders_tip())
+                    .clicked()
+                {
+                    self.imposta_ricorsivo(!acceso);
+                }
+                crate::finestra::registro::registra("2.2.1.1.1.3", rett_flag);
+                crate::finestra::registro::registra("2.2.1.1.1.3.1", rett_casella);
+                // The Filters toggle (census 2.2.1.1.1.5, CLAUDE's
+                // voice 21): funnel + label + chevron, far right of
+                // the row. Open it wears the pressed-pill fill;
+                // CLOSED with an active filter it SPEAKS the filter
+                // (accentSoft, the pill name and its count) - a short
+                // list never reads as a bug.
+                let destra_ricerca = origine.x + largo_interno - 14.0;
+                let parla_filtro = !self.cassetto_filtri && self.filtro_stato != FiltroStato::All;
+                let etichetta_bottone = if parla_filtro {
+                    format!(
+                        "{} {}",
+                        self.tr.pill(self.filtro_stato),
+                        crate::texts::migliaia(self.conteggio(self.filtro_stato))
+                    )
+                } else {
+                    self.tr.filters_toggle().to_owned()
+                };
+                let colore_bottone = if parla_filtro {
+                    self.token.accent
+                } else {
+                    self.token.text
+                };
+                let gallea_bottone = galley_semplice(
+                    ui,
+                    etichetta_bottone,
+                    egui::FontId::new(13.0, egui::FontFamily::Name("Inter-Medium".into())),
+                    colore_bottone,
+                );
+                let largo_bottone = 12.0 + 15.0 + 6.0 + gallea_bottone.size().x + 6.0 + 14.0 + 10.0;
+                let rett_bottone = egui::Rect::from_min_size(
+                    egui::pos2(destra_ricerca - largo_bottone, origine.y + 12.0),
+                    egui::vec2(largo_bottone, 34.0),
+                );
+                pittore.rect_filled(
+                    rett_bottone,
+                    8.0,
+                    if self.cassetto_filtri {
+                        self.token.bg
+                    } else if parla_filtro {
+                        self.token.accent_soft
                     } else {
-                        self.token.muted
-                    };
-                    // The word galley on its own: the census badge
-                    // seat speaks the word width at the state
-                    // weight.
-                    let gallea_parola = galley_semplice(
-                        ui,
-                        format!("{} ", self.tr.pill(filtro)),
-                        egui::FontId::new(12.0, famiglia.clone()),
-                        colore_testo,
-                    );
-                    let mut lavoro = egui::text::LayoutJob::default();
-                    let formato = egui::TextFormat {
-                        font_id: egui::FontId::new(12.0, famiglia.clone()),
-                        color: colore_testo,
-                        ..Default::default()
-                    };
-                    lavoro.append(self.tr.pill(filtro), 0.0, formato.clone());
-                    let formato_conto = if matches!(filtro, FiltroStato::Fallback) {
-                        egui::TextFormat {
-                            color: self.token.warn,
-                            ..formato.clone()
-                        }
-                    } else {
-                        formato.clone()
-                    };
-                    // The count speaks beside the word with the
-                    // plain space (the user reads «Fallback 9»);
-                    // the census badge rides the word's census seat
-                    // below.
-                    lavoro.append(
-                        &format!(" {}", crate::texts::migliaia(conteggio)),
-                        0.0,
-                        formato_conto,
-                    );
-                    let gallea_pillola = ui.fonts(|fonti| fonti.layout_job(lavoro));
-                    // The pill (R5): pad 10 + the text run + pad 10.
-                    let largo_pillola = gallea_pillola.size().x + 20.0;
-                    let rett_pillola = egui::Rect::from_min_size(
-                        egui::pos2(x_pillola, origine.y + 14.0),
-                        egui::vec2(largo_pillola, 30.0),
-                    );
-                    if attivo {
-                        pittore.rect_filled(rett_pillola, 999.0, self.token.bg);
-                    }
-                    pittore.galley(
-                        egui::pos2(rett_pillola.left() + 10.0, rett_pillola.top() + 7.5),
-                        gallea_pillola,
-                        colore_testo,
-                    );
-                    let id_pillola = match filtro {
-                        FiltroStato::All => Some("2.2.1.1.4"),
-                        FiltroStato::Done => Some("2.2.1.1.5"),
-                        FiltroStato::Fallback => Some("2.2.1.1.6"),
-                        FiltroStato::Queued => Some("2.2.1.1.7"),
-                        FiltroStato::Failed => None,
-                    };
-                    if let Some(id_pillola) = id_pillola {
-                        crate::finestra::registro::registra(id_pillola, rett_pillola);
-                    }
-                    if matches!(filtro, FiltroStato::Fallback) {
-                        // The census badge (2.2.1.1.6.1): the warn
-                        // count box, 15 tall inside the pill, riding
-                        // the painted count seat - the word galley
-                        // plus the plain space at the state weight
-                        // (the badge follows the pill weight: 500
-                        // quiet on 06, 600 active on 11). The +2
-                        // speaks the browser residual: the census
-                        // word textRect runs ~2 wider than our
-                        // galley of the same face.
-                        let gallea_conto = galley_semplice(
-                            ui,
-                            crate::texts::migliaia(conteggio),
-                            egui::FontId::new(12.0, famiglia),
-                            self.token.warn,
-                        );
+                        self.token.field
+                    },
+                );
+                pittore.rect_stroke(
+                    rett_bottone,
+                    8.0,
+                    egui::Stroke::new(
+                        1.0_f32,
+                        if parla_filtro {
+                            self.token.accent
+                        } else {
+                            self.token.border
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                tratto::imbuto(
+                    pittore,
+                    egui::Rect::from_min_size(
+                        egui::pos2(rett_bottone.left() + 13.0, rett_bottone.top() + 9.5),
+                        egui::vec2(15.0, 15.0),
+                    ),
+                    colore_bottone,
+                );
+                pittore.galley(
+                    egui::pos2(
+                        rett_bottone.left() + 13.0 + 15.0 + 6.0,
+                        rett_bottone.center().y - gallea_bottone.size().y / 2.0,
+                    ),
+                    gallea_bottone,
+                    colore_bottone,
+                );
+                let rett_chevron = egui::Rect::from_min_size(
+                    egui::pos2(
+                        rett_bottone.right() - 10.0 - 14.0,
+                        rett_bottone.top() + 10.0,
+                    ),
+                    egui::vec2(14.0, 14.0),
+                );
+                if self.cassetto_filtri {
+                    tratto::chevron_su(pittore, rett_chevron, colore_bottone);
+                } else {
+                    tratto::chevron_giu(pittore, rett_chevron, colore_bottone);
+                }
+                if ui
+                    .interact(
+                        rett_bottone,
+                        ui.id().with("cassetto-filtri"),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_text(self.tr.filters_toggle_tip())
+                    .clicked()
+                {
+                    self.cassetto_filtri = !self.cassetto_filtri;
+                    self.cassetto_toccato = true;
+                    ui.ctx().request_repaint();
+                }
+                crate::finestra::registro::registra("2.2.1.1.1.5", rett_bottone);
+                crate::finestra::registro::registra(
+                    "2.2.1.1.1.5.1",
+                    egui::Rect::from_min_size(
+                        egui::pos2(rett_bottone.left() + 13.0, rett_bottone.top() + 9.5),
+                        egui::vec2(15.0, 15.0),
+                    ),
+                );
+                crate::finestra::registro::registra("2.2.1.1.1.5.2", rett_chevron);
+                // The FILTERS DRAWER (census 2.2.1.1.2, CLAUDE's
+                // voice 21): the pills under the actions, hidden by
+                // default, revealed by the animated opening (the
+                // census reads it open on 11, absent on 06).
+                let y_cassetto = origine.y + 12.0 + 34.0 + 10.0;
+                if self.cassetto_filtri || apertura > 0.0 {
+                    let pittore_cassetto = pittore.with_clip_rect(egui::Rect::from_min_size(
+                        origine,
+                        egui::vec2(largo_interno, alto_toolbar),
+                    ));
+                    if self.cassetto_filtri {
                         crate::finestra::registro::registra(
-                            "2.2.1.1.6.1",
+                            "2.2.1.1.2",
                             egui::Rect::from_min_size(
-                                egui::pos2(
-                                    rett_pillola.left() + 10.0 + gallea_parola.size().x,
-                                    rett_pillola.top() + 7.5,
-                                ),
-                                egui::vec2(gallea_conto.size().x, 15.0),
+                                egui::pos2(origine.x + 14.0, y_cassetto),
+                                egui::vec2(largo_interno - 28.0, 30.0),
                             ),
                         );
                     }
-                    let nome_id = match filtro {
-                        FiltroStato::All => "all",
-                        FiltroStato::Done => "done",
-                        FiltroStato::Fallback => "fallback",
-                        FiltroStato::Queued => "queued",
-                        FiltroStato::Failed => "failed",
-                    };
-                    if ui
-                        .interact(
-                            rett_pillola,
-                            egui::Id::new("pillola-lista").with(nome_id),
-                            egui::Sense::click(),
-                        )
-                        .clicked()
-                    {
-                        pillola_premuta = Some(filtro);
+                    let mut x_pillola = origine.x + 14.0;
+                    for filtro in FiltroStato::ALL {
+                        let conteggio = self.conteggio(filtro);
+                        if matches!(filtro, FiltroStato::Failed) && conteggio == 0 {
+                            continue;
+                        }
+                        let attivo = self.filtro_stato == filtro;
+                        // D1: the ACTIVE pill wears the
+                        // SemiBold (600), the quiet ones the Medium
+                        // (500) - like the active step of the wizard,
+                        // the pill width follows the weight of its
+                        // state, so the same text measures two widths
+                        // on 06 (All active) and 11 (Fallback active).
+                        let famiglia = if attivo {
+                            egui::FontFamily::Name("Inter-SemiBold".into())
+                        } else {
+                            egui::FontFamily::Name("Inter-Medium".into())
+                        };
+                        let colore_testo = if attivo {
+                            self.token.text
+                        } else {
+                            self.token.muted
+                        };
+                        // The word galley on its own: the census badge
+                        // seat speaks the word width at the state
+                        // weight.
+                        let gallea_parola = galley_semplice(
+                            ui,
+                            format!("{} ", self.tr.pill(filtro)),
+                            egui::FontId::new(12.0, famiglia.clone()),
+                            colore_testo,
+                        );
+                        let mut lavoro = egui::text::LayoutJob::default();
+                        let formato = egui::TextFormat {
+                            font_id: egui::FontId::new(12.0, famiglia.clone()),
+                            color: colore_testo,
+                            ..Default::default()
+                        };
+                        lavoro.append(self.tr.pill(filtro), 0.0, formato.clone());
+                        let formato_conto = if matches!(filtro, FiltroStato::Fallback) {
+                            egui::TextFormat {
+                                color: self.token.warn,
+                                ..formato.clone()
+                            }
+                        } else {
+                            formato.clone()
+                        };
+                        // The count speaks beside the word with the
+                        // plain space (the user reads «Fallback 9»);
+                        // the census badge rides the word's census seat
+                        // below.
+                        lavoro.append(
+                            &format!(" {}", crate::texts::migliaia(conteggio)),
+                            0.0,
+                            formato_conto,
+                        );
+                        let gallea_pillola = ui.fonts(|fonti| fonti.layout_job(lavoro));
+                        // The pill (R5): pad 10 + the text run + pad 10.
+                        let largo_pillola = gallea_pillola.size().x + 20.0;
+                        let rett_pillola = egui::Rect::from_min_size(
+                            egui::pos2(x_pillola, y_cassetto),
+                            egui::vec2(largo_pillola, 30.0),
+                        );
+                        if attivo {
+                            pittore_cassetto.rect_filled(rett_pillola, 999.0, self.token.bg);
+                        }
+                        pittore_cassetto.galley(
+                            egui::pos2(rett_pillola.left() + 10.0, rett_pillola.top() + 7.5),
+                            gallea_pillola,
+                            colore_testo,
+                        );
+                        let id_pillola = match filtro {
+                            FiltroStato::All => Some("2.2.1.1.2.1"),
+                            FiltroStato::Done => Some("2.2.1.1.2.2"),
+                            FiltroStato::Fallback => Some("2.2.1.1.2.3"),
+                            FiltroStato::Queued => Some("2.2.1.1.2.4"),
+                            FiltroStato::Failed => None,
+                        };
+                        if let Some(id_pillola) = id_pillola
+                            && self.cassetto_filtri
+                        {
+                            crate::finestra::registro::registra(id_pillola, rett_pillola);
+                        }
+                        if matches!(filtro, FiltroStato::Fallback) && self.cassetto_filtri {
+                            // The census badge (2.2.1.1.2.3.1): the warn
+                            // count box, 15 tall inside the pill, riding
+                            // the painted count seat - the word galley
+                            // plus the plain space at the state weight
+                            // (the badge follows the pill weight: 500
+                            // quiet, 600 active). The +2
+                            // speaks the browser residual: the census
+                            // word textRect runs ~2 wider than our
+                            // galley of the same face.
+                            let gallea_conto = galley_semplice(
+                                ui,
+                                crate::texts::migliaia(conteggio),
+                                egui::FontId::new(12.0, famiglia),
+                                self.token.warn,
+                            );
+                            crate::finestra::registro::registra(
+                                "2.2.1.1.2.3.1",
+                                egui::Rect::from_min_size(
+                                    egui::pos2(
+                                        rett_pillola.left() + 10.0 + gallea_parola.size().x,
+                                        rett_pillola.top() + 7.5,
+                                    ),
+                                    egui::vec2(gallea_conto.size().x, 15.0),
+                                ),
+                            );
+                        }
+                        let nome_id = match filtro {
+                            FiltroStato::All => "all",
+                            FiltroStato::Done => "done",
+                            FiltroStato::Fallback => "fallback",
+                            FiltroStato::Queued => "queued",
+                            FiltroStato::Failed => "failed",
+                        };
+                        if ui
+                            .interact(
+                                rett_pillola,
+                                egui::Id::new("pillola-lista").with(nome_id),
+                                egui::Sense::click(),
+                            )
+                            .clicked()
+                        {
+                            pillola_premuta = Some(filtro);
+                        }
+                        x_pillola += largo_pillola + 8.0;
                     }
-                    x_pillola += largo_pillola + 8.0;
                 }
-                // The filter (census 2.2.1.1.8): at the right of the
-                // header, the lens at +10, the TextEdit riding the
-                // rest. Voce 15: the box used to sit at a FIXED 190
-                // from the right while the pills grow with their
-                // content - below the census 1280 the last chip slid
-                // under the field («In coda» covered by the search).
-                // The law now speaks two shapes: with room to spare
-                // (150 or more left after the pills, a 12 gap) the
-                // box keeps its census measure on the SAME row,
-                // shrinking only down to 150; with less room the
-                // header GROWS a second row and the box drops under
-                // the pills, right-anchored, full 190 - at the census
-                // widths the condition never fires, so the census
-                // lanes never see the second row.
-                let destra_ricerca = origine.x + largo_interno - 14.0;
-                let disponibile = destra_ricerca - x_pillola - 12.0;
-                let (box_filtro, alto_intestazione) = if disponibile >= 150.0 {
-                    let largo = disponibile.min(190.0);
-                    (
-                        egui::Rect::from_min_size(
-                            egui::pos2(destra_ricerca - largo, origine.y + 12.0),
-                            egui::vec2(largo, 34.0),
-                        ),
-                        59.0,
-                    )
-                } else {
-                    (
-                        egui::Rect::from_min_size(
-                            egui::pos2(destra_ricerca - 190.0, origine.y + 60.0),
-                            egui::vec2(190.0, 34.0),
-                        ),
-                        107.0,
-                    )
-                };
+                // The filter (census 2.2.1.1.1.4): 190x34 in the
+                // FIRST row, 8 before the Filters button (CLAUDE's
+                // voice 21: the two view commands sit together, far
+                // from the actions).
+                let box_filtro = egui::Rect::from_min_size(
+                    egui::pos2(rett_bottone.left() - 8.0 - 190.0, origine.y + 12.0),
+                    egui::vec2(190.0, 34.0),
+                );
+                let alto_intestazione = 59.0 + apertura;
                 pittore.rect_filled(box_filtro, 8.0, self.token.field);
                 pittore.rect_stroke(
                     box_filtro,
@@ -349,18 +537,18 @@ impl Finestra {
                     egui::vec2(15.0, 15.0),
                 );
                 tratto::lente(pittore, rett_lente, self.token.faint);
-                crate::finestra::registro::registra("2.2.1.1.8", box_filtro);
+                crate::finestra::registro::registra("2.2.1.1.1.4", box_filtro);
                 // The degenerate text node of the census (the
                 // placeholder an empty input speaks).
                 crate::finestra::registro::registra(
-                    "2.2.1.1.8.1",
+                    "2.2.1.1.1.4.1",
                     egui::Rect::from_min_size(
                         egui::pos2(box_filtro.left(), box_filtro.top() + 16.5),
                         egui::vec2(1.0, 1.0),
                     ),
                 );
-                crate::finestra::registro::registra("2.2.1.1.8.2", rett_lente);
-                crate::finestra::registro::registra("2.2.1.1.8.3", box_filtro);
+                crate::finestra::registro::registra("2.2.1.1.1.4.2", rett_lente);
+                crate::finestra::registro::registra("2.2.1.1.1.4.3", box_filtro);
                 // The table (R5, census 2.2.1.2): the shared flex law
                 // of the columns, uniform 50-tall rows. It starts
                 // under the header - 59 on one row, 107 when the
@@ -451,7 +639,7 @@ impl Finestra {
                 // The toolbar and the header OWN their heights (the
                 // painted words never moved the cursor).
                 ui.allocate_exact_size(
-                    egui::vec2(largo_interno, 59.0 + 34.0),
+                    egui::vec2(largo_interno, alto_intestazione + 34.0),
                     egui::Sense::hover(),
                 );
                 let mut da_rimuovere: Option<usize> = None;

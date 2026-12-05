@@ -1,2 +1,8 @@
 // 1 = the manifest resource, 24 = RT_MANIFEST.
 1 24 "app.manifest"
+// The app icon (the user's report, 5 dic 2026: «non vedo l'icona
+// Manto sulla barra ma quella generica di Windows» - the exe carried
+// NO icon, only the manifest did; the taskbar fell to the generic
+// one). The same project PNG of assets/, wrapped as a 64x64
+// PNG-seat ICO.
+2 ICON "icon.ico"

@@ -381,6 +381,17 @@ pub struct Finestra {
     /// dead zone and the view is travelling to the ⅓ anchor - the
     /// dead zone decides WHEN a chase starts, never when it stops.
     segui_in_caccia: bool,
+    /// The filters drawer of the Single toolbar (CLAUDE's voice 21):
+    /// `false` = closed (the default, the user's «cosi' e' pulito»).
+    /// Session state only - it never persists, it reopens closed.
+    cassetto_filtri: bool,
+    /// The user touched the Filters toggle during THIS run
+    /// (CLAUDE's voice 21): their choice wins over the auto-open.
+    /// Resets at every Convert.
+    cassetto_toccato: bool,
+    /// The drawer's animated opening (CLAUDE's voice 21): 0 closed,
+    /// 40 open - the table slides, the same chase of the auto-scroll.
+    cassetto_apertura: f32,
     /// The scroll offset the auto-scroll itself wrote last frame
     /// (CLAUDE's voice 19): any drift from it is the USER's hand
     /// (wheel or bar) and suspends the following. `None` = baseline
@@ -558,6 +569,9 @@ impl Finestra {
             conferma: None,
             segui_sospeso: false,
             segui_in_caccia: false,
+            cassetto_filtri: false,
+            cassetto_toccato: false,
+            cassetto_apertura: 0.0,
             offset_atteso: None,
             colonne_1b: [None; 4],
             colonne_single: [None; 6],

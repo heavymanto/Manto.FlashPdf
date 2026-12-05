@@ -1,4 +1,4 @@
-hash 81a3f545c753d58b
+hash 6d2edc4624005310
 mesh 1
-vertici 5016
-indici 15204
+vertici 5012
+indici 15198

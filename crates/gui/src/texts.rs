@@ -260,27 +260,37 @@ impl Catalog {
 
     // --- the Output panel and the bottom bar (UX04b, §5.2/§6.5) ---
 
-    /// The title of the Options panel (CLAUDE's voice 18: the panel
-    /// grew the Sources section, it is not only the output anymore).
+    /// The title of the output panel (CLAUDE's voice 20: the Sources
+    /// section moved beside Add folder, the panel speaks only the
+    /// output again).
     pub fn output_title(&self) -> &'static str {
-        self.pick("Options", "Opzioni")
+        self.pick("Output", "Uscita")
     }
 
-    /// The Sources caption of the Options panel (CLAUDE's voice 18).
-    pub fn sources_title(&self) -> &'static str {
-        self.pick("Sources", "Origini")
-    }
-
-    /// The subfolders checkbox of the Sources section.
+    /// The subfolders label (the checkbox beside Add folder,
+    /// CLAUDE's voice 20).
     pub fn sources_subfolders(&self) -> &'static str {
         self.pick("Include subfolders", "Includi le sottocartelle")
     }
 
-    /// Its description.
-    pub fn sources_subfolders_desc(&self) -> &'static str {
+    /// Its tooltip: the dropped folders follow the flag too.
+    pub fn subfolders_tip(&self) -> &'static str {
         self.pick(
-            "Also for dropped folders",
-            "Anche per le cartelle trascinate",
+            "Also applies to folders dropped on the window",
+            "Vale anche per le cartelle trascinate nella finestra",
+        )
+    }
+
+    /// The Filters toggle of the Single toolbar (CLAUDE's voice 21).
+    pub fn filters_toggle(&self) -> &'static str {
+        self.pick("Filters", "Filtri")
+    }
+
+    /// Its tooltip.
+    pub fn filters_toggle_tip(&self) -> &'static str {
+        self.pick(
+            "Show or hide the result filters",
+            "Mostra o nascondi i filtri dei risultati",
         )
     }
 

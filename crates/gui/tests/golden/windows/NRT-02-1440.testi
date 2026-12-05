@@ -11,7 +11,7 @@
 722.25 18.00 Convert
 831.48 18.00 3
 854.56 18.00 Summary
-1099.00 96.50 Options
+1099.00 96.50 Output
 1099.00 136.00 Mode
 1142.00 174.50 One PDF per document
 1142.00 193.00 Keeps each file name
@@ -25,9 +25,6 @@
 1127.00 443.00 If off, files with the same name are skipped
 1127.00 470.00 Clear destination folder first
 1127.00 488.00 Old PDFs go to the Recycle Bin
-1099.00 523.00 Sources
-1127.00 548.00 Include subfolders
-1127.00 566.00 Also for dropped folders
 43.00 89.50 1,248 documents
 43.00 113.00 3 folders · 412 MB
 59.16 154.00 #

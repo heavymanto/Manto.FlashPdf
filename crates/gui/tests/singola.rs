@@ -28,7 +28,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use batch::{BatchEvent, BatchPlan, ExistingFiles};
-use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
+use eframe::egui::{
+    Context, Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Vec2,
+};
 
 use engine::EngineError;
 
@@ -104,6 +106,45 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
         ..Default::default()
     };
     ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// One pass carrying pointer events (the click of a door).
+fn giro_con(f: &mut Finestra, ctx: &Context, eventi: Vec<Event>) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: eventi,
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// Clicks the painted text `etichetta` (the Filters toggle of the
+/// drawer, CLAUDE's voice 21) and leaves the pointer elsewhere.
+fn clicca(f: &mut Finestra, ctx: &Context, out: &FullOutput, etichetta: &str) {
+    let rett = rettangolo_testo(out, etichetta).expect("il testo da cliccare e' dipinto");
+    let centro = rett.center();
+    giro_con(f, ctx, vec![Event::PointerMoved(centro)]);
+    giro_con(
+        f,
+        ctx,
+        vec![Event::PointerButton {
+            pos: centro,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    giro_con(
+        f,
+        ctx,
+        vec![Event::PointerButton {
+            pos: centro,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    giro_con(f, ctx, vec![Event::PointerMoved(Pos2::new(10.0, 10.0))]);
 }
 
 /// The visible texts of a pass.
@@ -369,6 +410,13 @@ fn the_pills_carry_the_live_counts_and_filter_the_list() {
     let (mut f, ctx) = finestra(session);
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
+    // CLAUDE's voice 21: the pills live in the FILTERS DRAWER -
+    // closed by default. Open it, let the animation ride.
+    clicca(&mut f, &ctx, &out, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     // The five pills with their counts.
     for pill in ["All 4", "Done 1", "Fallback 1", "Queued 1", "Failed 1"] {
@@ -523,7 +571,7 @@ fn the_output_panel_speaks_on_the_right() {
     let out = largo(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
-        "Options",
+        "Output",
         "Mode",
         "One PDF per document",
         "Keeps each file name",
@@ -536,17 +584,15 @@ fn the_output_panel_speaks_on_the_right() {
         "Overwrite existing PDFs",
         "If off, files with the same name are skipped",
         "Clear destination folder first",
-        // CLAUDE's voice 18: the Sources section closes the panel.
-        "Sources",
+        // CLAUDE's voice 20: the subfolders flag rides the toolbar.
         "Include subfolders",
-        "Also for dropped folders",
         // §8.1/light-07: next to the documents the DESCRIPTION gives
         // way to the info note (the oracle follows the mockup).
         "Not available when PDFs are saved next to their documents.",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
-            "the Options panel carries {atteso:?}: {testi:?}"
+            "the Output panel carries {atteso:?}: {testi:?}"
         );
     }
     // The separate destination brings the description BACK (the
@@ -744,14 +790,15 @@ fn the_cancel_of_a_run_waits_for_the_backend() {
 }
 
 #[test]
-fn the_search_field_yields_to_the_pills() {
-    // Voce 15: below the census 1280 the pills - whose widths follow
-    // their content - slid UNDER the search box, which sat at a fixed
-    // 190 from the right edge («In coda» covered by the field, the
-    // user's screenshot at ~1240). The box now takes what the pills
-    // leave: at this 1000 px pass the last pill ends before the
-    // placeholder begins, on the same header band.
-    let d = Scratch::new("ricerca-cede");
+fn the_filters_drawer_hides_the_pills_until_clicked() {
+    // CLAUDE's voice 21 (the user: «sempre su 2 livelli ma a
+    // scomparsa... cosi' e' pulito»): the pills live in a drawer
+    // under the actions, CLOSED by default; the Filters toggle opens
+    // it (animated, the table slides); the search and the toggle
+    // ride the first row. The old voce 15 overlap (the pills sliding
+    // under the field) is dead by structure - the rows separate
+    // them - but the guard stays.
+    let d = Scratch::new("cassetto");
     let mut session = Session::new(options());
     let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx", "d.docx"]
         .iter()
@@ -761,14 +808,50 @@ fn the_search_field_yields_to_the_pills() {
     let (mut f, ctx) = finestra(session);
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
-    let ultima_pillola = rettangolo_testo(&out, "Queued 4").expect("the queued pill is painted");
-    let segnaposto = rettangolo_testo(&out, "Filter by name\u{2026}")
-        .or_else(|| rettangolo_testo(&out, "Filtra per nome\u{2026}"))
+    let testi = solo_testi(&out);
+    // Closed at rest: the toggle speaks, the pills do not.
+    assert!(
+        testi.iter().any(|t| t == "Filters"),
+        "the Filters toggle is painted: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t == "Queued 4"),
+        "the pills hide at rest: {testi:?}"
+    );
+    // The click opens the drawer; the animation rides its frames.
+    clicca(&mut f, &ctx, &out, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    let out_aperto = giro(&mut f, &ctx);
+    let testi_aperti = solo_testi(&out_aperto);
+    for pill in ["All 4", "Done 0", "Queued 4"] {
+        assert!(
+            testi_aperti.iter().any(|t| t == pill),
+            "the pill {pill:?} rides the open drawer: {testi_aperti:?}"
+        );
+    }
+    // The voce 15 guard, alive in the drawer: the last pill never
+    // slides under the search placeholder.
+    let ultima_pillola =
+        rettangolo_testo(&out_aperto, "Queued 4").expect("the queued pill is painted");
+    let segnaposto = rettangolo_testo(&out_aperto, "Filter by name\u{2026}")
+        .or_else(|| rettangolo_testo(&out_aperto, "Filtra per nome\u{2026}"))
         .expect("the search placeholder is painted");
     assert!(
         !segnaposto.intersects(ultima_pillola),
         "the search field and the last pill never overlap (placeholder {:?}, pill {:?})",
         segnaposto,
         ultima_pillola
+    );
+    // The second click closes the drawer: the pills leave.
+    clicca(&mut f, &ctx, &out_aperto, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    let out_chiuso = giro(&mut f, &ctx);
+    assert!(
+        !solo_testi(&out_chiuso).iter().any(|t| t == "Queued 4"),
+        "the pills left with the closed drawer"
     );
 }

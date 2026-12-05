@@ -796,6 +796,9 @@ impl Finestra {
         self.segui_sospeso = false;
         self.segui_in_caccia = false;
         self.offset_atteso = None;
+        // The filters drawer's auto-open (CLAUDE's voice 21) waits
+        // for the run to end: the user's touch during THIS run wins.
+        self.cassetto_toccato = false;
         // The run owns the screen now: the manual step goes, the bin
         // memory of the previous run goes with it (the confirm door
         // sets it back when the bin was used).
@@ -875,6 +878,24 @@ impl Finestra {
 
     /// The run resolved: the elapsed line speaks, the open-folder
     /// door points at the first output.
+    /// The filters drawer's auto-open (CLAUDE's voice 21, his
+    /// recommendation, the mockup 11 speaks it): at the run's end,
+    /// with errors or fallbacks, the drawer opens ONCE - the exact
+    /// moment the pills serve. The user's touch during the run wins;
+    /// nothing gets selected by itself. A PUB door: the production
+    /// path speaks it from [`Self::chiudi_corsa`]; the census
+    /// fixture speaks it after planting the fallback reasons (in the
+    /// real flow they ride the report the close already drained).
+    pub fn valuta_auto_apertura_cassetto(&mut self) {
+        if !self.cassetto_toccato
+            && self.session.rows().iter().any(|riga| {
+                matches!(riga.status, crate::core::RowStatus::Failed(_)) || riga.reason.is_some()
+            })
+        {
+            self.cassetto_filtri = true;
+        }
+    }
+
     pub(super) fn chiudi_corsa(&mut self) {
         self.in_corsa = false;
         if let Some(iniziata) = self.corsa_iniziata.take() {
@@ -882,6 +903,8 @@ impl Finestra {
             self.session.set_run_elapsed(ms);
             self.ultimo_tempo_ms = Some(ms);
         }
+        // The filters drawer's auto-open (CLAUDE's voice 21).
+        self.valuta_auto_apertura_cassetto();
         // The merge notice (the user's review, 1 dic 2026: «convertendo
         // in merge mi da sempre ko... manda un avviso o descrizione
         // appropriata»): when a merge run carries failures the

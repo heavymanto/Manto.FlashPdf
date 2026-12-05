@@ -152,10 +152,16 @@ fn carica_da(cartella: &str, schermata: &str) -> Vec<Atteso> {
 /// tolerance. The step family and the `3.2` labels ride their own
 /// verifiers below; the mono boxes pass the standard rectangle law.
 const TOLLERATI: &[(&str, &str)] = &[
-    // Empty: the 03 census was regenerated at the loader height
-    // (480x287, CLAUDE 02/12/2026) and the pills follow the weight
-    // of their state (D1). Keep the list for future, reviewed
-    // contradictions only.
+    // 05/12/2026, CLAUDE's voice 20/21 (the user's subfolders flag
+    // beside Add folder): our Inter cut renders «Include
+    // subfolders» ~2.2 px wider than the mockup's browser - the door
+    // law carries the census textRect, our galley the cut. The seat
+    // and the 16x16 box match; the strip width alone diverges past
+    // the ±2 of a content-sized row. CLAUDE closes it by
+    // re-measuring the textRect with our galley (the A3 law he
+    // already used for the step labels).
+    ("06", "2.2.1.1.1.3"),
+    ("11", "2.2.1.1.1.3"),
 ];
 
 /// R5, the DOOR LAW (02/12/2026): the expected seat and width of every
@@ -1088,8 +1094,21 @@ fn nrt_11_single_screen_completed() {
     // the 14 fallbacks, the completed bottom bar.
     let ctx = contesto();
     let mut f = gui::fixture::finestra("single-done", ThemeId::Light, &ctx);
-    std::thread::sleep(std::time::Duration::from_millis(600));
-    let _ = giro_mockup(&mut f, &ctx);
+    // A GATE, not a clock: the old 600 ms sleep starved under the
+    // parallel suite and the drawer's auto-open measured closed
+    // (CLAUDE's voice 21, the toolbar 59 vs 99 flake). Pump until
+    // the scripted run resolves, then let the drawer's chase settle.
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        let _ = giro_mockup(&mut f, &ctx);
+        assert!(
+            inizio.elapsed() < std::time::Duration::from_secs(120),
+            "the scripted run of the fixture never resolves"
+        );
+    }
+    for _ in 0..15 {
+        let _ = giro_mockup(&mut f, &ctx);
+    }
     // The census clock (0.62 s), the census threads (8) and the
     // census mean (3.9 ms over 1,248).
     f.fissa_ultimo_tempo(620);
@@ -1118,6 +1137,15 @@ fn nrt_11_single_screen_completed() {
     // carried fallbacks - chiudi_corsa ran before the reasons were
     // pinned, so the test speaks the law itself.
     f.imposta_filtro_stato(gui::stato::FiltroStato::Fallback);
+    // CLAUDE's voice 21: the drawer auto-opens at the run's end when
+    // fallbacks speak - the same fixture timing as §6.3 above (the
+    // reasons ride the report the close already drained, the fixture
+    // pins them after), so the test speaks the law itself, then the
+    // chase settles.
+    f.valuta_auto_apertura_cassetto();
+    for _ in 0..15 {
+        let _ = giro_mockup(&mut f, &ctx);
+    }
     verifica(
         &mut f,
         &ctx,
