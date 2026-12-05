@@ -1,12 +1,21 @@
-# Release: on push of a v* tag, build in release and publish the GitHub
-# Release. The archive carries the two executables (MantoFlashPdf-CLI:
-# terminal, MantoFlashPdf-GUI: desktop) and the native DLL
-# (mantoflashpdf.dll, C ABI), plus the license; everything is portable -
-# settings stay next to the executables, nothing to install.
-# The release notes are taken from the matching section of CHANGELOG.md.
-# The toolchain is PINNED to the bench rustc (1.99.1, same as ci.yml) so
-# the released binaries are built with the compiler the quality gates
-# ran on.
+# Release: on push of a v* tag, build on the three platforms and publish
+# the GitHub Release (the Manto.RustPad pattern).
+#
+# - Windows x64: the BENCH toolchain (the gnu target - ADR-0013, the msvc
+#   host is not the bench and ships no DPI manifest) builds the CLI and
+#   the GUI; one zip, plus the two executables as single assets.
+# - Linux x64: the CLI, one tar.gz.
+# - macOS (aarch64): the CLI, one tar.gz.
+# The window stays a Windows program (the font engine knows the Windows
+# directories; the port is on the roadmap) - the Linux and macOS packages
+# carry the command line only.
+# The native DLL is NOT shipped: its C interface does not exist yet (the
+# ffi crate is a placeholder) - it joins the download page the day the
+# ABI lands (see the roadmap).
+# Every archive carries its SHA256. The release notes come from the
+# matching section of CHANGELOG.md. The toolchain is PINNED to the bench
+# rustc (1.99.1) so the released binaries are built with the compiler the
+# quality gates ran on.
 name: Release
 
 on:
@@ -17,14 +26,23 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      # The BENCH toolchain: the gnu host, the one the quality gates ran
+      # on. Building the default msvc host shipped a GUI WITHOUT the DPI
+      # manifest (the build.rs embeds it via windres, gnu only) and a
+      # toolchain the bench never validated.
       - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: MinGW-w64 (the gnu linker and windres)
+        shell: pwsh
+        run: choco install mingw -y --no-progress
       - uses: Swatinem/rust-cache@v2
       - name: Build (release)
-        run: cargo build --release --workspace
+        run: cargo build --release --workspace --target x86_64-pc-windows-gnu
       - name: Package
         shell: pwsh
         run: |
@@ -32,14 +50,71 @@ jobs:
           $name = "MantoFlashPdf-$ver-win-x64"
           $dir = "dist/$name"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item target/release/MantoFlashPdf-CLI.exe $dir
-          Copy-Item target/release/MantoFlashPdf-GUI.exe $dir
-          Copy-Item target/release/mantoflashpdf.dll $dir
+          $bin = "target/x86_64-pc-windows-gnu/release"
+          Copy-Item $bin/MantoFlashPdf-CLI.exe $dir
+          Copy-Item $bin/MantoFlashPdf-GUI.exe $dir
           Copy-Item LICENSE $dir
           Compress-Archive -Path $dir -DestinationPath "dist/$name.zip"
           $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash
           "$hash  $name.zip" | Out-File "dist/$name.zip.sha256" -Encoding ascii
-          "$name.zip" | Out-File dist/zip-name.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Build (release, the CLI)
+        run: cargo build --release -p cli
+      - name: Package
+        run: |
+          ver="${{ github.ref_name }}" && ver="${ver#v}"
+          name="MantoFlashPdf-$ver-linux-x64"
+          mkdir -p "dist/$name"
+          cp target/release/MantoFlashPdf-CLI "dist/$name/"
+          cp LICENSE "dist/$name/"
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+          sha256sum "dist/$name.tar.gz" > "dist/$name.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: dist/
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Build (release, the CLI)
+        run: cargo build --release -p cli
+      - name: Package
+        run: |
+          ver="${{ github.ref_name }}" && ver="${ver#v}"
+          name="MantoFlashPdf-$ver-macos-aarch64"
+          mkdir -p "dist/$name"
+          cp target/release/MantoFlashPdf-CLI "dist/$name/"
+          cp LICENSE "dist/$name/"
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+          shasum -a 256 "dist/$name.tar.gz" > "dist/$name.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist/
+
+  publish:
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist/
+          merge-multiple: true
       - name: Release notes (from the CHANGELOG)
         shell: pwsh
         run: |
@@ -52,14 +127,21 @@ jobs:
           $next = ($lines | Select-String -Pattern '^## \[' | Where-Object { $_.LineNumber -gt $start } | Select-Object -First 1).LineNumber
           if (-not $next) { $next = $lines.Count + 1 }
           $body = $lines[$start..($next-2)] -join "`n"
-          $intro = "Downloads: the Assets section below has the ZIP (Windows x64) with the CLI, the GUI and the DLL, and its SHA256."
+          $intro = "Downloads: the Assets section below has the ZIP (Windows x64, CLI and GUI), the tar.gz archives (Linux x64 and macOS, CLI) and every SHA256."
           $intro + "`n`n---`n`n" + $body | Out-File dist/notes.md -Encoding utf8
       - name: Create release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $zip = (Get-Content dist/zip-name.txt -Raw).Trim()
           $ver = "${{ github.ref_name }}".TrimStart("v")
-          $dir = "dist/MantoFlashPdf-$ver-win-x64"
-          gh release create "${{ github.ref_name }}" "dist/$zip" "dist/$zip.sha256" "$dir/MantoFlashPdf-CLI.exe" "$dir/MantoFlashPdf-GUI.exe" "$dir/mantoflashpdf.dll" --title "MantoFlashPdf ${{ github.ref_name }}" --notes-file dist/notes.md
+          gh release create "${{ github.ref_name }}" `
+            "dist/MantoFlashPdf-$ver-win-x64.zip" `
+            "dist/MantoFlashPdf-$ver-win-x64.zip.sha256" `
+            "dist/MantoFlashPdf-$ver-win-x64/MantoFlashPdf-CLI.exe" `
+            "dist/MantoFlashPdf-$ver-win-x64/MantoFlashPdf-GUI.exe" `
+            "dist/MantoFlashPdf-$ver-linux-x64.tar.gz" `
+            "dist/MantoFlashPdf-$ver-linux-x64.tar.gz.sha256" `
+            "dist/MantoFlashPdf-$ver-macos-aarch64.tar.gz" `
+            "dist/MantoFlashPdf-$ver-macos-aarch64.tar.gz.sha256" `
+            --title "MantoFlashPdf ${{ github.ref_name }}" --notes-file dist/notes.md

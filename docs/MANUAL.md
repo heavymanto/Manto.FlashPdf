@@ -23,7 +23,7 @@ MantoFlashPdf converts Word documents (`.docx`) to PDF. It works without Word or
 |---|---|
 | `MantoFlashPdf-GUI.exe` | The window |
 | `MantoFlashPdf-CLI.exe` | The command line |
-| `mantoflashpdf.dll` | The library, for embedding the converter in your own program |
+| `mantoflashpdf.dll` | The library, for embedding the converter in your own program — **not shipped yet**: the C interface is on the roadmap |
 | `fonts\` (optional) | Extra fonts used when the system lacks them, see [Fonts](#fonts) |
 
 **Settings.** The window saves language, theme, layout and output options in `settings.txt`, next to the executable. It writes nothing to the registry or to `%APPDATA%`. Delete the file to go back to the initial settings.
