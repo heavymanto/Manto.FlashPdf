@@ -18,13 +18,35 @@ guaranteed font bundle, and the two-row window.
   on, plus OpenSymbol — as a `fonts\` folder next to the executables.
   A machine without the right fonts keeps the certified layout
   fidelity instead of falling back to unrelated metrics.
-- **The window grows a second toolbar row with the filter drawer**
-  (voce 21): the filters live in their own drawer, the list
-  auto-scrolls to follow the run (voce 19), the Sources panel carries
-  the subfolders flag (voce 18), every column sorts with sane floors,
-  the resize follows the payer law, the 1b joins the Single view, the
-  executable wears its icon, and the post-run doors speak on hover —
-  a user touch always wins over the run-end automations.
+- **The window grows a second row and the virtual habits of the
+  development line** (the UX list, verbatim from the design line):
+  - **Two-row list with the filter drawer**: the actions above (Add
+    documents, Add folder, the Include-subfolders flag), the search
+    and the Filters button below; the pill drawer (All / Done /
+    Fallback / Queued / Failed) stays closed by default and opens
+    with the button; with a filter active and the drawer closed, the
+    button says so (the pill name and its count).
+  - **The run auto-scrolls**: during conversion the list follows the
+    processing front; the user's hand (wheel or bar) suspends the
+    chase, which resumes when the front comes back into view.
+  - **The Output panel carries Sources**: one Include-subfolders
+    flag for the whole app, next to Add folder, persisted in
+    settings.txt.
+  - **Every column sorts** (position, name, folder, size, status,
+    time, reason) and **the columns resize under the payer law**
+    (the dragged border pays, the neighbor only collects up to its
+    default).
+  - **The wizard's 1b review becomes the Single**: two rows per
+    document (name + ellipsized path), 50 rows, 100 px renewal per
+    column.
+  - **The executable icon** (the window's M now travels on the task
+    bar too).
+  - **Tooltips on the four post-conversion buttons** (New batch,
+    Reconvert, Open folder, Export report).
+  - **The user's touch wins over the run-end automations**: touching
+    the Filters button or a pill during conversion means the drawer
+    does not open and the filter does not move at the end (the
+    designer's verdict on the Fallback-filter rule).
 - The campaign engines (this release carries hundreds of measured
   fidelity fixes): field-driven tables of contents, conditional table
   formatting (band shading, header and first-column emphasis, the
