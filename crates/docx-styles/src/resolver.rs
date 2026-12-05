@@ -124,7 +124,7 @@ pub struct TableResolution {
 /// they underlay the cell runs of the rows/columns the look
 /// selects - the paragraph-style chain and the direct properties
 /// win (Word's precedence).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableCondProps {
     /// The cell fill (`w:tcPr/w:shd`, C5a).
     pub shd: Option<Color>,
@@ -132,13 +132,18 @@ pub struct TableCondProps {
     pub bold: Option<bool>,
     /// `w:color` of the condition's `w:rPr`.
     pub color: Option<Color>,
+    /// The condition's `w:tcBorders/w:insideH` (C5c, law
+    /// L-BT-SUPPRESS): a declared side - `nil` included - replaces
+    /// the table's for the rows the condition covers; the row's bt
+    /// and the drawn filetti follow.
+    pub inside_h: Option<docx_model::Border>,
 }
 
 /// The conditional formats of a table style (I-03, DOCX-NEW2 cause
 /// C5a/C5b): one slot per `w:tblStylePr` condition. Default props =
 /// the condition is not declared (the look selecting it changes
 /// nothing).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableConditional {
     /// `w:tblStylePr w:type="firstRow"`.
     pub first_row: TableCondProps,
@@ -602,7 +607,9 @@ impl Styles {
             cell_margins,
             // C5a: the conditional fills of the chain, per
             // condition nearest-wins (the overlay in the cascade).
-            conditional: chain.map(|chain| chain.conditional).unwrap_or_default(),
+            conditional: chain
+                .map(|chain| chain.conditional.clone())
+                .unwrap_or_default(),
             // T28x-d (the letters' OGGETTO tables, clean-pair probe
             // on the LO golden master): a table WITHOUT a
             // `w:tblStyle` reference does not read the default

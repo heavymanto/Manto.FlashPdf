@@ -5383,7 +5383,7 @@ fn compose_table(
     // count (they are grid rows). A cell's own `w:shd` wins (the
     // direct law L6, pinned by the tests).
     let look = table.props.look;
-    let conditional = resolution.conditional;
+    let conditional = resolution.conditional.clone();
     let row_shd = |ri: usize, row_last: bool| -> Option<docx_model::Color> {
         if look.first_row && ri == 0 {
             return conditional.first_row.shd;
@@ -5405,6 +5405,29 @@ fn compose_table(
     for (ri, row) in table.rows.iter().enumerate() {
         let row_last = ri + 1 == row_count;
         let band_shd = row_shd(ri, row_last);
+        // C5c (law L-BT-SUPPRESS): the row's condition - firstRow,
+        // lastRow or the band the look selects (the same selection
+        // the fills and the run props read).
+        let row_cond = if look.first_row && ri == 0 {
+            conditional.first_row.clone()
+        } else if look.last_row && row_last {
+            conditional.last_row.clone()
+        } else if !look.no_h_band {
+            let band = ri - usize::from(look.first_row);
+            if band.is_multiple_of(2) {
+                conditional.band1_horz.clone()
+            } else {
+                conditional.band2_horz.clone()
+            }
+        } else {
+            docx_styles::TableCondProps::default()
+        };
+        // C5c: the row's EFFECTIVE inner filetto - the condition's
+        // `insideH` (`nil` suppresses) over the table's.
+        let row_inside_h = row_cond
+            .inside_h
+            .clone()
+            .or_else(|| resolution.borders.inside_h.clone());
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut column = 0usize;
         let mut height_tw = 0;
@@ -5416,20 +5439,21 @@ fn compose_table(
             // T28k law L1: the cell sides resolve against the
             // table sides their position faces - a declared side
             // carries verbatim (`nil` included), an absent side
-            // inherits.
+            // inherits. C5c: the inner horizontal sides read the
+            // ROW's effective filetto (the condition's).
             let borders = ResolvedCellBorders {
                 top: cell.borders.top.clone().or_else(|| {
                     if ri == 0 {
                         resolution.borders.top.clone()
                     } else {
-                        resolution.borders.inside_h.clone()
+                        row_inside_h.clone()
                     }
                 }),
                 bottom: cell.borders.bottom.clone().or_else(|| {
                     if row_last {
                         resolution.borders.bottom.clone()
                     } else {
-                        resolution.borders.inside_h.clone()
+                        row_inside_h.clone()
                     }
                 }),
                 left: cell.borders.left.clone().or_else(|| {
@@ -5473,32 +5497,18 @@ fn compose_table(
                 }
             } else {
                 // C5b: the conditional run props of this cell - the
-                // ROW condition (firstRow/lastRow/band) merged with
-                // the COLUMN condition (firstCol/lastCol) the look
-                // selects; a column conflict wins (declared lacuna,
-                // zero instances in the park).
-                let row_cond = if look.first_row && ri == 0 {
-                    conditional.first_row
-                } else if look.last_row && row_last {
-                    conditional.last_row
-                } else if !look.no_h_band {
-                    let band = ri - usize::from(look.first_row);
-                    if band.is_multiple_of(2) {
-                        conditional.band1_horz
-                    } else {
-                        conditional.band2_horz
-                    }
-                } else {
-                    docx_styles::TableCondProps::default()
-                };
+                // hoisted ROW condition merged with the COLUMN
+                // condition (firstCol/lastCol) the look selects; a
+                // column conflict wins (declared lacuna, zero
+                // instances in the park).
                 let col_cond = if look.first_col && col_first {
-                    conditional.first_col
+                    conditional.first_col.clone()
                 } else if look.last_col && col_last {
-                    conditional.last_col
+                    conditional.last_col.clone()
                 } else {
                     docx_styles::TableCondProps::default()
                 };
-                let mut cond_run = row_cond;
+                let mut cond_run = row_cond.clone();
                 if col_cond.bold.is_some() {
                     cond_run.bold = col_cond.bold;
                 }
@@ -5561,10 +5571,34 @@ fn compose_table(
     // cells' declared `w:tcMar` sides.
     let mut aggregates: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
     for (ri, row) in rows.iter().enumerate() {
+        // C5c (law L-BT-SUPPRESS): the row's condition and its
+        // effective inner filetto - the same selection the cell
+        // loop reads (nil suppresses, the banding exempting the
+        // first row when firstRow is selected).
+        let row_cond = if look.first_row && ri == 0 {
+            conditional.first_row.clone()
+        } else if look.last_row && ri + 1 == rows.len() {
+            conditional.last_row.clone()
+        } else if !look.no_h_band {
+            let band = ri - usize::from(look.first_row);
+            if band.is_multiple_of(2) {
+                conditional.band1_horz.clone()
+            } else {
+                conditional.band2_horz.clone()
+            }
+        } else {
+            docx_styles::TableCondProps::default()
+        };
+        let row_inside_h = row_cond
+            .inside_h
+            .clone()
+            .or_else(|| resolution.borders.inside_h.clone());
         let side_top = if ri == 0 {
             &resolution.borders.top
         } else {
-            &resolution.borders.inside_h
+            // C5c: the inner sides read the ROW's effective filetto
+            // (the condition's `insideH`, `nil` suppressing).
+            &row_inside_h
         };
         let mut border_top_tw = side_border_tw(side_top);
         // T28s-bis stadio 2b: the row's effective bottom band - the
@@ -5576,7 +5610,7 @@ fn compose_table(
         let side_bottom = if ri + 1 == rows.len() {
             &resolution.borders.bottom
         } else {
-            &resolution.borders.inside_h
+            &row_inside_h
         };
         let mut border_bottom_tw = side_border_tw(side_bottom);
         let mut column = 0usize;
@@ -5985,7 +6019,7 @@ fn compose_cell_paragraph(
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
         justify_compression: false,
-        cond_run: ctx.cond_run,
+        cond_run: ctx.cond_run.clone(),
     };
 
     let fonts = &mut *ctx.fonts;
@@ -6586,17 +6620,13 @@ impl Walk<'_> {
             if chunk.text.is_empty() {
                 continue;
             }
-            let props = match self.cond_run {
-                docx_styles::TableCondProps {
-                    bold: None,
-                    color: None,
-                    ..
-                } => self.styles.resolve_run(self.paragraph, chunk.run),
+            let props = if self.cond_run.bold.is_none() && self.cond_run.color.is_none() {
+                self.styles.resolve_run(self.paragraph, chunk.run)
+            } else {
                 // C5b: the cell sits on a conditional row/column -
                 // the condition's rPr underlays the resolution.
-                cond => self
-                    .styles
-                    .resolve_cell_run(&cond, self.paragraph, chunk.run),
+                self.styles
+                    .resolve_cell_run(&self.cond_run, self.paragraph, chunk.run)
             };
             // Causa 19 (REVISIONI-MARCHE): a run parsed inside a
             // tracked-change wrapper paints in the mark color and

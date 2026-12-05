@@ -290,6 +290,9 @@ impl CascadeTable {
             if theirs.color.is_some() {
                 mine.color = theirs.color;
             }
+            if theirs.inside_h.is_some() {
+                mine.inside_h = theirs.inside_h.clone();
+            }
         }
     }
 }

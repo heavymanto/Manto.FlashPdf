@@ -244,16 +244,33 @@ fn parse_style(
                         "w:tblPr" => {
                             parse_tblpr(scanner, &mut style.declaration, empty)?;
                         }
-                        // DOCX-NEW2 causa C5a (laws L-BAND1..3): the
-                        // conditional formats of a table style - the
-                        // `w:shd` fill each `w:tblStylePr` condition
-                        // declares. The borders and run properties
-                        // of the blocks are C5b/C5c territory.
+                        // DOCX-NEW2 causa C5a/C5b/C5c (laws
+                        // L-BAND1..3, L-BT-SUPPRESS): the
+                        // conditional formats of a table style -
+                        // the `w:shd` fill, the `w:rPr` props and
+                        // the `w:tcBorders/w:insideH` each
+                        // `w:tblStylePr` condition declares.
                         "w:tblStylePr" => {
                             parse_tblstylepr(
                                 scanner,
                                 &mut style.declaration.table.conditional,
                                 &child,
+                                empty,
+                                &mut style.declaration.dropped,
+                            )?;
+                        }
+                        // C5c (law L-BT-SUPPRESS): the STYLE-LEVEL
+                        // `w:tcPr` - its `w:tcBorders/w:insideH`
+                        // replaces the `w:tblPr`'s for the whole
+                        // table (`nil` suppresses; the LightGrid
+                        // shape). Only the insideH side is in the
+                        // measured vocabulary; anything else the
+                        // block carries is counted, never silent.
+                        "w:tcPr" => {
+                            parse_style_tcpr(
+                                scanner,
+                                &mut style.declaration.table,
+                                &mut style.declaration.dropped,
                                 empty,
                             )?;
                         }
@@ -528,6 +545,7 @@ fn parse_tblstylepr(
     conditional: &mut crate::resolver::TableConditional,
     element: &quick_xml::events::BytesStart<'_>,
     empty: bool,
+    dropped: &mut Vec<(Property, usize)>,
 ) -> Result<(), StylesError> {
     if empty {
         return Ok(());
@@ -539,7 +557,13 @@ fn parse_tblstylepr(
         match event {
             Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
                 "w:tcPr" => {
-                    parse_cond_tcpr(scanner, conditional, kind.as_deref(), element_empty)?;
+                    parse_cond_tcpr(
+                        scanner,
+                        conditional,
+                        kind.as_deref(),
+                        element_empty,
+                        dropped,
+                    )?;
                 }
                 // C5b: the condition's run properties (bold, color)
                 // underlay the cell runs of the rows/columns the
@@ -550,6 +574,57 @@ fn parse_tblstylepr(
                 _ => scanner.skip_content(element_empty)?,
             },
             Event::End(element) if element.name().as_ref() == "w:tblStylePr" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// The style-level `w:tcPr` of a table style (C5c, law
+/// L-BT-SUPPRESS): its `w:tcBorders/w:insideH` REPLACES the
+/// `w:tblPr`'s insideH for the whole table - the LightGrid shape
+/// declares `nil` here, suppressing every inner filetto.
+fn parse_style_tcpr(
+    scanner: &mut Scanner<'_>,
+    table: &mut CascadeTable,
+    dropped: &mut Vec<(Property, usize)>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                if element.name().as_ref() == "w:tcBorders" {
+                    if !element_empty {
+                        loop {
+                            let ev = scanner.next()?;
+                            let sub_empty = matches!(ev, Event::Empty(_));
+                            match ev {
+                                Event::Start(sub) | Event::Empty(sub) => {
+                                    if sub.name().as_ref() == "w:insideH" {
+                                        table.borders.inside_h =
+                                            parse_table_border(scanner, &sub, dropped)?;
+                                    }
+                                    scanner.skip_content(sub_empty)?;
+                                }
+                                Event::End(sub) if sub.name().as_ref() == "w:tcBorders" => {
+                                    break;
+                                }
+                                Event::Eof => return Err(scanner.xml_error()),
+                                _ => {}
+                            }
+                        }
+                    }
+                } else {
+                    drop_one(dropped, Property::Other("w:tcPr".to_owned()));
+                    scanner.skip_content(element_empty)?;
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "w:tcPr" => return Ok(()),
             Event::Eof => return Err(scanner.xml_error()),
             _ => {}
         }
@@ -612,12 +687,14 @@ fn parse_cond_rpr(
     Ok(())
 }
 
-/// The `w:tcPr` of one conditional block (C5a): the `w:shd` fill.
+/// The `w:tcPr` of one conditional block (C5a/C5c): the `w:shd`
+/// fill and the `w:tcBorders/w:insideH` (law L-BT-SUPPRESS).
 fn parse_cond_tcpr(
     scanner: &mut Scanner<'_>,
     conditional: &mut crate::resolver::TableConditional,
     kind: Option<&str>,
     empty: bool,
+    dropped: &mut Vec<(Property, usize)>,
 ) -> Result<(), StylesError> {
     if empty {
         return Ok(());
@@ -627,29 +704,70 @@ fn parse_cond_tcpr(
         let element_empty = matches!(event, Event::Empty(_));
         match event {
             Event::Start(element) | Event::Empty(element) => {
-                if element.name().as_ref() == "w:shd" {
-                    let fill = attribute(scanner, &element, "w:fill")?;
-                    let color = fill.as_deref().and_then(rgb);
-                    if let (Some(kind), Some(color)) = (kind, color) {
-                        let slot = match kind {
-                            "firstRow" => &mut conditional.first_row,
-                            "lastRow" => &mut conditional.last_row,
-                            "firstCol" => &mut conditional.first_col,
-                            "lastCol" => &mut conditional.last_col,
-                            "band1Horz" => &mut conditional.band1_horz,
-                            "band2Horz" => &mut conditional.band2_horz,
-                            "band1Vert" => &mut conditional.band1_vert,
-                            "band2Vert" => &mut conditional.band2_vert,
-                            _ => {
-                                scanner.skip_content(element_empty)?;
-                                continue;
-                            }
-                        };
-                        slot.shd = Some(color);
+                match element.name().as_ref() {
+                    "w:shd" => {
+                        let fill = attribute(scanner, &element, "w:fill")?;
+                        let color = fill.as_deref().and_then(rgb);
+                        if let (Some(kind), Some(color)) = (kind, color) {
+                            let slot = match kind {
+                                "firstRow" => &mut conditional.first_row,
+                                "lastRow" => &mut conditional.last_row,
+                                "firstCol" => &mut conditional.first_col,
+                                "lastCol" => &mut conditional.last_col,
+                                "band1Horz" => &mut conditional.band1_horz,
+                                "band2Horz" => &mut conditional.band2_horz,
+                                "band1Vert" => &mut conditional.band1_vert,
+                                "band2Vert" => &mut conditional.band2_vert,
+                                _ => {
+                                    scanner.skip_content(element_empty)?;
+                                    continue;
+                                }
+                            };
+                            slot.shd = Some(color);
+                        }
+                        scanner.skip_content(element_empty)?;
                     }
-                    scanner.skip_content(element_empty)?;
-                } else {
-                    scanner.skip_content(element_empty)?;
+                    // C5c (law L-BT-SUPPRESS): the condition's inner
+                    // filetto - a declared `nil` suppresses it.
+                    "w:tcBorders" => {
+                        let mut inside_h = None;
+                        if !element_empty {
+                            loop {
+                                let ev = scanner.next()?;
+                                let sub_empty = matches!(ev, Event::Empty(_));
+                                match ev {
+                                    Event::Start(sub) | Event::Empty(sub) => {
+                                        if sub.name().as_ref() == "w:insideH" {
+                                            inside_h = parse_table_border(scanner, &sub, dropped)?;
+                                        }
+                                        scanner.skip_content(sub_empty)?;
+                                    }
+                                    Event::End(sub) if sub.name().as_ref() == "w:tcBorders" => {
+                                        break;
+                                    }
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                        }
+                        if let (Some(kind), Some(inside_h)) = (kind, inside_h) {
+                            let slot: Option<&mut crate::resolver::TableCondProps> = match kind {
+                                "firstRow" => Some(&mut conditional.first_row),
+                                "lastRow" => Some(&mut conditional.last_row),
+                                "firstCol" => Some(&mut conditional.first_col),
+                                "lastCol" => Some(&mut conditional.last_col),
+                                "band1Horz" => Some(&mut conditional.band1_horz),
+                                "band2Horz" => Some(&mut conditional.band2_horz),
+                                "band1Vert" => Some(&mut conditional.band1_vert),
+                                "band2Vert" => Some(&mut conditional.band2_vert),
+                                _ => None,
+                            };
+                            if let Some(slot) = slot {
+                                slot.inside_h = Some(inside_h);
+                            }
+                        }
+                    }
+                    _ => scanner.skip_content(element_empty)?,
                 }
             }
             Event::End(element) if element.name().as_ref() == "w:tcPr" => return Ok(()),
