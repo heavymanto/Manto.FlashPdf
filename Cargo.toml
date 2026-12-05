@@ -22,10 +22,22 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.3"
+version = "0.9.17"
 edition = "2024"
 license = "AGPL-3.0-only"
 repository = "https://github.com/heavymanto/MantoConvertPdf"
+
+# The test diet (the user, 5 dic: «non la si puo' ridurre sta monnezza
+# di certificazione?»): every test file builds its own executable and
+# cargo keeps every stale hash - five days of cycles buried D: under
+# 175 GB. The test exes never meet a debugger: the full debuginfo was
+# paying 10x the size for line numbers we already keep. line-tables-
+# only keeps the panic line numbers, cuts the binaries ~70%; no
+# incremental for the batch cycles (the deps invalidate on every
+# voice anyway, the cache only paid garbage).
+[profile.test]
+debug = "line-tables-only"
+incremental = false
 
 [workspace.lints.clippy]
 all = "warn"

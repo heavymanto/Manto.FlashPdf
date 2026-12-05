@@ -233,17 +233,19 @@ fn the_columns_keep_the_nwg_slots() {
         "both rows share the same column slot"
     );
     // And the long name itself is cut at the Document column edge:
-    // the truncated galley is narrower than the whole name (478 px at
-    // the test screen) and sits inside its slot.
+    // the Remove column (CLAUDE's census of the 4 dic) narrowed the
+    // flexible Document slot by 38, so the name truncates earlier -
+    // the law is unchanged: the truncated galley is narrower than
+    // the whole name and sits inside its slot.
     let nome_lungo = testi
         .iter()
-        .find(|(t, _)| t.starts_with("documento-con-un"))
+        .find(|(t, _)| t.starts_with("documento") && t.contains('\u{2026}'))
         .unwrap_or_else(|| {
             eprintln!("VISIBILI: {testi:?}");
-            panic!("the long name is painted")
+            panic!("the long name is painted, truncated at the column edge")
         });
     assert!(
-        nome_lungo.1.width() < 470.0,
+        nome_lungo.1.width() < 440.0,
         "the long name is cut at the column edge (width = {})",
         nome_lungo.1.width()
     );

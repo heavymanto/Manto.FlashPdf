@@ -260,9 +260,72 @@ impl Catalog {
 
     // --- the Output panel and the bottom bar (UX04b, §5.2/§6.5) ---
 
-    /// The title of the Output panel.
+    /// The title of the output panel (CLAUDE's voice 20: the Sources
+    /// section moved beside Add folder, the panel speaks only the
+    /// output again).
     pub fn output_title(&self) -> &'static str {
         self.pick("Output", "Uscita")
+    }
+
+    /// The subfolders label (the checkbox beside Add folder,
+    /// CLAUDE's voice 20).
+    pub fn sources_subfolders(&self) -> &'static str {
+        self.pick("Include subfolders", "Includi le sottocartelle")
+    }
+
+    /// Its tooltip: the dropped folders follow the flag too.
+    pub fn subfolders_tip(&self) -> &'static str {
+        self.pick(
+            "Also applies to folders dropped on the window",
+            "Vale anche per le cartelle trascinate nella finestra",
+        )
+    }
+
+    /// The Filters toggle of the Single toolbar (CLAUDE's voice 21).
+    pub fn filters_toggle(&self) -> &'static str {
+        self.pick("Filters", "Filtri")
+    }
+
+    /// The tooltips of the four post-run doors (the user, 5 dic:
+    /// «di primo acchito non dicono molto, un bel tooltip ci
+    /// starebbe bene»).
+    pub fn tip_new_batch(&self) -> &'static str {
+        self.pick(
+            "Empty the list and start from scratch",
+            "Svuota l'elenco e riparti da zero",
+        )
+    }
+
+    /// Its tooltip.
+    pub fn tip_convert_again(&self) -> &'static str {
+        self.pick(
+            "Convert the same documents again",
+            "Riconverti gli stessi documenti",
+        )
+    }
+
+    /// Its tooltip.
+    pub fn tip_open_output(&self) -> &'static str {
+        self.pick(
+            "Open the folder that holds the PDFs",
+            "Apri la cartella che contiene i PDF",
+        )
+    }
+
+    /// Its tooltip.
+    pub fn tip_export_report(&self) -> &'static str {
+        self.pick(
+            "Save the conversion report as a text file",
+            "Salva il rapporto della conversione in un file di testo",
+        )
+    }
+
+    /// Its tooltip.
+    pub fn filters_toggle_tip(&self) -> &'static str {
+        self.pick(
+            "Show or hide the result filters",
+            "Mostra o nascondi i filtri dei risultati",
+        )
     }
 
     /// The Mode caption.

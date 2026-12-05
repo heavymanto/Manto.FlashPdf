@@ -28,7 +28,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use batch::{BatchEvent, BatchPlan, ExistingFiles};
-use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
+use eframe::egui::{
+    Context, Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Vec2,
+};
 
 use engine::EngineError;
 
@@ -104,6 +106,45 @@ fn giro(f: &mut Finestra, ctx: &Context) -> FullOutput {
         ..Default::default()
     };
     ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// One pass carrying pointer events (the click of a door).
+fn giro_con(f: &mut Finestra, ctx: &Context, eventi: Vec<Event>) -> FullOutput {
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+        events: eventi,
+        ..Default::default()
+    };
+    ctx.run(raw, |ctx| f.giro(ctx))
+}
+
+/// Clicks the painted text `etichetta` (the Filters toggle of the
+/// drawer, CLAUDE's voice 21) and leaves the pointer elsewhere.
+fn clicca(f: &mut Finestra, ctx: &Context, out: &FullOutput, etichetta: &str) {
+    let rett = rettangolo_testo(out, etichetta).expect("il testo da cliccare e' dipinto");
+    let centro = rett.center();
+    giro_con(f, ctx, vec![Event::PointerMoved(centro)]);
+    giro_con(
+        f,
+        ctx,
+        vec![Event::PointerButton {
+            pos: centro,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    giro_con(
+        f,
+        ctx,
+        vec![Event::PointerButton {
+            pos: centro,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    giro_con(f, ctx, vec![Event::PointerMoved(Pos2::new(10.0, 10.0))]);
 }
 
 /// The visible texts of a pass.
@@ -369,6 +410,13 @@ fn the_pills_carry_the_live_counts_and_filter_the_list() {
     let (mut f, ctx) = finestra(session);
     let _ = giro(&mut f, &ctx);
     let out = giro(&mut f, &ctx);
+    // CLAUDE's voice 21: the pills live in the FILTERS DRAWER -
+    // closed by default. Open it, let the animation ride.
+    clicca(&mut f, &ctx, &out, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    let out = giro(&mut f, &ctx);
     let testi = solo_testi(&out);
     // The five pills with their counts.
     for pill in ["All 4", "Done 1", "Fallback 1", "Queued 1", "Failed 1"] {
@@ -495,6 +543,92 @@ fn the_filter_passes_to_fallback_by_itself_at_the_end() {
     );
 }
 
+#[test]
+fn the_users_touch_wins_over_the_end_of_run_automations() {
+    // CLAUDE's verdict, 5 dic 16:25 (the §6.3 conflict): the
+    // Fallback pass and the drawer's auto-open ride together at the
+    // run's end - UNLESS the user touched the Filters toggle or a
+    // pill during the run. Then the user's choice wins over BOTH:
+    // the pill stays where it was left, the drawer stays closed.
+    let d = Scratch::new("tocco");
+    let piani: Arc<Mutex<Vec<BatchPlan>>> = Arc::new(Mutex::new(Vec::new()));
+    // The run is HELD until the touch lands (a gate, not a clock):
+    // the scripted body would otherwise close the run before the
+    // drawer opens.
+    let (apri, cancello) = std::sync::mpsc::channel::<()>();
+    let cancello = Arc::new(Mutex::new(cancello));
+    let interno = corpo_misto(piani.clone());
+    let corpo: CorpoDelWorker = Arc::new(move |rx, a_casa, ctx| {
+        let (avanti, piani_trattenuti) = std::sync::mpsc::channel();
+        let cancello = cancello.clone();
+        std::thread::spawn(move || {
+            for piano in rx {
+                let _ = cancello.lock().unwrap().recv();
+                let _ = avanti.send(piano);
+            }
+        });
+        interno(piani_trattenuti, a_casa, ctx)
+    });
+    let mut session = Session::new(options());
+    let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    session.add_paths(&percorsi).expect("the add plans");
+    let mut f = Finestra::con_corpo(session, ThemeId::Dark, corpo);
+    f.scegli_layout(gui::settings::Layout::SingleScreen);
+    let ctx = Context::default();
+    ctx.set_fonts(gui::fonti::definizioni());
+    let _ = giro(&mut f, &ctx);
+    f.converti(&ctx);
+    let out = giro(&mut f, &ctx);
+    assert!(f.in_corsa(), "the held run is still open");
+    // The touch, DURING the run: open the drawer, press the All
+    // pill (a click is a touch - the filter itself does not move,
+    // it already sits on All), close the drawer.
+    clicca(&mut f, &ctx, &out, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    let out_aperto = giro(&mut f, &ctx);
+    let testi_aperti = solo_testi(&out_aperto);
+    assert!(
+        testi_aperti.iter().any(|t| t == "All 3"),
+        "the pills ride the open drawer mid-run: {testi_aperti:?}"
+    );
+    clicca(&mut f, &ctx, &out_aperto, "All 3");
+    clicca(&mut f, &ctx, &out_aperto, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    // Release the gate and let the run resolve (the middle document
+    // carries a fallback reason, the §6.3 trigger).
+    let _ = apri.send(());
+    let inizio = std::time::Instant::now();
+    while f.in_corsa() {
+        giro(&mut f, &ctx);
+        assert!(inizio.elapsed() < ATTESA, "the scripted run resolved");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    // The drawer did NOT reopen: the pills stay hidden.
+    assert!(
+        !testi.iter().any(|t| t == "All 3"),
+        "the touched drawer stays closed at the run's end: {testi:?}"
+    );
+    // The filter did NOT pass to Fallback: the All view still
+    // paints the clean row (under Fallback only b.docx would stay).
+    assert!(
+        testi.iter().any(|t| t == "a.docx"),
+        "the user's All choice survives the run's end: {testi:?}"
+    );
+    assert!(
+        testi.iter().any(|t| t == "b.docx"),
+        "the fallback row stays under the user's All: {testi:?}"
+    );
+}
+
 // --- UX04b: the Output panel (§5.2/§6.4) and the bottom bar (§6.5) ---
 
 #[test]
@@ -536,6 +670,8 @@ fn the_output_panel_speaks_on_the_right() {
         "Overwrite existing PDFs",
         "If off, files with the same name are skipped",
         "Clear destination folder first",
+        // CLAUDE's voice 20: the subfolders flag rides the toolbar.
+        "Include subfolders",
         // §8.1/light-07: next to the documents the DESCRIPTION gives
         // way to the info note (the oracle follows the mockup).
         "Not available when PDFs are saved next to their documents.",
@@ -737,4 +873,71 @@ fn the_cancel_of_a_run_waits_for_the_backend() {
         assert!(inizio.elapsed() < ATTESA);
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn the_filters_drawer_hides_the_pills_until_clicked() {
+    // CLAUDE's voice 21 (the user: «sempre su 2 livelli ma a
+    // scomparsa... cosi' e' pulito»): the pills live in a drawer
+    // under the actions, CLOSED by default; the Filters toggle opens
+    // it (animated, the table slides); the search and the toggle
+    // ride the first row. The old voce 15 overlap (the pills sliding
+    // under the field) is dead by structure - the rows separate
+    // them - but the guard stays.
+    let d = Scratch::new("cassetto");
+    let mut session = Session::new(options());
+    let percorsi: Vec<_> = ["a.docx", "b.docx", "c.docx", "d.docx"]
+        .iter()
+        .map(|n| d.docx(n))
+        .collect();
+    session.add_paths(&percorsi).expect("the add plans");
+    let (mut f, ctx) = finestra(session);
+    let _ = giro(&mut f, &ctx);
+    let out = giro(&mut f, &ctx);
+    let testi = solo_testi(&out);
+    // Closed at rest: the toggle speaks, the pills do not.
+    assert!(
+        testi.iter().any(|t| t == "Filters"),
+        "the Filters toggle is painted: {testi:?}"
+    );
+    assert!(
+        !testi.iter().any(|t| t == "Queued 4"),
+        "the pills hide at rest: {testi:?}"
+    );
+    // The click opens the drawer; the animation rides its frames.
+    clicca(&mut f, &ctx, &out, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    let out_aperto = giro(&mut f, &ctx);
+    let testi_aperti = solo_testi(&out_aperto);
+    for pill in ["All 4", "Done 0", "Queued 4"] {
+        assert!(
+            testi_aperti.iter().any(|t| t == pill),
+            "the pill {pill:?} rides the open drawer: {testi_aperti:?}"
+        );
+    }
+    // The voce 15 guard, alive in the drawer: the last pill never
+    // slides under the search placeholder.
+    let ultima_pillola =
+        rettangolo_testo(&out_aperto, "Queued 4").expect("the queued pill is painted");
+    let segnaposto = rettangolo_testo(&out_aperto, "Filter by name\u{2026}")
+        .or_else(|| rettangolo_testo(&out_aperto, "Filtra per nome\u{2026}"))
+        .expect("the search placeholder is painted");
+    assert!(
+        !segnaposto.intersects(ultima_pillola),
+        "the search field and the last pill never overlap (placeholder {:?}, pill {:?})",
+        segnaposto,
+        ultima_pillola
+    );
+    // The second click closes the drawer: the pills leave.
+    clicca(&mut f, &ctx, &out_aperto, "Filters");
+    for _ in 0..12 {
+        let _ = giro(&mut f, &ctx);
+    }
+    let out_chiuso = giro(&mut f, &ctx);
+    assert!(
+        !solo_testi(&out_chiuso).iter().any(|t| t == "Queued 4"),
+        "the pills left with the closed drawer"
+    );
 }

@@ -36,19 +36,18 @@
 //! the engine - built once on the worker thread, reused across runs
 //! - while the tests script one without an engine.
 
-/// The floor of the window (voce 13): the tiles are the binding
-/// constraint. The SbS screens speak four equal slots, (W - 84) / 4;
-/// the Single screen three over the list, (W - 364 - 24) / 3 with
-/// the 300 px Output panel + 16 of gap. A readable slot (label
-/// whole, number intact) is ~190: the Single asks W >= 958, the SbS
-/// W >= 844 - 960 x 640 covers both while still allowing a 25%
-/// shrink from the 1280 default. The builder asks the OS for it
-/// (`with_min_inner_size`) AND [`prepara`](Finestra::prepara)
-/// enforces it every pass: the OS resize of an undecorated window
-/// does not always honor the builder's minimum. The true responsive
-/// layout (4 -> 2x2 -> 1, the narrow census lanes) waits in
-/// EXTRA-FUNZIONALI voce 13.
-pub const MINIMO_FINESTRA: egui::Vec2 = egui::Vec2::new(960.0, 640.0);
+/// The floor of the window: the tiles and the Output panel are the
+/// binding constraints. The SbS screens speak four equal slots, (W - 84) / 4;
+/// the Single screen speaks three slots over the list, (W - 364 - 24) / 3
+/// with the 300 px Output panel + 16 of gap - readable at W >= 958. The
+/// panel rides BESIDE the list at every legal width now (the stacked
+/// variant is gone, the user's verdict of the 3 dic 2026), so the floor
+/// sits at the width where that split reads well: 980 (the panel keeps
+/// its 300, the list keeps its table, the tiles keep their ~197 slots).
+/// The builder asks the OS for it (`with_min_inner_size`) AND
+/// [`prepara`](Finestra::prepara) enforces it every pass: the OS resize
+/// of an undecorated window does not always honor the builder's minimum.
+pub const MINIMO_FINESTRA: egui::Vec2 = egui::Vec2::new(980.0, 640.0);
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,7 +59,7 @@ use eframe::egui::{self, Color32, Context, Vec2};
 
 use engine::{Engine, EngineOptions};
 
-use crate::core::{GuiError, OutputChoice, Session, SessionOptions, StatusState};
+use crate::core::{Chiave, GuiError, OutputChoice, Session, SessionOptions, StatusState};
 use crate::fonti;
 use crate::lang::Lang;
 use crate::settings::{Destinazione, Layout, ModoUscita, Settings};
@@ -80,6 +79,7 @@ mod conversione;
 mod dialoghi;
 mod documenti;
 mod giro;
+mod griglia;
 mod navigazione;
 mod pannello;
 mod report;
@@ -135,6 +135,21 @@ pub enum PassoManuale {
     Uno,
     /// The review (list + Output panel).
     Revisione,
+}
+
+/// The name sorting of the list (Sprint B): the three states of the
+/// Document header click. A drag takes the order back to `Aggiunta`
+/// - the manual order rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Ordinamento {
+    /// The order the documents arrived in (and any manual drag).
+    #[default]
+    Aggiunta,
+    /// By the column's key, ascending (names natural: doc-2 before
+    /// doc-10).
+    Crescente(Chiave),
+    /// By the column's key, descending.
+    Decrescente(Chiave),
 }
 
 /// The screen the wizard shows (UX05 §5): the derived phase plus the
@@ -290,8 +305,6 @@ pub struct Finestra {
     /// The name filter as typed (the session receives the trimmed
     /// text; the field keeps what the user sees).
     filtro: String,
-    /// Whether folder adds walk subdirectories.
-    ricorsivo: bool,
     /// Whether the output panel chose the merged PDF.
     unione: bool,
     /// Whether existing outputs are skipped (the collision policy of
@@ -336,6 +349,13 @@ pub struct Finestra {
     /// pill speaks. At the end of a run with fallbacks it passes to
     /// Fallback by itself.
     filtro_stato: FiltroStato,
+    /// The name sorting of the list (Sprint B): the three states of
+    /// the Document header click - add order, ascending, descending.
+    /// A drag takes the order back to manual (`Aggiunta`).
+    ordinamento: Ordinamento,
+    /// The row a drag is carrying (Sprint B): the index of the row
+    /// in the SESSION order, `None` at rest.
+    trascina: Option<usize>,
     /// The `Clear destination folder first` flag (§8.1): it refuses
     /// to stay on while the PDFs are saved next to their documents.
     pulisce_destinazione: bool,
@@ -352,6 +372,36 @@ pub struct Finestra {
     /// The pending confirmation (§8.2/§8.3): the action behind the
     /// modal.
     conferma: Option<Conferma>,
+    /// The auto-scroll of the Single list follows the run front
+    /// (CLAUDE's voice 19): `true` when the USER took the list and
+    /// the following waits for the front to return into the dead
+    /// zone. Resets at every Convert.
+    segui_sospeso: bool,
+    /// The chase is riding (CLAUDE's voice 19): the front left the
+    /// dead zone and the view is travelling to the ⅓ anchor - the
+    /// dead zone decides WHEN a chase starts, never when it stops.
+    segui_in_caccia: bool,
+    /// The filters drawer of the Single toolbar (CLAUDE's voice 21):
+    /// `false` = closed (the default, the user's «cosi' e' pulito»).
+    /// Session state only - it never persists, it reopens closed.
+    cassetto_filtri: bool,
+    /// The user touched the Filters toggle during THIS run
+    /// (CLAUDE's voice 21): their choice wins over the auto-open.
+    /// Resets at every Convert.
+    cassetto_toccato: bool,
+    /// The drawer's animated opening (CLAUDE's voice 21): 0 closed,
+    /// 40 open - the table slides, the same chase of the auto-scroll.
+    cassetto_apertura: f32,
+    /// The scroll offset the auto-scroll itself wrote last frame
+    /// (CLAUDE's voice 19): any drift from it is the USER's hand
+    /// (wheel or bar) and suspends the following. `None` = baseline
+    /// at the next frame.
+    offset_atteso: Option<f32>,
+    /// The resizable column widths (B6): `None` = the census default
+    /// (the Larghezza spec speaks), `Some(w)` = fixed at w. One array
+    /// per view; session state, not persisted.
+    colonne_1b: [Option<f32>; 4],
+    colonne_single: [Option<f32>; 6],
     /// How many old PDFs the Recycle Bin took before the last run
     /// (§5.4): the summary hero speaks it only when the bin was
     /// used.
@@ -497,7 +547,6 @@ impl Finestra {
             tema_applicato: None,
             fonti_pronti: false,
             filtro: String::new(),
-            ricorsivo: false,
             unione: false,
             salta_esistenti: false,
             in_corsa: false,
@@ -512,10 +561,20 @@ impl Finestra {
             toast_da: None,
             toast_fisso: false,
             filtro_stato: FiltroStato::All,
+            ordinamento: Ordinamento::Aggiunta,
+            trascina: None,
             pulisce_destinazione: false,
             passo_manuale: None,
             soglia_passo_2_ms: SOGLIA_PASSO_2_MS,
             conferma: None,
+            segui_sospeso: false,
+            segui_in_caccia: false,
+            cassetto_filtri: false,
+            cassetto_toccato: false,
+            cassetto_apertura: 0.0,
+            offset_atteso: None,
+            colonne_1b: [None; 4],
+            colonne_single: [None; 6],
             cestinati: None,
             thread_lavoratori: None,
             versione_mockup: None,
@@ -548,6 +607,20 @@ trait PittoreExt {
         gallea: Arc<egui::Galley>,
         colore: Color32,
     );
+
+    /// The table-cell twin of `testo_centrato_v`: same paint, but the
+    /// text never leaves its cell - a narrowed column CLIPS its
+    /// content instead of spilling it over the neighbour (the user's
+    /// voice of the 4 dic: «le colonne si possono sovrapporre e le X
+    /// passano sotto»). The clip rides ONLY when the galley's INK
+    /// would really cross: every clip rect splits the tessellation
+    /// into its own mesh and the golden fingerprint reads the mesh
+    /// count (the lesson of the one grid: same vertices, different
+    /// grouping, red baseline), so a resting cell keeps the plain
+    /// path and the baseline bytes. Outside the tables a text may
+    /// lawfully breathe past its rect (the long reasons of the
+    /// details panel) - those callers keep `testo_centrato_v`.
+    fn testo_in_cella(&self, x: f32, rett: egui::Rect, gallea: Arc<egui::Galley>, colore: Color32);
 }
 
 impl PittoreExt for egui::Painter {
@@ -563,6 +636,21 @@ impl PittoreExt for egui::Painter {
             gallea,
             colore,
         );
+    }
+
+    fn testo_in_cella(&self, x: f32, rett: egui::Rect, gallea: Arc<egui::Galley>, colore: Color32) {
+        let pos = egui::pos2(x, rett.center().y - gallea.size().y / 2.0);
+        let inchiostro = gallea.mesh_bounds.translate(pos.to_vec2());
+        if inchiostro.left() < rett.left() - 1.0
+            || inchiostro.right() > rett.right() + 1.0
+            || inchiostro.top() < rett.top() - 1.0
+            || inchiostro.bottom() > rett.bottom() + 1.0
+        {
+            self.with_clip_rect(rett.intersect(self.clip_rect()))
+                .galley(pos, gallea, colore);
+        } else {
+            self.galley(pos, gallea, colore);
+        }
     }
 }
 
@@ -676,6 +764,10 @@ struct RigaLista {
     /// user's review, 1 dic 2026: «perché i failed non hanno una
     /// descrizione del motivo?»).
     errore: Option<String>,
+    /// The SESSION index of the row (Sprint B): the drag target
+    /// speaks session positions, so a filtered list still drops to
+    /// the right place.
+    indice: usize,
 }
 
 /// The fallback reasons grouped by feature (UX07 §5.4): how many

@@ -90,6 +90,43 @@ pub enum RowStatus {
     Skipped,
 }
 
+/// The column a sorting speaks (Sprint B, the user's voice of the 4
+/// dic: «mettere l'ordinamento su tutte le colonne»): every data
+/// column of both tables answers the header click with the same
+/// three-state cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chiave {
+    /// The row position: ascending is the current order, descending
+    /// reverses it.
+    Posizione,
+    /// The file name, natural (doc-2 before doc-10).
+    Nome,
+    /// The parent directory.
+    Cartella,
+    /// The byte size at add time.
+    Dimensione,
+    /// The run state (grouped: queued, converting, done, failed,
+    /// skipped).
+    Stato,
+    /// The wall-clock conversion time.
+    Tempo,
+    /// The fallback reasons.
+    Motivo,
+}
+
+/// The rank of a status for the Stato sorting: the groups read in
+/// the order the run tells them - what waits, what works, what is
+/// done, what failed, what was skipped.
+fn rango_stato(stato: &RowStatus) -> u8 {
+    match stato {
+        RowStatus::Pending => 0,
+        RowStatus::Working => 1,
+        RowStatus::Done => 2,
+        RowStatus::Failed(_) => 3,
+        RowStatus::Skipped => 4,
+    }
+}
+
 /// The state of the status line (T15l): what the theme colors follow.
 /// A failure outranks everything, the stale hint speaks before any
 /// failure, green otherwise - the D5 law as a state, so the palette
@@ -122,6 +159,11 @@ pub struct Row {
     /// column of the review). `None` when the file could not be
     /// measured (it vanished between the drop and the read).
     pub size: Option<u64>,
+    /// The add sequence (Sprint B): rows keep the number of their
+    /// arrival, so the third state of the name sorting - and the
+    /// survivor order of a refresh - can return to the order the
+    /// documents actually came in.
+    pub seq: u64,
 }
 
 /// The state of the run.
@@ -176,6 +218,45 @@ enum Input {
     },
 }
 
+/// The natural order of file names (Sprint B, the name sorting):
+/// digit runs compare as numbers - «doc-2» before «doc-10» - and
+/// everything else compares case-insensitively. Stable for equals.
+fn confronto_naturale(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut ia = a.chars().peekable();
+    let mut ib = b.chars().peekable();
+    loop {
+        match (ia.peek().copied(), ib.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) => {
+                if x.is_ascii_digit() && y.is_ascii_digit() {
+                    let na: String = ia.by_ref().take_while(|c| c.is_ascii_digit()).collect();
+                    let nb: String = ib.by_ref().take_while(|c| c.is_ascii_digit()).collect();
+                    let ordine = na
+                        .trim_start_matches('0')
+                        .len()
+                        .cmp(&nb.trim_start_matches('0').len())
+                        .then_with(|| na.trim_start_matches('0').cmp(nb.trim_start_matches('0')))
+                        .then_with(|| na.len().cmp(&nb.len()));
+                    if ordine != Ordering::Equal {
+                        return ordine;
+                    }
+                } else {
+                    let x = x.to_lowercase().next().unwrap_or(x);
+                    let y = y.to_lowercase().next().unwrap_or(y);
+                    if x != y {
+                        return x.cmp(&y);
+                    }
+                    ia.next();
+                    ib.next();
+                }
+            }
+        }
+    }
+}
+
 /// The discovery-relevant options: the skip policy never changes the
 /// file set, only these two do.
 type DiscoveryKey = (Option<String>, bool);
@@ -205,6 +286,9 @@ pub struct Session {
     /// The language the status lines speak (T15k): English by
     /// default, swapped by the shell when the user picks one.
     texts: crate::texts::Catalog,
+    /// The next add sequence (Sprint B): every row keeps the number
+    /// of its arrival.
+    prossimo_seq: u64,
 }
 
 impl Session {
@@ -221,6 +305,7 @@ impl Session {
             line: String::new(),
             elapsed_ms: None,
             texts: crate::texts::Catalog::default(),
+            prossimo_seq: 0,
         }
     }
 
@@ -311,6 +396,13 @@ impl Session {
     /// [`Session::refresh`] (the filter is a view, not a gate).
     pub fn set_options(&mut self, options: SessionOptions) {
         self.options = options;
+    }
+
+    /// The options the session currently wears (the doors read them
+    /// back - the tests ask the subfolders flag through the Finestra
+    /// door).
+    pub fn options(&self) -> SessionOptions {
+        self.options.clone()
     }
 
     /// True when some folder row was scanned with a different
@@ -649,18 +741,65 @@ impl Session {
     /// Rebuilds the rows (and their paths, parallel) from the
     /// inputs; a row whose file was already there at the same path
     /// keeps its outcome, reason and time (T15d: a refresh narrows
-    /// the view, it never erases what already converted).
+    /// the view, it never erases what already converted). Sprint B:
+    /// the SURVIVORS keep their current relative order (a sort or a
+    /// drag survives an add and a refresh) and the new files append
+    /// in input order - for a session nobody reordered this is
+    /// exactly the old input order, so nothing changes for the
+    /// flows that never speak the new laws.
     fn rebuild_rows(&mut self) {
         let mut kept: HashMap<PathBuf, Row> = HashMap::new();
+        // The current order, captured BEFORE the drain empties it.
+        let precedenti: Vec<PathBuf> = self.row_paths.clone();
         for (path, row) in self.row_paths.drain(..).zip(self.rows.drain(..)) {
             kept.entry(path).or_insert(row);
         }
-        let mut order: Vec<PathBuf> = Vec::new();
+        // How many rows each path NEEDS: one per input occurrence,
+        // duplicates included (I-09: two inputs of the same path are
+        // two rows).
+        let mut richiesti: HashMap<PathBuf, usize> = HashMap::new();
         for input in &self.inputs {
             match input {
-                Input::File(path) => order.push(path.clone()),
+                Input::File(path) => *richiesti.entry(path.clone()).or_insert(0) += 1,
                 Input::Folder { files, .. } => {
-                    order.extend(files.iter().cloned());
+                    for path in files {
+                        *richiesti.entry(path.clone()).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        // The survivors first, in the order they sit in now (Sprint
+        // B: a sort or a drag survives an add and a refresh),
+        // consuming the required count of their path.
+        let mut order: Vec<PathBuf> = Vec::new();
+        for path in precedenti {
+            if let Some(n) = richiesti.get_mut(&path)
+                && *n > 0
+            {
+                *n -= 1;
+                order.push(path);
+            }
+        }
+        // Then the remaining required occurrences, in input order.
+        for input in &self.inputs {
+            match input {
+                Input::File(path) => {
+                    if let Some(n) = richiesti.get_mut(path)
+                        && *n > 0
+                    {
+                        *n -= 1;
+                        order.push(path.clone());
+                    }
+                }
+                Input::Folder { files, .. } => {
+                    for path in files {
+                        if let Some(n) = richiesti.get_mut(path)
+                            && *n > 0
+                        {
+                            *n -= 1;
+                            order.push(path.clone());
+                        }
+                    }
                 }
             }
         }
@@ -678,9 +817,113 @@ impl Session {
             reason: None,
             ms: None,
             size: std::fs::metadata(path).map(|m| m.len()).ok(),
+            seq: {
+                let n = self.prossimo_seq;
+                self.prossimo_seq += 1;
+                n
+            },
         });
         self.rows.push(row);
         self.row_paths.push(path.to_owned());
+    }
+
+    /// Moves the row at `da` to position `a` (Sprint B, the drag):
+    /// the row leaves its place and lands BEFORE the row that sits
+    /// at `a` after the removal - the drag's insertion line says
+    /// exactly that. The plan rebuilds on the new order: with One
+    /// merged PDF the list order IS the page order.
+    pub fn riordina(&mut self, da: usize, a: usize) {
+        if da >= self.rows.len() || a > self.rows.len() || da == a {
+            return;
+        }
+        let riga = self.rows.remove(da);
+        let percorso = self.row_paths.remove(da);
+        let fine = if a > da { a - 1 } else { a };
+        self.rows.insert(fine.min(self.rows.len()), riga);
+        self.row_paths
+            .insert(fine.min(self.row_paths.len()), percorso);
+        self.rebuild();
+    }
+
+    /// Sorts the rows by file name, stable, natural (Sprint B, the
+    /// name sorting): digit runs compare as numbers («doc-2» before
+    /// «doc-10»), letters compare case-insensitively.
+    pub fn ordina_per_nome(&mut self, crescente: bool) {
+        let mut coppia: Vec<(PathBuf, Row)> =
+            self.row_paths.drain(..).zip(self.rows.drain(..)).collect();
+        coppia.sort_by(|(_, a), (_, b)| {
+            let ordine = confronto_naturale(&a.name, &b.name);
+            if crescente { ordine } else { ordine.reverse() }
+        });
+        for (percorso, riga) in coppia {
+            self.row_paths.push(percorso);
+            self.rows.push(riga);
+        }
+        self.rebuild();
+    }
+
+    /// Returns the rows to the order the documents arrived in
+    /// (Sprint B, the third state of the name sorting).
+    pub fn ordina_per_aggiunta(&mut self) {
+        let mut coppia: Vec<(PathBuf, Row)> =
+            self.row_paths.drain(..).zip(self.rows.drain(..)).collect();
+        coppia.sort_by_key(|(_, riga)| riga.seq);
+        for (percorso, riga) in coppia {
+            self.row_paths.push(percorso);
+            self.rows.push(riga);
+        }
+        self.rebuild();
+    }
+
+    /// Sorts the rows by ANY column key (Sprint B, the user's voice
+    /// of the 4 dic: «mettere l'ordinamento su tutte le colonne»):
+    /// stable, so equal keys keep their current order. The position
+    /// key is the identity ascending (the physical order is what the
+    /// positions ARE) and the reverse descending.
+    pub fn ordina_per_chiave(&mut self, chiave: Chiave, crescente: bool) {
+        if chiave == Chiave::Posizione {
+            if !crescente {
+                self.rows.reverse();
+                self.row_paths.reverse();
+                self.rebuild();
+            }
+            return;
+        }
+        let mut coppia: Vec<(PathBuf, Row)> =
+            self.row_paths.drain(..).zip(self.rows.drain(..)).collect();
+        coppia.sort_by(|(percorso_a, a), (percorso_b, b)| {
+            let ordine = match chiave {
+                Chiave::Posizione => unreachable!("handled above"),
+                Chiave::Nome => confronto_naturale(&a.name, &b.name),
+                Chiave::Cartella => confronto_naturale(
+                    &Self::cartella_di(percorso_a),
+                    &Self::cartella_di(percorso_b),
+                ),
+                Chiave::Dimensione => a.size.cmp(&b.size),
+                Chiave::Stato => rango_stato(&a.status).cmp(&rango_stato(&b.status)),
+                Chiave::Tempo => a.ms.cmp(&b.ms),
+                Chiave::Motivo => confronto_naturale(
+                    a.reason.as_deref().unwrap_or(""),
+                    b.reason.as_deref().unwrap_or(""),
+                ),
+            };
+            if crescente { ordine } else { ordine.reverse() }
+        });
+        for (percorso, riga) in coppia {
+            self.row_paths.push(percorso);
+            self.rows.push(riga);
+        }
+        self.rebuild();
+    }
+
+    /// The parent directory a path speaks, plain (the Cartella
+    /// sorting key and the `row_folder` display share it).
+    fn cartella_di(percorso: &Path) -> String {
+        percorso
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 
     /// The folder a row speaks in the review table (UX05 §5.2): a
@@ -690,10 +933,10 @@ impl Session {
     /// speaks its parent directory. `None` when the index is out of
     /// range.
     pub fn row_folder(&self, indice: usize) -> Option<String> {
-        let path = self.row_paths.get(indice)?;
-        path.parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .map(|dir| dir.to_string_lossy().into_owned())
+        self.row_paths
+            .get(indice)
+            .map(|percorso| Self::cartella_di(percorso))
+            .filter(|dir| !dir.is_empty())
     }
 
     /// How many folder inputs feed the list (UX05 §5.2: the "{k}

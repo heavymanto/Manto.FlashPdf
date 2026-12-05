@@ -28,7 +28,7 @@
 1014.00 339.50 One merged PDF
 1014.00 358.00 All documents, in list order
 975.00 402.00 Destination
-987.09 437.00 D:\Archivio\PDF\2026
+988.00 437.00 D:\Archivi…PDF\2026
 1166.28 438.50 Choose…
 975.00 483.00 Existing files
 1003.00 508.00 Overwrite existing PDFs
@@ -37,84 +37,101 @@
 1003.00 586.00 Old PDFs go to the Recycle Bin
 73.00 203.00 Add documents
 227.97 203.00 Add folder
-341.94 203.50 All 1,248
-420.75 203.50 Done 1,234
-514.88 203.50 Fallback 14
-608.12 203.50 Queued 0
-41.00 250.50 Document
-366.00 250.50 Status
-568.78 250.50 Time
-630.00 250.50 Fallback reasons
-41.00 284.50 Relazione_tecnica_impianto_B.docx
-41.00 300.50 C:\Users\Manto\AppData\…io\Progetti\Impianto B
-379.00 292.00 Done
-548.72 292.00 19.0 ms
-630.00 292.00 Font substitution: Calibri → Carlito
-41.00 335.00 Capitolato_lavori_2026.docx
-41.00 351.00 C:\Users\Manto\AppData…done\Archivio\Progetti
-379.00 342.50 Done
-548.72 342.50 16.0 ms
-630.00 342.50 Font substitution: Calibri → Carlito
-41.00 385.00 Manuale_operativo_rev7.docx
-41.00 401.00 C:\Users\Manto\AppData…-done\Archivio\Qualità
-379.00 392.50 Done
-555.72 392.50 9.0 ms
-630.00 392.50 Font substitution: Calibri → Carlito
-41.00 435.00 Offerta_cliente_Neri_v2.docx
-41.00 451.00 C:\Users\Manto\AppData…done\Archivio\Offerte
-379.00 442.50 Done
-555.72 442.50 8.0 ms
-630.00 442.50 Font substitution: Calibri → Carlito
-41.00 485.00 Verbale_cda_settembre.docx
-41.00 501.00 C:\Users\Manto\AppData…done\Archivio\Verbali
-379.00 492.50 Done
-555.72 492.50 6.0 ms
-630.00 492.50 Font substitution: Calibri → Carlito
-41.00 535.00 Scheda_prodotto_X200.docx
-41.00 551.00 C:\Users\Manto\AppData…done\Archivio\Prodotti
-379.00 542.50 Done
-555.72 542.50 6.0 ms
-630.00 542.50 Font substitution: Calibri → Carlito
-41.00 585.00 Report_qualità_Q3.docx
-41.00 601.00 C:\Users\Manto\AppData…-done\Archivio\Qualità
-379.00 592.50 Done
-555.72 592.50 5.0 ms
-630.00 592.50 Font substitution: Calibri → Carlito
-41.00 635.00 Procedura_acquisti_rev3.docx
-41.00 651.00 C:\Users\Manto\AppData…ne\Archivio\Procedure
-379.00 642.50 Done
-555.72 642.50 5.0 ms
-630.00 642.50 Font substitution: Calibri → Carlito
-41.00 685.00 Contratto_manutenzione_2026.docx
-41.00 701.00 C:\Users\Manto\AppData…rchivio\Contratti\2026
-379.00 692.50 Done
-555.72 692.50 4.0 ms
-630.00 692.50 Embedded OLE chart rasterized
-41.00 735.00 Circolare_interna_11.docx
-41.00 751.00 C:\Users\Manto\AppData…rchivio\Comunicazioni
-379.00 742.50 Done
-555.72 742.50 4.0 ms
-630.00 742.50 Embedded OLE chart rasterized
-41.00 785.00 Planimetria_sede_note.docx
-41.00 801.00 C:\Users\Manto\AppData…Archivio\Progetti\Sede
-379.00 792.50 Done
-555.72 792.50 4.0 ms
-630.00 792.50 Embedded OLE chart rasterized
-41.00 835.00 Listino_prezzi_2026.docx
-41.00 851.00 C:\Users\Manto\AppData…done\Archivio\Offerte
-379.00 842.50 Done
-555.72 842.50 4.0 ms
-630.00 842.50 Embedded OLE chart rasterized
-41.00 885.00 Verbale_collaudo_linea_3.docx
-41.00 901.00 C:\Users\Manto\AppData…done\Archivio\Verbali
-379.00 892.50 Done
-555.72 892.50 3.0 ms
-630.00 892.50 Unsupported field code
-41.00 935.00 Nota_spese_ottobre.docx
-41.00 951.00 C:\Users\Manto\AppData…hivio\Amministrazione
-379.00 942.50 Done
-555.72 942.50 3.0 ms
-630.00 942.50 Unsupported field code
-771.00 203.50 Filter by name…
-771.00 203.50 
+342.94 203.00 Include subfolders
+856.88 203.00 Filters
+49.00 245.50 All 1,248
+127.81 245.50 Done 1,234
+221.94 245.50 Fallback 14
+315.19 245.50 Queued 0
+61.16 290.50 #
+101.00 290.50 Document
+358.00 290.50 Status
+560.78 290.50 Time
+622.00 290.50 Fallback reasons
+67.72 332.00 1
+101.00 324.50 Relazione_tecnica_impianto_B.docx
+101.00 340.50 C:\Users\Manto\Ap…ogetti\Impianto B
+371.00 332.00 Done
+540.72 332.00 19.0 ms
+622.00 332.00 Font substitution: Calibri → Carlito
+67.72 382.50 2
+101.00 375.00 Capitolato_lavori_2026.docx
+101.00 391.00 C:\Users\Manto\Ap…Archivio\Progetti
+371.00 382.50 Done
+540.72 382.50 16.0 ms
+622.00 382.50 Font substitution: Calibri → Carlito
+67.72 432.50 3
+101.00 425.00 Manuale_operativo_rev7.docx
+101.00 441.00 C:\Users\Manto\Ap…\Archivio\Qualità
+371.00 432.50 Done
+547.72 432.50 9.0 ms
+622.00 432.50 Font substitution: Calibri → Carlito
+67.72 482.50 4
+101.00 475.00 Offerta_cliente_Neri_v2.docx
+101.00 491.00 C:\Users\Manto\Ap…Archivio\Offerte
+371.00 482.50 Done
+547.72 482.50 8.0 ms
+622.00 482.50 Font substitution: Calibri → Carlito
+67.72 532.50 5
+101.00 525.00 Verbale_cda_settembre.docx
+101.00 541.00 C:\Users\Manto\Ap…Archivio\Verbali
+371.00 532.50 Done
+547.72 532.50 6.0 ms
+622.00 532.50 Font substitution: Calibri → Carlito
+67.72 582.50 6
+101.00 575.00 Scheda_prodotto_X200.docx
+101.00 591.00 C:\Users\Manto\Ap…Archivio\Prodotti
+371.00 582.50 Done
+547.72 582.50 6.0 ms
+622.00 582.50 Font substitution: Calibri → Carlito
+67.72 632.50 7
+101.00 625.00 Report_qualità_Q3.docx
+101.00 641.00 C:\Users\Manto\Ap…\Archivio\Qualità
+371.00 632.50 Done
+547.72 632.50 5.0 ms
+622.00 632.50 Font substitution: Calibri → Carlito
+67.72 682.50 8
+101.00 675.00 Procedura_acquisti_rev3.docx
+101.00 691.00 C:\Users\Manto\Ap…chivio\Procedure
+371.00 682.50 Done
+547.72 682.50 5.0 ms
+622.00 682.50 Font substitution: Calibri → Carlito
+67.72 732.50 9
+101.00 725.00 Contratto_manutenzione_2026.do…
+101.00 741.00 C:\Users\Manto\Ap…o\Contratti\2026
+371.00 732.50 Done
+547.72 732.50 4.0 ms
+622.00 732.50 Embedded OLE chart rasterized
+60.72 782.50 10
+101.00 775.00 Circolare_interna_11.docx
+101.00 791.00 C:\Users\Manto\Ap…io\Comunicazioni
+371.00 782.50 Done
+547.72 782.50 4.0 ms
+622.00 782.50 Embedded OLE chart rasterized
+60.72 832.50 11
+101.00 825.00 Planimetria_sede_note.docx
+101.00 841.00 C:\Users\Manto\Ap…io\Progetti\Sede
+371.00 832.50 Done
+547.72 832.50 4.0 ms
+622.00 832.50 Embedded OLE chart rasterized
+60.72 882.50 12
+101.00 875.00 Listino_prezzi_2026.docx
+101.00 891.00 C:\Users\Manto\Ap…Archivio\Offerte
+371.00 882.50 Done
+547.72 882.50 4.0 ms
+622.00 882.50 Embedded OLE chart rasterized
+60.72 932.50 13
+101.00 925.00 Verbale_collaudo_linea_3.docx
+101.00 941.00 C:\Users\Manto\Ap…Archivio\Verbali
+371.00 932.50 Done
+547.72 932.50 3.0 ms
+622.00 932.50 Unsupported field code
+60.72 982.50 14
+101.00 975.00 Nota_spese_ottobre.docx
+101.00 991.00 C:\Users\Manto\A…\Amministrazione
+371.00 982.50 Done
+547.72 982.50 3.0 ms
+622.00 982.50 Unsupported field code
+660.88 203.50 Filter by name…
+660.88 203.50 
 470.09 748.00 Same documents, different view. Switch back anytime.

@@ -480,6 +480,11 @@ impl Finestra {
         );
     }
 
+    /// The Sources group of the Options panel (CLAUDE's voice 18
+    /// census, 2.2.5 on the wizard / 2.2.2.5 on the single screen):
+    /// the LAST section, after Existing files - the subfolders
+    /// checkbox, ONE value for the whole app (the drop-zone checkbox
+    /// of step 1 speaks it too), saved in settings, ruling the NEXT
     /// The Destination group of the Output panel (census 2.2.3).
     fn gruppo_destinazione(
         &mut self,
@@ -535,6 +540,29 @@ impl Finestra {
             ),
             egui::vec2(largo_scegli, 32.0),
         );
+        // The mono path, ellipsized in the MIDDLE when it overflows
+        // (CLAUDE's reading of the user's screen, 4 dic 23:55: the
+        // right-anchored clip tranciated the left with no «...»):
+        // head...tail, the Windows way, with the whole destination
+        // in the tooltip. The galley rides BEFORE the painter (the
+        // helper borrows the ui).
+        let rett_percorso = egui::Rect::from_min_size(
+            egui::pos2(
+                rett_campo.left() + if single { 13.0 } else { 37.0 },
+                rett_campo.top() + 14.0,
+            ),
+            egui::vec2(
+                rett_scegli.left() - 8.0 - (rett_campo.left() + if single { 13.0 } else { 37.0 }),
+                14.0,
+            ),
+        );
+        let gallea_percorso = galley_con_puntini_in_mezzo(
+            ui,
+            percorso.clone(),
+            egui::FontId::new(14.0, egui::FontFamily::Monospace),
+            self.token.text,
+            rett_percorso.width(),
+        );
         {
             let pittore = ui.painter();
             pittore.rect_filled(rett_campo, 10.0, self.token.field);
@@ -560,37 +588,9 @@ impl Finestra {
                 tratto::cartella(pittore, rett_icona, self.token.muted);
                 crate::finestra::registro::registra(&format!("{base}.3.2.1"), rett_icona);
             }
-            // The mono path: the box is the law, the
-            // galley rides clipped inside. The CLIP
-            // speaks the galley's own height - the
-            // census 14-tall textRect is the DOM line
-            // box, and clipping the ink at 14 cropped
-            // the JetBrains ascenders and descenders
-            // ~2 top and bottom (the same review: «si
-            // legge male»).
-            let rett_percorso = egui::Rect::from_min_size(
-                egui::pos2(
-                    rett_campo.left() + if single { 13.0 } else { 37.0 },
-                    rett_campo.top() + 14.0,
-                ),
-                egui::vec2(
-                    rett_scegli.left()
-                        - 8.0
-                        - (rett_campo.left() + if single { 13.0 } else { 37.0 }),
-                    14.0,
-                ),
-            );
-            let gallea_percorso = galley_semplice(
-                ui,
-                percorso.clone(),
-                egui::FontId::new(14.0, egui::FontFamily::Monospace),
-                self.token.text,
-            );
-            let x = if gallea_percorso.size().x > rett_percorso.width() {
-                rett_percorso.right() - gallea_percorso.size().x
-            } else {
-                rett_percorso.left()
-            };
+            // The path galley rides clipped inside; the clip speaks
+            // the galley's own height - the census 14-tall textRect
+            // is the DOM line box.
             let clip_percorso = egui::Rect::from_min_size(
                 egui::pos2(
                     rett_percorso.left(),
@@ -599,8 +599,11 @@ impl Finestra {
                 egui::vec2(rett_percorso.width(), gallea_percorso.size().y.max(14.0)),
             );
             pittore.with_clip_rect(clip_percorso).galley(
-                egui::pos2(x, rett_percorso.center().y - gallea_percorso.size().y / 2.0),
-                gallea_percorso,
+                egui::pos2(
+                    rett_percorso.left(),
+                    rett_percorso.center().y - gallea_percorso.size().y / 2.0,
+                ),
+                gallea_percorso.clone(),
                 self.token.text,
             );
             crate::finestra::registro::registra(
@@ -608,6 +611,16 @@ impl Finestra {
                 rett_percorso,
             );
             crate::finestra::registro::registra(&format!("{base}.3.2"), rett_campo);
+        }
+        // The tooltip of the truncated destination (hover-only, the
+        // census lanes never see it).
+        if gallea_percorso.text().contains('\u{2026}') {
+            ui.interact(
+                rett_percorso,
+                ui.id().with("tip-destinazione"),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(percorso.clone());
         }
         {
             let pittore = ui.painter();

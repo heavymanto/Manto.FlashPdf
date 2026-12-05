@@ -104,6 +104,42 @@ impl Finestra {
         self.filtro_stato = filtro;
     }
 
+    /// The header of a column was clicked (Sprint B, the user's
+    /// voice of the 4 dic: «mettere l'ordinamento su tutte le
+    /// colonne»): the three-state cycle speaks the column's key -
+    /// ascending, descending, back to the add order. The session
+    /// physically reorders (the plan follows: with One merged PDF
+    /// the list order IS the page order), so what the user sees is
+    /// what the merge does.
+    pub fn clic_intestazione(&mut self, chiave: Chiave) {
+        let prossima = match self.ordinamento {
+            Ordinamento::Aggiunta => Ordinamento::Crescente(chiave),
+            Ordinamento::Crescente(k) if k == chiave => Ordinamento::Decrescente(chiave),
+            Ordinamento::Decrescente(k) if k == chiave => Ordinamento::Aggiunta,
+            _ => Ordinamento::Crescente(chiave),
+        };
+        match prossima {
+            Ordinamento::Aggiunta => self.session.ordina_per_aggiunta(),
+            Ordinamento::Crescente(k) => self.session.ordina_per_chiave(k, true),
+            Ordinamento::Decrescente(k) => self.session.ordina_per_chiave(k, false),
+        }
+        self.ordinamento = prossima;
+    }
+
+    /// A row drag ends (Sprint B): the row moves to its new place and
+    /// the MANUAL order takes over - any name sorting switches off,
+    /// from here the user commands.
+    pub fn trascina_riga(&mut self, da: usize, a: usize) {
+        self.session.riordina(da, a);
+        self.ordinamento = Ordinamento::Aggiunta;
+    }
+
+    /// The name sorting the list speaks (Sprint B): the arrow of the
+    /// Document header.
+    pub fn ordinamento(&self) -> Ordinamento {
+        self.ordinamento
+    }
+
     /// Chooses the `Clear destination folder first` flag (§8.1): the
     /// door REFUSES to stay on while the PDFs are saved next to their
     /// documents - a separate destination folder is required. The
@@ -594,9 +630,13 @@ impl Finestra {
         self.aggiorna();
     }
 
-    /// Sets the recursive flag of folder adds (the checkbox door).
+    /// Sets the recursive flag of folder adds (the checkbox door):
+    /// ONE value for the whole app (CLAUDE's voice 18) - the
+    /// drop-zone checkbox of step 1 and the Sources checkbox of the
+    /// Options panel speak it, and it persists in settings. It rules
+    /// the NEXT adds only; the current list never rescans.
     pub fn imposta_ricorsivo(&mut self, ricorsivo: bool) {
-        self.ricorsivo = ricorsivo;
+        self.preferenze.subfolders = ricorsivo;
         self.applica_opzioni();
     }
 
@@ -750,6 +790,15 @@ impl Finestra {
         self.session.start_run();
         self.corsa_iniziata = Some(Instant::now());
         self.somma_ms = 0;
+        // The auto-scroll of the run (CLAUDE's voice 19) starts
+        // fresh: no suspension carried over, the offset baselines
+        // at the first frame of the run.
+        self.segui_sospeso = false;
+        self.segui_in_caccia = false;
+        self.offset_atteso = None;
+        // The filters drawer's auto-open (CLAUDE's voice 21) waits
+        // for the run to end: the user's touch during THIS run wins.
+        self.cassetto_toccato = false;
         // The run owns the screen now: the manual step goes, the bin
         // memory of the previous run goes with it (the confirm door
         // sets it back when the bin was used).
@@ -779,7 +828,7 @@ impl Finestra {
             } else {
                 Some(filtro)
             },
-            recursive: self.ricorsivo,
+            recursive: self.preferenze.subfolders,
             existing: self.politica(),
         });
     }
@@ -829,6 +878,27 @@ impl Finestra {
 
     /// The run resolved: the elapsed line speaks, the open-folder
     /// door points at the first output.
+    /// The filters drawer's auto-open (CLAUDE's voice 21, his
+    /// recommendation, the mockup 11 speaks it): at the run's end,
+    /// with errors or fallbacks, the drawer opens ONCE - the exact
+    /// moment the pills serve. It rides WITH the §6.3 Fallback pass
+    /// (his verdict, 5 dic 16:25): the short list and the pill that
+    /// shortened it speak together. The user's touch during the run
+    /// (the toggle or a pill) wins over both automations. A PUB
+    /// door: the production path speaks it from
+    /// [`Self::chiudi_corsa`]; the census fixture speaks it after
+    /// planting the fallback reasons (in the real flow they ride the
+    /// report the close already drained).
+    pub fn valuta_auto_apertura_cassetto(&mut self) {
+        if !self.cassetto_toccato
+            && self.session.rows().iter().any(|riga| {
+                matches!(riga.status, crate::core::RowStatus::Failed(_)) || riga.reason.is_some()
+            })
+        {
+            self.cassetto_filtri = true;
+        }
+    }
+
     pub(super) fn chiudi_corsa(&mut self) {
         self.in_corsa = false;
         if let Some(iniziata) = self.corsa_iniziata.take() {
@@ -836,6 +906,8 @@ impl Finestra {
             self.session.set_run_elapsed(ms);
             self.ultimo_tempo_ms = Some(ms);
         }
+        // The filters drawer's auto-open (CLAUDE's voice 21).
+        self.valuta_auto_apertura_cassetto();
         // The merge notice (the user's review, 1 dic 2026: «convertendo
         // in merge mi da sempre ko... manda un avviso o descrizione
         // appropriata»): when a merge run carries failures the
@@ -861,9 +933,14 @@ impl Finestra {
                 });
             }
         }
-        // §6.3: at the end of a run the filter passes by itself to
-        // Fallback when there are fallbacks (otherwise it stays).
-        if self.session.rows().iter().any(|riga| riga.reason.is_some()) {
+        // §6.3 (CLAUDE's verdict, 5 dic 16:25 - it WINS over voice
+        // 21's point 2, withdrawn): at the end of a run with
+        // fallbacks the filter passes by itself to Fallback and the
+        // drawer opens with it - the short list and its explanation
+        // speak in the same instant. But the user's touch during the
+        // run (the Filters toggle or a pill) wins over BOTH
+        // automations: the pill stays where the user left it.
+        if !self.cassetto_toccato && self.session.rows().iter().any(|riga| riga.reason.is_some()) {
             self.filtro_stato = FiltroStato::Fallback;
         }
         self.rivela = self.session.plan().and_then(|piano| match &piano.output {

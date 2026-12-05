@@ -32,7 +32,8 @@ use gui::settings::{Destinazione, Layout, ModoUscita, Settings};
 use gui::stato::{Fase, FiltroStato};
 use gui::tema::{ThemeId, Tinta};
 
-use gui::core::RowStatus;
+use gui::core::{RowStatus, Session, SessionOptions};
+use gui::finestra::Finestra;
 
 /// A scratch file of this test only (Sacra 2: isolation).
 fn scratch(name: &str) -> PathBuf {
@@ -79,6 +80,7 @@ fn the_preferences_round_trip() {
         destination: Destinazione::Cartella(Path::new(r"C:\Out Folder").to_path_buf()),
         overwrite_existing: false,
         clear_destination_first: true,
+        subfolders: false,
         seen_view_switch_toast: true,
     };
     let text = settings.to_text();
@@ -88,8 +90,42 @@ fn the_preferences_round_trip() {
     assert!(text.contains(r"destination=C:\Out Folder"), "{text}");
     assert!(text.contains("overwrite=off"), "{text}");
     assert!(text.contains("clear=on"), "{text}");
+    assert!(text.contains("subfolders=off"), "{text}");
     assert!(text.contains("toast=on"), "{text}");
     assert_eq!(Settings::from_text(&text), settings);
+}
+
+#[test]
+fn the_subfolders_flag_persists_and_rules_the_next_adds() {
+    // CLAUDE's voice 18: ONE value for the whole app, saved in
+    // settings (default on), ruling the NEXT folder adds.
+    let predefinite = Settings::DEFAULT;
+    assert!(predefinite.subfolders, "il default e' acceso");
+    let off = Settings::from_text("subfolders=off");
+    assert!(!off.subfolders);
+    assert!(off.to_text().contains("subfolders=off"));
+    // The Finestra door speaks the ONE value: the session options
+    // follow the flag, whatever they wore before.
+    let mut f = Finestra::nuova(
+        Session::new(SessionOptions {
+            pattern: None,
+            recursive: false,
+            existing: batch::ExistingFiles::Overwrite,
+        }),
+        ThemeId::Dark,
+    );
+    f.imposta_ricorsivo(true);
+    assert!(
+        f.session().options().recursive,
+        "il flag acceso parla alla sessione"
+    );
+    f.imposta_ricorsivo(false);
+    assert!(
+        !f.session().options().recursive,
+        "il flag spento parla alla sessione"
+    );
+    f.imposta_ricorsivo(true);
+    assert!(f.session().options().recursive, "e si riaccende");
 }
 
 #[test]
@@ -149,6 +185,7 @@ fn the_file_survives_a_save_and_a_load() {
         destination: Destinazione::Cartella(Path::new(r"C:\Documents\PDF").to_path_buf()),
         overwrite_existing: false,
         clear_destination_first: false,
+        subfolders: true,
         seen_view_switch_toast: true,
     };
     Settings::save(&path, &settings).expect("the save writes");

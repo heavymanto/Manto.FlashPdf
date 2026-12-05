@@ -135,6 +135,13 @@ pub fn chevron_giu(pittore: &Painter, rett: Rect, colore: Color32) {
     t.linea(&[(6.0, 9.0), (12.0, 15.0), (18.0, 9.0)]);
 }
 
+/// The chevron pointing up (the ascending arrow of the sorted
+/// column, Sprint B).
+pub fn chevron_su(pittore: &Painter, rett: Rect, colore: Color32) {
+    let t = Tratto::nuovo(pittore, rett, colore, 2.2);
+    t.linea(&[(6.0, 15.0), (12.0, 9.0), (18.0, 15.0)]);
+}
+
 /// The plus (Add more).
 pub fn piu(pittore: &Painter, rett: Rect, colore: Color32) {
     let t = Tratto::nuovo(pittore, rett, colore, 2.0);
@@ -147,6 +154,15 @@ pub fn lente(pittore: &Painter, rett: Rect, colore: Color32) {
     let t = Tratto::nuovo(pittore, rett, colore, 1.8);
     t.cerchio(11.0, 11.0, 7.0);
     t.linea(&[(16.5, 16.5), (20.0, 20.0)]);
+}
+
+/// The funnel (the Filters toggle, CLAUDE's voice 21): the wide
+/// mouth, the slopes, the stem.
+pub fn imbuto(pittore: &Painter, rett: Rect, colore: Color32) {
+    let t = Tratto::nuovo(pittore, rett, colore, 1.8);
+    t.linea(&[(4.0, 5.0), (20.0, 5.0)]);
+    t.linea(&[(4.0, 5.0), (10.0, 12.0), (10.0, 18.0)]);
+    t.linea(&[(20.0, 5.0), (14.0, 12.0), (14.0, 18.0)]);
 }
 
 /// The refresh arrows (Refresh list).
