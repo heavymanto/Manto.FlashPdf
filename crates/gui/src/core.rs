@@ -90,6 +90,43 @@ pub enum RowStatus {
     Skipped,
 }
 
+/// The column a sorting speaks (Sprint B, the user's voice of the 4
+/// dic: «mettere l'ordinamento su tutte le colonne»): every data
+/// column of both tables answers the header click with the same
+/// three-state cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chiave {
+    /// The row position: ascending is the current order, descending
+    /// reverses it.
+    Posizione,
+    /// The file name, natural (doc-2 before doc-10).
+    Nome,
+    /// The parent directory.
+    Cartella,
+    /// The byte size at add time.
+    Dimensione,
+    /// The run state (grouped: queued, converting, done, failed,
+    /// skipped).
+    Stato,
+    /// The wall-clock conversion time.
+    Tempo,
+    /// The fallback reasons.
+    Motivo,
+}
+
+/// The rank of a status for the Stato sorting: the groups read in
+/// the order the run tells them - what waits, what works, what is
+/// done, what failed, what was skipped.
+fn rango_stato(stato: &RowStatus) -> u8 {
+    match stato {
+        RowStatus::Pending => 0,
+        RowStatus::Working => 1,
+        RowStatus::Done => 2,
+        RowStatus::Failed(_) => 3,
+        RowStatus::Skipped => 4,
+    }
+}
+
 /// The state of the status line (T15l): what the theme colors follow.
 /// A failure outranks everything, the stale hint speaks before any
 /// failure, green otherwise - the D5 law as a state, so the palette
@@ -831,6 +868,57 @@ impl Session {
         self.rebuild();
     }
 
+    /// Sorts the rows by ANY column key (Sprint B, the user's voice
+    /// of the 4 dic: «mettere l'ordinamento su tutte le colonne»):
+    /// stable, so equal keys keep their current order. The position
+    /// key is the identity ascending (the physical order is what the
+    /// positions ARE) and the reverse descending.
+    pub fn ordina_per_chiave(&mut self, chiave: Chiave, crescente: bool) {
+        if chiave == Chiave::Posizione {
+            if !crescente {
+                self.rows.reverse();
+                self.row_paths.reverse();
+                self.rebuild();
+            }
+            return;
+        }
+        let mut coppia: Vec<(PathBuf, Row)> =
+            self.row_paths.drain(..).zip(self.rows.drain(..)).collect();
+        coppia.sort_by(|(percorso_a, a), (percorso_b, b)| {
+            let ordine = match chiave {
+                Chiave::Posizione => unreachable!("handled above"),
+                Chiave::Nome => confronto_naturale(&a.name, &b.name),
+                Chiave::Cartella => confronto_naturale(
+                    &Self::cartella_di(percorso_a),
+                    &Self::cartella_di(percorso_b),
+                ),
+                Chiave::Dimensione => a.size.cmp(&b.size),
+                Chiave::Stato => rango_stato(&a.status).cmp(&rango_stato(&b.status)),
+                Chiave::Tempo => a.ms.cmp(&b.ms),
+                Chiave::Motivo => confronto_naturale(
+                    a.reason.as_deref().unwrap_or(""),
+                    b.reason.as_deref().unwrap_or(""),
+                ),
+            };
+            if crescente { ordine } else { ordine.reverse() }
+        });
+        for (percorso, riga) in coppia {
+            self.row_paths.push(percorso);
+            self.rows.push(riga);
+        }
+        self.rebuild();
+    }
+
+    /// The parent directory a path speaks, plain (the Cartella
+    /// sorting key and the `row_folder` display share it).
+    fn cartella_di(percorso: &Path) -> String {
+        percorso
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
     /// The folder a row speaks in the review table (UX05 §5.2): a
     /// file discovered in a dropped folder speaks the FULL path of
     /// its directory (the user's review, 29 nov 2026: the relative
@@ -838,10 +926,10 @@ impl Session {
     /// speaks its parent directory. `None` when the index is out of
     /// range.
     pub fn row_folder(&self, indice: usize) -> Option<String> {
-        let path = self.row_paths.get(indice)?;
-        path.parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .map(|dir| dir.to_string_lossy().into_owned())
+        self.row_paths
+            .get(indice)
+            .map(|percorso| Self::cartella_di(percorso))
+            .filter(|dir| !dir.is_empty())
     }
 
     /// How many folder inputs feed the list (UX05 §5.2: the "{k}

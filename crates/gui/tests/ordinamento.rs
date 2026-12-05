@@ -29,7 +29,7 @@
 
 use batch::ExistingFiles;
 use eframe::egui::{Context, FullOutput, Pos2, RawInput, Rect, Shape, Vec2};
-use gui::core::{Session, SessionOptions};
+use gui::core::{Chiave, Session, SessionOptions};
 use gui::finestra::{Finestra, Ordinamento};
 use gui::tema::ThemeId;
 use std::path::PathBuf;
@@ -232,23 +232,23 @@ fn the_header_click_cycles_and_the_drag_takes_over() {
     };
 
     // Ascending.
-    f.clic_intestazione_documento();
-    assert_eq!(f.ordinamento(), Ordinamento::Crescente);
+    f.clic_intestazione(Chiave::Nome);
+    assert_eq!(f.ordinamento(), Ordinamento::Crescente(Chiave::Nome));
     assert_eq!(
         ordine_dipinto(&mut f, &ctx),
         ["a.docx", "b.docx", "c.docx"],
         "the painted rows follow the ascending sorting"
     );
     // Descending.
-    f.clic_intestazione_documento();
-    assert_eq!(f.ordinamento(), Ordinamento::Decrescente);
+    f.clic_intestazione(Chiave::Nome);
+    assert_eq!(f.ordinamento(), Ordinamento::Decrescente(Chiave::Nome));
     assert_eq!(
         ordine_dipinto(&mut f, &ctx),
         ["c.docx", "b.docx", "a.docx"],
         "the painted rows follow the descending sorting"
     );
     // Back to the add order.
-    f.clic_intestazione_documento();
+    f.clic_intestazione(Chiave::Nome);
     assert_eq!(f.ordinamento(), Ordinamento::Aggiunta);
     assert_eq!(
         ordine_dipinto(&mut f, &ctx),
@@ -257,7 +257,7 @@ fn the_header_click_cycles_and_the_drag_takes_over() {
     );
     // A drag takes over: the sorting switches off and the manual
     // order rules.
-    f.clic_intestazione_documento();
+    f.clic_intestazione(Chiave::Nome);
     f.trascina_riga(2, 0);
     assert_eq!(f.ordinamento(), Ordinamento::Aggiunta);
     assert_eq!(
@@ -265,4 +265,106 @@ fn the_header_click_cycles_and_the_drag_takes_over() {
         ["c.docx", "a.docx", "b.docx"],
         "the drag moved c.docx first and switched the sorting off"
     );
+}
+
+/// The every-column sorting (Sprint B, the user's voice of the 4
+/// dic: «mettere l'ordinamento su tutte le colonne»): the keys the
+/// tables carry - size, folder, position - speak the same physical
+/// law, and the header cycle switches column without passing
+/// through the add order.
+#[test]
+fn the_sorting_speaks_every_column() {
+    let d = Scratch::new("ogni-colonna");
+    // Three sizes, three folders: the seeds carry different byte
+    // counts so the Dimensione key has something to say.
+    let piccolo = d.docx("piccolo.docx");
+    std::fs::write(&piccolo, vec![0u8; 10]).expect("il piccolo");
+    let medio = d.docx("medio.docx");
+    std::fs::write(&medio, vec![0u8; 200]).expect("il medio");
+    let grande = d.docx("grande.docx");
+    std::fs::write(&grande, vec![0u8; 3000]).expect("il grande");
+    let cartella_b = d.root.join("bravo");
+    let cartella_a = d.root.join("alfa");
+    std::fs::create_dir_all(&cartella_b).expect("bravo");
+    std::fs::create_dir_all(&cartella_a).expect("alfa");
+    let in_b = cartella_b.join("in-bravo.docx");
+    std::fs::write(&in_b, vec![0u8; 50]).expect("in bravo");
+    let in_a = cartella_a.join("in-alfa.docx");
+    std::fs::write(&in_a, vec![0u8; 50]).expect("in alfa");
+
+    let mut session = Session::new(options());
+    session
+        .add_paths(&[
+            grande.clone(),
+            in_b.clone(),
+            piccolo.clone(),
+            in_a.clone(),
+            medio.clone(),
+        ])
+        .expect("the add plans");
+
+    // By size, ascending: the unmeasurable never exists here, so
+    // the byte order speaks.
+    session.ordina_per_chiave(Chiave::Dimensione, true);
+    assert_eq!(
+        nomi(&session),
+        [
+            "piccolo.docx",
+            "in-bravo.docx",
+            "in-alfa.docx",
+            "medio.docx",
+            "grande.docx"
+        ],
+        "the size sorting speaks the bytes"
+    );
+    session.ordina_per_chiave(Chiave::Dimensione, false);
+    assert_eq!(
+        nomi(&session)[0],
+        "grande.docx",
+        "the size sorting descends"
+    );
+
+    // By folder, ascending: the parent directories compare natural
+    // (the root is a prefix of its children and sorts first).
+    session.ordina_per_chiave(Chiave::Cartella, true);
+    assert_eq!(
+        nomi(&session),
+        [
+            "grande.docx",
+            "medio.docx",
+            "piccolo.docx",
+            "in-alfa.docx",
+            "in-bravo.docx"
+        ],
+        "the folder sorting groups the directories"
+    );
+
+    // By position: ascending is the identity, descending reverses.
+    let prima: Vec<String> = nomi(&session).iter().map(|s| (*s).to_owned()).collect();
+    session.ordina_per_chiave(Chiave::Posizione, true);
+    assert_eq!(
+        nomi(&session),
+        prima,
+        "the position ascending is the identity"
+    );
+    session.ordina_per_chiave(Chiave::Posizione, false);
+    let mut attesa: Vec<String> = prima.clone();
+    attesa.reverse();
+    assert_eq!(nomi(&session), attesa, "the position descending reverses");
+
+    // The header cycle: another column takes over WITHOUT passing
+    // through the add order.
+    let mut f = Finestra::nuova(session, ThemeId::Dark);
+    f.clic_intestazione(Chiave::Dimensione);
+    assert_eq!(f.ordinamento(), Ordinamento::Crescente(Chiave::Dimensione));
+    f.clic_intestazione(Chiave::Cartella);
+    assert_eq!(
+        f.ordinamento(),
+        Ordinamento::Crescente(Chiave::Cartella),
+        "another column takes over directly"
+    );
+    f.clic_intestazione(Chiave::Cartella);
+    assert_eq!(f.ordinamento(), Ordinamento::Decrescente(Chiave::Cartella));
+    f.clic_intestazione(Chiave::Cartella);
+    assert_eq!(f.ordinamento(), Ordinamento::Aggiunta);
 }

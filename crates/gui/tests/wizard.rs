@@ -286,7 +286,6 @@ fn the_documents_move_the_wizard_to_the_review() {
     for atteso in [
         "2 documents",
         "Document",
-        "Folder",
         "Size",
         "alpha.docx",
         "beta.docx",
@@ -872,7 +871,6 @@ fn the_italian_surface_carries_the_long_strings() {
     for atteso in [
         "2 documenti",
         "Documento",
-        "Cartella",
         "Dimensione",
         "Filtra per nome",
         "Aggiungi altri",

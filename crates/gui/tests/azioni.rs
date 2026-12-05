@@ -240,7 +240,6 @@ fn the_action_row_and_the_output_panel_speak() {
         "Add more",
         "Clear all",
         "Document",
-        "Folder",
         "Size",
         "Output",
         "One PDF per document",

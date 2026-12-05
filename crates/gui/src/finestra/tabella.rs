@@ -145,6 +145,24 @@ impl Tabella {
     }
 }
 
+/// The (column, ascending) pair the header chevron speaks for a
+/// sorting, in a view's own key map: `None` when nothing is sorted
+/// (or the sorted column is not of this view).
+pub(super) fn colonna_ordinata(
+    chiavi: &[Chiave],
+    ordinamento: Ordinamento,
+) -> Option<(usize, bool)> {
+    let (chiave, crescente) = match ordinamento {
+        Ordinamento::Aggiunta => return None,
+        Ordinamento::Crescente(k) => (k, true),
+        Ordinamento::Decrescente(k) => (k, false),
+    };
+    chiavi
+        .iter()
+        .position(|&k| k == chiave)
+        .map(|c| (c, crescente))
+}
+
 /// Applies the drag of a resize edge (B6, the user's defects of the
 /// 4 dic: «posso trascinare status sopra la colonna precedente... non
 /// mi piace che la X si sposti» and «folder schiaccia a sx e passa
@@ -158,9 +176,10 @@ impl Tabella {
 /// past the edge, the column IMMEDIATELY right of it pays alone -
 /// fixed or pinned, it narrows - so the dragged edge always follows
 /// the pointer and the last column stays put. The delta clamps to
-/// the payers' room above their floor (the flex padding floor, the
-/// payer's own 48) and to the resized column's own 48 floor: the
-/// table never overflows.
+/// the payers' room above their floor (120 for a flex text column,
+/// 48 for a narrow fixed one) and to the resized column's own
+/// floor: the table never overflows and no column ever vanishes
+/// under its neighbour.
 pub(super) fn applica_bordo_colonna(
     stato: &mut [Option<f32>],
     predefinite: &[Larghezza],
@@ -174,6 +193,18 @@ pub(super) fn applica_bordo_colonna(
     fn libera(stato: &[Option<f32>], predefinite: &[Larghezza], j: usize) -> bool {
         matches!(predefinite[j], Larghezza::Peso(_)) && stato[j].is_none()
     }
+    // The floor of a column (the user's defect of the 4 dic: «il
+    // divisore lo posso spostare fino a coprire tutto document»): a
+    // flex text column never narrows under 120 - it can shrink, but
+    // never vanish under its neighbour; a narrow fixed column (#,
+    // Size, Time, the Remove door) keeps the 48 that fits its
+    // content.
+    fn pavimento(predefinite: &[Larghezza], j: usize) -> f32 {
+        match predefinite[j] {
+            Larghezza::Peso(_) => 120.0,
+            Larghezza::Fissa(_) => 48.0,
+        }
+    }
     // The pre-edge flex columns pin at their current width - nothing
     // left of the edge ever moves.
     for j in 0..colonna {
@@ -181,7 +212,7 @@ pub(super) fn applica_bordo_colonna(
             stato[j] = Some(tabella.w[j]);
         }
     }
-    let minimo = -(tabella.w[colonna] - 48.0);
+    let minimo = -(tabella.w[colonna] - pavimento(predefinite, colonna));
     // The free flex columns past the edge.
     let dopo: Vec<usize> = ((colonna + 1)..predefinite.len())
         .filter(|&j| libera(stato, predefinite, j))
@@ -189,31 +220,50 @@ pub(super) fn applica_bordo_colonna(
     if dopo.is_empty() {
         // No free flex past the edge: the column IMMEDIATELY right
         // of the edge pays (fixed or pinned - it narrows). The edge
-        // follows the pointer, the payer's own 48 floor is the
-        // rubber wall, the last column never moves.
+        // follows the pointer, the last column never moves. The
+        // payer never GAINS beyond its census default (CLAUDE's
+        // reading of the user's screen, 4 dic 23:55: a leftward
+        // drag fed Size ~480px and the flex never refilled - a
+        // desert before the right-anchored columns): a payment moves
+        // room INTO the payer's budget, never past it - so the sole
+        // flex column of a table always keeps its fill and a
+        // leftward drag on its edge is a rubber wall.
         let pagatore = colonna + 1;
-        let stanza = (tabella.w[pagatore] - 48.0).max(0.0);
+        let massima = match predefinite[pagatore] {
+            // A fixed payer caps at its census default.
+            Larghezza::Fissa(w) => w,
+            // A flex payer fills by nature: it only gives back what
+            // an earlier drag took, never more than it holds.
+            Larghezza::Peso(_) => tabella.w[pagatore],
+        };
+        let pav_pagatore = pavimento(predefinite, pagatore);
+        let stanza = (tabella.w[pagatore] - pav_pagatore).max(0.0);
         let delta = delta.clamp(minimo, stanza);
-        stato[colonna] = Some((tabella.w[colonna] + delta).max(48.0));
-        stato[pagatore] = Some((tabella.w[pagatore] - delta).max(48.0));
+        let nuovo_pagatore =
+            (tabella.w[pagatore] - delta).clamp(pav_pagatore, massima.max(pav_pagatore));
+        let delta = tabella.w[pagatore] - nuovo_pagatore;
+        stato[colonna] = Some((tabella.w[colonna] + delta).max(pavimento(predefinite, colonna)));
+        stato[pagatore] = Some(nuovo_pagatore);
     } else {
-        // The free flex past the edge shares the payment.
+        // The free flex past the edge shares the payment - each
+        // keeps its 120 floor.
         let stanza: f32 = dopo
             .iter()
-            .map(|&j| (tabella.w[j] - 2.0 * tabella.pad).max(0.0))
+            .map(|&j| (tabella.w[j] - pavimento(predefinite, j)).max(0.0))
             .sum();
         let delta = delta.clamp(minimo, stanza);
-        stato[colonna] = Some((tabella.w[colonna] + delta).max(48.0));
+        stato[colonna] = Some((tabella.w[colonna] + delta).max(pavimento(predefinite, colonna)));
     }
 }
 
-/// What the header answered: the sorting click of the Document
-/// column, and the edge drag that resizes the column to its left
-/// (B6: the column index and the horizontal delta of this frame).
+/// What the header answered: the sorting click of a data column,
+/// and the edge drag that resizes the column to its left (B6: the
+/// column index and the horizontal delta of this frame).
 #[derive(Default)]
 pub(super) struct EsitoTestata {
-    /// The Document header was clicked (the three-state cycle).
-    pub ordinamento: bool,
+    /// A data column header was clicked (the three-state cycle
+    /// speaks its key).
+    pub ordinamento: Option<usize>,
     /// An edge between two columns is being dragged: the column to
     /// the LEFT of the edge, and its width delta for this frame.
     pub bordo: Option<(usize, f32)>,
@@ -223,16 +273,19 @@ impl Finestra {
     /// Paint the header of `tabella`: the titles (12/500 muted) at the
     /// left padding, or right-aligned where `a_destra`; an optional
     /// fill and an optional bottom border, both inside the header.
-    /// The FIRST column is the name sorting (Sprint B): it paints
-    /// the direction chevron when a sorting speaks, and returns
-    /// `true` when the user clicks the cell - the caller answers
-    /// with the three-state cycle. The chevron rides AFTER the
-    /// census title (nothing pinned moves) and only speaks under a
-    /// sorting, so the census lanes never see it.
+    /// EVERY data column answers the click (Sprint B, the user's
+    /// voice of the 4 dic: «mettere l'ordinamento su tutte le
+    /// colonne»): `colonne_ordinabili` lists them, the call returns
+    /// the clicked one and the caller answers with the three-state
+    /// cycle. `ordinata` speaks the currently sorted column and its
+    /// direction: the chevron rides AFTER the census title (nothing
+    /// pinned moves) and only speaks under a sorting, so the census
+    /// lanes never see it.
     #[allow(clippy::too_many_arguments)] // a header call is the whole
     // table: the titles, the alignments, the census id map, the
-    // sortable column, the fill and the border. The grid carries the
-    // same view-whole-config shape.
+    // sortable columns, the sorted one, the fill, the border and the
+    // notched ones. The grid carries the same view-whole-config
+    // shape.
     pub(super) fn testata_tabella(
         &self,
         ui: &egui::Ui,
@@ -240,7 +293,8 @@ impl Finestra {
         titoli: &[&str],
         a_destra: &[bool],
         id_colonne: &[usize],
-        colonna_ordinabile: usize,
+        colonne_ordinabili: &[usize],
+        ordinata: Option<(usize, bool)>,
         fondo: Option<Color32>,
         bordo_sotto: bool,
         colonne_con_tacca: &[usize],
@@ -284,30 +338,38 @@ impl Finestra {
                 };
                 let largo_gallea = gallea.size().x;
                 pittore.testo_in_cella(x, cella, gallea, self.token.muted);
-                // The sorting chevron of the sortable column (Sprint
-                // B; the Document header - array index 1 in both
-                // views since the position column took the head).
-                if c == colonna_ordinabile && self.ordinamento != Ordinamento::Aggiunta {
+                // The sorting chevron of the sorted column (Sprint
+                // B, the user's voice of the 4 dic: «mettere
+                // l'ordinamento su tutte le colonne»): it paints
+                // only under a sorting, so the census lanes never
+                // see it.
+                if ordinata == Some((c, true)) {
                     let freccia = egui::Rect::from_min_size(
                         egui::pos2(x + largo_gallea + 6.0, cella.center().y - 5.0),
                         egui::vec2(10.0, 10.0),
                     );
-                    if self.ordinamento == Ordinamento::Crescente {
-                        tratto::chevron_su(pittore, freccia, self.token.muted);
-                    } else {
-                        tratto::chevron_giu(pittore, freccia, self.token.muted);
-                    }
+                    tratto::chevron_su(pittore, freccia, self.token.muted);
+                } else if ordinata == Some((c, false)) {
+                    let freccia = egui::Rect::from_min_size(
+                        egui::pos2(x + largo_gallea + 6.0, cella.center().y - 5.0),
+                        egui::vec2(10.0, 10.0),
+                    );
+                    tratto::chevron_giu(pittore, freccia, self.token.muted);
                 }
-                if c == colonna_ordinabile {
-                    // The clickable sorting cell (Sprint B): the whole
-                    // sortable column header answers the pointer.
-                    esito.ordinamento = ui
+                // The clickable sorting cell (Sprint B): every data
+                // column header answers the pointer.
+                if colonne_ordinabili.contains(&c)
+                    && ui
                         .interact(
                             cella,
-                            egui::Id::new("testata-documento"),
+                            egui::Id::new("testata-colonna")
+                                .with(&id)
+                                .with(id_colonne[c]),
                             egui::Sense::click(),
                         )
-                        .clicked();
+                        .clicked()
+                {
+                    esito.ordinamento = Some(c);
                 }
             }
             // The census suffix of the column: the position column

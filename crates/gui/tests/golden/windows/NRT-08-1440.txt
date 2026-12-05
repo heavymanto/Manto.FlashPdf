@@ -1,4 +1,4 @@
-hash 101b4b244a85e9f8
-mesh 58
-vertici 13842
-indici 36678
+hash 0fa7de1ce94432d5
+mesh 13
+vertici 12710
+indici 34800

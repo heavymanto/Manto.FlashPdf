@@ -30,6 +30,17 @@ const SPEC_SINGLE: [Larghezza; 6] = [
     Larghezza::Fissa(76.0),
 ];
 
+/// The sorting key of every data column of the Single (Sprint B,
+/// the user's voice of the 4 dic: «mettere l'ordinamento su tutte
+/// le colonne»): #, Document, Status, Time, Reasons.
+const CHIAVI_SINGLE: [Chiave; 5] = [
+    Chiave::Posizione,
+    Chiave::Nome,
+    Chiave::Stato,
+    Chiave::Tempo,
+    Chiave::Motivo,
+];
+
 impl Finestra {
     /// The review (§5.2): the list card - its header (count,
     /// folders and size; Filter by name, Add more, the refresh and
@@ -372,10 +383,11 @@ impl Finestra {
                     34.0,
                     50.0,
                 );
-                // The Document header answers the sorting cycle
-                // (Sprint B). The id map speaks CLAUDE's law: the
-                // position column rides the head but carries the
-                // LAST id (6).
+                // Every data column answers the sorting cycle (Sprint
+                // B, the user's voice of the 4 dic: «mettere
+                // l'ordinamento su tutte le colonne»). The id map
+                // speaks CLAUDE's law: the position column rides the
+                // head but carries the LAST id (6).
                 let esito_testa = self.testata_tabella(
                     ui,
                     &tabella,
@@ -392,15 +404,20 @@ impl Finestra {
                     ],
                     &[true, false, false, true, false, false],
                     &[6, 1, 2, 3, 4, 5],
-                    1,
+                    // #, Document, Status, Time and Reasons sort; the
+                    // Remove door does not.
+                    &[0, 1, 2, 3, 4],
+                    super::tabella::colonna_ordinata(&CHIAVI_SINGLE, self.ordinamento),
                     Some(self.token.field),
                     false,
                     // The rest notch stays on the descriptive columns
                     // (CLAUDE's «voce 16» census); every edge drags.
                     &[1, 4],
                 );
-                if esito_testa.ordinamento {
-                    self.clic_intestazione_documento();
+                if let Some(c) = esito_testa.ordinamento
+                    && let Some(chiave) = CHIAVI_SINGLE.get(c).copied()
+                {
+                    self.clic_intestazione(chiave);
                 }
                 // The resize edge (B6): the shared law - nothing left
                 // of the edge moves, the absorber pays, the last

@@ -257,13 +257,15 @@ fn il_drag_del_bordo_non_muove_niente_a_sinistra() {
 }
 
 #[test]
-fn sul_sbs_il_bordo_tra_cartella_e_misura_segue_il_puntatore() {
-    // The user's defect of the 4 dic: «sul SbS se sposto a dx il
-    // separatore tra folder e size, folder schiaccia a sx e passa
-    // sopra al path». No free flex lives past that boundary (Size
-    // and the Remove door are fixed), so the column IMMEDIATELY
-    // right of the edge pays: the boundary follows the pointer,
-    // Size narrows, nothing to the left moves, the door stays.
+fn sul_sbs_il_bordo_del_documento_segue_il_puntatore() {
+    // The user's defects of the 4 dic on the SbS: «folder schiaccia
+    // a sx e passa sopra al path» (voice 17 removed the Folder
+    // column since) and «il divisore lo posso spostare fino a
+    // coprire tutto document». The 1b columns are #, Document (the
+    // only flex), Size and the Remove door: no free flex lives past
+    // the Document/Size boundary, so Size itself pays - the boundary
+    // follows the pointer, nothing to the left moves, the door
+    // stays, and Document never narrows under its 120 floor.
     let d = Scratch::new("sbs");
     let percorsi = [d.docx("a.docx")];
     let mut session = Session::new(options());
@@ -321,58 +323,47 @@ fn sul_sbs_il_bordo_tra_cartella_e_misura_segue_il_puntatore() {
     passo(vec![], &mut f, &ctx);
     let out = passo(vec![], &mut f, &ctx);
 
-    // The notches of the 1b: Document's and Folder's. Folder's (the
-    // boundary with Size) is the rightmost.
+    // The notch of the 1b (CLAUDE's voice 17: Document only, Folder
+    // is gone).
     let tacche = tacce_riposo(&out);
     assert!(
-        tacche.len() >= 2,
-        "le tacche dell'intestazione 1b ({})",
+        !tacche.is_empty(),
+        "la tacca dell'intestazione 1b ({})",
         tacche.len()
     );
-    let tacca_folder = *tacche.last().expect("la tacca di Folder");
-    let tacca_doc = tacche[tacche.len() - 2];
+    let tacca_doc = tacche[0];
     let doc_prima = rettangolo_testo(&out, "Document")
         .expect("la testata Document")
-        .left();
-    let cartella_prima = rettangolo_testo(&out, "Folder")
-        .expect("la testata Folder")
         .left();
     let misura_prima = rettangolo_testo(&out, "Size")
         .expect("la testata Size")
         .left();
-    let bordo = Pos2::new(tacca_folder.right(), tacca_folder.center().y);
+    let bordo = Pos2::new(tacca_doc.right(), tacca_doc.center().y);
 
-    // A rightward drag: Folder grows, Size pays, the boundary
-    // follows the pointer.
+    // A rightward drag: Document grows, Size pays (it narrows), the
+    // boundary follows the pointer.
     trascina(&mut f, bordo, 40.0);
     let out = passo(vec![], &mut f, &ctx);
     let tacche = tacce_riposo(&out);
-    let tacca_folder_dopo = *tacche.last().expect("la tacca di Folder dopo");
+    let tacca_dopo = tacche[0];
     println!(
         "SBS-DX: tacca {} -> {}",
-        tacca_folder.right(),
-        tacca_folder_dopo.right()
+        tacca_doc.right(),
+        tacca_dopo.right()
     );
     assert!(
-        (tacca_folder_dopo.right() - tacca_folder.right() - 40.0).abs() <= 1.5,
-        "il bordo Folder/Size segue il puntatore di 40"
+        (tacca_dopo.right() - tacca_doc.right() - 40.0).abs() <= 1.5,
+        "il bordo Document/Size segue il puntatore di 40"
     );
     assert_eq!(
         rettangolo_testo(&out, "Document")
             .expect("la testata Document dopo")
             .left(),
         doc_prima,
-        "Document non si muove"
+        "Document non si muove a sinistra del suo bordo"
     );
-    assert_eq!(
-        rettangolo_testo(&out, "Folder")
-            .expect("la testata Folder dopo")
-            .left(),
-        cartella_prima,
-        "Folder non scivola piu' a sinistra"
-    );
-    // Size is right-aligned and its right edge is pinned: its title
-    // only shifts if the whole column moved.
+    // Size is right-aligned and its right edge is pinned to the
+    // Remove door: the narrowing only eats from its left.
     let misura_dopo = rettangolo_testo(&out, "Size")
         .expect("la testata Size dopo")
         .left();
@@ -381,28 +372,24 @@ fn sul_sbs_il_bordo_tra_cartella_e_misura_segue_il_puntatore() {
         "il titolo Size segue solo l'assottigliarsi della colonna ({misura_prima} -> {misura_dopo})"
     );
 
-    // A leftward drag: Folder narrows, Size grows, the boundary
-    // follows again.
-    let bordo2 = Pos2::new(tacca_folder_dopo.right(), tacca_folder_dopo.center().y);
+    // A leftward drag gives the room back to Size - but never past
+    // its census default (CLAUDE's reading of the user's screen: a
+    // leftward drag fed Size ~480px, a desert before the
+    // right-anchored columns). The boundary returns to its start and
+    // the flex keeps its fill.
+    let bordo2 = Pos2::new(tacca_dopo.right(), tacca_dopo.center().y);
     trascina(&mut f, bordo2, -100.0);
     let out = passo(vec![], &mut f, &ctx);
     let tacche = tacce_riposo(&out);
-    let tacca_folder_fine = *tacche.last().expect("la tacca di Folder alla fine");
+    let tacca_fine = tacche[0];
     println!(
         "SBS-SX: tacca {} -> {}",
-        tacca_folder_dopo.right(),
-        tacca_folder_fine.right()
+        tacca_dopo.right(),
+        tacca_fine.right()
     );
     assert!(
-        (tacca_folder_fine.right() - tacca_folder.right() + 60.0).abs() <= 1.5,
-        "il bordo torna indietro di 100 (netto -60 dal via)"
-    );
-    assert_eq!(
-        rettangolo_testo(&out, "Folder")
-            .expect("la testata Folder alla fine")
-            .left(),
-        cartella_prima,
-        "Folder resta piantata"
+        (tacca_fine.right() - tacca_doc.right()).abs() <= 1.5,
+        "il bordo torna al via (Size ripristinata al suo default)"
     );
     assert_eq!(
         rettangolo_testo(&out, "Document")
@@ -411,5 +398,23 @@ fn sul_sbs_il_bordo_tra_cartella_e_misura_segue_il_puntatore() {
         doc_prima,
         "Document resta piantato"
     );
-    let _ = tacca_doc;
+
+    // The rubber wall: a far-left drag moves NOTHING - the sole flex
+    // column of the table always keeps its fill, no desert ever
+    // opens before the right-anchored columns.
+    let bordo3 = Pos2::new(tacca_fine.right(), tacca_fine.center().y);
+    trascina(&mut f, bordo3, -2000.0);
+    let out = passo(vec![], &mut f, &ctx);
+    let tacche = tacce_riposo(&out);
+    let tacca_muro = tacche[0];
+    println!(
+        "SBS-MURO: tacca {} -> {}",
+        tacca_fine.right(),
+        tacca_muro.right()
+    );
+    assert_eq!(
+        tacca_muro.right(),
+        tacca_fine.right(),
+        "oltre il muro non si muove nulla (niente banda vuota)"
+    );
 }

@@ -18,16 +18,22 @@
 
 use super::*;
 
-/// The census-default column spec of the 1b table (B6): the resize
-/// law (`applica_bordo_colonna`) pins and overrides speak through
+/// The census-default column spec of the 1b table (CLAUDE's voice
+/// 17: Folder is gone, Document speaks two lines): the resize law
+/// (`applica_bordo_colonna`) pins and overrides speak through
 /// `colonne_1b` on top of these.
-const SPEC_1B: [Larghezza; 5] = [
+const SPEC_1B: [Larghezza; 4] = [
     Larghezza::Fissa(60.0),
-    Larghezza::Peso(5.0),
-    Larghezza::Peso(4.0),
+    Larghezza::Peso(1.0),
     Larghezza::Fissa(116.0),
     Larghezza::Fissa(76.0),
 ];
+
+/// The sorting key of every data column of the 1b (Sprint B, the
+/// user's voice of the 4 dic: «mettere l'ordinamento su tutte le
+/// colonne»): #, Document, Size - the folder rides inside Document
+/// now and the Remove door never sorts.
+const CHIAVI_1B: [Chiave; 3] = [Chiave::Posizione, Chiave::Nome, Chiave::Dimensione];
 
 impl Finestra {
     pub(super) fn revisione(&mut self, ui: &mut egui::Ui) {
@@ -144,10 +150,12 @@ impl Finestra {
                 // The header OWNS its 71 of height (the painted rows
                 // never moved the cursor).
                 ui.allocate_exact_size(egui::vec2(largo_interno, 71.0), egui::Sense::hover());
-                // The table (R5, census 2.1.2): the shared flex law
-                // of the columns, uniform 40-tall rows. The spec
-                // (B6): the census defaults with the resized columns
-                // speaking their stored width.
+                // The table (R5, census 2.1.2, CLAUDE's voice 17):
+                // the shared flex law of the columns, uniform 50-tall
+                // rows - the Document cell speaks two lines now, the
+                // Single's law. The spec (B6): the census defaults
+                // with the resized columns speaking their stored
+                // width.
                 let spec_1b: Vec<Larghezza> = SPEC_1B
                     .iter()
                     .enumerate()
@@ -162,34 +170,36 @@ impl Finestra {
                     &spec_1b,
                     18.0,
                     34.0,
-                    40.0,
+                    50.0,
                 );
-                // The Document header answers the sorting cycle
-                // (Sprint B); the chevron paints only under a
-                // sorting, so the census lanes never see it. The id
-                // map speaks CLAUDE's law: the position column rides
-                // the head but carries the LAST id (5).
+                // Every data column answers the sorting cycle (Sprint
+                // B, the user's voice of the 4 dic: «mettere
+                // l'ordinamento su tutte le colonne»); the chevron
+                // paints only under a sorting, so the census lanes
+                // never see it. The id map speaks CLAUDE's voice 17:
+                // the ids renumber positionally - the # column rides
+                // the head of the array but carries the LAST id (4).
                 let esito_testa = self.testata_tabella(
                     ui,
                     &tabella,
-                    &[
-                        "#",
-                        self.tr.column_document(),
-                        self.tr.col_folder(),
-                        self.tr.col_size(),
-                        "",
-                    ],
-                    &[true, false, false, true, false],
-                    &[5, 1, 2, 3, 4],
-                    1,
+                    &["#", self.tr.column_document(), self.tr.col_size(), ""],
+                    &[true, false, true, false],
+                    &[4, 1, 2, 3],
+                    // #, Document and Size sort; the Remove door does
+                    // not.
+                    &[0, 1, 2],
+                    super::tabella::colonna_ordinata(&CHIAVI_1B, self.ordinamento),
                     None,
                     true,
-                    // The rest notch stays on the descriptive columns
-                    // (CLAUDE's «voce 16» census); every edge drags.
-                    &[1, 2],
+                    // The rest notch stays on Document only (CLAUDE's
+                    // voice 17: Folder is gone, so is its notch);
+                    // every edge drags.
+                    &[1],
                 );
-                if esito_testa.ordinamento {
-                    self.clic_intestazione_documento();
+                if let Some(c) = esito_testa.ordinamento
+                    && let Some(chiave) = CHIAVI_1B.get(c).copied()
+                {
+                    self.clic_intestazione(chiave);
                 }
                 // The resize edge (B6): the shared law - nothing left
                 // of the edge moves, the absorber pays, the last
@@ -203,11 +213,14 @@ impl Finestra {
                         delta,
                     );
                 }
-                // The degenerate Remove text node of the census.
+                // The degenerate Remove text node of the census (the
+                // label speaks the accessibility only, 1x1, never
+                // drawn): +18 in its column, +16 in the header -
+                // CLAUDE's voice 17 map keeps it at .3.
                 crate::finestra::registro::registra(
-                    &format!("{}.4", tabella.id_testata()),
+                    &format!("{}.3", tabella.id_testata()),
                     egui::Rect::from_min_size(
-                        egui::pos2(origine.x + tabella.x[4] + 18.0, origine.y + 71.0 + 16.0),
+                        egui::pos2(origine.x + tabella.x[3] + 18.0, origine.y + 71.0 + 16.0),
                         egui::vec2(1.0, 1.0),
                     ),
                 );
@@ -296,9 +309,11 @@ impl Finestra {
             |this, ui, k, riga, bordo, elemento| {
                 let (indice, nome, cartella, dimensione) = elemento;
                 let pad = tabella.pad;
+                let id = tabella.id_riga(k);
                 // The position number (CLAUDE's census of the 4 dic):
                 // mono 12 in faint, right-aligned - the text's right
-                // edge sits 10 inside the column.
+                // edge sits 10 inside the column. The voice 17 map:
+                // the # cell speaks the LAST row id (.4).
                 let c_pos = tabella.cella(riga, 0, bordo);
                 let g_pos = galley_semplice(
                     ui,
@@ -312,28 +327,46 @@ impl Finestra {
                     g_pos,
                     this.token.faint,
                 );
-                // The census row id of the position column (CLAUDE's
-                // law: the last id, .5 in the 1b).
-                crate::finestra::registro::registra(&format!("{}.5", tabella.id_riga(k)), c_pos);
-                // Name and folder: clipped to their cells.
-                let c_nome = tabella.cella(riga, 1, bordo);
-                let g_nome = galley_semplice(
+                crate::finestra::registro::registra(&format!("{id}.4"), c_pos);
+                // The Document cell (CLAUDE's voice 17, the Single's
+                // law): two lines - the name 13 in text, the folder
+                // 12 in muted under it, both ellipsized (the folder
+                // the Windows way, head...tail) with the tooltip of
+                // the truncation.
+                let c_doc = tabella.cella(riga, 1, bordo);
+                let largo_doc = c_doc.width() - 2.0 * pad;
+                let r_nome = egui::Rect::from_min_size(
+                    egui::pos2(c_doc.left() + pad, c_doc.center().y - 15.5),
+                    egui::vec2(largo_doc, 16.0),
+                );
+                let r_percorso = egui::Rect::from_min_size(
+                    egui::pos2(c_doc.left() + pad, c_doc.center().y + 0.5),
+                    egui::vec2(largo_doc, 15.0),
+                );
+                crate::finestra::registro::registra(&format!("{id}.1"), c_doc);
+                crate::finestra::registro::registra(&format!("{id}.1.1"), r_nome);
+                crate::finestra::registro::registra(&format!("{id}.1.2"), r_percorso);
+                // The galleys first (the helpers borrow the ui - the
+                // painter comes after).
+                let gallea_nome = galley_con_puntini(
                     ui,
                     nome.clone(),
                     egui::FontId::new(13.0, egui::FontFamily::Proportional),
                     this.token.text,
+                    largo_doc,
                 );
-                let r_nome = egui::Rect::from_min_size(
-                    egui::pos2(c_nome.left() + pad, c_nome.center().y - 8.0),
-                    egui::vec2(g_nome.size().x.min(c_nome.width() - 2.0 * pad), 16.0),
-                );
-                ui.painter()
-                    .with_clip_rect(c_nome.shrink2(egui::vec2(pad, 0.0)))
-                    .testo_centrato_v(c_nome.left() + pad, c_nome, g_nome.clone(), this.token.text);
-                // The tooltip of the truncated name (B6, the user:
-                // «compaia un tooltip se la descrizione e' troppo
-                // corta»): the hover on the cell speaks the full text.
-                if g_nome.size().x >= c_nome.width() - 2.0 * pad - 0.5 {
+                let gallea_percorso = cartella.clone().map(|percorso| {
+                    galley_con_puntini_in_mezzo(
+                        ui,
+                        percorso,
+                        egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                        this.token.muted,
+                        largo_doc,
+                    )
+                });
+                let pittore = ui.painter();
+                pittore.galley(r_nome.min, gallea_nome.clone(), this.token.text);
+                if gallea_nome.text().contains('\u{2026}') {
                     ui.interact(
                         r_nome,
                         ui.id().with("tip-nome").with(k),
@@ -341,40 +374,20 @@ impl Finestra {
                     )
                     .on_hover_text(nome.clone());
                 }
-                let c_cartella = tabella.cella(riga, 2, bordo);
-                let g_cartella = galley_semplice(
-                    ui,
-                    cartella.clone().unwrap_or_default(),
-                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
-                    this.token.muted,
-                );
-                let r_cartella = egui::Rect::from_min_size(
-                    egui::pos2(c_cartella.left() + pad, c_cartella.center().y - 8.0),
-                    egui::vec2(
-                        g_cartella.size().x.min(c_cartella.width() - 2.0 * pad),
-                        16.0,
-                    ),
-                );
-                ui.painter()
-                    .with_clip_rect(c_cartella.shrink2(egui::vec2(pad, 0.0)))
-                    .testo_centrato_v(
-                        c_cartella.left() + pad,
-                        c_cartella,
-                        g_cartella.clone(),
-                        this.token.muted,
-                    );
-                // The tooltip of the truncated folder (B6): the hover
-                // speaks the full path.
-                if g_cartella.size().x >= c_cartella.width() - 2.0 * pad - 0.5 {
-                    ui.interact(
-                        r_cartella,
-                        ui.id().with("tip-cartella").with(k),
-                        egui::Sense::hover(),
-                    )
-                    .on_hover_text(cartella.clone().unwrap_or_default());
+                if let Some(gallea_percorso) = gallea_percorso {
+                    pittore.galley(r_percorso.min, gallea_percorso.clone(), this.token.muted);
+                    if gallea_percorso.text().contains('\u{2026}') {
+                        ui.interact(
+                            r_percorso,
+                            ui.id().with("tip-percorso").with(k),
+                            egui::Sense::hover(),
+                        )
+                        .on_hover_text(cartella.clone().unwrap_or_default());
+                    }
                 }
-                // Size: mono, right-aligned in its cell.
-                let c_misura = tabella.cella(riga, 3, bordo);
+                // Size: mono, right-aligned in its cell (the voice 17
+                // map: .2).
+                let c_misura = tabella.cella(riga, 2, bordo);
                 let testo_misura = dimensione
                     .map(crate::texts::Catalog::formato_dimensione)
                     .unwrap_or_else(|| "\u{2014}".to_owned());
@@ -390,9 +403,10 @@ impl Finestra {
                     g_misura,
                     this.token.muted,
                 );
+                crate::finestra::registro::registra(&format!("{id}.2"), c_misura);
                 // The remove door: 32x32 at +12 of its cell, the
-                // 14 px stroke x inside.
-                let c_via = tabella.cella(riga, 4, bordo);
+                // 14 px stroke x inside (the voice 17 map: .3 / .3.1).
+                let c_via = tabella.cella(riga, 3, bordo);
                 let r_bottone = egui::Rect::from_min_size(
                     egui::pos2(c_via.left() + 12.0, c_via.center().y - 16.0),
                     egui::vec2(32.0, 32.0),
@@ -411,12 +425,8 @@ impl Finestra {
                 {
                     *da_rimuovere = Some(*indice);
                 }
-                let id = tabella.id_riga(k);
-                crate::finestra::registro::registra(&format!("{id}.1"), r_nome);
-                crate::finestra::registro::registra(&format!("{id}.2"), r_cartella);
-                crate::finestra::registro::registra(&format!("{id}.3"), c_misura);
-                crate::finestra::registro::registra(&format!("{id}.4"), r_bottone);
-                crate::finestra::registro::registra(&format!("{id}.4.1"), r_icona);
+                crate::finestra::registro::registra(&format!("{id}.3"), r_bottone);
+                crate::finestra::registro::registra(&format!("{id}.3.1"), r_icona);
             },
         );
     }

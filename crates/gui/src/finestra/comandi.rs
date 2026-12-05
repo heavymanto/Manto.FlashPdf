@@ -104,26 +104,26 @@ impl Finestra {
         self.filtro_stato = filtro;
     }
 
-    /// The Document header click (Sprint B): the three states of the
-    /// name sorting - ascending, descending, back to the add order.
-    /// The session physically reorders (the plan follows: with One
-    /// merged PDF the list order IS the page order), so what the
-    /// user sees is what the merge does.
-    pub fn clic_intestazione_documento(&mut self) {
-        self.ordinamento = match self.ordinamento {
-            Ordinamento::Aggiunta => {
-                self.session.ordina_per_nome(true);
-                Ordinamento::Crescente
-            }
-            Ordinamento::Crescente => {
-                self.session.ordina_per_nome(false);
-                Ordinamento::Decrescente
-            }
-            Ordinamento::Decrescente => {
-                self.session.ordina_per_aggiunta();
-                Ordinamento::Aggiunta
-            }
+    /// The header of a column was clicked (Sprint B, the user's
+    /// voice of the 4 dic: «mettere l'ordinamento su tutte le
+    /// colonne»): the three-state cycle speaks the column's key -
+    /// ascending, descending, back to the add order. The session
+    /// physically reorders (the plan follows: with One merged PDF
+    /// the list order IS the page order), so what the user sees is
+    /// what the merge does.
+    pub fn clic_intestazione(&mut self, chiave: Chiave) {
+        let prossima = match self.ordinamento {
+            Ordinamento::Aggiunta => Ordinamento::Crescente(chiave),
+            Ordinamento::Crescente(k) if k == chiave => Ordinamento::Decrescente(chiave),
+            Ordinamento::Decrescente(k) if k == chiave => Ordinamento::Aggiunta,
+            _ => Ordinamento::Crescente(chiave),
         };
+        match prossima {
+            Ordinamento::Aggiunta => self.session.ordina_per_aggiunta(),
+            Ordinamento::Crescente(k) => self.session.ordina_per_chiave(k, true),
+            Ordinamento::Decrescente(k) => self.session.ordina_per_chiave(k, false),
+        }
+        self.ordinamento = prossima;
     }
 
     /// A row drag ends (Sprint B): the row moves to its new place and
