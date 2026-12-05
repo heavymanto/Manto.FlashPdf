@@ -225,6 +225,39 @@ fn compose_with(dir: &TempDir, body: &str, styles: String) -> i32 {
 }
 
 #[test]
+fn the_last_cell_after_lives_below_the_table() {
+    // L-TBLEXIT (the large-document law, measured on the minimal
+    // package): the LAST cell paragraph's `w:spacing w:after`
+    // renders BELOW the table - the paragraph following the table
+    // anchors past it. For the inner rows the placement is
+    // equivalent (the boundary absorbs it, T31i-c1); at the exit
+    // it shows: a table whose cells carry after=400 moves the
+    // following text 400 tw below one whose cells carry after=0
+    // (LO 22.22 vs 2.22 measured). Our exit drops it today.
+    let after = |tw: i32| {
+        format!(
+            concat!(
+                r#"<w:tbl><w:tblPr><w:tblStyle w:val="Tabellanormale"/>"#,
+                r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+                r#"<w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>"#,
+                r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>"#,
+                r#"<w:p><w:pPr><w:spacing w:after="{}"/></w:pPr><w:r><w:t>uno</w:t></w:r></w:p></w:tc>"#,
+                r#"<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>"#,
+                r#"<w:p><w:pPr><w:spacing w:after="{}"/></w:pPr><w:r><w:t>due</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
+            ),
+            tw, tw
+        )
+    };
+    let a = compose(&TempDir::new("exit-after0"), &(after(0) + &text_para()));
+    let b = compose(&TempDir::new("exit-after400"), &(after(400) + &text_para()));
+    assert_eq!(
+        b - a,
+        400,
+        "the last cells' after renders below the table (the exit reserves it)"
+    );
+}
+
+#[test]
 fn the_naked_coda_reads_the_document_defaults() {
     // The large-document law: a NAKED `<w:p/>` after a table
     // inherits the docDefaults (line 276 / after 200, the shape
