@@ -293,6 +293,9 @@ impl CascadeTable {
             if theirs.inside_h.is_some() {
                 mine.inside_h = theirs.inside_h.clone();
             }
+            if theirs.bottom.is_some() {
+                mine.bottom = theirs.bottom.clone();
+            }
         }
     }
 }

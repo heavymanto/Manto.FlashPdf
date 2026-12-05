@@ -5402,32 +5402,53 @@ fn compose_table(
         }
     };
     let mut rows = Vec::with_capacity(row_count);
+    // C5c/C5c-bis (laws L-BT-SUPPRESS and the boundary law): the
+    // per-row conditions (firstRow, lastRow or the band the look
+    // selects) and the BOUNDARY filetti - boundary[i] separates
+    // row i-1 from row i (boundary[0] = the table top, boundary[n]
+    // = the table bottom). The DEPARTING row's conditional bottom
+    // owns its boundary (the firstRow law: the personnel replica
+    // measures the first step at the content plus the firstRow's
+    // own `bottom sz8`); else the arriving row's conditional
+    // insideH; else the table's - a declared `nil` suppressing.
+    let row_conds: Vec<docx_styles::TableCondProps> = (0..row_count)
+        .map(|ri| {
+            let row_last = ri + 1 == row_count;
+            if look.first_row && ri == 0 {
+                conditional.first_row.clone()
+            } else if look.last_row && row_last {
+                conditional.last_row.clone()
+            } else if !look.no_h_band {
+                let band = ri - usize::from(look.first_row);
+                if band.is_multiple_of(2) {
+                    conditional.band1_horz.clone()
+                } else {
+                    conditional.band2_horz.clone()
+                }
+            } else {
+                docx_styles::TableCondProps::default()
+            }
+        })
+        .collect();
+    let mut boundaries: Vec<Option<docx_model::Border>> = Vec::with_capacity(row_count + 1);
+    boundaries.push(resolution.borders.top.clone());
+    for ri in 0..row_count {
+        let boundary = if ri + 1 == row_count {
+            resolution.borders.bottom.clone()
+        } else {
+            row_conds[ri].bottom.clone().or_else(|| {
+                row_conds[ri + 1]
+                    .inside_h
+                    .clone()
+                    .or_else(|| resolution.borders.inside_h.clone())
+            })
+        };
+        boundaries.push(boundary);
+    }
     for (ri, row) in table.rows.iter().enumerate() {
         let row_last = ri + 1 == row_count;
         let band_shd = row_shd(ri, row_last);
-        // C5c (law L-BT-SUPPRESS): the row's condition - firstRow,
-        // lastRow or the band the look selects (the same selection
-        // the fills and the run props read).
-        let row_cond = if look.first_row && ri == 0 {
-            conditional.first_row.clone()
-        } else if look.last_row && row_last {
-            conditional.last_row.clone()
-        } else if !look.no_h_band {
-            let band = ri - usize::from(look.first_row);
-            if band.is_multiple_of(2) {
-                conditional.band1_horz.clone()
-            } else {
-                conditional.band2_horz.clone()
-            }
-        } else {
-            docx_styles::TableCondProps::default()
-        };
-        // C5c: the row's EFFECTIVE inner filetto - the condition's
-        // `insideH` (`nil` suppresses) over the table's.
-        let row_inside_h = row_cond
-            .inside_h
-            .clone()
-            .or_else(|| resolution.borders.inside_h.clone());
+        let row_cond = row_conds[ri].clone();
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut column = 0usize;
         let mut height_tw = 0;
@@ -5439,23 +5460,16 @@ fn compose_table(
             // T28k law L1: the cell sides resolve against the
             // table sides their position faces - a declared side
             // carries verbatim (`nil` included), an absent side
-            // inherits. C5c: the inner horizontal sides read the
-            // ROW's effective filetto (the condition's).
+            // inherits. C5c-bis: the inner horizontal sides read
+            // the BOUNDARY filetti (the departing condition's
+            // bottom owning its boundary, `nil` suppressing).
             let borders = ResolvedCellBorders {
-                top: cell.borders.top.clone().or_else(|| {
-                    if ri == 0 {
-                        resolution.borders.top.clone()
-                    } else {
-                        row_inside_h.clone()
-                    }
-                }),
-                bottom: cell.borders.bottom.clone().or_else(|| {
-                    if row_last {
-                        resolution.borders.bottom.clone()
-                    } else {
-                        row_inside_h.clone()
-                    }
-                }),
+                top: cell.borders.top.clone().or_else(|| boundaries[ri].clone()),
+                bottom: cell
+                    .borders
+                    .bottom
+                    .clone()
+                    .or_else(|| boundaries[ri + 1].clone()),
                 left: cell.borders.left.clone().or_else(|| {
                     if col_first {
                         resolution.borders.left.clone()
@@ -5571,48 +5585,18 @@ fn compose_table(
     // cells' declared `w:tcMar` sides.
     let mut aggregates: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
     for (ri, row) in rows.iter().enumerate() {
-        // C5c (law L-BT-SUPPRESS): the row's condition and its
-        // effective inner filetto - the same selection the cell
-        // loop reads (nil suppresses, the banding exempting the
-        // first row when firstRow is selected).
-        let row_cond = if look.first_row && ri == 0 {
-            conditional.first_row.clone()
-        } else if look.last_row && ri + 1 == rows.len() {
-            conditional.last_row.clone()
-        } else if !look.no_h_band {
-            let band = ri - usize::from(look.first_row);
-            if band.is_multiple_of(2) {
-                conditional.band1_horz.clone()
-            } else {
-                conditional.band2_horz.clone()
-            }
-        } else {
-            docx_styles::TableCondProps::default()
-        };
-        let row_inside_h = row_cond
-            .inside_h
-            .clone()
-            .or_else(|| resolution.borders.inside_h.clone());
-        let side_top = if ri == 0 {
-            &resolution.borders.top
-        } else {
-            // C5c: the inner sides read the ROW's effective filetto
-            // (the condition's `insideH`, `nil` suppressing).
-            &row_inside_h
-        };
-        let mut border_top_tw = side_border_tw(side_top);
+        // C5c-bis: the boundary filetti computed before the cell
+        // loop - the row's top reads its own boundary, the bottom
+        // the next one (the departing condition's bottom owning
+        // it, `nil` suppressing).
+        let mut border_top_tw = side_border_tw(&boundaries[ri]);
         // T28s-bis stadio 2b: the row's effective bottom band - the
         // table side the row faces (`bottom` for the last row,
         // `insideH` otherwise) max the cells' direct bottoms. The
         // table-exit step of a following paragraph reserves this
         // band instead of the table-level pile (the REN3 outer
         // shape: table `none` + cell sz-4 filets).
-        let side_bottom = if ri + 1 == rows.len() {
-            &resolution.borders.bottom
-        } else {
-            &row_inside_h
-        };
-        let mut border_bottom_tw = side_border_tw(side_bottom);
+        let mut border_bottom_tw = side_border_tw(&boundaries[ri + 1]);
         let mut column = 0usize;
         for cell in &row.cells {
             let end = (column + cell.span.max(1) as usize).min(table.grid.len());

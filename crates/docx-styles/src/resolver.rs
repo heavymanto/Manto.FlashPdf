@@ -137,6 +137,12 @@ pub struct TableCondProps {
     /// the table's for the rows the condition covers; the row's bt
     /// and the drawn filetti follow.
     pub inside_h: Option<docx_model::Border>,
+    /// The condition's `w:tcBorders/w:bottom` (C5c-bis, the
+    /// boundary law): the DEPARTING row's own bottom filetto - it
+    /// owns the boundary with the row below (the firstRow of
+    /// MediumShading1 declares `bottom sz8` and LibreOffice charges
+    /// it there, the personnel replica's first step).
+    pub bottom: Option<docx_model::Border>,
 }
 
 /// The conditional formats of a table style (I-03, DOCX-NEW2 cause

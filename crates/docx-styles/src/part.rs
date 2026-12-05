@@ -728,17 +728,28 @@ fn parse_cond_tcpr(
                         scanner.skip_content(element_empty)?;
                     }
                     // C5c (law L-BT-SUPPRESS): the condition's inner
-                    // filetto - a declared `nil` suppresses it.
+                    // filetto - a declared `nil` suppresses it - and
+                    // C5c-bis its own bottom (the departing row's
+                    // boundary filetto).
                     "w:tcBorders" => {
                         let mut inside_h = None;
+                        let mut bottom = None;
                         if !element_empty {
                             loop {
                                 let ev = scanner.next()?;
                                 let sub_empty = matches!(ev, Event::Empty(_));
                                 match ev {
                                     Event::Start(sub) | Event::Empty(sub) => {
-                                        if sub.name().as_ref() == "w:insideH" {
-                                            inside_h = parse_table_border(scanner, &sub, dropped)?;
+                                        match sub.name().as_ref() {
+                                            "w:insideH" => {
+                                                inside_h =
+                                                    parse_table_border(scanner, &sub, dropped)?;
+                                            }
+                                            "w:bottom" => {
+                                                bottom =
+                                                    parse_table_border(scanner, &sub, dropped)?;
+                                            }
+                                            _ => {}
                                         }
                                         scanner.skip_content(sub_empty)?;
                                     }
@@ -750,7 +761,7 @@ fn parse_cond_tcpr(
                                 }
                             }
                         }
-                        if let (Some(kind), Some(inside_h)) = (kind, inside_h) {
+                        if let Some(kind) = kind {
                             let slot: Option<&mut crate::resolver::TableCondProps> = match kind {
                                 "firstRow" => Some(&mut conditional.first_row),
                                 "lastRow" => Some(&mut conditional.last_row),
@@ -763,7 +774,12 @@ fn parse_cond_tcpr(
                                 _ => None,
                             };
                             if let Some(slot) = slot {
-                                slot.inside_h = Some(inside_h);
+                                if inside_h.is_some() {
+                                    slot.inside_h = inside_h;
+                                }
+                                if bottom.is_some() {
+                                    slot.bottom = bottom;
+                                }
                             }
                         }
                     }
