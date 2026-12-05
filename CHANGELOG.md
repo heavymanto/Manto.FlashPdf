@@ -5,10 +5,10 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.9.3] - 2026-12-06
+## [0.9.17] - 2026-12-06
 
-The quality release: the converter's fidelity on hard documents, and
-the guaranteed font bundle.
+The quality release: the converter's fidelity on hard documents, the
+guaranteed font bundle, and the two-row window.
 
 ### Added
 
@@ -18,6 +18,13 @@ the guaranteed font bundle.
   on, plus OpenSymbol — as a `fonts\` folder next to the executables.
   A machine without the right fonts keeps the certified layout
   fidelity instead of falling back to unrelated metrics.
+- **The window grows a second toolbar row with the filter drawer**
+  (voce 21): the filters live in their own drawer, the list
+  auto-scrolls to follow the run (voce 19), the Sources panel carries
+  the subfolders flag (voce 18), every column sorts with sane floors,
+  the resize follows the payer law, the 1b joins the Single view, the
+  executable wears its icon, and the post-run doors speak on hover —
+  a user touch always wins over the run-end automations.
 - The campaign engines (this release carries hundreds of measured
   fidelity fixes): field-driven tables of contents, conditional table
   formatting (band shading, header and first-column emphasis, the
@@ -33,9 +40,9 @@ the guaranteed font bundle.
   (the table split thresholds — the trailing spacing, the border
   band, the empty-cell exception — measured to the twip on the
   reference output).
-- The window program keeps its DPI manifest (0.9.1) and gains the
-  resizable columns, the drag reordering and the live search the
-  development line built since.
+- The window keeps its DPI manifest (0.9.1) and gains the resizable
+  columns, the drag reordering and the live search the development
+  line built since.
 
 ### Notes
 
