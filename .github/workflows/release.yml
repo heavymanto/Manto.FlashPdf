@@ -54,6 +54,11 @@ jobs:
           Copy-Item $bin/MantoFlashPdf-CLI.exe $dir
           Copy-Item $bin/MantoFlashPdf-GUI.exe $dir
           Copy-Item LICENSE $dir
+          # ADR-0021: the guaranteed OFL font bundle - the engine
+          # resolves fonts\ next to the executables at the lowest
+          # cascade precedence (R-10): without it, a machine without
+          # the right fonts loses the certified parity.
+          Copy-Item assets/fonts "$dir/fonts" -Recurse
           Compress-Archive -Path $dir -DestinationPath "dist/$name.zip"
           $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash
           "$hash  $name.zip" | Out-File "dist/$name.zip.sha256" -Encoding ascii
@@ -77,6 +82,8 @@ jobs:
           mkdir -p "dist/$name"
           cp target/release/MantoFlashPdf-CLI "dist/$name/"
           cp LICENSE "dist/$name/"
+          # ADR-0021: the guaranteed OFL font bundle (see windows job).
+          cp -r assets/fonts "dist/$name/fonts"
           tar -czf "dist/$name.tar.gz" -C dist "$name"
           sha256sum "dist/$name.tar.gz" > "dist/$name.tar.gz.sha256"
       - uses: actions/upload-artifact@v4
@@ -99,6 +106,8 @@ jobs:
           mkdir -p "dist/$name"
           cp target/release/MantoFlashPdf-CLI "dist/$name/"
           cp LICENSE "dist/$name/"
+          # ADR-0021: the guaranteed OFL font bundle (see windows job).
+          cp -r assets/fonts "dist/$name/fonts"
           tar -czf "dist/$name.tar.gz" -C dist "$name"
           shasum -a 256 "dist/$name.tar.gz" > "dist/$name.tar.gz.sha256"
       - uses: actions/upload-artifact@v4
