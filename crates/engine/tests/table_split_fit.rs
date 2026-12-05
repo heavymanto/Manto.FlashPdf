@@ -249,6 +249,112 @@ fn the_last_row_trailing_after_splits_with_an_empty_slot() {
     );
 }
 
+/// A 4-row TWO-COLUMN table (the empty-cell law probe): row 3's
+/// SECOND cell is empty when `empty` (an empty run paragraph), or
+/// filled with text otherwise. Everything else matches `table4`.
+fn table4e(after: i32, empty: bool) -> String {
+    let ppr = format!(r#"<w:pPr><w:spacing w:after="{after}"/></w:pPr>"#);
+    let p_empty = r#"<w:p><w:r/></w:p>"#;
+    let row = |c2: &str| {
+        format!(
+            concat!(
+                r#"<w:tr>"#,
+                r#"<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>"#,
+                r#"<w:p>{}<w:r><w:t>uno</w:t></w:r></w:p></w:tc>"#,
+                r#"<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>"#,
+                r#"<w:p>{}<w:r><w:t>{}</w:t></w:r></w:p></w:tc>"#,
+                r#"</w:tr>"#,
+            ),
+            ppr, ppr, c2
+        )
+    };
+    let row3 = if empty {
+        format!(
+            concat!(
+                r#"<w:tr>"#,
+                r#"<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>"#,
+                r#"<w:p>{}<w:r><w:t>tre</w:t></w:r></w:p></w:tc>"#,
+                r#"<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>"#,
+                r#"{}</w:tc>"#,
+                r#"</w:tr>"#,
+            ),
+            ppr, p_empty
+        )
+    } else {
+        row("treb")
+    };
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Tabellanormale"/>"#,
+            r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>"#,
+            r#"{}{}{}{}"#,
+            r#"</w:tbl><w:p><w:r><w:t>FINE</w:t></w:r></w:p>"#,
+        ),
+        row("unob"),
+        row("dueb"),
+        row3,
+        row("quattrob")
+    )
+}
+
+#[test]
+fn an_empty_cell_blocks_the_split_the_row_moves_whole() {
+    // LARGE (law L-SPLIT-CONT, the empty-cell exception - measured
+    // with the A/B bisect on the LO golden: filling the 4.3's empty
+    // cell makes LibreOffice split the row, emptying one of the
+    // 4.5's cells makes it move whole; an empty cell in ANY column
+    // blocks, a text paragraph followed by an empty one does not):
+    // a row containing a cell with no text does NOT split - it
+    // moves whole to the next page. The 4.3's DDR5 row (empty
+    // fourth cell) is the real instance.
+    //
+    // The control (the cell filled): the row splits as usual -
+    // row 3's line stays on page 0.
+    let split = compose_table(
+        &TempDir::new("cont-empty-filled"),
+        &(fillers(65) + &table4e(200, false)),
+    );
+    assert!(
+        split.document.pages[0]
+            .lines
+            .iter()
+            .any(|l| l.baseline_tw.get() == 16036),
+        "with the cell filled the row splits (the line stays on page 0)"
+    );
+
+    let whole = compose_table(
+        &TempDir::new("cont-empty-empty"),
+        &(fillers(65) + &table4e(200, true)),
+    );
+    let pages = &whole.document.pages;
+    assert_eq!(
+        pages.len(),
+        2,
+        "the row moves: the table continues on page 1"
+    );
+    assert!(
+        !pages[0].lines.iter().any(|l| l.baseline_tw.get() == 16036),
+        "with an empty cell the row does NOT split - the line moves"
+    );
+    assert!(
+        pages[1].lines.iter().any(|l| l.baseline_tw.get() == 896),
+        "row 3's line lands whole at the page-1 top anchor"
+    );
+    let row4 = pages[1]
+        .lines
+        .iter()
+        .map(|l| l.baseline_tw.get())
+        .filter(|b| *b > 900)
+        .min()
+        .expect("row 4 follows on page 1");
+    assert_eq!(
+        row4,
+        896 + 220 + 200 + 176,
+        "row 4 anchors below the moved row (the full row height)"
+    );
+}
+
 #[test]
 fn the_trailing_after_splits_a_middle_row_with_an_empty_slot() {
     // The real 4.5 shape (the split row is a MIDDLE row, rows
