@@ -2648,12 +2648,26 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &doc.tables[table].rows[row].cells[cell].paragraphs[paragraph];
                             let dep_line = &cell_para.lines[prev_line];
                             let dep_eff = effective_metrics(&cell_para.line_rule, dep_line);
+                            // LARGE (law L-TBLEXIT, measured on the
+                            // minimal package): the departing cell's
+                            // LAST line carries its paragraph's
+                            // `w:spacing w:after` BELOW the table -
+                            // the exit reserves it (the inner
+                            // boundaries absorb it equivalently,
+                            // T31i-c1; the corpus cells carry
+                            // after=0 by style, byte-immune).
+                            let trailing_after = if prev_line + 1 == cell_para.lines.len() {
+                                cell_para.spacing_after_tw.max(0)
+                            } else {
+                                0
+                            };
                             let step =
                                 shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule)
                                     + para.spacing_before_tw.max(0)
                                     + exit_border_pile_tw(doc, &host_of, table, row)
                                     + doc.tables[table].rows[row].margin_bottom_tw
-                                    + slack_tw;
+                                    + slack_tw
+                                    + trailing_after;
                             baseline_tw + step
                         }
                     };
@@ -3459,9 +3473,25 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         &doc.tables[dt].rows[dr].cells[dc].paragraphs[dp];
                                     let dep_line = &dep_cell.lines[dl];
                                     let dep_eff = effective_metrics(&dep_cell.line_rule, dep_line);
+                                    // LARGE (law L-TBLEXIT, measured
+                                    // on the minimal package): the
+                                    // departing cell's LAST line
+                                    // carries its paragraph's
+                                    // `w:spacing w:after` BELOW the
+                                    // table - the exit reserves it
+                                    // (the inner boundaries absorb
+                                    // it equivalently, T31i-c1; the
+                                    // corpus cells carry after=0 by
+                                    // style, byte-immune).
+                                    let trailing_after = if dl + 1 == dep_cell.lines.len() {
+                                        dep_cell.spacing_after_tw.max(0)
+                                    } else {
+                                        0
+                                    };
                                     baseline_tw
                                         + descent_tw(&dep_eff)
                                         + doc.tables[dt].rows[dr].margin_bottom_tw
+                                        + trailing_after
                                 }
                             };
                             (top, reopened)

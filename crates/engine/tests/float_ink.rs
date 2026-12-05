@@ -48,6 +48,16 @@
 //! the AFTER paragraph reads the mark line's rhythm (44 + 176 +
 //! extra 33) with pile 0 and no row margin.
 //!
+//! RE-PIN (LARGE, law L-TBLEXIT, 6 Dec 2026): the four trailing
+//! marks moved +200 - the departing float cells' LAST paragraph
+//! carries its w:spacing w:after (docDefaults 200 in these
+//! fixtures) BELOW the table now, the exit reserving it. Measured
+//! on LO: the term lives under floating tables too (the float
+//! probe f2/f3: -24.93 -> -44.93 with cells after 0/400). The old
+//! pins encoded our pre-law behavior - the real acts' cells carry
+//! after=0 (TableParagraph style), so the law was invisible there
+//! and the fixtures' after=200 was never exercised against LO.
+//!
 //! ERRATA (T31i-c-1, law L-CELL-AFTER): the docDefaults carry
 //! `w:after="200"` and the fixture's float rows now count their
 //! cell paragraphs' trailing after in the row height (the twin of
@@ -227,7 +237,7 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1426, 1913, 2166],
+        vec![896, 949, 1426, 1913, 2366],
         "the pushed mark anchors below the float's ink: {:?}",
         baselines(&composed)
     );
@@ -248,7 +258,7 @@ fn the_float_ink_band_scales_with_the_width() {
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1426, 1923, 2176],
+        vec![896, 949, 1426, 1923, 2376],
         "the ink band scales with the filet width: {:?}",
         baselines(&composed)
     );
@@ -292,7 +302,7 @@ fn the_lower_filetless_float_wins_the_max() {
     let composed = fixture(&dir, &format!("{body}{}", para("AFTER")));
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 949, 1426, 1426, 1903, 1913, 2380, 2633],
+        vec![896, 949, 949, 1426, 1426, 1903, 1913, 2380, 2833],
         "the lowest ink wins: the higher float's band is inert: {:?}",
         baselines(&composed)
     );
@@ -316,7 +326,7 @@ fn collapsed_trailing_keeps_the_pile_path() {
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1426, 1746],
+        vec![896, 949, 1426, 1946],
         "the collapsed path reads the band through the pile: {:?}",
         baselines(&composed)
     );
