@@ -12,16 +12,17 @@
 //! the FIT of a table's last row on a page requires the row's
 //! bottom PLUS its trailing cell `w:spacing w:after` (the
 //! L-TBLEXIT term that lives below the table) to fit within the
-//! area bottom - measured on the LO golden with a 20-tw sweep:
-//! with cells at `after 200` LibreOffice accepts the row while
-//! its bottom sits at 710.2 pt and refuses it at 711.2 (the area
-//! bottom 720 minus the 10-pt after); the real p9 flip is exactly
-//! there (GB 674.4 accepted, 675.4 refused; the document's row at
-//! 676.0). With `after 0` the same row fits to the bare bottom.
-//! Our fit stops at the line bottom today - one row too many.
+//! area bottom - measured on the LO golden with a 20-tw sweep.
+//! ERRATA (law L-SPLIT-CONT, verbale-large par. 23): the after
+//! gates the SPLIT decision, not the LINE placement - a row whose
+//! lines fit while its full box does not SPLITS (the lines stay,
+//! the continuation opens the next page as an empty slot), it
+//! does not move whole. The old whole-move reading was the
+//! full-box threshold mistaken for the line gate.
 //!
 //! The corpus cells carry `after 0` by style (Grigliatabella) -
-//! the fix is byte-immune by construction.
+//! both readings coincide there, the fix is byte-immune by
+//! construction.
 //!
 //! Probe face: A = 176 tw, D = 44, step = 220, the document-start
 //! anchor at 896. A4 area bottom = 15398 tw. 63 filler lines + a
@@ -86,7 +87,8 @@ fn table(after: i32, bottom_border: bool) -> String {
     let row = |txt: &str, p: &str| {
         format!(
             concat!(
-                r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr>"#,
+                r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/>"#,
+                r#"<w:shd w:val="clear" w:color="auto" w:fill="FFF000"/></w:tcPr>"#,
                 r#"<w:p>{}<w:r><w:t>{}</w:t></w:r></w:p></w:tc></w:tr>"#,
             ),
             p, txt
@@ -107,16 +109,46 @@ fn table(after: i32, bottom_border: bool) -> String {
     )
 }
 
-/// Whether the THIRD row's line is on page 0 (the window above
-/// 15800 isolates it: row 3's baseline is 15916 with before 700,
-/// 16066 with before 850; row 2's is 14996).
-fn row3_on_page0(dir: &TempDir, after: i32, bottom_border: bool) -> bool {
+/// A 4-row table (the split row is a MIDDLE row - the real 4.5
+/// shape): every cell paragraph carries the caller's `w:after`
+/// and NO before (the slot re-anchors bare, L-BEFORE 5 - the
+/// before-in-slot case is unmeasured, declared lacuna). The cells
+/// carry a direct `w:shd` so the EMPTY continuation slot's band is
+/// observable in the page fills.
+fn table4(after: i32) -> String {
+    let ppr = format!(r#"<w:pPr><w:spacing w:after="{after}"/></w:pPr>"#);
+    let row = |txt: &str| {
+        format!(
+            concat!(
+                r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/>"#,
+                r#"<w:shd w:val="clear" w:color="auto" w:fill="FFF000"/></w:tcPr>"#,
+                r#"<w:p>{}<w:r><w:t>{}</w:t></w:r></w:p></w:tc></w:tr>"#,
+            ),
+            ppr, txt
+        )
+    };
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Tabellanormale"/>"#,
+            r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>"#,
+            r#"{}{}{}{}"#,
+            r#"</w:tbl><w:p><w:r><w:t>FINE</w:t></w:r></w:p>"#,
+        ),
+        row("uno"),
+        row("due"),
+        row("tre"),
+        row("quattro")
+    )
+}
+
+fn compose_table(dir: &TempDir, body: &str) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let docx = dir.write(
         "input.docx",
         &docx_bytes(
             &DocxSpec::a4(&[])
-                .with_extra_body(&(fillers(63) + &table(after, bottom_border)))
+                .with_extra_body(body)
                 .with_styles(&styles()),
         ),
     );
@@ -124,26 +156,202 @@ fn row3_on_page0(dir: &TempDir, after: i32, bottom_border: bool) -> bool {
         fonts: font_config(dir),
     })
     .expect("the hermetic engine builds");
-    let composed = engine.compose(&docx).expect("the fixture composes");
-    composed.document.pages[0]
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// Whether the THIRD row's line is on page 0 (the window above
+/// 15800 isolates it: row 3's baseline is 15916 with before 700,
+/// 16066 with before 850; row 2's is 14996).
+fn row3_on_page0(dir: &TempDir, after: i32, bottom_border: bool) -> bool {
+    compose_table(dir, &(fillers(63) + &table(after, bottom_border)))
+        .document
+        .pages[0]
         .lines
         .iter()
         .any(|l| l.baseline_tw.get() > 15800)
 }
 
 #[test]
-fn the_last_row_fit_counts_its_trailing_after() {
-    // L-SPLIT-THRESHOLD: row 3's bottom (15960) fits the bare
-    // area (16118) but not with its trailing 200-tw after
-    // (16160) - the after the exit reserves below the table. The
-    // row moves to page 2 with `after 200`, stays with `after 0`.
-    assert!(
-        row3_on_page0(&TempDir::new("fit-after0"), 0, false),
-        "with after 0 the row fits the bare bottom"
+fn the_last_row_trailing_after_splits_with_an_empty_slot() {
+    // LARGE (law L-SPLIT-CONT, verbale-large par. 23; the errata of
+    // L-SPLIT-THRESHOLD): the trailing `w:after` does NOT gate the
+    // row's LINE placement - it gates the SPLIT decision. Row 3's
+    // bottom (15960) fits the bare area (16118) but not with its
+    // trailing 200-tw after (16160): with `after 200` the LINE
+    // STAYS on page 0 as a split fragment, the row's continuation
+    // opens page 1 as an EMPTY slot (one full row height, the
+    // shaded band) and FINE anchors below it - measured on the LO
+    // golden (the truncated-4.5 sweep: the engines' full-box
+    // thresholds coincide, LO's line threshold sits exactly one
+    // after above).
+    //
+    // The after-0 control: the row fits and FINE alone moves to
+    // page 1 (its own baseline 16136 exceeds the area) - at the
+    // BARE page top, no slot, no fills.
+    let plain = compose_table(
+        &TempDir::new("cont-last-after0"),
+        &(fillers(63) + &table(0, false)),
+    );
+    assert_eq!(
+        plain.document.pages.len(),
+        2,
+        "with after 0 FINE alone moves (no slot: the table ended)"
     );
     assert!(
-        !row3_on_page0(&TempDir::new("fit-after200"), 200, false),
-        "with after 200 the row's bottom + after exceeds the area - the row moves"
+        plain.document.pages[0]
+            .lines
+            .iter()
+            .any(|l| l.baseline_tw.get() > 15800),
+        "with after 0 the row fits the bare bottom"
+    );
+    let fine_plain = plain.document.pages[1]
+        .lines
+        .iter()
+        .map(|l| l.baseline_tw.get())
+        .max()
+        .expect("FINE lands on page 1");
+    assert_eq!(fine_plain, 896, "FINE anchors at the bare page top");
+    assert!(
+        plain.document.pages[1]
+            .tables
+            .iter()
+            .all(|t| t.fills.is_empty()),
+        "no slot: the table carries nothing to page 1"
+    );
+
+    let split = compose_table(
+        &TempDir::new("cont-last-after200"),
+        &(fillers(63) + &table(200, false)),
+    );
+    assert_eq!(
+        split.document.pages.len(),
+        2,
+        "with after 200 the table splits: the slot and FINE open page 1"
+    );
+    assert!(
+        split.document.pages[0]
+            .lines
+            .iter()
+            .any(|l| l.baseline_tw.get() > 15800),
+        "with after 200 the row's LINE stays on page 0 (the split)"
+    );
+    // The slot: page 1 opens with the EMPTY continuation band -
+    // the shaded fill from the row's own cells, no lines inside
+    // it - and FINE anchors BELOW the slot (the slot's stack of
+    // line 220 + after 200 below the page-top anchor 720, then
+    // the exit rhythm 220 + the after reserved below the table).
+    let page1 = &split.document.pages[1];
+    let fine = page1
+        .lines
+        .iter()
+        .map(|l| l.baseline_tw.get())
+        .max()
+        .expect("FINE lands on page 1");
+    assert_eq!(
+        fine,
+        720 + 176 + 220 + 200,
+        "FINE anchors below the empty slot (the page-top line + the exit rhythm + the after)"
+    );
+    let slot_fill = page1
+        .tables
+        .iter()
+        .flat_map(|t| t.fills.iter())
+        .find(|f| f.color.g > 200.0)
+        .expect("the empty slot renders its shaded band");
+    assert_eq!(slot_fill.y0_tw.get(), 720, "the slot opens at the page top");
+    assert_eq!(
+        slot_fill.y1_tw.get(),
+        1140,
+        "the slot is one full row height"
+    );
+}
+
+#[test]
+fn the_trailing_after_splits_a_middle_row_with_an_empty_slot() {
+    // The real 4.5 shape (the split row is a MIDDLE row, rows
+    // follow it on the continuation page). With `after 200` row
+    // 3's line (baseline 16036, bottom 16080) fits the bare area
+    // (16118) while its full box (16280) does not: the line stays
+    // on page 0, page 1 opens with the EMPTY slot and row 4
+    // anchors BELOW the slot (the page-top anchor 720 plus the
+    // slot's 220 + 200 stack, then row 4's own 176 ascent). With
+    // `after 0` every row and FINE fit on one page.
+    // The after-0 control: every ROW fits (rows 3 and 4 both on
+    // page 0) - only FINE's own line (bottom 16120) exceeds the
+    // area, so FINE alone moves, at the bare page top, no slot.
+    let plain = compose_table(
+        &TempDir::new("cont-mid-after0"),
+        &(fillers(65) + &table4(0)),
+    );
+    assert_eq!(
+        plain.document.pages.len(),
+        2,
+        "with after 0 only FINE moves (its own line, not a split)"
+    );
+    let p0 = &plain.document.pages[0];
+    assert!(
+        p0.lines.iter().any(|l| l.baseline_tw.get() == 15636),
+        "with after 0 row 3 fits the page"
+    );
+    assert!(
+        p0.lines.iter().any(|l| l.baseline_tw.get() == 15856),
+        "with after 0 row 4 fits the page too (no split)"
+    );
+    let fine_plain = plain.document.pages[1]
+        .lines
+        .iter()
+        .map(|l| l.baseline_tw.get())
+        .max()
+        .expect("FINE lands on page 1");
+    assert_eq!(fine_plain, 896, "FINE anchors at the bare page top");
+    assert!(
+        plain.document.pages[1]
+            .tables
+            .iter()
+            .all(|t| t.fills.is_empty()),
+        "no slot: the table carries nothing to page 1"
+    );
+
+    let split = compose_table(
+        &TempDir::new("cont-mid-after200"),
+        &(fillers(65) + &table4(200)),
+    );
+    let pages = &split.document.pages;
+    assert_eq!(
+        pages.len(),
+        2,
+        "with after 200 the row splits and the table continues on page 1"
+    );
+    assert!(
+        pages[0].lines.iter().any(|l| l.baseline_tw.get() == 16036),
+        "row 3's LINE stays on page 0 (the split keeps the fitting lines)"
+    );
+    // Row 4 anchors below the slot: the slot reserves the row's
+    // line advance plus the trailing after (220 + 200) below the
+    // page-top anchor, so row 4's baseline is 720 + 420 + 176.
+    let row4 = pages[1]
+        .lines
+        .iter()
+        .map(|l| l.baseline_tw.get())
+        .min()
+        .expect("row 4 lands on page 1");
+    assert_eq!(
+        row4,
+        720 + 220 + 200 + 176,
+        "row 4 anchors below the empty slot (the page-top anchor plus the slot's stack)"
+    );
+    // The slot's shaded band opens the page - no lines inside it.
+    let slot_fill = pages[1]
+        .tables
+        .iter()
+        .flat_map(|t| t.fills.iter())
+        .find(|f| f.color.g > 200.0)
+        .expect("the empty slot renders its shaded band");
+    assert_eq!(slot_fill.y0_tw.get(), 720, "the slot opens at the page top");
+    assert_eq!(
+        slot_fill.y1_tw.get(),
+        720 + 220 + 200,
+        "the slot is one full row height (the line advance plus the after)"
     );
 }
 
