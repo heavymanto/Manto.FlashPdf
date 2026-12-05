@@ -69,15 +69,13 @@ fn fillers(n: usize) -> String {
 }
 
 /// A 3-row table whose cells carry the caller's `w:after`; the
-/// THIRD row's paragraph carries `w:before 700` (the calibration
-/// that puts its bottom inside the 200-tw window below the bare
-/// fit). With `bottom_border` the table carries a direct
-/// `tblBorders/bottom single sz8` (the 20-tw band) and the third
-/// row's before grows to 850 (the bottom lands inside the 20-tw
-/// window instead).
-fn table(after: i32, bottom_border: bool) -> String {
+/// THIRD row's paragraph carries `w:before3` (the calibration
+/// that puts its line inside the window where the line fits but
+/// the full box does not). With `bottom_border` the table
+/// carries a direct `tblBorders/bottom single sz8` (the 20-tw
+/// band).
+fn table(after: i32, before3: i32, bottom_border: bool) -> String {
     let ppr = format!(r#"<w:pPr><w:spacing w:after="{after}"/></w:pPr>"#);
-    let before3 = if bottom_border { 870 } else { 700 };
     let ppr3 = format!(r#"<w:pPr><w:spacing w:before="{before3}" w:after="{after}"/></w:pPr>"#);
     let borders = if bottom_border {
         r#"<w:tblBorders><w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/></w:tblBorders>"#
@@ -160,10 +158,10 @@ fn compose_table(dir: &TempDir, body: &str) -> engine::Composed {
 }
 
 /// Whether the THIRD row's line is on page 0 (the window above
-/// 15800 isolates it: row 3's baseline is 15916 with before 700,
-/// 16066 with before 850; row 2's is 14996).
-fn row3_on_page0(dir: &TempDir, after: i32, bottom_border: bool) -> bool {
-    compose_table(dir, &(fillers(63) + &table(after, bottom_border)))
+/// 15800 isolates it at `before 870`: row 3's baseline is 16066,
+/// row 2's is 14976).
+fn row3_on_page0(dir: &TempDir, after: i32, before3: i32, bottom_border: bool) -> bool {
+    compose_table(dir, &(fillers(63) + &table(after, before3, bottom_border)))
         .document
         .pages[0]
         .lines
@@ -176,8 +174,8 @@ fn the_last_row_trailing_after_splits_with_an_empty_slot() {
     // LARGE (law L-SPLIT-CONT, verbale-large par. 23; the errata of
     // L-SPLIT-THRESHOLD): the trailing `w:after` does NOT gate the
     // row's LINE placement - it gates the SPLIT decision. Row 3's
-    // bottom (15960) fits the bare area (16118) but not with its
-    // trailing 200-tw after (16160): with `after 200` the LINE
+    // line bottom (16020) fits the bare area (16118) but its full
+    // box (16220) does not: with `after 200` the LINE
     // STAYS on page 0 as a split fragment, the row's continuation
     // opens page 1 as an EMPTY slot (one full row height, the
     // shaded band) and FINE anchors below it - measured on the LO
@@ -185,43 +183,28 @@ fn the_last_row_trailing_after_splits_with_an_empty_slot() {
     // thresholds coincide, LO's line threshold sits exactly one
     // after above).
     //
-    // The after-0 control: the row fits and FINE alone moves to
-    // page 1 (its own baseline 16136 exceeds the area) - at the
-    // BARE page top, no slot, no fills.
+    // The after-0 control: the row fits fully (baseline 15576,
+    // bottom 15620) and FINE follows on the same page - ONE page.
     let plain = compose_table(
         &TempDir::new("cont-last-after0"),
-        &(fillers(63) + &table(0, false)),
+        &(fillers(63) + &table(0, 380, false)),
     );
     assert_eq!(
         plain.document.pages.len(),
-        2,
-        "with after 0 FINE alone moves (no slot: the table ended)"
+        1,
+        "with after 0 the table and FINE fit one page"
     );
     assert!(
         plain.document.pages[0]
             .lines
             .iter()
-            .any(|l| l.baseline_tw.get() > 15800),
+            .any(|l| l.baseline_tw.get() == 15576),
         "with after 0 the row fits the bare bottom"
-    );
-    let fine_plain = plain.document.pages[1]
-        .lines
-        .iter()
-        .map(|l| l.baseline_tw.get())
-        .max()
-        .expect("FINE lands on page 1");
-    assert_eq!(fine_plain, 896, "FINE anchors at the bare page top");
-    assert!(
-        plain.document.pages[1]
-            .tables
-            .iter()
-            .all(|t| t.fills.is_empty()),
-        "no slot: the table carries nothing to page 1"
     );
 
     let split = compose_table(
         &TempDir::new("cont-last-after200"),
-        &(fillers(63) + &table(200, false)),
+        &(fillers(63) + &table(200, 380, false)),
     );
     assert_eq!(
         split.document.pages.len(),
@@ -232,7 +215,7 @@ fn the_last_row_trailing_after_splits_with_an_empty_slot() {
         split.document.pages[0]
             .lines
             .iter()
-            .any(|l| l.baseline_tw.get() > 15800),
+            .any(|l| l.baseline_tw.get() == 15976),
         "with after 200 the row's LINE stays on page 0 (the split)"
     );
     // The slot: page 1 opens with the EMPTY continuation band -
@@ -256,7 +239,7 @@ fn the_last_row_trailing_after_splits_with_an_empty_slot() {
         .tables
         .iter()
         .flat_map(|t| t.fills.iter())
-        .find(|f| f.color.g > 200.0)
+        .find(|f| f.color.g > 0.9)
         .expect("the empty slot renders its shaded band");
     assert_eq!(slot_fill.y0_tw.get(), 720, "the slot opens at the page top");
     assert_eq!(
@@ -345,7 +328,7 @@ fn the_trailing_after_splits_a_middle_row_with_an_empty_slot() {
         .tables
         .iter()
         .flat_map(|t| t.fills.iter())
-        .find(|f| f.color.g > 200.0)
+        .find(|f| f.color.g > 0.9)
         .expect("the empty slot renders its shaded band");
     assert_eq!(slot_fill.y0_tw.get(), 720, "the slot opens at the page top");
     assert_eq!(
@@ -366,11 +349,11 @@ fn the_last_row_fit_counts_the_table_bottom_band() {
     // but not with the 20-tw band (the fit bottom 16098) - the
     // row moves.
     assert!(
-        row3_on_page0(&TempDir::new("fit-band-plain"), 0, false),
+        row3_on_page0(&TempDir::new("fit-band-plain"), 0, 870, false),
         "without the border the row (bottom 15960) fits"
     );
     assert!(
-        !row3_on_page0(&TempDir::new("fit-band-sz8"), 0, true),
+        !row3_on_page0(&TempDir::new("fit-band-sz8"), 0, 870, true),
         "with the sz8 bottom band the row's bottom + 20 tw exceeds the area - the row moves"
     );
 }

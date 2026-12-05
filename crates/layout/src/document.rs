@@ -497,6 +497,13 @@ struct RowPlacement {
     nested: Vec<NestedRow>,
     content_bottom: i32,
     remaining: Option<(usize, usize, usize)>,
+    /// LARGE (law L-SPLIT-CONT, verbale-large par. 23): the row's
+    /// lines all placed but its full box (the lines plus the cell's
+    /// trailing `w:spacing w:after`) does not fit the page - the
+    /// row SPLITS: the lines stay as a fragment and the row's
+    /// continuation re-opens the next page as an EMPTY slot (the
+    /// walk's `usize::MAX` resume cursor).
+    trailing_split: bool,
 }
 
 /// One nested-table row fragment placed inside a host cell (T22b):
@@ -1365,11 +1372,31 @@ fn place_row_lines(
 ) -> RowPlacement {
     let table = &tables[ti];
     let row = &table.rows[ri];
+    // LARGE (law L-SPLIT-CONT): the `usize::MAX` cursor is the
+    // EMPTY-SLOT continuation - the pass that re-anchors a row
+    // whose lines all placed on the previous page while its
+    // trailing `w:after` did not. The slot walk recomputes the
+    // row's natural stack (the baselines chain, the before
+    // dropped - L-BEFORE 5, the resumed-fragment bare anchor)
+    // but places nothing: no fit tests, no nested tables (a
+    // declared lacuna - zero instances), the lines are virtual
+    // (only the departing unit reads them).
+    let slot = cursor.0 == usize::MAX;
+    let (mut ci, mut cb, mut cl) = if slot { (0, 0, 0) } else { cursor };
     let mut lines = Vec::new();
     let mut nested: Vec<NestedRow> = Vec::new();
     // The running content bottom starts at the row boundary.
     let mut content_bottom = content_top - row_bt(table, ri);
-    let (mut ci, mut cb, mut cl) = cursor;
+    // LARGE (law L-SPLIT-CONT): the fragment bottom WITHOUT the
+    // cells' trailing afters - the split fragment's geometry ends
+    // at the deepest line (the measured p10 filetto sits at the
+    // line bottom, the after lives in the slot).
+    let mut line_bottom = content_bottom;
+    // LARGE (law L-SPLIT-CONT): whether any line or nested table
+    // placed through the progress-rule bypass (over the fit
+    // bottom on an empty page) - such a row completed by the
+    // progress rule, exempt from the trailing split.
+    let mut bypassed = false;
     while ci < row.cells.len() {
         let cell = &row.cells[ci];
         // The cell's effective block list (T22b): the declared
@@ -1440,28 +1467,34 @@ fn place_row_lines(
                                 fp + para.spacing_before_tw.max(0) + ascent_tw(&eff)
                             }
                         };
-                        // LARGE (law L-SPLIT-THRESHOLD, measured
-                        // with a 20-tw sweep on the LO golden): the
-                        // row's fit counts the paragraph's trailing
-                        // `w:spacing w:after` when this line is the
-                        // paragraph's LAST - the after lives below
-                        // the table (L-TBLEXIT), so a row whose
-                        // bottom fits the bare area but not the
-                        // after moves to the next page. The corpus
-                        // cells carry after=0 by style - immune.
-                        let fit_bottom_line = if cl + 1 == para.lines.len() {
-                            baseline + descent_tw(&eff) + para.spacing_after_tw.max(0)
-                        } else {
-                            baseline + descent_tw(&eff)
-                        };
-                        if fit_bottom_line > bottom && !(page_empty && lines.is_empty()) {
+                        // LARGE (errata of L-SPLIT-THRESHOLD, law
+                        // L-SPLIT-CONT - measured with a 2-tw sweep
+                        // on the 4.5 replica: LibreOffice's line
+                        // threshold sits exactly one trailing after
+                        // above its full-box threshold, both of
+                        // which our engine matches): the trailing
+                        // `w:spacing w:after` NEVER gates the line
+                        // placement - it gates the SPLIT decision
+                        // (the `trailing_split` return at the end).
+                        // The corpus cells carry after=0 by style -
+                        // the two readings coincide, byte-immune.
+                        let fit_bottom_line = baseline + descent_tw(&eff);
+                        if !slot && fit_bottom_line > bottom && !(page_empty && lines.is_empty()) {
                             return RowPlacement {
                                 lines,
                                 nested,
                                 content_bottom,
                                 remaining: Some((ci, cb, cl)),
+                                trailing_split: false,
                             };
                         }
+                        // LARGE (law L-SPLIT-CONT): a line the
+                        // progress rule placed DESPITE the overflow
+                        // exempts the row from the trailing split -
+                        // the row completed by the progress rule,
+                        // not by fit (the huge-line convention, the
+                        // pinned progress-rule test).
+                        bypassed = bypassed || fit_bottom_line > bottom;
                         lines.push(PageCellLine {
                             cell: ci,
                             paragraph: pp,
@@ -1475,6 +1508,7 @@ fn place_row_lines(
                             },
                         });
                         content_bottom = content_bottom.max(baseline + descent_tw(&eff));
+                        line_bottom = line_bottom.max(baseline + descent_tw(&eff));
                         prev = Some(CellAnchor::Line((pp, cl, baseline)));
                         cl += 1;
                     }
@@ -1482,6 +1516,16 @@ fn place_row_lines(
                     cl = 0;
                 }
                 CellBlock::Table(t) => {
+                    // LARGE (law L-SPLIT-CONT): the empty-slot pass
+                    // skips the nested tables - the slot reserves
+                    // only the paragraph stack (a declared lacuna:
+                    // zero measured instances of a row hosting a
+                    // nested table in the trailing-after split).
+                    if slot {
+                        cb += 1;
+                        cl = 0;
+                        continue;
+                    }
                     // T22b (laws LN1-LN5): the nested table places
                     // all its rows atomically. T28h: a FLOATING
                     // nested table anchors at the host row's
@@ -1528,10 +1572,16 @@ fn place_row_lines(
                             nested,
                             content_bottom,
                             remaining: Some((ci, cb, 0)),
+                            trailing_split: false,
                         };
                     }
+                    // LARGE (law L-SPLIT-CONT): a nested table the
+                    // progress rule placed despite the overflow
+                    // exempts the row too.
+                    bypassed = bypassed || deepest > bottom;
                     nested.extend(rows);
                     content_bottom = content_bottom.max(footprint_end);
+                    line_bottom = line_bottom.max(footprint_end);
                     // T28h law L4 (errata Q1 of T28q): a floating
                     // table pushes the trailing paragraph below its
                     // footprint only while the float's top is above
@@ -1581,11 +1631,27 @@ fn place_row_lines(
         cb = 0;
         cl = 0;
     }
+    // LARGE (law L-SPLIT-CONT, measured with a 2-tw sweep on the
+    // 4.5 replica - raster-confirmed on the real ref: the p10
+    // filetto sits at the line bottom, the p11 continuation is a
+    // shaded EMPTY band one full row height): a row whose lines
+    // all placed while its full box (the lines plus the cells'
+    // trailing `w:spacing w:after`) exceeds the fit bottom
+    // SPLITS - the lines stay as a fragment whose geometry ends
+    // at the deepest line (the after does not ride the fragment:
+    // it lives in the empty-slot continuation the walk opens on
+    // the next page).
+    let trailing_split = !slot && !lines.is_empty() && !bypassed && content_bottom > bottom;
     RowPlacement {
         lines,
         nested,
-        content_bottom,
+        content_bottom: if trailing_split {
+            line_bottom
+        } else {
+            content_bottom
+        },
         remaining: None,
+        trailing_split,
     }
 }
 
@@ -3417,6 +3483,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         Some(h) => (h, true, (0, 0, 0)),
                         None => (ri, false, resume.unwrap_or((0, 0, 0))),
                     };
+                    // LARGE (law L-SPLIT-CONT): the `usize::MAX`
+                    // cursor is the EMPTY-SLOT continuation pass -
+                    // the row re-anchors, places no line and
+                    // reserves its natural stack (see
+                    // `place_row_lines`).
+                    let slot_pass = !header_copy && cursor.0 == usize::MAX;
                     // The continuation flag of the row this
                     // iteration places (I-06): a re-opened
                     // fragment follows the same table on a
@@ -3693,6 +3765,67 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                     match placement.remaining {
                         None => {
+                            // LARGE (law L-SPLIT-CONT): the row's
+                            // lines all placed but its full box
+                            // (with the cells' trailing after) did
+                            // not fit - the row SPLITS. The placed
+                            // lines stay as a split fragment (the
+                            // geometry ends at the deepest line -
+                            // the measured p10 filetto), the
+                            // continuation re-opens the next page
+                            // as an EMPTY slot (the `usize::MAX`
+                            // resume cursor), and the row does not
+                            // advance: the slot pass completes it.
+                            if placement.trailing_split {
+                                let height = placement.content_bottom - b;
+                                push_row(
+                                    &mut current,
+                                    ti,
+                                    left_tw,
+                                    None,
+                                    PageTableRow {
+                                        row: active,
+                                        top_tw: b,
+                                        height_tw: height,
+                                        lines: placement.lines,
+                                        split: true,
+                                        continuation,
+                                    },
+                                );
+                                for fragment in placement.nested {
+                                    push_row(
+                                        &mut current,
+                                        fragment.table,
+                                        fragment.left_tw,
+                                        Some(fragment.clip_right_tw),
+                                        fragment.row,
+                                    );
+                                }
+                                table_started = true;
+                                page_only_header = false;
+                                // ADV1: the column threads before the
+                                // page closes.
+                                if column.current + 1 < frame.column_count {
+                                    column.current += 1;
+                                    column.start = current.len();
+                                } else {
+                                    close_page(
+                                        &mut pages,
+                                        &mut current,
+                                        &mut page_section,
+                                        current_section,
+                                        doc,
+                                        &mut first_page_of_section,
+                                        &mut column,
+                                        &mut notes,
+                                    );
+                                }
+                                last = None;
+                                e_prev = None;
+                                open_b = None;
+                                resume = Some((usize::MAX, 0, 0));
+                                continue;
+                            }
                             // T28c laws L1/L3: a declared height
                             // inflates the completed row's box -
                             // the content bottom the next row
@@ -3728,14 +3861,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 }
                                 None => placement.content_bottom - content_top,
                             };
-                            apply_valign(
-                                &doc.tables,
-                                ti,
-                                active,
-                                content_top,
-                                centering_box,
-                                &mut placement.lines,
-                            );
+                            // LARGE (law L-SPLIT-CONT): the slot's
+                            // virtual lines never shift - they are
+                            // not rendered (the slot draws its band
+                            // and nothing else).
+                            if !slot_pass {
+                                apply_valign(
+                                    &doc.tables,
+                                    ti,
+                                    active,
+                                    content_top,
+                                    centering_box,
+                                    &mut placement.lines,
+                                );
+                            }
                             // The row (fragment) is complete. LN5:
                             // the departing unit is the deepest
                             // line, nested fragments included.
@@ -3770,6 +3909,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             });
                             let RowPlacement { lines, nested, .. } = placement;
                             let height = content_bottom - b;
+                            // LARGE (law L-SPLIT-CONT): the slot
+                            // pass places no line but ALWAYS
+                            // materializes - the empty continuation
+                            // band renders (the measured shaded
+                            // slot); its lines are the virtual
+                            // chain, dropped here.
+                            let lines = if slot_pass { Vec::new() } else { lines };
                             // An all-continue row places no line and
                             // never materializes a page: it is
                             // recorded only when the page already
@@ -3778,7 +3924,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // row that placed a nested table
                             // materializes even without its own
                             // line.
-                            if !lines.is_empty() || !nested.is_empty() || !current.is_empty() {
+                            if !lines.is_empty()
+                                || !nested.is_empty()
+                                || !current.is_empty()
+                                || slot_pass
+                            {
                                 push_row(
                                     &mut current,
                                     ti,
