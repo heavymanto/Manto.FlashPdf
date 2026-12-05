@@ -206,3 +206,77 @@ fn the_style_level_tcpr_suppresses_the_filetto() {
         "the style-level tcPr nil suppresses every inner filetto (row 0 keeps the table top)"
     );
 }
+
+/// The firstRow condition declaring its OWN bottom filetto (the
+/// MediumShading1 shape: `bottom single sz8` + `insideH nil`) -
+/// the boundary law of C5c-bis.
+fn styles_firstrow_bottom() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr>"#,
+            r#"<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>"#,
+            r#"</w:pPr></w:pPrDefault></w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="table" w:default="1" w:styleId="Tabellanormale">"#,
+            r#"<w:name w:val="Normal Table"/>"#,
+            r#"<w:tblPr><w:tblInd w:w="0" w:type="dxa"/>"#,
+            r#"<w:tblCellMar><w:top w:w="0" w:type="dxa"/>"#,
+            r#"<w:left w:w="108" w:type="dxa"/>"#,
+            r#"<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>"#,
+            r#"</w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="Bande">"#,
+            r#"<w:name w:val="Bande"/><w:basedOn w:val="Tabellanormale"/>"#,
+            r#"<w:tblPr><w:tblBorders>"#,
+            r#"<w:top w:val="single" w:sz="8" w:space="0" w:color="000000"/>"#,
+            r#"<w:left w:val="single" w:sz="8" w:space="0" w:color="000000"/>"#,
+            r#"<w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/>"#,
+            r#"<w:right w:val="single" w:sz="8" w:space="0" w:color="000000"/>"#,
+            r#"<w:insideH w:val="single" w:sz="8" w:space="0" w:color="000000"/>"#,
+            r#"</w:tblBorders></w:tblPr>"#,
+            r#"<w:tblStylePr w:type="firstRow"><w:tcPr><w:tcBorders>"#,
+            r#"<w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/>"#,
+            r#"<w:insideH w:val="nil"/>"#,
+            r#"</w:tcBorders></w:tcPr></w:tblStylePr>"#,
+            r#"<w:tblStylePr w:type="band1Horz"><w:tcPr><w:tcBorders>"#,
+            r#"<w:insideH w:val="nil"/></w:tcBorders></w:tcPr></w:tblStylePr>"#,
+            r#"<w:tblStylePr w:type="band2Horz"><w:tcPr><w:tcBorders>"#,
+            r#"<w:insideH w:val="nil"/></w:tcBorders></w:tcPr></w:tblStylePr>"#,
+            r#"</w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+#[test]
+fn the_first_row_bottom_lives_at_the_boundary() {
+    // C5c-bis (measured on the personnel replica: LO's first step
+    // is 14.45 = the content plus the firstRow's own `bottom
+    // single sz8`): the boundary between the first row and the
+    // first banded row carries the DEPARTING row's conditional
+    // bottom - the row below charges it as its top filetto, and
+    // the render draws it. The boundaries inside the bands stay
+    // suppressed (their conditions declare `insideH nil` only).
+    let dir = TempDir::new("cond-firstrow-bottom");
+    let composed = compose(&dir, &table(LOOK_ON), styles_firstrow_bottom());
+    let bts: Vec<i32> = composed.tables[0]
+        .rows
+        .iter()
+        .map(|r| r.border_top_tw)
+        .collect();
+    assert_eq!(
+        bts,
+        vec![20, 20, 0, 0],
+        "row 0 keeps the table top; the boundary to the first band carries the firstRow bottom; the in-band boundaries stay nil"
+    );
+    assert_eq!(
+        composed.tables[0].rows[0].border_bottom_tw, 20,
+        "the firstRow own bottom band carries its declared filetto"
+    );
+}
