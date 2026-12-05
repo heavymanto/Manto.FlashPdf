@@ -67,16 +67,20 @@ fn fillers(n: usize) -> String {
         .collect()
 }
 
-/// A 3-row table whose cells carry the caller's `w:after`.
+/// A 3-row table whose cells carry the caller's `w:after`; the
+/// THIRD row's paragraph carries `w:before 700` (the calibration
+/// that puts its bottom inside the 200-tw window below the bare
+/// fit).
 fn table(after: i32) -> String {
     let ppr = format!(r#"<w:pPr><w:spacing w:after="{after}"/></w:pPr>"#);
-    let row = |txt: &str| {
+    let ppr3 = format!(r#"<w:pPr><w:spacing w:before="700" w:after="{after}"/></w:pPr>"#);
+    let row = |txt: &str, p: &str| {
         format!(
             concat!(
                 r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr>"#,
                 r#"<w:p>{}<w:r><w:t>{}</w:t></w:r></w:p></w:tc></w:tr>"#,
             ),
-            ppr, txt
+            p, txt
         )
     };
     format!(
@@ -87,9 +91,9 @@ fn table(after: i32) -> String {
             r#"{}{}{}"#,
             r#"</w:tbl><w:p><w:r><w:t>FINE</w:t></w:r></w:p>"#,
         ),
-        row("uno"),
-        row("due"),
-        row("tre")
+        row("uno", &ppr),
+        row("due", &ppr),
+        row("tre", &ppr3)
     )
 }
 
@@ -110,19 +114,19 @@ fn row3_on_page0(dir: &TempDir, after: i32) -> bool {
     })
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
-    // Row 3's baseline is 15216; row 2's is 14996 - the window
-    // (15200, 15398] isolates the third row.
+    // Row 3's baseline is 15916 (15216 + the 700 before); row 2's
+    // is 14996 - the window above 15800 isolates the third row.
     composed.document.pages[0]
         .lines
         .iter()
-        .any(|l| l.baseline_tw.get() > 15200)
+        .any(|l| l.baseline_tw.get() > 15800)
 }
 
 #[test]
 fn the_last_row_fit_counts_its_trailing_after() {
-    // L-SPLIT-THRESHOLD: row 3's bottom (15300) fits the bare
-    // area (15398) but not with its trailing 200-tw after
-    // (15500) - the after the exit reserves below the table. The
+    // L-SPLIT-THRESHOLD: row 3's bottom (15960) fits the bare
+    // area (16118) but not with its trailing 200-tw after
+    // (16160) - the after the exit reserves below the table. The
     // row moves to page 2 with `after 200`, stays with `after 0`.
     assert!(
         row3_on_page0(&TempDir::new("fit-after0"), 0),

@@ -1440,8 +1440,21 @@ fn place_row_lines(
                                 fp + para.spacing_before_tw.max(0) + ascent_tw(&eff)
                             }
                         };
-                        if baseline + descent_tw(&eff) > bottom && !(page_empty && lines.is_empty())
-                        {
+                        // LARGE (law L-SPLIT-THRESHOLD, measured
+                        // with a 20-tw sweep on the LO golden): the
+                        // row's fit counts the paragraph's trailing
+                        // `w:spacing w:after` when this line is the
+                        // paragraph's LAST - the after lives below
+                        // the table (L-TBLEXIT), so a row whose
+                        // bottom fits the bare area but not the
+                        // after moves to the next page. The corpus
+                        // cells carry after=0 by style - immune.
+                        let fit_bottom_line = if cl + 1 == para.lines.len() {
+                            baseline + descent_tw(&eff) + para.spacing_after_tw.max(0)
+                        } else {
+                            baseline + descent_tw(&eff)
+                        };
+                        if fit_bottom_line > bottom && !(page_empty && lines.is_empty()) {
                             return RowPlacement {
                                 lines,
                                 nested,
