@@ -3658,19 +3658,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         }
                         continue;
                     }
-                    // LARGE (law L-SPLIT-BAND, measured with a
-                    // 2-tw sweep on the LO golden: the engines'
-                    // flips sit exactly the bottom-band apart):
-                    // the TABLE'S LAST ROW fits against the area
-                    // minus its bottom border band - the filetto
-                    // the exit draws below the table must fit on
-                    // the page too. The corpus tables carry a
-                    // sz-4 bottom (10 tw): the gates will tell.
-                    let row_fit_bottom = if !header_copy && active + 1 == doc.tables[ti].rows.len()
-                    {
-                        fit_bottom - doc.tables[ti].rows[active].border_bottom_tw
-                    } else {
+                    // LARGE (laws L-SPLIT-BAND, measured with a
+                    // 2-tw sweep on the LO golden): EVERY row's
+                    // fit includes its own bottom band - the
+                    // filetto the cells draw below the row must
+                    // fit on the page too (the real p9 split is a
+                    // MIDDLE row: its band is the conditional
+                    // `bottom sz8` of the band rows; the last row
+                    // carries the table's bottom). The corpus
+                    // tables carry sz-4 bands (10 tw): the gates
+                    // will tell.
+                    let row_fit_bottom = if header_copy {
                         fit_bottom
+                    } else {
+                        fit_bottom - doc.tables[ti].rows[active].border_bottom_tw
                     };
                     let mut placement = place_row_lines(
                         &doc.tables,

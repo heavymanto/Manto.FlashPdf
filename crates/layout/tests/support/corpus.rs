@@ -118,6 +118,11 @@ pub fn compose_document(
                 footer_extent_top_tw: None,
                 title_page: false,
                 hf_variants: Default::default(),
+                // T28x-a: the section break kind joined the frame -
+                // the corpus support builds one frame per section
+                // with the section's own kind (the merge law reads
+                // it elsewhere; the support mirror carries it).
+                break_kind: section.break_kind,
             }
         })
         .collect();
