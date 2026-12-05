@@ -3658,6 +3658,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         }
                         continue;
                     }
+                    // LARGE (law L-SPLIT-BAND, measured with a
+                    // 2-tw sweep on the LO golden: the engines'
+                    // flips sit exactly the bottom-band apart):
+                    // the TABLE'S LAST ROW fits against the area
+                    // minus its bottom border band - the filetto
+                    // the exit draws below the table must fit on
+                    // the page too. The corpus tables carry a
+                    // sz-4 bottom (10 tw): the gates will tell.
+                    let row_fit_bottom = if !header_copy && active + 1 == doc.tables[ti].rows.len()
+                    {
+                        fit_bottom - doc.tables[ti].rows[active].border_bottom_tw
+                    } else {
+                        fit_bottom
+                    };
                     let mut placement = place_row_lines(
                         &doc.tables,
                         ti,
@@ -3667,7 +3681,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // A repeated header copy places at an
                         // unlimited bottom: identical internal
                         // geometry, never a fragment (law L5).
-                        if header_copy { i32::MAX } else { fit_bottom },
+                        if header_copy {
+                            i32::MAX
+                        } else {
+                            row_fit_bottom
+                        },
                         current.len() == column.start || page_only_header,
                         cursor,
                     );

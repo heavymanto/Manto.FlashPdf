@@ -76,7 +76,7 @@ fn fillers(n: usize) -> String {
 /// window instead).
 fn table(after: i32, bottom_border: bool) -> String {
     let ppr = format!(r#"<w:pPr><w:spacing w:after="{after}"/></w:pPr>"#);
-    let before3 = if bottom_border { 850 } else { 700 };
+    let before3 = if bottom_border { 870 } else { 700 };
     let ppr3 = format!(r#"<w:pPr><w:spacing w:before="{before3}" w:after="{after}"/></w:pPr>"#);
     let borders = if bottom_border {
         r#"<w:tblBorders><w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/></w:tblBorders>"#
@@ -153,9 +153,10 @@ fn the_last_row_fit_counts_the_table_bottom_band() {
     // the LO golden: the engines' flips sit exactly 20 tw apart -
     // the `bottom single sz8` band of the real table): the last
     // row's fit includes the table's BOTTOM BORDER band - the
-    // filetto the exit draws below the table. With before 850 row
+    // filetto the exit draws below the table. With before 870 row
     // 3's bottom lands at 16110: it fits the bare area (16118)
-    // but not with the 20-tw band (16130) - the row moves.
+    // but not with the 20-tw band (the fit bottom 16098) - the
+    // row moves.
     assert!(
         row3_on_page0(&TempDir::new("fit-band-plain"), 0, false),
         "without the border the row (bottom 15960) fits"
