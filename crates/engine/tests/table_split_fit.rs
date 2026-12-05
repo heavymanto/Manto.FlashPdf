@@ -70,10 +70,19 @@ fn fillers(n: usize) -> String {
 /// A 3-row table whose cells carry the caller's `w:after`; the
 /// THIRD row's paragraph carries `w:before 700` (the calibration
 /// that puts its bottom inside the 200-tw window below the bare
-/// fit).
-fn table(after: i32) -> String {
+/// fit). With `bottom_border` the table carries a direct
+/// `tblBorders/bottom single sz8` (the 20-tw band) and the third
+/// row's before grows to 850 (the bottom lands inside the 20-tw
+/// window instead).
+fn table(after: i32, bottom_border: bool) -> String {
     let ppr = format!(r#"<w:pPr><w:spacing w:after="{after}"/></w:pPr>"#);
-    let ppr3 = format!(r#"<w:pPr><w:spacing w:before="700" w:after="{after}"/></w:pPr>"#);
+    let before3 = if bottom_border { 850 } else { 700 };
+    let ppr3 = format!(r#"<w:pPr><w:spacing w:before="{before3}" w:after="{after}"/></w:pPr>"#);
+    let borders = if bottom_border {
+        r#"<w:tblBorders><w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/></w:tblBorders>"#
+    } else {
+        ""
+    };
     let row = |txt: &str, p: &str| {
         format!(
             concat!(
@@ -86,26 +95,28 @@ fn table(after: i32) -> String {
     format!(
         concat!(
             r#"<w:tbl><w:tblPr><w:tblStyle w:val="Tabellanormale"/>"#,
-            r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/>{}</w:tblPr>"#,
             r#"<w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>"#,
             r#"{}{}{}"#,
             r#"</w:tbl><w:p><w:r><w:t>FINE</w:t></w:r></w:p>"#,
         ),
+        borders,
         row("uno", &ppr),
         row("due", &ppr),
         row("tre", &ppr3)
     )
 }
 
-/// Whether the THIRD row's line ("tre", baseline 15216 with the
-/// calibrated 63 fillers) is on page 0.
-fn row3_on_page0(dir: &TempDir, after: i32) -> bool {
+/// Whether the THIRD row's line is on page 0 (the window above
+/// 15800 isolates it: row 3's baseline is 15916 with before 700,
+/// 16066 with before 850; row 2's is 14996).
+fn row3_on_page0(dir: &TempDir, after: i32, bottom_border: bool) -> bool {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let docx = dir.write(
         "input.docx",
         &docx_bytes(
             &DocxSpec::a4(&[])
-                .with_extra_body(&(fillers(63) + &table(after)))
+                .with_extra_body(&(fillers(63) + &table(after, bottom_border)))
                 .with_styles(&styles()),
         ),
     );
@@ -114,8 +125,6 @@ fn row3_on_page0(dir: &TempDir, after: i32) -> bool {
     })
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
-    // Row 3's baseline is 15916 (15216 + the 700 before); row 2's
-    // is 14996 - the window above 15800 isolates the third row.
     composed.document.pages[0]
         .lines
         .iter()
@@ -129,11 +138,30 @@ fn the_last_row_fit_counts_its_trailing_after() {
     // (16160) - the after the exit reserves below the table. The
     // row moves to page 2 with `after 200`, stays with `after 0`.
     assert!(
-        row3_on_page0(&TempDir::new("fit-after0"), 0),
+        row3_on_page0(&TempDir::new("fit-after0"), 0, false),
         "with after 0 the row fits the bare bottom"
     );
     assert!(
-        !row3_on_page0(&TempDir::new("fit-after200"), 200),
+        !row3_on_page0(&TempDir::new("fit-after200"), 200, false),
         "with after 200 the row's bottom + after exceeds the area - the row moves"
+    );
+}
+
+#[test]
+fn the_last_row_fit_counts_the_table_bottom_band() {
+    // L-SPLIT-BAND (the final term, measured with a 2-tw sweep on
+    // the LO golden: the engines' flips sit exactly 20 tw apart -
+    // the `bottom single sz8` band of the real table): the last
+    // row's fit includes the table's BOTTOM BORDER band - the
+    // filetto the exit draws below the table. With before 850 row
+    // 3's bottom lands at 16110: it fits the bare area (16118)
+    // but not with the 20-tw band (16130) - the row moves.
+    assert!(
+        row3_on_page0(&TempDir::new("fit-band-plain"), 0, false),
+        "without the border the row (bottom 15960) fits"
+    );
+    assert!(
+        !row3_on_page0(&TempDir::new("fit-band-sz8"), 0, true),
+        "with the sz8 bottom band the row's bottom + 20 tw exceeds the area - the row moves"
     );
 }
