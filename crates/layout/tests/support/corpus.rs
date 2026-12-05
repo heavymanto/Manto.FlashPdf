@@ -412,6 +412,13 @@ fn compose_table(
                 .chain(std::iter::once(margins.bottom.get()))
                 .max()
                 .unwrap_or(0),
+            // LARGE (law L-SPLIT-CONT): the empty-cell exception.
+            // The mirror resolves the identity: the frozen corpus
+            // carries no text-less cell (the census; the corpus
+            // tables all carry text in every cell), so `false` is
+            // faithful there - the same convention as the T28k
+            // cell overlay.
+            has_empty_cell: false,
         });
     }
     // T28k law L7: the border edge at `tblInd` minus the FIRST
