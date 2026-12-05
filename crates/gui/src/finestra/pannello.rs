@@ -89,6 +89,7 @@ impl Finestra {
                         self.gruppo_modo(ui, single, base, origine, largo);
                         self.gruppo_destinazione(ui, single, base, origine, largo);
                         self.gruppo_file_esistenti(ui, single, base, origine, largo);
+                        self.gruppo_sorgenti(ui, single, base, origine, largo);
                         // The card stretches to the bottom of its
                         // box (the census 2.2 reads the full panel
                         // height): the fill leaves the inner margin
@@ -477,6 +478,149 @@ impl Finestra {
                 egui::pos2(origine.x, y_esistenti),
                 egui::vec2(largo, if single { 133.0 } else { 103.0 }),
             ),
+        );
+    }
+
+    /// The Sources group of the Options panel (CLAUDE's voice 18
+    /// census, 2.2.5 on the wizard / 2.2.2.5 on the single screen):
+    /// the LAST section, after Existing files - the subfolders
+    /// checkbox, ONE value for the whole app (the drop-zone checkbox
+    /// of step 1 speaks it too), saved in settings, ruling the NEXT
+    /// folder adds only.
+    fn gruppo_sorgenti(
+        &mut self,
+        ui: &mut egui::Ui,
+        single: bool,
+        base: &str,
+        origine: egui::Pos2,
+        largo: f32,
+    ) {
+        let y_sorgenti = origine.y + if single { 432.0 } else { 427.0 };
+        let gallea_sorgenti = galley_semplice(
+            ui,
+            self.tr.sources_title().to_owned(),
+            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+            self.token.muted,
+        );
+        let largo_sorgenti = gallea_sorgenti.size().x;
+        ui.painter().galley(
+            egui::pos2(origine.x, y_sorgenti + 7.5 - gallea_sorgenti.size().y / 2.0),
+            gallea_sorgenti,
+            self.token.muted,
+        );
+        crate::finestra::registro::registra(
+            &format!("{base}.5.1"),
+            egui::Rect::from_min_size(
+                egui::pos2(origine.x, y_sorgenti),
+                egui::vec2(largo_sorgenti, 15.0),
+            ),
+        );
+        // The flag row (33 tall, the law of the other panel flags):
+        // the 16 px box at +1, the title 13 at +28, the short
+        // description 12 under it. Always enabled - during a run it
+        // only rules the NEXT adds.
+        let y_riga = y_sorgenti + 25.0;
+        let rett_riga =
+            egui::Rect::from_min_size(egui::pos2(origine.x, y_riga), egui::vec2(largo, 33.0));
+        let acceso = self.preferenze.subfolders;
+        if ui
+            .interact(rett_riga, ui.id().with("sorgenti"), egui::Sense::click())
+            .clicked()
+        {
+            self.imposta_ricorsivo(!acceso);
+        }
+        let pittore = ui.painter().clone();
+        let rett_casella = egui::Rect::from_min_size(
+            egui::pos2(rett_riga.left(), rett_riga.top() + 1.0),
+            egui::vec2(16.0, 16.0),
+        );
+        pittore.rect_filled(
+            rett_casella,
+            4.0,
+            if acceso {
+                self.token.accent
+            } else {
+                self.token.field
+            },
+        );
+        pittore.rect_stroke(
+            rett_casella,
+            4.0,
+            egui::Stroke::new(
+                1.0_f32,
+                if acceso {
+                    self.token.accent
+                } else {
+                    self.token.strong
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
+        if acceso {
+            tratto::spunta(
+                &pittore,
+                egui::Rect::from_center_size(rett_casella.center(), egui::vec2(10.0, 10.0)),
+                self.token.on_accent,
+            );
+        }
+        let gallea_titolo = galley_con_puntini(
+            ui,
+            self.tr.sources_subfolders().to_owned(),
+            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+            self.token.text,
+            (largo - 28.0).max(40.0),
+        );
+        pittore.galley(
+            egui::pos2(
+                rett_riga.left() + 28.0,
+                rett_riga.top() + 8.0 - gallea_titolo.size().y / 2.0,
+            ),
+            gallea_titolo,
+            self.token.text,
+        );
+        let gallea_desc = ui.fonts(|fonti| {
+            fonti.layout(
+                self.tr.sources_subfolders_desc().to_owned(),
+                egui::FontId::new(12.0, egui::FontFamily::Proportional),
+                self.token.muted,
+                (largo - 28.0).max(40.0),
+            )
+        });
+        pittore.galley(
+            egui::pos2(rett_riga.left() + 28.0, rett_riga.top() + 18.0),
+            gallea_desc,
+            self.token.muted,
+        );
+        // The census map (CLAUDE's voice 18): the section, the
+        // legend, the row, the box, the text column with its two
+        // lines.
+        crate::finestra::registro::registra(&format!("{base}.5.2"), rett_riga);
+        crate::finestra::registro::registra(&format!("{base}.5.2.1"), rett_casella);
+        let largo_testi = rett_riga.right() - (rett_riga.left() + 28.0);
+        crate::finestra::registro::registra(
+            &format!("{base}.5.2.2"),
+            egui::Rect::from_min_size(
+                egui::pos2(rett_riga.left() + 28.0, rett_riga.top()),
+                egui::vec2(largo_testi, 33.0),
+            ),
+        );
+        crate::finestra::registro::registra(
+            &format!("{base}.5.2.2.1"),
+            egui::Rect::from_min_size(
+                egui::pos2(rett_riga.left() + 28.0, rett_riga.top()),
+                egui::vec2(largo_testi, 16.0),
+            ),
+        );
+        crate::finestra::registro::registra(
+            &format!("{base}.5.2.2.2"),
+            egui::Rect::from_min_size(
+                egui::pos2(rett_riga.left() + 28.0, rett_riga.top() + 18.0),
+                egui::vec2(largo_testi, 15.0),
+            ),
+        );
+        crate::finestra::registro::registra(
+            &format!("{base}.5"),
+            egui::Rect::from_min_size(egui::pos2(origine.x, y_sorgenti), egui::vec2(largo, 58.0)),
         );
     }
 

@@ -1,4 +1,4 @@
-hash a2c014d7bce3de5b
+hash 8490631fd31949f2
 mesh 5
-vertici 6074
-indici 22164
+vertici 6086
+indici 22212

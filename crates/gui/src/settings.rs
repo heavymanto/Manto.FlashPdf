@@ -150,6 +150,12 @@ pub struct Settings {
     /// Whether the destination folder is cleared first (default off;
     /// the Recycle Bin move is RB-1's sibling, ADR-0020 territory).
     pub clear_destination_first: bool,
+    /// Whether folder adds include the subfolders (CLAUDE's voice 18,
+    /// default on): ONE value for the whole app - the drop-zone
+    /// checkbox of step 1 and the Sources checkbox of the Options
+    /// panel speak it. It rules the NEXT adds only; the list on the
+    /// screen never rescans.
+    pub subfolders: bool,
     /// Whether the view-switch toast was already seen once.
     pub seen_view_switch_toast: bool,
 }
@@ -173,6 +179,7 @@ impl Settings {
         destination: Destinazione::StessaCartella,
         overwrite_existing: true,
         clear_destination_first: false,
+        subfolders: true,
         seen_view_switch_toast: false,
     };
 
@@ -241,6 +248,9 @@ impl Settings {
                     settings.clear_destination_first =
                         on_off(value, settings.clear_destination_first);
                 }
+                "subfolders" => {
+                    settings.subfolders = on_off(value, settings.subfolders);
+                }
                 "toast" => {
                     settings.seen_view_switch_toast =
                         on_off(value, settings.seen_view_switch_toast);
@@ -270,6 +280,7 @@ impl Settings {
              destination={}\n\
              overwrite={}\n\
              clear={}\n\
+             subfolders={}\n\
              toast={}\n",
             self.lang.code(),
             self.tint.code(),
@@ -278,6 +289,7 @@ impl Settings {
             self.destination.riga(),
             on_off_code(self.overwrite_existing),
             on_off_code(self.clear_destination_first),
+            on_off_code(self.subfolders),
             on_off_code(self.seen_view_switch_toast),
         )
     }

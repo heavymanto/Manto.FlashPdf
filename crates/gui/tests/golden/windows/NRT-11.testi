@@ -21,7 +21,7 @@
 973.03 101.00 3.9
 1016.38 109.00  ms
 973.03 135.00 14 with fallback
-975.00 200.50 Output
+975.00 200.50 Options
 975.00 235.00 Mode
 1014.00 271.50 One PDF per document
 1014.00 290.00 Keeps each file name
@@ -35,6 +35,9 @@
 1003.00 526.00 If off, files with the same name are skipped
 1003.00 568.00 Clear destination folder first
 1003.00 586.00 Old PDFs go to the Recycle Bin
+975.00 632.00 Sources
+1003.00 657.00 Include subfolders
+1003.00 675.00 Also for dropped folders
 73.00 203.00 Add documents
 227.97 203.00 Add folder
 341.94 203.50 All 1,248

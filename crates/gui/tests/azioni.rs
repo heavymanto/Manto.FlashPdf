@@ -241,7 +241,7 @@ fn the_action_row_and_the_output_panel_speak() {
         "Clear all",
         "Document",
         "Size",
-        "Output",
+        "Options",
         "One PDF per document",
         "One merged PDF",
         "Overwrite existing PDFs",

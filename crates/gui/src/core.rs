@@ -398,6 +398,13 @@ impl Session {
         self.options = options;
     }
 
+    /// The options the session currently wears (the doors read them
+    /// back - the tests ask the subfolders flag through the Finestra
+    /// door).
+    pub fn options(&self) -> SessionOptions {
+        self.options.clone()
+    }
+
     /// True when some folder row was scanned with a different
     /// pattern/recursion than the current options: the view is
     /// staler than the filter asks for, a refresh catches up.

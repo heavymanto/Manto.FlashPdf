@@ -390,6 +390,7 @@ fn the_persisted_preferences_wear_the_window() {
         destination: Destinazione::Cartella(Path::new(r"C:\Out").to_path_buf()),
         overwrite_existing: false,
         clear_destination_first: false,
+        subfolders: true,
         seen_view_switch_toast: true,
     });
     assert_eq!(f.tema(), ThemeId::Light, "the theme was worn");

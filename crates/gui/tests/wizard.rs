@@ -293,7 +293,7 @@ fn the_documents_move_the_wizard_to_the_review() {
         "Add more",
         "Clear all",
         "Drop more files or folders anywhere in this window",
-        "Output",
+        "Options",
         "One PDF per document",
         "One merged PDF",
         "Overwrite existing PDFs",
@@ -806,7 +806,7 @@ fn a_narrow_window_keeps_the_panel_beside() {
     let _ = giro_stretto(&mut f, &ctx);
     let out = giro_stretto(&mut f, &ctx);
     let testi = solo_testi(&out);
-    for atteso in ["1 document", "Document", "Output", "One PDF per document"] {
+    for atteso in ["1 document", "Document", "Options", "One PDF per document"] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
             "the narrow review carries {atteso:?}: {testi:?}"
@@ -827,7 +827,7 @@ fn a_narrow_window_keeps_the_panel_beside() {
                 if t.galley.text() == "Document" && documento.is_none() {
                     *documento = Some(rett);
                 }
-                if t.galley.text() == "Output" && uscita.is_none() {
+                if t.galley.text() == "Options" && uscita.is_none() {
                     *uscita = Some(rett);
                 }
             }

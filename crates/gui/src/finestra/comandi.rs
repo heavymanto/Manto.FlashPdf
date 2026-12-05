@@ -630,9 +630,13 @@ impl Finestra {
         self.aggiorna();
     }
 
-    /// Sets the recursive flag of folder adds (the checkbox door).
+    /// Sets the recursive flag of folder adds (the checkbox door):
+    /// ONE value for the whole app (CLAUDE's voice 18) - the
+    /// drop-zone checkbox of step 1 and the Sources checkbox of the
+    /// Options panel speak it, and it persists in settings. It rules
+    /// the NEXT adds only; the current list never rescans.
     pub fn imposta_ricorsivo(&mut self, ricorsivo: bool) {
-        self.ricorsivo = ricorsivo;
+        self.preferenze.subfolders = ricorsivo;
         self.applica_opzioni();
     }
 
@@ -815,7 +819,7 @@ impl Finestra {
             } else {
                 Some(filtro)
             },
-            recursive: self.ricorsivo,
+            recursive: self.preferenze.subfolders,
             existing: self.politica(),
         });
     }

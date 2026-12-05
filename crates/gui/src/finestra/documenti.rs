@@ -191,7 +191,7 @@ impl Finestra {
                     pittore.rect_filled(
                         r_box,
                         4.0,
-                        if self.ricorsivo {
+                        if self.preferenze.subfolders {
                             self.token.accent
                         } else {
                             self.token.field
@@ -203,7 +203,7 @@ impl Finestra {
                         egui::Stroke::new(1.0_f32, self.token.border),
                         egui::StrokeKind::Inside,
                     );
-                    if self.ricorsivo {
+                    if self.preferenze.subfolders {
                         tratto::spunta(
                             pittore,
                             egui::Rect::from_center_size(r_box.center(), egui::vec2(10.0, 10.0)),
@@ -217,7 +217,7 @@ impl Finestra {
                         self.token.muted,
                     );
                     if risposta_riga.clicked() {
-                        self.ricorsivo = !self.ricorsivo;
+                        self.imposta_ricorsivo(!self.preferenze.subfolders);
                         self.applica_opzioni();
                     }
                     crate::finestra::registro::registra("2.4", rett_riga);

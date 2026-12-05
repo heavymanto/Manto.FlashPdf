@@ -209,7 +209,7 @@ fn the_first_step_is_one_drop_zone_between_the_bars() {
     // toolbar and of the review never paint here (the step indicator
     // of the title bar legitimately says "Documents" - that is the
     // chrome, not the content).
-    for assente in ["Filter by name", "Add more", "Output", "Folder"] {
+    for assente in ["Filter by name", "Add more", "Options", "Folder"] {
         assert!(
             !testi_passo.iter().any(|(t, _, _)| t.contains(assente)),
             "the first step carries no {assente:?}: {:?}",
@@ -220,7 +220,7 @@ fn the_first_step_is_one_drop_zone_between_the_bars() {
 
 #[test]
 fn the_review_speaks_two_columns() {
-    // §5.2: the review is the list card on the left and the Output
+    // §5.2: the review is the list card on the left and the Options
     // panel on the right, both between the two bars.
     let d = Scratch::new("colonne");
     let alpha = d.docx("alpha.docx");
@@ -234,15 +234,15 @@ fn the_review_speaks_two_columns() {
     let testi_passo = testi(&out);
     let barra = riferimento_barra(&testi_passo);
     let (documento, _) = esatto(&testi_passo, "Document");
-    let (uscita, _) = esatto(&testi_passo, "Output");
+    let (opzioni, _) = esatto(&testi_passo, "Options");
     let (indietro, _) = esatto(&testi_passo, "Back");
     assert!(
-        documento.left() < uscita.left(),
-        "the list sits left of the Output panel ({} vs {})",
+        documento.left() < opzioni.left(),
+        "the list sits left of the Options panel ({} vs {})",
         documento.left(),
-        uscita.left()
+        opzioni.left()
     );
-    for (nome, rett) in [("the list", documento), ("the Output panel", uscita)] {
+    for (nome, rett) in [("the list", documento), ("the Options panel", opzioni)] {
         assert!(
             rett.top() > barra.bottom(),
             "{nome} sits below the title bar ({} vs {})",

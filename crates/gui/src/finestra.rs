@@ -305,8 +305,6 @@ pub struct Finestra {
     /// The name filter as typed (the session receives the trimmed
     /// text; the field keeps what the user sees).
     filtro: String,
-    /// Whether folder adds walk subdirectories.
-    ricorsivo: bool,
     /// Whether the output panel chose the merged PDF.
     unione: bool,
     /// Whether existing outputs are skipped (the collision policy of
@@ -524,7 +522,6 @@ impl Finestra {
             tema_applicato: None,
             fonti_pronti: false,
             filtro: String::new(),
-            ricorsivo: false,
             unione: false,
             salta_esistenti: false,
             in_corsa: false,

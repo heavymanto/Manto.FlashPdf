@@ -260,9 +260,28 @@ impl Catalog {
 
     // --- the Output panel and the bottom bar (UX04b, §5.2/§6.5) ---
 
-    /// The title of the Output panel.
+    /// The title of the Options panel (CLAUDE's voice 18: the panel
+    /// grew the Sources section, it is not only the output anymore).
     pub fn output_title(&self) -> &'static str {
-        self.pick("Output", "Uscita")
+        self.pick("Options", "Opzioni")
+    }
+
+    /// The Sources caption of the Options panel (CLAUDE's voice 18).
+    pub fn sources_title(&self) -> &'static str {
+        self.pick("Sources", "Origini")
+    }
+
+    /// The subfolders checkbox of the Sources section.
+    pub fn sources_subfolders(&self) -> &'static str {
+        self.pick("Include subfolders", "Includi le sottocartelle")
+    }
+
+    /// Its description.
+    pub fn sources_subfolders_desc(&self) -> &'static str {
+        self.pick(
+            "Also for dropped folders",
+            "Anche per le cartelle trascinate",
+        )
     }
 
     /// The Mode caption.

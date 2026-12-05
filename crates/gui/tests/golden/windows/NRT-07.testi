@@ -1,5 +1,5 @@
 48.00 48.00 CLEAR FLAG - SAME FOLDER AS SOURCE
-69.00 98.50 Output
+69.00 98.50 Options
 69.00 135.00 Destination
 82.00 171.00 Same folder as each document
 318.38 171.50 Choose…
@@ -12,7 +12,7 @@
 520.33 309.83 Same documents, different view. Switch back anytime.
 858.66 48.00 ABOUT - OPENS FROM THE LOGO
 933.66 102.50 MantoFlashPdf
-933.66 123.00 Version 0.9.12
+933.66 123.00 Version 0.9.13
 881.66 161.50 Converts Word documents to PDF locally, with a Rust engine built for large batches.
 894.66 226.00 License
 1137.13 226.00 AGPL-3.0

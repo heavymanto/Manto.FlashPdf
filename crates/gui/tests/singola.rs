@@ -523,7 +523,7 @@ fn the_output_panel_speaks_on_the_right() {
     let out = largo(&mut f, &ctx);
     let testi = solo_testi(&out);
     for atteso in [
-        "Output",
+        "Options",
         "Mode",
         "One PDF per document",
         "Keeps each file name",
@@ -536,13 +536,17 @@ fn the_output_panel_speaks_on_the_right() {
         "Overwrite existing PDFs",
         "If off, files with the same name are skipped",
         "Clear destination folder first",
+        // CLAUDE's voice 18: the Sources section closes the panel.
+        "Sources",
+        "Include subfolders",
+        "Also for dropped folders",
         // §8.1/light-07: next to the documents the DESCRIPTION gives
         // way to the info note (the oracle follows the mockup).
         "Not available when PDFs are saved next to their documents.",
     ] {
         assert!(
             testi.iter().any(|t| t.contains(atteso)),
-            "the Output panel carries {atteso:?}: {testi:?}"
+            "the Options panel carries {atteso:?}: {testi:?}"
         );
     }
     // The separate destination brings the description BACK (the
