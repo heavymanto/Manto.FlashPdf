@@ -5,6 +5,47 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-06
+
+The quality release: the converter's fidelity on hard documents, and
+the guaranteed font bundle.
+
+### Added
+
+- **The guaranteed OFL font bundle ships with every package**
+  (ADR-0021): Carlito, Caladea and Liberation (Regular, Bold, Italic,
+  BoldItalic each) pinned to the exact versions the quality gates ran
+  on, plus OpenSymbol — as a `fonts\` folder next to the executables.
+  A machine without the right fonts keeps the certified layout
+  fidelity instead of falling back to unrelated metrics.
+- The campaign engines (this release carries hundreds of measured
+  fidelity fixes): field-driven tables of contents, conditional table
+  formatting (band shading, header and first-column emphasis, the
+  suppressed inner rules), embedded fonts (`.odttf` deobfuscation),
+  page-number restarts, continuous section breaks, text wrapping
+  around anchored images, revision marks, and the table splitting
+  laws — a row that fits the page now splits exactly where the
+  reference splits it, empty continuation slot included.
+
+### Fixed
+
+- The long-document family: page counts now follow the reference
+  (the table split thresholds — the trailing spacing, the border
+  band, the empty-cell exception — measured to the twip on the
+  reference output).
+- The window program keeps its DPI manifest (0.9.1) and gains the
+  resizable columns, the drag reordering and the live search the
+  development line built since.
+
+### Notes
+
+- The sample-files.com campaign closes at 100% of its measurable
+  documents in class A or B (0 documents failing, 1 outside the
+  measurement: a tracked-changes file the reference itself cannot
+  load — this converter processes it).
+- The full license text of the SIL Open Font License 1.1 ships in
+  the package's `fonts\` folder.
+
 ## [0.9.2] - 2026-12-04
 
 The multi-platform release (the Manto.RustPad packaging pattern):
