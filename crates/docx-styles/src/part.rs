@@ -541,6 +541,12 @@ fn parse_tblstylepr(
                 "w:tcPr" => {
                     parse_cond_tcpr(scanner, conditional, kind.as_deref(), element_empty)?;
                 }
+                // C5b: the condition's run properties (bold, color)
+                // underlay the cell runs of the rows/columns the
+                // look selects.
+                "w:rPr" => {
+                    parse_cond_rpr(scanner, conditional, kind.as_deref(), element_empty)?;
+                }
                 _ => scanner.skip_content(element_empty)?,
             },
             Event::End(element) if element.name().as_ref() == "w:tblStylePr" => return Ok(()),
@@ -548,6 +554,62 @@ fn parse_tblstylepr(
             _ => {}
         }
     }
+}
+
+/// The `w:rPr` of one conditional block (C5b): bold and color.
+fn parse_cond_rpr(
+    scanner: &mut Scanner<'_>,
+    conditional: &mut crate::resolver::TableConditional,
+    kind: Option<&str>,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    let mut bold = None;
+    let mut color = None;
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
+                "w:b" => {
+                    let on = on_off(scanner, &element)?;
+                    bold = Some(on);
+                    scanner.skip_content(element_empty)?;
+                }
+                "w:color" => {
+                    let val = attribute(scanner, &element, "w:val")?;
+                    color = val.as_deref().and_then(rgb);
+                    scanner.skip_content(element_empty)?;
+                }
+                _ => scanner.skip_content(element_empty)?,
+            },
+            Event::End(element) if element.name().as_ref() == "w:rPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    if let Some(kind) = kind {
+        let slot = match kind {
+            "firstRow" => &mut conditional.first_row,
+            "lastRow" => &mut conditional.last_row,
+            "firstCol" => &mut conditional.first_col,
+            "lastCol" => &mut conditional.last_col,
+            "band1Horz" => &mut conditional.band1_horz,
+            "band2Horz" => &mut conditional.band2_horz,
+            "band1Vert" => &mut conditional.band1_vert,
+            "band2Vert" => &mut conditional.band2_vert,
+            _ => return Ok(()),
+        };
+        if bold.is_some() {
+            slot.bold = bold;
+        }
+        if color.is_some() {
+            slot.color = color;
+        }
+    }
+    Ok(())
 }
 
 /// The `w:tcPr` of one conditional block (C5a): the `w:shd` fill.
@@ -583,7 +645,7 @@ fn parse_cond_tcpr(
                                 continue;
                             }
                         };
-                        *slot = Some(color);
+                        slot.shd = Some(color);
                     }
                     scanner.skip_content(element_empty)?;
                 } else {

@@ -112,38 +112,50 @@ pub struct TableResolution {
     pub cell_margins: CellMargins,
     pub indent: Option<Twips>,
     /// The conditional formats of the style chain (DOCX-NEW2 causa
-    /// C5a, laws L-BAND1..3): the `w:tblStylePr` fills per
+    /// C5a/C5b, laws L-BAND1..3): the `w:tblStylePr` blocks per
     /// condition - the closest style of the chain declaring a
     /// condition wins it. The table's `w:tblLook` (I-02) selects
     /// which conditions apply; a resolution without conditional
-    /// formats carries all-`None`.
+    /// formats carries all-empty props.
     pub conditional: TableConditional,
 }
 
-/// The conditional formats of a table style (I-03, DOCX-NEW2 causa
-/// C5a): one slot per `w:tblStylePr` condition, each carrying the
-/// cell fill (`w:shd`) the condition declares. `None` = the
-/// condition is not declared by the style (the look selecting it
-/// changes nothing). The borders and run properties of the
-/// conditional blocks are C5b/C5c territory.
+/// The run properties one `w:tblStylePr` condition declares (C5b):
+/// they underlay the cell runs of the rows/columns the look
+/// selects - the paragraph-style chain and the direct properties
+/// win (Word's precedence).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TableCondProps {
+    /// The cell fill (`w:tcPr/w:shd`, C5a).
+    pub shd: Option<Color>,
+    /// `w:b` of the condition's `w:rPr`.
+    pub bold: Option<bool>,
+    /// `w:color` of the condition's `w:rPr`.
+    pub color: Option<Color>,
+}
+
+/// The conditional formats of a table style (I-03, DOCX-NEW2 cause
+/// C5a/C5b): one slot per `w:tblStylePr` condition. Default props =
+/// the condition is not declared (the look selecting it changes
+/// nothing).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TableConditional {
     /// `w:tblStylePr w:type="firstRow"`.
-    pub first_row: Option<Color>,
+    pub first_row: TableCondProps,
     /// `w:tblStylePr w:type="lastRow"`.
-    pub last_row: Option<Color>,
+    pub last_row: TableCondProps,
     /// `w:tblStylePr w:type="firstCol"`.
-    pub first_col: Option<Color>,
+    pub first_col: TableCondProps,
     /// `w:tblStylePr w:type="lastCol"`.
-    pub last_col: Option<Color>,
+    pub last_col: TableCondProps,
     /// `w:tblStylePr w:type="band1Horz"`.
-    pub band1_horz: Option<Color>,
+    pub band1_horz: TableCondProps,
     /// `w:tblStylePr w:type="band2Horz"`.
-    pub band2_horz: Option<Color>,
+    pub band2_horz: TableCondProps,
     /// `w:tblStylePr w:type="band1Vert"`.
-    pub band1_vert: Option<Color>,
+    pub band1_vert: TableCondProps,
     /// `w:tblStylePr w:type="band2Vert"`.
-    pub band2_vert: Option<Color>,
+    pub band2_vert: TableCondProps,
 }
 
 /// The resolved cell margins of a table (T17b/T28j): the four
@@ -465,6 +477,45 @@ impl Styles {
                 None => self.overlay_default_character(&mut cascade),
                 Some(entry) => match entry.style_type {
                     // D4: ignored, the note is already in the report.
+                    StyleType::Table | StyleType::Numbering => {}
+                    StyleType::Paragraph | StyleType::Character => {
+                        cascade.overlay(&entry.char_overlay)
+                    }
+                },
+            },
+        }
+        cascade.finish(&run.props, &self.theme)
+    }
+
+    /// The effective run properties inside a table cell under a
+    /// conditional format (C5b, I-03 amendment): docDefaults, the
+    /// condition's `w:rPr` (the underlay), the paragraph-style
+    /// chain, the character style and the direct properties - Word's
+    /// precedence, the conditional losing to everything above it.
+    /// Mirrors [`Styles::resolve_run`] with one extra layer.
+    pub fn resolve_cell_run(
+        &self,
+        cond: &TableCondProps,
+        paragraph: &Paragraph,
+        run: &Run,
+    ) -> RunProps {
+        let mut cascade = self.base_run.clone();
+        // The conditional underlay (C5b): only what the condition
+        // declares, below the paragraph chain.
+        if let Some(bold) = cond.bold {
+            cascade.bold = Some(bold);
+        }
+        if let Some(color) = cond.color {
+            cascade.color = Some(color);
+        }
+        if let Some(entry) = self.paragraph_entry(paragraph.style_id.as_deref()) {
+            cascade.overlay(&entry.run_base);
+        }
+        match run.style_id.as_deref() {
+            None => self.overlay_default_character(&mut cascade),
+            Some(id) => match self.entries.get(id) {
+                None => self.overlay_default_character(&mut cascade),
+                Some(entry) => match entry.style_type {
                     StyleType::Table | StyleType::Numbering => {}
                     StyleType::Paragraph | StyleType::Character => {
                         cascade.overlay(&entry.char_overlay)

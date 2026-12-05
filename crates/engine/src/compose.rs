@@ -1819,6 +1819,7 @@ pub(crate) fn compose_document(
                 // generator writes 14, so the corpus never fires it).
                 justify_compression: resolved.alignment == Some(Alignment::Justify)
                     && document.compatibility_mode.is_some_and(|mode| mode >= 15),
+                cond_run: Default::default(),
             };
 
             // T16c/T28i: the numbering of this paragraph - the
@@ -3744,6 +3745,7 @@ fn compose_note_flow(
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
             justify_compression: false,
+            cond_run: Default::default(),
         };
 
         let mut flow_lines: Vec<LineFlow> = Vec::new();
@@ -4611,6 +4613,7 @@ fn compose_hf_lines(
             box_width_tw: thread.width_tw,
             width_pt: thread.width_pt,
             justify_compression: false,
+            cond_run: Default::default(),
         };
 
         // T27b: a math zone in a part does not compose (the T27a
@@ -5230,6 +5233,12 @@ struct CellContext<'a, 'i, 'c> {
     /// one composition while the services themselves borrow the
     /// walk ('c - the inner lifetime is invariant, `&'c mut`).
     images: &'i mut CellImages<'c>,
+    /// C5b: the conditional run props of the cell being composed -
+    /// the row condition (firstRow/lastRow/band) merged with the
+    /// column condition (firstCol/lastCol) the `w:tblLook` selects.
+    /// Default (all-empty) = no conditional, the ordinary
+    /// resolution.
+    cond_run: docx_styles::TableCondProps,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -5377,19 +5386,19 @@ fn compose_table(
     let conditional = resolution.conditional;
     let row_shd = |ri: usize, row_last: bool| -> Option<docx_model::Color> {
         if look.first_row && ri == 0 {
-            return conditional.first_row;
+            return conditional.first_row.shd;
         }
-        if look.last_row && row_last && conditional.last_row.is_some() {
-            return conditional.last_row;
+        if look.last_row && row_last && conditional.last_row.shd.is_some() {
+            return conditional.last_row.shd;
         }
         if look.no_h_band {
             return None;
         }
         let band = ri - usize::from(look.first_row);
         if band.is_multiple_of(2) {
-            conditional.band1_horz
+            conditional.band1_horz.shd
         } else {
-            conditional.band2_horz
+            conditional.band2_horz.shd
         }
     };
     let mut rows = Vec::with_capacity(row_count);
@@ -5463,6 +5472,39 @@ fn compose_table(
                     blocks: Vec::new(),
                 }
             } else {
+                // C5b: the conditional run props of this cell - the
+                // ROW condition (firstRow/lastRow/band) merged with
+                // the COLUMN condition (firstCol/lastCol) the look
+                // selects; a column conflict wins (declared lacuna,
+                // zero instances in the park).
+                let row_cond = if look.first_row && ri == 0 {
+                    conditional.first_row
+                } else if look.last_row && row_last {
+                    conditional.last_row
+                } else if !look.no_h_band {
+                    let band = ri - usize::from(look.first_row);
+                    if band.is_multiple_of(2) {
+                        conditional.band1_horz
+                    } else {
+                        conditional.band2_horz
+                    }
+                } else {
+                    docx_styles::TableCondProps::default()
+                };
+                let col_cond = if look.first_col && col_first {
+                    conditional.first_col
+                } else if look.last_col && col_last {
+                    conditional.last_col
+                } else {
+                    docx_styles::TableCondProps::default()
+                };
+                let mut cond_run = row_cond;
+                if col_cond.bold.is_some() {
+                    cond_run.bold = col_cond.bold;
+                }
+                if col_cond.color.is_some() {
+                    cond_run.color = col_cond.color;
+                }
                 let (paragraphs, blocks) = compose_cell_blocks(
                     table,
                     cell,
@@ -5475,6 +5517,7 @@ fn compose_table(
                         values,
                         math_names,
                         images,
+                        cond_run,
                     },
                     section,
                     start_tw,
@@ -5942,6 +5985,7 @@ fn compose_cell_paragraph(
         box_width_tw: thread.width_tw,
         width_pt: thread.width_pt,
         justify_compression: false,
+        cond_run: ctx.cond_run,
     };
 
     let fonts = &mut *ctx.fonts;
@@ -6455,6 +6499,11 @@ struct Walk<'a> {
     /// and cell threads stay natural (declared scope: the measured
     /// letters' law; zero instances elsewhere).
     justify_compression: bool,
+    /// C5b: the conditional run props of the table-style condition
+    /// the cell's position selects (`w:tblLook` + the row/column
+    /// conditions). All-empty on every non-cell paragraph - the
+    /// ordinary resolution. `Copy`, no extra lifetime.
+    cond_run: docx_styles::TableCondProps,
 }
 
 /// L-PALETTE (DOCX-NEW causa 19): the tracked-change mark of a run -
@@ -6537,7 +6586,18 @@ impl Walk<'_> {
             if chunk.text.is_empty() {
                 continue;
             }
-            let props = self.styles.resolve_run(self.paragraph, chunk.run);
+            let props = match self.cond_run {
+                docx_styles::TableCondProps {
+                    bold: None,
+                    color: None,
+                    ..
+                } => self.styles.resolve_run(self.paragraph, chunk.run),
+                // C5b: the cell sits on a conditional row/column -
+                // the condition's rPr underlays the resolution.
+                cond => self
+                    .styles
+                    .resolve_cell_run(&cond, self.paragraph, chunk.run),
+            };
             // Causa 19 (REVISIONI-MARCHE): a run parsed inside a
             // tracked-change wrapper paints in the mark color and
             // carries its stroke pattern.

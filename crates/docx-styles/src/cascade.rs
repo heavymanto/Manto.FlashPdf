@@ -279,8 +279,16 @@ impl CascadeTable {
                 &higher.conditional.band2_vert,
             ),
         ] {
-            if theirs.is_some() {
-                *mine = *theirs;
+            // C5a/C5b: the conditional props, per condition
+            // nearest-wins (each declared field).
+            if theirs.shd.is_some() {
+                mine.shd = theirs.shd;
+            }
+            if theirs.bold.is_some() {
+                mine.bold = theirs.bold;
+            }
+            if theirs.color.is_some() {
+                mine.color = theirs.color;
             }
         }
     }

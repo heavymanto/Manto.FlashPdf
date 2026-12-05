@@ -676,12 +676,17 @@ fn os2_table(spec: &FaceSpec) -> Vec<u8> {
     // T27b: the italic face declares its style (fsSelection bit 0,
     // the production `is_italic` read); the regular face keeps the
     // plain bit, so the legacy fixtures stay byte-identical.
+    // C5b: the BOLD face declares its style too (fsSelection bit 5,
+    // the production `is_bold` read, plus weight 700) - the
+    // conditional-run tests need a selectable bold face.
     let selection: u16 = if spec.subfamily.eq_ignore_ascii_case("italic") {
         1
+    } else if spec.subfamily.eq_ignore_ascii_case("bold") {
+        1 << 5
     } else {
         1 << 6
     };
-    b.u16(selection); // selection: italic / regular
+    b.u16(selection); // selection: italic / bold / regular
     b.u16(0x20); // first char index
     b.u16(0x7E); // last char index
     b.i16(730); // typo ascender

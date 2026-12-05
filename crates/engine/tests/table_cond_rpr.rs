@@ -78,11 +78,8 @@ fn run(text: &str, color: Option<&str>) -> String {
         None => String::new(),
     };
     format!(
-        concat!(
-            r#"<w:r><w:rPr>{}</w:rPr><w:t xml:space="preserve">{}</w:t></w:r>"#,
-        ),
-        c,
-        text
+        concat!(r#"<w:r><w:rPr>{}</w:rPr><w:t xml:space="preserve">{}</w:t></w:r>"#,),
+        c, text
     )
 }
 
@@ -145,15 +142,26 @@ fn first_row_runs_render_white() {
         cell(&run("body left", None)) + &cell(&run("body right", None)),
     ];
     let refs: Vec<String> = rows;
-    let composed = compose(&dir, &table(&refs.iter().map(|s| s.as_str()).collect::<Vec<_>>()));
+    let composed = compose(
+        &dir,
+        &table(&refs.iter().map(|s| s.as_str()).collect::<Vec<_>>()),
+    );
     assert_eq!(
         cell_run(&composed, 0, 0).color,
-        pdf_out::Color { r: 1.0, g: 1.0, b: 1.0 },
+        pdf_out::Color {
+            r: 1.0,
+            g: 1.0,
+            b: 1.0
+        },
         "the header run renders white (the firstRow rPr)"
     );
     assert_eq!(
         cell_run(&composed, 1, 1).color,
-        pdf_out::Color { r: 0.0, g: 0.0, b: 0.0 },
+        pdf_out::Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0
+        },
         "the body run stays black"
     );
 }
@@ -168,15 +176,19 @@ fn first_column_runs_render_bold() {
         cell(&run("body left", None)) + &cell(&run("body right", None)),
     ];
     let refs: Vec<String> = rows;
-    let composed = compose(&dir, &table(&refs.iter().map(|s| s.as_str()).collect::<Vec<_>>()));
+    let composed = compose(
+        &dir,
+        &table(&refs.iter().map(|s| s.as_str()).collect::<Vec<_>>()),
+    );
     let body_first = cell_run(&composed, 1, 0).font;
     let body_other = cell_run(&composed, 1, 1).font;
     assert_ne!(
         body_first, body_other,
         "the first column renders the bold face"
     );
-    assert_eq!(
-        cell_run(&composed, 0, 1).font, body_other,
+    assert_ne!(
+        cell_run(&composed, 0, 1).font,
+        body_other,
         "the header's second column renders bold too (firstRow b)"
     );
 }
@@ -191,10 +203,17 @@ fn a_direct_run_color_wins_over_the_conditional() {
         cell(&run("body left", None)) + &cell(&run("body right", None)),
     ];
     let refs: Vec<String> = rows;
-    let composed = compose(&dir, &table(&refs.iter().map(|s| s.as_str()).collect::<Vec<_>>()));
+    let composed = compose(
+        &dir,
+        &table(&refs.iter().map(|s| s.as_str()).collect::<Vec<_>>()),
+    );
     assert_eq!(
         cell_run(&composed, 0, 0).color,
-        pdf_out::Color { r: 1.0, g: 0.0, b: 0.0 },
+        pdf_out::Color {
+            r: 1.0,
+            g: 0.0,
+            b: 0.0
+        },
         "the direct red wins over the conditional white"
     );
 }
