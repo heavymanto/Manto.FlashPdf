@@ -125,6 +125,7 @@ fn row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
+        has_empty_cell: false,
     }
 }
 
@@ -206,6 +207,7 @@ fn center_under_atleast_reads_the_declared_box() {
         border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
+        has_empty_cell: false,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2060]);
@@ -226,6 +228,7 @@ fn center_rounds_the_offset_down() {
         border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
+        has_empty_cell: false,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2060]);
@@ -245,6 +248,7 @@ fn bottom_attests_to_the_stack_box_floor() {
         border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
+        has_empty_cell: false,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2910]);
@@ -270,6 +274,7 @@ fn margins_do_not_enter_the_centering_box() {
         border_bottom_tw: 10,
         margin_top_tw: 200,
         margin_bottom_tw: 200,
+        has_empty_cell: false,
     }])]));
     let placed = &pages[0].tables[0].rows[0];
     assert_eq!(cell_baselines(placed, 0), vec![2260]);
@@ -302,6 +307,7 @@ fn the_cell_hosting_a_table_does_not_center() {
             border_bottom_tw: 10,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
+            has_empty_cell: false,
         }],
         nested: Some(NestedGeometry {
             left_rel_tw: 108,

@@ -1476,9 +1476,20 @@ fn place_row_lines(
                         // `w:spacing w:after` NEVER gates the line
                         // placement - it gates the SPLIT decision
                         // (the `trailing_split` return at the end).
-                        // The corpus cells carry after=0 by style -
-                        // the two readings coincide, byte-immune.
-                        let fit_bottom_line = baseline + descent_tw(&eff);
+                        // The EMPTY-CELL exception keeps the old
+                        // reading scoped: a row with a text-less
+                        // cell counts the after here too and moves
+                        // whole (the measured A/B bisect, the real
+                        // 4.3's DDR5 row). The corpus cells carry
+                        // after=0 by style - both readings coincide,
+                        // byte-immune.
+                        let fit_bottom_line = baseline
+                            + descent_tw(&eff)
+                            + if row.has_empty_cell && cl + 1 == para.lines.len() {
+                                para.spacing_after_tw.max(0)
+                            } else {
+                                0
+                            };
                         if !slot && fit_bottom_line > bottom && !(page_empty && lines.is_empty()) {
                             return RowPlacement {
                                 lines,
@@ -1640,8 +1651,11 @@ fn place_row_lines(
     // SPLITS - the lines stay as a fragment whose geometry ends
     // at the deepest line (the after does not ride the fragment:
     // it lives in the empty-slot continuation the walk opens on
-    // the next page).
-    let trailing_split = !slot && !lines.is_empty() && !bypassed && content_bottom > bottom;
+    // the next page). The EMPTY-CELL exception: a row carrying a
+    // cell with no text never splits - it moves whole (the
+    // measured A/B bisect, the real 4.3's DDR5 row).
+    let trailing_split =
+        !slot && !lines.is_empty() && !bypassed && !row.has_empty_cell && content_bottom > bottom;
     RowPlacement {
         lines,
         nested,

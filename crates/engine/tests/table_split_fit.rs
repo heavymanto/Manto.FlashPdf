@@ -350,8 +350,8 @@ fn an_empty_cell_blocks_the_split_the_row_moves_whole() {
         .expect("row 4 follows on page 1");
     assert_eq!(
         row4,
-        896 + 220 + 200 + 176,
-        "row 4 anchors below the moved row (the full row height)"
+        896 + 44 + 200 + 176,
+        "row 4 anchors below the moved row (its baseline + descent + after)"
     );
 }
 

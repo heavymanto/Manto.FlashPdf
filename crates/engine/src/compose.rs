@@ -5763,6 +5763,17 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 border_bottom_tw: row.border_bottom_tw,
                 margin_top_tw: row.margin_top_tw,
                 margin_bottom_tw: row.margin_bottom_tw,
+                // LARGE (law L-SPLIT-CONT): the empty-cell exception
+                // - a row with a text-less cell keeps the OLD
+                // semantics (the pre-L-SPLIT-CONT reading, restored
+                // scoped: the measured A/B bisect): the trailing
+                // after gates the LINE placement too, so the row
+                // moves whole and never splits.
+                has_empty_cell: row.cells.iter().any(|cell| {
+                    cell.paragraphs
+                        .iter()
+                        .all(|p| p.lines.iter().all(|l| l.glyphs.is_empty()))
+                }),
                 cells: row
                     .cells
                     .iter()

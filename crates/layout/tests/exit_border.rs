@@ -126,6 +126,7 @@ fn row(band: i32) -> TableRowFlow {
         border_bottom_tw: band,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
+        has_empty_cell: false,
     }
 }
 
@@ -222,6 +223,7 @@ fn nested_host_doc() -> Document {
             border_bottom_tw: 10,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
+            has_empty_cell: false,
         }],
         nested: Some(layout::NestedGeometry {
             left_rel_tw: 108,
@@ -251,6 +253,7 @@ fn nested_host_doc() -> Document {
             border_bottom_tw: 0,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
+            has_empty_cell: false,
         }],
         nested: None,
     };

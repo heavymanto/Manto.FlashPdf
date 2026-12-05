@@ -127,6 +127,14 @@ pub struct TableRowFlow {
     /// The row's aggregated bottom margin (T28k law L6): the row's
     /// content bottom includes it.
     pub margin_bottom_tw: i32,
+    /// LARGE (law L-SPLIT-CONT, the empty-cell exception - measured
+    /// with the A/B bisect on the LO golden, ratifica differita):
+    /// whether the row contains a cell with NO text (every
+    /// paragraph of the cell empty). Such a row never splits at the
+    /// trailing-after boundary - it moves whole to the next page
+    /// (the real 4.3's DDR5 row with its empty fourth cell; a text
+    /// paragraph followed by an empty one does NOT trigger this).
+    pub has_empty_cell: bool,
 }
 
 /// One table cell (I-06 amendment, T17d): its composed paragraphs. A

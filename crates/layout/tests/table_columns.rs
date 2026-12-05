@@ -99,6 +99,7 @@ fn text_row() -> TableRowFlow {
         border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
+        has_empty_cell: false,
     }
 }
 
