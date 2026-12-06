@@ -119,16 +119,62 @@ pub(crate) fn fold(family: &str) -> String {
     family.trim().to_lowercase()
 }
 
-/// The canonical Windows font directories (R-10 par. 4.1): the
-/// machine fonts always, the per-user directory only when it exists.
+/// The canonical system font directories (R-10 par. 4.1; F1 of the
+/// macOS/Linux port, 6 dic): Windows keeps its two, macOS speaks
+/// its three, Linux its four. The order is the cascade order -
+/// fixed per platform, deterministic (R-10 par. 4.8); a directory
+/// that does not exist simply does not ride the cascade (the scan
+/// notes it, never errors).
 pub(crate) fn system_font_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    let windir = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
-    dirs.push(PathBuf::from(windir).join("Fonts"));
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let dir = PathBuf::from(local).join(r"Microsoft\Windows\Fonts");
-        if dir.is_dir() {
-            dirs.push(dir);
+    #[cfg(windows)]
+    {
+        let windir = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+        dirs.push(PathBuf::from(windir).join("Fonts"));
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let dir = PathBuf::from(local).join(r"Microsoft\Windows\Fonts");
+            if dir.is_dir() {
+                dirs.push(dir);
+            }
+        }
+    }
+    // macOS (F1): the system fonts always (it is the platform's
+    // core), the local library and the user library when they
+    // exist.
+    #[cfg(target_os = "macos")]
+    {
+        dirs.push(PathBuf::from("/System/Library/Fonts"));
+        let local = PathBuf::from("/Library/Fonts");
+        if local.is_dir() {
+            dirs.push(local);
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let user = PathBuf::from(home).join("Library/Fonts");
+            if user.is_dir() {
+                dirs.push(user);
+            }
+        }
+    }
+    // Linux (F1): the distro directories first, then the user ones
+    // (the XDG state directory and the legacy dotdir, both
+    // optional).
+    #[cfg(target_os = "linux")]
+    {
+        dirs.push(PathBuf::from("/usr/share/fonts"));
+        let local = PathBuf::from("/usr/local/share/fonts");
+        if local.is_dir() {
+            dirs.push(local);
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            let xdg = home.join(".local/share/fonts");
+            if xdg.is_dir() {
+                dirs.push(xdg);
+            }
+            let legacy = home.join(".fonts");
+            if legacy.is_dir() {
+                dirs.push(legacy);
+            }
         }
     }
     dirs
@@ -436,4 +482,38 @@ fn register(source: &mut Source, family: &str, face_index: usize, primary: bool)
                 vec![face_index]
             },
         });
+}
+
+#[cfg(test)]
+mod system_dirs_tests {
+    use super::*;
+
+    /// F1 of the port: every platform speaks its core directory
+    /// first, and only the directories that exist ride the cascade.
+    #[test]
+    fn the_first_system_dir_is_the_platform_core() {
+        let dirs = system_font_dirs();
+        #[cfg(windows)]
+        assert!(
+            dirs.first().is_some_and(|d| d.ends_with("Fonts")),
+            "the WINDIR Fonts directory leads, got {dirs:?}"
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(dirs.first(), Some(&PathBuf::from("/System/Library/Fonts")));
+        #[cfg(target_os = "linux")]
+        assert_eq!(dirs.first(), Some(&PathBuf::from("/usr/share/fonts")));
+    }
+
+    /// The optional Linux directories appear exactly when they
+    /// exist (the XDG state directory and the legacy dotdir).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_optional_dirs_ride_only_when_they_exist() {
+        let dirs = system_font_dirs();
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        let xdg = home.join(".local/share/fonts");
+        assert_eq!(dirs.contains(&xdg), xdg.is_dir());
+        let legacy = home.join(".fonts");
+        assert_eq!(dirs.contains(&legacy), legacy.is_dir());
+    }
 }
