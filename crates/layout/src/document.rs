@@ -3839,6 +3839,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         current.len() == column.start || page_only_header,
                         cursor,
                     );
+                    if std::env::var("MCP_DEBUG_C3C").is_ok() {
+                        eprintln!(
+                            "C3C row ri={ri} active={active} b={b} content_top={content_top} \
+                             fit_bottom={fit_bottom} area_bottom={area_bottom} \
+                             remaining={:?} page_empty={} current_len={} col_start={} top_float={:?}",
+                            placement.remaining,
+                            current.len() == column.start,
+                            current.len(),
+                            column.start,
+                            top_float,
+                        );
+                    }
 
                     match placement.remaining {
                         None => {
