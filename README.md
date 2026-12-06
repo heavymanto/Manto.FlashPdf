@@ -14,6 +14,7 @@
         <a href="#download">Download</a> ·
         <a href="docs/MANUAL.md">Manual</a> ·
         <a href="#building-from-source">Building from source</a> ·
+        <a href="#other-projects">Other projects</a> ·
         <a href="README.it.md">Italiano</a>
       </p>
     </td>
@@ -202,24 +203,25 @@ Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and
 
 ## Roadmap
 
-**The document list in the window** — the next big one:
-
-- **Drag-and-drop ordering**: rows can be moved with the mouse. With **One merged PDF**, the list order is the page order of the final PDF.
-- **Sort by column**: clicking a header sorts by name, folder or size, ascending or descending.
-- **Resizable columns**: each column's width is set by dragging its edge, with a minimum width so that none disappears.
-- **An Options panel**: the output choices and the subfolder setting in one place, saved with your preferences.
+**The document list in the window** — **shipped in v0.9.17**: drag-and-drop ordering (with **One merged PDF**, the list order is the page order of the final PDF), every column sorts, resizable columns under the payer law, and the Options panel with the subfolders flag. The virtualized rows keep the list flat with thousands of files.
 
 **The command line everywhere**:
 
 - **A real font discovery on Linux and macOS**: today those builds see the bundled fonts (Carlito, Caladea, Liberation); the system fonts join them.
 - **The C interface of the DLL**: few functions, memory owned by the library, no panic across the boundary — the day it lands, the DLL rejoins the download page.
 
-**The window on Linux and macOS**: after the font work, the GUI follows.
+**The window on macOS**: today the window is a Windows program. The CI compiles it for macOS on every push (`cargo check` on an aarch64 runner), so the door stays open - **compiled by the CI, not tested on hardware** (the bench has no Mac). Everything else about the window on other systems is a later story.
 
 **Comfort**:
 
 - **External themes**: an optional file, like the language choice — a missing or broken file simply falls back to the built-in theme.
 - **Install scripts**: a command available from any folder, with optional file associations (no admin).
+
+## Other projects
+
+- [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad) — a log viewer for files that don't fit in RAM, written in Rust
+- [MantoFreeDisk](https://github.com/heavymanto/Manto.FreeDisk) — "Where did my disk space go?": the Rust disk-space analyzer
+- [MantoX](https://mantox.it) — the blog, and the person behind all of this
 
 ## License
 
@@ -227,4 +229,4 @@ Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and
 
 ---
 
-Written by [Manto](https://github.com/heavymanto). See also [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad).
+Written by [Manto](https://github.com/heavymanto).

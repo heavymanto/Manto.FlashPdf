@@ -1,4 +1,4 @@
-hash ce2a937546c5c61c
+hash 2cede896482887a0
 mesh 14
 vertici 13118
 indici 35682

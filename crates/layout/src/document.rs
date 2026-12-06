@@ -721,6 +721,10 @@ const SEPARATOR_LEFT_OFFSET_TW: i32 = 2;
 const SEPARATOR_WIDTH_TW: i32 = 2880;
 const SEPARATOR_THICKNESS_TW: i32 = 10;
 const SEPARATOR_GAP_TW: i32 = 104;
+
+/// The page-count backstop (the 6 dic 2026 incident): see the guard
+/// at the top of the pagination walk.
+const MAX_PAGES: usize = 100_000;
 /// T31m (law L-SEPASCENT, ratifica differita): the separator
 /// paragraph renders at LibreOffice's built-in Footnote style -
 /// 10 pt of the default serif face, ascent 178 tw - whatever the
@@ -2633,6 +2637,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // keepNext retreat); 0 for a fresh block.
     let mut resume_line = 0usize;
     while bi < blocks.len() {
+        // The page-count backstop (the 6 dic 2026 incident: the
+        // page-taller row loop grew a conversion to 72,7 GB of
+        // pages): a pagination that never progresses must die as a
+        // TYPED ERROR, never as a memory exhaustion. One hundred
+        // thousand pages is beyond every document in the perimeter
+        // (the incident itself measured 2100+ pages for a 7-page
+        // document - the twins of that loop, whatever their shape,
+        // stop here).
+        if pages.len() >= MAX_PAGES {
+            return Err(LayoutError::InvalidDocument(format!(
+                "the document paginates beyond {MAX_PAGES} pages (a conversion may fail, never the machine)"
+            )));
+        }
         match blocks[bi] {
             FlowBlock::Paragraph(pi) => {
                 let mut li = resume_line;

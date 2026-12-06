@@ -172,17 +172,21 @@ impl Finestra {
                     }
                     crate::finestra::registro::registra("2.3", rett_porte);
                     ui.add_space(22.0);
-                    // The subfolders checkbox (census 2.4: a 16x16
-                    // box, 10 of gap, the label muted at 12.5 - our
-                    // Inter cut runs ~4% wider than the mockup's,
-                    // the size lands the census row of 271.16).
+                    // The subfolders checkbox (census 2.4): the
+                    // labelled-checkbox law, the same as the toolbar
+                    // flag (CLAUDE's TOLLERATO closure, 7 dic) - box
+                    // 16, gap 8, the label Inter 400 13 muted (the
+                    // census text attaches at +24). The old local
+                    // compensation (12.5 px at a gap of 20 landing
+                    // the census width) is dead: the door law
+                    // re-measures the label with our galley.
                     let gallea = galley_semplice(
                         ui,
                         self.tr.include_subfolders().to_owned(),
-                        egui::FontId::new(12.5, egui::FontFamily::Proportional),
+                        egui::FontId::new(13.0, egui::FontFamily::Proportional),
                         self.token.muted,
                     );
-                    let largo_riga = 16.0 + 20.0 + gallea.size().x;
+                    let largo_riga = 16.0 + 8.0 + gallea.size().x;
                     let (rett_riga, risposta_riga) =
                         ui.allocate_exact_size(egui::vec2(largo_riga, 16.0), egui::Sense::click());
                     let r_box =
@@ -211,7 +215,7 @@ impl Finestra {
                         );
                     }
                     pittore.testo_centrato_v(
-                        rett_riga.left() + 36.0,
+                        rett_riga.left() + 24.0,
                         rett_riga,
                         gallea,
                         self.token.muted,

@@ -14,6 +14,7 @@
         <a href="#download">Download</a> ·
         <a href="docs/MANUAL.it.md">Manuale</a> ·
         <a href="#compilare-dai-sorgenti">Compilare dai sorgenti</a> ·
+        <a href="#altri-progetti">Altri progetti</a> ·
         <a href="README.md">English</a>
       </p>
     </td>
@@ -203,24 +204,25 @@ Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e 
 
 ## Roadmap
 
-**L'elenco dei documenti nella finestra** — il prossimo progetto grande:
-
-- **Ordine a trascinamento**: le righe si spostano col mouse. Con **Un unico PDF unito** l'ordine dell'elenco è l'ordine delle pagine nel PDF finale.
-- **Ordinamento per colonna**: un clic sull'intestazione ordina per nome, cartella o dimensione, in senso crescente o decrescente.
-- **Colonne ridimensionabili**: la larghezza di ogni colonna si regola trascinandone il bordo, con una larghezza minima perché nessuna sparisca.
-- **Un pannello Options**: le scelte di output e l'opzione sottocartelle in un posto solo, salvate con le tue preferenze.
+**L'elenco dei documenti nella finestra** — **consegnato nella v0.9.17**: ordine a trascinamento (con **Un unico PDF unito** l'ordine dell'elenco è l'ordine delle pagine nel PDF finale), ordinamento su ogni colonna, colonne ridimensionabili con la legge del pagatore, e il pannello Options con l'opzione sottocartelle. Le righe virtualizzate tengono l'elenco fluido anche con migliaia di file.
 
 **La riga di comando ovunque**:
 
 - **Una vera scoperta dei font su Linux e macOS**: oggi quelle build vedono i font incorporati (Carlito, Caladea, Liberation); si aggiungono quelli di sistema.
 - **L'interfaccia C della DLL**: poche funzioni, memoria posseduta dalla libreria, nessun panic oltre il confine — il giorno in cui esiste, la DLL torna nella pagina di download.
 
-**La finestra su Linux e macOS**: dopo il lavoro sui font, segue la GUI.
+**La finestra su macOS**: oggi la finestra è un programma Windows. Il CI la compila per macOS a ogni push (`cargo check` su un runner aarch64), così la porta resta aperta — **compilata dal CI, non testata su hardware** (il banco non ha un Mac). Tutto il resto della finestra sugli altri sistemi è una storia di poi.
 
 **Comodità**:
 
 - **Temi esterni**: un file opzionale, come la lingua — un file mancante o rotto ricade semplicemente sul tema incorporato.
 - **Script di installazione**: un comando disponibile da qualunque cartella, con associazioni file opzionali (senza admin).
+
+## Altri progetti
+
+- [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad) — un visualizzatore di log per file che non entrano nella RAM, scritto in Rust
+- [MantoFreeDisk](https://github.com/heavymanto/Manto.FreeDisk) — «Dove è finito lo spazio su disco?»: l'analizzatore di spazio disco in Rust
+- [MantoX](https://mantox.it) — il blog, e la persona dietro tutto questo
 
 ## Licenza
 
@@ -228,4 +230,4 @@ Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e 
 
 ---
 
-Scritto da [Manto](https://github.com/heavymanto). Vedi anche [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad).
+Scritto da [Manto](https://github.com/heavymanto).

@@ -47,6 +47,12 @@ eframe = { version = "0.32", default-features = false, features = [
     "default_fonts",
     "glow",
 ] }
+# T15q (ADR-0013 census): the window icon decodes the project PNG.
+# The version eframe already carries (0.18): zero new crates. A
+# NORMAL dependency (was windows-only until 7 dic 2026): the icon
+# rides the window on every platform - the first aarch64-apple-darwin
+# cargo check caught icona.rs using it outside any cfg gate.
+png = "0.18"
 # ADR-0015 (T15r, deferred ratification): the native file dialogs of
 # the action row. Windows-only target dependency: the rfd Linux
 # backends need gtk3 or xdg-portal (a heavy graph and system
@@ -63,9 +69,35 @@ rfd = { version = "0.18", default-features = false }
 # the door is #[cfg(windows)] with a stub elsewhere. MIT, zero
 # unsafe in this crate.
 trash = "5"
-# T15q (ADR-0013 census): the window icon decodes the project PNG.
-# The version eframe already carries (0.18): zero new crates.
-png = "0.18"
+# F2 of the macOS port (7 dic 2026): the native file dialogs and the
+# Trash on macOS - rfd speaks NSOpenPanel/NSSavePanel natively (no
+# system libraries beyond what the OS carries) and trash rides the
+# Finder Trash with undo. The no-op stubs stay for Linux until its
+# window backends land (F3, the ADR-0015-era exclusion).
+[target.'cfg(target_os = "macos")'.dependencies]
+rfd = { version = "0.18", default-features = false }
+trash = "5"
+# F3/F4 of the port (7 dic 2026): the Linux window backends. eframe
+# grows wayland + x11 HERE (a target dependency unions its features
+# into the main one) - on Windows the features are inert. The
+# dialogs ride gtk3 (the F4 collaudo verdict: the xdg-portal service
+# does not live in a bare WSLg - the Add doors measured dead - and
+# the portal backends are gtk apps anyway; gtk3 is what every distro
+# window speaks). Build cost: libgtk-3-dev at build time, gtk3 at
+# runtime - the CI linux-gui-compile job apt-installs it. The cross
+# check from the Windows bench no longer applies to the gui crate
+# (gtk3-sys probes pkg-config): the Linux verification lives in the
+# WSL bench and the CI job. trash speaks the freedesktop Trash
+# (pure Rust).
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.32", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "wayland",
+    "x11",
+] }
+rfd = "0.18"
+trash = "5"
 # UX01 (ADR-0019): the ratatui dependency of the MantoPad theme port
 # (`src/temi/term.rs`, ADR-0014) left with the port itself - the
 # redesign tokens (`src/tema.rs`) speak egui only.
@@ -79,4 +111,9 @@ serde_json = "1"
 # Test side only (the ADR-0003 pattern of the engine L1 tests): the
 # tiny in-memory docx of the F1 end-to-end flow (STEP 2 of
 # TEST-NRT.md) - a real document for the real engine, no corpus.
-zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# The flate2 backend of the zip feature (zip 9 declares it without
+# defaults): the rust_backend (miniz_oxide), the same deflate engine
+# the workspace always spoke - stated here so a standalone build of
+# this crate never leans on the unification of another crate.
+flate2 = "1.1"

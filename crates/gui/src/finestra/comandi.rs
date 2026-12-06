@@ -951,8 +951,10 @@ impl Finestra {
         });
     }
 
-    /// Reveals the first output in the explorer (a Windows courtesy;
-    /// a no-op elsewhere).
+    /// Reveals the first output in the file manager (the Windows
+    /// explorer `/select`, the macOS Finder `open -R`; on Linux the
+    /// XDG law, with the WSL courtesy of the Windows explorer on
+    /// the WSL share; a no-op elsewhere).
     pub(super) fn apri_uscita(&self) {
         let Some(percorso) = self.rivela.as_ref() else {
             return;
@@ -975,7 +977,63 @@ impl Finestra {
                 let _ = std::process::Command::new("explorer").arg(cartella).spawn();
             }
         }
-        #[cfg(not(windows))]
+        // F2 of the macOS port (7 dic 2026): the Finder reveal -
+        // `open -R` selects the file in its folder, the plain `open`
+        // brings the folder up when the target left.
+        #[cfg(target_os = "macos")]
+        {
+            if percorso.exists() {
+                let _ = std::process::Command::new("open")
+                    .arg("-R")
+                    .arg(percorso)
+                    .spawn();
+            } else if let Some(cartella) = percorso.parent().filter(|p| p.exists()) {
+                let _ = std::process::Command::new("open").arg(cartella).spawn();
+            }
+        }
+        // F3/F4 of the port (7 dic 2026): the Linux reveal. Under
+        // WSL the courtesy speaks the Windows explorer on the WSL
+        // share (`\\wsl.localhost\<distro>...` - the WSL_DISTRO_NAME
+        // the environment carries): the user's file manager is the
+        // Windows one, and a bare WSL carries no xdg-open nor a
+        // Linux file manager at all (the collaudo caught the dead
+        // door). A real Linux desktop keeps the XDG law.
+        #[cfg(target_os = "linux")]
+        {
+            let wsl = std::env::var_os("WSL_DISTRO_NAME").is_some();
+            if wsl {
+                let distro = std::env::var("WSL_DISTRO_NAME").unwrap_or_default();
+                // explorer.exe wants a true UNC: the Unix forward
+                // slashes make it slide to a default folder (the
+                // collaudo caught the home opening) - backslashes
+                // all the way.
+                let in_windows = |percorso: &Path| {
+                    format!(
+                        "\\\\wsl.localhost\\{}{}",
+                        distro,
+                        percorso.display().to_string().replace('/', "\\")
+                    )
+                };
+                let seleziona = |percorso: &Path| {
+                    let _ = std::process::Command::new("explorer.exe")
+                        .arg(format!("/select,{}", in_windows(percorso)))
+                        .spawn();
+                };
+                let apre = |cartella: &Path| {
+                    let _ = std::process::Command::new("explorer.exe")
+                        .arg(in_windows(cartella))
+                        .spawn();
+                };
+                if percorso.exists() {
+                    seleziona(percorso);
+                } else if let Some(cartella) = percorso.parent().filter(|p| p.exists()) {
+                    apre(cartella);
+                }
+            } else if let Some(cartella) = percorso.parent().filter(|p| p.exists()) {
+                let _ = std::process::Command::new("xdg-open").arg(cartella).spawn();
+            }
+        }
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         {
             let _ = percorso;
         }

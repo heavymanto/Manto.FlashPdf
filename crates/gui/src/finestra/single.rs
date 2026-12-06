@@ -191,9 +191,11 @@ impl Finestra {
                 // 14 after Add folder, measured on its own doors -
                 // our Inter cut runs ~2 wider, and the door-relative
                 // law tracks it. The 16 px box rides vertically
-                // centered in the row; the label Inter 400 13 muted 6
-                // after it; the tooltip speaks the dropped folders
-                // too.
+                // centered in the row; the label Inter 400 13 muted 8
+                // after it (CLAUDE's closure of the TOLLERATO, 7
+                // dic: a labelled checkbox is a labelled control -
+                // box 16 + gap 8 + our galley, the census text at
+                // +24); the tooltip speaks the dropped folders too.
                 let acceso = self.preferenze.subfolders;
                 let x_casella = risposta_cartella.rect.right() + 14.0;
                 let rett_casella = egui::Rect::from_min_size(
@@ -237,7 +239,7 @@ impl Finestra {
                 );
                 pittore.galley(
                     egui::pos2(
-                        rett_casella.right() + 6.0,
+                        rett_casella.right() + 8.0,
                         rett_casella.center().y - gallea_flag.size().y / 2.0,
                     ),
                     gallea_flag.clone(),
@@ -245,7 +247,7 @@ impl Finestra {
                 );
                 let rett_flag = egui::Rect::from_min_size(
                     rett_casella.left_top(),
-                    egui::vec2(16.0 + 6.0 + gallea_flag.size().x, 16.0),
+                    egui::vec2(16.0 + 8.0 + gallea_flag.size().x, 16.0),
                 );
                 if ui
                     .interact(

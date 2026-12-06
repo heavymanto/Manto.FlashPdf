@@ -1066,10 +1066,20 @@ fn the_review_title_counts_the_whole_plan_under_a_filter() {
         testi.iter().any(|t| t.contains("Convert 30 documents")),
         "the Convert door counts the whole plan: {testi:?}"
     );
-    // And the list really is filtered: ten names painted, twenty not.
+    // And the list really is filtered: only matching names paint
+    // (B5 + CLAUDE's voice 22: the virtualized rows paint only what
+    // the view holds - the narrowing speaks by WHAT paints, never by
+    // how many off-screen rows the old world painted anyway).
     let dipinte = testi
         .iter()
         .filter(|t| t.starts_with("doc-") && t.ends_with(".docx"))
-        .count();
-    assert_eq!(dipinte, 10, "the filter still narrows the rows: {testi:?}");
+        .collect::<Vec<_>>();
+    assert!(
+        !dipinte.is_empty(),
+        "the filtered rows still paint: {testi:?}"
+    );
+    assert!(
+        dipinte.iter().all(|t| t.starts_with("doc-0")),
+        "the filter still narrows the rows: {dipinte:?}"
+    );
 }

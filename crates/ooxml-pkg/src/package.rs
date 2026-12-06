@@ -620,7 +620,9 @@ fn scan_archive<R: Read + Seek>(
             ));
         }
         let size = entry.size();
-        let zip_name = entry.name().to_owned();
+        // zip 9: the name is fallible (non-UTF-8 containers exist) -
+        // mapped like every other zip error at this door.
+        let zip_name = entry.name().map_err(map_zip_error)?.into_owned();
         if size > options.max_part_size {
             return Err(PkgError::PartTooLarge {
                 name: canonical_name(&zip_name).to_owned(),
@@ -647,6 +649,46 @@ fn scan_archive<R: Read + Seek>(
 /// Whether the part index misses `name`.
 fn self_index_misses(parts: &[PartInfo], name: &str) -> bool {
     parts.iter().all(|part| part.name != name)
+}
+
+/// zip 9 speaks its own mendacious-size guard (one of the six
+/// RustSec advisories this migration closes): an entry that
+/// inflates past its declared uncompressed size fails the READ
+/// with InvalidData BEFORE the package counters trip. The lie
+/// makes the true size unknowable, so the entry is rejected under
+/// the BINDING limit the package carries - the part limit when it
+/// is the tighter constraint, the total budget otherwise: the
+/// same typed errors the honest counters speak, the same law the
+/// security suite measures (a lying part never reads).
+fn map_read_error(
+    errore: std::io::Error,
+    name: &str,
+    options: &PackageOptions,
+    total: &AtomicU64,
+) -> PkgError {
+    if errore.kind() == std::io::ErrorKind::InvalidData
+        && errore
+            .to_string()
+            .contains("larger than its declared uncompressed size")
+    {
+        let budget = options
+            .max_total_uncompressed
+            .saturating_sub(total.load(std::sync::atomic::Ordering::Relaxed));
+        if options.max_part_size <= budget {
+            PkgError::PartTooLarge {
+                name: name.to_owned(),
+                size: options.max_part_size + 1,
+                limit: options.max_part_size,
+            }
+        } else {
+            PkgError::TotalTooLarge {
+                total: options.max_total_uncompressed + 1,
+                limit: options.max_total_uncompressed,
+            }
+        }
+    } else {
+        PkgError::Io(errore)
+    }
 }
 
 /// Decompress one entry to owned bytes, enforcing the anti zip-bomb
@@ -680,7 +722,9 @@ fn read_archive_limited<R: Read + Seek>(
     let mut chunk = [0u8; READ_CHUNK];
     let mut part_read: u64 = 0;
     loop {
-        let read = entry.read(&mut chunk).map_err(PkgError::Io)?;
+        let read = entry
+            .read(&mut chunk)
+            .map_err(|e| map_read_error(e, name, options, total))?;
         if read == 0 {
             return Ok(bytes);
         }
@@ -715,7 +759,9 @@ fn read_stream_chunk<R: Read + Seek>(
     let mut to_skip = position;
     while to_skip > 0 {
         let want = to_skip.min(scratch.len() as u64) as usize;
-        let read = entry.read(&mut scratch[..want]).map_err(PkgError::Io)?;
+        let read = entry
+            .read(&mut scratch[..want])
+            .map_err(|e| map_read_error(e, name, options, total))?;
         if read == 0 {
             // The part ended before the position: nothing new.
             return Ok(Vec::new());
@@ -733,7 +779,9 @@ fn read_stream_chunk<R: Read + Seek>(
     let mut chunk = vec![0u8; STREAM_CHUNK];
     let mut filled = 0;
     while filled < chunk.len() {
-        let read = entry.read(&mut chunk[filled..]).map_err(PkgError::Io)?;
+        let read = entry
+            .read(&mut chunk[filled..])
+            .map_err(|e| map_read_error(e, name, options, total))?;
         if read == 0 {
             break;
         }

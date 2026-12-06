@@ -94,6 +94,12 @@ pub struct BatchArgs {
     /// is the default pool (every logical core), `Some(1)` the
     /// one-worker flavor. The output never depends on it.
     pub jobs: Option<usize>,
+    /// The process memory limit in megabytes (the 6 dic 2026
+    /// incident): `None` falls back to the
+    /// `MANTOFLASHPDF_MAX_MEMORY` environment variable, then to the
+    /// 4 GB default. The limit is a Windows Job Object: a run-away
+    /// conversion dies with the process, never with the machine.
+    pub max_memory: Option<u64>,
 }
 
 /// The polymorphic input positional (I-12), classified lexically -
@@ -218,6 +224,7 @@ where
     let overwrite = matches.get_flag("overwrite");
     let skip = matches.get_flag("skip");
     let jobs = matches.get_one::<usize>("jobs").copied();
+    let max_memory = matches.get_one::<u64>("max-memory").copied();
 
     // The single-document form: two positionals and nothing else -
     // not even --report (I-12: the certified T12/T13 shape).
@@ -230,7 +237,8 @@ where
             || dry_run
             || overwrite
             || skip
-            || jobs.is_some();
+            || jobs.is_some()
+            || max_memory.is_some();
         if flagged {
             return Err(UsageError::semantic(
                 "the single-document form (MantoFlashPdf-CLI <in.docx> <out.pdf>) takes no flags",
@@ -286,6 +294,7 @@ where
             existing,
             dry_run,
             jobs,
+            max_memory,
         }),
     })
 }
@@ -320,6 +329,20 @@ where
             return ExitCode::from(2);
         }
     };
+    // The memory wall (the 6 dic 2026 incident: a conversion may
+    // fail, never the machine): the flag wins, the environment
+    // speaks second, the 4 GB default stands. Applied before the
+    // engine builds - before any document is touched.
+    let limite = match &cli.command {
+        Command::Batch(args) => args.max_memory,
+        Command::Single { .. } => None,
+    }
+    .or_else(batch::memoria::limite_dall_ambiente)
+    .unwrap_or(batch::memoria::LIMITE_PREDEFINITO_MB);
+    if let Err(errore) = batch::memoria::avvia_limite(limite) {
+        eprintln!("MantoFlashPdf-CLI: the memory limit does not apply: {errore}");
+        return ExitCode::FAILURE;
+    }
     let engine = match Engine::new(&engine::EngineOptions::default()) {
         Ok(engine) => engine,
         Err(err) => {
@@ -332,6 +355,8 @@ where
 
 /// The single-document form: the T12/T13 behavior, exit 0/1.
 fn run_single(engine: &Engine, input: &Path, output: &Path) -> ExitCode {
+    // The memory watchdog's last words name the file.
+    batch::memoria::segna_file_corrente(Some(input.display().to_string()));
     match engine.convert(input) {
         Ok(conversion) => match write_file(output, &conversion.pdf) {
             Ok(()) => ExitCode::SUCCESS,
@@ -546,6 +571,16 @@ fn clap_command() -> clap::Command {
                 .value_parser(clap::builder::RangedU64ValueParser::<usize>::new().range(1..))
                 .help("Worker count of the batch pool (default: every logical core)"),
         )
+        .arg(
+            Arg::new("max-memory")
+                .long("max-memory")
+                .value_name("MB")
+                .value_parser(clap::builder::RangedU64ValueParser::<u64>::new().range(1..))
+                .help(
+                    "Process memory limit in MB (default: 4096, or the \
+                     MANTOFLASHPDF_MAX_MEMORY environment variable)",
+                ),
+        )
 }
 
 /// Converts a clap failure into the CLI usage error.
@@ -628,7 +663,12 @@ impl Progress for StderrProgress {
                 index,
                 total,
                 input,
-            } => eprintln!("[{}/{}] {}", index + 1, total, input.display()),
+            } => {
+                // The memory watchdog's last words name the file (the
+                // 6 dic 2026 incident order).
+                batch::memoria::segna_file_corrente(Some(input.display().to_string()));
+                eprintln!("[{}/{}] {}", index + 1, total, input.display())
+            }
             BatchEvent::Converted { pages, ms, .. } => {
                 eprintln!("    converted: {pages} pages in {ms} ms")
             }

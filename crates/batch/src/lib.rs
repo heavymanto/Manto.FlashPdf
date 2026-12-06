@@ -33,6 +33,10 @@ mod pattern;
 mod plan;
 mod run;
 
+/// The process memory limit (the 6 dic 2026 incident: a conversion
+/// may fail, never the machine).
+pub mod memoria;
+
 use std::path::PathBuf;
 
 pub use pattern::Pattern;

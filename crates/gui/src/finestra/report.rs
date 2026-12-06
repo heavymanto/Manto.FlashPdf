@@ -86,7 +86,7 @@ impl Finestra {
     /// Saves the report (RB-6): the file dialog picks the path, the
     /// write failure speaks the typed message.
     pub(super) fn salva_report(&mut self, report: String) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if let Some(percorso) = rfd::FileDialog::new()
             .set_file_name("conversion-report.csv")
             .save_file()
@@ -94,7 +94,7 @@ impl Finestra {
         {
             self.messaggio = Some(self.tr.msg_report_failed(&errore.to_string()));
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         {
             let _ = report;
         }

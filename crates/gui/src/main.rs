@@ -38,6 +38,34 @@ fn main() {
 }
 
 fn run() -> i32 {
+    // The memory wall (the 6 dic 2026 incident: a conversion may
+    // fail, never the machine): the GUI runs the engine in its own
+    // process, so the wall guards the window too. The environment
+    // variable speaks (MANTOFLASHPDF_MAX_MEMORY, MB), the 4 GB
+    // default stands; no flag - the window is not a shell.
+    let limite =
+        batch::memoria::limite_dall_ambiente().unwrap_or(batch::memoria::LIMITE_PREDEFINITO_MB);
+    if let Err(errore) = batch::memoria::avvia_limite(limite) {
+        eprintln!("MantoFlashPdf-GUI: the memory limit does not apply: {errore}");
+        return 1;
+    }
+    // The WSLg law (F4 of the Linux port, the collaudo verdict of 7
+    // dic 2026): the GTK dialogs die silently when gtk rides the
+    // same Wayland socket winit owns - the Add doors measured dead
+    // under WSLg until GDK spoke X11 (WSLg carries both servers, the
+    // window itself stays Wayland). Only under WSL: a real Linux
+    // desktop keeps its own backend choice. Set before anything
+    // spawns, and never over an explicit user choice.
+    #[cfg(target_os = "linux")]
+    {
+        let wsl = std::fs::read_to_string("/proc/version")
+            .is_ok_and(|v| v.to_ascii_lowercase().contains("microsoft"));
+        if wsl && std::env::var_os("GDK_BACKEND").is_none() {
+            // SAFETY: the very first statement of the process - no
+            // other thread exists yet, no reader can race it.
+            unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+        }
+    }
     // The mockup-fidelity loop (the skill, section 5): with the
     // feature on, --fixture/--theme/--shot paint a screen with the
     // mockup census and save the screenshot, then close.

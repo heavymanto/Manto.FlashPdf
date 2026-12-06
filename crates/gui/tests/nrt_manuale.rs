@@ -152,16 +152,14 @@ fn carica_da(cartella: &str, schermata: &str) -> Vec<Atteso> {
 /// tolerance. The step family and the `3.2` labels ride their own
 /// verifiers below; the mono boxes pass the standard rectangle law.
 const TOLLERATI: &[(&str, &str)] = &[
-    // 05/12/2026, CLAUDE's voice 20/21 (the user's subfolders flag
-    // beside Add folder): our Inter cut renders «Include
-    // subfolders» ~2.2 px wider than the mockup's browser - the door
-    // law carries the census textRect, our galley the cut. The seat
-    // and the 16x16 box match; the strip width alone diverges past
-    // the ±2 of a content-sized row. CLAUDE closes it by
-    // re-measuring the textRect with our galley (the A3 law he
-    // already used for the step labels).
-    ("06", "2.2.1.1.1.3"),
-    ("11", "2.2.1.1.1.3"),
+    // Empty since 7 dic 2026: the subfolders TOLLERATO (06/11
+    // «Include subfolders», our Inter cut ~2.2 px over the census
+    // textRect) graduated to PASS - CLAUDE's closure: a labelled
+    // checkbox is a labelled control of R5, its width is 16 (box) +
+    // 8 (gap) + OUR galley of the label, never the browser's
+    // textRect. The renders aligned to the law (the toolbar gap and
+    // the drop-zone font/gap compensation died); legge_porte speaks
+    // the family through the Checkbox-child predicate.
 ];
 
 /// R5, the DOOR LAW (02/12/2026): the expected seat and width of every
@@ -229,8 +227,25 @@ fn legge_porte(
         }
         nostra - census
     };
-    let porta =
-        |a: &Atteso| a.nome.starts_with("Pulsante «") || a.nome.starts_with("Pulsante/link «");
+    // CLAUDE's closure of the subfolders TOLLERATO (7 dic): a
+    // labelled CHECKBOX is a labelled control the same way - its
+    // census strip is 16 (box) + 8 (gap) + the browser's textRect,
+    // ours the same box and gap with OUR galley of the label. The
+    // family: a «Riga cliccabile (etichetta)» carrying a Checkbox
+    // child (the output cards ride a Radio, the search fields carry
+    // none - they keep the census width; the panel flags carry no
+    // textRect, so their delta is zero and only their seat speaks).
+    let casella_con_etichetta = |a: &Atteso| {
+        a.nome.starts_with("Riga cliccabile (etichetta) «")
+            && censo
+                .iter()
+                .any(|c| c.padre == a.id && c.nome.starts_with("Checkbox"))
+    };
+    let porta = |a: &Atteso| {
+        a.nome.starts_with("Pulsante «")
+            || a.nome.starts_with("Pulsante/link «")
+            || casella_con_etichetta(a)
+    };
     // The rows: for every parent holding doors (shallow parents first,
     // so a nested row starts from its parent's expected seat), its
     // children that sit level with one of them, sorted by x. A gap over
