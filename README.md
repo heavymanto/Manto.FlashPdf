@@ -209,7 +209,7 @@ Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and
 - **A real font discovery on Linux and macOS**: today those builds see the bundled fonts (Carlito, Caladea, Liberation); the system fonts join them.
 - **The C interface of the DLL**: few functions, memory owned by the library, no panic across the boundary — the day it lands, the DLL rejoins the download page.
 
-**The window on macOS**: the port is planned, not started. The CI compiles the window for macOS on every push (`cargo check` on an aarch64 runner), so it stays buildable; everything else — the system font discovery, the file dialogs, the packaging — is still to do. The honest label until then: **compiled by the CI, not tested** (the bench has no Mac: the first release ships CI-certified, and gets its first human eyes the day one lands on a real machine). Linux follows after, with its window backends.
+**The window on macOS**: today the window is a Windows program. The CI compiles it for macOS on every push (`cargo check` on an aarch64 runner), so the door stays open - **compiled by the CI, not tested on hardware** (the bench has no Mac). Everything else about the window on other systems is a later story.
 
 **Comfort**:
 

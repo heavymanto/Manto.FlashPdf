@@ -210,7 +210,7 @@ Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e 
 - **Una vera scoperta dei font su Linux e macOS**: oggi quelle build vedono i font incorporati (Carlito, Caladea, Liberation); si aggiungono quelli di sistema.
 - **L'interfaccia C della DLL**: poche funzioni, memoria posseduta dalla libreria, nessun panic oltre il confine — il giorno in cui esiste, la DLL torna nella pagina di download.
 
-**La finestra su macOS**: il porting è pianificato, non iniziato. Il CI compila la finestra per macOS a ogni push (`cargo check` su un runner aarch64), così resta costruibile; tutto il resto — la scoperta dei font di sistema, i dialoghi file, il packaging — è ancora da fare. L'etichetta onesta finché non cambia: **compilata dal CI, non testata** (il banco non ha un Mac: il primo rilascio esce certificato dal CI, e riceve i primi occhi umani il giorno in cui capita su una macchina vera). Linux segue dopo, con i suoi backend grafici.
+**La finestra su macOS**: oggi la finestra è un programma Windows. Il CI la compila per macOS a ogni push (`cargo check` su un runner aarch64), così la porta resta aperta — **compilata dal CI, non testata su hardware** (il banco non ha un Mac). Tutto il resto della finestra sugli altri sistemi è una storia di poi.
 
 **Comodità**:
 
