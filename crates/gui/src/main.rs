@@ -38,6 +38,17 @@ fn main() {
 }
 
 fn run() -> i32 {
+    // The memory wall (the 6 dic 2026 incident: a conversion may
+    // fail, never the machine): the GUI runs the engine in its own
+    // process, so the wall guards the window too. The environment
+    // variable speaks (MANTOFLASHPDF_MAX_MEMORY, MB), the 4 GB
+    // default stands; no flag - the window is not a shell.
+    let limite =
+        batch::memoria::limite_dall_ambiente().unwrap_or(batch::memoria::LIMITE_PREDEFINITO_MB);
+    if let Err(errore) = batch::memoria::avvia_limite(limite) {
+        eprintln!("MantoFlashPdf-GUI: the memory limit does not apply: {errore}");
+        return 1;
+    }
     // The WSLg law (F4 of the Linux port, the collaudo verdict of 7
     // dic 2026): the GTK dialogs die silently when gtk rides the
     // same Wayland socket winit owns - the Add doors measured dead

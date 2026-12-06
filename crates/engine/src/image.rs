@@ -180,6 +180,11 @@ pub(crate) enum PngPixels {
 /// it is a bomb.
 const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
 
+/// The pixel guard (the 6 dic 2026 incident order): 100 megapixels
+/// is beyond every document image in the perimeter - anything
+/// larger is a bomb wearing an IHDR.
+const MAX_IMAGE_PIXELS: u64 = 100_000_000;
+
 /// Reads one PNG (T19 law 5.6, T28e laws L1/L2): the signature,
 /// then the chunk walk - IHDR carries the dimensions and the channel
 /// facts, IDAT accumulates verbatim, `PLTE`/`tRNS` reject,
@@ -308,12 +313,23 @@ fn decode_rgba(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, String
     if expected > MAX_DECODED_BYTES {
         return Err("png: image data too large".to_string());
     }
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return Err("png: too many pixels".to_string());
+    }
     let stride = stride as usize;
     let expected = expected as usize;
-    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    let inflater = flate2::read::ZlibDecoder::new(idat);
     let mut raw = Vec::with_capacity(expected);
     use std::io::Read;
+    // The inflate is CAPPED at expected + 1 (the 6 dic 2026
+    // incident order): a bare read_to_end follows the stream to its
+    // end, so a lying IHDR over a bomb IDAT inflated the whole bomb
+    // into memory before the length check spoke. The +1 keeps the
+    // check honest: the bomb reads one byte past its claim and dies
+    // on the != expected below, a legitimate stream reads exactly
+    // its claim.
     inflater
+        .take(expected as u64 + 1)
         .read_to_end(&mut raw)
         .map_err(|_| "png: corrupt IDAT".to_string())?;
     if raw.len() != expected {
@@ -373,12 +389,19 @@ fn decode_palette(
     if expected > MAX_DECODED_BYTES {
         return Err("png: image data too large".to_string());
     }
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return Err("png: too many pixels".to_string());
+    }
     let stride = stride as usize;
     let expected = expected as usize;
-    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    let inflater = flate2::read::ZlibDecoder::new(idat);
     let mut raw = Vec::with_capacity(expected);
     use std::io::Read;
+    // The capped inflate (see decode_rgba: the 6 dic 2026 incident
+    // order - a bomb IDAT under a lying IHDR never inflates past
+    // its claim plus one).
     inflater
+        .take(expected as u64 + 1)
         .read_to_end(&mut raw)
         .map_err(|_| "png: corrupt IDAT".to_string())?;
     if raw.len() != expected {
@@ -452,10 +475,16 @@ fn decode_rgba_adam7(width: u32, height: u32, idat: &[u8]) -> Result<PngPixels, 
     if expected > MAX_DECODED_BYTES {
         return Err("png: image data too large".to_string());
     }
-    let mut inflater = flate2::read::ZlibDecoder::new(idat);
+    if u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+        return Err("png: too many pixels".to_string());
+    }
+    let inflater = flate2::read::ZlibDecoder::new(idat);
     let mut raw = Vec::with_capacity(expected as usize);
     use std::io::Read;
+    // The capped inflate (see decode_rgba: the 6 dic 2026 incident
+    // order).
     inflater
+        .take(expected + 1)
         .read_to_end(&mut raw)
         .map_err(|_| "png: corrupt IDAT".to_string())?;
     if raw.len() != expected as usize {

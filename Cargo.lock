@@ -150,13 +150,14 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "batch"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "docx-model",
  "engine",
  "fonts",
  "pdf-out",
  "rayon",
+ "windows-sys 0.59.0",
  "zip",
 ]
 
@@ -414,7 +415,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "cli"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "batch",
  "clap",
@@ -669,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "docx-model"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "mantoconvert-units",
  "ooxml-pkg",
@@ -679,7 +680,7 @@ dependencies = [
 
 [[package]]
 name = "docx-styles"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "docx-model",
  "mantoconvert-units",
@@ -860,7 +861,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "docx-model",
  "docx-styles",
@@ -937,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "ffi"
-version = "0.9.21"
+version = "0.9.22"
 
 [[package]]
 name = "find-msvc-tools"
@@ -964,7 +965,7 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
 name = "fonts"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "docx-model",
  "docx-styles",
@@ -1147,7 +1148,7 @@ dependencies = [
 
 [[package]]
 name = "gui"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "batch",
  "docx-model",
@@ -1481,7 +1482,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "layout"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "docx-model",
  "docx-styles",
@@ -1593,7 +1594,7 @@ dependencies = [
 
 [[package]]
 name = "mantoconvert-units"
-version = "0.9.21"
+version = "0.9.22"
 
 [[package]]
 name = "md-5"
@@ -2057,7 +2058,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "ooxml-pkg"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "quick-xml 0.42.0",
  "zip",
@@ -2107,7 +2108,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-out"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "flate2",
  "lopdf",
@@ -2568,7 +2569,7 @@ dependencies = [
 
 [[package]]
 name = "shaping"
-version = "0.9.21"
+version = "0.9.22"
 dependencies = [
  "docx-model",
  "docx-styles",

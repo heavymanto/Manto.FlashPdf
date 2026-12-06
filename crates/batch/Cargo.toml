@@ -30,6 +30,22 @@ rayon = "1.12"
 engine = { path = "../engine" }
 pdf-out = { path = "../pdf-out" }
 
+# The 6 dic 2026 incident (the 72,7 GB conversion): the process
+# memory limit - a Windows Job Object with
+# JOB_OBJECT_LIMIT_PROCESS_MEMORY, applied by `memoria::avvia_limite`
+# from the CLI and the GUI. windows-sys, the raw-FFI twin (no COM,
+# no feature creep): three calls, MIT OR Apache-2.0. Windows-only
+# target dependency; every other platform keeps its own limits (the
+# ulimit of the shell, the sandbox of the caller).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_ProcessStatus",
+    "Win32_Foundation",
+    "Win32_Security",
+] }
+
 [dev-dependencies]
 # Test side only: the fixture builder shared with the engine L1
 # suite via #[path] (ZIP side) and the font store configuration the
