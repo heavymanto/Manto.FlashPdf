@@ -4,10 +4,14 @@
 # part of CI. External dependencies enter the workspace only with an
 # ADR (Sacra 9).
 #
-# The gui crate is EXCLUDED (T15t): the product is Windows-only and
-# its eframe graph is not worth ubuntu system libraries on the CI
-# runner. The gui fast lane runs on the local bench with every gate
-# (test, clippy, fmt, the parity L4 of `tools\bench`).
+# The gui crate is EXCLUDED from the ubuntu lane (T15t): the product
+# is Windows-only and its eframe graph is not worth ubuntu system
+# libraries on the CI runner. The gui fast lane runs on the local
+# bench with every gate (test, clippy, fmt, the parity L4 of
+# `tools\bench`). ONE exception since 7 dic 2026: the macos-gui-
+# compile job keeps the window BUILDABLE on aarch64-apple-darwin -
+# compile only, no tests, the honest roadmap label («compiled by the
+# CI, not tested»).
 #
 # The toolchain is PINNED to the bench rustc (1.99.1, recorded in
 # testbench/manifest-ambiente.json) so the fast lane always lints
@@ -39,3 +43,21 @@ jobs:
         run: cargo clippy --workspace --exclude gui --all-targets -- -D warnings
       - name: cargo test
         run: cargo test --workspace --exclude gui
+
+  # The macOS compile gate (7 dic 2026): the GUI must stay BUILDABLE
+  # on aarch64-apple-darwin. Compile only - no tests, no artifact:
+  # the roadmap says exactly that («compiled by the CI, not tested»
+  # - the bench has no Mac; the port itself is roadmap work: system
+  # font discovery, file dialogs, packaging). Verified locally with
+  # a cross `cargo check --target aarch64-apple-darwin` before the
+  # job ever ran.
+  macos-gui-compile:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: macos-gui
+      - name: cargo check -p gui
+        run: cargo check -p gui

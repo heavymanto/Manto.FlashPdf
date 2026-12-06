@@ -47,6 +47,12 @@ eframe = { version = "0.32", default-features = false, features = [
     "default_fonts",
     "glow",
 ] }
+# T15q (ADR-0013 census): the window icon decodes the project PNG.
+# The version eframe already carries (0.18): zero new crates. A
+# NORMAL dependency (was windows-only until 7 dic 2026): the icon
+# rides the window on every platform - the first aarch64-apple-darwin
+# cargo check caught icona.rs using it outside any cfg gate.
+png = "0.18"
 # ADR-0015 (T15r, deferred ratification): the native file dialogs of
 # the action row. Windows-only target dependency: the rfd Linux
 # backends need gtk3 or xdg-portal (a heavy graph and system
@@ -63,9 +69,6 @@ rfd = { version = "0.18", default-features = false }
 # the door is #[cfg(windows)] with a stub elsewhere. MIT, zero
 # unsafe in this crate.
 trash = "5"
-# T15q (ADR-0013 census): the window icon decodes the project PNG.
-# The version eframe already carries (0.18): zero new crates.
-png = "0.18"
 # UX01 (ADR-0019): the ratatui dependency of the MantoPad theme port
 # (`src/temi/term.rs`, ADR-0014) left with the port itself - the
 # redesign tokens (`src/tema.rs`) speak egui only.

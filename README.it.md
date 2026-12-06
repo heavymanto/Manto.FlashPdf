@@ -203,19 +203,14 @@ Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e 
 
 ## Roadmap
 
-**L'elenco dei documenti nella finestra** — il prossimo progetto grande:
-
-- **Ordine a trascinamento**: le righe si spostano col mouse. Con **Un unico PDF unito** l'ordine dell'elenco è l'ordine delle pagine nel PDF finale.
-- **Ordinamento per colonna**: un clic sull'intestazione ordina per nome, cartella o dimensione, in senso crescente o decrescente.
-- **Colonne ridimensionabili**: la larghezza di ogni colonna si regola trascinandone il bordo, con una larghezza minima perché nessuna sparisca.
-- **Un pannello Options**: le scelte di output e l'opzione sottocartelle in un posto solo, salvate con le tue preferenze.
+**L'elenco dei documenti nella finestra** — **consegnato nella v0.9.17**: ordine a trascinamento (con **Un unico PDF unito** l'ordine dell'elenco è l'ordine delle pagine nel PDF finale), ordinamento su ogni colonna, colonne ridimensionabili con la legge del pagatore, e il pannello Options con l'opzione sottocartelle. Le righe virtualizzate tengono l'elenco fluido anche con migliaia di file.
 
 **La riga di comando ovunque**:
 
 - **Una vera scoperta dei font su Linux e macOS**: oggi quelle build vedono i font incorporati (Carlito, Caladea, Liberation); si aggiungono quelli di sistema.
 - **L'interfaccia C della DLL**: poche funzioni, memoria posseduta dalla libreria, nessun panic oltre il confine — il giorno in cui esiste, la DLL torna nella pagina di download.
 
-**La finestra su Linux e macOS**: dopo il lavoro sui font, segue la GUI.
+**La finestra su macOS**: il porting è pianificato, non iniziato. Il CI compila la finestra per macOS a ogni push (`cargo check` su un runner aarch64), così resta costruibile; tutto il resto — la scoperta dei font di sistema, i dialoghi file, il packaging — è ancora da fare. L'etichetta onesta finché non cambia: **compilata dal CI, non testata** (il banco non ha un Mac: il primo rilascio esce certificato dal CI, e riceve i primi occhi umani il giorno in cui capita su una macchina vera). Linux segue dopo, con i suoi backend grafici.
 
 **Comodità**:
 

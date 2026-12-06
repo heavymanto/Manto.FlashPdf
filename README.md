@@ -202,19 +202,14 @@ Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and
 
 ## Roadmap
 
-**The document list in the window** — the next big one:
-
-- **Drag-and-drop ordering**: rows can be moved with the mouse. With **One merged PDF**, the list order is the page order of the final PDF.
-- **Sort by column**: clicking a header sorts by name, folder or size, ascending or descending.
-- **Resizable columns**: each column's width is set by dragging its edge, with a minimum width so that none disappears.
-- **An Options panel**: the output choices and the subfolder setting in one place, saved with your preferences.
+**The document list in the window** — **shipped in v0.9.17**: drag-and-drop ordering (with **One merged PDF**, the list order is the page order of the final PDF), every column sorts, resizable columns under the payer law, and the Options panel with the subfolders flag. The virtualized rows keep the list flat with thousands of files.
 
 **The command line everywhere**:
 
 - **A real font discovery on Linux and macOS**: today those builds see the bundled fonts (Carlito, Caladea, Liberation); the system fonts join them.
 - **The C interface of the DLL**: few functions, memory owned by the library, no panic across the boundary — the day it lands, the DLL rejoins the download page.
 
-**The window on Linux and macOS**: after the font work, the GUI follows.
+**The window on macOS**: the port is planned, not started. The CI compiles the window for macOS on every push (`cargo check` on an aarch64 runner), so it stays buildable; everything else — the system font discovery, the file dialogs, the packaging — is still to do. The honest label until then: **compiled by the CI, not tested** (the bench has no Mac: the first release ships CI-certified, and gets its first human eyes the day one lands on a real machine). Linux follows after, with its window backends.
 
 **Comfort**:
 
