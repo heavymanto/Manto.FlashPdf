@@ -40,4 +40,9 @@ pdf-out = { path = "../pdf-out" }
 # the engine/batch suites via #[path] (the probe font and the
 # in-memory docx builder).
 fonts = { path = "../fonts" }
-zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# The flate2 backend of the zip feature (zip 9 declares it without
+# defaults): the rust_backend (miniz_oxide), the same deflate engine
+# the workspace always spoke - stated here so a standalone build of
+# this crate never leans on the unification of another crate.
+flate2 = "1.1"

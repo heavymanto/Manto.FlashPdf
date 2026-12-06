@@ -35,4 +35,9 @@ quick-xml = "0.42.0"
 # Test side only (ADR-0003 pattern): builds the tiny in-memory ZIP
 # fixtures of the L1 tests. (mantoconvert-units, ooxml-pkg and docx-model
 # are regular dependencies and therefore already visible.)
-zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# The flate2 backend of the zip feature (zip 9 declares it without
+# defaults): the rust_backend (miniz_oxide), the same deflate engine
+# the workspace always spoke - stated here so a standalone build of
+# this crate never leans on the unification of another crate.
+flate2 = "1.1"

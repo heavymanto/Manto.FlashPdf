@@ -51,6 +51,11 @@ windows-sys = { version = "0.59", features = [
 # suite via #[path] (ZIP side) and the font store configuration the
 # hermetic engine options carry. `docx-model` brings the `Feature`
 # vocabulary the fallback-decision assertions speak (I-02).
-zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# The flate2 backend of the zip feature (zip 9 declares it without
+# defaults): the rust_backend (miniz_oxide), the same deflate engine
+# the workspace always spoke - stated here so a standalone build of
+# this crate never leans on the unification of another crate.
+flate2 = "1.1"
 fonts = { path = "../fonts" }
 docx-model = { path = "../docx-model" }

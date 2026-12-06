@@ -111,4 +111,9 @@ serde_json = "1"
 # Test side only (the ADR-0003 pattern of the engine L1 tests): the
 # tiny in-memory docx of the F1 end-to-end flow (STEP 2 of
 # TEST-NRT.md) - a real document for the real engine, no corpus.
-zip = { version = "2", default-features = false, features = ["deflate-miniz"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# The flate2 backend of the zip feature (zip 9 declares it without
+# defaults): the rust_backend (miniz_oxide), the same deflate engine
+# the workspace always spoke - stated here so a standalone build of
+# this crate never leans on the unification of another crate.
+flate2 = "1.1"
