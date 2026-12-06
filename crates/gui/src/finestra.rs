@@ -175,18 +175,18 @@ pub const SOGLIA_PASSO_2_MS: u64 = 1000;
 /// real Recycle Bin in the fast lane (Sacra 2).
 pub type SpostatoreNelCestino = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
-/// The production mover: the Recycle Bin on Windows and the Finder
-/// Trash on macOS, both with undo support; a typed refusal
-/// elsewhere (Linux waits for F3).
+/// The production mover: the Recycle Bin on Windows, the Finder
+/// Trash on macOS, the freedesktop Trash on Linux - all with undo
+/// support; a typed refusal elsewhere.
 fn sposta_nel_cestino(percorso: &Path) -> Result<(), String> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
         trash::delete(percorso).map_err(|errore| errore.to_string())
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = percorso;
-        Err("the Recycle Bin is a Windows and macOS courtesy".to_owned())
+        Err("the Recycle Bin is a desktop courtesy".to_owned())
     }
 }
 
@@ -954,32 +954,33 @@ impl Progress for Avanzamento {
 
 // --- the native dialog doors ---
 
-/// The document-open dialog.
-#[cfg(any(windows, target_os = "macos"))]
+/// The document-open dialog (Windows, macOS NSOpenPanel, the Linux
+/// xdg-portal - F3 of the port).
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn scegli_docx() -> Option<Vec<PathBuf>> {
     rfd::FileDialog::new()
         .add_filter("Word documents (*.docx)", &["docx"])
         .pick_files()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn scegli_docx() -> Option<Vec<PathBuf>> {
     None
 }
 
 /// The folder-pick dialog.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn scegli_cartella() -> Option<PathBuf> {
     rfd::FileDialog::new().pick_folder()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn scegli_cartella() -> Option<PathBuf> {
     None
 }
 
 /// The merged-PDF save dialog.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn scegli_pdf() -> Option<PathBuf> {
     rfd::FileDialog::new()
         .add_filter("PDF documents (*.pdf)", &["pdf"])
@@ -987,7 +988,7 @@ fn scegli_pdf() -> Option<PathBuf> {
         .save_file()
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn scegli_pdf() -> Option<PathBuf> {
     None
 }

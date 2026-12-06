@@ -61,3 +61,19 @@ jobs:
           prefix-key: macos-gui
       - name: cargo check -p gui
         run: cargo check -p gui
+
+  # The Linux compile gate (F3, 7 dic 2026): same law, second
+  # platform - the GUI stays buildable on linux too (wayland + x11
+  # backends, the xdg-portal dialogs: no gtk graph, no system
+  # libraries - the cross check from the bench passed the same way).
+  # Compile only; the collaudo rides the WSL Debian of the bench.
+  linux-gui-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: linux-gui
+      - name: cargo check -p gui
+        run: cargo check -p gui

@@ -990,7 +990,17 @@ impl Finestra {
                 let _ = std::process::Command::new("open").arg(cartella).spawn();
             }
         }
-        #[cfg(not(any(windows, target_os = "macos")))]
+        // F3 of the port (7 dic 2026): the Linux reveal - xdg-open
+        // brings the file manager up on the target's parent (the
+        // XDG courtesy; a bare WSLg without a portal still opens
+        // the folder itself).
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(cartella) = percorso.parent().filter(|p| p.exists()) {
+                let _ = std::process::Command::new("xdg-open").arg(cartella).spawn();
+            }
+        }
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         {
             let _ = percorso;
         }

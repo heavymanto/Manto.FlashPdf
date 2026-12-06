@@ -77,6 +77,25 @@ trash = "5"
 [target.'cfg(target_os = "macos")'.dependencies]
 rfd = { version = "0.18", default-features = false }
 trash = "5"
+# F3 of the port (7 dic 2026): the Linux window backends. eframe
+# grows wayland + x11 HERE (a target dependency unions its features
+# into the main one) - on Windows the features are inert. The
+# dialogs ride the xdg-portal (ashpd, pure Rust, no gtk graph, no
+# system libraries at build time); if the portal service does not
+# live on the target (a bare WSLg, a minimal WM), the doors degrade
+# to their typed refusal - the F4 collaudo decides whether gtk3
+# takes over. trash speaks the freedesktop Trash (pure Rust).
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.32", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "wayland",
+    "x11",
+] }
+rfd = { version = "0.18", default-features = false, features = [
+    "xdg-portal",
+] }
+trash = "5"
 # UX01 (ADR-0019): the ratatui dependency of the MantoPad theme port
 # (`src/temi/term.rs`, ADR-0014) left with the port itself - the
 # redesign tokens (`src/tema.rs`) speak egui only.
