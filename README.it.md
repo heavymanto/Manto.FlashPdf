@@ -222,7 +222,7 @@ Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e 
 
 - [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad) — un visualizzatore di log per file che non entrano nella RAM, scritto in Rust
 - [MantoFreeDisk](https://github.com/heavymanto/Manto.FreeDisk) — «Dove è finito lo spazio su disco?»: l'analizzatore di spazio disco in Rust
-- [MantoX](https://mantox.it/bio) — il blog, e la persona dietro tutto questo
+- [MantoX](https://mantox.it) — il blog, e la persona dietro tutto questo
 
 ## Licenza
 

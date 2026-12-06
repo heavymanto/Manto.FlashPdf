@@ -221,7 +221,7 @@ Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and
 
 - [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad) — a log viewer for files that don't fit in RAM, written in Rust
 - [MantoFreeDisk](https://github.com/heavymanto/Manto.FreeDisk) — "Where did my disk space go?": the Rust disk-space analyzer
-- [MantoX](https://mantox.it/bio) — the blog, and the person behind all of this
+- [MantoX](https://mantox.it) — the blog, and the person behind all of this
 
 ## License
 
