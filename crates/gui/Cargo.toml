@@ -69,6 +69,14 @@ rfd = { version = "0.18", default-features = false }
 # the door is #[cfg(windows)] with a stub elsewhere. MIT, zero
 # unsafe in this crate.
 trash = "5"
+# F2 of the macOS port (7 dic 2026): the native file dialogs and the
+# Trash on macOS - rfd speaks NSOpenPanel/NSSavePanel natively (no
+# system libraries beyond what the OS carries) and trash rides the
+# Finder Trash with undo. The no-op stubs stay for Linux until its
+# window backends land (F3, the ADR-0015-era exclusion).
+[target.'cfg(target_os = "macos")'.dependencies]
+rfd = { version = "0.18", default-features = false }
+trash = "5"
 # UX01 (ADR-0019): the ratatui dependency of the MantoPad theme port
 # (`src/temi/term.rs`, ADR-0014) left with the port itself - the
 # redesign tokens (`src/tema.rs`) speak egui only.

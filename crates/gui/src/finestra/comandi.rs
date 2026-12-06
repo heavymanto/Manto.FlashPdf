@@ -951,8 +951,9 @@ impl Finestra {
         });
     }
 
-    /// Reveals the first output in the explorer (a Windows courtesy;
-    /// a no-op elsewhere).
+    /// Reveals the first output in the file manager (the Windows
+    /// explorer `/select`, the macOS Finder `open -R`; a no-op
+    /// elsewhere).
     pub(super) fn apri_uscita(&self) {
         let Some(percorso) = self.rivela.as_ref() else {
             return;
@@ -975,7 +976,21 @@ impl Finestra {
                 let _ = std::process::Command::new("explorer").arg(cartella).spawn();
             }
         }
-        #[cfg(not(windows))]
+        // F2 of the macOS port (7 dic 2026): the Finder reveal -
+        // `open -R` selects the file in its folder, the plain `open`
+        // brings the folder up when the target left.
+        #[cfg(target_os = "macos")]
+        {
+            if percorso.exists() {
+                let _ = std::process::Command::new("open")
+                    .arg("-R")
+                    .arg(percorso)
+                    .spawn();
+            } else if let Some(cartella) = percorso.parent().filter(|p| p.exists()) {
+                let _ = std::process::Command::new("open").arg(cartella).spawn();
+            }
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = percorso;
         }

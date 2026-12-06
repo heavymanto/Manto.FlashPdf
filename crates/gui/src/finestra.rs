@@ -175,17 +175,18 @@ pub const SOGLIA_PASSO_2_MS: u64 = 1000;
 /// real Recycle Bin in the fast lane (Sacra 2).
 pub type SpostatoreNelCestino = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
-/// The production mover: the Windows Recycle Bin with undo support;
-/// a typed refusal elsewhere.
+/// The production mover: the Recycle Bin on Windows and the Finder
+/// Trash on macOS, both with undo support; a typed refusal
+/// elsewhere (Linux waits for F3).
 fn sposta_nel_cestino(percorso: &Path) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         trash::delete(percorso).map_err(|errore| errore.to_string())
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = percorso;
-        Err("the Recycle Bin is a Windows courtesy".to_owned())
+        Err("the Recycle Bin is a Windows and macOS courtesy".to_owned())
     }
 }
 
@@ -953,32 +954,32 @@ impl Progress for Avanzamento {
 
 // --- the native dialog doors ---
 
-/// The document-open dialog. Windows only (ADR-0015).
-#[cfg(windows)]
+/// The document-open dialog.
+#[cfg(any(windows, target_os = "macos"))]
 fn scegli_docx() -> Option<Vec<PathBuf>> {
     rfd::FileDialog::new()
         .add_filter("Word documents (*.docx)", &["docx"])
         .pick_files()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn scegli_docx() -> Option<Vec<PathBuf>> {
     None
 }
 
-/// The folder-pick dialog. Windows only (ADR-0015).
-#[cfg(windows)]
+/// The folder-pick dialog.
+#[cfg(any(windows, target_os = "macos"))]
 fn scegli_cartella() -> Option<PathBuf> {
     rfd::FileDialog::new().pick_folder()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn scegli_cartella() -> Option<PathBuf> {
     None
 }
 
-/// The merged-PDF save dialog. Windows only (ADR-0015).
-#[cfg(windows)]
+/// The merged-PDF save dialog.
+#[cfg(any(windows, target_os = "macos"))]
 fn scegli_pdf() -> Option<PathBuf> {
     rfd::FileDialog::new()
         .add_filter("PDF documents (*.pdf)", &["pdf"])
@@ -986,7 +987,7 @@ fn scegli_pdf() -> Option<PathBuf> {
         .save_file()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn scegli_pdf() -> Option<PathBuf> {
     None
 }
