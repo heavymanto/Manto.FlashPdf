@@ -9142,6 +9142,11 @@ fn tab_segment(
     // no breaking space).
     let mut pen_pt = composed.width_pt;
     let mut metrics = flow.metrics;
+    // C3c (G3, law L-TABWRAP): the continuation lines of a
+    // wrapped LEFT-stop post - collected here (the `flow` and
+    // `composed` borrows own `pairs` for the whole loop) and
+    // appended after the loop, in document order.
+    let mut wrapped_conts: Vec<(LineFlow, ComposedLine)> = Vec::new();
     for (tab_chunk, post_chunks) in groups {
         // The tab run's resolved face owns the leader: the dot
         // glyph and its pitch (probe-tabs p2 - a Cambria bold tab
@@ -9215,13 +9220,71 @@ fn tab_segment(
             .copied();
         if let Some(stop) = left_stop {
             let stop_x_tw = margin_left_tw + stop.position.get();
-            if let Some((shaped, line)) = &post {
-                let start = push_post(composed, table, shaped, line, &post_line_runs)?;
+            if let Some((shaped, _unbroken)) = &post {
+                // C3c (G3, law L-TABWRAP, measured on the
+                // CSL-BIBLIOGRAPHY references of L2-035 p2 and the
+                // plain tab probe): the post of a LEFT stop WRAPS.
+                // The first line fits from the stop to the
+                // thread's right edge (the anchor keeps the stop
+                // law), the continuation lines flow as ordinary
+                // paragraph lines at the paragraph's own box (the
+                // probe: continuation at the filo; L2-035's
+                // Bibliography style: continuation at the
+                // `w:ind left`). A post that fits entirely stays
+                // on ONE line - the letters' short Oggetto posts
+                // keep the frozen behavior byte-identically.
+                let stop_rel_tw = stop_x_tw - box_left_tw;
+                let avail_first_pt = (f64::from(flow.box_width_tw) - f64::from(stop_rel_tw)) / 20.0;
+                let broken = shaped.break_lines(avail_first_pt.max(1.0));
+                let (first, rest) = broken
+                    .split_first()
+                    .expect("break_lines returns at least one line");
+                let start = push_post(composed, table, shaped, first, &post_line_runs)?;
                 composed.anchors.push(LineAnchor {
                     glyph_index: start,
-                    x_offset_tw: stop_x_tw - box_left_tw,
+                    x_offset_tw: stop_rel_tw,
                 });
-                metrics = merge_metrics(metrics, line.metrics);
+                metrics = merge_metrics(metrics, first.metrics);
+                if !rest.is_empty() {
+                    // The wrapped line's width covers the first
+                    // post line's ink; the frozen single-line path
+                    // keeps the legacy pen (the stop edge).
+                    pen_pt = f64::from(stop_rel_tw) / 20.0 + first.width_pt;
+                    // The pre line is no longer the paragraph's
+                    // last: the justify exemption moves to the
+                    // final continuation.
+                    composed.last_line = false;
+                    let last_index = rest.len() - 1;
+                    for (index, line) in rest.iter().enumerate() {
+                        let mut cont = ComposedLine {
+                            alignment: composed.alignment,
+                            last_line: index == last_index,
+                            marker: None,
+                            anchors: Vec::new(),
+                            runs: post_line_runs.clone(),
+                            glyphs: Vec::new(),
+                            actual: Vec::new(),
+                            uses: Vec::new(),
+                            images: Vec::new(),
+                            math: Vec::new(),
+                            width_pt: line.width_pt,
+                        };
+                        let (glyphs, spans, uses) =
+                            collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                        cont.glyphs = glyphs;
+                        cont.actual = spans;
+                        cont.uses = uses;
+                        wrapped_conts.push((
+                            LineFlow {
+                                metrics: line.metrics,
+                                box_left_tw: flow.box_left_tw,
+                                box_width_tw: flow.box_width_tw,
+                                page_break_after: false,
+                            },
+                            cont,
+                        ));
+                    }
+                }
             }
             // T30e: the image chunk of the post rides the line AT
             // the stop (the letter's signature shape) - the bottom
@@ -9375,6 +9438,11 @@ fn tab_segment(
     }
     flow.metrics = metrics;
     composed.width_pt = pen_pt;
+    // C3c (L-TABWRAP): the wrapped continuations join the flow in
+    // document order (a multi-tab paragraph whose FIRST tab wraps
+    // places its continuations after the whole tab group - a
+    // declared lacuna, zero instances in the park).
+    pairs.append(&mut wrapped_conts);
     Ok(pairs)
 }
 
