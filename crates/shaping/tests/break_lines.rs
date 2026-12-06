@@ -161,26 +161,31 @@ fn exclamation_and_question_offer_mid_token_breaks() {
     assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
 }
 
-/// T31t-bis (the deferred twins, phantom cleared): `:` and `;`
-/// offer the same mid-token break. The original T31t census
-/// counted 43+12 "corpus instances" - ALL phantoms: the counter
-/// concatenated paragraphs with no separator, so a ':' ending one
-/// paragraph before a letter opening the next counted as
-/// mid-token (`TMP\t31\t7725\punct_census2.py`, per-paragraph
-/// census: ZERO on corpus and campaign). The probe measures the
-/// twins breaking on the golden master exactly like `!`/`?`.
+/// N2-7a (the campaign DOCX-NEW2 residual, `TMP\docx-new2\verbale-n2-7.md`,
+/// fixed-geometry matrix evidence - no LibreOffice source read):
+/// `:` and `;` are NEVER mid-token break opportunities. LibreOffice
+/// prefers the EMERGENCY CUT over a colon break in every measured
+/// context (table cells at a known thread, body paragraphs, both
+/// fonts), and the golden audits show zero mid-token colon breaks
+/// (07725, 27 pages: `[tab:llm_browser_tools_model]` stays whole
+/// where we used to split it). The T31t-bis twins law was an
+/// artifact of the minimal-docx parametric probe (the same lesson
+/// as N2-6); this abrogates it.
 #[test]
-fn colon_and_semicolon_offer_mid_token_breaks() {
+fn colon_and_semicolon_are_never_mid_token_breaks() {
+    // The thread fits 11 glyphs: no colon opportunity exists, so the
+    // word overflows and the emergency cut lands at the last glyph
+    // that fits (R-03 par. 4.4) - not at the colon.
     let lines = break_uniform("aaaa:bbbb:cccc", 11.5);
     assert_eq!(lines.len(), 2, "one break");
-    assert_eq!(lines[0].text, "aaaa:bbbb:");
-    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
-    assert_eq!(lines[1].text, "cccc");
+    assert_eq!(lines[0].text, "aaaa:bbbb:c");
+    assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(lines[1].text, "ccc");
     assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
 
     let lines = break_uniform("aaaa;bbbb;cccc", 11.5);
-    assert_eq!(lines[0].text, "aaaa;bbbb;");
-    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
+    assert_eq!(lines[0].text, "aaaa;bbbb;c");
+    assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
 }
 
 /// The punctuation break needs no division threshold (it is not a
@@ -202,13 +207,72 @@ fn the_punctuation_break_has_no_threshold() {
 }
 
 #[test]
-fn dot_and_slash_are_never_break_opportunities() {
-    // R-03 par. 4.1: only the hyphen breaks inside a word.
+fn dot_is_never_a_break_opportunity() {
+    // R-03 par. 4.1: the dot never breaks inside a word (the slash
+    // arm of the old test moves to its own N2-7a laws below).
     let lines = break_uniform("aa.bb/cc", 4.0);
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0].text, "aa.b");
     assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
     assert_eq!(lines[1].text, "b/cc");
+}
+
+/// N2-7a (errata of the R-03 par. 4.1 S series): the slash IS a
+/// mid-token break opportunity - LibreOffice breaks after `/` in
+/// table cells and body paragraphs, in both measured fonts (the
+/// fixed-geometry matrix families S and the verbatim `dc` row; the
+/// old "never" came from the minimal-docx probe methodology).
+/// The mark rides the line like the other punctuation breaks.
+#[test]
+fn slash_is_a_break_opportunity() {
+    // The thread fits the piece `aaaa/` plus one character of the
+    // remainder (the one-char law below), so the slash break wins
+    // over the emergency cut.
+    let lines = break_uniform("aaaa/bbbb", 6.5);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].text, "aaaa/");
+    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
+    assert_eq!(lines[1].text, "bbbb");
+    assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
+}
+
+/// N2-7a (the one-char law, L-ONECHAR): a punctuation break whose
+/// piece fits is ELIGIBLE only when at least one character of the
+/// remainder fits beyond the piece - the break never sits on the
+/// overflow frontier. Measured on the fixed-geometry matrix (family
+/// W: slack below one `i` refused, family V: slack above the first
+/// remainder character taken) and on the verbatim `dc` row
+/// (`.../elements/` refused because the following `1` does not
+/// fit; LibreOffice retreats to `.../dc/`).
+#[test]
+fn slash_one_char_ineligibility_retreats_left() {
+    // The rightmost slash piece `aa/bb/` (6 pt) fits a 6.5 pt
+    // thread but leaves no room for the following `c` - ineligible.
+    // The next opportunity left (`aa/`, 3 pt plus one `b`) is
+    // eligible, so the line closes there.
+    let lines = break_uniform("aa/bb/cc", 6.5);
+    assert!(lines.len() >= 2, "at least one break");
+    assert_eq!(lines[0].text, "aa/");
+    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
+}
+
+/// N2-7a (the one-char law on the `!` mark, the golden p1 shape):
+/// when the punctuation piece fills the line to the brim the break
+/// is ineligible and the line retreats to the earlier SPACE break -
+/// the measured LibreOffice behaviour on the 07725 pandoc block
+/// (`[1] colback=cyan!5!white,` closes the line; the
+/// `colframe=cyan!75!` piece sits exactly on the frontier).
+#[test]
+fn bang_one_char_ineligibility_falls_back_to_the_space() {
+    // The `!` piece `ww aaaa!` (8 pt) fits the 8.5 pt thread but
+    // the following `b` does not - ineligible, the space break
+    // closes the line instead.
+    let lines = break_uniform("ww aaaa!bbbb", 8.5);
+    assert_eq!(lines[0].text, "ww");
+    assert_eq!(lines[0].break_kind, BreakKind::Space);
+    // The remainder re-breaks: `aaaa!` (5 pt) plus one `b` fits.
+    assert_eq!(lines[1].text, "aaaa!");
+    assert_eq!(lines[1].break_kind, BreakKind::Punctuation);
 }
 
 #[test]
