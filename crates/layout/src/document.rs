@@ -323,6 +323,14 @@ pub struct Textbox {
     pub paragraph_index: usize,
     /// The section index (for page geometry).
     pub section_index: usize,
+    /// The walk index of this textbox (C3b, G3): the position in
+    /// the engine's parallel `textbox_lines` vector - the composed
+    /// lines of a textbox are its OWN. The L5-198 carrier keeps
+    /// all 66 shapes in ONE host paragraph: matching by
+    /// `(paragraph_index, section_index)` gave every textbox the
+    /// first one's lines (its text ~45 times on the page, the
+    /// other 65 lost).
+    pub source_index: usize,
     /// Resolved absolute X coordinate (from page left, in twips).
     pub x_tw: i32,
     /// Resolved absolute Y coordinate (top-down from page top, in twips).

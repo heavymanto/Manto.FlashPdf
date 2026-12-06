@@ -197,7 +197,6 @@ impl Engine {
             walked.table_fonts.finish(),
             walked.images.finish(),
             metadata(&model.properties, &producer()),
-            &walked.layout.textboxes,
             &walked.textbox_lines,
             &walked.layout,
             &line_numbers,

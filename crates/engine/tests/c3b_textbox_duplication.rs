@@ -99,10 +99,7 @@ fn two_textboxes_in_one_paragraph_render_their_own_text() {
     // first's text never leaks into the second.
     let composed = compose_picts(
         "c3b-two-textboxes",
-        &[
-            pict(0, "prima etichetta"),
-            pict(100, "seconda etichetta"),
-        ],
+        &[pict(0, "prima etichetta"), pict(100, "seconda etichetta")],
     );
     assert_eq!(
         composed.document.pages[0].textboxes.len(),
@@ -126,18 +123,26 @@ fn three_textboxes_never_duplicate_the_first() {
     // The scaled shape: N shapes in one paragraph, each text once.
     let composed = compose_picts(
         "c3b-three-textboxes",
-        &[
-            pict(0, "uno"),
-            pict(40, "due"),
-            pict(80, "tre"),
-        ],
+        &[pict(0, "uno"), pict(40, "due"), pict(80, "tre")],
     );
     assert_eq!(composed.document.pages[0].textboxes.len(), 3);
     let texts: Vec<String> = (0..3)
         .map(|index| textbox_text(&composed, 0, index))
         .collect();
     let joined = texts.concat();
-    assert_eq!(joined.matches("uno").count(), 1, "no duplication: {texts:?}");
-    assert_eq!(joined.matches("due").count(), 1, "no duplication: {texts:?}");
-    assert_eq!(joined.matches("tre").count(), 1, "no duplication: {texts:?}");
+    assert_eq!(
+        joined.matches("uno").count(),
+        1,
+        "no duplication: {texts:?}"
+    );
+    assert_eq!(
+        joined.matches("due").count(),
+        1,
+        "no duplication: {texts:?}"
+    );
+    assert_eq!(
+        joined.matches("tre").count(),
+        1,
+        "no duplication: {texts:?}"
+    );
 }

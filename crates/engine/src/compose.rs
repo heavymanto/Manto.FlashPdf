@@ -399,7 +399,6 @@ pub fn assemble_document(
     table_fonts: Vec<RenderFont>,
     images: Vec<RenderImageXObject>,
     metadata: Metadata,
-    layout_textboxes: &[layout::Textbox],
     textbox_lines: &[Vec<ComposedLine>],
     layout_doc: &layout::Document,
     numbers: &LineNumberCtx<'_>,
@@ -788,19 +787,16 @@ pub fn assemble_document(
                     .textboxes
                     .iter()
                     .map(|tb| {
-                        // Find the corresponding composed lines by matching paragraph_index and section_index
-                        let lines = layout_textboxes
-                            .iter()
-                            .zip(textbox_lines)
-                            .find_map(|(lt, cl)| {
-                                if lt.paragraph_index == tb.paragraph_index
-                                    && lt.section_index == tb.section_index
-                                {
-                                    Some(cl)
-                                } else {
-                                    None
-                                }
-                            })
+                        // C3b (G3): the composed lines of a textbox
+                        // are its OWN - the walk's parallel vectors
+                        // pair by source index. The old
+                        // `(paragraph_index, section_index)` match
+                        // gave every textbox of one host paragraph
+                        // the FIRST one's lines (the L5-198
+                        // duplication: one text ~45 times, the other
+                        // 65 lost).
+                        let lines = textbox_lines
+                            .get(tb.source_index)
                             .unwrap_or(&Vec::new())
                             .iter()
                             .map(|cl| {
@@ -2364,12 +2360,19 @@ pub(crate) fn compose_document(
                         // the mkt-10 carrier has no direct rFonts).
                         let textbox_composed_lines =
                             compose_textbox(textbox, styles, shaper, store, &mut table)?;
+                        // C3b (G3): the walk pushes the lines and
+                        // the layout box in parallel - the source
+                        // index pairs them whatever the host
+                        // paragraph is (the L5-198 law: 66 shapes,
+                        // one paragraph, each its own text).
+                        let source_index = all_textbox_lines.len();
                         all_textbox_lines.push(textbox_composed_lines);
                         all_textboxes.push(layout::Textbox {
                             image_index: None,
                             position: textbox.position.clone(),
                             paragraph_index: paragraphs.len(),
                             section_index,
+                            source_index,
                             x_tw: 0,
                             y_tw: 0,
                             width_tw: 0,

@@ -311,7 +311,6 @@ fn the_assembly_places_lines_by_page_and_section() {
             ..Metadata::default()
         },
         &[],
-        &[],
         &layout_document(),
         // C3a: the no-numbering context (no section declares, no
         // shaper needed).
@@ -380,7 +379,6 @@ fn every_page_takes_the_size_of_its_section() {
         Vec::new(),
         Vec::new(),
         Metadata::default(),
-        &[],
         &[],
         &layout_document(),
         // C3a: the no-numbering context.
