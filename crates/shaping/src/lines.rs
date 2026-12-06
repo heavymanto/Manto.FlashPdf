@@ -140,6 +140,26 @@ impl ShapedText {
             // R-03 par. 4.2: the rightmost eligible opportunity whose
             // piece fits; retreat left when it does not.
             let start_byte = self.glyphs[start].byte_start;
+            // N2-7a (the last-resort law): whether any SPACE
+            // opportunity of this line fits (the compression budget
+            // included, as the space branch reads it) - a punctuation
+            // division never competes with a fitting space.
+            let mut space_fits = false;
+            for space in opportunities.iter() {
+                if space.pos <= start_byte || space.hyphen || space.punct {
+                    continue;
+                }
+                let carrier = self.first_glyph_at_or_after(space.pos) - 1;
+                if carrier <= start {
+                    continue;
+                }
+                let piece = self.prefix[carrier] - self.prefix[start];
+                let budget = compression * self.space_advance_sum(start, carrier);
+                if piece <= width_pt + budget {
+                    space_fits = true;
+                    break;
+                }
+            }
             let mut chosen: Option<(usize, usize, BreakKind)> = None;
             for opportunity in opportunities.iter().rev() {
                 if opportunity.pos <= start_byte {
@@ -163,6 +183,38 @@ impl ShapedText {
                     // stay without the division threshold.
                     let piece = self.prefix[carrier + 1] - self.prefix[start];
                     if piece > width_pt {
+                        continue;
+                    }
+                    // N2-7a (the one-char law, L-ONECHAR): the break
+                    // is eligible only when at least one character
+                    // of the remainder fits beyond the piece - the
+                    // break never sits on the overflow frontier.
+                    // Measured on the fixed-geometry matrix (family
+                    // W refused below one `i` of slack, family V
+                    // taken above the first remainder character).
+                    let next_glyph = self.first_glyph_at_or_after(opportunity.pos);
+                    let one_char = if next_glyph < self.glyphs.len() {
+                        self.prefix[next_glyph + 1] - self.prefix[next_glyph]
+                    } else {
+                        // A break at the very end of the text closes
+                        // the paragraph instead; unreachable here.
+                        0.0
+                    };
+                    if piece + one_char > width_pt {
+                        continue;
+                    }
+                    // N2-7a (the last-resort law): a punctuation
+                    // division never competes with a fitting SPACE
+                    // break - LibreOffice uses the slash/bang marks
+                    // only when the line holds the token alone (no
+                    // space opportunity fits). The leg-06/08 legal
+                    // paragraphs and the 07725 golden p1 pandoc block
+                    // refuse the mark and move the whole token;
+                    // the matrix cells, the E1 probes and the verbatim
+                    // namespace rows (token alone) take it. Hyphen
+                    // divisions are NOT last-resort (the T4 probe:
+                    // `aaaaa-` divides with spaces around).
+                    if space_fits {
                         continue;
                     }
                     chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation));
@@ -279,12 +331,15 @@ impl ShapedText {
                 }),
                 // T31t (the 07725 garbage-box law): LibreOffice
                 // breaks mid-token after the exclam/question mark,
-                // the mark riding the line. The `:`/`;` twins are
-                // handled by the direct scan below - unicode-
-                // linebreak offers no break after the infix class
-                // before alphanumeric (that is why the twins need
-                // their own pass).
-                Some('!') | Some('?') => out.push(Opportunity {
+                // the mark riding the line. N2-7a (errata of the
+                // R-03 par. 4.1 S series): the SLASH offers the same
+                // mid-token break - measured on the real document's
+                // namespace table, the fixed-geometry matrix and the
+                // two-column paper body, in both fonts (the old
+                // "never" was a minimal-docx probe artifact; both
+                // this engine and LibreOffice follow UAX#14 here,
+                // which offers the break after SY).
+                Some('!') | Some('?') | Some('/') => out.push(Opportunity {
                     pos,
                     hyphen: false,
                     punct: true,
@@ -292,34 +347,13 @@ impl ShapedText {
                 _ => {}
             }
         }
-        // T31t-bis: the `:`/`;` twins - `unicode-linebreak` offers no
-        // break after the UAX#14 infix class before alphanumeric, so
-        // the measured LibreOffice law (the mark rides the line,
-        // mid-token only: the next byte must be alphanumeric) gets
-        // its own direct scan. The deferral census at T31t was a
-        // phantom (paragraph boundaries): zero instances on corpus
-        // and campaign, structurally immune.
-        let bytes = self.text.as_bytes();
-        for (i, b) in bytes.iter().enumerate() {
-            if !matches!(b, b':' | b';') {
-                continue;
-            }
-            let Some(next) = bytes.get(i + 1) else {
-                continue;
-            };
-            if !next.is_ascii_alphanumeric() {
-                continue;
-            }
-            let pos = i + 1;
-            if out.iter().any(|o| o.pos == pos) {
-                continue;
-            }
-            out.push(Opportunity {
-                pos,
-                hyphen: false,
-                punct: true,
-            });
-        }
+        // N2-7a: the `:`/`;` twins are ABROGATED - LibreOffice never
+        // breaks mid-token after them (it prefers the emergency cut;
+        // the golden audits show zero instances, and the 07725
+        // `[tab:...]` tokens stay whole where the old law split
+        // them). The T31t-bis direct scan is removed; UAX#14 offers
+        // no break after the infix class before alphanumeric, which
+        // matches the measured golden behaviour.
         out.sort_by_key(|o| o.pos);
         out
     }

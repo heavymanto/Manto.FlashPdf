@@ -236,6 +236,57 @@ fn slash_is_a_break_opportunity() {
     assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
 }
 
+/// N2-7a (the last-resort law, `TMP\docx-new2\verbale-n2-7.md`, the
+/// leg-06/08 legal paragraphs and the 07725 golden p1 pandoc block):
+/// a punctuation division NEVER competes with a fitting SPACE break.
+/// LibreOffice moves the whole `www.normattiva-esempio.it` token
+/// to the next line when a space break fits, and takes the mark only
+/// when the line holds the token alone (the matrix cells, the E1
+/// probes, the verbatim namespace rows). The hyphen divisions are
+/// not last-resort (the T4 probe: `aaaaa-` divides with spaces
+/// around, R-03 governs them).
+#[test]
+fn slash_never_competes_with_a_fitting_space_break() {
+    // The space after "ww" fits easily, so the slash division is
+    // ineligible however much slack it has - the line closes at the
+    // space and the whole token moves down.
+    let tail = "d".repeat(40);
+    let text = format!("ww aa/bb.cc{tail}");
+    let lines = break_uniform(&text, 30.0);
+    assert_eq!(lines[0].text, "ww");
+    assert_eq!(lines[0].break_kind, BreakKind::Space);
+}
+
+/// N2-7a (the last-resort law, the other side): when NO space break
+/// fits - the token opens the line and overflows it - the slash
+/// division is back in play even with words following the token.
+#[test]
+fn slash_break_stands_when_no_space_fits() {
+    // The token `aaaa/bbbb` opens the line and overflows the 6.5 pt
+    // thread; the space before "cccc" does not fit, so the slash is
+    // the last resort (and the one-char law passes: `aaaa/` + `b`).
+    let lines = break_uniform("aaaa/bbbb cccc", 6.5);
+    assert_eq!(lines[0].text, "aaaa/");
+    assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
+}
+
+/// N2-7a (the last-resort law on the `!` mark, the golden p1 shape):
+/// the pandoc block of 07725 keeps `colframe=cyan!75!black,` whole
+/// on the next line because the space break before it fits - the
+/// mark never competes with the space.
+#[test]
+fn bang_never_competes_with_a_fitting_space_break() {
+    // The space after "ww" fits the 8.5 pt thread, so the `!`
+    // division is ineligible and the line closes at the space.
+    let lines = break_uniform("ww aaaa!bbbb", 8.5);
+    assert_eq!(lines[0].text, "ww");
+    assert_eq!(lines[0].break_kind, BreakKind::Space);
+    // The remainder re-breaks on its own line - no space fits there,
+    // the mark is the last resort (and `aaaa!` + `b` fits).
+    assert_eq!(lines[1].text, "aaaa!");
+    assert_eq!(lines[1].break_kind, BreakKind::Punctuation);
+}
+
 /// N2-7a (the one-char law, L-ONECHAR): a punctuation break whose
 /// piece fits is ELIGIBLE only when at least one character of the
 /// remainder fits beyond the piece - the break never sits on the
@@ -254,25 +305,6 @@ fn slash_one_char_ineligibility_retreats_left() {
     assert!(lines.len() >= 2, "at least one break");
     assert_eq!(lines[0].text, "aa/");
     assert_eq!(lines[0].break_kind, BreakKind::Punctuation);
-}
-
-/// N2-7a (the one-char law on the `!` mark, the golden p1 shape):
-/// when the punctuation piece fills the line to the brim the break
-/// is ineligible and the line retreats to the earlier SPACE break -
-/// the measured LibreOffice behaviour on the 07725 pandoc block
-/// (`[1] colback=cyan!5!white,` closes the line; the
-/// `colframe=cyan!75!` piece sits exactly on the frontier).
-#[test]
-fn bang_one_char_ineligibility_falls_back_to_the_space() {
-    // The `!` piece `ww aaaa!` (8 pt) fits the 8.5 pt thread but
-    // the following `b` does not - ineligible, the space break
-    // closes the line instead.
-    let lines = break_uniform("ww aaaa!bbbb", 8.5);
-    assert_eq!(lines[0].text, "ww");
-    assert_eq!(lines[0].break_kind, BreakKind::Space);
-    // The remainder re-breaks: `aaaa!` (5 pt) plus one `b` fits.
-    assert_eq!(lines[1].text, "aaaa!");
-    assert_eq!(lines[1].break_kind, BreakKind::Punctuation);
 }
 
 #[test]
