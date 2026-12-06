@@ -337,7 +337,7 @@ fn split_fragments_keep_natural_anchors() {
     assert_eq!(cell_baselines(first, 0), vec![1210]);
     assert_eq!(
         cell_baselines(first, 1).len(),
-        13,
-        "the driver lines that fit: 1210..4810"
+        12,
+        "the driver lines that fit: 1210..4610 (the N2-7b reserve)"
     );
 }

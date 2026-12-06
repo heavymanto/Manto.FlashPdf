@@ -282,10 +282,12 @@ fn bottom_keeps_the_floor_attestation_with_before() {
 #[test]
 fn resumed_fragment_anchor_stays_bare() {
     // L-BEFORE 5 (pin): a 20-line cell (stack 50 + 20*300 = 6050)
-    // splits at line 13 (the fit fails on baseline 5160); the
-    // resumed fragment re-anchors BARE at the fresh page's content
-    // top - 1210, not 1260 - the before is not re-applied (the
-    // conservative reading of the per-cell re-anchor; declared
+    // splits at line 12 under the N2-7b split reserve (the line's
+    // bottom 4960 + A 200 exceeds the band-adjusted floor 4990; the
+    // pre-reserve arithmetic split at 13 - the bare-box reading);
+    // the resumed fragment re-anchors BARE at the fresh page's
+    // content top - 1210, not 1260 - the before is not re-applied
+    // (the conservative reading of the per-cell re-anchor; declared
     // lacuna, zero measured instances).
     let pages = run(&doc(vec![table(vec![row(
         vec![before_cell(20, 50)],
@@ -293,9 +295,9 @@ fn resumed_fragment_anchor_stays_bare() {
     )])]));
     assert_eq!(pages.len(), 2);
     let first = &pages[0].tables[0].rows[0];
-    assert_eq!(first.lines.len(), 13);
+    assert_eq!(first.lines.len(), 12);
     assert_eq!(first.lines[0].baseline_tw, 1260);
     let second = &pages[1].tables[0].rows[0];
-    assert_eq!(second.lines[0].line, 13);
+    assert_eq!(second.lines[0].line, 12);
     assert_eq!(second.lines[0].baseline_tw, 1210);
 }

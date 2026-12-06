@@ -1483,8 +1483,31 @@ fn place_row_lines(
                         // 4.3's DDR5 row). The corpus cells carry
                         // after=0 by style - both readings coincide,
                         // byte-immune.
-                        let fit_bottom_line = baseline
-                            + descent_tw(&eff)
+                        // N2-7b (the split reserve law, measured with
+                        // the trHeight sweep on the real namespace
+                        // table): a SUBSEQUENT line of a cell - one
+                        // anchoring on a previous line of this
+                        // fragment - is admitted only when ONE
+                        // ASCENT of room remains below its box. The
+                        // FIRST line of a fragment is governed by the
+                        // row-open fit (L4 whole-move, L-SPLIT-BAND)
+                        // and carries no reserve: the LARGE campaign
+                        // pins keep a fragment-leading line 98 tw
+                        // above the floor (the trailing-after split,
+                        // `table_split_fit.rs`), while the N2-7 sweep
+                        // refuses the second line of the namespace
+                        // row with 167 tw below - the reconciliation
+                        // is exact at 11 pt (our switch minus A =
+                        // the LibreOffice switch, 2 tw). The
+                        // progress-rule bypass keeps the bare-box
+                        // reading (`bypassed` below).
+                        let box_bottom = baseline + descent_tw(&eff);
+                        let reserve_tw = match prev {
+                            Some(_) => ascent_tw(&eff),
+                            None => 0,
+                        };
+                        let fit_bottom_line = box_bottom
+                            + reserve_tw
                             + if row.has_empty_cell && cl + 1 == para.lines.len() {
                                 para.spacing_after_tw.max(0)
                             } else {
@@ -1504,8 +1527,9 @@ fn place_row_lines(
                         // exempts the row from the trailing split -
                         // the row completed by the progress rule,
                         // not by fit (the huge-line convention, the
-                        // pinned progress-rule test).
-                        bypassed = bypassed || fit_bottom_line > bottom;
+                        // pinned progress-rule test). The bare box
+                        // bottom governs here, not the reserve.
+                        bypassed = bypassed || box_bottom > bottom;
                         lines.push(PageCellLine {
                             cell: ci,
                             paragraph: pp,

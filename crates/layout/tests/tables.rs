@@ -480,12 +480,16 @@ fn table_splits_at_row_granularity() {
 
 #[test]
 fn row_splits_at_line_granularity() {
-    // One row of 16 lines: line j sits at 1210 + 300j, fitting while
-    // 1210 + 300j + 100 <= 5000 - lines 0..12 stay on page 0 (13
-    // lines, the last at 4810 + 100 = 4910), line 13 does not fit.
-    // The row splits: page 0 carries a split fragment 10 + 3900 tall,
-    // page 1 re-anchors the remaining three lines at 1210/1510/1810
-    // as a continuation (no widow rules inside cells - L4).
+    // One row of 16 lines: line j sits at 1210 + 300j. Under the
+    // N2-7b split reserve a subsequent line needs its bottom + A
+    // (200) inside the band-adjusted floor 4990: lines 0..11 stay
+    // on page 0 (12 lines, the last bottom 4710 + 200 = 4910),
+    // line 12 does not fit (4910 + 200 = 5110 > 4990). The row
+    // splits: page 0 carries a split fragment 10 + 3600 tall,
+    // page 1 re-anchors the remaining four lines at
+    // 1210/1510/1810/2110 as a continuation (no widow rules inside
+    // cells - L4; the pre-reserve arithmetic split at 13 lines -
+    // the bare-box reading).
     let rows = vec![row(vec![cell(cell_lines(0, 16))])];
     let pages = run(&doc(
         Vec::new(),
@@ -494,19 +498,19 @@ fn row_splits_at_line_granularity() {
     ));
     assert_eq!(pages.len(), 2);
     let first = &pages[0].tables[0].rows[0];
-    assert_eq!(first.lines.len(), 13);
+    assert_eq!(first.lines.len(), 12);
     assert!(first.split);
     assert!(!first.continuation);
-    assert_eq!(first.height_tw, 3910);
-    assert_eq!(first.lines[12].baseline_tw, 4810);
+    assert_eq!(first.height_tw, 3610);
+    assert_eq!(first.lines[11].baseline_tw, 4510);
     let second = &pages[1].tables[0].rows[0];
     assert_eq!(second.row, 0);
     assert!(second.continuation);
     assert!(!second.split);
     assert_eq!(second.top_tw, 1000);
-    assert_eq!(second.height_tw, 910);
+    assert_eq!(second.height_tw, 1210);
     let baselines: Vec<i32> = second.lines.iter().map(|l| l.baseline_tw).collect();
-    assert_eq!(baselines, vec![1210, 1510, 1810]);
+    assert_eq!(baselines, vec![1210, 1510, 1810, 2110]);
 }
 
 #[test]
