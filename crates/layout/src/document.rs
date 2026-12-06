@@ -3427,6 +3427,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // The remaining cursor of a split row: (cell,
                 // paragraph, line).
                 let mut resume: Option<(usize, usize, usize)> = None;
+                // C1 (G3, L4-081): the keep-move whole-move loop guard - the
+                // retract never fires TWICE for the same pending row. A second
+                // consecutive whole-move of the same row proves the retract
+                // useless (the identical table geometry repeats), so the row
+                // moves ALONE to the fresh page instead - the pagination
+                // always progresses.
+                let mut keep_move_row: Option<usize> = None;
                 // T28c law L5: the leading header run of a
                 // top-level table repeats at the top of every
                 // continuation page (nested tables never repeat -
@@ -3711,7 +3718,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             effective_area(frame, first_page_of_section, page_number(&pages)).0;
                         let keep_move = keep_run > 0
                             && ri <= keep_run
-                            && open_b.is_some_and(|b0| b0 > area_top);
+                            && open_b.is_some_and(|b0| b0 > area_top)
+                            // C1: the progress rule - never twice for
+                            // the same pending row.
+                            && keep_move_row != Some(ri);
                         if keep_move {
                             retract_table_rows(&mut current, ti);
                         }
@@ -3741,6 +3751,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             table_started = false;
                             header_queue.clear();
                             page_only_header = false;
+                            // C1: the guard state (the declared-box
+                            // twin of the whole-move path).
+                            keep_move_row = Some(active);
                         }
                         continue;
                     }
@@ -3977,7 +3990,23 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 at_document_start = false;
                             }
                             e_prev = Some(content_bottom);
-                            resume = None;
+                            // C1 (G3, L4-081): a HEADER COPY never
+                            // clears the pending row's resume - the
+                            // continuation cursor of the row the walk
+                            // is waiting for (the split's `remaining`)
+                            // belongs to IT, not to the repeated
+                            // header. Clearing it here restarted a
+                            // page-taller row from its top on every
+                            // continuation page: the infinite
+                            // header+split cycle (the measure: 2100+
+                            // pages for a 7-page document, the 7.8 GB
+                            // allocation on the L4-101 twin).
+                            if !header_copy {
+                                resume = None;
+                                // C1: a placed row clears the
+                                // keep-move guard too.
+                                keep_move_row = None;
+                            }
                             // T28c: a repeated header copy never
                             // advances the walk cursor, and the
                             // page stops being header-only once the
@@ -4004,7 +4033,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 .0;
                                 let keep_move = keep_run > 0
                                     && ri <= keep_run
-                                    && open_b.is_some_and(|b0| b0 > area_top);
+                                    && open_b.is_some_and(|b0| b0 > area_top)
+                                    // C1: the progress rule - never
+                                    // twice for the same pending row.
+                                    && keep_move_row != Some(ri);
                                 if keep_move {
                                     retract_table_rows(&mut current, ti);
                                 }
@@ -4034,6 +4066,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     table_started = false;
                                     header_queue.clear();
                                     page_only_header = false;
+                                    // C1: the guard state - this row
+                                    // has now been whole-moved WITH a
+                                    // retract; a second consecutive
+                                    // whole-move of the same row will
+                                    // not retract again.
+                                    keep_move_row = Some(active);
                                 }
                                 // `ri` unchanged (no keep move): the
                                 // row restarts from its top at the
