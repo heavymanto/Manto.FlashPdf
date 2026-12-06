@@ -14,6 +14,7 @@
         <a href="#download">Download</a> ·
         <a href="docs/MANUAL.it.md">Manuale</a> ·
         <a href="#compilare-dai-sorgenti">Compilare dai sorgenti</a> ·
+        <a href="#altri-progetti">Altri progetti</a> ·
         <a href="README.md">English</a>
       </p>
     </td>
@@ -217,10 +218,16 @@ Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e 
 - **Temi esterni**: un file opzionale, come la lingua — un file mancante o rotto ricade semplicemente sul tema incorporato.
 - **Script di installazione**: un comando disponibile da qualunque cartella, con associazioni file opzionali (senza admin).
 
+## Altri progetti
+
+- [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad) — un visualizzatore di log per file che non entrano nella RAM, scritto in Rust
+- [MantoFreeDisk](https://github.com/heavymanto/Manto.FreeDisk) — «Dove è finito lo spazio su disco?»: l'analizzatore di spazio disco in Rust
+- [MantoX](https://mantox.it/bio) — il blog, e la persona dietro tutto questo
+
 ## Licenza
 
 **AGPL-3.0-only**: il testo completo è in [`LICENSE`](LICENSE) e ogni file sorgente porta l'intestazione SPDX. Chi incorpora MantoFlashPdf in un prodotto, o lo offre come servizio in rete, deve distribuire il proprio progetto con una licenza compatibile. L'autore, unico titolare dei diritti, può concedere licenze commerciali. Le dipendenze sono tutte con licenze permissive (MIT, Apache-2.0, BSD, Zlib, MPL, BSL-1.0).
 
 ---
 
-Scritto da [Manto](https://github.com/heavymanto). Vedi anche [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad).
+Scritto da [Manto](https://github.com/heavymanto).

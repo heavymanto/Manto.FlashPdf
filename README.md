@@ -14,6 +14,7 @@
         <a href="#download">Download</a> ·
         <a href="docs/MANUAL.md">Manual</a> ·
         <a href="#building-from-source">Building from source</a> ·
+        <a href="#other-projects">Other projects</a> ·
         <a href="README.it.md">Italiano</a>
       </p>
     </td>
@@ -216,10 +217,16 @@ Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and
 - **External themes**: an optional file, like the language choice — a missing or broken file simply falls back to the built-in theme.
 - **Install scripts**: a command available from any folder, with optional file associations (no admin).
 
+## Other projects
+
+- [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad) — a log viewer for files that don't fit in RAM, written in Rust
+- [MantoFreeDisk](https://github.com/heavymanto/Manto.FreeDisk) — "Where did my disk space go?": the Rust disk-space analyzer
+- [MantoX](https://mantox.it/bio) — the blog, and the person behind all of this
+
 ## License
 
 **AGPL-3.0-only**: the full text is in [`LICENSE`](LICENSE) and every source file carries the SPDX header. If you embed MantoFlashPdf in a product or offer it as a network service, your project must be distributed under a compatible license. The author, sole copyright holder, can grant commercial licenses. All dependencies use permissive licenses (MIT, Apache-2.0, BSD, Zlib, MPL, BSL-1.0).
 
 ---
 
-Written by [Manto](https://github.com/heavymanto). See also [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad).
+Written by [Manto](https://github.com/heavymanto).
