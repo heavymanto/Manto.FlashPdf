@@ -70,7 +70,7 @@ Il comportamento di Word è stato ricostruito misurando, senza leggere il codice
 
 ## Download
 
-Windows x64 ha la finestra e la riga di comando; Linux x64 e macOS hanno la riga di comando (per ora la finestra è un programma Windows — il porting è in roadmap). Niente da installare: si estrae e si lancia.
+Ogni piattaforma ha la finestra e la riga di comando: Windows x64 nello ZIP, Linux x64 e macOS nei tar.gz. Niente da installare: si estrae e si lancia.
 
 <div align="center">
 <details>
@@ -211,7 +211,7 @@ Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e 
 - **Una vera scoperta dei font su Linux e macOS**: oggi quelle build vedono i font incorporati (Carlito, Caladea, Liberation); si aggiungono quelli di sistema.
 - **L'interfaccia C della DLL**: poche funzioni, memoria posseduta dalla libreria, nessun panic oltre il confine — il giorno in cui esiste, la DLL torna nella pagina di download.
 
-**La finestra su macOS**: oggi la finestra è un programma Windows. Il CI la compila per macOS a ogni push (`cargo check` su un runner aarch64), così la porta resta aperta — **compilata dal CI, non testata su hardware** (il banco non ha un Mac). Tutto il resto della finestra sugli altri sistemi è una storia di poi.
+**La finestra ovunque**: dalla v0.9.24 i pacchetti Linux e macOS portano la finestra accanto alla riga di comando (lo stesso tar.gz, gli stessi font). Linux e' collaudata end-to-end su un Debian vero; macOS e' compilata e certificata dal CI a ogni push - **non testata su hardware** (il banco non ha un Mac): i primi occhi umani li ricevera' il giorno in cui capiterra' su una macchina vera.
 
 **Comodità**:
 

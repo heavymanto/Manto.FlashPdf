@@ -76,7 +76,7 @@
 467.09 101.50 Filter by name…
 467.09 101.50 
 85.00 83.50 MantoFlashPdf
-85.00 104.00 Version 0.9.23
+85.00 104.00 Version 0.9.24
 33.00 139.00 Converts Word documents to PDF locally, with a Rust engine built for large batches.
 46.00 207.00 License
 273.66 207.00 AGPL-3.0
