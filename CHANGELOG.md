@@ -5,6 +5,61 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.23] - 2026-12-06
+
+The safety release: the runaway-conversion incident, the dependency
+advisories, and the window that speaks two more platforms.
+
+### Fixed
+
+- **The memory incident of 6 dic** (a conversion may fail, never the
+  machine): a page-taller table row with a repeating header restarted
+  from its top on every continuation page - an infinite pagination
+  loop that grew a conversion to 72,7 GB and exhausted the machine.
+  The header copy never clears the pending row's resume anymore; the
+  regression test rides along.
+
+### Added
+
+- **The process memory wall**: the CLI and the GUI put themselves in
+  a Windows Job Object with a 4 GB limit (`--max-memory <MB>`, the
+  `MANTOFLASHPDF_MAX_MEMORY` environment variable) - a runaway
+  conversion dies with the process, never the machine; a watchdog
+  thread speaks the converting file before the clean exit. The
+  pagination carries a 100 000-page backstop (a typed error, never an
+  OOM) and the PNG inflate is capped at its declared size (an IDAT
+  bomb under a truthful IHDR rejects before the allocation).
+
+- **The security jump zip 2 to 9** (six RustSec advisories closed,
+  one CRITICAL): the same miniz_oxide deflate engine, one line of
+  API, and zip 9's own mendacious-size guard mapped to the package's
+  typed errors - the thirteen security tests stay green exactly as
+  they were.
+
+- **The list paints what the view holds** (B5, the virtualized rows):
+  the document list hands the window's total count and row height to
+  the toolkit and paints only the visible range - a thousand files
+  cost what fifteen do, and the list stays flat under any load.
+
+- **The window on macOS and Linux**: the port is complete - the
+  system font discovery (three macOS directories, four Linux ones,
+  the deterministic cascade order), the native file dialogs, the
+  Finder Trash and the reveals, the wayland and x11 backends. The CI
+  compiles the window on both platforms at every push; the Linux
+  build is collaudata end-to-end on a real Debian (window, dialogs,
+  conversion, export, reveal), while macOS stays honestly labeled:
+  compiled by the CI, not tested on hardware.
+
+- **Engine stability (the C1/C3a/C3b campaign)**: five real documents
+  that did not convert now do - the zero tab-stop panic, the
+  size-less textbox cascade, the orphan glyphs without ToUnicode
+  (U+FFFD), and the header-copy pagination loop of the incident
+  above (a typed conversion failure, never the machine). The line
+  numbers of manuscripts (`w:lnNumType`) render - 13/13 scientific
+  documents improved (up to +46% aligned lines). Multiple textboxes
+  in one host paragraph no longer duplicate the first's text (up to
+  +73% aligned lines on 60-field forms).
+
 ## [0.9.17] - 2026-12-06
 
 The quality release: the converter's fidelity on hard documents, the
