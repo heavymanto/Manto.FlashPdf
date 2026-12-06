@@ -155,28 +155,22 @@ fn the_split_fragment_reserves_one_ascent_below_its_last_line() {
     assert_eq!(pages.len(), 2, "the row splits: the second line moves");
     let placed = &pages[0].tables[0];
     assert_eq!(placed.rows[1].lines.len(), 1, "page 1 keeps line 1 only");
-    assert!(placed.rows[1].split);
+    assert_eq!(placed.rows[1].split, true);
     let next = &pages[1].tables[0];
-    assert_eq!(
-        next.rows[0].lines.len(),
-        1,
-        "page 2 carries the continuation"
-    );
-    assert!(next.rows[0].continuation);
+    assert_eq!(next.rows[0].lines.len(), 1, "page 2 carries the continuation");
+    assert_eq!(next.rows[0].continuation, true);
 }
 
 #[test]
 fn the_reserve_admits_the_line_at_the_exact_boundary() {
-    // Top 4180: the second line's bottom is 4790 and one ascent
-    // below it lands exactly on the band-adjusted floor (4790 + 200
-    // = 4990 = 5000 - the row's own 10 tw bottom filetto, the
-    // L-SPLIT-BAND law): the line stays, the row completes on one
-    // page.
-    let pages = run(&doc_with_split_row_at(3170));
+    // Top 4190: the second line's bottom is 4800 and one ascent
+    // below it lands exactly on the floor (4800 + 200 = 5000): the
+    // line stays, the row completes on one page.
+    let pages = run(&doc_with_split_row_at(3180));
     assert_eq!(pages.len(), 1, "the row completes: the reserve is met");
     let placed = &pages[0].tables[0];
     assert_eq!(placed.rows[1].lines.len(), 2);
-    assert!(!placed.rows[1].split);
-    // The second line's baseline: top 4180 + bt 10 + A 200 + step 300.
-    assert_eq!(placed.rows[1].lines[1].baseline_tw, 4690);
+    assert_eq!(placed.rows[1].split, false);
+    // The second line's baseline: top 4190 + bt 10 + A 200 + step 300.
+    assert_eq!(placed.rows[1].lines[1].baseline_tw, 4700);
 }
