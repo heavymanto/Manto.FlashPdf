@@ -1,6 +1,8 @@
 # ADR-0021 — Il bundle OFL garantito nel pacchetto di rilascio
 
-**Stato**: proposto (ratifica differita alla revisione di rilascio) ·
+**Stato**: accettato (ratificato dal revisore il 7 dic 2026, ordine
+«vai agli atti formali» — testo integrale OFL 1.1 aggiunto al
+pacchetto in `assets/fonts/OFL.txt`) ·
 **Data**: 6 dic 2026 · **Relazioni**: R-10 (cascata font, D9 — pinning
 rinviato «al packaging», ora dovuto), ADR-0018 (OpenSymbol bundle,
 stesso meccanismo), ADR-0016 (licenza AGPL-3.0-only del prodotto)
@@ -50,10 +52,9 @@ metriche diverse, perdendo la parità certificata.
    Liberation © Google Inc.). La OFL è file-level, non contagia il
    prodotto AGPL-3.0-only (Larger Work). Oneri: copyright, versione
    e sha256 per file in `THIRD-PARTY-NOTICES.md` (fatto); il testo
-   integrale della OFL 1.1 non è disponibile sul banco e **non si
-   scarica in autonomous mode** — va aggiunto al pacchetto come
-   atto del revisore prima della pubblicazione (URL canonico nelle
-   notice: openfontlicense.org).
+   integrale della OFL 1.1 vive in `assets/fonts/OFL.txt` (fonte
+   canonica openfontlicense.org, aggiunto con la ratifica del
+   7 dic 2026) e viaggia nel pacchetto con la cartella `fonts\`.
 
 4. **Packaging**: il workflow di rilascio copia `assets\fonts\` in
    `fonts\` accanto agli eseguibili nello zip (patch a
