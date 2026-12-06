@@ -32,8 +32,10 @@
 //! Fixture arithmetic (the probe face, 11 pt, after=0, line=276):
 //! A4 11906, margins 720 -> filo 10466, text left 720, right 11186.
 //! The figure: extent 1270000 EMU = 2000x2000 tw, aligned LEFT ->
-//! img x [722..2722]; distR = 180 tw -> the narrow thread left
-//! 2902, width 8284 (the +2 of the rendered filo). distT = distB = 120 tw (76200 EMU): the
+//! img x [722..2722] (the +2 x emission bias; the vertical axis
+//! carries no bias - the first line box top is the text top 720,
+//! the baseline 896); distR = 180 tw -> the narrow thread left
+//! 2902, width 8284. distT = distB = 120 tw (76200 EMU): the
 //! region [-120, 2120] from the anchor paragraph's top, the image
 //! bottom at 2000. The pitch 253 tw -> the line box tops 0, 253,
 //! ..., 1771 (lines 0-7, fully inside), line 8 at 2024 - INSIDE
@@ -137,8 +139,8 @@ fn line_lefts(composed: &engine::Composed) -> Vec<i32> {
 #[test]
 fn the_anchored_image_y_is_the_first_line_box_top() {
     // L-ANCH-V: posV = paragraph 0 puts the image TOP at the anchor
-    // paragraph's first line box top - the text top 722 (the first
-    // line's baseline 898 minus the R-02 ascent 176), not at the
+    // paragraph's first line box top - the text top 720 (the first
+    // line's baseline 896 minus the R-02 ascent 176), not at the
     // baseline. Measured on the real p3 (y 112.9 vs the line at
     // 112.7) and on the v2 sonda (y 72.0 vs the line at 72.2).
     let composed = compose(
@@ -147,11 +149,11 @@ fn the_anchored_image_y_is_the_first_line_box_top() {
     );
     let img = &composed.document.pages[0]
         .anchored_images
-        .get(0)
+        .first()
         .expect("the anchor collects for the absolute positioning");
     assert_eq!(
         img.y_tw.get(),
-        722,
+        720,
         "the image top sits at the anchor paragraph's first line box top (the text top), not at the baseline"
     );
 }
@@ -160,8 +162,8 @@ fn the_anchored_image_y_is_the_first_line_box_top() {
 fn the_tight_straddle_interpolates_the_band_edge() {
     // L-W-TSTRAD: line 8's box top (2024) falls inside the distB
     // zone (image bottom 2000, region bottom 2120): the TIGHT wrap
-    // breaks it at the interpolated edge 2720 + 180*(1-0.2) = 2864
-    // - wider than the full narrow thread (2900), the measured
+    // breaks it at the interpolated edge 2722 + 180*(1-0.2) = 2866
+    // - wider than the full narrow thread (2902), the measured
     // LibreOffice law (the real p3: the 238.4 edge, f = 0.49).
     let composed = compose(
         &TempDir::new("tstrad-tight"),

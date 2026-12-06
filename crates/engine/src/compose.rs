@@ -2163,11 +2163,19 @@ pub(crate) fn compose_document(
                         match &textbox.position.wrap {
                             docx_model::AnchorWrap::Square
                             | docx_model::AnchorWrap::Tight { polygon: true } => {
+                                // N2-6: only the tight wrap
+                                // interpolates the frontier edge
+                                // (L-W-TSTRAD).
+                                let tight = matches!(
+                                    textbox.position.wrap,
+                                    docx_model::AnchorWrap::Tight { .. }
+                                );
                                 match wrap_region_of(
                                     &anchor_position_of_textbox(&textbox.position),
                                     line_rule(resolved.line_spacing),
                                     walk.box_left_tw,
                                     walk.box_width_tw,
+                                    tight,
                                 ) {
                                     Some(region) => wrap_bands = Some(region),
                                     None => {
@@ -2237,11 +2245,19 @@ pub(crate) fn compose_document(
                                 match &position.wrap {
                                     docx_model::AnchorWrap::Square
                                     | docx_model::AnchorWrap::Tight { polygon: true } => {
+                                        // N2-6: only the tight wrap
+                                        // interpolates the frontier
+                                        // edge (L-W-TSTRAD).
+                                        let tight = matches!(
+                                            position.wrap,
+                                            docx_model::AnchorWrap::Tight { .. }
+                                        );
                                         match wrap_region_of(
                                             position,
                                             line_rule(resolved.line_spacing),
                                             walk.box_left_tw,
                                             walk.box_width_tw,
+                                            tight,
                                         ) {
                                             Some(region) => wrap_bands = Some(region),
                                             None => {
@@ -8322,6 +8338,7 @@ fn wrap_region_of(
     rule: LineRule,
     box_left_tw: i32,
     box_width_tw: i32,
+    tight: bool,
 ) -> Option<WrapBands> {
     if position.vertical.relative_from != RelativeFrom::Paragraph {
         return None;
@@ -8356,12 +8373,35 @@ fn wrap_region_of(
         let left = img_x1 + dist_r;
         (left, (box_right_tw - left).max(0))
     };
+    // N2-6 (law L-W-TSTRAD): only a TIGHT wrap interpolates the
+    // band edge at the distB frontier - the one line whose box
+    // top falls inside the zone below the image breaks at the
+    // relaxed edge; a SQUARE wrap stays binary (the bisect A on
+    // the campaign document). A degenerate frontier (distB 0)
+    // never opens.
+    let tight_frontier = if tight && dist_b > 0 {
+        let (img_edge_tw, dist_tw, text_right) = if room_left >= room_right {
+            (img_x0, dist_l, false)
+        } else {
+            (img_x1, dist_r, true)
+        };
+        Some(TightFrontier {
+            img_edge_tw,
+            dist_tw,
+            img_bottom_tw: v_off + img_height_tw,
+            dist_b_tw: dist_b,
+            text_right,
+        })
+    } else {
+        None
+    };
     Some(WrapBands {
         narrow_left_tw,
         narrow_width_tw,
         narrow_width_pt: narrow_width_tw as f64 / 20.0,
         region_top_tw: v_off - dist_t,
         region_bottom_tw: v_off + img_height_tw + dist_b,
+        tight_frontier,
         last: None,
         baseline: None,
         new_paragraph: true,
@@ -8370,6 +8410,56 @@ fn wrap_region_of(
         curr_before_tw: 0,
         curr_rule: rule,
     })
+}
+
+/// The distB frontier of a TIGHT wrap (N2-6, law L-W-TSTRAD,
+/// `TMP\docx-new2\verbale-n2-6.md`, black-box evidence on the
+/// sample-files.com image-document and the on-document cy sweep -
+/// no LibreOffice source read): the one line whose box top falls
+/// inside the zone below the image breaks at the interpolated
+/// edge `img_edge + dist * (1 - f)` with
+/// `f = (box_top - img_bottom) / distB` - the measured LibreOffice
+/// law (the real p3 straddling line at the 238.4 edge, f = 0.49).
+/// A SQUARE wrap stays binary (the full edge or none - the bisect
+/// A: tight->square turns LibreOffice's 238.4 edge into the full
+/// 243.1 and its layout into ours).
+#[derive(Debug, Clone, Copy)]
+struct TightFrontier {
+    /// The image edge facing the narrowed thread: `img_x1` when
+    /// the text runs right of the image, `img_x0` otherwise.
+    img_edge_tw: i32,
+    /// The edge's own distance (distR or distL).
+    dist_tw: i32,
+    /// The image bottom in flow twips.
+    img_bottom_tw: i32,
+    /// distB: the frontier zone's height.
+    dist_b_tw: i32,
+    /// Whether the narrowed thread sits RIGHT of the image.
+    text_right: bool,
+}
+
+/// The thread a wrap line breaks against: the binary band of
+/// L-W4 plus the N2-6 tight-straddle interpolation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum BandThread {
+    /// The paragraph's full thread.
+    Full,
+    /// The region's narrowed thread.
+    Narrow,
+    /// The interpolated tight-straddle thread: the frontier line
+    /// breaks at the relaxed edge.
+    Straddle { left_tw: i32, width_tw: i32 },
+}
+
+impl BandThread {
+    /// The thread's bounds (left, width) in twips.
+    fn bounds(self, bands: &WrapBands, walk: &Walk<'_>) -> (i32, i32) {
+        match self {
+            BandThread::Full => (walk.box_left_tw, walk.box_width_tw),
+            BandThread::Narrow => (bands.narrow_left_tw, bands.narrow_width_tw),
+            BandThread::Straddle { left_tw, width_tw } => (left_tw, width_tw),
+        }
+    }
 }
 
 /// The beside-wrap band state (N2-1 stage B, laws L-W2/L-W4/L-W6,
@@ -8390,6 +8480,10 @@ struct WrapBands {
     /// breaks against the narrowed thread (L-W4).
     region_top_tw: i32,
     region_bottom_tw: i32,
+    /// The tight-straddle frontier of a TIGHT wrap (N2-6
+    /// L-W-TSTRAD); `None` on a square wrap or a degenerate
+    /// frontier.
+    tight_frontier: Option<TightFrontier>,
     /// The last landed line: baseline, effective metrics, rule.
     last: Option<(i32, LineMetrics, LineRule)>,
     /// The baseline of the last landed line (`None` only before
@@ -8456,6 +8550,45 @@ impl WrapBands {
         let bottom = baseline + descent_tw;
         top < self.region_bottom_tw && bottom > self.region_top_tw
     }
+
+    /// The thread a line landing at `baseline` with `eff` breaks
+    /// against (L-W4): the binary narrowed band, plus the N2-6
+    /// L-W-TSTRAD interpolation - a TIGHT wrap relaxes the edge
+    /// for the one line whose box top falls inside the distB
+    /// frontier zone (the window is narrower than a line pitch,
+    /// so at most one line lands in it per region).
+    fn thread_of(&self, baseline: i32, eff: &LineMetrics) -> BandThread {
+        if !self.intersects(baseline, eff) {
+            return BandThread::Full;
+        }
+        if let Some(frontier) = &self.tight_frontier {
+            let box_top_tw = baseline - (eff.ascent_pt * 20.0).round() as i32;
+            if box_top_tw > frontier.img_bottom_tw {
+                // `intersects` already bounded the box top below
+                // the region bottom (img_bottom + distB), so f < 1
+                // here; the clamp only guards a degenerate
+                // frontier.
+                let f = ((box_top_tw - frontier.img_bottom_tw) as f64 / frontier.dist_b_tw as f64)
+                    .clamp(0.0, 1.0);
+                let relax_tw = ((frontier.dist_tw as f64) * (1.0 - f)).round() as i32;
+                let (left_tw, width_tw) = if frontier.text_right {
+                    let left_tw = frontier.img_edge_tw + relax_tw;
+                    (
+                        left_tw,
+                        self.narrow_left_tw + self.narrow_width_tw - left_tw,
+                    )
+                } else {
+                    let right_tw = frontier.img_edge_tw - relax_tw;
+                    (self.narrow_left_tw, right_tw - self.narrow_left_tw)
+                };
+                return BandThread::Straddle {
+                    left_tw,
+                    width_tw: width_tw.max(0),
+                };
+            }
+        }
+        BandThread::Narrow
+    }
 }
 
 /// The effective metrics twin of the paginator's law for the wrap
@@ -8519,9 +8652,14 @@ fn compose_segment_bands(
     };
     let mut pairs: Vec<(LineFlow, ComposedLine)> = Vec::new();
     // The band the next line breaks at. The walk starts full and
-    // switches on the first line whose landing intersects the
-    // region - one extra break pass, self-correcting.
-    let mut narrow = false;
+    // switches on the first line whose landing changes the band -
+    // one extra break pass per switch, self-correcting. The
+    // straddle band (N2-6) carries its own interpolated thread:
+    // the frontier window is narrower than a line pitch, so at
+    // most one line lands in it per region (the band sequence
+    // down a paragraph is monotone: full, narrow, straddle,
+    // full).
+    let mut band = BandThread::Full;
     let mut cursor = 0usize;
     let mut guard = 0;
     loop {
@@ -8532,53 +8670,57 @@ fn compose_segment_bands(
             // guard only bounds a bug.
             break;
         }
-        let width_pt = if narrow {
-            bands.narrow_width_pt
-        } else {
-            walk.width_pt
+        let width_pt = match band {
+            BandThread::Full => walk.width_pt,
+            BandThread::Narrow => bands.narrow_width_pt,
+            BandThread::Straddle { width_tw, .. } => width_tw as f64 / 20.0,
         };
         let broken = shaped.break_lines_from(cursor, width_pt, walk.compression());
         if broken.is_empty() {
             break;
         }
-        let mut switched: Option<(usize, bool)> = None;
+        let mut switched: Option<(usize, BandThread)> = None;
         for line in &broken {
             let eff = band_effective(&bands.curr_rule, &line.metrics);
             let landing = bands.landing(&eff);
-            let line_narrow = bands.intersects(landing, &eff);
-            if line_narrow != narrow {
-                switched = Some((line.glyph_start, line_narrow));
+            let line_band = bands.thread_of(landing, &eff);
+            if line_band != band {
+                switched = Some((line.glyph_start, line_band));
                 break;
             }
             // The box of this line: the band's, intersected with
             // the paragraph's first-line box on its own first
             // line.
             let first = number == 0 && pairs.is_empty();
-            let line_box = match (narrow, first.then_some(first_box).flatten()) {
-                (true, Some(f)) => {
-                    let left = f.left_tw.max(bands.narrow_left_tw);
-                    let right =
-                        (f.left_tw + f.width_tw).min(bands.narrow_left_tw + bands.narrow_width_tw);
-                    Some(FirstLineBox {
-                        left_tw: left,
-                        width_tw: (right - left).max(0),
-                        width_pt: ((right - left).max(0)) as f64 / 20.0,
-                    })
+            let line_box = match (band, first.then_some(first_box).flatten()) {
+                (BandThread::Full, f) => f.cloned(),
+                (thread, f) => {
+                    let (left_tw, width_tw) = thread.bounds(bands, walk);
+                    match f {
+                        Some(f) => {
+                            let left = f.left_tw.max(left_tw);
+                            let right = (f.left_tw + f.width_tw).min(left_tw + width_tw);
+                            Some(FirstLineBox {
+                                left_tw: left,
+                                width_tw: (right - left).max(0),
+                                width_pt: ((right - left).max(0)) as f64 / 20.0,
+                            })
+                        }
+                        None => Some(FirstLineBox {
+                            left_tw,
+                            width_tw,
+                            width_pt: width_tw as f64 / 20.0,
+                        }),
+                    }
                 }
-                (true, None) => Some(FirstLineBox {
-                    left_tw: bands.narrow_left_tw,
-                    width_tw: bands.narrow_width_tw,
-                    width_pt: bands.narrow_width_pt,
-                }),
-                (false, f) => f.cloned(),
             };
             pairs.push(walk.line(&shaped, line, &line_runs, line_box.as_ref(), table)?);
             bands.land(eff);
         }
         match switched {
-            Some((glyph_start, to_narrow)) => {
+            Some((glyph_start, to)) => {
                 cursor = glyph_start;
-                narrow = to_narrow;
+                band = to;
             }
             None => break,
         }

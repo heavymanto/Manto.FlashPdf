@@ -2196,29 +2196,28 @@ fn assign_anchored_images(
     }
 }
 
-/// Find the baseline of a paragraph's first line on a specific page (T22d).
-fn find_paragraph_baseline_on_page(
-    page: &Page,
-    doc: &Document,
-    paragraph_index: usize,
-    frame: &SectionFrame,
-) -> i32 {
+/// The paragraph's first line on this page: its baseline and its
+/// R-02 line-box top (one effective ascent above it) - the shared
+/// search of the two vertical anchor origins (the T22d baseline
+/// and the N2-6 L-ANCH-V box top). The paragraph may be split
+/// across pages; the line that's on this page wins.
+fn find_paragraph_first_line_on_page(page: &Page, paragraph_index: usize) -> Option<(i32, i32)> {
     // Search body lines
     for line in &page.lines {
         if line.paragraph == paragraph_index {
-            return line.baseline_tw;
+            return Some((line.baseline_tw, line.box_tw.y0_tw));
         }
     }
     // Search footnote lines
     for line in &page.footnotes {
         if line.paragraph == paragraph_index {
-            return line.baseline_tw;
+            return Some((line.baseline_tw, line.box_tw.y0_tw));
         }
     }
     // Search endnote lines
     for line in &page.endnotes {
         if line.paragraph == paragraph_index {
-            return line.baseline_tw;
+            return Some((line.baseline_tw, line.box_tw.y0_tw));
         }
     }
     // Search table cell lines
@@ -2226,10 +2225,23 @@ fn find_paragraph_baseline_on_page(
         for row in &table.rows {
             for cell_line in &row.lines {
                 if cell_line.paragraph == paragraph_index {
-                    return cell_line.baseline_tw;
+                    return Some((cell_line.baseline_tw, cell_line.box_tw.y0_tw));
                 }
             }
         }
+    }
+    None
+}
+
+/// Find the baseline of a paragraph's first line on a specific page (T22d).
+fn find_paragraph_baseline_on_page(
+    page: &Page,
+    doc: &Document,
+    paragraph_index: usize,
+    frame: &SectionFrame,
+) -> i32 {
+    if let Some((baseline_tw, _)) = find_paragraph_first_line_on_page(page, paragraph_index) {
+        return baseline_tw;
     }
     // Fallback: estimate from paragraph's first line metrics
     let para = &doc.paragraphs[paragraph_index];
@@ -2238,6 +2250,23 @@ fn find_paragraph_baseline_on_page(
     }
     // Final fallback
     frame.text_top_tw + 280
+}
+
+/// The box top of a paragraph's first line on a specific page: one
+/// effective ascent above the baseline (the R-02 line-box top),
+/// the L-ANCH-V vertical origin of a paragraph-relative anchor
+/// (N2-6, errata of the T22d reading).
+fn find_paragraph_box_top_on_page(
+    page: &Page,
+    paragraph_index: usize,
+    frame: &SectionFrame,
+) -> i32 {
+    if let Some((_, box_top_tw)) = find_paragraph_first_line_on_page(page, paragraph_index) {
+        return box_top_tw;
+    }
+    // Fallback: the paragraph's first line box top estimate - the
+    // page text top.
+    frame.text_top_tw
 }
 
 /// Assign VML textboxes to their pages (T22e).
@@ -2349,15 +2378,28 @@ fn position_anchored_image(
     doc: &Document,
     page: &Page,
 ) -> AnchoredImage {
-    // Find the baseline of the paragraph's first line ON THIS PAGE.
-    // The paragraph may be split across pages; we need the line that's on this page.
-    let baseline_tw = find_paragraph_baseline_on_page(page, doc, img.paragraph_index, frame);
+    // L-ANCH-V (N2-6, errata of the T22d reading): the vertical
+    // origin of a PARAGRAPH-relative anchor is the anchor
+    // paragraph's first line BOX TOP - the R-02 line box, one
+    // effective ascent above the baseline - not the baseline
+    // itself. Measured on the campaign document: LibreOffice
+    // rides the image on the paragraph's line-box top while the
+    // baseline-anchored draw sat 10.5 pt lower, below the wrap
+    // region the engine narrows the paragraph's own text against
+    // (an internal inconsistency). The other axes keep the
+    // baseline origin (the column-relative vertical axis is not
+    // measured otherwise).
+    let origin_tw = if img.position.vertical.relative_from == docx_model::RelativeFrom::Paragraph {
+        find_paragraph_box_top_on_page(page, img.paragraph_index, frame)
+    } else {
+        find_paragraph_baseline_on_page(page, doc, img.paragraph_index, frame)
+    };
 
     // Resolve horizontal position
     let width_tw = (img.position.extent_cx / 635) as i32;
     let x_tw = resolve_horizontal(&img.position.horizontal, frame, img.section_index, width_tw);
     // Resolve vertical position
-    let y_tw = resolve_vertical(&img.position.vertical, baseline_tw, frame);
+    let y_tw = resolve_vertical(&img.position.vertical, origin_tw, frame);
     // Convert extent from EMU to twips (1 twip = 635 EMU)
     let height_tw = (img.position.extent_cy / 635) as i32;
 
