@@ -97,7 +97,10 @@ fn para(text: &str) -> String {
 }
 
 /// One top-level table: one column, two rows, with or without the
-/// `w:tblpPr` floating declaration.
+/// `w:tblpPr` floating declaration. NO `w:tblStyle` reference: the
+/// TF1/TF2 laws were measured on the 013749590 letter's no-ref
+/// float; the C3c L-TFFLOATX law (a resolved reference floats the
+/// border at the filo) has its own suite (`c3c_float_border.rs`).
 fn table(tblppr: Option<(&str, &str)>, width: i32) -> String {
     let float = tblppr
         .map(|(x, y)| {
@@ -106,7 +109,14 @@ fn table(tblppr: Option<(&str, &str)>, width: i32) -> String {
         .unwrap_or_default();
     format!(
         concat!(
-            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
+            r#"<w:tbl><w:tblPr>"#,
+            r#"<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"<w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
+            r#"</w:tblBorders>"#,
             r#"{}"#,
             r#"<w:tblW w:w="{}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
             r#"<w:tblGrid><w:gridCol w:w="{}"/></w:tblGrid>"#,

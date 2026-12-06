@@ -111,6 +111,11 @@ pub struct TableResolution {
     pub borders: TableBorders,
     pub cell_margins: CellMargins,
     pub indent: Option<Twips>,
+    /// C3c (G3, law L-TFFLOATX): the `w:tblStyle` reference
+    /// reached a real table style - the floating-table border law
+    /// reads it (a resolved reference floats the border at the
+    /// filo plus the indent, no cellMar subtraction).
+    pub style_resolves: bool,
     /// The conditional formats of the style chain (DOCX-NEW2 causa
     /// C5a/C5b, laws L-BAND1..3): the `w:tblStylePr` blocks per
     /// condition - the closest style of the chain declaring a
@@ -635,6 +640,14 @@ impl Styles {
             } else {
                 table.props.indent
             },
+            // C3c (G3, law L-TFFLOATX): whether the `w:tblStyle`
+            // reference reached a real table style - a FLOATING
+            // table with a resolved reference anchors its border
+            // at the filo plus the resolved indent, without the
+            // in-flow cellMar subtraction (measured on L2-035:
+            // the golden's first filetto at the filo, ours at
+            // filo-108).
+            style_resolves: style_resolves_to_table,
         }
     }
 

@@ -5602,6 +5602,22 @@ fn compose_table(
         Some(ind) => ind.get() - first_left,
         None => 0,
     };
+    // C3c (G3, law L-TFFLOATX, measured on L2-035): a FLOATING
+    // table whose `w:tblStyle` reference RESOLVES anchors its
+    // border at the filo plus the resolved indent - the in-flow
+    // cellMar subtraction is an in-flow law the float's placement
+    // path skips (L2-035's golden draws the first filetto AT the
+    // filo, 1412 of a 1417 margin). A float without a resolved
+    // reference keeps the in-flow law (the 013749590 letter) and
+    // an in-flow table keeps it always (the corpus, byte and
+    // raster certified). The `floating` PARAM stays None at the
+    // top level (the caller sets `top_float` after the return) -
+    // the props are the source of truth here.
+    let left_offset_tw = if table.props.floating.is_some() && resolution.style_resolves {
+        resolution.indent.map(|tw| tw.get()).unwrap_or(0)
+    } else {
+        left_offset_tw
+    };
     // DOCX-NEW causa 12 (law L-TBLJC, measured on the L2-18 and
     // L4-92 goldens): a declared alignment shifts the border
     // inside the flow box - CENTER by half the slack, RIGHT
