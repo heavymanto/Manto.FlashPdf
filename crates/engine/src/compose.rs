@@ -1938,7 +1938,11 @@ pub(crate) fn compose_document(
                     .map(|glyph| round_twips(glyph.advance_pt))
                     .sum();
                 let marker_end = marker_x_tw + advance;
-                let dts = document.default_tab_stop.unwrap_or(709) as i32;
+                // C1 (G3, L6-241): a declared zero tab stop is
+                // degenerate - it reads as absent (the 709 tw
+                // LibreOffice fallback). The division below must
+                // never see a zero step.
+                let dts = document.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
                 let pen = match numbering_suffix {
                     NumberSuffix::Space => marker_end + marker.space_tw,
                     NumberSuffix::Nothing => marker_end,
@@ -9343,11 +9347,11 @@ fn compose_textbox(
                         "a resolved run carries no font family (docDefaults, R-01)".to_string(),
                     )
                 })?;
-                let size_pt = props.font_size.map(|s| s.to_points()).ok_or_else(|| {
-                    EngineError::Incoherent(
-                        "a resolved run carries no font size (docDefaults, R-01)".to_string(),
-                    )
-                })?;
+                // C1 (G3, L5-205): the last-resort size when the
+                // whole cascade declares none - 10 pt, the LibreOffice
+                // default measured on the golden (the main walk's own
+                // fallback, compose.rs 6605, reads the same).
+                let size_pt = props.font_size.map_or(10.0, |s| s.to_points());
                 let (face, font_index) = table.select(
                     store,
                     &family,
@@ -9428,11 +9432,9 @@ fn compose_textbox(
                     "a resolved run carries no font family (docDefaults, R-01)".to_string(),
                 )
             })?;
-            let size_pt = props.font_size.map(|s| s.to_points()).ok_or_else(|| {
-                EngineError::Incoherent(
-                    "a resolved run carries no font size (docDefaults, R-01)".to_string(),
-                )
-            })?;
+            // C1 (G3, L5-205): the 10 pt last resort, the twin of
+            // the run loop above.
+            let size_pt = props.font_size.map_or(10.0, |s| s.to_points());
             let (face, _) = table.select(
                 store,
                 &family,

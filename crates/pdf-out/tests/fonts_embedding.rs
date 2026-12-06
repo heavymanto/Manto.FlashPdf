@@ -198,15 +198,26 @@ fn the_to_unicode_cmap_maps_the_used_glyphs() {
 
 #[test]
 fn a_used_glyph_without_a_to_unicode_entry_is_a_typed_error() {
-    // The face knows both glyphs; the composition map is missing the
-    // entry for the second one.
+    // C1 (G3, L5-213): the law CHANGED - the spanless orphan fills
+    // with U+FFFD instead of failing the render (the Indic shaping
+    // substitutions of the real documents). The face knows both
+    // glyphs; the composition map is missing the entry for the
+    // second one: the render succeeds and the CMap maps the orphan
+    // to the replacement character.
     let spec = FaceSpec::new().with_glyph('H', 330).with_glyph('i', 220);
     let mut doc = document_on(&spec, "ProbeFace", &['H', 'i']);
     let removed = doc.fonts[0].to_unicode.remove(&2);
     assert_eq!(removed.as_deref(), Some("i"), "fixture: entry 2 existed");
-    let error = render(&doc).expect_err("an unmapped used glyph is incoherent");
+    let bytes = render(&doc).expect("the orphan glyph renders with U+FFFD");
+    let text = String::from_utf8_lossy(&bytes);
     assert!(
-        matches!(error, pdf_out::PdfOutError::InvalidDocument(_)),
-        "unexpected error: {error:?}"
+        text.to_lowercase().contains("fffd"),
+        "the ToUnicode CMap maps the orphan to U+FFFD"
     );
+    for needle in [&b"beginbfchar"[..], b"<0002> <FFFD>", b"endbfchar"] {
+        assert!(
+            bytes.windows(needle.len()).any(|w| w == needle),
+            "the CMap maps the orphan to the replacement: {needle:?}"
+        );
+    }
 }

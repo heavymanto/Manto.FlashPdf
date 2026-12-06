@@ -290,7 +290,9 @@ fn unmapped_characters_emit_nothing() {
 }
 
 #[test]
-fn a_math_atom_without_tounicode_fails_pass_1() {
+fn a_math_atom_without_tounicode_renders_with_the_replacement() {
+    // C1 (G3, L5-213): the law CHANGED - the spanless orphan (the
+    // math twin) fills with U+FFFD instead of failing the render.
     let spec = math_face();
     let mut font = math_font(&spec);
     font.to_unicode.remove(&glyph_id(&spec, 'x'));
@@ -304,13 +306,11 @@ fn a_math_atom_without_tounicode_fails_pass_1() {
             width_tw: Twips::new(500),
         },
     );
-    let error = render(&doc).expect_err("an atom without ToUnicode is incoherent");
-    let PdfOutError::InvalidDocument(message) = &error else {
-        panic!("unexpected error: {error:?}");
-    };
+    let bytes = render(&doc).expect("the orphan atom renders with U+FFFD");
+    let text = String::from_utf8_lossy(&bytes);
     assert!(
-        message.contains("math") && message.contains("ToUnicode"),
-        "the message names the math path and the cause: {message}"
+        text.to_lowercase().contains("fffd"),
+        "the ToUnicode CMap maps the orphan atom to U+FFFD"
     );
 }
 

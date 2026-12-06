@@ -44,8 +44,21 @@ pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
     // its Unicode map entry - unless an ActualText span covers it
     // (T22g) - and every face must survive subsetting.
     // Errors surface before a single PDF byte is written.
-    let used = used_glyphs(document)?;
-    let subsets = subset_fonts(document, &used)?;
+    let glyph_usage = used_glyphs(document)?;
+    // C1 (G3, L5-213): the spanless orphans - shaping substitutions
+    // no cmap entry covers - map to U+FFFD: the glyph still renders,
+    // the extraction reads the replacement character. The fonts are
+    // patched on a clone (the document is data).
+    let mut fonts = document.fonts.clone();
+    for (index, ids) in glyph_usage.orphans.iter().enumerate() {
+        for id in ids {
+            fonts[index]
+                .to_unicode
+                .entry(*id)
+                .or_insert_with(|| "\u{FFFD}".to_string());
+        }
+    }
+    let subsets = subset_fonts(document, &glyph_usage.used)?;
 
     // Pass 2 - the PDF itself. Fixed object numbering, no dates:
     // the same document always renders to the same bytes. Compact
@@ -88,7 +101,7 @@ pub fn render(document: &RenderDocument) -> Result<Vec<u8>, PdfOutError> {
         .kids(page_ids.iter().map(|&(page, _)| page))
         .count(page_ids.len() as i32);
 
-    for (index, font) in document.fonts.iter().enumerate() {
+    for (index, font) in fonts.iter().enumerate() {
         write_font(&mut pdf, &font_ids[index], font, &subsets[index]);
     }
     // The imported PDF forms (T31h): the BBox of every form, aligned
@@ -169,10 +182,22 @@ struct FontSubset {
     program: Vec<u8>,
 }
 
+/// The pass-1 result: the used glyph ids per font and the spanless
+/// orphans per font (the C1 U+FFFD fill).
+struct UsedGlyphs {
+    used: Vec<BTreeSet<u16>>,
+    orphans: Vec<Vec<u16>>,
+}
+
 /// Collects the glyph ids each font must carry, validating the run
-/// references and the Unicode map coverage on the way.
-fn used_glyphs(document: &RenderDocument) -> Result<Vec<BTreeSet<u16>>, PdfOutError> {
+/// references on the way. Returns the used ids per font and the
+/// SPANLESS ORPHANS per font - used glyphs the cluster map does not
+/// cover (C1, G3: the NirmalaUI Indic substitutions): the render
+/// fills them with U+FFFD instead of failing (the T22g decomposition
+/// glyphs stay out - their ActualText span owns the extraction).
+fn used_glyphs(document: &RenderDocument) -> Result<UsedGlyphs, PdfOutError> {
     let mut used: Vec<BTreeSet<u16>> = vec![BTreeSet::new(); document.fonts.len()];
+    let mut orphans: Vec<Vec<u16>> = vec![Vec::new(); document.fonts.len()];
     for (page_index, page) in document.pages.iter().enumerate() {
         for line in &page.lines {
             for image in &line.images {
@@ -185,14 +210,14 @@ fn used_glyphs(document: &RenderDocument) -> Result<Vec<BTreeSet<u16>>, PdfOutEr
                 }
             }
             for run in &line.runs {
-                note_used_run(run, document, page_index, "body", &mut used)?;
+                note_used_run(run, document, page_index, "body", &mut used, &mut orphans)?;
             }
             // T27c (R-16): the math atoms subset like the body
             // glyphs (pattern T22f) - every atom glyph must carry
             // its ToUnicode entry and /W width before a single PDF
             // byte is written.
             for math in &line.math {
-                note_used_math(math, document, page_index, &mut used)?;
+                note_used_math(math, document, page_index, &mut used, &mut orphans)?;
             }
         }
         // T22f: the textbox lines subset like the body ones - a
@@ -200,12 +225,19 @@ fn used_glyphs(document: &RenderDocument) -> Result<Vec<BTreeSet<u16>>, PdfOutEr
         for textbox in &page.textboxes {
             for line in &textbox.lines {
                 for run in &line.runs {
-                    note_used_run(run, document, page_index, "textbox", &mut used)?;
+                    note_used_run(
+                        run,
+                        document,
+                        page_index,
+                        "textbox",
+                        &mut used,
+                        &mut orphans,
+                    )?;
                 }
             }
         }
     }
-    Ok(used)
+    Ok(UsedGlyphs { used, orphans })
 }
 
 /// The run-level law of pass 1: the referenced face exists and
@@ -221,6 +253,7 @@ fn note_used_run(
     page_index: usize,
     where_label: &str,
     used: &mut [BTreeSet<u16>],
+    orphans: &mut [Vec<u16>],
 ) -> Result<(), PdfOutError> {
     let Some(font) = document.fonts.get(run.font) else {
         return Err(PdfOutError::InvalidDocument(format!(
@@ -247,10 +280,11 @@ fn note_used_run(
             .iter()
             .any(|span| span.start <= index && index < span.end);
         if !font.to_unicode.contains_key(&glyph.id) && !spanned {
-            return Err(PdfOutError::InvalidDocument(format!(
-                "font {} ({}): glyph {} is used but has no ToUnicode entry",
-                run.font, font.name, glyph.id
-            )));
+            // C1 (G3, L5-213): a spanless orphan - a shaping
+            // substitution no cmap entry covers - renders with
+            // U+FFFD as its ToUnicode text (the render patches the
+            // map before writing the CMap).
+            orphans[run.font].push(glyph.id);
         }
         if !font.widths.contains_key(&glyph.id) {
             return Err(PdfOutError::InvalidDocument(format!(
@@ -266,11 +300,14 @@ fn note_used_run(
 /// The math-zone law of pass 1 (T27c, R-16): the referenced face
 /// exists and every atom glyph carries ToUnicode and /W - the
 /// textbox pattern of T22f, with the zone named in the diagnostics.
+/// C1: the spanless orphan law of `note_used_run` applies (the
+/// U+FFFD fill).
 fn note_used_math(
     math: &RenderMath,
     document: &RenderDocument,
     page_index: usize,
     used: &mut [BTreeSet<u16>],
+    orphans: &mut [Vec<u16>],
 ) -> Result<(), PdfOutError> {
     for atom in &math.atoms {
         let Some(font) = document.fonts.get(atom.font) else {
@@ -281,10 +318,7 @@ fn note_used_math(
             )));
         };
         if !font.to_unicode.contains_key(&atom.glyph) {
-            return Err(PdfOutError::InvalidDocument(format!(
-                "page {page_index} (math): font {} ({}): math atom glyph {} is used but has no ToUnicode entry",
-                atom.font, font.name, atom.glyph
-            )));
+            orphans[atom.font].push(atom.glyph);
         }
         if !font.widths.contains_key(&atom.glyph) {
             return Err(PdfOutError::InvalidDocument(format!(
