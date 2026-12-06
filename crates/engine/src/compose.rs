@@ -2769,6 +2769,12 @@ pub(crate) fn compose_document(
                         &segment.chunks,
                         number,
                         first_box,
+                        // C3c (L-TABWRAP): the continuation lines of a
+                        // wrapped post flow at the paragraph's own
+                        // thread box (the pre line may carry the
+                        // first-line hanging box instead).
+                        thread.left_tw,
+                        thread.width_tw,
                         &mut table,
                     )?
                 } else {
@@ -9110,6 +9116,8 @@ fn tab_segment(
     chunks: &[Chunk<'_>],
     number: usize,
     first_box: Option<&FirstLineBox>,
+    cont_left_tw: i32,
+    cont_width_tw: i32,
     table: &mut FontTable,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
     // Split at the tabs: the pre text, then one (tab, post) group
@@ -9277,8 +9285,14 @@ fn tab_segment(
                         wrapped_conts.push((
                             LineFlow {
                                 metrics: line.metrics,
-                                box_left_tw: flow.box_left_tw,
-                                box_width_tw: flow.box_width_tw,
+                                // C3c (L-TABWRAP): the continuation
+                                // box is the paragraph's own thread
+                                // box (the style's `w:ind left` -
+                                // L2-035's Bibliography hangs its
+                                // references at 504 tw), never the
+                                // pre line's first-line box.
+                                box_left_tw: cont_left_tw,
+                                box_width_tw: cont_width_tw,
                                 page_break_after: false,
                             },
                             cont,
