@@ -376,6 +376,14 @@ pub struct Document {
     /// VML textboxes from `w:pict` (T22e): collected by engine,
     /// positioned by paginate.
     pub textboxes: Vec<Textbox>,
+    /// The paragraphs that anchor BELOW a preceding top-level
+    /// float's footprint (C3c, G3, law L-TFPUSH): the engine marks
+    /// the FIRST paragraph with content after a floating table -
+    /// its first line anchors at the float's exit boundary instead
+    /// of the pre-table confine. The EMPTY paragraphs after the
+    /// float keep the natural position (the 013749590 pin: they
+    /// flow under the overlay).
+    pub float_push: Vec<usize>,
 }
 
 /// The note vocabulary of the layout input (I-06 amendment,
@@ -2632,11 +2640,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // The line a re-entered paragraph block resumes from (the
     // keepNext retreat); 0 for a fresh block.
     let mut resume_line = 0usize;
+    // C3c (G3, law L-TFPUSH): the departing unit of a top-level
+    // float - the barrier the first CONTENT paragraph after the
+    // float anchors below (L2-035); the empty paragraphs keep the
+    // pre-table confine (the 013749590 pin).
+    let mut float_dep: Option<LastUnit> = None;
     while bi < blocks.len() {
         match blocks[bi] {
             FlowBlock::Paragraph(pi) => {
                 let mut li = resume_line;
                 resume_line = 0;
+                // C3c (G3, law L-TFPUSH): the first content
+                // paragraph after a top-level float anchors below
+                // the float's exit - the barrier replaces the
+                // natural confine when it sits deeper (L2-035).
+                // The empty paragraphs are never in `float_push`:
+                // they keep the pre-table confine (013749590).
+                if li == 0
+                    && doc.float_push.contains(&pi)
+                    && let Some(dep) = float_dep.take()
+                    && content_bottom_tw(&Some(dep), doc) > content_bottom_tw(&last, doc)
+                {
+                    last = Some(dep);
+                }
                 let mut moved: Option<(usize, usize)> = None;
                 while li < doc.paragraphs[pi].lines.len() {
                     let para = &doc.paragraphs[pi];
@@ -3839,18 +3865,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         current.len() == column.start || page_only_header,
                         cursor,
                     );
-                    if std::env::var("MCP_DEBUG_C3C").is_ok() {
-                        eprintln!(
-                            "C3C row ri={ri} active={active} b={b} content_top={content_top} \
-                             fit_bottom={fit_bottom} area_bottom={area_bottom} \
-                             remaining={:?} page_empty={} current_len={} col_start={} top_float={:?}",
-                            placement.remaining,
-                            current.len() == column.start,
-                            current.len(),
-                            column.start,
-                            top_float,
-                        );
-                    }
 
                     match placement.remaining {
                         None => {
@@ -4198,14 +4212,22 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             }
                         }
                     }
-                    // T28x-f law TF3: the float reserves no flow
-                    // space - the flow after it continues where it
-                    // would continue WITHOUT the table: the
-                    // pre-table boundary when the float never closed
-                    // a page, the page top when it did (the letter:
-                    // the five empty marks flow from the fresh
-                    // page's top, under the float's overlay).
+                    // T28x-f law TF3 + C3c (G3, law L-TFPUSH): the
+                    // float reserves no flow space for the EMPTY
+                    // paragraphs - they continue at the pre-table
+                    // boundary (the letter: the five empty marks
+                    // flow under the overlay), or the page top when
+                    // the float closed a page. The FIRST paragraph
+                    // WITH CONTENT anchors BELOW the float's exit
+                    // instead (L2-035: the legend never climbs over
+                    // the table) - the walker keeps the float's
+                    // departing unit as the barrier.
                     if top_float.is_some() {
+                        float_dep = if pages.len() > pages_before {
+                            None
+                        } else {
+                            last
+                        };
                         last = if pages.len() > pages_before {
                             None
                         } else {

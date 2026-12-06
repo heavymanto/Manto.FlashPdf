@@ -82,6 +82,7 @@ fn para(style_key: Option<u32>, contextual: bool) -> ParagraphFlow {
 
 fn run(paragraphs: Vec<ParagraphFlow>) -> Vec<Page> {
     let doc = Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],

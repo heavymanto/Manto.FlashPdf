@@ -222,11 +222,16 @@ fn zero_offsets_match_the_in_flow_rendering() {
 
 #[test]
 fn the_flow_after_the_float_ignores_its_footprint() {
-    // TF3 (the letter's measured shape): a FULL-WIDTH float (no
-    // beside lane) with an EMPTY trailing paragraph and a content
-    // paragraph after it - the trailing flow must land exactly where
-    // it lands WITHOUT the table (the empty marks flow under the
-    // invisible overlap, the letter's five marks under its float).
+    // TF3 + C3c errata (law L-TFPUSH): the EMPTY trailing
+    // paragraph keeps its natural position (the letter's five
+    // marks flow under the invisible overlap), while the first
+    // paragraph WITH CONTENT anchors below the float's exit -
+    // exactly where it would anchor after the SAME table IN FLOW
+    // (the L2-035 law: the text never climbs over the float). The
+    // old pin read the letter's degenerate shape (its float's exit
+    // coincides with the natural position) as a universal
+    // no-push; the first non-degenerate carrier (L2-035) says
+    // push.
     let empty = r#"<w:p><w:pPr><w:rPr><w:sz w:val="16"/></w:rPr></w:pPr></w:p>"#;
     let with_float = {
         let dir = TempDir::new("float-top-flow");
@@ -243,15 +248,40 @@ fn the_flow_after_the_float_ignores_its_footprint() {
         let body = format!("{}{}", empty, para("TAIL"));
         fixture(&dir, &body)
     };
-    // Every baseline of the no-table document must survive with the
-    // float (the table's own cell lines add on top).
+    // The empty paragraph's baseline survives the float at its
+    // natural position (the letter's marks under the overlay).
     let with = baselines(&with_float);
-    for expected in baselines(&without) {
-        assert!(
-            with.contains(&expected),
-            "the natural baseline {expected} survives the float: with {with:?}"
-        );
-    }
+    let without_baselines = baselines(&without);
+    let empty_baseline = without_baselines[0];
+    assert!(
+        with.contains(&empty_baseline),
+        "the empty paragraph keeps its natural baseline {empty_baseline} \
+         under the float: with {with:?}"
+    );
+    // The content paragraph anchors below the float's exit (the
+    // L2-035 push): below the float's own last cell line, and NOT
+    // at its no-table natural position when the float's exit sits
+    // deeper (this fixture's shape: the exit is deeper than the
+    // natural 1733 - the letter's was not, there the push is a
+    // no-op).
+    let tail_with = *with.last().expect("the float document has lines");
+    let float_last_cell = with[with.len() - 2]; // the last table row's line
+    assert!(
+        tail_with > float_last_cell,
+        "the content paragraph lands below the float's last row: \
+         {tail_with} vs {float_last_cell}"
+    );
+    let tail_natural = *without_baselines
+        .last()
+        .expect("the no-table document has lines");
+    assert_ne!(
+        tail_with, tail_natural,
+        "the push fired: the exit sits deeper than the natural {tail_natural}"
+    );
+    assert!(
+        tail_with > tail_natural,
+        "the push moves the paragraph DOWN, never up: {tail_with} vs {tail_natural}"
+    );
 }
 
 #[test]

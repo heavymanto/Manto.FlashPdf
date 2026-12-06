@@ -1789,6 +1789,13 @@ pub(crate) fn compose_document(
     // without a grid composes to `None` and emits no block - the
     // parser's fallback reason already covers it.
     let mut blocks: Vec<FlowBlock> = Vec::new();
+    // C3c (G3, law L-TFPUSH): the paragraphs the walker anchors
+    // below a preceding top-level float's exit, and the pending
+    // mark - the FIRST paragraph WITH CONTENT after a floating
+    // table takes it (the empty ones flow under the overlay,
+    // 013749590).
+    let mut float_push: Vec<usize> = Vec::new();
+    let mut pending_float_push = false;
     // Interning of the style identity (T16a): one key per distinct
     // pStyle, `None` for the default style. Built in walk order -
     // the assignment is deterministic for a deterministic input.
@@ -1898,6 +1905,10 @@ pub(crate) fn compose_document(
                                 props.tblp_x.map(|tw| tw.get()).unwrap_or_default(),
                                 props.tblp_y.get(),
                             ));
+                            // C3c (law L-TFPUSH): the first content
+                            // paragraph after this float anchors
+                            // below its exit.
+                            pending_float_push = true;
                         }
                         blocks.push(FlowBlock::Table(index));
                     }
@@ -2932,6 +2943,18 @@ pub(crate) fn compose_document(
                 }
             };
             blocks.push(FlowBlock::Paragraph(paragraphs.len()));
+            // C3c (G3, law L-TFPUSH): the first paragraph WITH
+            // CONTENT after a top-level float takes the push mark
+            // (the empty ones flow under the overlay and keep the
+            // mark pending for the next content paragraph).
+            if pending_float_push
+                && placed_lines.iter().any(|line| {
+                    !line.runs.is_empty() || !line.images.is_empty() || !line.math.is_empty()
+                })
+            {
+                pending_float_push = false;
+                float_push.push(paragraphs.len());
+            }
             let para_flow = if flow_lines.is_empty() {
                 // Safety net: every paragraph must have at least one line
                 // (pilcrow) even if all segments were skipped.
@@ -3236,6 +3259,9 @@ pub(crate) fn compose_document(
             blocks,
             anchored_images: all_anchored_images.clone(),
             textboxes: all_textboxes,
+            // C3c (G3, law L-TFPUSH): the paragraphs the walker
+            // anchors below a preceding top-level float's exit.
+            float_push,
         },
         lines,
         section_sizes,

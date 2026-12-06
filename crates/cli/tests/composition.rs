@@ -266,6 +266,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
 /// 19: the change bars read its paragraphs and sections).
 fn layout_document() -> LayoutDocument {
     LayoutDocument {
+        float_push: Vec::new(),
         sections: vec![SectionFrame {
             text_top_tw: 1440,
             text_bottom_tw: 15398,

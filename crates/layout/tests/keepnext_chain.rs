@@ -131,6 +131,7 @@ fn note_document(
     let mut paragraphs = body;
     paragraphs.extend(tail);
     Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections,
@@ -287,6 +288,7 @@ fn keepnext_chain_pulls_a_tall_trailing_paragraph() {
     // there and D continues on page 2 (the geometric split - the
     // guard stays conservative for a paragraph with placed lines).
     let doc = Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![two_column_frame()],

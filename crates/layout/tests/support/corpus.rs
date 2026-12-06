@@ -284,6 +284,7 @@ pub fn compose_document(
             blocks,
             anchored_images: Vec::new(),
             textboxes: Vec::new(),
+            float_push: Vec::new(),
         },
         line_texts,
     }

@@ -127,6 +127,7 @@ fn document() -> Document {
     let mut paragraphs = body;
     paragraphs.extend(tail);
     Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],

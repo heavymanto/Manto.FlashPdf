@@ -102,6 +102,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
@@ -597,6 +598,7 @@ fn section_change_opens_a_new_page_with_its_own_frame() {
         },
     ];
     let doc = Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame(), second],
@@ -623,6 +625,7 @@ fn section_index_out_of_range_is_rejected() {
         ..para(lines(body(), 1))
     }];
     let doc = Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
@@ -651,6 +654,7 @@ fn non_positive_text_area_is_rejected() {
     for bottom in [1000, 900] {
         let paragraphs = vec![para(lines(body(), 1))];
         let doc = Document {
+            float_push: Vec::new(),
             textboxes: Vec::new(),
             anchored_images: Vec::new(),
             sections: vec![SectionFrame {
@@ -707,6 +711,7 @@ fn line_taller_than_the_page_is_placed_anyway() {
     };
     let paragraphs = vec![para(vec![line(tall), line(tall)])];
     let doc = Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![SectionFrame {

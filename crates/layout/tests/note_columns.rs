@@ -132,6 +132,7 @@ fn document(body_lines: usize, col1_line: usize, col2_line: Option<usize>) -> Do
         paragraphs.push(para(lines(1)));
     }
     Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
@@ -303,6 +304,7 @@ fn a_mid_paragraph_noting_line_places_on_the_committed_floor() {
     let mut body = para(lines(25));
     body.widow_control = false;
     let doc = Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
@@ -390,6 +392,7 @@ fn a_page_with_committed_notes_never_pairs_later_columns() {
     let mut para_b = para(lines(10));
     para_b.widow_control = false;
     let doc = Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
@@ -479,6 +482,7 @@ fn a_committed_note_lets_later_noting_lines_place() {
     let mut note1 = para(lines(3));
     note1.widow_control = false;
     let doc = Document {
+        float_push: Vec::new(),
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
