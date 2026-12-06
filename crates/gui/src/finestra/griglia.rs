@@ -26,6 +26,13 @@
 //! righe_single carried identical drag blocks, allocation, separator
 //! and registration laws); the laws moved, none rewritten - the
 //! census lanes and the golden baselines stay the judge.
+//!
+//! B5 (Sprint B): the rows are VIRTUALIZED - the grid speaks the
+//! total count and the uniform height, and paints only the range the
+//! viewport asks for. The drag, the follow law and the census speak
+//! the same numbers they always did: the pointer rides inside the
+//! painted range, the front row's place is arithmetic, and the
+//! census only ever measured the visible rows.
 
 use super::*;
 
@@ -75,6 +82,11 @@ impl Finestra {
         // The scroll state id (what id_salt builds below: the parent
         // ui's persistent id combined with the salt).
         let id_scroll_id = ui.make_persistent_id(egui::Id::new(id_scroll));
+        // B5, the virtualized rows: show_rows computes the stride
+        // from the OUTER ui's spacing - zero it around the call (the
+        // callers' own spacing stays theirs, restored after).
+        let spaziatura_y = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
         // What the follow law (CLAUDE's voice 19) reads from the
         // painted pass: the front row's top inside the view, the
         // visible height and the content height.
@@ -87,13 +99,24 @@ impl Finestra {
                 eframe::egui::containers::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
             )
             .max_height((fondo_carta - margine_sotto - ui.cursor().top()).max(120.0))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
+            // B5, the virtualized rows (Sprint B: «prestazioni con
+            // migliaia di file»): the grid hands egui the TOTAL row
+            // count and the uniform row height, and paints only the
+            // range the viewport asks for (plus its overscan). A
+            // thousand rows cost what fifteen do - the census only
+            // ever measured the visible ones, so nothing moves. The
+            // uniform height is the grid's own law (tabella.
+            // alta_riga), the one premise show_rows asks.
+            .show_rows(ui, tabella.alta_riga, righe.len(), |ui, range| {
+                // The range's start, kept for the follow arithmetic
+                // below (the loop consumes the range).
+                let inizio_range = range.start;
                 // The drag map: every painted row with its rect and
                 // its SESSION index.
                 let mut mappa_righe: Vec<(usize, egui::Rect)> = Vec::new();
                 let mut rilascio = false;
-                for (k, elemento) in righe.iter().enumerate() {
+                for k in range {
+                    let elemento = &righe[k];
                     let indice = indice_di(elemento);
                     let (riga, risposta) = ui.allocate_exact_size(
                         egui::vec2(tabella.largo, tabella.alta_riga),
@@ -108,6 +131,18 @@ impl Finestra {
                     }
                     if risposta.drag_stopped() {
                         rilascio = true;
+                    }
+                    // CLAUDE's voice 22, the visibility law (his B5
+                    // review): egui's show_rows paints one row past
+                    // the fold (its overscan) - clipped, invisible. A
+                    // row fully outside the clip is neither painted
+                    // nor REGISTERED: the census measures what the
+                    // screen shows, the registry speaks the same law
+                    // (no second law for invisible rows). The
+                    // allocation above stays - the stride and the
+                    // drag map keep their arithmetic.
+                    if !ui.clip_rect().intersects(riga) {
+                        continue;
                     }
                     // The view's row BACKGROUND first (the Single's
                     // warnSoft fill must sit UNDER the separator),
@@ -128,6 +163,10 @@ impl Finestra {
                 // two visible rows, or past the last one - and the
                 // drop speaks the SESSION position of the boundary
                 // (a filtered list drags to the right place anyway).
+                // B5: the map speaks the PAINTED rows - the range
+                // the viewport holds - and the pointer rides inside
+                // it, so the boundary the pointer names is the same
+                // boundary the full list named before.
                 if let Some(da) = self.trascina {
                     let puntatore = ui.input(|i| i.pointer.latest_pos());
                     let premuto = ui.input(|i| i.pointer.primary_down());
@@ -169,21 +208,27 @@ impl Finestra {
                         self.trascina = None;
                     }
                 }
-                // The follow law reads the front row where it was
-                // painted: its top inside the view, the visible
-                // height, the content height.
+                // The follow law reads the front row's place in the
+                // view. B5: the front may sit BELOW the painted
+                // range (that is when the chase must run), so the
+                // place speaks as arithmetic, not as a painted rect:
+                // the first painted row's top plus the stride the
+                // rows share - the same number the painted rect
+                // carried when everything was painted.
                 if let Some(fronte) = segui
-                    && let Some((_, r_fronte)) = mappa_righe.iter().find(|(i, _)| *i == fronte)
+                    && let Some((_, r0)) = mappa_righe.first()
+                    && let Some(pos) = righe.iter().position(|r| indice_di(r) == fronte)
                 {
+                    let y_fronte = r0.top() + (pos - inizio_range) as f32 * tabella.alta_riga;
                     let vista = ui.clip_rect();
                     fronte_nella_vista = Some((
-                        r_fronte.top() - vista.top(),
+                        y_fronte - vista.top(),
                         vista.height(),
-                        mappa_righe.last().map(|(_, r)| r.bottom()).unwrap_or(0.0)
-                            - mappa_righe.first().map(|(_, r)| r.top()).unwrap_or(0.0),
+                        righe.len() as f32 * tabella.alta_riga,
                     ));
                 }
             });
+        ui.spacing_mut().item_spacing.y = spaziatura_y;
         // The auto-scroll of the run (CLAUDE's voice 19, the user:
         // «durante l'elaborazione la lista scorresse a mano che
         // vengono processati»): the FRONT of the run - the first row

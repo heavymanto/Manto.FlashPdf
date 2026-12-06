@@ -63,6 +63,27 @@ impl Drop for Scratch {
     }
 }
 
+/// Whether the pass paints any list row at all (the B5 sanity: a
+/// view that paints nothing is a broken render, not a law).
+fn qualche_riga_dipinta(o: &FullOutput) -> bool {
+    fn visita(s: &Shape, esito: &mut bool) {
+        match s {
+            Shape::Text(t) => {
+                if t.galley.text().starts_with("file-") {
+                    *esito = true;
+                }
+            }
+            Shape::Vec(tutte) => tutte.iter().for_each(|x| visita(x, esito)),
+            _ => {}
+        }
+    }
+    let mut esito = false;
+    for c in &o.shapes {
+        visita(&c.shape, &mut esito);
+    }
+    esito
+}
+
 /// The visible rect of the one text that equals `cercato`, with the
 /// clip it was painted under (the list viewport).
 fn rettangolo_visibile(o: &FullOutput, cercato: &str) -> Option<(Rect, Rect)> {
@@ -170,32 +191,43 @@ fn la_lista_single_segue_il_fronte_della_corsa() {
         );
     }
     let out_dopo = passo(vec![], &mut f);
-    let (fronte_dopo, _) =
-        rettangolo_visibile(&out_dopo, "file-40.docx").expect("il fronte dopo la rotella");
-    println!("ROTELLA: fronte {} -> {}", fronte.top(), fronte_dopo.top());
+    // B5 (the virtualized rows): a front pushed past the fold is
+    // not painted at all - the old painted-rect read rode the
+    // paint-everything world. The wheel's law speaks either way:
+    // the front left the anchor (painted well below it, or gone
+    // from the view), and the list still paints its rows.
+    assert!(
+        qualche_riga_dipinta(&out_dopo),
+        "la lista dipinge ancora righe dopo la rotella"
+    );
+    let fronte_dopo = rettangolo_visibile(&out_dopo, "file-40.docx");
+    println!(
+        "ROTELLA: fronte {} -> {}",
+        fronte.top(),
+        fronte_dopo.map_or("fuori vista".to_owned(), |(r, _)| format!("{}", r.top()))
+    );
     // The wheel moved the view up: the front slid DOWN the view, out
     // of the dead zone - and the suspended chase leaves it there.
     assert!(
-        fronte_dopo.top() > fronte.top() + 40.0,
-        "la rotella ha portato il fronte in basso ({})",
-        fronte_dopo.top()
+        fronte_dopo.is_none_or(|(r, _)| r.top() > fronte.top() + 40.0),
+        "la rotella ha portato il fronte via dall'ancora ({fronte_dopo:?})",
     );
     let mut out_fermo = out_dopo;
     for _ in 0..10 {
         out_fermo = passo(vec![], &mut f);
     }
-    let (fronte_fermo, _) =
-        rettangolo_visibile(&out_fermo, "file-40.docx").expect("il fronte fermo");
+    let fronte_fermo = rettangolo_visibile(&out_fermo, "file-40.docx");
     println!(
         "FERMO: fronte {} -> {} (ancora {ancora_testo})",
-        fronte_dopo.top(),
-        fronte_fermo.top()
+        fronte.top(),
+        fronte_fermo.map_or("fuori vista".to_owned(), |(r, _)| format!("{}", r.top()))
     );
     // The wheel's kinetic tail may keep gliding the view - but the
-    // SUSPENDED chase never pulls the front back to the anchor.
+    // SUSPENDED chase never pulls the front back to the anchor: a
+    // live chase would scroll home and repaint the front AT the
+    // anchor within these quiet frames.
     assert!(
-        (fronte_fermo.top() - ancora_testo).abs() > 40.0,
-        "il seguito sospeso non riporta il fronte all'ancora ({} vs {ancora_testo})",
-        fronte_fermo.top()
+        fronte_fermo.is_none_or(|(r, _)| (r.top() - ancora_testo).abs() > 40.0),
+        "il seguito sospeso non riporta il fronte all'ancora ({fronte_fermo:?} vs {ancora_testo})",
     );
 }

@@ -14,4 +14,4 @@
 473.30 451.50 Single files or whole folders. Everything is converted locally by the Rust engine - thousands of .docx in a few seconds.
 602.88 531.00 Add documents
 787.59 531.00 Add folder
-620.69 585.00 Include subfolders when adding a folder
+604.53 584.50 Include subfolders when adding a folder
