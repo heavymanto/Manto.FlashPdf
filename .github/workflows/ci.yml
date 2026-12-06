@@ -64,14 +64,17 @@ jobs:
 
   # The Linux compile gate (F3, 7 dic 2026): same law, second
   # platform - the GUI stays buildable on linux too (wayland + x11
-  # backends, the xdg-portal dialogs: no gtk graph, no system
-  # libraries - the cross check from the bench passed the same way).
-  # Compile only; the collaudo rides the WSL Debian of the bench.
+  # backends, the gtk3 dialogs - the F4 collaudo verdict: the
+  # xdg-portal does not live in a bare WSLg). libgtk-3-dev joins
+  # the job (gtk3-sys probes pkg-config at build time). Compile
+  # only; the collaudo rides the WSL Debian of the bench.
   linux-gui-compile:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.99.1
+      - name: gtk3 build libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: linux-gui

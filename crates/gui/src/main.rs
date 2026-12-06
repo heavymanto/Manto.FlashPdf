@@ -38,6 +38,23 @@ fn main() {
 }
 
 fn run() -> i32 {
+    // The WSLg law (F4 of the Linux port, the collaudo verdict of 7
+    // dic 2026): the GTK dialogs die silently when gtk rides the
+    // same Wayland socket winit owns - the Add doors measured dead
+    // under WSLg until GDK spoke X11 (WSLg carries both servers, the
+    // window itself stays Wayland). Only under WSL: a real Linux
+    // desktop keeps its own backend choice. Set before anything
+    // spawns, and never over an explicit user choice.
+    #[cfg(target_os = "linux")]
+    {
+        let wsl = std::fs::read_to_string("/proc/version")
+            .is_ok_and(|v| v.to_ascii_lowercase().contains("microsoft"));
+        if wsl && std::env::var_os("GDK_BACKEND").is_none() {
+            // SAFETY: the very first statement of the process - no
+            // other thread exists yet, no reader can race it.
+            unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+        }
+    }
     // The mockup-fidelity loop (the skill, section 5): with the
     // feature on, --fixture/--theme/--shot paint a screen with the
     // mockup census and save the screenshot, then close.
