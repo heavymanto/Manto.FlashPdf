@@ -491,17 +491,12 @@ struct Barrier {
 /// The result of placing one row's lines (I-06 amendment, T17d):
 /// the placed fragment, its running content bottom, the nested
 /// fragments the row's cell blocks placed (T22b) and the remaining
-/// PER-CELL cursors (empty when the row completed). N2-7c (the
-/// per-cell split model, measured on the large-document namespace
-/// table): a mid-cell refusal does not stop the later cells - every
-/// cell places its own fitting lines against the floor and carries
-/// its own resume position; the cells that completed on an earlier
-/// page are done and do not re-open.
+/// cursor (`None` when the row completed).
 struct RowPlacement {
     lines: Vec<PageCellLine>,
     nested: Vec<NestedRow>,
     content_bottom: i32,
-    remaining: Vec<(usize, usize, usize)>,
+    remaining: Option<(usize, usize, usize)>,
     /// LARGE (law L-SPLIT-CONT, verbale-large par. 23): the row's
     /// lines all placed but its full box (the lines plus the cell's
     /// trailing `w:spacing w:after`) does not fit the page - the
@@ -1324,7 +1319,16 @@ fn declared_box_tw(
         HeightRule::Exact => Some(tr.val.get()),
         HeightRule::AtLeast => {
             let h = tr.val.get();
-            let dry = place_row_lines(tables, ti, ri, left_tw, content_top, i32::MAX, true, &[]);
+            let dry = place_row_lines(
+                tables,
+                ti,
+                ri,
+                left_tw,
+                content_top,
+                i32::MAX,
+                true,
+                (0, 0, 0),
+            );
             // T28k law L6: the margins wrap the content box - the
             // top below the filetto, the bottom below the stack
             // (per row now, the aggregate of the cells).
@@ -1364,7 +1368,7 @@ fn place_row_lines(
     content_top: i32,
     bottom: i32,
     page_empty: bool,
-    cursor: &[(usize, usize, usize)],
+    cursor: (usize, usize, usize),
 ) -> RowPlacement {
     let table = &tables[ti];
     let row = &table.rows[ri];
@@ -1377,17 +1381,10 @@ fn place_row_lines(
     // but places nothing: no fit tests, no nested tables (a
     // declared lacuna - zero instances), the lines are virtual
     // (only the departing unit reads them).
-    let slot = cursor.len() == 1 && cursor[0].0 == usize::MAX;
-    // N2-7c: an empty cursor is a FRESH placement (every cell from
-    // its start); a resumed fragment visits only the cells that
-    // still carry content.
-    let fresh = cursor.is_empty();
-    let mut ci = 0usize;
+    let slot = cursor.0 == usize::MAX;
+    let (mut ci, mut cb, mut cl) = if slot { (0, 0, 0) } else { cursor };
     let mut lines = Vec::new();
     let mut nested: Vec<NestedRow> = Vec::new();
-    // N2-7c: the per-cell resume positions of the lines that did
-    // not fit.
-    let mut remaining: Vec<(usize, usize, usize)> = Vec::new();
     // The running content bottom starts at the row boundary.
     let mut content_bottom = content_top - row_bt(table, ri);
     // LARGE (law L-SPLIT-CONT): the fragment bottom WITHOUT the
@@ -1400,22 +1397,8 @@ fn place_row_lines(
     // bottom on an empty page) - such a row completed by the
     // progress rule, exempt from the trailing split.
     let mut bypassed = false;
-    'cells: while ci < row.cells.len() {
+    while ci < row.cells.len() {
         let cell = &row.cells[ci];
-        // N2-7c: the resumed fragment visits only the cells with a
-        // cursor entry - the cells that completed on an earlier
-        // page are done. A fresh placement (and the slot pass,
-        // which recomputes the whole stack) visits every cell from
-        // its start.
-        let resume_here = if fresh || slot {
-            Some((0usize, 0usize))
-        } else {
-            cursor.iter().find(|c| c.0 == ci).map(|c| (c.1, c.2))
-        };
-        let Some((mut cb, mut cl)) = resume_here else {
-            ci += 1;
-            continue 'cells;
-        };
         // The cell's effective block list (T22b): the declared
         // blocks, or the paragraphs in vector order - the
         // pre-T22b convention, where the block index IS the
@@ -1432,7 +1415,7 @@ fn place_row_lines(
         // at the content top - the per-cell re-anchor of the split
         // law).
         let mut prev: Option<CellAnchor> = None;
-        'blocks: while cb < block_list.len() {
+        while cb < block_list.len() {
             match block_list[cb] {
                 CellBlock::Paragraph(pp) => {
                     let para = &cell.paragraphs[pp];
@@ -1457,16 +1440,10 @@ fn place_row_lines(
                             // the conservative reading of the
                             // per-cell re-anchor, declared lacuna).
                             None => {
-                                // LARGE (law L-SPLIT-CONT): the slot
-                                // pass DROPS the before (L-BEFORE 5)
-                                // - `leads` stays false for every
-                                // cell of the virtual stack.
                                 let leads = cb == 0
                                     && cl == 0
-                                    && (fresh
-                                        || cursor
-                                            .iter()
-                                            .any(|c| c.0 == ci && c.1 == 0 && c.2 == 0));
+                                    && (ci > cursor.0
+                                        || (ci == cursor.0 && cursor.1 == 0 && cursor.2 == 0));
                                 let before = if leads {
                                     para.spacing_before_tw.max(0)
                                 } else {
@@ -1506,55 +1483,29 @@ fn place_row_lines(
                         // 4.3's DDR5 row). The corpus cells carry
                         // after=0 by style - both readings coincide,
                         // byte-immune.
-                        // N2-7b/N2-7c (the split reserve law, measured
-                        // with the trHeight sweep on the real
-                        // namespace table): a SUBSEQUENT line of a
-                        // cell - one anchoring on a previous line of
-                        // this fragment - is admitted only when ONE
-                        // ASCENT of room remains below its box. The
-                        // FIRST line of a fragment is governed by the
-                        // row-open fit (L4 whole-move, L-SPLIT-BAND)
-                        // and carries no reserve: the LARGE campaign
-                        // pins keep a fragment-leading line 98 tw
-                        // above the floor (the trailing-after split,
-                        // `table_split_fit.rs`), while the N2-7
-                        // sweep refuses the second line of the
-                        // namespace row with 167 tw below - the
-                        // reconciliation is exact at 11 pt (our
-                        // switch minus A = the LibreOffice switch,
-                        // 2 tw). The progress-rule bypass keeps the
-                        // bare-box reading (`bypassed` below).
-                        let box_bottom = baseline + descent_tw(&eff);
-                        let reserve_tw = match prev {
-                            Some(_) => ascent_tw(&eff),
-                            None => 0,
-                        };
-                        let fit_bottom_line = box_bottom
-                            + reserve_tw
+                        let fit_bottom_line = baseline
+                            + descent_tw(&eff)
                             + if row.has_empty_cell && cl + 1 == para.lines.len() {
                                 para.spacing_after_tw.max(0)
                             } else {
                                 0
                             };
                         if !slot && fit_bottom_line > bottom && !(page_empty && lines.is_empty()) {
-                            // N2-7c: the refusal records THIS cell's
-                            // cursor and the later cells still place
-                            // their own fitting lines - the per-cell
-                            // split model measured on the namespace
-                            // table (the description cell keeps its
-                            // line on p15 while the URI cell continues
-                            // on p16).
-                            remaining.push((ci, cb, cl));
-                            break 'blocks;
+                            return RowPlacement {
+                                lines,
+                                nested,
+                                content_bottom,
+                                remaining: Some((ci, cb, cl)),
+                                trailing_split: false,
+                            };
                         }
                         // LARGE (law L-SPLIT-CONT): a line the
                         // progress rule placed DESPITE the overflow
                         // exempts the row from the trailing split -
                         // the row completed by the progress rule,
                         // not by fit (the huge-line convention, the
-                        // pinned progress-rule test). The bare box
-                        // bottom governs here, not the reserve.
-                        bypassed = bypassed || box_bottom > bottom;
+                        // pinned progress-rule test).
+                        bypassed = bypassed || fit_bottom_line > bottom;
                         lines.push(PageCellLine {
                             cell: ci,
                             paragraph: pp,
@@ -1627,10 +1578,13 @@ fn place_row_lines(
                         // moves whole with the rest of the row;
                         // its own fragments are discarded, the
                         // fragments placed before it survive.
-                        // N2-7c: the per-cell cursor - the later
-                        // cells still place.
-                        remaining.push((ci, cb, 0));
-                        break 'blocks;
+                        return RowPlacement {
+                            lines,
+                            nested,
+                            content_bottom,
+                            remaining: Some((ci, cb, 0)),
+                            trailing_split: false,
+                        };
                     }
                     // LARGE (law L-SPLIT-CONT): a nested table the
                     // progress rule placed despite the overflow
@@ -1685,6 +1639,8 @@ fn place_row_lines(
             }
         }
         ci += 1;
+        cb = 0;
+        cl = 0;
     }
     // LARGE (law L-SPLIT-CONT, measured with a 2-tw sweep on the
     // 4.5 replica - raster-confirmed on the real ref: the p10
@@ -1698,25 +1654,8 @@ fn place_row_lines(
     // the next page). The EMPTY-CELL exception: a row carrying a
     // cell with no text never splits - it moves whole (the
     // measured A/B bisect, the real 4.3's DDR5 row).
-    // N2-7c (the measured empty-cell whole-move, the LARGE law
-    // L-SPLIT-CONT exception): a row carrying a text-less cell
-    // never splits - when any of its lines refuses, the placed
-    // lines are DISCARDED and the row moves whole (the caller's
-    // whole-move path re-opens it fresh from its top). The A/B
-    // bisect on the LO golden: filling the 4.3's empty cell makes
-    // LibreOffice split the row, emptying one of the 4.5's cells
-    // makes it move whole.
-    if !remaining.is_empty() && row.has_empty_cell {
-        lines.clear();
-        nested.clear();
-        remaining = vec![(0, 0, 0)];
-    }
-    let trailing_split = !slot
-        && !lines.is_empty()
-        && remaining.is_empty()
-        && !bypassed
-        && !row.has_empty_cell
-        && content_bottom > bottom;
+    let trailing_split =
+        !slot && !lines.is_empty() && !bypassed && !row.has_empty_cell && content_bottom > bottom;
     RowPlacement {
         lines,
         nested,
@@ -1725,7 +1664,7 @@ fn place_row_lines(
         } else {
             content_bottom
         },
-        remaining,
+        remaining: None,
         trailing_split,
     }
 }
@@ -1873,7 +1812,16 @@ fn place_nested_rows(
             None => boundary,
         };
         let content_top = b + bt + table.rows[ri].margin_top_tw;
-        let placement = place_row_lines(tables, ti, ri, left_tw, content_top, i32::MAX, false, &[]);
+        let placement = place_row_lines(
+            tables,
+            ti,
+            ri,
+            left_tw,
+            content_top,
+            i32::MAX,
+            false,
+            (0, 0, 0),
+        );
         // The unlimited bottom leaves nothing remaining.
         let RowPlacement {
             mut lines,
@@ -3520,7 +3468,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 let mut table_started = false;
                 // The remaining cursor of a split row: (cell,
                 // paragraph, line).
-                let mut resume: Option<Vec<(usize, usize, usize)>> = None;
+                let mut resume: Option<(usize, usize, usize)> = None;
                 // T28c law L5: the leading header run of a
                 // top-level table repeats at the top of every
                 // continuation page (nested tables never repeat -
@@ -3587,17 +3535,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // header row (a fresh copy - identical internal
                     // geometry, never a fragment) or the walk
                     // cursor with its resume.
-                    let (active, header_copy, cursor): (usize, bool, Vec<(usize, usize, usize)>) =
-                        match header_queue.pop_front() {
-                            Some(h) => (h, true, Vec::new()),
-                            None => (ri, false, resume.clone().unwrap_or_default()),
-                        };
+                    let (active, header_copy, cursor) = match header_queue.pop_front() {
+                        Some(h) => (h, true, (0, 0, 0)),
+                        None => (ri, false, resume.unwrap_or((0, 0, 0))),
+                    };
                     // LARGE (law L-SPLIT-CONT): the `usize::MAX`
                     // cursor is the EMPTY-SLOT continuation pass -
                     // the row re-anchors, places no line and
                     // reserves its natural stack (see
                     // `place_row_lines`).
-                    let slot_pass = !header_copy && cursor.len() == 1 && cursor[0].0 == usize::MAX;
+                    let slot_pass = !header_copy && cursor.0 == usize::MAX;
                     // The continuation flag of the row this
                     // iteration places (I-06): a re-opened
                     // fragment follows the same table on a
@@ -3869,234 +3816,220 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             row_fit_bottom
                         },
                         current.len() == column.start || page_only_header,
-                        &cursor,
+                        cursor,
                     );
-                    if std::env::var("MCP_DEBUG_N27C").is_ok() {
-                        eprintln!(
-                            "N27C place: ti={ti} row={active} top={content_top} bottom={row_fit_bottom} lines={} remaining={:?}",
-                            placement.lines.len(),
-                            placement.remaining
-                        );
-                    }
 
-                    // N2-7c: the per-cell cursors - empty means the
-                    // row completed.
-                    if placement.remaining.is_empty() {
-                        // LARGE (law L-SPLIT-CONT): the row's
-                        // lines all placed but its full box
-                        // (with the cells' trailing after) did
-                        // not fit - the row SPLITS. The placed
-                        // lines stay as a split fragment (the
-                        // geometry ends at the deepest line -
-                        // the measured p10 filetto), the
-                        // continuation re-opens the next page
-                        // as an EMPTY slot (the `usize::MAX`
-                        // resume cursor), and the row does not
-                        // advance: the slot pass completes it.
-                        if placement.trailing_split {
-                            let height = placement.content_bottom - b;
-                            push_row(
-                                &mut current,
-                                ti,
-                                left_tw,
-                                None,
-                                PageTableRow {
-                                    row: active,
-                                    top_tw: b,
-                                    height_tw: height,
-                                    lines: placement.lines,
-                                    split: true,
-                                    continuation,
-                                },
-                            );
-                            for fragment in placement.nested {
+                    match placement.remaining {
+                        None => {
+                            // LARGE (law L-SPLIT-CONT): the row's
+                            // lines all placed but its full box
+                            // (with the cells' trailing after) did
+                            // not fit - the row SPLITS. The placed
+                            // lines stay as a split fragment (the
+                            // geometry ends at the deepest line -
+                            // the measured p10 filetto), the
+                            // continuation re-opens the next page
+                            // as an EMPTY slot (the `usize::MAX`
+                            // resume cursor), and the row does not
+                            // advance: the slot pass completes it.
+                            if placement.trailing_split {
+                                let height = placement.content_bottom - b;
                                 push_row(
                                     &mut current,
-                                    fragment.table,
-                                    fragment.left_tw,
-                                    Some(fragment.clip_right_tw),
-                                    fragment.row,
+                                    ti,
+                                    left_tw,
+                                    None,
+                                    PageTableRow {
+                                        row: active,
+                                        top_tw: b,
+                                        height_tw: height,
+                                        lines: placement.lines,
+                                        split: true,
+                                        continuation,
+                                    },
+                                );
+                                for fragment in placement.nested {
+                                    push_row(
+                                        &mut current,
+                                        fragment.table,
+                                        fragment.left_tw,
+                                        Some(fragment.clip_right_tw),
+                                        fragment.row,
+                                    );
+                                }
+                                table_started = true;
+                                page_only_header = false;
+                                // ADV1: the column threads before the
+                                // page closes.
+                                if column.current + 1 < frame.column_count {
+                                    column.current += 1;
+                                    column.start = current.len();
+                                } else {
+                                    close_page(
+                                        &mut pages,
+                                        &mut current,
+                                        &mut page_section,
+                                        current_section,
+                                        doc,
+                                        &mut first_page_of_section,
+                                        &mut column,
+                                        &mut notes,
+                                    );
+                                }
+                                last = None;
+                                e_prev = None;
+                                open_b = None;
+                                resume = Some((usize::MAX, 0, 0));
+                                continue;
+                            }
+                            // T28c laws L1/L3: a declared height
+                            // inflates the completed row's box -
+                            // the content bottom the next row
+                            // anchors below (`b + bt + max(stack,
+                            // H)` under atLeast, `b + H` under
+                            // exact); the placed lines keep their
+                            // natural anchors (top-anchored, law
+                            // L1; overflow painted, law L3).
+                            let content_bottom = match declared_box {
+                                Some(box_h) => b + box_h,
+                                // T28j law L5: the completed row's
+                                // content bottom includes its bottom
+                                // margin (a split fragment does not -
+                                // the margin belongs to the row's
+                                // end).
+                                None => {
+                                    placement.content_bottom + table.rows[active].margin_bottom_tw
+                                }
+                            };
+                            // T28f laws VF1/VF2: the vAlign shift
+                            // reads the completed row's CONTENT box -
+                            // the declared area without the filetto
+                            // and the margins, the natural stack
+                            // height without the bottom margin (the
+                            // margins never enter the centering
+                            // arithmetic, probe4).
+                            let centering_box = match declared_box {
+                                Some(box_h) => {
+                                    box_h
+                                        - bt
+                                        - table.rows[active].margin_top_tw
+                                        - table.rows[active].margin_bottom_tw
+                                }
+                                None => placement.content_bottom - content_top,
+                            };
+                            // LARGE (law L-SPLIT-CONT): the slot's
+                            // virtual lines never shift - they are
+                            // not rendered (the slot draws its band
+                            // and nothing else).
+                            if !slot_pass {
+                                apply_valign(
+                                    &doc.tables,
+                                    ti,
+                                    active,
+                                    content_top,
+                                    centering_box,
+                                    &mut placement.lines,
                                 );
                             }
-                            table_started = true;
-                            page_only_header = false;
-                            // ADV1: the column threads before the
-                            // page closes.
-                            if column.current + 1 < frame.column_count {
-                                column.current += 1;
-                                column.start = current.len();
-                            } else {
-                                close_page(
-                                    &mut pages,
-                                    &mut current,
-                                    &mut page_section,
-                                    current_section,
-                                    doc,
-                                    &mut first_page_of_section,
-                                    &mut column,
-                                    &mut notes,
-                                );
-                            }
-                            last = None;
-                            e_prev = None;
-                            open_b = None;
-                            resume = Some(vec![(usize::MAX, 0, 0)]);
-                            continue;
-                        }
-                        // T28c laws L1/L3: a declared height
-                        // inflates the completed row's box -
-                        // the content bottom the next row
-                        // anchors below (`b + bt + max(stack,
-                        // H)` under atLeast, `b + H` under
-                        // exact); the placed lines keep their
-                        // natural anchors (top-anchored, law
-                        // L1; overflow painted, law L3).
-                        let content_bottom = match declared_box {
-                            Some(box_h) => b + box_h,
-                            // T28j law L5: the completed row's
-                            // content bottom includes its bottom
-                            // margin (a split fragment does not -
-                            // the margin belongs to the row's
-                            // end).
-                            None => placement.content_bottom + table.rows[active].margin_bottom_tw,
-                        };
-                        // T28f laws VF1/VF2: the vAlign shift
-                        // reads the completed row's CONTENT box -
-                        // the declared area without the filetto
-                        // and the margins, the natural stack
-                        // height without the bottom margin (the
-                        // margins never enter the centering
-                        // arithmetic, probe4).
-                        let centering_box = match declared_box {
-                            Some(box_h) => {
-                                box_h
-                                    - bt
-                                    - table.rows[active].margin_top_tw
-                                    - table.rows[active].margin_bottom_tw
-                            }
-                            None => placement.content_bottom - content_top,
-                        };
-                        // LARGE (law L-SPLIT-CONT): the slot's
-                        // virtual lines never shift - they are
-                        // not rendered (the slot draws its band
-                        // and nothing else).
-                        if !slot_pass {
-                            apply_valign(
+                            // The row (fragment) is complete. LN5:
+                            // the departing unit is the deepest
+                            // line, nested fragments included.
+                            let dep = departing_unit(
                                 &doc.tables,
                                 ti,
                                 active,
-                                content_top,
-                                centering_box,
-                                &mut placement.lines,
+                                &placement.lines,
+                                &placement.nested,
+                                0,
                             );
-                        }
-                        // The row (fragment) is complete. LN5:
-                        // the departing unit is the deepest
-                        // line, nested fragments included.
-                        let dep = departing_unit(
-                            &doc.tables,
-                            ti,
-                            active,
-                            &placement.lines,
-                            &placement.nested,
-                            0,
-                        );
-                        // T28p: the declared-row box's slack
-                        // rides along - how far the row's box
-                        // bottom sits below the departing line's
-                        // bottom beyond the row's bottom margin
-                        // (the atLeast floor, the exact box).
-                        // Zero without a declaration (the
-                        // content bottom is the line bottom).
-                        let row_slack = if declared_box.is_some() {
-                            (content_bottom
-                                - table.rows[active].margin_bottom_tw
-                                - dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
-                            .max(0)
-                        } else {
-                            0
-                        };
-                        let dep = dep.map(|(bottom, mut unit)| {
-                            if let LastUnit::Cell { slack_tw, .. } = &mut unit {
-                                *slack_tw = row_slack;
-                            }
-                            (bottom, unit)
-                        });
-                        let RowPlacement { lines, nested, .. } = placement;
-                        let height = content_bottom - b;
-                        // LARGE (law L-SPLIT-CONT): the slot
-                        // pass places no line but ALWAYS
-                        // materializes - the empty continuation
-                        // band renders (the measured shaded
-                        // slot); its lines are the virtual
-                        // chain, dropped here.
-                        let lines = if slot_pass { Vec::new() } else { lines };
-                        // An all-continue row places no line and
-                        // never materializes a page: it is
-                        // recorded only when the page already
-                        // carries content (L5: the merged region
-                        // belongs to its restart row). T22b: a
-                        // row that placed a nested table
-                        // materializes even without its own
-                        // line.
-                        if !lines.is_empty()
-                            || !nested.is_empty()
-                            || !current.is_empty()
-                            || slot_pass
-                        {
-                            push_row(
-                                &mut current,
-                                ti,
-                                left_tw,
-                                None,
-                                PageTableRow {
-                                    row: active,
-                                    top_tw: b,
-                                    height_tw: height,
-                                    lines,
-                                    split: false,
-                                    continuation,
-                                },
-                            );
-                            // T22b: the host row first, then the
-                            // nested fragments in placement
-                            // order - the page tables order
-                            // [host, nested].
-                            for fragment in nested {
+                            // T28p: the declared-row box's slack
+                            // rides along - how far the row's box
+                            // bottom sits below the departing line's
+                            // bottom beyond the row's bottom margin
+                            // (the atLeast floor, the exact box).
+                            // Zero without a declaration (the
+                            // content bottom is the line bottom).
+                            let row_slack = if declared_box.is_some() {
+                                (content_bottom
+                                    - table.rows[active].margin_bottom_tw
+                                    - dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
+                                .max(0)
+                            } else {
+                                0
+                            };
+                            let dep = dep.map(|(bottom, mut unit)| {
+                                if let LastUnit::Cell { slack_tw, .. } = &mut unit {
+                                    *slack_tw = row_slack;
+                                }
+                                (bottom, unit)
+                            });
+                            let RowPlacement { lines, nested, .. } = placement;
+                            let height = content_bottom - b;
+                            // LARGE (law L-SPLIT-CONT): the slot
+                            // pass places no line but ALWAYS
+                            // materializes - the empty continuation
+                            // band renders (the measured shaded
+                            // slot); its lines are the virtual
+                            // chain, dropped here.
+                            let lines = if slot_pass { Vec::new() } else { lines };
+                            // An all-continue row places no line and
+                            // never materializes a page: it is
+                            // recorded only when the page already
+                            // carries content (L5: the merged region
+                            // belongs to its restart row). T22b: a
+                            // row that placed a nested table
+                            // materializes even without its own
+                            // line.
+                            if !lines.is_empty()
+                                || !nested.is_empty()
+                                || !current.is_empty()
+                                || slot_pass
+                            {
                                 push_row(
                                     &mut current,
-                                    fragment.table,
-                                    fragment.left_tw,
-                                    Some(fragment.clip_right_tw),
-                                    fragment.row,
+                                    ti,
+                                    left_tw,
+                                    None,
+                                    PageTableRow {
+                                        row: active,
+                                        top_tw: b,
+                                        height_tw: height,
+                                        lines,
+                                        split: false,
+                                        continuation,
+                                    },
                                 );
+                                // T22b: the host row first, then the
+                                // nested fragments in placement
+                                // order - the page tables order
+                                // [host, nested].
+                                for fragment in nested {
+                                    push_row(
+                                        &mut current,
+                                        fragment.table,
+                                        fragment.left_tw,
+                                        Some(fragment.clip_right_tw),
+                                        fragment.row,
+                                    );
+                                }
+                            }
+                            if let Some((_, unit)) = dep {
+                                last = Some(unit);
+                                table_started = true;
+                                at_document_start = false;
+                            }
+                            e_prev = Some(content_bottom);
+                            resume = None;
+                            // T28c: a repeated header copy never
+                            // advances the walk cursor, and the
+                            // page stops being header-only once the
+                            // pending row places.
+                            if !header_copy {
+                                page_only_header = false;
+                                ri += 1;
                             }
                         }
-                        if let Some((_, unit)) = dep {
-                            last = Some(unit);
-                            table_started = true;
-                            at_document_start = false;
-                        }
-                        e_prev = Some(content_bottom);
-                        resume = None;
-                        // T28c: a repeated header copy never
-                        // advances the walk cursor, and the
-                        // page stops being header-only once the
-                        // pending row places.
-                        if !header_copy {
-                            page_only_header = false;
-                            ri += 1;
-                        }
-                    } else {
-                        let remaining = placement.remaining.clone();
-                        {
-                            if std::env::var("MCP_DEBUG_N27C").is_ok() {
-                                eprintln!(
-                                    "N27C whole-move check: row {active} lines={} remaining={:?}",
-                                    placement.lines.len(),
-                                    remaining
-                                );
-                            }
+                        Some(remaining) => {
                             if placement.lines.is_empty() {
                                 // Whole-row move (L4): no line of the
                                 // row placed and the page has content
