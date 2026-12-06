@@ -188,6 +188,7 @@ impl OpenSection {
             page_num_start: props.page_num_start,
             page_num_fmt: props.page_num_fmt.unwrap_or_default(),
             break_kind: props.break_kind.unwrap_or_default(),
+            line_numbering: props.line_numbering,
             body: std::mem::take(&mut self.body),
         }
     }

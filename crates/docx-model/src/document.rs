@@ -169,8 +169,47 @@ pub struct Section {
     /// is the ECMA default (and the golden master's `oddPage`,
     /// L-WT6); `Continuous` keeps the flow on the same page.
     pub break_kind: SectionBreakKind,
+    /// The line numbering of `w:lnNumType` (C3a, G3, law L-LN):
+    /// `None` leaves the section unnumbered. The declaration
+    /// numbers every placed body line (empty lines included,
+    /// table cell lines excluded, L-LN1), with a count that never
+    /// resets across pages under `continuous` (L-LN2); the
+    /// header/footer lines of each page carry a counter of their
+    /// own (L-LN3).
+    pub line_numbering: Option<LineNumbering>,
     /// The section body: paragraphs and tables, in order.
     pub body: Vec<Block>,
+}
+
+/// The line numbering of `w:lnNumType` (C3a, G3, law L-LN,
+/// `TMP\g3\verbale-c3-passo0.md`): the measured declaration of
+/// the 13 carrier documents - every line, the count continuous,
+/// the column hanging 280tw left of the text edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineNumbering {
+    /// `w:countBy`: the display increment. 1 numbers every line
+    /// (the whole carrier park); the general `counter % count_by
+    /// == 0` reading is the ECMA increment, unmeasured above 1
+    /// (declared lacuna, zero instances).
+    pub count_by: u32,
+    /// `w:restart`.
+    pub restart: LineNumberRestart,
+    /// `w:distance` in twips: the gap between the number column's
+    /// right edge and the text left edge. The measured default is
+    /// 280tw (14pt, L-LN4).
+    pub distance_tw: Twips,
+}
+
+/// The restart of the line-number count (C3a, law L-LN2).
+/// `newSection` and every other unmeasured value keeps its honest
+/// `Feature::Other` reason - the section stays unnumbered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineNumberRestart {
+    /// `continuous` or absent: the count never resets.
+    #[default]
+    Continuous,
+    /// `newPage`: the count resets on every page.
+    NewPage,
 }
 
 /// The section-break kind of `w:sectPr/w:type` (N2-4, laws

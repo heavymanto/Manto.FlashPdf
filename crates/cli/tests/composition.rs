@@ -313,7 +313,14 @@ fn the_assembly_places_lines_by_page_and_section() {
         &[],
         &[],
         &layout_document(),
-    );
+        // C3a: the no-numbering context (no section declares, no
+        // shaper needed).
+        &cli::compose::LineNumberCtx {
+            shaper: None,
+            sections: Vec::new(),
+        },
+    )
+    .expect("the assembly succeeds");
 
     assert_eq!(document.pages.len(), 1);
     assert_eq!(document.pages[0].width_tw, Twips::new(11906));
@@ -376,7 +383,13 @@ fn every_page_takes_the_size_of_its_section() {
         &[],
         &[],
         &layout_document(),
-    );
+        // C3a: the no-numbering context.
+        &cli::compose::LineNumberCtx {
+            shaper: None,
+            sections: Vec::new(),
+        },
+    )
+    .expect("the assembly succeeds");
     assert_eq!(document.pages[0].width_tw, Twips::new(10000));
     assert_eq!(document.pages[0].height_tw, Twips::new(14000));
 }

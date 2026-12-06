@@ -56,6 +56,7 @@ fn empty_section() -> Section {
         page_num_start: None,
         page_num_fmt: PageNumFmt::Decimal,
         break_kind: SectionBreakKind::NextPage,
+        line_numbering: None,
         body: Vec::new(),
     }
 }
@@ -110,6 +111,7 @@ fn landscape_section_carries_headers_and_columns() {
         page_num_start: None,
         page_num_fmt: PageNumFmt::Decimal,
         break_kind: SectionBreakKind::NextPage,
+        line_numbering: None,
         body: Vec::new(),
     };
     let document = Document::from_parts(

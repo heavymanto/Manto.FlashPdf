@@ -15,7 +15,7 @@
 //!   divides by the declared grid step and PANICS (`attempt to
 //!   divide by zero`, compose.rs 1964). A zero tab stop is degenerate
 //!   - the honest law treats it as absent (the 709 tw LibreOffice
-//!   fallback, the same default `unwrap_or` already reads).
+//!     fallback, the same default `unwrap_or` already reads).
 //! - **L5-205** (docDefaults without `w:sz`, the whole cascade
 //!   size-less): the compose fails with the typed
 //!   `a resolved run carries no font size` error. LibreOffice
@@ -100,13 +100,13 @@ fn a_run_without_any_size_falls_back_to_ten_points() {
         ),
         support::W_NS
     );
-    let textbox = format!(concat!(
+    let textbox = concat!(
         r#"<w:pict><v:shape style="position:absolute;margin-left:100pt;margin-top:20pt;width:120pt;height:60pt">"#,
         r#"<v:textbox>"#,
         r#"<w:txbxContent>"#,
         r#"<w:p><w:r><w:t xml:space="preserve">testo senza size</w:t></w:r></w:p>"#,
         r#"</w:txbxContent></v:textbox></v:shape></w:pict>"#,
-    ),);
+    );
     let dir = TempDir::new("c1-no-size");
     let spec = DocxSpec {
         extra_body: format!(

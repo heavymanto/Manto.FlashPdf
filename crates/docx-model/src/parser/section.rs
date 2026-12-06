@@ -20,8 +20,8 @@
 use quick_xml::events::{BytesStart, Event};
 
 use crate::document::{
-    ColumnLayout, FootnoteNumRestart, HeadersFooters, Margins, Orientation, PageNumFmt, PageSetup,
-    SectionBreakKind,
+    ColumnLayout, FootnoteNumRestart, HeadersFooters, LineNumberRestart, LineNumbering, Margins,
+    Orientation, PageNumFmt, PageSetup, SectionBreakKind,
 };
 use crate::error::ModelError;
 use crate::unsupported::Feature;
@@ -58,6 +58,10 @@ pub(crate) struct SectionProps {
     pub(crate) page_num_fmt: Option<PageNumFmt>,
     /// N2-4 (L-WT1): `w:sectPr/w:type`, `None` until declared.
     pub(crate) break_kind: Option<SectionBreakKind>,
+    /// C3a (law L-LN): `w:lnNumType`, `None` until declared (the
+    /// merge keeps the earlier value when a later sectPr carries
+    /// none).
+    pub(crate) line_numbering: Option<LineNumbering>,
 }
 
 /// The fallback text margin of a missing `w:pgMar` attribute
@@ -92,6 +96,7 @@ impl Default for SectionProps {
             page_num_start: None,
             page_num_fmt: None,
             break_kind: None,
+            line_numbering: None,
         }
     }
 }
@@ -154,6 +159,11 @@ impl SectionProps {
         // N2-4: the break kind too.
         if later.break_kind.is_some() {
             self.break_kind = later.break_kind;
+        }
+        // C3a: the line numbering follows the same
+        // last-carrier-wins law.
+        if later.line_numbering.is_some() {
+            self.line_numbering = later.line_numbering;
         }
     }
 
@@ -411,6 +421,37 @@ fn handle_section_element(
             } else {
                 // A bare `w:type` is the default.
                 context.note_skipped("w:type");
+            }
+            scanner.skip_content(empty)?;
+        }
+        "w:lnNumType" => {
+            // C3a (G3, law L-LN, measured on the golden masters of
+            // the 13 carrier documents): the declaration turns the
+            // line numbering on - the element is never inert, a
+            // bare one numbers every line at the default gap. The
+            // vocabulary serves countBy/restart/distance; an
+            // unmeasured restart (`newSection`) keeps the honest
+            // reason and the section stays unnumbered.
+            let count_by = scanner.attribute_u32(element, "w:countBy")?.unwrap_or(1);
+            let distance_tw = scanner
+                .attribute_twips(element, "w:distance")?
+                .unwrap_or(Twips::new(280));
+            let restart = match scanner.attribute(element, "w:restart")?.as_deref() {
+                None | Some("continuous") => Some(LineNumberRestart::Continuous),
+                Some("newPage") => Some(LineNumberRestart::NewPage),
+                _ => None,
+            };
+            match restart {
+                Some(restart) => {
+                    props.line_numbering = Some(LineNumbering {
+                        count_by,
+                        restart,
+                        distance_tw,
+                    });
+                }
+                None => {
+                    context.note_unsupported(feature_other("w:lnNumType"));
+                }
             }
             scanner.skip_content(empty)?;
         }

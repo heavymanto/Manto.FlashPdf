@@ -171,6 +171,22 @@ impl Engine {
             &mut walked,
         )?;
         let decision = fallback_decision(&model, std::mem::take(&mut walked.fallback_reasons));
+        // C3a (G3, law L-LN): the line-numbering context of the
+        // assembly - the declaration per section and the text left
+        // edge its number column hangs from (the layout frames
+        // mirror the document sections).
+        let line_numbers = compose::LineNumberCtx {
+            shaper: Some(&self.shaper),
+            sections: model
+                .sections
+                .iter()
+                .zip(walked.layout.sections.iter())
+                .map(|(declared, frame)| compose::SectionLineNumbers {
+                    numbering: declared.line_numbering,
+                    text_left_tw: frame.text_left_tw,
+                })
+                .collect(),
+        };
         let document = assemble_document(
             &walked.section_sizes,
             &walked.lines,
@@ -184,7 +200,8 @@ impl Engine {
             &walked.layout.textboxes,
             &walked.textbox_lines,
             &walked.layout,
-        );
+            &line_numbers,
+        )?;
         Ok(Composed {
             document,
             decision,

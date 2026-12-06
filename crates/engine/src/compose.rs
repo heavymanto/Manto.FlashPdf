@@ -284,6 +284,111 @@ fn page_change_bars(page: &Page, layout: &layout::Document) -> Vec<pdf_out::Rend
 /// owned eleven; grouping them is a refactor outside this causa
 /// (the `place_row_lines` precedent).
 #[allow(clippy::too_many_arguments)]
+/// The line-numbering context of the assembly (C3a, G3, law L-LN,
+/// `TMP\g3\verbale-c3-passo0.md`): what the number column needs -
+/// the shaper (the digits shape through the same law as any run)
+/// and, per layout section, the declaration and the text left
+/// edge the column hangs from.
+pub struct LineNumberCtx<'a> {
+    /// The shaper the digits shape through - `None` only on a
+    /// context whose sections all carry no declaration (the
+    /// direct-caller fixture shape; a declaring section without a
+    /// shaper is the typed `Incoherent` error).
+    pub shaper: Option<&'a Shaper>,
+    pub sections: Vec<SectionLineNumbers>,
+}
+
+/// The per-section line numbering data (C3a): the parsed
+/// declaration (`None` = no numbering) and the section's text left
+/// edge - the number column's right anchor.
+pub struct SectionLineNumbers {
+    pub numbering: Option<docx_model::LineNumbering>,
+    pub text_left_tw: i32,
+}
+
+/// One digit glyph the number column introduced (C3a): the merged
+/// font index, the glyph id, its Unicode cluster and its width in
+/// the 1000-unit glyph space - the ToUnicode and `/W` entries the
+/// text channel reads.
+struct DigitNote {
+    font: usize,
+    id: u16,
+    text: String,
+    width_1000: u16,
+}
+
+/// Builds the number run of one numbered line (C3a, law L-LN4):
+/// the value's digits shaped on the line's face - kern off, the
+/// number is a run of its own - right-aligned at the column's
+/// right edge (the text left minus the declared distance).
+fn line_number_run(
+    shaper: &Shaper,
+    value: u64,
+    font: usize,
+    size_pt: f64,
+    fonts: &[pdf_out::RenderFont],
+    right_edge_tw: i32,
+    notes: &mut Vec<DigitNote>,
+) -> Result<Option<pdf_out::PlacedRun>, EngineError> {
+    let Some(render_font) = fonts.get(font) else {
+        return Ok(None);
+    };
+    let face = FontFace {
+        bytes: render_font.bytes.clone(),
+        face_index: render_font.face_index,
+    };
+    let shaped = shaper.shape(&[ShapeRun {
+        text: value.to_string(),
+        face,
+        size_pt,
+        // The number column is a run of its own: no kern, no
+        // tracking - the plain advances.
+        kern: false,
+        tracking_pt: 0.0,
+    }])?;
+    let upem = render_font.units_per_em.max(1);
+    let mut glyphs = Vec::with_capacity(shaped.glyph_count());
+    let mut width_pt = 0.0;
+    for glyph_index in 0..shaped.glyph_count() {
+        let glyph = shaped.glyph(glyph_index);
+        width_pt += glyph.advance_pt;
+        notes.push(DigitNote {
+            font,
+            id: glyph.id as u16,
+            text: glyph.cluster.to_string(),
+            width_1000: (glyph.advance_units as f64 * 1000.0 / upem as f64).round() as u16,
+        });
+        glyphs.push(pdf_out::PlacedGlyph {
+            id: glyph.id as u16,
+            advance_pt: glyph.advance_pt,
+            x_offset_pt: glyph.x_offset_pt,
+        });
+    }
+    if glyphs.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(pdf_out::PlacedRun {
+        font,
+        size_pt,
+        x_tw: mantoconvert_units::Twips::new(right_edge_tw - (width_pt * 20.0).round() as i32),
+        color: pdf_out::Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+        },
+        underline: false,
+        highlight: None,
+        baseline_offset_tw: mantoconvert_units::Twips::new(0),
+        glyphs,
+        spans: Vec::new(),
+        revision: None,
+    }))
+}
+
+/// The assembly walks every pipeline product at once - the pages,
+/// the composed lines, the tables, the parts - and each parameter
+/// is a distinct pipeline lane (the T17e/T22e precedent).
+#[allow(clippy::too_many_arguments)]
 pub fn assemble_document(
     section_sizes: &[(i32, i32)],
     paragraphs: &[Vec<ComposedLine>],
@@ -297,10 +402,11 @@ pub fn assemble_document(
     layout_textboxes: &[layout::Textbox],
     textbox_lines: &[Vec<ComposedLine>],
     layout_doc: &layout::Document,
-) -> RenderDocument {
+    numbers: &LineNumberCtx<'_>,
+) -> Result<RenderDocument, EngineError> {
     // T17e: the isolation law of T17c ends here - the cell fonts
     // merge into the render table and the cell runs remap onto it.
-    let (fonts, remap) = merge_fonts(fonts, table_fonts);
+    let (mut fonts, remap) = merge_fonts(fonts, table_fonts);
     // T22g fix4: the label race - the first-use label table that
     // decides which naked uses re-anchor. It walks the pages in the
     // reference's painting order (header, footer, body, notes,
@@ -324,11 +430,53 @@ pub fn assemble_document(
         page_in_section.push(section_counter);
         section_counter += 1;
     }
+    // C3a (G3, law L-LN): the number column's state. The body
+    // counter walks the pages in order - `continuous` never
+    // resets, `newPage` resets on every page, a section without
+    // the declaration pauses the count. The digit glyphs the
+    // numbers introduce register here and patch the merged font
+    // tables after the walk (the ToUnicode and `/W` entries the
+    // text channel reads).
+    let mut body_counter: u64 = 0;
+    let mut digit_notes: Vec<DigitNote> = Vec::new();
+    // C3a: the digits shape through the context's shaper. A
+    // context with no shaper serves only sections without a
+    // declaration (the direct-caller fixture shape).
+    let number_shaper = match numbers.shaper {
+        Some(shaper) => Some(shaper),
+        None if numbers
+            .sections
+            .iter()
+            .any(|section| section.numbering.is_some()) =>
+        {
+            return Err(EngineError::Incoherent(
+                "a section declares line numbering but the context carries no shaper".to_string(),
+            ));
+        }
+        None => None,
+    };
     let pages = pages
         .iter()
         .enumerate()
         .map(|(index, page)| {
             let (width_tw, height_tw) = section_sizes[page.section];
+            // C3a: this page's section declaration and the number
+            // column's right edge.
+            let section_numbers = numbers.sections.get(page.section);
+            let numbering = section_numbers.and_then(|section| section.numbering);
+            let number_right_tw = section_numbers
+                .map(|section| {
+                    section.text_left_tw
+                        - numbering
+                            .map(|declared| declared.distance_tw.get())
+                            .unwrap_or(280)
+                })
+                .unwrap_or_default();
+            if numbering.is_some_and(|declared| {
+                matches!(declared.restart, docx_model::LineNumberRestart::NewPage)
+            }) {
+                body_counter = 0;
+            }
             let mut lines: Vec<RenderLine> = Vec::new();
             // T20a: the static header/footer places on every page
             // of its section - suppressed on the section's first
@@ -359,6 +507,16 @@ pub fn assemble_document(
                 } else {
                     (&section_hf.header, &section_hf.footer)
                 };
+                // C3a: the hf lines DO NOT number. The measured law
+                // turned out contradictory on the two carrier
+                // shapes - LibreOffice numbers the header and
+                // footer lines of L6-235 (1..3 and 4..5, one per
+                // page) but leaves L4-148's page-number footer
+                // unnumbered, with no discriminating structure
+                // found between them. The body count (which matches
+                // the golden on all 13 carriers) is the law; the hf
+                // numbering is a declared lacuna (follow-up
+                // registered, `L-LN3-confutata` in the verbale).
                 for slot in [header_slot, footer_slot] {
                     let hf_lines: &[HfLine] = match slot {
                         HfSlot::Static(lines) => lines,
@@ -419,11 +577,70 @@ pub fn assemble_document(
                     math: place_math(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                 }
             };
-            lines.extend(
-                page.lines
-                    .iter()
-                    .map(|placed| place_page_line(&mut race, placed)),
-            );
+            // C3a (laws L-LN1/L-LN2/L-LN6): every placed body line
+            // numbers - empty lines included (the font inherits
+            // within the page: the previous line's first, the next
+            // one when none precedes), the table cell lines never
+            // do (they live in the fragments, never in
+            // `page.lines`).
+            let mut body_numbers: Vec<Option<pdf_out::PlacedRun>> =
+                Vec::with_capacity(page.lines.len());
+            if let (Some(numbering), Some(shaper)) = (numbering, number_shaper) {
+                let mut line_fonts: Vec<Option<(usize, f64)>> =
+                    Vec::with_capacity(page.lines.len());
+                for placed in &page.lines {
+                    let composed = &paragraphs[placed.paragraph][placed.line];
+                    line_fonts.push(composed.runs.first().map(|run| (run.font, run.size_pt)));
+                }
+                let mut inherited = line_fonts;
+                let mut last = None;
+                for slot in inherited.iter_mut() {
+                    if slot.is_some() {
+                        last = *slot;
+                    } else {
+                        *slot = last;
+                    }
+                }
+                let mut next = None;
+                for slot in inherited.iter_mut().rev() {
+                    if slot.is_some() {
+                        next = *slot;
+                    } else {
+                        *slot = next;
+                    }
+                }
+                for (_placed, font) in page.lines.iter().zip(inherited) {
+                    body_counter += 1;
+                    let number = if body_counter.is_multiple_of(numbering.count_by as u64) {
+                        match font {
+                            Some((font, size_pt)) => line_number_run(
+                                shaper,
+                                body_counter,
+                                font,
+                                size_pt,
+                                &fonts,
+                                number_right_tw,
+                                &mut digit_notes,
+                            )?,
+                            None => None,
+                        }
+                    } else {
+                        None
+                    };
+                    body_numbers.push(number);
+                }
+            }
+            lines.extend(page.lines.iter().enumerate().map(|(line_index, placed)| {
+                let mut render_line = place_page_line(&mut race, placed);
+                // C3a: the number run joins the line's runs - a
+                // run left of the box, right-aligned in the number
+                // column. `get`: without the declaration the
+                // column is empty.
+                if let Some(Some(run)) = body_numbers.get(line_index) {
+                    render_line.runs.push(run.clone());
+                }
+                render_line
+            }));
             lines.extend(
                 page.footnotes
                     .iter()
@@ -531,7 +748,7 @@ pub fn assemble_document(
             // the section text left minus 0.25 cm, spanning the
             // paragraph's placed lines.
             let change_bars = page_change_bars(page, layout_doc);
-            RenderPage {
+            Ok(RenderPage {
                 width_tw: mantoconvert_units::Twips::new(width_tw),
                 height_tw: mantoconvert_units::Twips::new(height_tw),
                 lines,
@@ -698,15 +915,24 @@ pub fn assemble_document(
                             .collect::<Vec<_>>()
                     }))
                     .collect(),
-            }
+            })
         })
-        .collect();
-    RenderDocument {
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    // C3a: the digit glyphs the number column introduced join the
+    // merged font tables - the ToUnicode map and the `/W` widths
+    // the text channel reads (first-write-wins, like the merge).
+    for note in digit_notes {
+        if let Some(render_font) = fonts.get_mut(note.font) {
+            render_font.to_unicode.entry(note.id).or_insert(note.text);
+            render_font.widths.entry(note.id).or_insert(note.width_1000);
+        }
+    }
+    Ok(RenderDocument {
         pages,
         fonts,
         images,
         metadata,
-    }
+    })
 }
 
 /// Merges the cell composition fonts into the render fonts (T17e,

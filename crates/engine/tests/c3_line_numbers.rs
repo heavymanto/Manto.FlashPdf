@@ -85,12 +85,10 @@ fn compose(dir: &TempDir, spec: &DocxSpec) -> Result<engine::Composed, engine::E
     engine.compose(&docx)
 }
 
-/// One number of the column: its text, left edge, baseline and
-/// right edge (the right edge is the right-alignment law's
-/// observable).
+/// One number of the column: its text, baseline and right edge
+/// (the right edge is the right-alignment law's observable).
 struct Number {
     text: String,
-    x_tw: i32,
     baseline_tw: i32,
     right_tw: i32,
 }
@@ -125,7 +123,6 @@ fn numbers_of(composed: &engine::Composed, page_index: usize) -> Vec<Number> {
                 .sum();
             out.push(Number {
                 text,
-                x_tw: run.x_tw.get(),
                 baseline_tw: line.baseline_tw.get(),
                 right_tw: run.x_tw.get() + width_tw,
             });
@@ -218,13 +215,20 @@ fn table_lines_are_not_numbered() {
     let numbers = numbers_of(&composed, 0);
     let texts: Vec<&str> = numbers.iter().map(|n| n.text.as_str()).collect();
     assert_eq!(
-        texts, vec!["1", "2"],
+        texts,
+        vec!["1", "2"],
         "the two paragraphs number, the cell line never does (L-LN1)"
     );
 }
 
 #[test]
-fn hf_lines_carry_a_per_page_counter() {
+fn hf_lines_do_not_number() {
+    // The L-LN3 lacuna (the measured law turned out contradictory
+    // on the two carrier shapes: LibreOffice numbers the hf lines
+    // of L6-235 but leaves L4-148's page-number footer unnumbered,
+    // no discriminating structure found - the verbale's
+    // `L-LN3-confutata`). The body count alone is the law; the hf
+    // lines never carry a number.
     let dir = TempDir::new("lnnum-hf");
     let paragraphs: Vec<String> = (0..80)
         .map(|index| format!("riga numero {index} del documento"))
@@ -241,19 +245,22 @@ fn hf_lines_carry_a_per_page_counter() {
     assert!(composed.document.pages.len() >= 2);
     for page_index in 0..2 {
         let numbers = numbers_of(&composed, page_index);
-        let texts: Vec<&str> = numbers.iter().map(|n| n.text.as_str()).collect();
-        // L-LN3: the two header lines number 1 and 2 on EVERY page
-        // (their own counter, restart per page)...
-        assert_eq!(
-            &texts[..2],
-            &["1", "2"],
-            "the header lines number per page (page {page_index})"
-        );
-        // ...independent of the body counter.
-        if page_index == 0 {
-            assert_eq!(
-                texts[2], "1",
-                "the body counter is its own (the first body line is 1)"
+        // The body numbers exist (the declaration is served)...
+        assert!(!numbers.is_empty(), "the body numbers (page {page_index})");
+        // ...and every one of them sits on a body line - the two
+        // header lines (the smallest baselines of the page) never
+        // carry one.
+        let header_band = composed.document.pages[page_index]
+            .lines
+            .iter()
+            .map(|line| line.baseline_tw.get())
+            .fold(i32::MAX, i32::min);
+        for number in &numbers {
+            assert!(
+                number.baseline_tw > header_band,
+                "no number on an hf line (page {page_index}, {} at {})",
+                number.text,
+                number.baseline_tw
             );
         }
     }
