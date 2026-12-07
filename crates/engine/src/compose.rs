@@ -5936,7 +5936,7 @@ fn compose_table(
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut column = 0usize;
         let mut height_tw = 0;
-        for cell in &row.cells {
+        for (ci, cell) in row.cells.iter().enumerate() {
             let start = column.min(table.grid.len());
             let end = (start + cell.grid_span.max(1) as usize).min(table.grid.len());
             let col_first = start == 0;
@@ -6049,7 +6049,21 @@ fn compose_table(
                     paragraphs,
                     blocks,
                 };
-                height_tw = height_tw.max(cell_height(tables, &composed));
+                // C3c (G3, law L-VMERGE-HEIGHT, the L2-054
+                // calibration probe): a restart cell whose region
+                // continues below never grows the row's declared
+                // height - LibreOffice keeps the table rows at the
+                // plain cells' pitch (the probe: uniform 11.6 pt
+                // rows under a two-paragraph host).
+                let vmerge_host = cell.v_merge == VMerge::Restart
+                    && table
+                        .rows
+                        .get(ri + 1)
+                        .and_then(|below| below.cells.get(ci))
+                        .is_some_and(|c| c.v_merge == VMerge::Continue);
+                if !vmerge_host {
+                    height_tw = height_tw.max(cell_height(tables, &composed));
+                }
                 composed
             };
             cells.push(composed);

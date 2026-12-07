@@ -93,18 +93,11 @@ fn body(v_align: &str, label: &str, rows: usize, extra_par: bool) -> String {
                 v_align, host_content
             )
         } else {
-            format!(
-                concat!(
-                    r#"<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>"#,
-                    r#"<w:vMerge/></w:tcPr><w:p/></w:tc>"#,
-                )
-            )
+            r#"<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/><w:vMerge/></w:tcPr><w:p/></w:tc>"#
+                .to_string()
         };
         let c1 = tc_plain(&format!("s{}", (b'a' + i as u8) as char));
-        trs.push_str(&format!(
-            concat!(r#"<w:tr>{}{}</w:tr>"#,),
-            c0, c1
-        ));
+        trs.push_str(&format!(concat!(r#"<w:tr>{}{}</w:tr>"#,), c0, c1));
     }
     format!(
         concat!(
@@ -117,8 +110,13 @@ fn body(v_align: &str, label: &str, rows: usize, extra_par: bool) -> String {
     )
 }
 
-fn compose_fixture(tag: &str, v_align: &str, label: &str, rows: usize, extra_par: bool)
--> engine::Composed {
+fn compose_fixture(
+    tag: &str,
+    v_align: &str,
+    label: &str,
+    rows: usize,
+    extra_par: bool,
+) -> engine::Composed {
     let dir = TempDir::new(tag);
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let spec = DocxSpec::a4(&[])

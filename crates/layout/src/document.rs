@@ -1184,6 +1184,12 @@ fn departing_line<'a>(
     lines: &'a [PageCellLine],
 ) -> Option<&'a PageCellLine> {
     lines.iter().max_by_key(|placed| {
+        // C3c (L-VMERGE-HEIGHT): a host cell's lines ride the
+        // region - they never depart the row (the next row anchors
+        // at the plain cells' bottom).
+        if table.rows[row].cells[placed.cell].vmerge_host {
+            return i32::MIN;
+        }
         let para = &table.rows[row].cells[placed.cell].paragraphs[placed.paragraph];
         let line = &para.lines[placed.line];
         let eff = effective_metrics(&para.line_rule, line);
@@ -1499,6 +1505,12 @@ fn place_row_lines(
                         // 4.3's DDR5 row). The corpus cells carry
                         // after=0 by style - both readings coincide,
                         // byte-immune.
+                        let host_line = cell.vmerge_host
+                            && cb + 1 == block_list.len()
+                            && cl + 1 == para.lines.len();
+                        // C3c (L-VMERGE-HEIGHT): the host's lines
+                        // ride the region - they never gate the
+                        // row's fit nor grow its content bottom.
                         let fit_bottom_line = baseline
                             + descent_tw(&eff)
                             + if row.has_empty_cell && cl + 1 == para.lines.len() {
@@ -1506,7 +1518,11 @@ fn place_row_lines(
                             } else {
                                 0
                             };
-                        if !slot && fit_bottom_line > bottom && !(page_empty && lines.is_empty()) {
+                        if !slot
+                            && !host_line
+                            && fit_bottom_line > bottom
+                            && !(page_empty && lines.is_empty())
+                        {
                             return RowPlacement {
                                 lines,
                                 nested,
@@ -1534,8 +1550,13 @@ fn place_row_lines(
                                 height_tw: ascent_tw(&eff) + descent_tw(&eff),
                             },
                         });
-                        content_bottom = content_bottom.max(baseline + descent_tw(&eff));
-                        line_bottom = line_bottom.max(baseline + descent_tw(&eff));
+                        // C3c (L-VMERGE-HEIGHT): a host cell's lines
+                        // never grow the row's bottoms (the region
+                        // absorbs the stack).
+                        if !cell.vmerge_host {
+                            content_bottom = content_bottom.max(baseline + descent_tw(&eff));
+                            line_bottom = line_bottom.max(baseline + descent_tw(&eff));
+                        }
                         prev = Some(CellAnchor::Line((pp, cl, baseline)));
                         cl += 1;
                     }
@@ -1656,7 +1677,11 @@ fn place_row_lines(
             // departing extra the table-exit boundary already
             // reserves; the percent box and exact rules carry
             // their law in the box and add nothing here.
-            if let Some(CellAnchor::Line((pp, _pl, pb))) = prev {
+            // C3c (L-VMERGE-HEIGHT): the host's trailing after/extra
+            // rides the region too - it never grows the row.
+            if !cell.vmerge_host
+                && let Some(CellAnchor::Line((pp, _pl, pb))) = prev
+            {
                 let para = &cell.paragraphs[pp];
                 let last_line = para.lines.last().expect("the cell placed lines");
                 let eff = effective_metrics(&para.line_rule, last_line);
