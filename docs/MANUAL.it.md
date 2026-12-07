@@ -2,10 +2,10 @@
 
 **Italiano** · [English](MANUAL.md)
 
-MantoFlashPdf converte documenti Word (`.docx`) in PDF. Funziona senza Word e senza LibreOffice e non va installato. Questo manuale spiega come usarlo dalla finestra e dalla riga di comando.
+MantoFlashPdf converte documenti Word (`.docx`) in PDF. Funziona senza Word e senza LibreOffice e non va installato. Questo manuale spiega come usarlo dalla GUI e dalla riga di comando.
 
 - [Prima di iniziare](#prima-di-iniziare)
-- [La finestra](#la-finestra)
+- [La GUI](#la-gui)
 - [Riga di comando](#riga-di-comando)
 - [Font](#font)
 - [Fallback e limiti](#fallback-e-limiti)
@@ -21,18 +21,18 @@ MantoFlashPdf converte documenti Word (`.docx`) in PDF. Funziona senza Word e se
 
 | File | A cosa serve |
 |---|---|
-| `MantoFlashPdf-GUI.exe` | La finestra |
+| `MantoFlashPdf-GUI.exe` | La GUI |
 | `MantoFlashPdf-CLI.exe` | La riga di comando |
 | `mantoflashpdf.dll` | La libreria per chi integra il convertitore in un proprio programma — **non ancora distribuita**: l'interfaccia C è in roadmap |
 | `fonts\` (facoltativa) | Font aggiuntivi da usare se mancano nel sistema, vedi [Font](#font) |
 
-**Impostazioni.** La finestra salva lingua, tema, layout e opzioni di uscita in `settings.txt`, accanto all'eseguibile. Non scrive nel registro né in `%APPDATA%`. Per tornare alle impostazioni iniziali basta cancellare il file.
+**Impostazioni.** La GUI salva lingua, tema, layout e opzioni di uscita in `settings.txt`, accanto all'eseguibile. Non scrive nel registro né in `%APPDATA%`. Per tornare alle impostazioni iniziali basta cancellare il file.
 
 ---
 
-## La finestra
+## La GUI
 
-La finestra è in italiano e in inglese. La lingua, il tema chiaro o scuro e il layout si cambiano dalla barra del titolo.
+La GUI è in italiano e in inglese. La lingua, il tema chiaro o scuro e il layout si cambiano dalla barra del titolo.
 
 I layout sono due:
 
@@ -47,7 +47,7 @@ Si può passare da un layout all'altro in qualsiasi momento, anche durante una c
 
 Ci sono tre modi:
 
-- trascinare file `.docx` o cartelle sulla finestra;
+- trascinare file `.docx` o cartelle sulla GUI;
 - premere **Aggiungi documenti** e scegliere i file;
 - premere **Aggiungi cartella**. Con **Anche nelle sottocartelle** attivo vengono presi anche i documenti nelle sottocartelle, altrimenti solo quelli del primo livello.
 
@@ -84,7 +84,7 @@ Il pannello **Uscita** ha tre gruppi di opzioni.
 
 ![La conversione in corso](img/gui-04-converting.png)
 
-Il pulsante **Converti N documenti** avvia la conversione. Durante la corsa la finestra mostra:
+Il pulsante **Converti N documenti** avvia la conversione. Durante la corsa la GUI mostra:
 
 - documenti convertiti sul totale, tempo trascorso e media per documento;
 - quanti documenti hanno avuto un fallback (vedi [Fallback e limiti](#fallback-e-limiti));
@@ -218,7 +218,7 @@ Se un PDF ha un aspetto diverso dall'originale, la causa più frequente è un fo
 
 ## Fallback e limiti
 
-Quando il motore incontra un elemento che non sa rendere, converte comunque il documento e registra l'elemento nel report. Nella finestra questi casi sono contati come **fallback** e descritti in **Motivi di fallback**; da riga di comando sono nel report JSON.
+Quando il motore incontra un elemento che non sa rendere, converte comunque il documento e registra l'elemento nel report. Nella GUI questi casi sono contati come **fallback** e descritti in **Motivi di fallback**; da riga di comando sono nel report JSON.
 
 Oggi non sono supportati:
 
@@ -234,7 +234,7 @@ Alcuni campi, come `DATE`, mostrano il valore salvato nel documento invece di ri
 ## Problemi comuni
 
 **Un documento risulta «Saltato» o in errore perché il PDF esiste già.**
-Nella finestra attivare **Sovrascrivi i PDF esistenti**. Da riga di comando usare `--overwrite`, oppure `--skip` per lasciare i PDF esistenti come sono.
+Nella GUI attivare **Sovrascrivi i PDF esistenti**. Da riga di comando usare `--overwrite`, oppure `--skip` per lasciare i PDF esistenti come sono.
 
 **Il testo va a capo in punti diversi rispetto a Word.**
 Quasi sempre manca un font. Vedi [Font](#font).
@@ -242,5 +242,5 @@ Quasi sempre manca un font. Vedi [Font](#font).
 **Un file viene rifiutato quando lo aggiungo.**
 L'elenco accetta solo file con estensione `.docx`. I `.doc` vanno prima salvati come `.docx` da Word. Un `.docx` danneggiato viene invece accettato e risulta in errore nel riepilogo.
 
-**La finestra si è aperta in inglese.**
+**La GUI si è aperta in inglese.**
 Cambiare lingua dalla barra del titolo: la scelta resta salvata in `settings.txt`.

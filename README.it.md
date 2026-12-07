@@ -35,11 +35,11 @@
 
 **Converte documenti Word in PDF in circa 20 millisecondi l'uno, 115 volte più in fretta di LibreOffice, con un risultato che regge il confronto pagina per pagina.**
 
-MantoFlashPdf è un convertitore DOCX → PDF scritto in Rust da zero, nato come tool batch: un file, una cartella, un intero albero di documenti, convertiti senza assistenza. Non richiede Word né LibreOffice e non si installa: è un eseguibile da copiare e lanciare. La finestra e la riga di comando sono due facce dello stesso motore - e la riga di comando è fatta per vivere dentro i workflow: output deterministico, report JSON, codici d'uscita che dicono la verità.
+MantoFlashPdf è un convertitore DOCX → PDF scritto in Rust da zero, nato come tool batch: un file, una cartella, un intero albero di documenti, convertiti senza assistenza. Non richiede Word né LibreOffice e non si installa: è un eseguibile da copiare e lanciare. La GUI e la riga di comando sono due facce dello stesso motore - e la riga di comando è fatta per vivere dentro i workflow: output deterministico, report JSON, codici d'uscita che dicono la verità.
 
-| Da riga di comando | Dalla finestra |
+| Da riga di comando | Dalla GUI |
 |:---:|:---:|
-| [![La CLI converte una cartella: una riga per documento, con il tempo in millisecondi](docs/img/cli-demo.gif)](#da-riga-di-comando) | [![La finestra: si trascinano i documenti, un clic, tutti convertiti](docs/img/gui-demo.gif)](#dalla-finestra) |
+| [![La CLI converte una cartella: una riga per documento, con il tempo in millisecondi](docs/img/cli-demo.gif)](#da-riga-di-comando) | [![La GUI: si trascinano i documenti, un clic, tutti convertiti](docs/img/gui-demo.gif)](#dalla-gui) |
 
 ## Perché esiste
 
@@ -70,7 +70,7 @@ Il comportamento di Word è stato ricostruito misurando, senza leggere il codice
 
 ## Download
 
-Ogni piattaforma ha la finestra e la riga di comando: Windows x64 nello ZIP, Linux x64 e macOS nei tar.gz. Niente da installare: si estrae e si lancia.
+Ogni piattaforma ha la GUI e la riga di comando: Windows x64 nello ZIP, Linux x64 e macOS nei tar.gz. Niente da installare: si estrae e si lancia.
 
 L'etichetta onesta: sviluppato su Windows, collaudato su Linux dentro una macchina virtuale, su macOS solo compilato - mai eseguito su hardware vero.
 
@@ -104,7 +104,7 @@ Su Windows puoi prendere anche i singoli eseguibili: [MantoFlashPdf-CLI.exe](htt
 | | Cosa fa |
 |---|---|
 | **`MantoFlashPdf-CLI.exe`** | Converte un file, una cartella (anche con le sottocartelle) o un glob. Un PDF per documento oppure un unico PDF unito, report JSON, numero di thread a scelta. |
-| **`MantoFlashPdf-GUI.exe`** | La stessa conversione da una finestra: si trascinano i documenti, si sceglie dove salvarli, si converte. Italiano e inglese, tema chiaro e scuro. |
+| **`MantoFlashPdf-GUI.exe`** | La stessa conversione dalla GUI: si trascinano i documenti, si sceglie dove salvarli, si converte. Italiano e inglese, tema chiaro e scuro. |
 
 Le due facce guidano lo stesso motore batch. Punti la CLI su una cartella da uno script, un'attività pianificata o una pipeline: lo stesso DOCX dà sempre lo stesso PDF, byte per byte; il report JSON racconta cos'è successo, il codice d'uscita dice com'è finita - sicuro da automatizzare, sicuro da concatenare.
 
@@ -124,19 +124,19 @@ MantoFlashPdf-CLI.exe C:\documenti\*.docx --merge unito.pdf --report report.json
 
 Tutte le opzioni sono nel [manuale](docs/MANUAL.it.md#riga-di-comando).
 
-### Dalla finestra
+### Dalla GUI
 
-La finestra ha due layout, che si scambiano dalla barra del titolo. **Passo per passo** guida la conversione in tre schermate: documenti, conversione, riepilogo. **Schermata unica** mette elenco, opzioni e avanzamento nella stessa vista.
+La GUI ha due layout, che si scambiano dalla barra del titolo. **Passo per passo** guida la conversione in tre schermate: documenti, conversione, riepilogo. **Schermata unica** mette elenco, opzioni e avanzamento nella stessa vista.
 
 | Passo per passo | Schermata unica |
 |:---:|:---:|
-| ![Passo per passo: la zona dove trascinare i documenti](docs/img/gui-01-drop.png) | ![Schermata unica: elenco, opzioni di uscita e avanzamento nella stessa finestra](docs/img/gui-06-single.png) |
+| ![Passo per passo: la zona dove trascinare i documenti](docs/img/gui-01-drop.png) | ![Schermata unica: elenco, opzioni di uscita e avanzamento nella stessa vista](docs/img/gui-06-single.png) |
 
 | Rivedere l'elenco | Convertire | Riepilogo |
 |:---:|:---:|:---:|
 | ![L'elenco dei documenti con il filtro e il pannello delle opzioni di uscita](docs/img/gui-02-review.png) | ![La conversione in corso: documenti convertiti, tempo trascorso, media per documento](docs/img/gui-04-converting.png) | ![Il riepilogo: totali, motivi di fallback, documenti più lenti](docs/img/gui-05-summary.png) |
 
-Durante la conversione la finestra mostra il tempo reale di ogni documento. Alla fine il riepilogo elenca gli eventuali fallback e i documenti più lenti, ed esporta un report CSV.
+Durante la conversione la GUI mostra il tempo reale di ogni documento. Alla fine il riepilogo elenca gli eventuali fallback e i documenti più lenti, ed esporta un report CSV.
 
 ## Cosa supporta
 
@@ -182,7 +182,7 @@ ooxml-pkg → docx-model → docx-styles → fonts → shaping → layout → pd
 | `pdf-out` | Scrittura del PDF: font CID, subsetting, unione |
 | `engine` | Orchestrazione e report dei fallback |
 | `batch` | Pianificazione ed esecuzione in parallelo (rayon) |
-| `ffi` · `cli` · `gui` | L'ABI C prevista, la riga di comando, la finestra |
+| `ffi` · `cli` · `gui` | L'ABI C prevista, la riga di comando, la GUI |
 
 ## Compilare dai sorgenti
 
@@ -192,7 +192,7 @@ Serve Rust 1.85 o successivo.
 cargo build --release
 ```
 
-Gli eseguibili finiscono in `target/release/`. La finestra (`gui`) si compila solo su Windows; la CLI si compila anche su Linux, dove gira la CI.
+Gli eseguibili finiscono in `target/release/`. La GUI (`gui`) si compila su Windows, Linux e macOS; su Linux servono le librerie di sviluppo gtk3 (`libgtk-3-dev`), le stesse che installa la CI.
 
 ## Sviluppo
 
@@ -208,11 +208,11 @@ Codice e commenti sono in inglese; le regole ([`docs/regole/`](docs/regole/)) e 
 
 ## Roadmap
 
-Le cose fatte stanno nel changelog ([CHANGELOG.md](CHANGELOG.md), in inglese) - l'elenco documenti della v0.9.17, la safety release v0.9.23, la finestra ovunque della v0.9.24. Cosa non è ancora fatto:
+Le cose fatte stanno nel changelog ([CHANGELOG.md](CHANGELOG.md), in inglese) - l'elenco documenti della v0.9.17, la safety release v0.9.23, la GUI ovunque della v0.9.24. Cosa non è ancora fatto:
 
 - **Il motore di conversione, sempre**: il lavoro costante - più documenti giusti, meno spigoli.
 - **Altre funzionalità**: quelle che chiederanno gli utenti, quando le chiederanno.
-- **Un Mac vero**: la finestra è compilata e certificata dal CI a ogni push, ma nessun occhio umano l'ha mai vista su hardware vero - il giorno in cui un Mac capita sul banco, viene collaudata per davvero.
+- **Un Mac vero**: la GUI è compilata e certificata dal CI a ogni push, ma nessun occhio umano l'ha mai vista su hardware vero - il giorno in cui un Mac capita sul banco, viene collaudata per davvero.
 
 ## Altri progetti
 

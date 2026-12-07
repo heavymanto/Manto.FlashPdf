@@ -191,7 +191,7 @@ You need Rust 1.85 or later.
 cargo build --release
 ```
 
-The executables end up in `target/release/`. The window (`gui`) builds on Windows only; the CLI also builds on Linux, where the CI runs.
+The executables end up in `target/release/`. The window (`gui`) builds on Windows, Linux and macOS; on Linux the gtk3 development libraries are needed (`libgtk-3-dev`), the same ones the CI installs.
 
 ## Development
 
