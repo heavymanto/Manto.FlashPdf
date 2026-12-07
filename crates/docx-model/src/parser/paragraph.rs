@@ -653,28 +653,30 @@ fn parse_tabs(
                 context.count_rsid_attributes(&element);
                 if element.name().as_ref() == "w:tab" {
                     let value = scanner.attribute(&element, "w:val")?;
-                    // "clear" removes an inherited stop: nothing to
-                    // model.
-                    if value.as_deref() != Some("clear") {
-                        tabs.push(TabStop {
-                            position: scanner
-                                .attribute_twips(&element, "w:pos")?
-                                .unwrap_or_default(),
-                            alignment: match value.as_deref() {
-                                Some("center") => TabAlignment::Center,
-                                Some("right") => TabAlignment::Right,
-                                Some("decimal") => TabAlignment::Decimal,
-                                Some("bar") => TabAlignment::Bar,
-                                _ => TabAlignment::Left,
-                            },
-                            leader: match scanner.attribute(&element, "w:leader")?.as_deref() {
-                                Some("dot") => Some(TabLeader::Dots),
-                                Some("hyphen") => Some(TabLeader::Hyphens),
-                                Some("underscore") => Some(TabLeader::Underscore),
-                                _ => None,
-                            },
-                        });
-                    }
+                    // C3c (law L-STYLETABS): "clear" removes an
+                    // inherited stop - the declaration flows so
+                    // the cascade merge can consume it (a direct
+                    // clear removes the style stop at its
+                    // position; the LO `clear-removes` probe).
+                    tabs.push(TabStop {
+                        position: scanner
+                            .attribute_twips(&element, "w:pos")?
+                            .unwrap_or_default(),
+                        alignment: match value.as_deref() {
+                            Some("clear") => TabAlignment::Clear,
+                            Some("center") => TabAlignment::Center,
+                            Some("right") => TabAlignment::Right,
+                            Some("decimal") => TabAlignment::Decimal,
+                            Some("bar") => TabAlignment::Bar,
+                            _ => TabAlignment::Left,
+                        },
+                        leader: match scanner.attribute(&element, "w:leader")?.as_deref() {
+                            Some("dot") => Some(TabLeader::Dots),
+                            Some("hyphen") => Some(TabLeader::Hyphens),
+                            Some("underscore") => Some(TabLeader::Underscore),
+                            _ => None,
+                        },
+                    });
                     scanner.skip_content(empty)?;
                 } else {
                     context.note_unsupported(feature_other(element.name().as_ref()));

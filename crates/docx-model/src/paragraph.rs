@@ -196,6 +196,11 @@ pub enum TabAlignment {
     Right,
     Decimal,
     Bar,
+    /// C3c (G3, law L-STYLETABS): `w:val="clear"` removes the
+    /// inherited stop at its position - the cascade consumes it in
+    /// the merge, it never survives into a resolved vocabulary
+    /// (the engine filters read `Right`/`Left` only).
+    Clear,
 }
 
 /// Tab leader character (I-02 minor enum, decision 6).

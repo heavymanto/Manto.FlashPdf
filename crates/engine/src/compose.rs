@@ -9293,11 +9293,20 @@ fn tab_segment(
                     x_offset_tw: stop_rel_tw,
                 });
                 metrics = merge_metrics(metrics, first.metrics);
+                // C3c (G3, law L-STYLETABS - the L4-149 TOC shape):
+                // the pen resumes at the post's INK END. A following
+                // tab in the same paragraph (the toc entry's right
+                // leader after the left stop) must fill from after
+                // the text, never from the stop itself - the
+                // measured LO geometry: the dots start at the ink
+                // end of "manual" (x185.2), not at the 440 stop
+                // (x92.8). The single-tab frozen shapes never read
+                // the pen after the post (byte-immune).
+                pen_pt = f64::from(stop_rel_tw) / 20.0 + first.width_pt;
                 if !rest.is_empty() {
                     // The wrapped line's width covers the first
                     // post line's ink; the frozen single-line path
                     // keeps the legacy pen (the stop edge).
-                    pen_pt = f64::from(stop_rel_tw) / 20.0 + first.width_pt;
                     // The pre line is no longer the paragraph's
                     // last: the justify exemption moves to the
                     // final continuation.

@@ -27,8 +27,8 @@ use crate::error::StylesError;
 use crate::report::{Property, StyleType};
 use crate::xml::{Scanner, attribute, attribute_i32, attribute_twips, attribute_u32, on_off};
 use docx_model::{
-    Alignment, Border, BorderBottom, BorderStyle, Color, LineSpacing, ThemeFontKind,
-    UnderlineStyle, VertAlign,
+    Alignment, Border, BorderBottom, BorderStyle, Color, LineSpacing, TabAlignment, TabLeader,
+    TabStop, ThemeFontKind, UnderlineStyle, VertAlign,
 };
 use mantoconvert_units::{HalfPoints, Twips};
 
@@ -407,10 +407,12 @@ fn parse_ppr(
                         scanner.skip_content(empty)?;
                     }
                     "w:tabs" => {
-                        // I-03 extension (9 Nov 2026): style tabs do
-                        // not merge; only the direct stops survive.
-                        drop_one(dropped, Property::Other("w:tabs".to_owned()));
-                        scanner.skip_content(empty)?;
+                        // C3c (G3, law L-STYLETABS): the style
+                        // stops join the cascade - merged by
+                        // position with the more direct
+                        // declarations (the L4-149 TOC entries
+                        // carry their stops in the toc styles).
+                        parse_style_tabs(scanner, paragraph, empty)?;
                     }
                     name => {
                         drop_one(dropped, Property::Other(name.to_owned()));
@@ -1256,5 +1258,59 @@ fn drop_one(dropped: &mut Vec<(Property, usize)>, property: Property) {
         found.1 += 1;
     } else {
         dropped.push((property, 1));
+    }
+}
+
+/// w:tabs inside a style (C3c, G3, law L-STYLETABS): the stops
+/// feed the cascade's merge-by-position vocabulary - the direct
+/// declaration wins at the same position, clear removes the
+/// inherited stop. Mirrors the I-02 direct parser (the leader and
+/// alignment vocabulary are the same).
+fn parse_style_tabs(
+    scanner: &mut Scanner<'_>,
+    paragraph: &mut CascadeParagraph,
+    empty: bool,
+) -> Result<(), StylesError> {
+    if empty {
+        return Ok(());
+    }
+    loop {
+        let event = scanner.next()?;
+        let tab_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                if element.name().as_ref() == "w:tab" {
+                    let position = attribute(scanner, &element, "w:pos")?
+                        .and_then(|value| value.parse::<i32>().ok())
+                        .map(Twips::new)
+                        .unwrap_or_default();
+                    let alignment = match attribute(scanner, &element, "w:val")?.as_deref() {
+                        Some("clear") => TabAlignment::Clear,
+                        Some("center") => TabAlignment::Center,
+                        Some("right") => TabAlignment::Right,
+                        Some("decimal") => TabAlignment::Decimal,
+                        Some("bar") => TabAlignment::Bar,
+                        _ => TabAlignment::Left,
+                    };
+                    let leader = match attribute(scanner, &element, "w:leader")?.as_deref() {
+                        Some("dot") => Some(TabLeader::Dots),
+                        Some("hyphen") => Some(TabLeader::Hyphens),
+                        Some("underscore") => Some(TabLeader::Underscore),
+                        _ => None,
+                    };
+                    paragraph.tabs.push(TabStop {
+                        position,
+                        alignment,
+                        leader,
+                    });
+                    scanner.skip_content(tab_empty)?;
+                } else {
+                    scanner.skip_content(tab_empty)?;
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "w:tabs" => return Ok(()),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
     }
 }

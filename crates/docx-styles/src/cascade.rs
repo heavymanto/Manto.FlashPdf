@@ -25,7 +25,7 @@
 
 use docx_model::{
     Alignment, BorderBottom, Color, Indent, LineSpacing, NumberingRef, ParagraphProps, RunProps,
-    TableBorders, ThemeFontKind, UnderlineStyle, VertAlign,
+    TabAlignment, TabStop, TableBorders, ThemeFontKind, UnderlineStyle, VertAlign,
 };
 use mantoconvert_units::{HalfPoints, Twips};
 
@@ -49,8 +49,11 @@ pub(crate) struct FontSlots {
 }
 
 /// Paragraph properties as the cascade merges them (R-01 par. 4.1).
-/// Tabs are not here: only the direct stops survive (I-03
-/// extension, 9 Nov 2026), style tabs are counted as dropped.
+/// C3c (G3, law L-STYLETABS): the tab stops join the cascade -
+/// merged by position, the more-direct declaration wins, a
+/// `clear` removes the inherited stop (the L4-149 TOC entries
+/// carry their stops in the toc styles; the LO merge probes:
+/// `merge-distinct`, `same-pos-direct-wins`, `clear-removes`).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CascadeParagraph {
     pub alignment: Option<Alignment>,
@@ -71,6 +74,8 @@ pub(crate) struct CascadeParagraph {
     /// Bottom paragraph border (I-02 amendment, 11 Nov 2026): a
     /// declared `Nil` is a value and suppresses a lower `Single`.
     pub border_bottom: Option<BorderBottom>,
+    /// The tab stops of this declaration level (C3c, L-STYLETABS).
+    pub tabs: Vec<TabStop>,
 }
 
 impl CascadeParagraph {
@@ -91,6 +96,7 @@ impl CascadeParagraph {
         self.numbering = higher.numbering.or(self.numbering);
         self.outline_lvl = higher.outline_lvl.or(self.outline_lvl);
         self.border_bottom = higher.border_bottom.clone().or(self.border_bottom.take());
+        merge_tabs(&mut self.tabs, &higher.tabs);
     }
 
     /// Fold the cascade onto the direct properties of one
@@ -117,8 +123,14 @@ impl CascadeParagraph {
             // The change-bar flag is direct-only (causa 19): a style
             // cannot declare a tracked change.
             mark_revision: direct.mark_revision,
-            // Only the direct stops survive (I-03 extension).
-            tabs: direct.tabs.clone(),
+            // C3c (G3, law L-STYLETABS): the direct stops merge
+            // onto the chain's by position - the direct one wins,
+            // `clear` removes (the finish twin of the overlay).
+            tabs: {
+                let mut tabs = self.tabs.clone();
+                merge_tabs(&mut tabs, &direct.tabs);
+                tabs
+            },
             border_bottom: direct
                 .border_bottom
                 .clone()
@@ -298,4 +310,22 @@ impl CascadeTable {
             }
         }
     }
+}
+
+/// C3c (G3, law L-STYLETABS): merge tab stops by position - a
+/// higher-precedence declaration REPLACES the lower one at the
+/// same position, a clear REMOVES the inherited stop (and never
+/// survives into the output). Measured with the LibreOffice merge
+/// probes (TMP\g3\c3c_l4149_probe.py): merge-distinct (both
+/// stops honored, in position order), same-pos-direct-wins (the
+/// direct dot leader renders, the style plain does not),
+/// clear-removes (the first tab skips the cleared stop).
+pub(crate) fn merge_tabs(base: &mut Vec<TabStop>, higher: &[TabStop]) {
+    for stop in higher {
+        base.retain(|existing| existing.position != stop.position);
+        if stop.alignment != TabAlignment::Clear {
+            base.push(*stop);
+        }
+    }
+    base.sort_by_key(|stop| stop.position.get());
 }

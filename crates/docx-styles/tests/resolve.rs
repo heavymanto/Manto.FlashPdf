@@ -575,11 +575,16 @@ fn numpr_without_numid_yields_no_numbering() {
 }
 
 #[test]
-fn direct_tabs_pass_through_and_style_tabs_are_dropped() {
-    // I-03 extension (9 Nov 2026): the vocabulary carries tabs as
-    // a Vec, R-01 defines no Vec merge - only the direct stops of
-    // the paragraph survive; the style declarations are counted as
-    // dropped.
+fn style_tabs_join_the_direct_ones_in_the_resolution() {
+    // C3c (G3, law L-STYLETABS, L4-149): the STYLE tab stops join
+    // the direct ones - the TOC entries carry their stops in the
+    // toc style (TM1: left 440 + right 9062 dot leader), and
+    // LibreOffice honors them (the hermetic merge probes:
+    // union by position, the direct declaration wins at the same
+    // position, `clear` removes the inherited stop). The old
+    // convention (I-03 extension, 9 Nov 2026 - "only the direct
+    // stops survive") held only because the corpus never used a
+    // tab run through a tabbed style.
     let extra = concat!(
         r#"<w:style w:type="paragraph" w:styleId="Tabbed">"#,
         r#"<w:name w:val="Tabbed"/><w:basedOn w:val="Normal"/>"#,
@@ -590,12 +595,84 @@ fn direct_tabs_pass_through_and_style_tabs_are_dropped() {
         &base_styles(extra),
     );
     let props = styles.resolve_paragraph(paragraph(&document, 0));
-    assert_eq!(props.tabs.len(), 1);
-    assert_eq!(props.tabs[0].position, Twips::new(9360));
+    assert_eq!(props.tabs.len(), 2, "the style stop joins the direct one");
+    assert_eq!(props.tabs[0].position, Twips::new(4680));
+    assert_eq!(props.tabs[1].position, Twips::new(9360));
     assert_eq!(
         dropped_count(styles.report(), &Property::Other("w:tabs".to_owned())),
-        Some(1)
+        None,
+        "the style tabs are no longer dropped"
     );
+}
+
+#[test]
+fn style_only_tabs_drive_the_paragraph() {
+    // The L4-149 shape: the entry declares NO direct tabs - the
+    // stops come from the style alone (probe `style-only`: LO
+    // renders the left stop and the dot leader exactly there).
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="TocEntry">"#,
+        r#"<w:name w:val="toc 1"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:tabs>"#,
+        r#"<w:tab w:val="left" w:pos="440"/>"#,
+        r#"<w:tab w:val="right" w:leader="dot" w:pos="9062"/>"#,
+        r#"</w:tabs></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="TocEntry"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.tabs.len(), 2);
+    assert_eq!(props.tabs[0].position, Twips::new(440));
+    assert_eq!(props.tabs[0].alignment, docx_model::TabAlignment::Left);
+    assert_eq!(props.tabs[1].position, Twips::new(9062));
+    assert_eq!(props.tabs[1].alignment, docx_model::TabAlignment::Right);
+    assert_eq!(
+        props.tabs[1].leader,
+        Some(docx_model::TabLeader::Dots),
+        "the style leader survives"
+    );
+}
+
+#[test]
+fn direct_wins_at_the_same_tab_position() {
+    // Probe `same-pos-direct-wins`: the direct stop at the same
+    // position replaces the style one (the direct dot leader
+    // shows, the style plain does not).
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Tabbed">"#,
+        r#"<w:name w:val="Tabbed"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:tabs><w:tab w:val="right" w:pos="5000"/></w:tabs></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Tabbed"/><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="5000"/></w:tabs></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.tabs.len(), 1, "same position merges, never doubles");
+    assert_eq!(props.tabs[0].leader, Some(docx_model::TabLeader::Dots));
+}
+
+#[test]
+fn clear_removes_the_inherited_tab_stop() {
+    // Probe `clear-removes`: a direct `clear` removes the style
+    // stop at that position - the surviving stops drive the line.
+    let extra = concat!(
+        r#"<w:style w:type="paragraph" w:styleId="Tabbed">"#,
+        r#"<w:name w:val="Tabbed"/><w:basedOn w:val="Normal"/>"#,
+        r#"<w:pPr><w:tabs>"#,
+        r#"<w:tab w:val="right" w:pos="5000"/>"#,
+        r#"<w:tab w:val="right" w:pos="8000"/>"#,
+        r#"</w:tabs></w:pPr></w:style>"#,
+    );
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:pPr><w:pStyle w:val="Tabbed"/><w:tabs><w:tab w:val="clear" w:pos="5000"/></w:tabs></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#,
+        &base_styles(extra),
+    );
+    let props = styles.resolve_paragraph(paragraph(&document, 0));
+    assert_eq!(props.tabs.len(), 1, "the cleared stop is gone");
+    assert_eq!(props.tabs[0].position, Twips::new(8000));
 }
 
 #[test]
