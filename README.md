@@ -70,7 +70,7 @@ Word's behavior was reconstructed by measurement, without reading LibreOffice's 
 
 ## Download
 
-Windows x64 has the window and the command line; Linux x64 and macOS have the command line (the window is a Windows program for now — the port is on the roadmap). Nothing to install: extract and run.
+Every platform has the window and the command line: Windows x64 in the ZIP, Linux x64 and macOS in the tar.gz archives. Nothing to install: extract and run.
 
 <div align="center">
 <details>
@@ -88,9 +88,9 @@ Windows x64 has the window and the command line; Linux x64 and macOS have the co
   <a href="https://github.com/heavymanto/Manto.FlashPdf/stargazers"><img src="https://img.shields.io/github/stars/heavymanto/Manto.FlashPdf?style=flat-square&label=stars" alt="stars" /></a>
   <a href="https://github.com/heavymanto/Manto.FlashPdf/releases"><img src="https://img.shields.io/github/downloads/heavymanto/Manto.FlashPdf/total?style=flat-square&label=downloads" alt="downloads" /></a>
   <br/><br/>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.2/MantoFlashPdf-0.9.2-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.2/MantoFlashPdf-0.9.2-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
-  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.2/MantoFlashPdf-0.9.2-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.24/MantoFlashPdf-0.9.24-win-x64.zip"><img src="https://img.shields.io/badge/%E2%AC%87-Windows%20x64-2ea44f?style=for-the-badge" alt="Windows x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.24/MantoFlashPdf-0.9.24-linux-x64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-Linux%20x64-2ea44f?style=for-the-badge" alt="Linux x64" /></a>
+  <a href="https://github.com/heavymanto/Manto.FlashPdf/releases/download/v0.9.24/MantoFlashPdf-0.9.24-macos-aarch64.tar.gz"><img src="https://img.shields.io/badge/%E2%AC%87-macOS-2ea44f?style=for-the-badge" alt="macOS" /></a>
 </p>
 </details>
 </div>
@@ -207,10 +207,10 @@ Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and
 
 **The command line everywhere**:
 
-- **A real font discovery on Linux and macOS**: today those builds see the bundled fonts (Carlito, Caladea, Liberation); the system fonts join them.
+- **A real font discovery on Linux and macOS** — **shipped in v0.9.23**: the system fonts of the machine join the bundled ones (Carlito, Caladea, Liberation).
 - **The C interface of the DLL**: few functions, memory owned by the library, no panic across the boundary — the day it lands, the DLL rejoins the download page.
 
-**The window on macOS**: today the window is a Windows program. The CI compiles it for macOS on every push (`cargo check` on an aarch64 runner), so the door stays open - **compiled by the CI, not tested on hardware** (the bench has no Mac). Everything else about the window on other systems is a later story.
+**The window everywhere** — **shipped in v0.9.24**: the Linux and macOS packages carry the window next to the command line (the same tar.gz, the same fonts). Linux is tested end to end on a real Debian; macOS is compiled and certified by the CI on every push - **not tested on hardware** (the bench has no Mac): the first human eyes ride the day it lands on a real machine.
 
 **Comfort**:
 
