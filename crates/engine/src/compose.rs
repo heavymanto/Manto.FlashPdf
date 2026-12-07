@@ -718,7 +718,35 @@ pub fn assemble_document(
                                 run.x_tw =
                                     mantoconvert_units::Twips::new(placed.box_tw.x0_tw + ascent);
                             }
-                            (placed.baseline_tw + descent, true)
+                            // C3c (law L-BTLR, calibration): the
+                            // rotated text anchors at the bottom of
+                            // its whole vMerge REGION - the L5-219
+                            // headers span the matrix rows and
+                            // LibreOffice starts the text at the
+                            // region's floor (the measured y250 vs
+                            // our row-0 floor y297), not the restart
+                            // row's own floor.
+                            let mut anchor = placed.baseline_tw + descent;
+                            if let Some(start) = fragment.rows.iter().position(|r| r.row == row.row)
+                            {
+                                let mut bottom = None;
+                                for region_row in &fragment.rows[start + 1..] {
+                                    let continues = composed_table
+                                        .rows
+                                        .get(region_row.row)
+                                        .and_then(|rows| rows.cells.get(placed.cell))
+                                        .is_some_and(|c| c.v_merge == VMerge::Continue);
+                                    if continues {
+                                        bottom = Some(region_row.top_tw + region_row.height_tw);
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                if let Some(region_bottom) = bottom {
+                                    anchor = region_bottom;
+                                }
+                            }
+                            (anchor, true)
                         } else {
                             (placed.baseline_tw, false)
                         };
