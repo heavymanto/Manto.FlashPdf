@@ -13,21 +13,17 @@
 // License along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! C3c (G3, law L-VMERGE-VALIGN, the L2-054 supplementary table):
-//! the vAlign box of a vertically merged cell is the WHOLE vMerge
-//! REGION - from the restart row's content top to the last
-//! continued row's content bottom - not the restart row alone.
-//! LibreOffice centers "Weakness, No. (%)" on the middle row of its
-//! five-row region (the measured y358.2 between y339.9 and y388.1)
-//! while we anchored it at the region's first row: every merged
-//! label of the park's 28 documents (595 census cells) sits one or
-//! more rows too high.
-//!
-//! Hermetic end-to-end: a three-row two-column table, column 0 a
-//! vMerge restart + two continues carrying a centered (bottom)
-//! single-line label, column 1 one plain cell per row. The law:
-//! the merged label's baseline EQUALS the middle (last) row's
-//! plain baseline.
+//! C3c (G3, laws L-VMERGE-VALIGN / L-VMERGE-HEIGHT, the L2-054
+//! supplementary table): the vAlign box of a vertically merged cell
+//! is the WHOLE vMerge REGION - from the restart row's content top
+//! to the last continued row's content bottom - and the host's
+//! stack never grows its restart row. LibreOffice centers
+//! "Weakness, No. (%)" on the middle row of its five-row region
+//! (the measured y358.2 between y339.9 and y388.1) while we
+//! anchored it at the region's first row; and the calibration
+//! probe (`TMP\g3\c3c\l2054-cal`, the two-paragraph host) shows
+//! the table rows stay at the plain cells' pitch in LO while we
+//! grew the restart row by the host's extra stack.
 
 mod support;
 
@@ -63,10 +59,15 @@ fn p(text: &str) -> String {
     )
 }
 
-/// The three-row table: column 0 is a vMerge region (restart with
-/// `v_align` + two empty continues), column 1 one plain cell per
+fn empty_p() -> &'static str {
+    r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>"#
+}
+
+/// The vMerge-region table: column 0 a restart cell with `v_align`
+/// (optionally carrying an extra empty paragraph after the label)
+/// plus `rows - 1` empty continues, column 1 one plain cell per
 /// row.
-fn body(v_align: &str, label: &str) -> String {
+fn body(v_align: &str, label: &str, rows: usize, extra_par: bool) -> String {
     let tc_plain = |text: &str| {
         format!(
             concat!(
@@ -76,35 +77,52 @@ fn body(v_align: &str, label: &str) -> String {
             p(text)
         )
     };
+    let host_content = if extra_par {
+        format!("{}{}", p(label), empty_p())
+    } else {
+        p(label)
+    };
+    let mut trs = String::new();
+    for i in 0..rows {
+        let c0 = if i == 0 {
+            format!(
+                concat!(
+                    r#"<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>"#,
+                    r#"<w:vMerge w:val="restart"/><w:vAlign w:val="{}"/></w:tcPr>{}</w:tc>"#,
+                ),
+                v_align, host_content
+            )
+        } else {
+            format!(
+                concat!(
+                    r#"<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>"#,
+                    r#"<w:vMerge/></w:tcPr><w:p/></w:tc>"#,
+                )
+            )
+        };
+        let c1 = tc_plain(&format!("s{}", (b'a' + i as u8) as char));
+        trs.push_str(&format!(
+            concat!(r#"<w:tr>{}{}</w:tr>"#,),
+            c0, c1
+        ));
+    }
     format!(
         concat!(
             r#"<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/>"#,
             r#"<w:tblLayout w:type="fixed"/></w:tblPr>"#,
             r#"<w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>"#,
-            // row 0: the vMerge RESTART with the vAlign under test
-            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>"#,
-            r#"<w:vMerge w:val="restart"/><w:vAlign w:val="{}"/></w:tcPr>{}</w:tc>"#,
-            r#"{}</w:tr>"#,
-            // rows 1-2: the empty continues + plain siblings
-            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>"#,
-            r#"<w:vMerge/></w:tcPr><w:p/></w:tc>{}</w:tr>"#,
-            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>"#,
-            r#"<w:vMerge/></w:tcPr><w:p/></w:tc>{}</w:tr>"#,
-            r#"</w:tbl>"#,
+            r#"{}</w:tbl>"#,
         ),
-        v_align,
-        p(label),
-        tc_plain("aa"),
-        tc_plain("bb"),
-        tc_plain("cc"),
+        trs
     )
 }
 
-fn compose_fixture(tag: &str, v_align: &str, label: &str) -> engine::Composed {
+fn compose_fixture(tag: &str, v_align: &str, label: &str, rows: usize, extra_par: bool)
+-> engine::Composed {
     let dir = TempDir::new(tag);
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let spec = DocxSpec::a4(&[])
-        .with_extra_body(&body(v_align, label))
+        .with_extra_body(&body(v_align, label, rows, extra_par))
         .with_styles(&styles());
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
@@ -153,14 +171,14 @@ fn vmerge_center_lands_on_the_middle_row() {
     // EQUALS the middle row's plain baseline - LibreOffice's
     // "Weakness, No. (%)" sits on the middle of its region, we
     // anchored it at the restart row (one `single` too high).
-    let composed = compose_fixture("c3c-vmv-c", "center", "cat");
+    let composed = compose_fixture("c3c-vmv-c", "center", "cat", 3, false);
     let lines = line_baselines(&composed);
     let cat = baseline_of(&lines, "cat");
-    let bb = baseline_of(&lines, "bb");
+    let s1 = baseline_of(&lines, "sb");
     assert_eq!(
-        cat, bb,
+        cat, s1,
         "the merged centered label lands on the middle row's baseline: \
-         cat {cat} vs bb {bb}"
+         cat {cat} vs s1 {s1}"
     );
 }
 
@@ -169,13 +187,45 @@ fn vmerge_bottom_lands_on_the_last_row() {
     // The bottom reading of the same law: the merged label's
     // baseline equals the LAST row's plain baseline (the stack
     // attests at the region floor).
-    let composed = compose_fixture("c3c-vmv-b", "bottom", "dog");
+    let composed = compose_fixture("c3c-vmv-b", "bottom", "dog", 3, false);
     let lines = line_baselines(&composed);
     let dog = baseline_of(&lines, "dog");
-    let cc = baseline_of(&lines, "cc");
+    let s2 = baseline_of(&lines, "sc");
     assert_eq!(
-        dog, cc,
+        dog, s2,
         "the merged bottom label lands on the last row's baseline: \
-         dog {dog} vs cc {cc}"
+         dog {dog} vs s2 {s2}"
+    );
+}
+
+#[test]
+fn vmerge_host_height_rides_the_region_not_the_row() {
+    // C3c (law L-VMERGE-HEIGHT, the L2-054 calibration probe
+    // `TMP\g3\c3c\l2054-cal`): a host carrying TWO paragraphs
+    // (label + empty) does NOT grow its restart row - LibreOffice
+    // keeps the table rows at the plain cells' pitch (the probe:
+    // LO rows uniform 11.6 pt in both the one- and two-paragraph
+    // hosts) and the centered label rises to the middle of the
+    // s1-s2 band (the 480-tw stack centered in the 5-row region).
+    let composed = compose_fixture("c3c-vmv-h", "center", "cat", 5, true);
+    let lines = line_baselines(&composed);
+    let cat = baseline_of(&lines, "cat");
+    let s1 = baseline_of(&lines, "sb");
+    let s2 = baseline_of(&lines, "sc");
+    // (1) the row pitch never grows: s1 sits one `single` above
+    // s2 (the two-paragraph host did not stretch the restart row).
+    assert_eq!(
+        s2 - s1,
+        240,
+        "the plain rows keep the uniform pitch: s1 {s1} s2 {s2}"
+    );
+    // (2) the label centers the 480-tw stack in the 5-row region:
+    // its baseline lands at the middle of the s1-s2 band.
+    let band = s2 - s1;
+    assert_eq!(
+        cat - s1,
+        band / 2,
+        "the two-paragraph host's label centers between s1 and s2: \
+         cat {cat} s1 {s1} s2 {s2}"
     );
 }
