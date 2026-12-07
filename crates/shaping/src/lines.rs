@@ -149,7 +149,15 @@ impl ShapedText {
                 if space.pos <= start_byte || space.hyphen || space.punct {
                     continue;
                 }
-                let carrier = self.first_glyph_at_or_after(space.pos) - 1;
+                // C2 (G3, stability): the linear finder of a
+                // non-monotonic (RTL) order can return an index
+                // whose carrier belongs to a closed piece - or
+                // nothing at all. Guard both before the subtract.
+                let at = self.first_glyph_at_or_after(space.pos);
+                if at == 0 {
+                    continue;
+                }
+                let carrier = at - 1;
                 if carrier <= start {
                     continue;
                 }
@@ -168,7 +176,20 @@ impl ShapedText {
                 }
                 // The glyph carrying the break character: the last one
                 // starting before the break position.
-                let carrier = self.first_glyph_at_or_after(opportunity.pos) - 1;
+                // C2 (G3, stability): guard the subtract (the linear
+                // finder of a non-monotonic order can return 0) and
+                // reject a carrier before the line's start - it
+                // belongs to a closed piece, and the hyphen/punct
+                // width checks below would read a NEGATIVE piece
+                // (always fitting) otherwise.
+                let at = self.first_glyph_at_or_after(opportunity.pos);
+                if at == 0 {
+                    continue;
+                }
+                let carrier = at - 1;
+                if carrier < start {
+                    continue;
+                }
                 if opportunity.hyphen {
                     let piece = self.prefix[carrier + 1] - self.prefix[start];
                     if piece > width_pt {
