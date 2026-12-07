@@ -74,6 +74,8 @@ Every platform has the window and the command line: Windows x64 in the ZIP, Linu
 
 The honest label: developed on Windows, tested on Linux inside a virtual machine, on macOS only compiled - never run on real hardware.
 
+On Linux the archive carries `install.sh` (optional): it copies the executables and the font bundle into `~/.local/bin` and speaks up if the system is too old. The CLI needs nothing but the C library (glibc 2.35 or newer); the GUI wants a desktop session, X11 or Wayland - the file dialogs speak xdg-desktop-portal, which every mainstream desktop carries.
+
 <div align="center">
 <details>
 <summary><h3>💚 ⬇️ DOWNLOAD ⬇️ 💚</h3></summary>

@@ -80,15 +80,14 @@ trash = "5"
 # F3/F4 of the port (7 dic 2026): the Linux window backends. eframe
 # grows wayland + x11 HERE (a target dependency unions its features
 # into the main one) - on Windows the features are inert. The
-# dialogs ride gtk3 (the F4 collaudo verdict: the xdg-portal service
-# does not live in a bare WSLg - the Add doors measured dead - and
-# the portal backends are gtk apps anyway; gtk3 is what every distro
-# window speaks). Build cost: libgtk-3-dev at build time, gtk3 at
-# runtime - the CI linux-gui-compile job apt-installs it. The cross
-# check from the Windows bench no longer applies to the gui crate
-# (gtk3-sys probes pkg-config): the Linux verification lives in the
-# WSL bench and the CI job. trash speaks the freedesktop Trash
-# (pure Rust).
+# dialogs ride the rfd 0.18 defaults, xdg-portal + wayland (the
+# 7 dic lock check: no gtk3 in the graph, nothing to apt-install
+# at build time; on a bare WSLg the portal service is dead and
+# the wayland backend carried the dialogs - the F4 collaudo
+# verdict, restated on the evidence). The cross check from the
+# Windows bench no longer applies to the gui crate: the Linux
+# verification lives in the WSL bench and the CI job. trash
+# speaks the freedesktop Trash (pure Rust).
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "0.32", default-features = false, features = [
     "default_fonts",

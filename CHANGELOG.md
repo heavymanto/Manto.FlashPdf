@@ -5,6 +5,51 @@ on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.25] - 2026-12-07
+
+The window ships everywhere (v0.9.24's news, told late) and the
+Linux package learns to start.
+
+### Fixed
+
+- **The v0.9.24 Linux package carried a GUI that did not start**
+  on most real distros: the CI built it on a bleeding-edge runner
+  and the binary asked for glibc 2.43 - Debian 13 speaks 2.41,
+  Ubuntu 24.04 LTS speaks 2.39. The Linux job now builds on
+  Ubuntu 22.04 (glibc 2.35): the package runs on Debian 12+,
+  Ubuntu 22.04+ and friends. The CLI was never affected - it
+  asked for nothing but the C library all along.
+
+- The Linux build stops pretending to need gtk3: the file
+  dialogs ride the rfd defaults (xdg-desktop-portal + wayland) -
+  nothing to apt-install, nothing extra at runtime. The
+  libgtk-3-dev step was dead weight in the workflows.
+
+### Added
+
+- **install.sh rides the Linux archive** (optional): it copies
+  the executables and the guaranteed font bundle into
+  ~/.local/bin and warns when the system's glibc is older than
+  the binaries. No root, no daemon - delete the folder and it is
+  gone.
+
+- **The window in every package**: the Linux and macOS tar.gz
+  carry the GUI next to the CLI - the same archive, the same
+  fonts (the v0.9.24 news; its release notes came out empty
+  because the changelog section was missing, this one carries
+  both).
+
+- The README says what the product is: a batch tool born to
+  convert unattended, two faces - the GUI and the command line -
+  and a command line built for workflows (deterministic output,
+  JSON report, exit codes that tell the truth). The bench is
+  told by category, not by count; the download section carries
+  the honest platform label (developed on Windows, tested on
+  Linux in a virtual machine, compiled-only on macOS);
+  docs/rules/ and docs/decisions/ open the rules and the
+  decisions to English readers - the Italian originals stay the
+  ratified texts.
+
 ## [0.9.23] - 2026-12-06
 
 The safety release: the runaway-conversion incident, the dependency

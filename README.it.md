@@ -74,6 +74,8 @@ Ogni piattaforma ha la GUI e la riga di comando: Windows x64 nello ZIP, Linux x6
 
 L'etichetta onesta: sviluppato su Windows, collaudato su Linux dentro una macchina virtuale, su macOS solo compilato - mai eseguito su hardware vero.
 
+Su Linux l'archivio porta `install.sh` (facoltativo): copia gli eseguibili e il pacchetto dei font in `~/.local/bin` e avverte se il sistema è troppo vecchio. La CLI non chiede nulla oltre alla libreria C (glibc 2.35 o più recente); la GUI vuole una sessione desktop, X11 o Wayland - i dialoghi dei file parlano xdg-desktop-portal, che ogni desktop diffuso porta con sé.
+
 <div align="center">
 <details>
 <summary><h3>💚 ⬇️ DOWNLOAD ⬇️ 💚</h3></summary>

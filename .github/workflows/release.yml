@@ -68,15 +68,16 @@ jobs:
           path: dist/
 
   linux:
-    runs-on: ubuntu-latest
+    # Pinned on purpose (the glibc lesson of v0.9.24, 7 dic): a binary
+    # built on ubuntu-latest asked for GLIBC_2.43 and died on every
+    # real distro (Debian 13 has 2.41, Ubuntu 24.04 LTS has 2.39).
+    # ubuntu-22.04 builds against glibc 2.35: the package runs on
+    # Debian 12+, Ubuntu 22.04+ and friends. When this runner retires
+    # (April 2027) move the job into a debian:12 container.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.99.1
-      # The window joins the package (the port, F1-F4): the gtk3
-      # dialogs of the Linux build need the build libraries - the
-      # same the CI linux-gui-compile gate installs.
-      - name: gtk3 build libraries
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: linux-release
@@ -89,6 +90,7 @@ jobs:
           mkdir -p "dist/$name"
           cp target/release/MantoFlashPdf-CLI "dist/$name/"
           cp target/release/MantoFlashPdf-GUI "dist/$name/"
+          cp install.sh "dist/$name/"
           cp LICENSE "dist/$name/"
           # ADR-0021: the guaranteed OFL font bundle (see windows job).
           cp -r assets/fonts "dist/$name/fonts"
