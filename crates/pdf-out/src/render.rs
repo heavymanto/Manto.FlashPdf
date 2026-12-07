@@ -694,7 +694,17 @@ fn write_page(
 
     let content = page_content(page, context);
     let content = content.finish();
-    pdf.stream(content_id, content.as_slice());
+    // C3c (G3, the 18x bloat of com-long, verbale
+    // `TMP\g3\verbale-c3c-gonfiore.md`): the page content streams
+    // deflate - ours was the only uncompressed output in the park
+    // (16.2 MB for com-long where LibreOffice makes 879 KB). The
+    // deterministic `deflate` (ADR-0017) keeps the emission
+    // byte-stable; the naive test reader and every consumer
+    // inflate transparently.
+    let deflated = deflate(content.as_slice());
+    let mut stream = pdf.stream(content_id, &deflated);
+    stream.filter(Filter::FlateDecode);
+    stream.finish();
 }
 
 /// One stroke to paint after the text objects (the underline law

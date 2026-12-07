@@ -108,18 +108,54 @@ fn find_sub(haystack: &[u8], needle: &[u8]) -> bool {
 
 #[test]
 fn the_page_content_stream_carries_flate_decode() {
-    // The law: the page content stream is a `/FlateDecode` stream.
+    // The law: the page content stream is a `/FlateDecode` stream -
+    // the object whose INFLATED payload carries the text dialect
+    // must declare the filter.
     let bytes = render(&one_line_document()).expect("the document renders");
     let emitted = Emitted::new(bytes);
-    let objects = emitted.objects();
-    let content_obj = objects
-        .iter()
-        .find(|(_, body)| find_sub(body, b"stream"))
-        .expect("a stream object exists");
-    assert!(
-        find_sub(&content_obj.1, b"/FlateDecode"),
-        "the content stream declares /FlateDecode"
-    );
+    let mut found_content = false;
+    for (_, body) in &emitted.objects() {
+        let Some(at) = position_of(body, b"stream") else {
+            continue;
+        };
+        let dict = &body[..at];
+        let is_flate = find_sub(dict, b"/FlateDecode");
+        // The payload after `stream` (line skip, up to endstream).
+        let start = at + b"stream".len();
+        let start = start + line_break_len(&body[start..]);
+        let Some(end_rel) = position_of(&body[start..], b"endstream") else {
+            continue;
+        };
+        let payload = &body[start..start + end_rel];
+        let inflated = inflate_zlib(payload);
+        if inflated.windows(2).any(|w| w == b"BT") {
+            found_content = true;
+            assert!(is_flate, "the page content stream declares /FlateDecode");
+        }
+    }
+    assert!(found_content, "the page content object exists");
+}
+
+fn position_of(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn line_break_len(bytes: &[u8]) -> usize {
+    if bytes.starts_with(b"\r\n") {
+        2
+    } else if bytes.starts_with(b"\n") || bytes.starts_with(b"\r") {
+        1
+    } else {
+        0
+    }
+}
+
+fn inflate_zlib(payload: &[u8]) -> Vec<u8> {
+    use std::io::Read;
+    let mut decoder = flate2::read::ZlibDecoder::new(payload);
+    let mut out = Vec::new();
+    decoder.read_to_end(&mut out).ok();
+    out
 }
 
 #[test]

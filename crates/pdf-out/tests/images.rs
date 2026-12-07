@@ -220,11 +220,13 @@ fn the_image_xobject_is_a_verbatim_idat_passthrough() {
         "the image dict and the DecodeParms both carry the bit depth"
     );
     assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 1);
-    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 1);
+    // C3c (the content compression): the page content stream adds
+    // one more FlateDecode to the file.
+    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 2);
 
     // The stream payload is the IDAT bytes, verbatim.
     assert!(
-        emitted.streams().iter().any(|stream| stream == &idat()),
+        emitted.raw_streams().iter().any(|stream| stream == &idat()),
         "the XObject stream is the IDAT passthrough"
     );
 
@@ -333,7 +335,9 @@ fn split_planes_image_emits_an_smask_xobject() {
     assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 1);
     assert_eq!(count(&emitted.bytes, b"/DeviceGray"), 1);
     assert_eq!(count(&emitted.bytes, b"/SMask"), 1);
-    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 2);
+    // C3c (the content compression): the page content stream adds
+    // one more FlateDecode to the file.
+    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 3);
     assert_eq!(
         count(&emitted.bytes, b"/Predictor"),
         0,
@@ -343,7 +347,7 @@ fn split_planes_image_emits_an_smask_xobject() {
     assert_eq!(emitted.numbers_after(b"/Height", 1), vec![1.0, 1.0]);
 
     // The streams are the deflated planes: inflate them back.
-    let streams = emitted.streams();
+    let streams = emitted.raw_streams();
     assert!(
         streams
             .iter()
@@ -372,7 +376,9 @@ fn a_uniformly_opaque_split_planes_image_emits_no_smask() {
     assert_eq!(count(&emitted.bytes, b"/SMask"), 0);
     assert_eq!(count(&emitted.bytes, b"/DeviceGray"), 0);
     assert_eq!(count(&emitted.bytes, b"/DeviceRGB"), 1);
-    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 1);
+    // C3c (the content compression): the page content stream adds
+    // one more FlateDecode to the file.
+    assert_eq!(count(&emitted.bytes, b"/FlateDecode"), 2);
     assert_eq!(count(&emitted.bytes, b"/Predictor"), 0);
 }
 

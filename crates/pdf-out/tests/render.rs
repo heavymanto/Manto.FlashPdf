@@ -245,8 +245,10 @@ fn no_emitted_number_exceeds_four_decimals() {
     );
     let bytes = render(&doc).expect("render must succeed");
     let emitted = support::Emitted::new(bytes);
-    let skip = emitted.binary_stream_ranges();
-    let seen = count_decimals_and_check_law(&emitted.bytes, &skip);
+    // C3c (the content compression): the scan reads the inflated
+    // payloads - the raw file carries them deflated.
+    let readable = emitted.readable_bytes();
+    let seen = count_decimals_and_check_law(&readable, &[]);
     assert!(
         seen >= 5,
         "the scan must have seen real decimals, saw {seen} (vacuous pass?)"
