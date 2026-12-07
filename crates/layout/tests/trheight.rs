@@ -103,6 +103,7 @@ fn row(lines: usize, tr_height: Option<TrHeight>) -> TableRowFlow {
             paragraphs: vec![cell_para(lines)],
             blocks: Vec::new(),
             v_align: VAlign::Top,
+            vmerge_host: false,
         }],
         tr_height,
         tbl_header: false,

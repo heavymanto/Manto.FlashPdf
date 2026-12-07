@@ -139,6 +139,7 @@ fn nested_cell(count: usize) -> TableCellFlow {
         paragraphs: vec![cell_para((0..count).map(|_| nested_line()).collect())],
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -182,6 +183,7 @@ fn host_cell(count: usize) -> TableCellFlow {
         paragraphs: vec![cell_para((0..count).map(|_| host_line()).collect())],
         blocks: vec![CellBlock::Paragraph(0), CellBlock::Table(1)],
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -192,6 +194,7 @@ fn host_cell_table_only() -> TableCellFlow {
         paragraphs: Vec::new(),
         blocks: vec![CellBlock::Table(1)],
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -531,6 +534,7 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
         paragraphs: Vec::new(),
         blocks: vec![CellBlock::Table(2)],
         v_align: VAlign::Top,
+        vmerge_host: false,
     };
     let middle = TableFlow {
         floating_y_tw: None,
@@ -635,6 +639,7 @@ fn validation_rejects_incoherent_nested_blocks() {
                     paragraphs: Vec::new(),
                     blocks: vec![CellBlock::Table(1)],
                     v_align: VAlign::Top,
+                    vmerge_host: false,
                 },
             ])]),
             nested_table(vec![nested_row(1)]),

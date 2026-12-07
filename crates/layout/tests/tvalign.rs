@@ -104,6 +104,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         paragraphs: vec![cell_para(lines)],
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -113,6 +114,7 @@ fn valign_cell(lines: usize, v_align: VAlign) -> TableCellFlow {
         paragraphs: vec![cell_para(lines)],
         blocks: Vec::new(),
         v_align,
+        vmerge_host: false,
     }
 }
 
@@ -293,6 +295,7 @@ fn the_cell_hosting_a_table_does_not_center() {
         paragraphs: vec![cell_para(1)],
         blocks: vec![CellBlock::Paragraph(0), CellBlock::Table(1)],
         v_align: VAlign::Center,
+        vmerge_host: false,
     };
     let nested = TableFlow {
         floating_y_tw: None,

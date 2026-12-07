@@ -258,6 +258,7 @@ fn table_in_multicolumn_section_threads_in_the_current_column() {
                 paragraphs: vec![cell_para],
                 blocks: Vec::new(),
                 v_align: VAlign::Top,
+                vmerge_host: false,
             }],
             tr_height: None,
             tbl_header: false,

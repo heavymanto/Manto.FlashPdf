@@ -152,6 +152,13 @@ pub struct TableCellFlow {
     /// completed row is taller (laws VF1/VF2; a cell hosting a
     /// table never centers, VF3).
     pub v_align: docx_model::VAlign,
+    /// C3c (G3, law L-VMERGE-VALIGN): the cell is a `vMerge`
+    /// RESTART whose region continues below this row - the row-scope
+    /// `apply_valign` must NOT shift it (the assembly re-centers the
+    /// content on the whole region, the L2-054 measured law). False
+    /// everywhere else: a continue cell has no content, a plain cell
+    /// or a region-less restart keeps the T28f reading.
+    pub vmerge_host: bool,
 }
 
 /// One block of a cell's content (I-06 amendment, T22b): a

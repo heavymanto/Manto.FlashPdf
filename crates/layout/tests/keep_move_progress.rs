@@ -81,6 +81,7 @@ fn row(lines: usize, tbl_header: bool) -> TableRowFlow {
             paragraphs: vec![cell_para(lines)],
             blocks: Vec::new(),
             v_align: VAlign::Top,
+            vmerge_host: false,
         }],
         tr_height: None,
         tbl_header,

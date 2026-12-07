@@ -655,6 +655,105 @@ pub fn assemble_document(
             let mut rendered_tables = Vec::with_capacity(page.tables.len());
             for fragment in &page.tables {
                 let composed_table = &tables[fragment.table];
+                // C3c (G3, law L-VMERGE-VALIGN, the L2-054
+                // supplementary table): a vertically merged cell's
+                // vAlign box is the WHOLE region - LibreOffice
+                // centers the merged label on the middle row of its
+                // five-row region (the measured y358.2 between
+                // y339.9 and y388.1). The layout left the host
+                // top-anchored (`vmerge_host`); this pass computes
+                // the region shift of every host cell and the
+                // placement below applies it to the cell's lines.
+                let mut vmerge_shifts: HashMap<(usize, usize), i32> = HashMap::new();
+                for row in &fragment.rows {
+                    for (ci, cell) in composed_table.rows[row.row].cells.iter().enumerate() {
+                        if cell.v_merge != VMerge::Restart
+                            || cell.v_align == docx_model::VAlign::Top
+                            || cell.rotated
+                        {
+                            continue;
+                        }
+                        // VF3 (the T28f quirk): a cell hosting a
+                        // nested table never centers.
+                        if cell.blocks.iter().any(|b| matches!(b, CellBlock::Table(_))) {
+                            continue;
+                        }
+                        let Some(start) = fragment.rows.iter().position(|r| r.row == row.row)
+                        else {
+                            continue;
+                        };
+                        // The region: the contiguous continues
+                        // below, closed inside THIS fragment - a
+                        // region crossing the page break keeps its
+                        // top anchors (declared lacuna: the census
+                        // documents keep whole regions per page).
+                        let mut region_bottom = None;
+                        let mut last_ri = row.row;
+                        let mut closed = false;
+                        for region_row in &fragment.rows[start + 1..] {
+                            let continues = composed_table
+                                .rows
+                                .get(region_row.row)
+                                .and_then(|rows| rows.cells.get(ci))
+                                .is_some_and(|c| c.v_merge == VMerge::Continue);
+                            if continues {
+                                region_bottom = Some(region_row.top_tw + region_row.height_tw);
+                                last_ri = region_row.row;
+                            } else {
+                                closed = true;
+                                break;
+                            }
+                        }
+                        if !closed {
+                            // A region ending WITH the table (the
+                            // last table row is its last continue)
+                            // is closed too - only a fragment cut
+                            // mid-region (the table continues on
+                            // the next page) stays open.
+                            closed = last_ri + 1 >= composed_table.rows.len();
+                        }
+                        if !closed {
+                            continue;
+                        }
+                        let Some(region_bottom) = region_bottom else {
+                            continue;
+                        };
+                        // The cell's stack: its placed lines' boxes
+                        // (the first line's top to the last line's
+                        // floor - the line boxes carry the exact
+                        // rule's descent).
+                        let Some(first) = row.lines.iter().find(|l| l.cell == ci) else {
+                            continue;
+                        };
+                        let Some(last) = row.lines.iter().rev().find(|l| l.cell == ci) else {
+                            continue;
+                        };
+                        let stack =
+                            (last.box_tw.y0_tw + last.box_tw.height_tw) - first.box_tw.y0_tw;
+                        // The region's content box: the restart
+                        // row's content top to the last continued
+                        // row's content bottom (filetti and margins
+                        // excluded - the T28f arithmetic).
+                        let restart = &composed_table.rows[row.row];
+                        let region_top = fragment.rows[start].top_tw
+                            + restart.border_top_tw
+                            + restart.margin_top_tw;
+                        let last_composed = &composed_table.rows[last_ri];
+                        let region_box =
+                            (region_bottom - last_composed.margin_bottom_tw) - region_top;
+                        if stack >= region_box {
+                            continue;
+                        }
+                        let offset = if cell.v_align == docx_model::VAlign::Bottom {
+                            region_box - stack
+                        } else {
+                            (region_box - stack) / 2
+                        };
+                        if offset > 0 {
+                            vmerge_shifts.insert((row.row, ci), offset);
+                        }
+                    }
+                }
                 // The cell text (T17e): every placed cell line
                 // resolves into its composed line and places
                 // through the same law, the run fonts remapped
@@ -748,7 +847,15 @@ pub fn assemble_document(
                             }
                             (anchor, true)
                         } else {
-                            (placed.baseline_tw, false)
+                            // C3c (L-VMERGE-VALIGN): the region
+                            // shift of a merged host cell rides on
+                            // the baseline (the layout left it
+                            // top-anchored on purpose).
+                            let mut baseline = placed.baseline_tw;
+                            if let Some(shift) = vmerge_shifts.get(&(row.row, placed.cell)) {
+                                baseline += *shift;
+                            }
+                            (baseline, false)
                         };
                         // T31o (the cell-image law): the cell's image
                         // line places through the same `w:jc` law as
@@ -6145,7 +6252,8 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         rows: composed
             .rows
             .iter()
-            .map(|row| TableRowFlow {
+            .enumerate()
+            .map(|(ri, row)| TableRowFlow {
                 tr_height: row.tr_height,
                 tbl_header: row.tbl_header,
                 border_top_tw: row.border_top_tw,
@@ -6166,7 +6274,8 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 cells: row
                     .cells
                     .iter()
-                    .map(|cell| TableCellFlow {
+                    .enumerate()
+                    .map(|(ci, cell)| TableCellFlow {
                         paragraphs: cell
                             .paragraphs
                             .iter()
@@ -6181,6 +6290,15 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                             .collect(),
                         blocks: cell.blocks.clone(),
                         v_align: cell.v_align,
+                        // C3c (L-VMERGE-VALIGN): the restart owns a
+                        // region when the row immediately below
+                        // continues it (regions are contiguous).
+                        vmerge_host: cell.v_merge == VMerge::Restart
+                            && composed
+                                .rows
+                                .get(ri + 1)
+                                .and_then(|below| below.cells.get(ci))
+                                .is_some_and(|c| c.v_merge == VMerge::Continue),
                     })
                     .collect(),
             })

@@ -92,6 +92,7 @@ fn row_after(after: i32) -> TableRowFlow {
             paragraphs: vec![cell_para_after(1, after)],
             blocks: Vec::new(),
             v_align: VAlign::Top,
+            vmerge_host: false,
         }],
         tr_height: None,
         tbl_header: false,

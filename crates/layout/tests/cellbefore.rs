@@ -111,6 +111,7 @@ fn before_cell(lines: usize, before: i32) -> TableCellFlow {
         paragraphs: vec![cell_para_before(lines, before)],
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -119,6 +120,7 @@ fn valign_before_cell(lines: usize, before: i32, v_align: VAlign) -> TableCellFl
         paragraphs: vec![cell_para_before(lines, before)],
         blocks: Vec::new(),
         v_align,
+        vmerge_host: false,
     }
 }
 

@@ -93,6 +93,7 @@ fn text_row() -> TableRowFlow {
             paragraphs: vec![cell_para(1)],
             blocks: Vec::new(),
             v_align: VAlign::Top,
+            vmerge_host: false,
         }],
         tr_height: None,
         tbl_header: false,

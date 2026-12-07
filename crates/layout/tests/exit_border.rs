@@ -90,6 +90,7 @@ fn plain_cell(lines: usize) -> TableCellFlow {
         paragraphs: vec![cell_para(lines)],
         blocks: Vec::new(),
         v_align: VAlign::Top,
+        vmerge_host: false,
     }
 }
 
@@ -219,6 +220,7 @@ fn nested_host_doc() -> Document {
                 }],
                 blocks: Vec::new(),
                 v_align: VAlign::Top,
+                vmerge_host: false,
             }],
             tr_height: None,
             tbl_header: false,
@@ -240,6 +242,7 @@ fn nested_host_doc() -> Document {
         paragraphs: Vec::new(),
         blocks: vec![layout::CellBlock::Table(1)],
         v_align: VAlign::Top,
+        vmerge_host: false,
     };
     let host = TableFlow {
         floating_y_tw: None,

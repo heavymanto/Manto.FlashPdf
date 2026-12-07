@@ -1720,6 +1720,13 @@ fn apply_valign(
         if cell.v_align == VAlign::Top {
             continue;
         }
+        // C3c (G3, law L-VMERGE-VALIGN): a restart cell whose
+        // region continues below never shifts here - the assembly
+        // centers it on the WHOLE region (the L2-054 measured
+        // geometry: the label lands on the middle row).
+        if cell.vmerge_host {
+            continue;
+        }
         // VF3: the host cell of a nested table keeps its natural
         // anchors (probe1: float_center == float_top).
         if cell
