@@ -6,7 +6,7 @@
       <p>
         <img src="docs/img/badges/115x-en.svg" alt="115 times faster than LibreOffice" />
         <img src="docs/img/badges/20ms-en.svg" alt="20 milliseconds per document" />
-        <img src="docs/img/badges/50of50-en.svg" alt="50 of 50 documents comparable to LibreOffice" />
+        <img src="docs/img/badges/bench-en.svg" alt="measured on hundreds of real documents" />
         <img src="docs/img/badges/unsafe.svg" alt="zero unsafe" />
         <a href="LICENSE"><img src="docs/img/badges/license.svg" alt="AGPL-3.0" /></a>
       </p>
@@ -35,7 +35,7 @@
 
 **Converts Word documents to PDF in about 20 milliseconds each, 115 times faster than LibreOffice, with output that holds up page by page.**
 
-MantoFlashPdf is a DOCX → PDF converter written in Rust from scratch. It needs neither Word nor LibreOffice and has no installer: you copy the executable and run it. Use it from the command line or from a desktop window. Both run the same engine.
+MantoFlashPdf is a DOCX → PDF converter written in Rust from scratch, born as a batch tool: a file, a folder, a whole tree of documents, converted unattended. It needs neither Word nor LibreOffice and has no installer: you copy the executable and run it. The window and the command line are two faces of the same engine - and the command line is built to live inside workflows: deterministic output, JSON report, exit codes that tell the truth.
 
 | From the command line | From the window |
 |:---:|:---:|
@@ -48,7 +48,7 @@ I had to convert thousands of Word documents to PDF, and the solutions around di
 - **LibreOffice** makes high-quality PDFs, but it is slow: about three seconds per document. A thousand documents, almost an hour of waiting.
 - **The fast converters** cost money and the quality is not perfect: the text comes out different from what Word shows.
 
-So I wrote MantoFlashPdf, which takes the best of both: **fast** (about 20 milliseconds per document, 115× faster than LibreOffice) and **faithful** (50 of 50 documents compared page by page against LibreOffice's output, equations included).
+So I wrote MantoFlashPdf, which takes the best of both: **fast** (about 20 milliseconds per document, 115× faster than LibreOffice) and **faithful** (the bench documents compared page by page against LibreOffice's output, equations included).
 
 The secret is the architecture. MantoFlashPdf is not an editor: it reads the document, lays out the text and writes the PDF, nothing else. The fonts stay loaded from one document to the next, and the files of a folder convert in parallel.
 
@@ -57,16 +57,16 @@ The secret is the architecture. MantoFlashPdf is not an editor: it reads the doc
 | | Speed | Output |
 |---|---|---|
 | LibreOffice 26.2, batch mode | 1× | the reference |
-| **MantoFlashPdf** | **115×**, i.e. 0.020 s per document | 50 of 50 documents comparable to the reference, equations included |
+| **MantoFlashPdf** | **115×**, i.e. 0.020 s per document | the bench documents comparable to the reference, equations included |
 
-The bench: a corpus of 78 documents plus a campaign of 50, LibreOffice 26.2.6.3 as the reference, the same machine for both. Each document is converted by both programs, the pages are rasterized at 100 dpi and compared one by one with SSIM. Timings and comparisons come from scripts (in [`tools/bench/`](tools/bench/)), not from eyeballing. The bench documents are not public for confidentiality reasons.
+The bench: hundreds of real documents sorted by category - text and styles; lists, tables and images; headers and footers, footnotes, fields and forms; business, technical and thesis documents; complex and editorial layouts; scientific papers with equations; down to stress tests - with LibreOffice 26.2.6.3 as the reference, the same machine for both. Each document is converted by both programs, the pages are rasterized at 100 dpi and compared one by one with SSIM. Timings and comparisons come from scripts (in [`tools/bench/`](tools/bench/)), not from eyeballing. The bench documents are not public for confidentiality reasons.
 
 Two more properties are checked on every change:
 
 - **deterministic output**: the same DOCX gives the same PDF, byte for byte. No dates or timestamps end up in the file;
 - **no `unsafe` blocks** in the product code.
 
-Word's behavior was reconstructed by measurement, without reading LibreOffice's source: document in, PDF out, measure. Every rule the engine applies (line spacing, line breaking, tables, font substitution, equations) is written down in [`docs/regole/`](docs/regole/) (in Italian) together with the measurements behind it.
+Word's behavior was reconstructed by measurement, without reading LibreOffice's source: document in, PDF out, measure. Every rule the engine applies (line spacing, line breaking, tables, font substitution, equations) is written down in [`docs/rules/`](docs/rules/) together with the measurements behind it.
 
 ## Download
 
@@ -105,6 +105,8 @@ On Windows you can also take the single executables: [MantoFlashPdf-CLI.exe](htt
 |---|---|
 | **`MantoFlashPdf-CLI.exe`** | Converts a file, a folder (subfolders included if you want) or a glob. One PDF per document or a single merged PDF, JSON report, thread count of your choice. |
 | **`MantoFlashPdf-GUI.exe`** | The same conversion from a window: drop the documents, choose where to save them, convert. English and Italian, light and dark theme. |
+
+Both faces drive the same batch engine. Point the CLI at a folder from a script, a scheduled task or a pipeline: the same DOCX always gives the same PDF, byte for byte; the JSON report says what happened, the exit code says how it ended - safe to automate, safe to chain.
 
 ### From the command line
 
@@ -201,7 +203,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and the design decisions ([`docs/adr/`](docs/adr/)) are in Italian, the language they were written and approved in. The project was called «MRP» until November 2026 and then MantoConvertPdf: the dated records keep the name of their time. To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Code and comments are in English. The rules ([`docs/rules/`](docs/rules/)) and the design decisions ([`docs/decisions/`](docs/decisions/)) are translated here; the Italian originals ([`docs/regole/`](docs/regole/), [`docs/adr/`](docs/adr/)) stay the ratified texts. The project was called «MRP» until November 2026 and then MantoConvertPdf: the dated records keep the name of their time. To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 

@@ -6,7 +6,7 @@
       <p>
         <img src="docs/img/badges/115x-it.svg" alt="115 volte più veloce di LibreOffice" />
         <img src="docs/img/badges/20ms-it.svg" alt="20 millisecondi per documento" />
-        <img src="docs/img/badges/50of50-it.svg" alt="50 documenti su 50 comparabili a LibreOffice" />
+        <img src="docs/img/badges/bench-it.svg" alt="misurato su centinaia di documenti reali" />
         <img src="docs/img/badges/unsafe.svg" alt="zero unsafe" />
         <a href="LICENSE"><img src="docs/img/badges/licenza.svg" alt="AGPL-3.0" /></a>
       </p>
@@ -35,7 +35,7 @@
 
 **Converte documenti Word in PDF in circa 20 millisecondi l'uno, 115 volte più in fretta di LibreOffice, con un risultato che regge il confronto pagina per pagina.**
 
-MantoFlashPdf è un convertitore DOCX → PDF scritto in Rust da zero. Non richiede Word né LibreOffice e non si installa: è un eseguibile da copiare e lanciare. Si usa da riga di comando o da una finestra, e in entrambi i casi il motore è lo stesso.
+MantoFlashPdf è un convertitore DOCX → PDF scritto in Rust da zero, nato come tool batch: un file, una cartella, un intero albero di documenti, convertiti senza assistenza. Non richiede Word né LibreOffice e non si installa: è un eseguibile da copiare e lanciare. La finestra e la riga di comando sono due facce dello stesso motore - e la riga di comando è fatta per vivere dentro i workflow: output deterministico, report JSON, codici d'uscita che dicono la verità.
 
 | Da riga di comando | Dalla finestra |
 |:---:|:---:|
@@ -48,7 +48,7 @@ Dovevo convertire a PDF migliaia di documenti Word, e le soluzioni che c'erano n
 - **LibreOffice** fa PDF di grande qualità, ma è lento: circa tre secondi per ogni documento. Mille documenti, quasi un'ora di attesa.
 - **I convertitori veloci** costano e la qualità non è perfetta: il testo esce diverso da come lo mostra Word.
 
-Così ho scritto MantoFlashPdf, che prende il meglio delle due cose: **veloce** (circa 20 millisecondi per documento, 115 volte più veloce di LibreOffice) e **fedele** (50 documenti su 50 confrontati pagina per pagina con l'output di LibreOffice, formule comprese).
+Così ho scritto MantoFlashPdf, che prende il meglio delle due cose: **veloce** (circa 20 millisecondi per documento, 115 volte più veloce di LibreOffice) e **fedele** (i documenti del banco confrontati pagina per pagina con l'output di LibreOffice, formule comprese).
 
 Il segreto è l'architettura. MantoFlashPdf non è un editor: legge il documento, impagina il testo e scrive il PDF, nient'altro. I font restano caricati da un documento all'altro e i file di una cartella vengono convertiti in parallelo.
 
@@ -57,9 +57,9 @@ Il segreto è l'architettura. MantoFlashPdf non è un editor: legge il documento
 | | Velocità | Resa |
 |---|---|---|
 | LibreOffice 26.2, modalità batch | 1× | è il riferimento |
-| **MantoFlashPdf** | **115×**, cioè 0,020 s a documento | 50 documenti su 50 comparabili al riferimento, formule comprese |
+| **MantoFlashPdf** | **115×**, cioè 0,020 s a documento | i documenti del banco comparabili al riferimento, formule comprese |
 
-Il banco: un corpus di 78 documenti più una campagna di 50, LibreOffice 26.2.6.3 come riferimento, la stessa macchina per entrambi. Ogni documento viene convertito dai due programmi, le pagine vengono rasterizzate a 100 dpi e confrontate una per una con l'indice SSIM. I tempi e i confronti escono da script (in [`tools/bench/`](tools/bench/)), non da prove a occhio. I documenti del banco non sono pubblici per motivi di riservatezza.
+Il banco: centinaia di documenti reali suddivisi per categoria - testo e stili; liste, tabelle e immagini; intestazioni e piè di pagina, note, campi e moduli; documenti aziendali, tecnici e tesi; layout complessi ed editoriali; scientifici con formule; fino agli stress test - con LibreOffice 26.2.6.3 come riferimento, la stessa macchina per entrambi. Ogni documento viene convertito dai due programmi, le pagine vengono rasterizzate a 100 dpi e confrontate una per una con l'indice SSIM. I tempi e i confronti escono da script (in [`tools/bench/`](tools/bench/)), non da prove a occhio. I documenti del banco non sono pubblici per motivi di riservatezza.
 
 Altre due proprietà verificate a ogni modifica:
 
@@ -105,6 +105,8 @@ Su Windows puoi prendere anche i singoli eseguibili: [MantoFlashPdf-CLI.exe](htt
 |---|---|
 | **`MantoFlashPdf-CLI.exe`** | Converte un file, una cartella (anche con le sottocartelle) o un glob. Un PDF per documento oppure un unico PDF unito, report JSON, numero di thread a scelta. |
 | **`MantoFlashPdf-GUI.exe`** | La stessa conversione da una finestra: si trascinano i documenti, si sceglie dove salvarli, si converte. Italiano e inglese, tema chiaro e scuro. |
+
+Le due facce guidano lo stesso motore batch. Punti la CLI su una cartella da uno script, un'attività pianificata o una pipeline: lo stesso DOCX dà sempre lo stesso PDF, byte per byte; il report JSON racconta cos'è successo, il codice d'uscita dice com'è finita - sicuro da automatizzare, sicuro da concatenare.
 
 
 ### Da riga di comando
@@ -202,11 +204,11 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e le decisioni di progetto ([`docs/adr/`](docs/adr/)) sono in italiano, la lingua in cui sono state scritte e approvate. Il progetto si chiamava «MRP» fino a novembre 2026 e poi MantoConvertPdf: i documenti datati conservano il nome dell'epoca. Per contribuire, vedi [CONTRIBUTING.md](CONTRIBUTING.md).
+Codice e commenti sono in inglese; le regole ([`docs/regole/`](docs/regole/)) e le decisioni di progetto ([`docs/adr/`](docs/adr/)) sono in italiano, la lingua in cui sono state scritte e approvate - le traduzioni inglesi vivono in [`docs/rules/`](docs/rules/) e [`docs/decisions/`](docs/decisions/). Il progetto si chiamava «MRP» fino a novembre 2026 e poi MantoConvertPdf: i documenti datati conservano il nome dell'epoca. Per contribuire, vedi [CONTRIBUTING.it.md](CONTRIBUTING.it.md).
 
 ## Roadmap
 
-Le cose fatte stanno nel [changelog](CHANGELOG.md) - l'elenco documenti della v0.9.17, la safety release v0.9.23, la finestra ovunque della v0.9.24. Cosa non è ancora fatto:
+Le cose fatte stanno nel changelog ([CHANGELOG.md](CHANGELOG.md), in inglese) - l'elenco documenti della v0.9.17, la safety release v0.9.23, la finestra ovunque della v0.9.24. Cosa non è ancora fatto:
 
 - **Il motore di conversione, sempre**: il lavoro costante - più documenti giusti, meno spigoli.
 - **Altre funzionalità**: quelle che chiederanno gli utenti, quando le chiederanno.

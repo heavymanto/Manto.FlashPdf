@@ -1,5 +1,7 @@
 # Contributing to MantoFlashPdf
 
+**English** · [Italiano](CONTRIBUTING.it.md)
+
 Thank you for the interest. The project lives on two things: an engine whose
 output is measurably comparable to LibreOffice's, and rules that were really
 measured before being written. Before opening a PR, read the points below:

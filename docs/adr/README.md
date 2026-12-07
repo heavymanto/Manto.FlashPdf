@@ -19,3 +19,5 @@ Ogni decisione (dipendenze, soglie, interpretazioni di specifica, struttura) las
 | [ADR-0013](ADR-0013-eframe-egui.md) | Dipendenza gui: eframe 0.32 (egui) — eccezione licenze | accettata 19 nov 2026 |
 | [ADR-0014](ADR-0014-copia-mantopad-agpl.md) | Copia dei temi MantoPad | accettata 19 nov 2026 |
 | [ADR-0015](ADR-0015-gui-rfd.md) | Dipendenza gui: rfd 0.18 (dialog nativi) | accettata con ratifica differita (T15r) |
+
+The English translations live in [`../decisions/`](../decisions/); this directory holds the ratified Italian originals.
