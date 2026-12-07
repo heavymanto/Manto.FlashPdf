@@ -46,7 +46,7 @@ MantoFlashPdf is a DOCX → PDF converter written in Rust from scratch, born as 
 I had to convert thousands of Word documents to PDF, and the solutions around did not convince me.
 
 - **LibreOffice** makes high-quality PDFs, but it is slow: about three seconds per document. A thousand documents, almost an hour of waiting.
-- **The fast converters** cost money and the quality is not perfect: the text comes out different from what Word shows.
+- **The quality converters** are born as SDKs for developers, not as tools to put in the hands of the people who use the documents. One that was fast, faithful and simply ready to run was not there - or not with the quality I expected.
 
 So I wrote MantoFlashPdf, which takes the best of both: **fast** (about 20 milliseconds per document, 115× faster than LibreOffice) and **faithful** (the bench documents compared page by page against LibreOffice's output, equations included).
 
