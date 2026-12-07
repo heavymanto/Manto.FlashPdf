@@ -278,9 +278,34 @@ impl Shaper {
                 }
             }
 
+            // C2 (G3, stability): rustybuzz returns the glyphs of
+            // an RTL run in visual order - the clusters descend.
+            // The flag drives the covering byte-range rule below.
+            let rtl = glyph_infos
+                .windows(2)
+                .any(|pair| pair[0].cluster > pair[1].cluster);
+
             for (index, info) in glyph_infos.iter().enumerate() {
                 let byte_start = run_start + info.cluster as usize;
-                let byte_end = if index + 1 < count {
+                // C2 (G3, stability): the glyphs of an RTL run
+                // come in VISUAL order - the clusters DESCEND.
+                // The LTR rule (the next glyph's cluster closes
+                // the range) inverts the byte ranges; the
+                // covering rule reads the next DISTINCT cluster
+                // above the glyph's own (its characters), the
+                // run end for the highest. Ligatures span up to
+                // the next cluster above; decompositions share
+                // the covering range.
+                let byte_end = if rtl {
+                    let own = info.cluster as usize;
+                    glyph_infos
+                        .iter()
+                        .map(|g| g.cluster as usize)
+                        .filter(|&cluster| cluster > own)
+                        .min()
+                        .map(|cluster| run_start + cluster)
+                        .unwrap_or(run_end)
+                } else if index + 1 < count {
                     run_start + glyph_infos[index + 1].cluster as usize
                 } else {
                     run_end
@@ -300,11 +325,17 @@ impl Shaper {
             }
         }
 
+        // C2 (G3, stability): true unless an RTL run's visual
+        // order broke the ascending byte invariant.
+        let byte_monotonic = glyphs
+            .windows(2)
+            .all(|pair| pair[0].byte_start <= pair[1].byte_start);
         Ok(ShapedText {
             text,
             runs: infos,
             glyphs,
             prefix,
+            byte_monotonic,
         })
     }
 

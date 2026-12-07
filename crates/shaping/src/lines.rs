@@ -360,13 +360,32 @@ impl ShapedText {
 
     /// First glyph index whose text starts at or after `pos`.
     fn first_glyph_at_or_after(&self, pos: usize) -> usize {
-        self.glyphs.partition_point(|glyph| glyph.byte_start < pos)
+        // C2 (G3, stability): the binary search relies on the
+        // ascending byte order the LTR runs guarantee; the visual
+        // order of an RTL run breaks it. The linear scan is well
+        // defined whatever the order (the proper bidi mapping is
+        // the C2 assembly law, a separate measure).
+        if self.byte_monotonic {
+            self.glyphs.partition_point(|glyph| glyph.byte_start < pos)
+        } else {
+            self.glyphs
+                .iter()
+                .position(|glyph| glyph.byte_start >= pos)
+                .unwrap_or(self.glyphs.len())
+        }
     }
 
     /// First glyph index whose text starts strictly after `pos`
     /// (i.e. one past the glyph covering `pos`).
     fn first_glyph_strictly_after(&self, pos: usize) -> usize {
-        self.glyphs.partition_point(|glyph| glyph.byte_start <= pos)
+        if self.byte_monotonic {
+            self.glyphs.partition_point(|glyph| glyph.byte_start <= pos)
+        } else {
+            self.glyphs
+                .iter()
+                .position(|glyph| glyph.byte_start > pos)
+                .unwrap_or(self.glyphs.len())
+        }
     }
 
     /// Builds the line `[start, end)`: text from the raw byte range
@@ -377,8 +396,22 @@ impl ShapedText {
     /// the max reads the runs with text; a line of exempt runs only
     /// falls back to them (never the negative-infinity seeds).
     fn line(&self, start: usize, end: usize, kind: BreakKind) -> Line {
-        let first = self.glyphs[start].byte_start;
-        let last = self.glyphs[end - 1].byte_end;
+        // C2 (G3, stability): the line's text is the COVERING
+        // byte range of its glyphs - the glyph order is the
+        // VISUAL order, and an RTL run's byte ranges descend
+        // (a mixed line interleaves). For LTR lines the covering
+        // range is exactly the old [first, last] pair (the byte
+        // order is the array order).
+        let first = self.glyphs[start..end]
+            .iter()
+            .map(|glyph| glyph.byte_start)
+            .min()
+            .expect("a line has at least one glyph");
+        let last = self.glyphs[start..end]
+            .iter()
+            .map(|glyph| glyph.byte_end)
+            .max()
+            .expect("a line has at least one glyph");
         let mut ascent = f64::NEG_INFINITY;
         let mut descent = f64::NEG_INFINITY;
         let mut single = i32::MIN;

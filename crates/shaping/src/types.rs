@@ -72,6 +72,12 @@ pub struct ShapedText {
     pub(crate) glyphs: Vec<Glyph>,
     /// `prefix[i]` = advance of `glyphs[..i]` in pt; `prefix[0] = 0`.
     pub(crate) prefix: Vec<f64>,
+    /// C2 (G3, stability): whether every glyph's `byte_start` is
+    /// `>=` the previous one's - the LTR invariant the break
+    /// machinery's binary searches rely on. The visual order of
+    /// an RTL run breaks it; the finders fall back to a linear
+    /// scan (the proper bidi mapping is the C2 assembly law).
+    pub(crate) byte_monotonic: bool,
 }
 
 impl ShapedText {

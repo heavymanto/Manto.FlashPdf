@@ -91,9 +91,19 @@ fn an_rtl_run_broken_mid_run_never_panics_and_loses_no_character() {
     // 11 pt of glyphs on a 5 pt thread: the run must wrap.
     let lines = shaped.break_lines(5.0);
     assert!(lines.len() >= 2, "the run wraps, got {lines:?}");
-    let total: usize = lines.iter().map(|line| line.text.chars().count()).sum();
+    // Every LETTER survives the wrap somewhere (the breaking
+    // space may legitimately be excluded by a space break - the
+    // LTR rule - so the invariant is the letters).
+    let mut letters: Vec<char> = lines
+        .iter()
+        .flat_map(|line| line.text.chars())
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    letters.sort();
+    let mut expected: Vec<char> = "אבגדהאבגדה".chars().collect();
+    expected.sort();
     assert_eq!(
-        total, 10,
-        "every character survives the wrap, got {lines:?}"
+        letters, expected,
+        "every letter survives the wrap, got {lines:?}"
     );
 }
