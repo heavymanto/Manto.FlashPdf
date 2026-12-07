@@ -104,8 +104,27 @@ pub struct TableCell {
     /// The cell's vertical alignment (`w:vAlign`, T28f law VF4):
     /// how the content stack sits in the row's content box.
     pub v_align: VAlign,
+    /// C3c (G3, law L-BTLR, `TMP\g3\verbale-c3c-l5219.md`): the
+    /// cell's text direction - `btLr` renders the text rotated 90
+    /// degrees counterclockwise (the baseline bottom-to-top, the
+    /// line advance left-to-right; the measured 158 G3 instances
+    /// are all `btLr`; corpus and campaign carry zero). `None` is
+    /// the normal `lrTb` flow.
+    pub text_direction: Option<TextDirection>,
     /// Cell content: paragraphs and nested tables.
     pub content: Vec<Block>,
+}
+
+/// The cell's text direction (I-02, C3c law L-BTLR): only
+/// `btLr` is in the measured subset - every other value keeps
+/// the honest `Feature::Table` reason and reads as the normal
+/// flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TextDirection {
+    /// `w:val="btLr"`: bottom-to-top, left-to-right - the rotated
+    /// vertical text of the matrix headers.
+    BottomToTop,
 }
 
 /// The per-side cell border declarations of a `w:tcBorders`

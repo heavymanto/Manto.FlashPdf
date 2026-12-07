@@ -229,6 +229,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                     borders: CellBorderDecls::default(),
                     cell_margins: CellMarginDecls::default(),
                     v_align: VAlign::Top,
+                    text_direction: None,
                     content: vec![Block::Paragraph(Paragraph::default())],
                 }],
                 tr_height: None,
@@ -244,6 +245,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                         borders: CellBorderDecls::default(),
                         cell_margins: CellMarginDecls::default(),
                         v_align: VAlign::Top,
+                        text_direction: None,
                         content: Vec::new(),
                     },
                     TableCell {
@@ -258,6 +260,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                         borders: CellBorderDecls::default(),
                         cell_margins: CellMarginDecls::default(),
                         v_align: VAlign::Top,
+                        text_direction: None,
                         // Nested tables live in the structure
                         // (I-02 decision 3); rendering decides later.
                         content: vec![Block::Table(Table {

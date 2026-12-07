@@ -38,7 +38,7 @@ use crate::error::ModelError;
 use crate::table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
     HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableLook, TableRow, TableWidth,
-    TrHeight, VAlign, VMerge, VertAnchor,
+    TextDirection, TrHeight, VAlign, VMerge, VertAnchor,
 };
 use crate::unsupported::Feature;
 
@@ -693,6 +693,7 @@ fn parse_tc(
         borders: CellBorderDecls::default(),
         cell_margins: CellMarginDecls::default(),
         v_align: VAlign::Top,
+        text_direction: None,
         content: Vec::new(),
     };
     if !empty {
@@ -817,6 +818,22 @@ fn parse_tcpr(
                         // alignment enters the vocabulary - `top`
                         // is the default no-op, an unknown value
                         // keeps the honest reason and reads Top.
+                        // C3c (G3, law L-BTLR): the text direction
+                        // joins it - `btLr` is the measured rotated
+                        // flow, `lrTb` the plain default, anything
+                        // else keeps the honest `Feature::Table`.
+                        "w:textDirection" => {
+                            cell.text_direction =
+                                match scanner.attribute(&child, "w:val")?.as_deref() {
+                                    Some("btLr") => Some(TextDirection::BottomToTop),
+                                    Some("lrTb") => None,
+                                    _ => {
+                                        context.note_unsupported(Feature::Table);
+                                        None
+                                    }
+                                };
+                            scanner.skip_content(element_empty)?;
+                        }
                         "w:vAlign" => {
                             cell.v_align = match scanner.attribute(&child, "w:val")?.as_deref() {
                                 Some("center") => VAlign::Center,
