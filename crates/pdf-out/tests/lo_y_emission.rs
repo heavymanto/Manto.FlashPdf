@@ -122,6 +122,7 @@ fn portrait_document(underline: bool) -> RenderDocument {
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),
             lines: vec![RenderLine {
+                rotated: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
@@ -149,6 +150,7 @@ fn landscape_document() -> RenderDocument {
             width_tw: Twips::new(16838),
             height_tw: Twips::new(11906),
             lines: vec![RenderLine {
+                rotated: false,
                 math: Vec::new(),
                 baseline_tw: Twips::new(7416),
                 images: Vec::new(),

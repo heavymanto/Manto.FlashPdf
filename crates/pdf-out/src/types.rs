@@ -215,6 +215,15 @@ pub struct RenderLine {
     /// composition-only and the honest `Feature::Math` reason
     /// stands.
     pub math: Vec<RenderMath>,
+    /// C3c (G3, law L-BTLR, stages 3-4, `TMP\g3\verbale-c3c-l5219.md`):
+    /// the line renders ROTATED 90 degrees counterclockwise (the
+    /// `btLr` cell - the L5-219 matrix headers). The assembly bakes
+    /// the anchor corrections into the coordinates (the run x
+    /// already carries the ascent, the baseline the descent), so the
+    /// emission only swaps the matrix (`[0 1 -1 0]`, the pen
+    /// advancing UP) - the measured LibreOffice form, one Tm per
+    /// glyph.
+    pub rotated: bool,
 }
 
 /// One composed math zone (I-07 amendment, T27b, R-16): the atoms

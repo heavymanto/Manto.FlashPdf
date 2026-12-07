@@ -533,6 +533,7 @@ pub fn assemble_document(
                         // mismatch, the tec-05 law).
                         let extra = race.refine(&hf_line.line, |font| font);
                         lines.push(RenderLine {
+                            rotated: false,
                             baseline_tw: mantoconvert_units::Twips::new(hf_line.baseline_tw),
                             // T27b: the parts keep the T20b/T27a
                             // perimeter - a zone in a part does
@@ -565,6 +566,7 @@ pub fn assemble_document(
                 let composed = &paragraphs[placed.paragraph][placed.line];
                 let extra = race.refine(composed, |font| font);
                 RenderLine {
+                    rotated: false,
                     baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
                     runs: place_line_reanchors(
                         composed,
@@ -689,6 +691,37 @@ pub fn assemble_document(
                         for run in &mut runs {
                             run.font = remap[run.font];
                         }
+                        // C3c (G3, law L-BTLR, stages 3-4): the
+                        // ROTATED cell (`btLr`) - the assembly bakes
+                        // the anchor corrections into the coordinates
+                        // so the emission only swaps the matrix. The
+                        // rotated baseline runs VERTICALLY at
+                        // x0 + ascent (the ascender points left of
+                        // it), the text starts at the content FLOOR
+                        // (the baseline + descent) and flows up -
+                        // the measured LibreOffice geometry (the
+                        // L5-219 headers).
+                        let (baseline_tw, rotated) = if cell.rotated {
+                            let ascent = placed.baseline_tw - placed.box_tw.y0_tw;
+                            let descent =
+                                placed.box_tw.y0_tw + placed.box_tw.height_tw - placed.baseline_tw;
+                            // The stage-2 composition breaks the
+                            // rotated text at infinity - the `w:jc`
+                            // placement would center the huge box
+                            // and throw the run off page. The rotated
+                            // line anchors at the content left (the
+                            // vAlign-bottom shape of the measured
+                            // instances); the jc-on-rotated law is a
+                            // declared lacuna (zero diverging
+                            // instances in the census documents).
+                            for run in &mut runs {
+                                run.x_tw =
+                                    mantoconvert_units::Twips::new(placed.box_tw.x0_tw + ascent);
+                            }
+                            (placed.baseline_tw + descent, true)
+                        } else {
+                            (placed.baseline_tw, false)
+                        };
                         // T31o (the cell-image law): the cell's image
                         // line places through the same `w:jc` law as
                         // the body figures. T31c errata (discovered
@@ -705,7 +738,8 @@ pub fn assemble_document(
                             }
                         }
                         lines.push(RenderLine {
-                            baseline_tw: mantoconvert_units::Twips::new(placed.baseline_tw),
+                            rotated: false,
+                            baseline_tw: mantoconvert_units::Twips::new(baseline_tw),
                             runs,
                             images: place_images(
                                 composed,
@@ -714,6 +748,9 @@ pub fn assemble_document(
                             ),
                             math,
                         });
+                        if let Some(line) = lines.last_mut() {
+                            line.rotated = rotated;
+                        }
                     }
                 }
                 rendered_tables.push(render_table(fragment, composed_table));
@@ -816,6 +853,7 @@ pub fn assemble_document(
                                     &race.refine(cl, |font| font),
                                 );
                                 pdf_out::RenderLine {
+                                    rotated: false,
                                     baseline_tw: mantoconvert_units::Twips::new(
                                         cl.runs.first().map(|r| r.baseline_offset_tw).unwrap_or(0),
                                     ),
@@ -875,6 +913,7 @@ pub fn assemble_document(
                                             &race.refine(cl, |font| font),
                                         );
                                         pdf_out::RenderLine {
+                                            rotated: false,
                                             baseline_tw: mantoconvert_units::Twips::new(
                                                 cl.runs
                                                     .first()
@@ -1629,6 +1668,10 @@ pub struct ComposedTableCell {
     /// The cell's vertical alignment (T28f law VF4), verbatim from
     /// the model.
     pub v_align: docx_model::VAlign,
+    /// C3c (G3, law L-BTLR): the cell renders its text rotated
+    /// (`w:textDirection btLr`) - the assembly bakes the anchor
+    /// corrections and the emission swaps the text matrix.
+    pub rotated: bool,
     /// The cell's composed paragraphs, top to bottom.
     pub paragraphs: Vec<ComposedCellParagraph>,
     /// The cell's blocks in document order (T22b): paragraphs and
@@ -5524,6 +5567,11 @@ struct CellContext<'a, 'i, 'c> {
     /// Default (all-empty) = no conditional, the ordinary
     /// resolution.
     cond_run: docx_styles::TableCondProps,
+    /// C3c (G3, law L-BTLR, stage 2): this cell renders its text
+    /// rotated (`w:textDirection btLr` - the L5-219 matrix
+    /// headers): the composition breaks against the cell's HEIGHT
+    /// (one line per paragraph), never its width.
+    rotated: bool,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -5807,6 +5855,7 @@ fn compose_table(
                     shd: cell.shd.or(band_shd),
                     borders,
                     v_align: cell.v_align,
+                    rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),
                     paragraphs: Vec::new(),
                     blocks: Vec::new(),
                 }
@@ -5843,6 +5892,9 @@ fn compose_table(
                         math_names,
                         images,
                         cond_run,
+                        // C3c (law L-BTLR): the rotated cell flag.
+                        rotated: cell.text_direction
+                            == Some(docx_model::TextDirection::BottomToTop),
                     },
                     section,
                     start_tw,
@@ -5858,6 +5910,7 @@ fn compose_table(
                     shd: cell.shd.or(band_shd),
                     borders,
                     v_align: cell.v_align,
+                    rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),
                     paragraphs,
                     blocks,
                 };
@@ -6287,6 +6340,18 @@ fn compose_cell_paragraph(
     box_width_tw: i32,
     width_pt: f64,
 ) -> Result<ComposedCellParagraph, EngineError> {
+    // C3c (G3, law L-BTLR, stage 2): the ROTATED cell (`btLr` -
+    // the L5-219 matrix headers) breaks its text against the
+    // cell's HEIGHT, never its width: the paragraph rides ONE
+    // line (the measured 158 G3 instances fit their tall merged
+    // headers; the overflow past the height is a declared
+    // lacuna). The narrow 23 pt box would otherwise shred the
+    // text one letter per line through the emergency cut.
+    let (box_width_tw, width_pt) = if ctx.rotated {
+        (1_000_000, f64::INFINITY)
+    } else {
+        (box_width_tw, width_pt)
+    };
     let resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
     // T28l (laws CI1-CI4): a cell paragraph threads through the SAME
     // indent law as the body - the content box minus the left/right

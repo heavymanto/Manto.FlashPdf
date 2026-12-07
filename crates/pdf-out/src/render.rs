@@ -819,6 +819,19 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
 
             let mut x = round4(run.x_tw.to_points());
             let run_start = x;
+            // C3c (G3, law L-BTLR, stage 4): the ROTATED line - the
+            // run's x is the VERTICAL baseline (the assembly baked
+            // the ascent into it) and the pen starts at the line's y
+            // (the content floor) advancing UP by each glyph's
+            // advance: one Tm `[0 1 -1 0 e f]` per glyph, the measured
+            // LibreOffice form. The GPOS x-offset and the underline
+            // do not ride the rotation (declared lacunae, zero
+            // measured instances).
+            let rotated = line.rotated;
+            let vertical_x = x;
+            if rotated {
+                x = y;
+            }
             // T22g (ratifica differita): the ActualText spans. A
             // decomposition group opens a `/Span` before its base
             // and closes it after its last mark; the extraction
@@ -849,7 +862,18 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 } else {
                     x
                 };
-                content.set_text_matrix([1.0, 0.0, 0.0, 1.0, emit_x as f32, y as f32]);
+                if rotated {
+                    content.set_text_matrix([
+                        0.0,
+                        1.0,
+                        -1.0,
+                        0.0,
+                        vertical_x as f32,
+                        emit_x as f32,
+                    ]);
+                } else {
+                    content.set_text_matrix([1.0, 0.0, 0.0, 1.0, emit_x as f32, y as f32]);
+                }
                 let cid = context.subsets[run.font]
                     .remapper
                     .get(glyph.id)
