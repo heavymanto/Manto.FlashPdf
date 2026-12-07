@@ -1666,6 +1666,10 @@ pub struct ComposedCellParagraph {
     pub spacing_after_tw: i32,
     /// The paragraph's bottom border (R-04 section 4.1 errata).
     pub border_bottom: Option<BorderBottom>,
+    /// C3c (G3, law L-INKSTACK): the vertAlign runs' raised ink
+    /// above the line box top - the vAlign-center stack grows by
+    /// it (the L3-072 dagger; zero on ordinary paragraphs, T12d).
+    pub ink_exceed_tw: i32,
     /// The broken lines, pagination-ready (I-06 shape).
     pub flow_lines: Vec<LineFlow>,
     /// The same lines with their glyphs (I-05 amendment).
@@ -6086,6 +6090,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                             .paragraphs
                             .iter()
                             .map(|paragraph| CellParagraphFlow {
+                                ink_exceed_tw: paragraph.ink_exceed_tw,
                                 line_rule: paragraph.line_rule,
                                 spacing_before_tw: paragraph.spacing_before_tw,
                                 spacing_after_tw: paragraph.spacing_after_tw,
@@ -6624,11 +6629,35 @@ fn compose_cell_paragraph(
         flow_lines.push(flow);
         placed_lines.push(placed);
     }
+    // C3c (G3, law L-INKSTACK, `TMP\g3\verbale-c3c-l3072.md`): the
+    // vertAlign runs' raised ink poking ABOVE the line box top.
+    // The L3-072 dagger - a sz-less superscript inheriting a size
+    // bigger than the ambient - raises its box past the line's
+    // ascent, and the vAlign-center stack grows by the exceed (the
+    // probe: exceed 2.66 pt, centering shift 1.6 pt; the sibling
+    // cell without the run stays put). The line METRICS stay
+    // untouched (T12d holds - only the centering reads this).
+    let mut ink_exceed_tw = 0;
+    for (flow, placed) in flow_lines.iter().zip(&placed_lines) {
+        let ascent_tw = round_twips(flow.metrics.ascent_pt);
+        for run in &placed.runs {
+            if run.baseline_offset_tw > 0 {
+                let metrics = fonts.face_metrics(run.font);
+                let em = f64::from(metrics.units_per_em);
+                let va_ascent_tw = round_twips(
+                    run.size_pt * f64::from(metrics.hhea.ascender + metrics.hhea.line_gap) / em,
+                );
+                ink_exceed_tw =
+                    ink_exceed_tw.max(run.baseline_offset_tw + va_ascent_tw - ascent_tw);
+            }
+        }
+    }
     Ok(ComposedCellParagraph {
         line_rule: line_rule(resolved.line_spacing),
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
         border_bottom: resolved.border_bottom.clone(),
+        ink_exceed_tw,
         flow_lines,
         lines: placed_lines,
     })

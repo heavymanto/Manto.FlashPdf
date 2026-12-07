@@ -95,6 +95,7 @@ fn cell_line() -> LineFlow {
 
 fn cell_para_before(lines: usize, before: i32) -> CellParagraphFlow {
     CellParagraphFlow {
+        ink_exceed_tw: 0,
         line_rule: single(),
         spacing_before_tw: before,
         spacing_after_tw: 0,

@@ -182,6 +182,15 @@ pub struct CellParagraphFlow {
     pub spacing_after_tw: i32,
     /// The paragraph bottom border (R-04 section 4.1 errata).
     pub border_bottom: Option<BorderBottom>,
+    /// C3c (G3, law L-INKSTACK, `TMP\g3\verbale-c3c-l3072.md`): the
+    /// vertAlign runs' raised ink poking ABOVE the line box top -
+    /// the vAlign-center stack grows by it (the L3-072 dagger: a
+    /// sz-less superscript inheriting a bigger size than the
+    /// ambient; the probe measured the 2.66 pt exceed and the 1.6 pt
+    /// centering shift). Zero on every ordinary paragraph (T12d: the
+    /// line METRICS stay untouched - only the centering stack reads
+    /// the exceed).
+    pub ink_exceed_tw: i32,
     /// The broken lines, in order, with table-relative boxes. Never
     /// empty: the composition synthesizes one line for an empty
     /// paragraph (R-04 D3).

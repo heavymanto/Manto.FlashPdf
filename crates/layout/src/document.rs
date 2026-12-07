@@ -1741,6 +1741,19 @@ fn apply_valign(
             continue;
         };
         let stack = bottom - content_top;
+        // C3c (G3, law L-INKSTACK): the vertAlign runs' raised ink
+        // grows the cell's box UPWARD - the dagger of L3-072 pokes
+        // above the line box top (the probe: exceed 2.66 pt, the
+        // centered text 1.6 pt LOWER, the plain sibling still).
+        // Centering the grown box [top - exceed, bottom] lands the
+        // baseline at (box - stack + exceed) / 2 - the plain
+        // offset plus HALF the exceed (BOTTOM keeps its reading:
+        // the exceed grows upward only, the bottom edge stays).
+        let mut exceed_tw = 0;
+        for line in lines.iter().filter(|line| line.cell == ci) {
+            let para = &cell.paragraphs[line.paragraph];
+            exceed_tw = exceed_tw.max(para.ink_exceed_tw);
+        }
         // T28w errata of the T28s-bis L-BEFORE point 4: the
         // CENTERING stack INCLUDES the leading before - offset =
         // floor((box - before - lines)/2), the stack-fills-box guard
@@ -1757,7 +1770,7 @@ fn apply_valign(
         let offset = if cell.v_align == VAlign::Bottom {
             box_tw - stack
         } else {
-            (box_tw - stack) / 2
+            (box_tw - stack + exceed_tw) / 2
         };
         for line in lines.iter_mut().filter(|line| line.cell == ci) {
             line.baseline_tw += offset;

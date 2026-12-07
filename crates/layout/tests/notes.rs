@@ -551,6 +551,7 @@ fn table(count: usize) -> TableFlow {
             .map(|_| TableRowFlow {
                 cells: vec![TableCellFlow {
                     paragraphs: vec![CellParagraphFlow {
+                        ink_exceed_tw: 0,
                         line_rule: single(),
                         spacing_before_tw: 0,
                         spacing_after_tw: 0,
