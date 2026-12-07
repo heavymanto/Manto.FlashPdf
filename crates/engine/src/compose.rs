@@ -6677,8 +6677,17 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                     + border_bottom_tw(prev_para.border_bottom.as_ref());
             }
         }
-        if let Some((_, last)) = lines.last() {
+        if let Some((last_index, last)) = lines.last() {
             total += descent_tw(&last.metrics);
+            // C3c (G3, law L-LINEXIT-CELL): the last paragraph's
+            // line-rule extra joins the stack below its last
+            // line's descent - the same seat as the trailing
+            // `after` (a single-line `auto 480` cell paragraph
+            // doubles the row pitch, the real L2-035).
+            total += departing_extra_tw(
+                &cell.paragraphs[*last_index].line_rule,
+                last.metrics.single_tw,
+            );
         }
         // T31i-c-1 (law L-CELL-AFTER): the LAST paragraph's
         // trailing `after` joins the natural stack - the twin of
@@ -6746,6 +6755,17 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                             .last()
                             .expect("a cell paragraph has lines")
                             .metrics,
+                    )
+                    // C3c (G3, law L-LINEXIT-CELL): the block
+                    // branch's paragraph bottom carries the same
+                    // trailing rule extra as the flat branch.
+                    + departing_extra_tw(
+                        &para.line_rule,
+                        para.flow_lines
+                            .last()
+                            .expect("a cell paragraph has lines")
+                            .metrics
+                            .single_tw,
                     );
                 trailing_after = para.spacing_after_tw.max(0);
             }
@@ -6793,6 +6813,26 @@ fn ascent_tw(metrics: &LineMetrics) -> i32 {
 
 fn descent_tw(metrics: &LineMetrics) -> i32 {
     round_twips(metrics.descent_pt)
+}
+
+/// C3c (G3, law L-LINEXIT-CELL): the line-rule extra below a
+/// paragraph's LAST line - the layout's `departing_extra` twin
+/// (the table-exit boundary term). `auto L >= 240` adds
+/// `trunc((L - 240) / 240 * single)`; `atLeast` adds
+/// `max(0, N - single)`; the percent box (`auto < 240`) and
+/// `exact` carry their law inside their boxes and add nothing.
+/// Measured on the hermetic 2x2 probe and the real L2-035 (the
+/// doubled 27.6 pt rows); the corpus and the campaign carry zero
+/// cell line-spacing declarations (byte-immune by census).
+fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
+    match *rule {
+        LineRule::Auto { line } if line < 240 => 0,
+        LineRule::Auto { line } => {
+            (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+        }
+        LineRule::AtLeast { twips } => (twips - single_tw).max(0),
+        LineRule::Exact { .. } => 0,
+    }
 }
 
 /// The bottom-border term of the boundary step (R-04 section 4.1

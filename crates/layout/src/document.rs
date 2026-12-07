@@ -1646,12 +1646,25 @@ fn place_row_lines(
             // footprint). Measured on the real 2608.30231v1
             // transition table (the Compact style, before/after
             // 36: LibreOffice's 18.1 pt pitch against our 15.6).
+            //
+            // C3c (G3, law L-LINEXIT-CELL): the LAST paragraph's
+            // line-rule extra rides the same seat - a single-line
+            // `auto 480` cell paragraph grows the row to double
+            // the natural pitch (the hermetic 2x2 probe and the
+            // real L2-035: LibreOffice's 27.6 pt rows, our 13.8 -
+            // eleven rows lost to page 2). The term is the
+            // departing extra the table-exit boundary already
+            // reserves; the percent box and exact rules carry
+            // their law in the box and add nothing here.
             if let Some(CellAnchor::Line((pp, _pl, pb))) = prev {
                 let para = &cell.paragraphs[pp];
                 let last_line = para.lines.last().expect("the cell placed lines");
                 let eff = effective_metrics(&para.line_rule, last_line);
-                content_bottom =
-                    content_bottom.max(pb + descent_tw(&eff) + para.spacing_after_tw.max(0));
+                content_bottom = content_bottom.max(
+                    pb + descent_tw(&eff)
+                        + departing_extra(&para.line_rule, eff.single_tw)
+                        + para.spacing_after_tw.max(0),
+                );
             }
         }
         ci += 1;
