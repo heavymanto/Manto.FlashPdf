@@ -2703,6 +2703,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // float anchors below (L2-035); the empty paragraphs keep the
     // pre-table confine (the 013749590 pin).
     let mut float_dep: Option<LastUnit> = None;
+    // C3c (G3, law L-TFFLOW-TBL): the float's right edge - the
+    // side lane of the following in-flow table (L4-120).
+    let mut float_right_tw: Option<i32> = None;
     while bi < blocks.len() {
         match blocks[bi] {
             FlowBlock::Paragraph(pi) => {
@@ -3530,6 +3533,30 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // anchor where they would anchor without the table
                 // (the pre-table boundary, or the page top when the
                 // float's own placement closed a page).
+                // C3c (G3, law L-TFFLOW-TBL, the L4-120 release
+                // note): an in-flow TABLE following the float
+                // anchors BELOW the float's exit when its right
+                // edge does not fit the side lane (the column
+                // right minus the float's right edge minus the
+                // 180-tw `fromText`); the narrow table and the
+                // paragraphs keep the beside flow (the sonda
+                // `TMP\g3\c3c\l4120-sonda1`: wide table under the
+                // footprint, narrow beside, paragraph beside).
+                if table.top_float.is_none()
+                    && let Some(dep) = float_dep
+                    && let Some(float_right) = float_right_tw
+                    && frame.column_left_tw(column.current)
+                        + table.left_offset_tw
+                        + table.grid.iter().sum::<i32>()
+                        > frame.column_left_tw(column.current) + frame.column_width_tw
+                            - float_right
+                            - 180
+                    && content_bottom_tw(&Some(dep), doc) > content_bottom_tw(&last, doc)
+                {
+                    last = Some(dep);
+                    float_dep = None;
+                    float_right_tw = None;
+                }
                 let top_float = table.top_float;
                 let pages_before = pages.len();
                 let last_before = last;
@@ -4291,6 +4318,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         } else {
                             last_before
                         };
+                        // C3c (L-TFFLOW-TBL): the float's right edge
+                        // feeds the side lane of the next in-flow
+                        // table (the opening column's geometry -
+                        // declared approximation, the floats of the
+                        // park never cross a column).
+                        float_right_tw = top_float.map(|(tblp_x, _)| {
+                            frame.column_left_tw(column.current)
+                                + table.left_offset_tw
+                                + tblp_x
+                                + table.grid.iter().sum::<i32>()
+                        });
                     }
                 }
                 bi += 1;
