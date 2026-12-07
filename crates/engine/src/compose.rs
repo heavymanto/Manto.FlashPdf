@@ -5989,8 +5989,15 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
     }
     // W1: whole percent, floor.
     let eff = i64::from(raw / 50);
-    // W2: eff% of the text column, rounded.
-    let width = (eff * i64::from(available) + 50) / 100;
+    // W2: eff% of the text column, rounded. C3c (G3, law
+    // L-PCTCAP, L3-072): a declaration ABOVE 100% does not grow
+    // the table past the text column - the width CAPS at the
+    // filo (the probe: a half-width grid at 105% and a full-width
+    // grid at 105% both land at the filo; 50% scales normally).
+    // L3-072 declares 5273 pct (105.46%) over a grid that already
+    // sums to the filo - the uncapped scaling drifted every
+    // column by +5.4%.
+    let width = ((eff * i64::from(available) + 50) / 100).min(i64::from(available));
     // W3: proportional boundaries.
     let mut out = Vec::with_capacity(grid.len());
     let mut cum: i64 = 0;
