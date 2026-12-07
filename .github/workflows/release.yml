@@ -147,7 +147,7 @@ jobs:
           $next = ($lines | Select-String -Pattern '^## \[' | Where-Object { $_.LineNumber -gt $start } | Select-Object -First 1).LineNumber
           if (-not $next) { $next = $lines.Count + 1 }
           $body = $lines[$start..($next-2)] -join "`n"
-          $intro = "Downloads: the Assets section below has the ZIP (Windows x64, CLI and GUI), the tar.gz archives (Linux x64 and macOS, CLI and GUI) and every SHA256."
+          $intro = "Downloads: the Assets section below has the ZIP (Windows x64, CLI and GUI), the tar.gz archives (Linux x64 and macOS, CLI and GUI) and every SHA256. The honest label: developed on Windows, tested on Linux inside a virtual machine, on macOS only compiled - never run on real hardware."
           $intro + "`n`n---`n`n" + $body | Out-File dist/notes.md -Encoding utf8
       - name: Create release
         shell: pwsh

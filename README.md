@@ -72,6 +72,8 @@ Word's behavior was reconstructed by measurement, without reading LibreOffice's 
 
 Every platform has the window and the command line: Windows x64 in the ZIP, Linux x64 and macOS in the tar.gz archives. Nothing to install: extract and run.
 
+The honest label: developed on Windows, tested on Linux inside a virtual machine, on macOS only compiled - never run on real hardware.
+
 <div align="center">
 <details>
 <summary><h3>💚 ⬇️ DOWNLOAD ⬇️ 💚</h3></summary>
@@ -203,19 +205,11 @@ Code and comments are in English. The rules ([`docs/regole/`](docs/regole/)) and
 
 ## Roadmap
 
-**The document list in the window** — **shipped in v0.9.17**: drag-and-drop ordering (with **One merged PDF**, the list order is the page order of the final PDF), every column sorts, resizable columns under the payer law, and the Options panel with the subfolders flag. The virtualized rows keep the list flat with thousands of files.
+The done things live in the [changelog](CHANGELOG.md) - the document list of v0.9.17, the safety release v0.9.23, the window everywhere of v0.9.24. What is not done yet:
 
-**The command line everywhere**:
-
-- **A real font discovery on Linux and macOS** — **shipped in v0.9.23**: the system fonts of the machine join the bundled ones (Carlito, Caladea, Liberation).
-- **The C interface of the DLL**: few functions, memory owned by the library, no panic across the boundary — the day it lands, the DLL rejoins the download page.
-
-**The window everywhere** — **shipped in v0.9.24**: the Linux and macOS packages carry the window next to the command line (the same tar.gz, the same fonts). Linux is tested end to end on a real Debian; macOS is compiled and certified by the CI on every push - **not tested on hardware** (the bench has no Mac): the first human eyes ride the day it lands on a real machine.
-
-**Comfort**:
-
-- **External themes**: an optional file, like the language choice — a missing or broken file simply falls back to the built-in theme.
-- **Install scripts**: a command available from any folder, with optional file associations (no admin).
+- **The conversion engine, always**: the steady grind - more documents right, fewer rough edges.
+- **Other features**: the ones the users will ask for, when they ask.
+- **A real Mac**: the window is compiled and CI-certified on every push, but no human eye has ever seen it on real hardware - the day a Mac lands on the bench, it gets tested for real.
 
 ## Other projects
 

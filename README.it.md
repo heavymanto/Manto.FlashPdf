@@ -72,6 +72,8 @@ Il comportamento di Word è stato ricostruito misurando, senza leggere il codice
 
 Ogni piattaforma ha la finestra e la riga di comando: Windows x64 nello ZIP, Linux x64 e macOS nei tar.gz. Niente da installare: si estrae e si lancia.
 
+L'etichetta onesta: sviluppato su Windows, collaudato su Linux dentro una macchina virtuale, su macOS solo compilato - mai eseguito su hardware vero.
+
 <div align="center">
 <details>
 <summary><h3>💚 ⬇️ DOWNLOAD ⬇️ 💚</h3></summary>
@@ -204,19 +206,11 @@ Codice e commenti sono in inglese. Le regole ([`docs/regole/`](docs/regole/)) e 
 
 ## Roadmap
 
-**L'elenco dei documenti nella finestra** — **consegnato nella v0.9.17**: ordine a trascinamento (con **Un unico PDF unito** l'ordine dell'elenco è l'ordine delle pagine nel PDF finale), ordinamento su ogni colonna, colonne ridimensionabili con la legge del pagatore, e il pannello Options con l'opzione sottocartelle. Le righe virtualizzate tengono l'elenco fluido anche con migliaia di file.
+Le cose fatte stanno nel [changelog](CHANGELOG.md) - l'elenco documenti della v0.9.17, la safety release v0.9.23, la finestra ovunque della v0.9.24. Cosa non è ancora fatto:
 
-**La riga di comando ovunque**:
-
-- **Una vera scoperta dei font su Linux e macOS** — **consegnata nella v0.9.23**: i font di sistema della macchina si aggiungono a quelli incorporati (Carlito, Caladea, Liberation).
-- **L'interfaccia C della DLL**: poche funzioni, memoria posseduta dalla libreria, nessun panic oltre il confine — il giorno in cui esiste, la DLL torna nella pagina di download.
-
-**La finestra ovunque**: dalla v0.9.24 i pacchetti Linux e macOS portano la finestra accanto alla riga di comando (lo stesso tar.gz, gli stessi font). Linux e' collaudata end-to-end su un Debian vero; macOS e' compilata e certificata dal CI a ogni push - **non testata su hardware** (il banco non ha un Mac): i primi occhi umani li ricevera' il giorno in cui capiterra' su una macchina vera.
-
-**Comodità**:
-
-- **Temi esterni**: un file opzionale, come la lingua — un file mancante o rotto ricade semplicemente sul tema incorporato.
-- **Script di installazione**: un comando disponibile da qualunque cartella, con associazioni file opzionali (senza admin).
+- **Il motore di conversione, sempre**: il lavoro costante - più documenti giusti, meno spigoli.
+- **Altre funzionalità**: quelle che chiederanno gli utenti, quando le chiederanno.
+- **Un Mac vero**: la finestra è compilata e certificata dal CI a ogni push, ma nessun occhio umano l'ha mai vista su hardware vero - il giorno in cui un Mac capita sul banco, viene collaudata per davvero.
 
 ## Altri progetti
 
