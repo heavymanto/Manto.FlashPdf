@@ -505,7 +505,11 @@ fn last_section_declaration_numbers_from_the_start() {
     );
     let second = numbers_of(&composed, 1);
     let texts: Vec<&str> = second.iter().map(|n| n.text.as_str()).collect();
-    assert_eq!(texts, vec!["4", "5"], "the declaring section continues the count");
+    assert_eq!(
+        texts,
+        vec!["4", "5"],
+        "the declaring section continues the count"
+    );
 }
 
 /// G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): the footer
@@ -537,9 +541,7 @@ fn hf_lines_number_with_their_own_document_counter() {
         composed.document.pages.len()
     );
     for page_index in 0..3 {
-        let footer = numbers_in_band(&composed, page_index, |baseline| {
-            baseline > BODY_BOTTOM_TW
-        });
+        let footer = numbers_in_band(&composed, page_index, |baseline| baseline > BODY_BOTTOM_TW);
         let first = (2 * page_index + 1).to_string();
         let second = (2 * page_index + 2).to_string();
         let texts: Vec<&str> = footer.iter().map(|n| n.text.as_str()).collect();
@@ -596,12 +598,8 @@ fn unstyled_header_lines_number_before_the_footer() {
         composed.document.pages.len()
     );
     for page_index in 0..2 {
-        let header = numbers_in_band(&composed, page_index, |baseline| {
-            baseline < BODY_TOP_TW
-        });
-        let footer = numbers_in_band(&composed, page_index, |baseline| {
-            baseline > BODY_BOTTOM_TW
-        });
+        let header = numbers_in_band(&composed, page_index, |baseline| baseline < BODY_TOP_TW);
+        let footer = numbers_in_band(&composed, page_index, |baseline| baseline > BODY_BOTTOM_TW);
         let header_expected = (2 * page_index + 1).to_string();
         let footer_expected = (2 * page_index + 2).to_string();
         let header_texts: Vec<&str> = header.iter().map(|n| n.text.as_str()).collect();
@@ -643,9 +641,7 @@ fn defined_footer_style_stays_out_of_the_numbering() {
         composed.document.pages.len()
     );
     for page_index in 0..2 {
-        let footer = numbers_in_band(&composed, page_index, |baseline| {
-            baseline > BODY_BOTTOM_TW
-        });
+        let footer = numbers_in_band(&composed, page_index, |baseline| baseline > BODY_BOTTOM_TW);
         assert!(
             footer.is_empty(),
             "a defined Footer styleId stays out of the numbering (page {page_index}): {:?}",
@@ -655,9 +651,6 @@ fn defined_footer_style_stays_out_of_the_numbering() {
         let body = numbers_in_band(&composed, page_index, |baseline| {
             (BODY_TOP_TW..=BODY_BOTTOM_TW).contains(&baseline)
         });
-        assert!(
-            !body.is_empty(),
-            "the body numbers (page {page_index})"
-        );
+        assert!(!body.is_empty(), "the body numbers (page {page_index})");
     }
 }

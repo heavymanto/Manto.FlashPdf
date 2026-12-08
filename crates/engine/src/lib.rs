@@ -173,9 +173,19 @@ impl Engine {
         )?;
         let decision = fallback_decision(&model, std::mem::take(&mut walked.fallback_reasons));
         // C3a (G3, law L-LN): the line-numbering context of the
-        // assembly - the declaration per section and the text left
+        // assembly - the effective declaration and the text left
         // edge its number column hangs from (the layout frames
-        // mirror the document sections).
+        // mirror the document sections). G3 (law L-LN2-bis,
+        // `TMP\g3\lnnum\verbale.md` §4): the declaration is
+        // DOCUMENT-wide - a `w:lnNumType` in ANY section numbers
+        // every section's pages, the body counter continuing
+        // through the non-declaring ones (first-wins; diverging
+        // multiple declarations are a declared lacuna, zero
+        // instances in the park).
+        let document_numbering = model
+            .sections
+            .iter()
+            .find_map(|section| section.line_numbering);
         let line_numbers = compose::LineNumberCtx {
             shaper: Some(&self.shaper),
             sections: model
@@ -183,7 +193,7 @@ impl Engine {
                 .iter()
                 .zip(walked.layout.sections.iter())
                 .map(|(declared, frame)| compose::SectionLineNumbers {
-                    numbering: declared.line_numbering,
+                    numbering: document_numbering.or(declared.line_numbering),
                     text_left_tw: frame.text_left_tw,
                 })
                 .collect(),
