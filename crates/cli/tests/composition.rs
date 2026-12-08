@@ -50,6 +50,7 @@ fn black_run() -> LineRun {
         tracking_tw: 0,
         revision: None,
         scale_percent: 100,
+        zero_ink: false,
     }
 }
 

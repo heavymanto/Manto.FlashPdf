@@ -1124,12 +1124,97 @@ pub fn assemble_document(
             render_font.widths.entry(note.id).or_insert(note.width_1000);
         }
     }
+    // L-ZEROINK (G3): the phantom fonts leave the table.
+    let mut pages = pages;
+    let fonts = drop_unreferenced_fonts(&mut pages, fonts);
     Ok(RenderDocument {
         pages,
         fonts,
         images,
         metadata,
     })
+}
+
+/// L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): a face no
+/// placed structure references never joins the page resources. The
+/// spaces-only runs (the rsid separators resolving the docDefaults
+/// face while the letters around them carry an explicit family)
+/// advance the pen but place nothing, so a face used ONLY by them
+/// draws zero text ops - the reference keeps no phantom
+/// Calibri/TNR on the 18 measured carriers (e.g. L4-125's /F2 on
+/// 18 pages). The drop runs AFTER every consumer addressed the
+/// table (the placement, the cell remap, the digit notes) and
+/// rewrites the surviving references; a table where every face is
+/// referenced returns unchanged - the corpus and campaign are
+/// immune by construction (censuses `TMP\zeroink\`: zero
+/// spaces-only runs and zero unreferenced faces on the 128).
+/// Out-of-range references stay untouched: the render's validation
+/// owns that error.
+fn drop_unreferenced_fonts(
+    pages: &mut [pdf_out::RenderPage],
+    fonts: Vec<pdf_out::RenderFont>,
+) -> Vec<pdf_out::RenderFont> {
+    let mut used = vec![false; fonts.len()];
+    let note_line = |line: &pdf_out::RenderLine, used: &mut Vec<bool>| {
+        for run in &line.runs {
+            if let Some(slot) = used.get_mut(run.font) {
+                *slot = true;
+            }
+        }
+        for zone in &line.math {
+            for atom in &zone.atoms {
+                if let Some(slot) = used.get_mut(atom.font) {
+                    *slot = true;
+                }
+            }
+        }
+    };
+    for page in pages.iter() {
+        for line in &page.lines {
+            note_line(line, &mut used);
+        }
+        for textbox in &page.textboxes {
+            for line in &textbox.lines {
+                note_line(line, &mut used);
+            }
+        }
+    }
+    if used.iter().all(|&referenced| referenced) {
+        return fonts;
+    }
+    let mut remap = vec![0usize; fonts.len()];
+    let mut kept = Vec::new();
+    for (index, font) in fonts.into_iter().enumerate() {
+        if used[index] {
+            remap[index] = kept.len();
+            kept.push(font);
+        }
+    }
+    let remap_line = |line: &mut pdf_out::RenderLine| {
+        for run in &mut line.runs {
+            if let Some(&font) = remap.get(run.font) {
+                run.font = font;
+            }
+        }
+        for zone in &mut line.math {
+            for atom in &mut zone.atoms {
+                if let Some(&font) = remap.get(atom.font) {
+                    atom.font = font;
+                }
+            }
+        }
+    };
+    for page in pages.iter_mut() {
+        for line in &mut page.lines {
+            remap_line(line);
+        }
+        for textbox in &mut page.textboxes {
+            for line in &mut textbox.lines {
+                remap_line(line);
+            }
+        }
+    }
+    kept
 }
 
 /// Merges the cell composition fonts into the render fonts (T17e,
@@ -8012,6 +8097,11 @@ impl Walk<'_> {
                 }
                 for (segment, full) in segments {
                     let segment_size = if full { run_size_pt } else { run_size_pt * 0.8 };
+                    // L-ZEROINK: a spaces-only SEGMENT (the small-caps
+                    // transform keeps spaces at full size) stays zero
+                    // ink like the plain branch below - never a
+                    // synthetic mirror chunk.
+                    let zero_ink = !chunk.mirror && segment.bytes().all(|byte| byte == b' ');
                     shape_runs.push(ShapeRun {
                         text: segment,
                         face: face.clone(),
@@ -8031,10 +8121,17 @@ impl Walk<'_> {
                         tracking_tw: props.tracking.unwrap_or(0),
                         revision,
                         scale_percent: props.text_scale.unwrap_or(100),
+                        zero_ink,
                     });
                 }
                 continue;
             }
+            // L-ZEROINK (G3): the run's whole text is ASCII spaces -
+            // the rsid separator shape, never a synthetic mirror
+            // chunk (the column-break and tab mirrors keep their
+            // T10/T18c emission). Computed BEFORE the text moves
+            // into the shaper input.
+            let zero_ink = !chunk.mirror && text.bytes().all(|byte| byte == b' ');
             shape_runs.push(ShapeRun {
                 text,
                 face,
@@ -8054,6 +8151,7 @@ impl Walk<'_> {
                 tracking_tw: props.tracking.unwrap_or(0),
                 revision,
                 scale_percent: props.text_scale.unwrap_or(100),
+                zero_ink,
             });
         }
         Ok((shape_runs, line_runs))
@@ -8100,6 +8198,7 @@ impl Walk<'_> {
                 // runs it mirrors may; the leader itself is synthetic).
                 revision: None,
                 scale_percent: props.text_scale.unwrap_or(100),
+                zero_ink: false,
             },
         ))
     }
@@ -8529,6 +8628,8 @@ impl Walk<'_> {
             // The synthetic marker never carries a tracked change.
             revision: None,
             scale_percent: props.text_scale.unwrap_or(100),
+            // The marker is real text ("1."), never zero ink.
+            zero_ink: false,
         };
         // The marker never joins the label race (fix4, declared
         // lacuna: a custom `lvlText` can carry precomposed letters,
@@ -9232,6 +9333,14 @@ struct Chunk<'a> {
     /// tab machinery runs (`None` until then, or when the channel
     /// is rejected - the honest reason owns it).
     image_slot: Option<(usize, i32, i32)>,
+    /// L-ZEROINK (G3): the chunk is one of the SYNTHETIC space
+    /// mirrors - the column-break mirror and the un-honored tab
+    /// mirror of [`mirror_tabs`] - not a run the document wrote.
+    /// The zero-ink law targets real spaces-only runs (the rsid
+    /// separators); a mirror keeps its T10/T18c emission (one
+    /// placed space of the carrying run's face), so it never marks
+    /// its `LineRun` zero-ink.
+    mirror: bool,
 }
 
 /// One breaking unit of a paragraph: the chunks shaped and broken
@@ -9341,6 +9450,7 @@ fn segments_with<'a>(
                         .push(Chunk {
                             run,
                             text: value.clone(),
+                            mirror: false,
                             tab: false,
                             note: None,
                             image: None,
@@ -9376,6 +9486,7 @@ fn segments_with<'a>(
                             run,
                             text: String::new(),
                             tab: true,
+                            mirror: false,
                             note: None,
                             image: None,
                             image_slot: None,
@@ -9396,6 +9507,7 @@ fn segments_with<'a>(
                             text: String::new(),
                             tab: false,
                             ptab: Some(*spec),
+                            mirror: false,
                             note: None,
                             image: None,
                             image_slot: None,
@@ -9419,6 +9531,7 @@ fn segments_with<'a>(
                                 tab: false,
                                 ptab: None,
                                 sym: Some(family.clone()),
+                                mirror: false,
                                 note: None,
                                 image: None,
                                 image_slot: None,
@@ -9438,6 +9551,7 @@ fn segments_with<'a>(
                             image_slot: None,
                             sym: None,
                             ptab: None,
+                            mirror: true,
                         });
                 }
                 RunContent::Hyperlink(hyperlink) => {
@@ -9459,6 +9573,7 @@ fn segments_with<'a>(
                                 run,
                                 text,
                                 tab: false,
+                                mirror: false,
                                 note: None,
                                 image: None,
                                 image_slot: None,
@@ -9484,6 +9599,7 @@ fn segments_with<'a>(
                                 text: number.text.clone(),
                                 tab: false,
                                 note: Some(NoteMark::Footnote(number.flow)),
+                                mirror: false,
                                 image: None,
                                 image_slot: None,
                                 sym: None,
@@ -9501,6 +9617,7 @@ fn segments_with<'a>(
                                 text: number.text.clone(),
                                 tab: false,
                                 note: Some(NoteMark::Endnote),
+                                mirror: false,
                                 image: None,
                                 image_slot: None,
                                 sym: None,
@@ -9528,6 +9645,7 @@ fn segments_with<'a>(
                                 tab: false,
                                 note: None,
                                 image: Some(image.clone()),
+                                mirror: false,
                                 image_slot: None,
                                 sym: None,
                                 ptab: None,
@@ -9627,6 +9745,7 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
                     image: None,
                     image_slot: None,
                     sym: None,
+                    mirror: true,
                 }
             } else {
                 chunk.clone()
@@ -10681,6 +10800,15 @@ fn collect_glyphs(
             advance_units: data.advance_units,
             x_offset_pt: data.x_offset_pt,
         });
+        // L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): the
+        // spaces-only run draws no ink. Its glyph keeps its line slot
+        // (the placement pen reads the advance) but carries no
+        // ToUnicode entry, no /W width and no label use - the race
+        // walks painted uses only, and the reference emits no text
+        // op for the lone spaces.
+        if run.zero_ink {
+            continue;
+        }
         if data.cluster.is_empty() {
             // A non-final member of a decomposition group: the next
             // glyph shares this cluster, so the group opens here (or
