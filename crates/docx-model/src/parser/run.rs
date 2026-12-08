@@ -1483,7 +1483,7 @@ fn parse_wps_choice(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     choice: &mut Option<WpsChoice>,
-) -> Result<(), ModelError> {
+) -> Result<bool, ModelError> {
     let depth = scanner.depth;
     let mut position = TextboxPosition {
         inset_left_tw: 144,
@@ -1495,6 +1495,10 @@ fn parse_wps_choice(
     let mut paragraphs: Vec<Paragraph> = Vec::new();
     let mut wrap = AnchorWrap::None;
     let mut seen_shape = false;
+    // G3 (law L-CLASSSKIP): the Purview sensitivity marker found on
+    // `wp:docPr` - the caller skips the WHOLE AlternateContent
+    // wrapper (the fallback pict included), silently.
+    let mut classification = false;
     // Which position axis the next `wp:posOffset` belongs to (false
     // = H, true = V): the position element sets it, the offset
     // consumes it.
@@ -1592,6 +1596,49 @@ fn parse_wps_choice(
                     "wp:wrapNone" => {
                         scanner.skip_content(element_empty)?;
                     }
+                    "wp:docPr" => {
+                        // G3 (law L-CLASSSKIP): the Purview
+                        // sensitivity marker - an `a:ext` with the
+                        // reserved GUID uri inside `wp:docPr` - makes
+                        // the WHOLE AlternateContent wrapper
+                        // invisible: LibreOffice renders nothing on
+                        // all 12 carrier documents while we drew the
+                        // marking as extra misplaced rows (the
+                        // verbale's L4-096). The scan reads the
+                        // docPr children for the ext; the flag
+                        // propagates to the wrapper, which skips
+                        // silently - no content, no honest reason,
+                        // exactly as if the marker never existed.
+                        if !element_empty {
+                            let docpr_depth = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                let inner_empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref element) | Event::Empty(ref element) => {
+                                        if element.name().as_ref() == "a:ext" {
+                                            if scanner.attribute(element, "uri")?.as_deref()
+                                                == Some("{5AE41FA2-C0FF-4470-9BD4-5FADCA87CBE2}")
+                                            {
+                                                classification = true;
+                                            }
+                                            // consume the payload (the
+                                            // aclsh:classification child)
+                                            scanner.skip_content(inner_empty)?;
+                                        }
+                                        // the extLst and any other container
+                                        // stay transparent: their children
+                                        // flow as their own events.
+                                    }
+                                    Event::End(_) if scanner.depth < docpr_depth => {
+                                        break;
+                                    }
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
                     // The wrapper elements stay transparent: their
                     // children (the anchor, the shape) flow as their
                     // own events.
@@ -1671,14 +1718,17 @@ fn parse_wps_choice(
     }
     // A choice with a txbxContent or a wrap (the L5-104 barrier
     // shape carries no text at all) serves the shape.
-    if seen_shape || wrap != AnchorWrap::None {
+    if classification {
+        // G3 (law L-CLASSSKIP): the marker discards the choice too.
+        *choice = None;
+    } else if seen_shape || wrap != AnchorWrap::None {
         position.wrap = wrap;
         *choice = Some(WpsChoice {
             position,
             paragraphs,
         });
     }
-    Ok(())
+    Ok(classification)
 }
 
 /// The `relativeFrom` origin of a DrawingML anchor axis (N2-5):
@@ -1716,6 +1766,10 @@ fn parse_alternate_content(
     // N2-5 (law L-WPS1): the DrawingML half collects here when the
     // wrapper carries no fallback pict.
     let mut choice: Option<WpsChoice> = None;
+    // G3 (law L-CLASSSKIP): the Purview marker on the Choice's
+    // docPr skips the WHOLE wrapper - the fallback pict included -
+    // silently (no content, no honest reason).
+    let mut classification = false;
     loop {
         let event = scanner.next()?;
         let element_empty = matches!(event, Event::Empty(_));
@@ -1729,7 +1783,7 @@ fn parse_alternate_content(
                         if element_empty {
                             scanner.skip_content(true)?;
                         } else {
-                            parse_wps_choice(scanner, context, &mut choice)?;
+                            classification = parse_wps_choice(scanner, context, &mut choice)?;
                         }
                     }
                     // The VML half: transparent - the `w:pict` inside
@@ -1746,9 +1800,10 @@ fn parse_alternate_content(
                         // geometry on every measured document). The
                         // Choice precedes the Fallback by schema, so
                         // the wrap is known here.
-                        if choice
-                            .as_ref()
-                            .is_some_and(|c| c.position.wrap != AnchorWrap::None)
+                        if classification
+                            || choice
+                                .as_ref()
+                                .is_some_and(|c| c.position.wrap != AnchorWrap::None)
                         {
                             scanner.skip_content(element_empty)?;
                         } else {
@@ -1768,11 +1823,16 @@ fn parse_alternate_content(
         }
     }
     if !found_pict {
-        // N2-5 (law L-WPS1): without a fallback pict the DrawingML
-        // half serves the shape - the geometry, the text and the
-        // wrap parse (the wrap as data, law L-WPS3 - the engine
-        // owns the honest reasons for the wraps it cannot serve).
-        if let Some(wps) = choice {
+        if classification {
+            // G3 (law L-CLASSSKIP): the marker never existed as far
+            // as the output is concerned - no run content, no
+            // honest reason (LibreOffice renders nothing on all 12
+            // carrier documents).
+        } else if let Some(wps) = choice {
+            // N2-5 (law L-WPS1): without a fallback pict the DrawingML
+            // half serves the shape - the geometry, the text and the
+            // wrap parse (the wrap as data, law L-WPS3 - the engine
+            // owns the honest reasons for the wraps it cannot serve).
             run.content.push(RunContent::Textbox(Textbox {
                 paragraphs: wps.paragraphs,
                 position: wps.position,
