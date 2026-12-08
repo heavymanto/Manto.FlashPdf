@@ -2465,6 +2465,10 @@ pub(crate) fn compose_document(
             // images in the chunks (the signature shape).
             let tabs_flow = has_tabs && (!right_stops.is_empty() || !left_stops.is_empty());
             let mut segment_list = segments_with(paragraph, None, Some(&note_numbers), tabs_flow);
+            // G3 (law L-BRSEG): set when the leading empty
+            // page-break segment is skipped below - the close rides
+            // the paragraph's own pageBreakBefore.
+            let mut leading_break_skipped = false;
             // T30e: intern the image chunks of a tab flow before the
             // machinery runs (the tab path owns the interning the
             // ordinary image segments do in their own branch).
@@ -2770,6 +2774,31 @@ pub(crate) fn compose_document(
                             placed_lines.push(placed);
                         }
                     }
+                    continue;
+                }
+                // G3 (law L-BRSEG): the empty segment a LEADING hard
+                // page break opens costs no line in the body either -
+                // the T28r cell law's mirror. When the paragraph
+                // starts with `w:br type=page` and its first (empty)
+                // segment does not fit, the break opens the new page
+                // and the CONTENT follows there (L4-167's phantom
+                // "ii" page: the cover ends 1.9 pt above the floor,
+                // the empty segment slides to the next page and the
+                // break then closes IT - LibreOffice anchors the TOC
+                // directly on the following page). A paragraph whose
+                // ONLY segment is the break keeps its line (the
+                // declared gap of the trailing shape).
+                if number == 0
+                    && segment.chunks.is_empty()
+                    && segment.closes_page
+                    && segment_list.len() > 1
+                {
+                    // G3 (law L-BRSEG): the page close transfers to
+                    // the paragraph's own `pageBreakBefore` - the
+                    // law L-PBB the layout already consumes - so the
+                    // following content (lines[0] after this skip)
+                    // opens the new page at the natural text top.
+                    leading_break_skipped = true;
                     continue;
                 }
                 // The unit an image opened stays empty and closes no
@@ -3163,8 +3192,10 @@ pub(crate) fn compose_document(
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
                     // G3 (law L-PBB): the resolved pageBreakBefore
-                    // (direct or through the style chain).
-                    page_break_before: resolved.page_break_before,
+                    // (direct or through the style chain); G3 (law
+                    // L-BRSEG): a skipped leading break segment rides
+                    // the same flag.
+                    page_break_before: resolved.page_break_before || leading_break_skipped,
                     lines: flow_lines,
                 }
             } else {
@@ -3181,8 +3212,10 @@ pub(crate) fn compose_document(
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
                     // G3 (law L-PBB): the resolved pageBreakBefore
-                    // (direct or through the style chain).
-                    page_break_before: resolved.page_break_before,
+                    // (direct or through the style chain); G3 (law
+                    // L-BRSEG): a skipped leading break segment rides
+                    // the same flag.
+                    page_break_before: resolved.page_break_before || leading_break_skipped,
                     lines: flow_lines,
                 }
             };
