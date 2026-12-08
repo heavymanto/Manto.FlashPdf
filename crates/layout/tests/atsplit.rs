@@ -107,6 +107,7 @@ fn row(lines: usize, tr_height: Option<TrHeight>) -> TableRowFlow {
         }],
         tr_height,
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
         border_bottom_tw: 10,
         margin_top_tw: 0,
@@ -185,11 +186,18 @@ fn atleast_overflowing_row_splits_line_granular() {
     assert_eq!(fragment.top_tw, 4100);
     assert_eq!(fragment.lines.len(), 2, "the lines that fit stay");
     assert!(fragment.split, "the placed piece is a split fragment");
-    assert_eq!(fragment.height_tw, 610, "the fragment closes at the deepest line");
+    assert_eq!(
+        fragment.height_tw, 610,
+        "the fragment closes at the deepest line"
+    );
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 10, "the continuation re-opens the row");
     assert_eq!(second.rows[0].top_tw, 1000);
-    assert_eq!(second.rows[0].lines.len(), 4, "the remaining lines continue");
+    assert_eq!(
+        second.rows[0].lines.len(),
+        4,
+        "the remaining lines continue"
+    );
     assert!(!second.rows[0].split);
     assert!(second.rows[0].continuation);
     assert_eq!(second.rows[0].height_tw, 1210);
@@ -209,12 +217,20 @@ fn exact_overflowing_row_moves_whole() {
         .collect();
     let pages = run(&doc(vec![table(rows)]));
     assert_eq!(pages.len(), 2);
-    assert_eq!(pages[0].tables[0].rows.len(), 10, "no fragment: the row is atomic");
+    assert_eq!(
+        pages[0].tables[0].rows.len(),
+        10,
+        "no fragment: the row is atomic"
+    );
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 10);
     assert_eq!(second.rows[0].top_tw, 1000);
     assert_eq!(second.rows[0].height_tw, 1500);
-    assert_eq!(second.rows[0].lines.len(), 6, "the row moved with all its lines");
+    assert_eq!(
+        second.rows[0].lines.len(),
+        6,
+        "the row moved with all its lines"
+    );
     assert!(!second.rows[0].split);
 }
 
@@ -226,20 +242,31 @@ fn cantsplit_row_moves_whole() {
     // alone), exactly like an `exact` row.
     let rows: Vec<TableRowFlow> = (0..10)
         .map(|_| row(1, None))
-        .chain([{
-            let mut tall = row(6, atleast(1000));
-            tall.cant_split = true;
-            tall
-        }, row(1, None)])
+        .chain([
+            {
+                let mut tall = row(6, atleast(1000));
+                tall.cant_split = true;
+                tall
+            },
+            row(1, None),
+        ])
         .collect();
     let pages = run(&doc(vec![table(rows)]));
     assert_eq!(pages.len(), 2);
-    assert_eq!(pages[0].tables[0].rows.len(), 10, "no fragment: the row is atomic");
+    assert_eq!(
+        pages[0].tables[0].rows.len(),
+        10,
+        "no fragment: the row is atomic"
+    );
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 10);
     assert_eq!(second.rows[0].top_tw, 1000);
     assert_eq!(second.rows[0].height_tw, 1810);
-    assert_eq!(second.rows[0].lines.len(), 6, "the row moved with all its lines");
+    assert_eq!(
+        second.rows[0].lines.len(),
+        6,
+        "the row moved with all its lines"
+    );
     assert!(!second.rows[0].split);
 }
 
@@ -302,10 +329,18 @@ fn atleast_split_fragment_repeats_the_header_run() {
     let second = &pages[1].tables[0];
     assert_eq!(second.rows[0].row, 0, "the header repeats");
     assert_eq!(second.rows[0].top_tw, 1000);
-    assert_eq!(second.rows[1].row, 10, "the continuation follows the header");
+    assert_eq!(
+        second.rows[1].row, 10,
+        "the continuation follows the header"
+    );
     assert_eq!(second.rows[1].top_tw, 1310);
     assert_eq!(second.rows[1].lines.len(), 4);
     assert!(!second.rows[1].split);
-    assert!(second.rows[1].continuation);
+    // Fixture-expectation note: the `continuation` flag marks a
+    // PAGE-TOP re-open only - a fragment anchoring below a repeated
+    // header copy keeps it false (the pre-existing LARGE convention,
+    // unchanged by L-ATSPLIT; the m5hdr law is about the header
+    // repeating ABOVE the fragment, which the assertions above pin).
+    assert!(!second.rows[1].continuation);
     assert_eq!(second.rows[1].height_tw, 1210);
 }

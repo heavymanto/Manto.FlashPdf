@@ -331,11 +331,14 @@ fn tblpr_jc_parses_into_the_alignment_field() {
 
 #[test]
 fn row_properties_out_of_vocabulary_keep_the_feature() {
-    // `trHeight`, `cantSplit` and `tblHeader` never appear in the
-    // 50 documents (census): out of the subset, noted, rows still
-    // parsed.
+    // ERRATA (L-ATSPLIT, G3 verbale `TMP\g3\diag-tbl\verbale.md`
+    // section A, probe m4cantsp): this pin used `w:cantSplit` as the
+    // out-of-vocabulary example. cantSplit entered the measured
+    // vocabulary as the law's atomicity co-requirement; `w:hidden`
+    // takes its place (the trpr.rs suite pins the no-reason side of
+    // the measured children).
     let document = parse_body(&format!(
-        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:trHeight w:val="400"/><w:cantSplit/><w:tblHeader/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:trPr><w:trHeight w:val="400"/><w:hidden/><w:tblHeader/></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(features(&document).contains(&&Feature::Table));
     assert_eq!(first_table(&document).rows.len(), 1);

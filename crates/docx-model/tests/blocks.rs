@@ -236,6 +236,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                 }],
                 tr_height: None,
                 tbl_header: false,
+                cant_split: false,
             },
             TableRow {
                 cells: vec![
@@ -277,6 +278,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                 ],
                 tr_height: None,
                 tbl_header: false,
+                cant_split: false,
             },
         ],
         style_id: Some("Grigliatabella".to_owned()),

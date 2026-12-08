@@ -48,6 +48,10 @@ pub struct TableRow {
     /// the leading run that starts at row 0 repeat at the top of
     /// every continuation page of the table.
     pub tbl_header: bool,
+    /// `w:cantSplit` (L-ATSPLIT, G3 verbale section A, probe
+    /// m4cantsp): the row never splits at a page boundary - it
+    /// moves whole. ST_OnOff like `tbl_header`.
+    pub cant_split: bool,
 }
 
 /// A declared row height (`w:trHeight`, I-02 amendment T28c).

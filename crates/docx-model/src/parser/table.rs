@@ -22,11 +22,12 @@
 //!
 //! The vocabulary gate keeps `Feature::Table` for everything
 //! outside the measured subset (autofit, missing grid, the
-//! unmodeled `w:trPr` children like cantSplit, cell properties
+//! unmodeled `w:trPr` children like hidden, cell properties
 //! like vAlign/tcBorders, nesting, a sectPr inside a cell): the
 //! structure is still parsed - the note marks the fallback, it
 //! never drops content. Since T28c the measured row properties
-//! (`w:trHeight`, `w:tblHeader`) are in the vocabulary; since T28j
+//! (`w:trHeight`, `w:tblHeader`) are in the vocabulary, and since
+//! L-ATSPLIT so is `w:cantSplit`; since T28j
 //! so are the direct table properties (`w:tblBorders`, `w:tblInd`,
 //! `w:tblCellMar`; `w:tblCaption` is benign).
 
@@ -590,7 +591,7 @@ fn parse_tr(
 }
 
 /// One `w:trPr` (T28c): the measured children fill the row, every
-/// other child (cantSplit, hidden, ...) keeps the honest
+/// other child (hidden, ...) keeps the honest
 /// `Feature::Table` reason - the note marks the fallback, it never
 /// drops the row.
 fn parse_trpr(
@@ -646,6 +647,14 @@ fn parse_trpr(
                             // element means on, `w:val="0"` is an
                             // explicit off.
                             row.tbl_header = on_off(scanner, &child)?;
+                            scanner.skip_content(element_empty)?;
+                        }
+                        // L-ATSPLIT (G3, verbale section A, probe
+                        // m4cantsp): the atomicity co-requirement -
+                        // a carrying row moves whole to the next
+                        // page. The tblHeader ST_OnOff precedent.
+                        "w:cantSplit" => {
+                            row.cant_split = on_off(scanner, &child)?;
                             scanner.skip_content(element_empty)?;
                         }
                         // DOCX-NEW causa 12 (L-TBLJC-BENIGN): the
