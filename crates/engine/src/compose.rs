@@ -3108,16 +3108,66 @@ pub(crate) fn compose_document(
                         let (index, box_w) = graft.expect("checked above");
                         let fill_pt = placed_lines[index].width_pt;
                         let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
+                        // L-COMPR-LAST (G3 math laws, verbale
+                        // `TMP\g3\diag-math\verbale.md` legge 1): the
+                        // graft path consults the SAME budget of the
+                        // merged line - the post's first line may
+                        // exceed the remaining room by
+                        // `K_JUSTIFY_COMPRESSION` of the merged
+                        // line's spaces (the pre text's included -
+                        // the L6-240 title: the post's own budget
+                        // is 24.2 tw short, the nine pre spaces
+                        // contribute 108.9 more and the golden keeps
+                        // ONE line). The synthetic first box widens
+                        // by the pre-line share; the shaper's own
+                        // piece budget adds the post's.
+                        let compression = walk.compression();
+                        let pre_space_pt =
+                            crate::align::stretchable_advance_sum_pt(&placed_lines[index]);
+                        let effective_pt = remaining_pt + compression * pre_space_pt;
+                        let synthetic_width_pt = if compression > 0.0 {
+                            effective_pt
+                        } else {
+                            remaining_pt
+                        };
                         let synthetic = FirstLineBox {
                             left_tw: walk.box_left_tw,
-                            width_tw: round_twips(remaining_pt),
-                            width_pt: remaining_pt,
+                            width_tw: round_twips(synthetic_width_pt),
+                            width_pt: synthetic_width_pt,
                         };
                         let mut grafted =
                             compose_segment(&walk, &mirrored, 0, Some(&synthetic), &mut table)?;
-                        let first_fits = grafted.first().is_some_and(|(_, placed)| {
-                            !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
-                        });
+                        // The merged-budget acceptance: only a
+                        // SINGLE-LINE post closes through the budget
+                        // (a wrapped post leaves the merged line
+                        // mid-paragraph - the enlargement does not
+                        // apply, the natural law re-breaks it).
+                        let merged_compressed = compression > 0.0
+                            && grafted.len() == 1
+                            && grafted.first().is_some_and(|(_, placed)| {
+                                !placed.glyphs.is_empty()
+                                    && placed.width_pt
+                                        <= effective_pt
+                                            + compression
+                                                * crate::align::stretchable_advance_sum_pt(placed)
+                                            + 1e-9
+                            });
+                        if compression > 0.0 && !merged_compressed && grafted.len() > 1 {
+                            // The post wrapped: back to today's law -
+                            // the first line breaks against the
+                            // NATURAL remaining room.
+                            let natural = FirstLineBox {
+                                left_tw: walk.box_left_tw,
+                                width_tw: round_twips(remaining_pt),
+                                width_pt: remaining_pt,
+                            };
+                            grafted =
+                                compose_segment(&walk, &mirrored, 0, Some(&natural), &mut table)?;
+                        }
+                        let first_fits = merged_compressed
+                            || grafted.first().is_some_and(|(_, placed)| {
+                                !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
+                            });
                         if first_fits {
                             let (add_flow, add) = grafted.remove(0);
                             let run_base = placed_lines[index].runs.len();
@@ -3137,6 +3187,15 @@ pub(crate) fn compose_document(
                                 placed_lines[index].uses.push(used);
                             }
                             placed_lines[index].width_pt += add.width_pt;
+                            // L-COMPR-LAST: the merged line accepted
+                            // through the budget - the squeeze flag
+                            // rides it (the negative e-rule).
+                            if merged_compressed
+                                && grafted.is_empty()
+                                && placed_lines[index].width_pt > remaining_pt + 1e-9
+                            {
+                                placed_lines[index].compressed = true;
+                            }
                             // T29c v2: the merged line's exemption
                             // follows the post's first line - the
                             // paragraph's end only when the post fit
@@ -7698,6 +7757,10 @@ impl Walk<'_> {
                     // golden master's razor last line).
                     BreakKind::ParagraphEnd
                 ),
+                // L-COMPR-LAST: the compressed close carries the
+                // squeeze flag - the negative e-rule of the
+                // placement (the p7a law).
+                compressed: matches!(broken_line.break_kind, BreakKind::ParagraphEndCompressed),
                 marker: None,
                 anchors: Vec::new(),
                 runs: line_runs.to_vec(),
@@ -7752,6 +7815,7 @@ impl Walk<'_> {
             ComposedLine {
                 alignment: self.alignment,
                 last_line: true,
+                compressed: false,
                 marker: None,
                 anchors: Vec::new(),
                 runs: Vec::new(),
@@ -7809,6 +7873,7 @@ impl Walk<'_> {
             ComposedLine {
                 alignment: self.alignment,
                 last_line: true,
+                compressed: false,
                 marker: None,
                 anchors: Vec::new(),
                 runs: Vec::new(),
@@ -7880,6 +7945,7 @@ impl Walk<'_> {
                 // keeps the paragraph's own alignment.
                 alignment: zone_jc.unwrap_or(self.alignment),
                 last_line: true,
+                compressed: false,
                 marker: None,
                 anchors: Vec::new(),
                 runs: Vec::new(),
@@ -7907,6 +7973,7 @@ impl Walk<'_> {
             ComposedLine {
                 alignment: self.alignment,
                 last_line: true,
+                compressed: false,
                 marker: None,
                 anchors: Vec::new(),
                 runs: Vec::new(),
@@ -9895,6 +9962,7 @@ fn tab_segment(
                         let mut cont = ComposedLine {
                             alignment: composed.alignment,
                             last_line: index == last_index,
+                            compressed: false,
                             marker: None,
                             anchors: Vec::new(),
                             runs: post_line_runs.clone(),

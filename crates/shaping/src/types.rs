@@ -26,15 +26,22 @@ use fonts::FontFace;
 pub const K_HYPHEN_DIVISION: f64 = 1.85;
 
 /// The justified-compression budget (T28x-e, ratified as a declared
-/// approximation): under `w:compatSetting compatibilityMode >= 15` a
-/// JUSTIFIED line may exceed the wrap width by this fraction of the
-/// natural advance of every space in its piece - LibreOffice
-/// compresses the spaces rather than breaking (the letters' critical
-/// line measures 91.3% of the natural space; the synthetic probes
-/// bracket the floor between 77% and 83%). Zero disables it: ragged
-/// lines and the pre-15 compatibility modes break at the natural
-/// width.
-pub const K_JUSTIFY_COMPRESSION: f64 = 0.15;
+/// approximation; TARIFFED by L-COMPR-LAST, G3 math laws verbale
+/// `TMP\g3\diag-math\verbale.md` legge 1): under
+/// `w:compatSetting compatibilityMode >= 15` a JUSTIFIED line may
+/// exceed the wrap width by this fraction of the natural advance of
+/// every space in its piece - LibreOffice compresses the spaces
+/// rather than breaking. The G3 taratura: the floor LibreOffice
+/// never crosses is 0.77-0.78 of the natural space (the L6-240
+/// title probes - the golden compresses the 7.5 pt overfull of 9
+/// spaces to the filo and renders the graft title on ONE line), so
+/// the budget is 0.22 per space, up from the original 0.15 bracket.
+/// The taratura is a DECLARED CALIBRATION EVENT: the errata of the
+/// ratified T28x-e constant, awaiting the reviewer's ratification
+/// (the corpus generator writes mode 14, so the certified gates
+/// never fire it). Zero disables it: ragged lines and the pre-15
+/// compatibility modes break at the natural width.
+pub const K_JUSTIFY_COMPRESSION: f64 = 0.22;
 
 /// A run ready for shaping (I-05): already resolved by the style and
 /// font layers - text, chosen face, body size.

@@ -226,9 +226,10 @@ fn delimiter_zone_parses_into_the_typed_tree() {
         nodes: vec![
             MathNode::TextRun("ab".to_owned()),
             MathNode::Delim {
-                base: vec![MathNode::TextRun("cd".to_owned())],
+                elems: vec![vec![MathNode::TextRun("cd".to_owned())]],
                 beg: "(".to_owned(),
                 end: ")".to_owned(),
+                sep: "|".to_owned(),
             },
         ],
         unsupported: Vec::new(),
@@ -245,15 +246,128 @@ fn delimiter_zone_honors_the_begchr_endchr_overrides() {
     );
     let expected = MathZone {
         nodes: vec![MathNode::Delim {
-            base: vec![MathNode::TextRun("cd".to_owned())],
+            elems: vec![vec![MathNode::TextRun("cd".to_owned())]],
             beg: "[".to_owned(),
             end: String::new(),
+            sep: "|".to_owned(),
         }],
         unsupported: Vec::new(),
         display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn multi_e_delimiter_collects_every_element_in_order() {
+    // L-DMULTIE (G3 math laws, verbale `TMP\g3\diag-math\verbale.md`
+    // legge 2): an `m:d` with N `m:e` siblings - the pandoc
+    // conditional-probability shapes ("Pr(0|0, s)", 39 zones on
+    // L6-239) - keeps EVERY element in document order. The parser of
+    // the old perimeter kept only the LAST one ("(0, s)" for a
+    // "(0|0, s)" golden).
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:d><m:e><m:r><m:t>0</m:t></m:r></m:e><m:e><m:r><m:t>0, s</m:t></m:r></m:e></m:d></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Delim {
+            elems: vec![
+                vec![MathNode::TextRun("0".to_owned())],
+                vec![MathNode::TextRun("0, s".to_owned())],
+            ],
+            beg: "(".to_owned(),
+            end: ")".to_owned(),
+            sep: "|".to_owned(),
+        }],
+        unsupported: Vec::new(),
+        display_jc: None,
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn delim_sepchr_is_honored_and_suppressible() {
+    // L-DMULTIE: the explicit `m:sepChr` overrides the pipe default
+    // (the p2-multie probe renders "(a,b)"); an empty value
+    // suppresses the separator (ECMA-376, the begChr/endChr law).
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:d><m:dPr><m:sepChr m:val=","/></m:dPr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:d></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Delim {
+            elems: vec![
+                vec![MathNode::TextRun("a".to_owned())],
+                vec![MathNode::TextRun("b".to_owned())],
+            ],
+            beg: "(".to_owned(),
+            end: ")".to_owned(),
+            sep: ",".to_owned(),
+        }],
+        unsupported: Vec::new(),
+        display_jc: None,
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+
+    let suppressed = parse_body(
+        r#"<w:p><m:oMath><m:d><m:dPr><m:sepChr m:val=""/></m:dPr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:d></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Delim {
+            elems: vec![
+                vec![MathNode::TextRun("a".to_owned())],
+                vec![MathNode::TextRun("b".to_owned())],
+            ],
+            beg: "(".to_owned(),
+            end: ")".to_owned(),
+            sep: String::new(),
+        }],
+        unsupported: Vec::new(),
+        display_jc: None,
+    };
+    assert_eq!(body_zones(&suppressed).len(), 1);
+    assert_eq!(body_zones(&suppressed)[0], &expected);
+}
+
+#[test]
+fn double_struck_run_parses_into_the_typed_tree() {
+    // L-SCR-DOUBLESTRUCK (G3 math laws, verbale
+    // `TMP\g3\diag-math\verbale.md` legge 4): the run's `m:rPr`
+    // declares `m:scr m:val="double-struck"` - the ONE script LibreOffice
+    // maps at the character level ('Z' -> U+2124, the p3-scr probe:
+    // 15 combinations render the base letter, only ℤ maps). The
+    // literal text stays verbatim; the engine owns the mapping.
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:r><m:rPr><m:scr m:val="double-struck"/><m:sty m:val="p"/></m:rPr><m:t>Z</m:t></m:r></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::DoubleStruckRun("Z".to_owned())],
+        unsupported: Vec::new(),
+        display_jc: None,
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn the_other_scripts_parse_as_plain_runs() {
+    // The measured inertia: script, fraktur, sans-serif and
+    // monospace never map (the base letter in both engines) - the
+    // plain TextRun, the already-ours behavior.
+    for scr in ["script", "fraktur", "sans-serif", "monospace"] {
+        let document = parse_body(&format!(
+            r#"<w:p><m:oMath><m:r><m:rPr><m:scr m:val="{}"/></m:rPr><m:t>Z</m:t></m:r></m:oMath></w:p>"#,
+            scr
+        ));
+        let expected = MathZone {
+            nodes: vec![MathNode::TextRun("Z".to_owned())],
+            unsupported: Vec::new(),
+            display_jc: None,
+        };
+        assert_eq!(body_zones(&document).len(), 1);
+        assert_eq!(body_zones(&document)[0], &expected, "the {scr} run");
+    }
 }
 
 #[test]

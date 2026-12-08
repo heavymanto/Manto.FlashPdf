@@ -86,6 +86,8 @@ fn line(
     ComposedLine {
         alignment,
         last_line,
+        // L-COMPR-LAST flip: the helper's lines are never compressed.
+        compressed: false,
         marker: None,
         anchors: Vec::new(),
         runs,

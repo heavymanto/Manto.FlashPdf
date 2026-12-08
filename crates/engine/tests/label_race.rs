@@ -128,6 +128,7 @@ fn line_with(
     ComposedLine {
         alignment: Alignment::Left,
         last_line: true,
+        compressed: false,
         marker: None,
         anchors: Vec::new(),
         runs: vec![run(0)],

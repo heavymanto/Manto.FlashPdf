@@ -264,6 +264,43 @@ fn is_letter(character: char) -> bool {
     character.is_ascii_alphabetic() || ('\u{0370}'..='\u{03ff}').contains(&character)
 }
 
+/// The double-struck character map (L-SCR-DOUBLESTRUCK, G3 math
+/// laws verbale `TMP\g3\diag-math\verbale.md` legge 4): the
+/// Mathematical Alphanumeric block with the Unicode HOLES - the
+/// codepoints that live elsewhere (the capitals C H N P Q R Z and
+/// the lowercase e g o). The map is applied only when the cascade
+/// carries the mapped glyph (the `cascade_has` check at the call
+/// site - the measured LO inertia keeps every unmapped letter
+/// base).
+fn double_struck_char(character: char) -> Option<char> {
+    const CAPITAL_HOLES: [(char, u32); 7] = [
+        ('C', 0x2102),
+        ('H', 0x210D),
+        ('N', 0x2115),
+        ('P', 0x2119),
+        ('Q', 0x211a),
+        ('R', 0x211d),
+        ('Z', 0x2124),
+    ];
+    const LOWER_HOLES: [(char, u32); 3] = [('e', 0x2147), ('g', 0x2107), ('o', 0x2134)];
+    if character.is_ascii_digit() {
+        return char::from_u32(0x1d7d8 + u32::from(character as u8 - b'0'));
+    }
+    let (base, first, holes): (u32, char, &[(char, u32)]) = if character.is_ascii_uppercase() {
+        (0x1d538, 'A', &CAPITAL_HOLES)
+    } else if character.is_ascii_lowercase() {
+        (0x1d552, 'a', &LOWER_HOLES)
+    } else {
+        return None;
+    };
+    for (letter, code) in holes {
+        if *letter == character {
+            return char::from_u32(*code);
+        }
+    }
+    char::from_u32(base + (u32::from(character) - u32::from(first)))
+}
+
 /// How a node sequence starts: at an absolute pen (the zone, the
 /// fraction num/den at local 0) or ink-anchored (a structure after
 /// the previous atom, a script after its base).
@@ -365,6 +402,25 @@ impl<'a> Composer<'a> {
         }
     }
 
+    /// Whether the text-atom cascade carries one codepoint
+    /// (L-SCR-DOUBLESTRUCK): the availability check of the
+    /// character map - the same chain the text atoms resolve through
+    /// (the classified L1 face, then the OpenSymbol substitute, then
+    /// Lucida), so a mapped codepoint no face carries keeps the
+    /// base letter (the measured LO inertia).
+    fn cascade_has(&self, character: char) -> bool {
+        let class = classify(character);
+        let face = match class {
+            Some(class) if class.italic() && !self.upright => &self.faces.italic,
+            Some(_) => &self.faces.regular,
+            None => &self.faces.symbol,
+        };
+        if face.glyph_ink(character).is_some() {
+            return true;
+        }
+        class.is_none() && self.faces.lucida.glyph_ink(character).is_some()
+    }
+
     fn track(
         &mut self,
         ink: &fonts::GlyphInk,
@@ -421,11 +477,77 @@ impl<'a> Composer<'a> {
         let mut prev_end: Option<f64> = None;
         for node in nodes {
             match node {
-                MathNode::TextRun(text) => {
+                MathNode::TextRun(text) | MathNode::DoubleStruckRun(text) => {
+                    // L-SCR-DOUBLESTRUCK: the run's script declaration
+                    // selects the character map below; the loop body
+                    // is otherwise the plain text-run law.
+                    let double_struck = matches!(node, MathNode::DoubleStruckRun(_));
                     let mut merge: Option<Class> = None;
                     let mut prev_pen = 0.0;
                     let mut prev_advance_tw = 0.0;
                     for character in text.chars() {
+                        // L-U2061 (G3 math laws, verbale
+                        // `TMP\g3\diag-math\verbale.md` legge 5):
+                        // FUNCTION APPLICATION - a source character
+                        // pandoc inserts after the function names
+                        // ('Pr', 'ln', 'log'; LO never generates it
+                        // composing m:func, the p4 probe). No face
+                        // carries the codepoint, so it renders as the
+                        // EMPTY `.notdef` glyph (gid 0, the blank
+                        // outline every face carries) with a ZERO
+                        // advance and its own ToUnicode voice - the
+                        // golden's own shape (the F2 gid-1 empty
+                        // glyph of the p4 PDF). Transparent to the
+                        // pen law AND the merge regime: no ink, no
+                        // prev_end, no merge break (the trailing
+                        // letter keeps the pen it would have without
+                        // the character).
+                        if character == '\u{2061}' {
+                            let font = if self.upright {
+                                self.faces.regular_font
+                            } else {
+                                self.faces.italic_font
+                            };
+                            let x_tw = if merge.is_some() {
+                                prev_pen + prev_advance_tw
+                            } else if let Some(end) = prev_end {
+                                end
+                            } else {
+                                match start {
+                                    Start::Pen(pen) => pen,
+                                    Start::Ink(x) => x,
+                                }
+                            };
+                            self.atoms.push(AtomDraft {
+                                font,
+                                size_pt,
+                                y_size_pt: size_pt,
+                                x_size_pt: size_pt,
+                                glyph: 0,
+                                text: character,
+                                x_tw,
+                                baseline_pt,
+                                advance_em: 0.0,
+                            });
+                            continue;
+                        }
+                        // L-SCR-DOUBLESTRUCK (G3 math laws, verbale
+                        // `TMP\g3\diag-math\verbale.md` legge 4): a
+                        // double-struck run maps its characters onto
+                        // the Mathematical Alphanumeric codepoints -
+                        // but ONLY when the cascade carries the
+                        // mapped glyph (the measured LO inertia: the
+                        // lowercase block is on no face of the bench,
+                        // those letters render base; 'Z' -> U+2124
+                        // from OpenSymbol, the golden's GID 1).
+                        let character = if double_struck
+                            && let Some(mapped) = double_struck_char(character)
+                            && self.cascade_has(mapped)
+                        {
+                            mapped
+                        } else {
+                            character
+                        };
                         // T30b (L1-bis) + T31b: the face chain - the
                         // L1 map class first, then the OpenSymbol
                         // fallback for the characters off the map
@@ -563,7 +685,12 @@ impl<'a> Composer<'a> {
                         prev_end = Some(base_end);
                     }
                 }
-                MathNode::Delim { base, beg, end } => {
+                MathNode::Delim {
+                    elems,
+                    beg,
+                    end,
+                    sep,
+                } => {
                     // T29 (papers, 226 instances): the content
                     // composes at the parent size, each delimiter
                     // scales to cover the content ink plus the
@@ -571,6 +698,15 @@ impl<'a> Composer<'a> {
                     // quantized stretched delimiters (OpenSymbol);
                     // this scale-to-fit law is a declared
                     // approximation (the papers' readability first).
+                    //
+                    // L-DMULTIE (the G3 math laws, verbale
+                    // `TMP\g3\diag-math\verbale.md` legge 2): every
+                    // `m:e` element composes in order, the sepChr
+                    // between consecutive ones placed by the same
+                    // delimiter law (grown against the same cover).
+                    // A single element (the old perimeter, every
+                    // corpus and paper zone) keeps the exact T29
+                    // arithmetic.
                     let slot = match prev_end {
                         Some(end) => end + gap_tw(size_tw),
                         None => match start {
@@ -578,7 +714,16 @@ impl<'a> Composer<'a> {
                             Start::Ink(x) => x,
                         },
                     };
-                    let content = self.sub(base, size_pt, baseline_pt);
+                    let mut parts: Vec<Composer<'_>> = elems
+                        .iter()
+                        .map(|elem| self.sub(elem, size_pt, baseline_pt))
+                        .collect();
+                    if parts.is_empty() {
+                        // An `m:d` without any `m:e` keeps the old
+                        // empty-content shape (the transparent
+                        // degeneration of T30), never a skip.
+                        parts.push(self.sub(&[], size_pt, baseline_pt));
+                    }
                     // T30: an empty-ink content (unmapped glyphs,
                     // R-16 L1) is transparent - the delimiters
                     // degenerate to the parent-size pair around the
@@ -589,15 +734,27 @@ impl<'a> Composer<'a> {
                     // its ink - LibreOffice's zone box is the union
                     // of the content rooms and the brace ink, the
                     // brace covering the rooms plus the margins (the
-                    // Tm probes of the golden's own PDFs).
-                    let content_anchored = content.ink_x0.is_finite();
+                    // Tm probes of the golden's own PDFs). With more
+                    // elements the rooms and the ink span are the
+                    // UNION over the parts (the separator covers
+                    // them all, the pipe measured taller than the
+                    // paren on the tall content of the p2 probe).
+                    let content_anchored = parts.iter().any(|part| part.ink_x0.is_finite());
                     let content_top = if content_anchored {
-                        content.row_top_pt.max(content.top_pt)
+                        parts
+                            .iter()
+                            .filter(|part| part.ink_x0.is_finite())
+                            .map(|part| part.row_top_pt.max(part.top_pt))
+                            .fold(f64::NEG_INFINITY, f64::max)
                     } else {
                         0.0
                     };
                     let content_bottom = if content_anchored {
-                        content.row_bottom_pt.max(content.bottom_pt)
+                        parts
+                            .iter()
+                            .filter(|part| part.ink_x0.is_finite())
+                            .map(|part| part.row_bottom_pt.max(part.bottom_pt))
+                            .fold(f64::NEG_INFINITY, f64::max)
                     } else {
                         0.0
                     };
@@ -621,9 +778,25 @@ impl<'a> Composer<'a> {
                     let cover_slack = (DELIM_RECT_EM + DELIM_MARGIN_EM) * size_pt;
                     let cover_top = rect_top - cover_slack;
                     let cover_bottom = rect_bottom - cover_slack;
-                    let (content_x0, content_x1) = (content.ink_x0, content.ink_x1);
+                    let content_x0 = parts
+                        .iter()
+                        .map(|part| part.ink_x0)
+                        .filter(|x| x.is_finite())
+                        .fold(f64::INFINITY, f64::min);
+                    let content_x1 = parts
+                        .iter()
+                        .map(|part| part.ink_x1)
+                        .filter(|x| x.is_finite())
+                        .fold(f64::NEG_INFINITY, f64::max);
                     let top_before = self.top_pt;
                     let bottom_before = self.bottom_pt;
+                    let mut parts = parts.into_iter();
+                    let Some(first) = parts.next() else {
+                        // No element at all: the delimiters keep the
+                        // transparent degeneration around the slot.
+                        prev_end = Some(slot);
+                        continue;
+                    };
                     let (content_shift, after_content) = if !beg.is_empty() {
                         let (beg_end, _) = self.delim_placement(
                             beg,
@@ -645,7 +818,39 @@ impl<'a> Composer<'a> {
                     } else {
                         (0.0, slot)
                     };
-                    self.merge_sub(content, content_shift);
+                    self.merge_sub(first, content_shift);
+                    // L-DMULTIE: every following element places
+                    // after the separator - the same grown-delimiter
+                    // law against the same cover (the pipe measured
+                    // h15.53 against the paren's h14.26 on the tall
+                    // p2 probe: the intrinsic glyph box, an LO
+                    // quantization sliver this law declares) - or,
+                    // with a suppressed separator, at the standard
+                    // pen step after the previous ink.
+                    let mut after = after_content;
+                    for part in parts {
+                        let (part_x0, part_x1) = (part.ink_x0, part.ink_x1);
+                        if !sep.is_empty() {
+                            let (sep_end, _) = self.delim_placement(
+                                sep,
+                                cover_top,
+                                cover_bottom,
+                                size_pt,
+                                after,
+                                true,
+                            );
+                            after = sep_end;
+                        }
+                        let shift = if part_x0.is_finite() {
+                            after + gap_tw(size_tw) - part_x0
+                        } else {
+                            0.0
+                        };
+                        self.merge_sub(part, shift);
+                        if part_x1.is_finite() {
+                            after = shift + part_x1;
+                        }
+                    }
                     // The closing delimiter places after the content
                     // merge (document atom order), on the same law
                     // and the standard pen step (ink end + G - lsb).
@@ -655,12 +860,12 @@ impl<'a> Composer<'a> {
                             cover_top,
                             cover_bottom,
                             size_pt,
-                            after_content,
+                            after,
                             true,
                         );
                         end_x
                     } else {
-                        after_content
+                        after
                     };
                     // T31q-C: the rect IS the zone's line box - the
                     // delimiter ink is a DRAWING clipped to the rect
@@ -1674,9 +1879,20 @@ impl<'a> Composer<'a> {
     /// Places one delimiter glyph of an `m:d` (T29): the glyph
     /// scales so its ink height covers the content ink plus
     /// `2 x DELIM_MARGIN_EM` of the parent size, and its ink center
-    /// sits on the content's. The atom lands on the regular face at
-    /// the computed size and baseline; the ink end and the baseline
-    /// return to the caller.
+    /// sits on the content's. The atom lands at the computed size
+    /// and baseline; the ink end and the baseline return to the
+    /// caller.
+    ///
+    /// L-DELIMFALLBACK (G3 math laws, verbale
+    /// `TMP\g3\diag-math\verbale.md` legge 3): the glyph resolves
+    /// through the regular L1 face FIRST (the ASCII delimiters never
+    /// move - the byte-identity guard of every existing pin), then
+    /// the fallback cascade - OpenSymbol, then Lucida Sans Unicode -
+    /// for the characters the L1 faces lack (the golden's own
+    /// carriers: U+27E8/U+27E9 from OpenSymbol GID 2/3). The
+    /// fallback atoms ride the sentinel font indices, rewritten to
+    /// the real render fonts when - and only when - the face
+    /// registers (the T30b determinism law).
     #[allow(clippy::too_many_arguments)]
     fn delim_placement(
         &mut self,
@@ -1690,9 +1906,21 @@ impl<'a> Composer<'a> {
         let Some(character) = delimiter.chars().next() else {
             return (anchor, 0.0);
         };
-        let face = &self.faces.regular;
-        let Some(ink) = face.glyph_ink(character) else {
-            // Off the face: transparent like any unmapped character.
+        let mut ink = self.faces.regular.glyph_ink(character);
+        let mut delim_font = self.faces.regular_font;
+        if ink.is_none() && self.faces.symbol_available {
+            ink = self.faces.symbol.glyph_ink(character);
+            delim_font = self.faces.symbol_font;
+        }
+        if ink.is_none() && self.faces.lucida_available {
+            // T31b: the second fallback for the codepoints every
+            // other face lacks.
+            ink = self.faces.lucida.glyph_ink(character);
+            delim_font = self.faces.lucida_font;
+        }
+        let Some(ink) = ink else {
+            // Off every face of the chain: transparent like any
+            // unmapped character.
             return (anchor, 0.0);
         };
         let ink_height_em = ink.ink_y1_em - ink.ink_y0_em;
@@ -1728,7 +1956,7 @@ impl<'a> Composer<'a> {
         let ink_x0 = pen + lsb_tw;
         let ink_x1 = pen + ink.ink_x1_em * parent_size_tw;
         self.atoms.push(AtomDraft {
-            font: self.faces.regular_font,
+            font: delim_font,
             size_pt: parent_size_pt,
             y_size_pt,
             x_size_pt: parent_size_pt,
