@@ -679,6 +679,26 @@ fn departing_extra(rule: &shaping::LineRule, single_tw: i32) -> i32 {
     }
 }
 
+/// G3 (law L-CELL-EXIT-LEAD, `TMP\g3\diag-c2\verbale.md` section
+/// 2.5): the trailing lead below the ink of a table's LAST row -
+/// an `auto N > 240` cell paragraph contributes `(N - 240)/20` pt
+/// (in twips: exactly `N - 240`), NOT the full font-proportional
+/// extra (that is the INTERIOR pitch law, L-LINEXIT-CELL). Measured
+/// on the L2-047 bisection: the F: row grows 26.9 pt against 14.9
+/// at single - exactly `+12.0 = (480 - 240)/20`; the full extra
+/// stays the interior row-to-row pitch (the L2-045 measurement,
+/// 27.6 pt rows). Every other rule keeps the `departing_extra`
+/// reading (declared lacuna: `atLeast`, `exact` and the percent
+/// box are unmeasured in this seat; a multi-line cell carries the
+/// same trailing ONCE below its last line - the verbale's
+/// hypothesis, pinned by the law test).
+fn exit_lead_tw(rule: &shaping::LineRule, single_tw: i32) -> i32 {
+    match *rule {
+        shaping::LineRule::Auto { line } if line > 240 => line - 240,
+        _ => departing_extra(rule, single_tw),
+    }
+}
+
 /// The vertical step between two consecutive lines of a run
 /// (R-02 within a paragraph, R-04 section 4.1 errata across the
 /// boundary: the extra and the border belong to the departing
@@ -1473,6 +1493,11 @@ fn place_row_lines(
 ) -> RowPlacement {
     let table = &tables[ti];
     let row = &table.rows[ri];
+    // G3 (law L-CELL-EXIT-LEAD): the table's LAST row carries the
+    // reduced trailing lead - the supplementary-tables cluster's
+    // measured shape (the L2-047 F: row). Interior rows keep the
+    // full departing extra (the L-LINEXIT-CELL pitch law).
+    let last_row = ri + 1 == table.rows.len();
     // LARGE (law L-SPLIT-CONT): the `usize::MAX` cursor is the
     // EMPTY-SLOT continuation - the pass that re-anchors a row
     // whose lines all placed on the previous page while its
@@ -1758,17 +1783,25 @@ fn place_row_lines(
             // their law in the box and add nothing here.
             // C3c (L-VMERGE-HEIGHT): the host's trailing after/extra
             // rides the region too - it never grows the row.
+            // G3 (law L-CELL-EXIT-LEAD): the table's LAST row
+            // carries the REDUCED trailing lead instead - the
+            // `(N - 240)/20` pt formula, not the full extra (the
+            // L2-047 bisection: the F: row grows +12.0 pt at
+            // `auto 480`, not +single; the exit below adds zero,
+            // see the outgoing boundary).
             if !cell.vmerge_host
                 && let Some(CellAnchor::Line((pp, _pl, pb))) = prev
             {
                 let para = &cell.paragraphs[pp];
                 let last_line = para.lines.last().expect("the cell placed lines");
                 let eff = effective_metrics(&para.line_rule, last_line);
-                content_bottom = content_bottom.max(
-                    pb + descent_tw(&eff)
-                        + departing_extra(&para.line_rule, eff.single_tw)
-                        + para.spacing_after_tw.max(0),
-                );
+                let lead_tw = if last_row {
+                    exit_lead_tw(&para.line_rule, eff.single_tw)
+                } else {
+                    departing_extra(&para.line_rule, eff.single_tw)
+                };
+                content_bottom = content_bottom
+                    .max(pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0));
             }
         }
         ci += 1;
@@ -3028,13 +3061,36 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             } else {
                                 0
                             };
-                            let step =
-                                shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule)
-                                    + para.spacing_before_tw.max(0)
-                                    + exit_border_pile_tw(doc, &host_of, table, row)
-                                    + doc.tables[table].rows[row].margin_bottom_tw
-                                    + slack_tw
-                                    + trailing_after;
+                            // G3 (law L-CELL-EXIT-LEAD, the L2-047
+                            // bisection): the exit adds ZERO rule
+                            // lead - the departing cell paragraph's
+                            // `auto N > 240` extra dies at the table
+                            // exit (LibreOffice anchors the caption
+                            // at row_bottom + 0.7 pt; the
+                            // extra-reserving exit measured +13.9 -
+                            // the double count, the row already
+                            // carries the `(N - 240)/20` trailing
+                            // lead). The natural boundary term and
+                            // every other exit term (before, pile,
+                            // margins, slack, after) are untouched;
+                            // the other rules keep their
+                            // `boundary_advance_tw` reading
+                            // (declared lacuna: atLeast and the
+                            // percent box are unmeasured here).
+                            let mut step =
+                                shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule);
+                            if matches!(
+                                cell_para.line_rule,
+                                shaping::LineRule::Auto { line } if line > 240
+                            ) {
+                                step -= departing_extra(&cell_para.line_rule, dep_eff.single_tw);
+                            }
+                            let step = step
+                                + para.spacing_before_tw.max(0)
+                                + exit_border_pile_tw(doc, &host_of, table, row)
+                                + doc.tables[table].rows[row].margin_bottom_tw
+                                + slack_tw
+                                + trailing_after;
                             baseline_tw + step
                         }
                     };

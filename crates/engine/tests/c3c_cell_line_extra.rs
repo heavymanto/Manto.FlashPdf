@@ -195,10 +195,20 @@ fn single_rows_keep_the_natural_pitch_at_single_spacing() {
 }
 
 #[test]
-fn the_exit_below_the_table_reserves_the_rule_extra() {
-    // The paragraph AFTER the table anchors below the departing
-    // row's content bottom - the extra reserves there too (the
-    // L-TBLEXIT seats, the trailing-after twin).
+fn the_exit_below_the_table_drops_the_rule_lead() {
+    // ERRATA (G3, law L-CELL-EXIT-LEAD, `TMP\g3\diag-c2\verbale.md`
+    // section 2.5 - re-pin of this suite's original exit pin): the
+    // paragraph AFTER the table anchors at the NATURAL boundary
+    // only - the departing cell paragraph's rule extra adds ZERO at
+    // the table exit. The L2-047 bisection measured it directly:
+    // LibreOffice puts the caption after the departing `auto 480`
+    // row at row_bottom + 0.7 pt while the extra-reserving exit
+    // measured +13.9 (the double count - the row already carries
+    // the trailing lead); the v-line240 mutant closes the whole
+    // document gap to -0.4 pt. The original pin (natural + extra)
+    // encoded our pre-law behavior, not a measurement: the
+    // L-TBLEXIT probe measured the trailing AFTER, the extra rode
+    // along unmeasured.
     let composed = compose_body(
         "c3c-clextra-exit",
         &format!("{}{}", table(480, 4), body_para("coda dopo la tabella")),
@@ -212,10 +222,10 @@ fn the_exit_below_the_table_reserves_the_rule_extra() {
         .1;
     assert_eq!(
         coda - last,
-        NATURAL_TW + EXTRA_TW,
-        "the table exit reserves the departing row's rule extra: \
-         got {} tw, expected {} tw",
+        NATURAL_TW,
+        "the table exit adds ZERO rule lead (L-CELL-EXIT-LEAD, the \
+          L2-047 bisection): got {} tw, expected {} tw",
         coda - last,
-        NATURAL_TW + EXTRA_TW
+        NATURAL_TW
     );
 }

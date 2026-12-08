@@ -321,7 +321,15 @@ fn table_to_paragraph_steps_the_row_pitch_plus_border() {
         vec![table],
         vec![FlowBlock::Table(0), FlowBlock::Paragraph(0)],
     ));
-    assert_eq!(pages[0].lines[0].baseline_tw, 1565);
+    // ERRATA (G3, law L-CELL-EXIT-LEAD, `TMP\g3\diag-c2\verbale.md`
+    // section 2.5 - re-pin of this T17d outgoing-law pin's auto-276
+    // half): the exit adds ZERO rule lead - the departing cell
+    // paragraph's auto extra dies at the table exit (the L2-047
+    // bisection: LibreOffice anchors the caption after the
+    // departing `auto 480` row at row_bottom + 0.7 pt; the
+    // extra-reserving exit measured +13.9 - the double count). The
+    // single-rule half above (extra 0) is unchanged.
+    assert_eq!(pages[0].lines[0].baseline_tw, 1520);
 }
 
 #[test]

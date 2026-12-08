@@ -6750,7 +6750,10 @@ fn compose_table<'w>(
                         .and_then(|below| below.cells.get(ci))
                         .is_some_and(|c| c.v_merge == VMerge::Continue);
                 if !vmerge_host {
-                    height_tw = height_tw.max(cell_height(tables, &composed));
+                    // G3 (law L-CELL-EXIT-LEAD): the mirror reads
+                    // the row's position - the LAST row carries the
+                    // reduced trailing lead (the layout twin).
+                    height_tw = height_tw.max(cell_height(tables, &composed, row_last));
                 }
                 composed
             };
@@ -7794,7 +7797,7 @@ fn compose_cell_paragraph(
 /// the content top - declared, zero measured instances). The raw
 /// flow-line metrics stay (the exact-rule box law is T17d
 /// territory, the frozen pre-existing divergence).
-fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
+fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell, last_row: bool) -> i32 {
     if cell.blocks.is_empty() {
         let mut lines: Vec<(usize, &LineFlow)> = Vec::new();
         for (index, paragraph) in cell.paragraphs.iter().enumerate() {
@@ -7836,10 +7839,20 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
             // line's descent - the same seat as the trailing
             // `after` (a single-line `auto 480` cell paragraph
             // doubles the row pitch, the real L2-035).
-            total += departing_extra_tw(
-                &cell.paragraphs[*last_index].line_rule,
-                last.metrics.single_tw,
-            );
+            // G3 (law L-CELL-EXIT-LEAD): the table's LAST row
+            // carries the reduced `(N - 240)/20` pt trailing lead
+            // instead (the L2-047 bisection; the layout twin).
+            total += if last_row {
+                exit_lead_tw(
+                    &cell.paragraphs[*last_index].line_rule,
+                    last.metrics.single_tw,
+                )
+            } else {
+                departing_extra_tw(
+                    &cell.paragraphs[*last_index].line_rule,
+                    last.metrics.single_tw,
+                )
+            };
         }
         // T31i-c-1 (law L-CELL-AFTER): the LAST paragraph's
         // trailing `after` joins the natural stack - the twin of
@@ -7911,14 +7924,30 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
                     // C3c (G3, law L-LINEXIT-CELL): the block
                     // branch's paragraph bottom carries the same
                     // trailing rule extra as the flat branch.
-                    + departing_extra_tw(
-                        &para.line_rule,
-                        para.flow_lines
-                            .last()
-                            .expect("a cell paragraph has lines")
-                            .metrics
-                            .single_tw,
-                    );
+                    // G3 (law L-CELL-EXIT-LEAD): the table's LAST
+                    // row carries the reduced trailing lead (the
+                    // L2-047 bisection; only the surviving last
+                    // paragraph's term matters - the intermediate
+                    // bottoms are overwritten by the next block).
+                    + if last_row {
+                        exit_lead_tw(
+                            &para.line_rule,
+                            para.flow_lines
+                                .last()
+                                .expect("a cell paragraph has lines")
+                                .metrics
+                                .single_tw,
+                        )
+                    } else {
+                        departing_extra_tw(
+                            &para.line_rule,
+                            para.flow_lines
+                                .last()
+                                .expect("a cell paragraph has lines")
+                                .metrics
+                                .single_tw,
+                        )
+                    };
                 trailing_after = para.spacing_after_tw.max(0);
             }
             CellBlock::Table(t) => {
@@ -7984,6 +8013,21 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
         }
         LineRule::AtLeast { twips } => (twips - single_tw).max(0),
         LineRule::Exact { .. } => 0,
+    }
+}
+
+/// G3 (law L-CELL-EXIT-LEAD, `TMP\g3\diag-c2\verbale.md` section
+/// 2.5): the trailing lead below the ink of a table's LAST row -
+/// an `auto N > 240` cell paragraph contributes `(N - 240)/20` pt
+/// (in twips: exactly `N - 240`), not the full font-proportional
+/// extra (the interior pitch law above). The layout twin of
+/// `exit_lead_tw`; measured on the L2-047 bisection (the F: row
+/// grows +12.0 pt at `auto 480`). Every other rule keeps the
+/// `departing_extra_tw` reading (declared lacuna, see the verbale).
+fn exit_lead_tw(rule: &LineRule, single_tw: i32) -> i32 {
+    match *rule {
+        LineRule::Auto { line } if line > 240 => line - 240,
+        _ => departing_extra_tw(rule, single_tw),
     }
 }
 
