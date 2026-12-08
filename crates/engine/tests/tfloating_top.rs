@@ -111,6 +111,12 @@ fn table(tblppr: Option<(&str, &str)>, width: i32) -> String {
             format!(r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="margin" w:tblpX="{x}" w:tblpY="{y}"/>"#)
         })
         .unwrap_or_default();
+    table_raw(&float, width)
+}
+
+/// The same table with a RAW `w:tblpPr` string (the L-PGFLOAT
+/// page-anchor shapes).
+fn table_raw(tblppr: &str, width: i32) -> String {
     format!(
         concat!(
             r#"<w:tbl><w:tblPr>"#,
@@ -128,7 +134,7 @@ fn table(tblppr: Option<(&str, &str)>, width: i32) -> String {
             r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
             r#"</w:tbl>"#,
         ),
-        float,
+        tblppr,
         width,
         width,
         width,
@@ -352,27 +358,96 @@ fn the_top_level_float_leaves_no_honest_reason() {
 }
 
 #[test]
-fn a_page_anchor_keeps_the_honest_reason() {
-    // The vocabulary boundary: vertAnchor="page" stays outside the
-    // measured laws - the honest reason and the in-flow rendering.
-    let dir = TempDir::new("float-top-page");
+fn a_page_anchor_with_tblpx_spec_keeps_the_honest_reason() {
+    // ERRATA (G3 L-PGFLOAT): the page anchors are vocabulary at the
+    // top level now (see the two law tests below) - the vocabulary
+    // BOUNDARY moves to the `tblpXSpec` qualification: a centered
+    // page anchor (the L4-142 carrier's two `tblpXSpec="center"`
+    // tables) has no measured law and keeps the honest reason with
+    // the in-flow rendering.
+    let dir = TempDir::new("float-top-page-spec");
     let body = format!(
-        concat!(
-            r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
-            r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="margin" w:tblpX="-176" w:tblpY="94"/>"#,
-            r#"<w:tblW w:w="3000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
-            r#"<w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>"#,
-            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{}</w:tc></w:tr>"#,
-            r#"</w:tbl>"#,
+        "{}{}",
+        table_raw(
+            r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpXSpec="center" w:tblpY="198"/>"#,
+            3000
         ),
-        para("F1")
+        para("TAIL")
     );
     let composed = fixture(&dir, &body);
     let FallbackDecision::Fallback(reasons) = &composed.decision else {
-        panic!("a page anchor stays honest: {:?}", composed.decision);
+        panic!("a tblpXSpec page anchor stays honest: {:?}", composed.decision);
     };
     assert!(
         reasons.iter().any(|r| r.feature == Feature::Table),
         "the Table reason: {reasons:?}"
+    );
+}
+
+#[test]
+fn page_anchored_float_reads_the_page_origin() {
+    // G3 L-PGFLOAT (diag-geom verbale LEGGE 5, decomposed on the
+    // L2-042 golden - A4, margins 1800, tblpX 829, tblpY 3421):
+    // a `horzAnchor="page"` float computes its border X from the
+    // PAGE EDGE, not from the filo - `x = tblpX - first_cellMar`
+    // (the golden draws the border box at 36.1 pt = 829 - 108 tw
+    // and the first cell text at 41.55 pt = tblpX), keeping the
+    // L-TBLIND-UNIFIED cellMar subtraction of the legacy modes
+    // (the carrier is mode 14; the mode-15 page shape follows the
+    // unified no-subtraction reading, unmeasured). The fixture
+    // here: margins 720, so the page-edge origin differs from the
+    // filo by exactly 720 - border 829 - 108 = 721, the stroke
+    // spanning [721 - 5, 721 + 3000 + 5].
+    let dir = TempDir::new("float-top-page-origin");
+    let body = format!(
+        "{}{}",
+        table_raw(
+            r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="829" w:tblpY="3421"/>"#,
+            3000
+        ),
+        para("TAIL")
+    );
+    let composed = fixture(&dir, &body);
+    assert_eq!(
+        top_left_stroke(&composed),
+        (716, 3726, 3421),
+        "the page/page float: border at tblpX - cellMar from the page edge, \
+         opening at tblpY from the page top"
+    );
+    // The vocabulary discharge: no honest Table reason.
+    if let FallbackDecision::Fallback(reasons) = &composed.decision {
+        assert!(
+            !reasons.iter().any(|r| r.feature == Feature::Table),
+            "no Table reason for the in-vocabulary page float: {reasons:?}"
+        );
+    }
+}
+
+#[test]
+fn page_vertical_anchor_reads_the_page_top() {
+    // G3 L-PGFLOAT, the vertical half (measured on BOTH the L2-042
+    // golden - first rule at 171.35 pt = tblpY 3421 tw + the
+    // filetto offset, portrait - and the L4-141 golden - first
+    // rule at 83.0 pt = tblpY 1659 tw, landscape): a
+    // `vertAnchor="page"` float anchors its opening boundary at
+    // `tblpY` from the PAGE TOP, not at the in-flow boundary plus
+    // `tblpY` (law TF2's ordinary shape). The X keeps the ordinary
+    // margin law when `horzAnchor="margin"` (the L4-141 carrier
+    // shape): border = filo + tblpX - cellMar = 720 - 108 here.
+    let dir = TempDir::new("float-top-page-vert");
+    let body = format!(
+        "{}{}",
+        table_raw(
+            r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="margin" w:tblpY="1659"/>"#,
+            3000
+        ),
+        para("TAIL")
+    );
+    let composed = fixture(&dir, &body);
+    assert_eq!(
+        top_left_stroke(&composed),
+        (607, 3617, 1659),
+        "the page/margin float: the ordinary X law, the opening at tblpY \
+         from the page top"
     );
 }

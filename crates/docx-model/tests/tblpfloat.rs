@@ -18,10 +18,16 @@
 //! The measured vocabulary: `vertAnchor` text/paragraph/margin
 //! (equivalent on the real documents), `horzAnchor` margin,
 //! `tblpY` dxa, the two `fromText` clearances. Everything else -
-//! page anchors, an active `textWrapping` - keeps the honest
-//! `Feature::Table` reason (zero instances in the perimeter).
+//! an active `textWrapping` - keeps the honest `Feature::Table`
+//! reason (zero instances in the perimeter).
 //! T28x-f: an explicit `tblpX` joins the vocabulary - the TOP-LEVEL
 //! law shifts the border by it; the NESTED law keeps ignoring it.
+//! G3 L-PGFLOAT (8 Dec 2026, diag-geom verbale LEGGE 5): the PAGE
+//! anchors join the vocabulary at the BODY TOP LEVEL (measured on
+//! the L2-042/L2-052 goldens, `horzAnchor="page"` + `tblpX`, and
+//! the L4-141/L4-137/L6-235/L6-242 shapes, `vertAnchor="page"` +
+//! `horzAnchor="margin"`); a page anchor NESTED in a cell, in a
+//! part, or qualified by `tblpXSpec` stays honest.
 //!
 //! RED stage: compile-time - the `TableProps.floating` field, the
 //! `FloatingTableProps`/`VertAnchor`/`HorzAnchor` vocabulary types
@@ -121,18 +127,95 @@ fn tblppr_paragraph_and_margin_vert_anchors_are_vocabulary() {
 }
 
 #[test]
-fn tblppr_page_vertical_anchor_stays_honest() {
+fn tblppr_page_anchors_join_the_top_level_vocabulary() {
+    // G3 L-PGFLOAT: the page anchors parse at the BODY TOP LEVEL -
+    // the L2-042 shape (`vertAnchor="page" horzAnchor="page"` with
+    // an explicit `tblpX`, measured on the golden: the border at
+    // `tblpX - cellMar` from the PAGE EDGE, the opening at
+    // `tblpY` from the PAGE TOP) and the L4-141 shape
+    // (`vertAnchor="page" horzAnchor="margin"`, the X keeping the
+    // ordinary margin law).
     let doc = parse_body(&tbl(
-        r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="margin" w:tblpY="53"/>"#,
+        r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="829" w:tblpY="3421"/>"#,
     ));
-    assert!(first_table(&doc).props.floating.is_none());
+    let floating = first_table(&doc)
+        .props
+        .floating
+        .as_ref()
+        .expect("the page/page anchor floats");
+    assert_eq!(floating.vert_anchor, VertAnchor::Page);
+    assert_eq!(floating.horz_anchor, HorzAnchor::Page);
+    assert_eq!(floating.tblp_x, Some(Twips::new(829)));
+    assert_eq!(floating.tblp_y, Twips::new(3421));
+    assert!(features(&doc).is_empty(), "no honest reason");
+
+    // The L4-141 shape: the vertical page anchor with the ordinary
+    // margin horz anchor.
+    let doc = parse_body(&tbl(
+        r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="margin" w:tblpY="1659"/>"#,
+    ));
+    let floating = first_table(&doc)
+        .props
+        .floating
+        .as_ref()
+        .expect("the page/margin anchor floats");
+    assert_eq!(floating.vert_anchor, VertAnchor::Page);
+    assert_eq!(floating.horz_anchor, HorzAnchor::Margin);
+    assert!(features(&doc).is_empty(), "no honest reason");
+}
+
+/// The inner table of a one-cell outer table (the nested honesty
+/// fixture of L-PGFLOAT).
+fn nested_first_table(document: &Document) -> &docx_model::Table {
+    let docx_model::Block::Table(outer) = &document.sections[0].body[0] else {
+        panic!("the first body block is not a table");
+    };
+    let docx_model::Block::Table(inner) = &outer.rows[0].cells[0].content[0] else {
+        panic!("the first cell block is not a table");
+    };
+    inner
+}
+
+#[test]
+fn tblppr_page_anchor_nested_in_a_cell_stays_honest() {
+    // G3 L-PGFLOAT: the page anchors are vocabulary at the BODY
+    // TOP LEVEL only - a page-anchored table NESTED in a cell keeps
+    // the honest `Feature::Table` reason and stays in flow (the
+    // T28h nested law was measured on text/paragraph/margin
+    // anchors; zero nested page instances in the park).
+    let inner = tbl(
+        r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="829" w:tblpY="3421"/>"#,
+    );
+    let body = format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/>"#,
+            r#"<w:tblLayout w:type="fixed"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>"#,
+            r#"{}<w:p/></w:tc></w:tr></w:tbl><w:p/>"#,
+        ),
+        inner
+    );
+    let doc = parse_body(&body);
+    assert!(nested_first_table(&doc).props.floating.is_none());
     assert!(features(&doc).iter().any(|f| **f == Feature::Table));
 }
 
 #[test]
 fn tblppr_page_horizontal_anchor_stays_honest() {
+    // ERRATA (G3 L-PGFLOAT): the page HORZ anchor without an
+    // explicit numeric `tblpX` stays honest - the measured law
+    // reads the page-edge origin through `tblpX` only (the L4-142
+    // carrier's `tblpXSpec="center"` tables keep the reason).
     let doc = parse_body(&tbl(
         r#"<w:tblpPr w:vertAnchor="text" w:horzAnchor="page" w:tblpY="53"/>"#,
+    ));
+    assert!(first_table(&doc).props.floating.is_none());
+    assert!(features(&doc).iter().any(|f| **f == Feature::Table));
+
+    // The `tblpXSpec` qualification stays honest in every shape.
+    let doc = parse_body(&tbl(
+        r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpXSpec="center" w:tblpY="198"/>"#,
     ));
     assert!(first_table(&doc).props.floating.is_none());
     assert!(features(&doc).iter().any(|f| **f == Feature::Table));
