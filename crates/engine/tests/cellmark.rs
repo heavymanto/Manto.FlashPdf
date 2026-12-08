@@ -34,9 +34,11 @@
 //! carrier documents are bullets, no counters).
 //!
 //! Probe face at 11 pt: A = 176 tw. The one-cell table (grid 9000,
-//! Tabellanormale, tblInd 0, cellMar 108) places its content box at
-//! 828 (the border edge at the margin 720 + the cell's left
-//! margin); a level-0 paragraph (left 720) boxes at 1548.
+//! Tabellanormale, tblInd 0, cellMar 108) places its border edge at
+//! 612 (the mode-14 law T28j L4: the fixture carries no settings.xml
+//! compatSetting, so the edge is `filo 720 + tblInd 0 - cellMar
+//! 108`) and its content box at 720; a level-0 paragraph (left 720)
+//! boxes at 1440.
 
 mod support;
 
@@ -190,10 +192,11 @@ fn cell_bullet_renders_its_marker() {
     // The law: the cell's numbered paragraph carries the T16c/T28i
     // marker - the level's rPr face and size (MarkerFace 9 pt), the
     // literal 'o' glyph, at `left - hanging` from the numbering pen
-    // box. The cell content box sits at 828 (the border edge at the
-    // margin 720 + the 108 cell margin), the level-0 thread at
-    // 828 + 720 = 1548: the marker at 1548 - 360 + 2 = 1190, the
-    // text on the tab pen at 1550.
+    // box. The cell content box sits at 720 (the border edge at 612
+    // - the mode-14 T28j L4 law, `filo 720 + tblInd 0 - cellMar
+    // 108` - plus the 108 cell margin), the level-0 thread at
+    // 720 + 720 = 1440: the marker at 1440 - 360 + 2 = 1082, the
+    // text on the tab pen at 1442.
     let dir = TempDir::new("cellmark-bullet");
     let composed = compose(&dir, &cell_table(&cell_para(12, "voce uno")));
     let line = &composed.document.pages[0].lines[0];
@@ -203,16 +206,16 @@ fn cell_bullet_renders_its_marker() {
     assert_ne!(marker.font, text.font, "the level's rPr face");
     let o = glyph_id(&level_face(), 'o').expect("the level face maps 'o'");
     assert_eq!(first_run_ids(line), vec![o]);
-    assert_eq!(marker.x_tw.get(), 1190, "the hanging zone: 1548 - 360 + 2");
-    assert_eq!(text.x_tw.get(), 1550, "the text lands on the numbering pen");
+    assert_eq!(marker.x_tw.get(), 1082, "the hanging zone: 1440 - 360 + 2");
+    assert_eq!(text.x_tw.get(), 1442, "the text lands on the numbering pen");
 }
 
 #[test]
 fn cell_decimal_counts_in_document_order() {
     // The counting mirror: two numbered paragraphs in ONE cell
     // advance the shared counters - "1." then "2." (the body law,
-    // document order). The level boxes at 1548, the marker at
-    // 1548 - 720 + 2 = 830.
+    // document order). The level boxes at 1440, the marker at
+    // 1440 - 720 + 2 = 722.
     let dir = TempDir::new("cellmark-decimal");
     let composed = compose(
         &dir,
@@ -226,8 +229,8 @@ fn cell_decimal_counts_in_document_order() {
     let two = glyph_id(&face, '2').expect("the face maps '2'");
     assert_eq!(first_run_ids(&lines[0]), vec![one, period]);
     assert_eq!(first_run_ids(&lines[1]), vec![two, period]);
-    assert_eq!(lines[0].runs[0].x_tw.get(), 830);
-    assert_eq!(lines[0].runs[1].x_tw.get(), 1550);
+    assert_eq!(lines[0].runs[0].x_tw.get(), 722);
+    assert_eq!(lines[0].runs[1].x_tw.get(), 1442);
 }
 
 #[test]
