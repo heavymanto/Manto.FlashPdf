@@ -125,12 +125,19 @@ fn parse_math_nodes(
                         nodes.push(MathNode::SubSup { base, sub, sup });
                     }
                     "m:d" => {
-                        // T29: the delimiter pair - the `m:dPr`
-                        // begChr/endChr overrides (defaults "(", ")";
-                        // an empty value suppresses the side) plus the
-                        // `m:e` base.
-                        let (base, beg, end) = parse_math_delimiter(scanner, context, empty, zone)?;
-                        nodes.push(MathNode::Delim { base, beg, end });
+                        // T29 + L-DMULTIE: the delimiter group - the
+                        // `m:dPr` begChr/endChr/sepChr overrides
+                        // (defaults "(", ")" and "|"; an empty value
+                        // suppresses the side) plus every `m:e`
+                        // element in document order.
+                        let (elems, beg, end, sep) =
+                            parse_math_delimiter(scanner, context, empty, zone)?;
+                        nodes.push(MathNode::Delim {
+                            elems,
+                            beg,
+                            end,
+                            sep,
+                        });
                     }
                     "m:nary" => {
                         // T29: the n-ary operator - the
@@ -435,19 +442,32 @@ fn parse_math_script_pair(
     Ok((base, sub, sup))
 }
 
-/// Parse one `m:d` (T29): the `m:dPr` property container carries the
-/// `begChr`/`endChr` overrides (defaults "(", ")"; an empty value
-/// suppresses the side, ECMA-376) and the `m:e` base is a construct
-/// list.
+/// The `m:d` shape (T29 + L-DMULTIE): every `m:e` element's
+/// constructs in document order, then the begChr/endChr/sepChr
+/// characters.
+type DelimParts = (Vec<Vec<MathNode>>, String, String, String);
+
+/// Parse one `m:d` (T29 + L-DMULTIE): the `m:dPr` property container
+/// carries the `begChr`/`endChr`/`sepChr` overrides (defaults "(",
+/// ")" and "|"; an empty value suppresses the side - and the
+/// separator - ECMA-376) and every `m:e` child is a construct list,
+/// in document order. The single-`m:e` documents of the old
+/// perimeter keep exactly one element; the multi-`m:e` shapes (the
+/// pandoc conditionals, L6-239) carry their alternatives as
+/// siblings.
 fn parse_math_delimiter(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
     zone: &mut MathZone,
-) -> Result<(Vec<MathNode>, String, String), ModelError> {
-    let mut base = Vec::new();
+) -> Result<DelimParts, ModelError> {
+    let mut elems = Vec::new();
     let mut beg = "(".to_owned();
     let mut end = ")".to_owned();
+    // L-DMULTIE: the separator default is the pipe, also without a
+    // declaration (ECMA-376; the golden renders '|' on the 39
+    // multi-e zones of L6-239 whose dPr declares nothing).
+    let mut sep = "|".to_owned();
     if !empty {
         loop {
             let event = scanner.next()?;
@@ -458,17 +478,20 @@ fn parse_math_delimiter(
                     match element.name().as_ref() {
                         "m:e" => {
                             if !empty {
-                                base = parse_math_nodes(scanner, context, "m:e", zone)?;
+                                elems.push(parse_math_nodes(scanner, context, "m:e", zone)?);
                             }
                         }
                         "m:dPr" => {
                             if !empty {
-                                let (b, e) = parse_math_delim_props(scanner, context, zone)?;
+                                let (b, e, s) = parse_math_delim_props(scanner, context, zone)?;
                                 if let Some(b) = b {
                                     beg = b;
                                 }
                                 if let Some(e) = e {
                                     end = e;
+                                }
+                                if let Some(s) = s {
+                                    sep = s;
                                 }
                             }
                         }
@@ -488,20 +511,24 @@ fn parse_math_delimiter(
             }
         }
     }
-    Ok((base, beg, end))
+    Ok((elems, beg, end, sep))
 }
 
-/// The `m:dPr` children: `begChr`/`endChr` carry the delimiter
-/// characters (the `m:val` attribute; an empty string suppresses the
-/// side). Everything else is a benign property, counted and
-/// consumed.
+/// The `m:dPr` overrides: begChr, endChr, sepChr.
+type DelimProps = (Option<String>, Option<String>, Option<String>);
+
+/// The `m:dPr` children: `begChr`/`endChr`/`sepChr` carry the
+/// delimiter characters (the `m:val` attribute; an empty string
+/// suppresses the side - and the separator). Everything else is a
+/// benign property, counted and consumed.
 fn parse_math_delim_props(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     zone: &mut MathZone,
-) -> Result<(Option<String>, Option<String>), ModelError> {
+) -> Result<DelimProps, ModelError> {
     let mut beg = None;
     let mut end = None;
+    let mut sep = None;
     loop {
         let event = scanner.next()?;
         let empty = matches!(event, Event::Empty(_));
@@ -533,10 +560,26 @@ fn parse_math_delim_props(
                             scanner.skip_content(false)?;
                         }
                     }
-                    // The remaining dPr children (m:sepChr, m:grow)
-                    // are benign properties of the perimeter shape -
-                    // counted, never a reason.
-                    "m:sepChr" | "m:grow" => {
+                    // L-DMULTIE: the separator character leaves the
+                    // benign list - the multi-e law reads it (the
+                    // explicit `","` of the p2-multie probe renders
+                    // "(a,b)"). An absent `m:val` suppresses it.
+                    "m:sepChr" => {
+                        sep = Some(
+                            scanner
+                                .attribute(&element, "m:val")
+                                .ok()
+                                .flatten()
+                                .unwrap_or_default(),
+                        );
+                        if !empty {
+                            scanner.skip_content(false)?;
+                        }
+                    }
+                    // The remaining dPr children (m:grow) are benign
+                    // properties of the perimeter shape - counted,
+                    // never a reason.
+                    "m:grow" => {
                         context.note_skipped("m:dPr child");
                         scanner.skip_content(empty)?;
                     }
@@ -555,7 +598,7 @@ fn parse_math_delim_props(
             _ => {}
         }
     }
-    Ok((beg, end))
+    Ok((beg, end, sep))
 }
 
 /// Parse one `m:rad` (DOCX-NEW causa 17): the optional `m:deg`

@@ -563,7 +563,12 @@ impl<'a> Composer<'a> {
                         prev_end = Some(base_end);
                     }
                 }
-                MathNode::Delim { base, beg, end } => {
+                MathNode::Delim {
+                    elems,
+                    beg,
+                    end,
+                    sep,
+                } => {
                     // T29 (papers, 226 instances): the content
                     // composes at the parent size, each delimiter
                     // scales to cover the content ink plus the
@@ -571,6 +576,15 @@ impl<'a> Composer<'a> {
                     // quantized stretched delimiters (OpenSymbol);
                     // this scale-to-fit law is a declared
                     // approximation (the papers' readability first).
+                    //
+                    // L-DMULTIE (the G3 math laws, verbale
+                    // `TMP\g3\diag-math\verbale.md` legge 2): every
+                    // `m:e` element composes in order, the sepChr
+                    // between consecutive ones placed by the same
+                    // delimiter law (grown against the same cover).
+                    // A single element (the old perimeter, every
+                    // corpus and paper zone) keeps the exact T29
+                    // arithmetic.
                     let slot = match prev_end {
                         Some(end) => end + gap_tw(size_tw),
                         None => match start {
@@ -578,7 +592,16 @@ impl<'a> Composer<'a> {
                             Start::Ink(x) => x,
                         },
                     };
-                    let content = self.sub(base, size_pt, baseline_pt);
+                    let mut parts: Vec<Composer<'_>> = elems
+                        .iter()
+                        .map(|elem| self.sub(elem, size_pt, baseline_pt))
+                        .collect();
+                    if parts.is_empty() {
+                        // An `m:d` without any `m:e` keeps the old
+                        // empty-content shape (the transparent
+                        // degeneration of T30), never a skip.
+                        parts.push(self.sub(&[], size_pt, baseline_pt));
+                    }
                     // T30: an empty-ink content (unmapped glyphs,
                     // R-16 L1) is transparent - the delimiters
                     // degenerate to the parent-size pair around the
@@ -589,15 +612,27 @@ impl<'a> Composer<'a> {
                     // its ink - LibreOffice's zone box is the union
                     // of the content rooms and the brace ink, the
                     // brace covering the rooms plus the margins (the
-                    // Tm probes of the golden's own PDFs).
-                    let content_anchored = content.ink_x0.is_finite();
+                    // Tm probes of the golden's own PDFs). With more
+                    // elements the rooms and the ink span are the
+                    // UNION over the parts (the separator covers
+                    // them all, the pipe measured taller than the
+                    // paren on the tall content of the p2 probe).
+                    let content_anchored = parts.iter().any(|part| part.ink_x0.is_finite());
                     let content_top = if content_anchored {
-                        content.row_top_pt.max(content.top_pt)
+                        parts
+                            .iter()
+                            .filter(|part| part.ink_x0.is_finite())
+                            .map(|part| part.row_top_pt.max(part.top_pt))
+                            .fold(f64::NEG_INFINITY, f64::max)
                     } else {
                         0.0
                     };
                     let content_bottom = if content_anchored {
-                        content.row_bottom_pt.max(content.bottom_pt)
+                        parts
+                            .iter()
+                            .filter(|part| part.ink_x0.is_finite())
+                            .map(|part| part.row_bottom_pt.max(part.bottom_pt))
+                            .fold(f64::NEG_INFINITY, f64::max)
                     } else {
                         0.0
                     };
@@ -621,9 +656,25 @@ impl<'a> Composer<'a> {
                     let cover_slack = (DELIM_RECT_EM + DELIM_MARGIN_EM) * size_pt;
                     let cover_top = rect_top - cover_slack;
                     let cover_bottom = rect_bottom - cover_slack;
-                    let (content_x0, content_x1) = (content.ink_x0, content.ink_x1);
+                    let content_x0 = parts
+                        .iter()
+                        .map(|part| part.ink_x0)
+                        .filter(|x| x.is_finite())
+                        .fold(f64::INFINITY, f64::min);
+                    let content_x1 = parts
+                        .iter()
+                        .map(|part| part.ink_x1)
+                        .filter(|x| x.is_finite())
+                        .fold(f64::NEG_INFINITY, f64::max);
                     let top_before = self.top_pt;
                     let bottom_before = self.bottom_pt;
+                    let mut parts = parts.into_iter();
+                    let Some(first) = parts.next() else {
+                        // No element at all: the delimiters keep the
+                        // transparent degeneration around the slot.
+                        prev_end = Some(slot);
+                        continue;
+                    };
                     let (content_shift, after_content) = if !beg.is_empty() {
                         let (beg_end, _) = self.delim_placement(
                             beg,
@@ -645,7 +696,39 @@ impl<'a> Composer<'a> {
                     } else {
                         (0.0, slot)
                     };
-                    self.merge_sub(content, content_shift);
+                    self.merge_sub(first, content_shift);
+                    // L-DMULTIE: every following element places
+                    // after the separator - the same grown-delimiter
+                    // law against the same cover (the pipe measured
+                    // h15.53 against the paren's h14.26 on the tall
+                    // p2 probe: the intrinsic glyph box, an LO
+                    // quantization sliver this law declares) - or,
+                    // with a suppressed separator, at the standard
+                    // pen step after the previous ink.
+                    let mut after = after_content;
+                    for part in parts {
+                        let (part_x0, part_x1) = (part.ink_x0, part.ink_x1);
+                        if !sep.is_empty() {
+                            let (sep_end, _) = self.delim_placement(
+                                sep,
+                                cover_top,
+                                cover_bottom,
+                                size_pt,
+                                after,
+                                true,
+                            );
+                            after = sep_end;
+                        }
+                        let shift = if part_x0.is_finite() {
+                            after + gap_tw(size_tw) - part_x0
+                        } else {
+                            0.0
+                        };
+                        self.merge_sub(part, shift);
+                        if part_x1.is_finite() {
+                            after = shift + part_x1;
+                        }
+                    }
                     // The closing delimiter places after the content
                     // merge (document atom order), on the same law
                     // and the standard pen step (ink end + G - lsb).
@@ -655,12 +738,12 @@ impl<'a> Composer<'a> {
                             cover_top,
                             cover_bottom,
                             size_pt,
-                            after_content,
+                            after,
                             true,
                         );
                         end_x
                     } else {
-                        after_content
+                        after
                     };
                     // T31q-C: the rect IS the zone's line box - the
                     // delimiter ink is a DRAWING clipped to the rect
