@@ -23,7 +23,11 @@
 //! - law TF1 (X): the float's border left sits at the ordinary
 //!   in-flow left PLUS `tblpX` - linear, no clamp (the letter:
 //!   tblpX -176/0/+300 move the border 24.4/33.2/48.2 pt, the
-//!   deltas exactly 176/300 tw);
+//!   deltas exactly 176/300 tw). G3 errata (L-TBLIND-UNIFIED,
+//!   `TMP\g3\recon-tblind\verbale.md` par. 4.3): that equality of
+//!   the float and the in-flow border is the MODE-15 shape (the
+//!   letter); the legacy modes subtract the cellMar from the float
+//!   (L2-025) - the pins below read the two regimes;
 //! - law TF2 (Y): the float's top filetto sits at the ordinary
 //!   in-flow top PLUS `tblpY` (the probe: tblpY 0/94/200/300 move
 //!   the box linearly);
@@ -135,19 +139,33 @@ fn table(tblppr: Option<(&str, &str)>, width: i32) -> String {
 }
 
 fn fixture(dir: &TempDir, body: &str) -> Composed {
+    fixture_mode(dir, body, None)
+}
+
+fn fixture_mode(dir: &TempDir, body: &str, mode: Option<u32>) -> Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
-    let docx = dir.write(
-        "input.docx",
-        &docx_bytes(&DocxSpec {
-            page: (11906, 16838),
-            paragraphs: vec!["Body text".to_string()],
-            extra_body: body.to_string(),
-            styles_xml: Some(styles()),
-            numbering_xml: None,
-            media: Vec::new(),
-            ..DocxSpec::a4(&[])
-        }),
-    );
+    let mut spec = DocxSpec {
+        page: (11906, 16838),
+        paragraphs: vec!["Body text".to_string()],
+        extra_body: body.to_string(),
+        styles_xml: Some(styles()),
+        numbering_xml: None,
+        media: Vec::new(),
+        ..DocxSpec::a4(&[])
+    };
+    if let Some(mode) = mode {
+        spec = spec.with_settings(&format!(
+            concat!(
+                r#"<w:settings xmlns:w="{}">"#,
+                r#"<w:compat><w:compatSetting w:name="compatibilityMode""#,
+                r#" w:uri="http://schemas.microsoft.com/office/word" w:val="{}"/>"#,
+                r#"</w:compat></w:settings>"#
+            ),
+            support::W_NS,
+            mode
+        ));
+    }
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
     })
@@ -186,47 +204,71 @@ fn top_left_stroke(composed: &Composed) -> (i32, i32, i32) {
 
 #[test]
 fn the_declared_offsets_shift_the_float_linearly() {
-    // TF1/TF2: the float renders at the ordinary in-flow position
-    // PLUS the declared offsets - the same document with and without
-    // the tblpPr must differ by exactly (tblpX, tblpY) on the top
-    // filetto.
-    let plain = {
-        let dir = TempDir::new("float-top-plain");
-        let body = format!("{}{}", table(None, 3000), para("TAIL"));
-        fixture(&dir, &body)
-    };
-    let shifted = {
-        let dir = TempDir::new("float-top-shift");
+    // TF1 (the tblpX slope), repinned for G3 L-TBLIND-UNIFIED: two
+    // floats that differ only in `tblpX` differ by exactly that -
+    // the cellMar the mode gate subtracts cancels, so the slope is
+    // 1 in every mode (the probe sweeps of the verbale par. 4.2).
+    // ERRATA: the original pin compared the float against the SAME
+    // TABLE IN FLOW - a mode-15 relation (the 013749590 letter,
+    // where the float and the in-flow border coincide at tblpX 0)
+    // that the legacy modes break by the cellMar (L2-025); the
+    // mode-15 equality has its own leg in
+    // `zero_offsets_match_the_in_flow_rendering` below.
+    let near = {
+        let dir = TempDir::new("float-top-near");
         let body = format!("{}{}", table(Some(("-176", "94")), 3000), para("TAIL"));
         fixture(&dir, &body)
     };
-    let (px0, px1, ptop) = top_left_stroke(&plain);
-    let (sx0, sx1, stop) = top_left_stroke(&shifted);
+    let far = {
+        let dir = TempDir::new("float-top-far");
+        let body = format!("{}{}", table(Some(("0", "94")), 3000), para("TAIL"));
+        fixture(&dir, &body)
+    };
+    let (nx0, nx1, ntop) = top_left_stroke(&near);
+    let (fx0, fx1, ftop) = top_left_stroke(&far);
     assert_eq!(
-        (sx0 - px0, sx1 - px1, stop - ptop),
-        (-176, -176, 94),
-        "the float shifts by the declared offsets: plain ({px0},{px1},{ptop}) shifted ({sx0},{sx1},{stop})"
+        (fx0 - nx0, fx1 - nx1, ftop - ntop),
+        (176, 176, 0),
+        "the float follows tblpX with slope 1: near ({nx0},{nx1},{ntop}) far ({fx0},{fx1},{ftop})"
     );
 }
 
 #[test]
 fn zero_offsets_match_the_in_flow_rendering() {
-    // TF1/TF2 at the origin: tblpX 0 and tblpY 0 leave the strokes
-    // exactly where the ordinary table draws them.
+    // ERRATA (G3 L-TBLIND-UNIFIED, verbale
+    // `TMP\g3\recon-tblind\verbale.md` par. 4.3): the zero-offset
+    // float equals the in-flow rendering only from mode 15 on (the
+    // letter's TF1 shape); in the legacy modes the float subtracts
+    // the cellMar from the border - the L2-025 falsification (a
+    // mode-14 float mutated to mode 15 moves by exactly the
+    // cellMar, 108 tw here).
     let plain = {
         let dir = TempDir::new("float-top-zero-plain");
         let body = format!("{}{}", table(None, 3000), para("TAIL"));
         fixture(&dir, &body)
     };
-    let zero = {
+    let zero_legacy = {
         let dir = TempDir::new("float-top-zero");
         let body = format!("{}{}", table(Some(("0", "0")), 3000), para("TAIL"));
         fixture(&dir, &body)
     };
+    let (px0, px1, ptop) = top_left_stroke(&plain);
+    let (zx0, zx1, ztop) = top_left_stroke(&zero_legacy);
     assert_eq!(
+        (zx0 - px0, zx1 - px1, ztop - ptop),
+        (-108, -108, 0),
+        "the legacy zero-offset float sits one cellMar left of the in-flow border: \
+         plain ({px0},{px1},{ptop}) zero ({zx0},{zx1},{ztop})"
+    );
+    let zero_m15 = {
+        let dir = TempDir::new("float-top-zero-m15");
+        let body = format!("{}{}", table(Some(("0", "0")), 3000), para("TAIL"));
+        fixture_mode(&dir, &body, Some(15))
+    };
+    assert_eq!(
+        top_left_stroke(&zero_m15),
         top_left_stroke(&plain),
-        top_left_stroke(&zero),
-        "the zero-offset float matches the in-flow rendering"
+        "the mode-15 zero-offset float matches the in-flow rendering (the letter's TF1)"
     );
 }
 

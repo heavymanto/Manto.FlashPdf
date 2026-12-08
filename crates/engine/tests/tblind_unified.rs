@@ -138,8 +138,7 @@ fn tblpr(style: Option<&str>, ind: Option<i32>, cm: Option<i32>) -> String {
                     r#"<w:tblCellMar><w:left w:w="{}" w:type="dxa"/>"#,
                     r#"<w:right w:w="{}" w:type="dxa"/></w:tblCellMar>"#
                 ),
-                tw,
-                tw
+                tw, tw
             )
         })
         .unwrap_or_default();
@@ -148,10 +147,7 @@ fn tblpr(style: Option<&str>, ind: Option<i32>, cm: Option<i32>) -> String {
             r#"{}<w:tblW w:w="6000" w:type="dxa"/>{}"#,
             r#"{}<w:tblLayout w:type="fixed"/>{}"#,
         ),
-        style,
-        ind,
-        BORDERS,
-        cm,
+        style, ind, BORDERS, cm,
     )
 }
 
@@ -321,9 +317,7 @@ fn the_unified_ind_law_matrix() {
             ));
         }
         if got_text != text {
-            failures.push(format!(
-                "{tag}: text {got_text}, the law wants {text}"
-            ));
+            failures.push(format!("{tag}: text {got_text}, the law wants {text}"));
         }
     }
     assert!(
@@ -350,8 +344,7 @@ fn float_table(ind: i32) -> String {
             r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
             r#"<w:t>CELLTEXT</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#
         ),
-        ind,
-        BORDERS,
+        ind, BORDERS,
     )
 }
 
