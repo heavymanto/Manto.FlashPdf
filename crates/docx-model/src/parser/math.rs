@@ -99,8 +99,8 @@ fn parse_math_nodes(
                 context.count_rsid_attributes(&element);
                 match element.name().as_ref() {
                     "m:r" => {
-                        if let Some(text) = parse_math_run(scanner, context, empty, zone)? {
-                            nodes.push(MathNode::TextRun(text));
+                        if let Some(node) = parse_math_run(scanner, context, empty, zone)? {
+                            nodes.push(node);
                         }
                     }
                     "m:f" => {
@@ -238,14 +238,17 @@ fn parse_math_nodes(
 /// concatenate into one `TextRun` (R-13 par. 3 - the same character
 /// data law as `w:t`, entities unescaped, no trimming); the `w:rPr`
 /// and the math property containers are no-ops (R-16 L12), counted
-/// and consumed.
+/// and consumed. L-SCR-DOUBLESTRUCK: a run whose own `m:rPr`
+/// declares `m:scr m:val="double-struck"` builds a
+/// `DoubleStruckRun` instead (the engine owns the character map).
 fn parse_math_run(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     empty: bool,
     zone: &mut MathZone,
-) -> Result<Option<String>, ModelError> {
+) -> Result<Option<MathNode>, ModelError> {
     let mut text: Option<String> = None;
+    let mut double_struck = false;
     if !empty {
         loop {
             let event = scanner.next()?;
@@ -264,6 +267,19 @@ fn parse_math_run(
                             context.note_skipped("w:rPr");
                             scanner.skip_content(empty)?;
                         }
+                        "m:rPr" => {
+                            // L-SCR-DOUBLESTRUCK: the run's own
+                            // property container carries the `m:scr`
+                            // script declaration - the one script the
+                            // law reads (double-struck). The children
+                            // stay counted like every benign
+                            // container.
+                            if !empty {
+                                double_struck |= parse_math_run_props(scanner, context)?;
+                            } else {
+                                context.note_skipped("m:rPr");
+                            }
+                        }
                         name if is_math_props(name) => {
                             context.note_skipped(name);
                             parse_math_props(scanner, context, empty, name)?;
@@ -280,7 +296,55 @@ fn parse_math_run(
             }
         }
     }
-    Ok(text)
+    Ok(text.map(|text| {
+        if double_struck {
+            MathNode::DoubleStruckRun(text)
+        } else {
+            MathNode::TextRun(text)
+        }
+    }))
+}
+
+/// The `m:rPr` children of one run (L-SCR-DOUBLESTRUCK): every
+/// element counted under its name as written (the benign-container
+/// law), with the `m:scr` script declaration read - `true` only for
+/// the double-struck value, the one script LibreOffice maps at the
+/// character level (the p3-scr probe).
+fn parse_math_run_props(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+) -> Result<bool, ModelError> {
+    let mut double_struck = false;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                context.count_rsid_attributes(&element);
+                match element.name().as_ref() {
+                    "m:scr" => {
+                        if let Some(value) = scanner.attribute(&element, "m:val").ok().flatten() {
+                            double_struck |= value == "double-struck";
+                        }
+                        context.note_skipped("m:scr");
+                        scanner.skip_content(empty)?;
+                    }
+                    name if is_math_props(name) => {
+                        context.note_skipped(name);
+                        parse_math_props(scanner, context, empty, name)?;
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(empty)?;
+                    }
+                }
+            }
+            Event::End(element) if element.name().as_ref() == "m:rPr" => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    Ok(double_struck)
 }
 
 /// Parse one `m:f` (fraction): the `m:num` and `m:den` children are

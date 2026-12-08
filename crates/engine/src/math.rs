@@ -264,6 +264,43 @@ fn is_letter(character: char) -> bool {
     character.is_ascii_alphabetic() || ('\u{0370}'..='\u{03ff}').contains(&character)
 }
 
+/// The double-struck character map (L-SCR-DOUBLESTRUCK, G3 math
+/// laws verbale `TMP\g3\diag-math\verbale.md` legge 4): the
+/// Mathematical Alphanumeric block with the Unicode HOLES - the
+/// codepoints that live elsewhere (the capitals C H N P Q R Z and
+/// the lowercase e g o). The map is applied only when the cascade
+/// carries the mapped glyph (the `cascade_has` check at the call
+/// site - the measured LO inertia keeps every unmapped letter
+/// base).
+fn double_struck_char(character: char) -> Option<char> {
+    const CAPITAL_HOLES: [(char, u32); 7] = [
+        ('C', 0x2102),
+        ('H', 0x210D),
+        ('N', 0x2115),
+        ('P', 0x2119),
+        ('Q', 0x211a),
+        ('R', 0x211d),
+        ('Z', 0x2124),
+    ];
+    const LOWER_HOLES: [(char, u32); 3] = [('e', 0x2147), ('g', 0x2107), ('o', 0x2134)];
+    if character.is_ascii_digit() {
+        return char::from_u32(0x1d7d8 + u32::from(character as u8 - b'0'));
+    }
+    let (base, first, holes): (u32, char, &[(char, u32)]) = if character.is_ascii_uppercase() {
+        (0x1d538, 'A', &CAPITAL_HOLES)
+    } else if character.is_ascii_lowercase() {
+        (0x1d552, 'a', &LOWER_HOLES)
+    } else {
+        return None;
+    };
+    for (letter, code) in holes {
+        if *letter == character {
+            return char::from_u32(*code);
+        }
+    }
+    char::from_u32(base + (u32::from(character) - u32::from(first)))
+}
+
 /// How a node sequence starts: at an absolute pen (the zone, the
 /// fraction num/den at local 0) or ink-anchored (a structure after
 /// the previous atom, a script after its base).
@@ -365,6 +402,25 @@ impl<'a> Composer<'a> {
         }
     }
 
+    /// Whether the text-atom cascade carries one codepoint
+    /// (L-SCR-DOUBLESTRUCK): the availability check of the
+    /// character map - the same chain the text atoms resolve through
+    /// (the classified L1 face, then the OpenSymbol substitute, then
+    /// Lucida), so a mapped codepoint no face carries keeps the
+    /// base letter (the measured LO inertia).
+    fn cascade_has(&self, character: char) -> bool {
+        let class = classify(character);
+        let face = match class {
+            Some(class) if class.italic() && !self.upright => &self.faces.italic,
+            Some(_) => &self.faces.regular,
+            None => &self.faces.symbol,
+        };
+        if face.glyph_ink(character).is_some() {
+            return true;
+        }
+        class.is_none() && self.faces.lucida.glyph_ink(character).is_some()
+    }
+
     fn track(
         &mut self,
         ink: &fonts::GlyphInk,
@@ -421,7 +477,11 @@ impl<'a> Composer<'a> {
         let mut prev_end: Option<f64> = None;
         for node in nodes {
             match node {
-                MathNode::TextRun(text) => {
+                MathNode::TextRun(text) | MathNode::DoubleStruckRun(text) => {
+                    // L-SCR-DOUBLESTRUCK: the run's script declaration
+                    // selects the character map below; the loop body
+                    // is otherwise the plain text-run law.
+                    let double_struck = matches!(node, MathNode::DoubleStruckRun(_));
                     let mut merge: Option<Class> = None;
                     let mut prev_pen = 0.0;
                     let mut prev_advance_tw = 0.0;
@@ -471,6 +531,23 @@ impl<'a> Composer<'a> {
                             });
                             continue;
                         }
+                        // L-SCR-DOUBLESTRUCK (G3 math laws, verbale
+                        // `TMP\g3\diag-math\verbale.md` legge 4): a
+                        // double-struck run maps its characters onto
+                        // the Mathematical Alphanumeric codepoints -
+                        // but ONLY when the cascade carries the
+                        // mapped glyph (the measured LO inertia: the
+                        // lowercase block is on no face of the bench,
+                        // those letters render base; 'Z' -> U+2124
+                        // from OpenSymbol, the golden's GID 1).
+                        let character = if double_struck
+                            && let Some(mapped) = double_struck_char(character)
+                            && self.cascade_has(mapped)
+                        {
+                            mapped
+                        } else {
+                            character
+                        };
                         // T30b (L1-bis) + T31b: the face chain - the
                         // L1 map class first, then the OpenSymbol
                         // fallback for the characters off the map

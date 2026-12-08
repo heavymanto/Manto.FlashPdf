@@ -57,6 +57,17 @@ pub enum MathNode {
     /// Unicode-clean UTF-8, no normalization (I-02 principle 5).
     /// The R-16 L1 font map applies downstream (T27b), never here.
     TextRun(String),
+    /// One text run whose `m:rPr` declares the double-struck script
+    /// (`m:scr m:val="double-struck"`, L-SCR-DOUBLESTRUCK, G3 math
+    /// laws verbale `TMP\g3\diag-math\verbale.md` legge 4): the
+    /// literal text kept VERBATIM - the engine owns the
+    /// character-level mapping onto the Mathematical Alphanumeric
+    /// codepoints (the U+1D400 block with the Unicode holes, 'Z' ->
+    /// U+2124) with the availability check (a codepoint no cascade
+    /// face carries stays the base letter, the measured LO inertia;
+    /// every other `m:scr` value maps nothing - the plain
+    /// [`MathNode::TextRun`]).
+    DoubleStruckRun(String),
     /// One fraction (`m:f`): numerator and denominator.
     Fraction {
         num: Vec<MathNode>,

@@ -116,6 +116,13 @@ fn math_text(zone: &MathZone, text: &mut String) {
         for node in nodes {
             match node {
                 MathNode::TextRun(value) => text.push_str(value),
+                // L-SCR-DOUBLESTRUCK: the model channel keeps the
+                // BASE letters verbatim (the literal `m:t` text -
+                // the R-13 mirror convention); the mapped atom's
+                // ToUnicode owns the PDF channel. The mirror errata
+                // for a scr-carrying corpus is declared in the law
+                // report.
+                MathNode::DoubleStruckRun(value) => text.push_str(value),
                 MathNode::Fraction { num, den } => {
                     node_text(num, text);
                     node_text(den, text);
