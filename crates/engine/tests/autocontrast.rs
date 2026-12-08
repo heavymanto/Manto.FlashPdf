@@ -191,18 +191,17 @@ fn explicit_run_color_on_dark_cell_stays_declared() {
     // `auto` color alone.
     let dir = TempDir::new("autocontrast-explicit");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
-    let table = shaded_table(r#"<w:shd w:val="solid" w:color="auto" w:fill="auto"/>"#)
-        .replace(
-            concat!(
-                r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-                r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
-            ),
-            concat!(
-                r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-                r#"<w:sz w:val="22"/><w:szCs w:val="22"/>"#,
-                r#"<w:color w:val="000000"/></w:rPr>"#,
-            ),
-        );
+    let table = shaded_table(r#"<w:shd w:val="solid" w:color="auto" w:fill="auto"/>"#).replace(
+        concat!(
+            r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+        ),
+        concat!(
+            r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/>"#,
+            r#"<w:color w:val="000000"/></w:rPr>"#,
+        ),
+    );
     let docx = dir.write(
         "input.docx",
         &docx_bytes(
