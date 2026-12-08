@@ -193,8 +193,7 @@ fn the_exit_below_the_table_adds_zero_rule_lead() {
     let last_baseline = placed.rows[1].lines[0].baseline_tw;
     assert_eq!(last_baseline, 1820);
     assert_eq!(
-        pages[0].lines[0].baseline_tw,
-        2130,
+        pages[0].lines[0].baseline_tw, 2130,
         "the table exit anchors the following paragraph at the natural \
          boundary: the departing auto extra adds ZERO (L2-047)"
     );
@@ -215,9 +214,16 @@ fn the_last_row_carries_the_exit_lead_once_below_the_ink() {
     let pages = run(&doc(vec![row(1, doubled()), row(2, doubled())]));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[0];
-    assert_eq!(placed.rows[0].height_tw, 610, "the interior row keeps the full rule extra");
+    assert_eq!(
+        placed.rows[0].height_tw, 610,
+        "the interior row keeps the full rule extra"
+    );
     let baselines: Vec<i32> = placed.rows[1].lines.iter().map(|l| l.baseline_tw).collect();
-    assert_eq!(baselines, vec![1820, 2420], "the intra-cell pitch keeps the full rule");
+    assert_eq!(
+        baselines,
+        vec![1820, 2420],
+        "the intra-cell pitch keeps the full rule"
+    );
     assert_eq!(
         placed.rows[1].height_tw, 1150,
         "the LAST row's trailing lead is (N-240) tw, once below the ink"

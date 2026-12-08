@@ -84,6 +84,22 @@
 //! corpus to `auto 240` single (byte-immune by census); the L-INK
 //! laws are again UNCHANGED - only the row arithmetic moved.
 
+//! RE-PIN (G3, law L-CELL-EXIT-LEAD, 8 Dec 2026,
+//! `TMP\g3\diag-c2\verbale.md` section 2.5): the fixture's cells
+//! resolve docDefaults `auto 276` and the table's LAST row now
+//! carries the reduced trailing lead `(N - 240)/20` pt = 36 tw
+//! (was the full extra 33 -> every nested last row's footprint and
+//! the pushed mark below it grow by 3), while the outer table exit
+//! DROPS the departing paragraph's auto extra (-33: net -30 where
+//! the departing line is the pushed mark, exact -33 in the
+//! collapsed path - the departing line there is the float's own
+//! last line, whose baseline never moves). Measured at 480 on the
+//! L2-047 bisection (the supplementary-tables cluster); the 276
+//! reading is the law's formula, unmeasured at this value. The
+//! L-INK laws are AGAIN unchanged - only the row arithmetic under
+//! them moved; the real acts' cells resolve `exact 206` (extra 0,
+//! lead 0 - immune by census).
+
 mod support;
 
 use engine::{Engine, EngineOptions};
@@ -252,7 +268,7 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1459, 1979, 2432],
+        vec![896, 949, 1459, 1982, 2402],
         "the pushed mark anchors below the float's ink: {:?}",
         baselines(&composed)
     );
@@ -273,7 +289,7 @@ fn the_float_ink_band_scales_with_the_width() {
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1459, 1989, 2442],
+        vec![896, 949, 1459, 1992, 2412],
         "the ink band scales with the filet width: {:?}",
         baselines(&composed)
     );
@@ -317,7 +333,7 @@ fn the_lower_filetless_float_wins_the_max() {
     let composed = fixture(&dir, &format!("{body}{}", para("AFTER")));
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 949, 1459, 1459, 1969, 1979, 2479, 2932],
+        vec![896, 949, 949, 1459, 1459, 1969, 1982, 2482, 2902],
         "the lowest ink wins: the higher float's band is inert: {:?}",
         baselines(&composed)
     );
@@ -341,7 +357,7 @@ fn collapsed_trailing_keeps_the_pile_path() {
     );
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1459, 1979],
+        vec![896, 949, 1459, 1946],
         "the collapsed path reads the band through the pile: {:?}",
         baselines(&composed)
     );
