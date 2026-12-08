@@ -271,13 +271,14 @@ fn parse_math_run(
                             // L-SCR-DOUBLESTRUCK: the run's own
                             // property container carries the `m:scr`
                             // script declaration - the one script the
-                            // law reads (double-struck). The children
-                            // stay counted like every benign
-                            // container.
+                            // law reads (double-struck). The container
+                            // stays counted under its name (R-16 L12:
+                            // every element seen is counted, never
+                            // silent) and its children keep the
+                            // benign-container law.
+                            context.note_skipped("m:rPr");
                             if !empty {
                                 double_struck |= parse_math_run_props(scanner, context)?;
-                            } else {
-                                context.note_skipped("m:rPr");
                             }
                         }
                         name if is_math_props(name) => {
