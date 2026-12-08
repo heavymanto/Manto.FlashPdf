@@ -498,15 +498,19 @@ pub fn assemble_document(
                 // slot stays blank, never the default fallback),
                 // the EVEN variants on a physical even page under
                 // the settings flag (blank when absent), the
-                // default ones everywhere else.
+                // default ones everywhere else. G3 (law
+                // L-HF-SLOT): the same selection decides the
+                // section's floating images below - one law, one
+                // helper.
                 let physical = (index + 1) as u32;
-                let (header_slot, footer_slot) = if first_of_section && section_hf.title_page {
-                    (&section_hf.first_header, &section_hf.first_footer)
-                } else if section_hf.even_headers && physical.is_multiple_of(2) {
-                    (&section_hf.even_header, &section_hf.even_footer)
-                } else {
-                    (&section_hf.header, &section_hf.footer)
-                };
+                let (header_slot, footer_slot) =
+                    match page_hf_variant(section_hf, first_of_section, physical) {
+                        HfSlotVariant::First => {
+                            (&section_hf.first_header, &section_hf.first_footer)
+                        }
+                        HfSlotVariant::Even => (&section_hf.even_header, &section_hf.even_footer),
+                        HfSlotVariant::Default => (&section_hf.header, &section_hf.footer),
+                    };
                 // C3a: the hf lines DO NOT number. The measured law
                 // turned out contradictory on the two carrier
                 // shapes - LibreOffice numbers the header and
@@ -939,12 +943,22 @@ pub fn assemble_document(
                         floating: true,
                         behind_doc: img.position.behind_doc,
                     })
-                    // T28x-g: the section's header floats render on
-                    // every page of the section, page-absolute.
+                    // T28x-g: the section's header floats render
+                    // page-absolute. G3 (law L-HF-SLOT): only the
+                    // ones of THIS page's slot variant - the text's
+                    // own T28d selection (a FIRST logo renders only
+                    // on the section's first page under `titlePg`,
+                    // never without it).
                     .chain(hf.get(page.section).into_iter().flat_map(|section_hf| {
+                        let variant = page_hf_variant(
+                            section_hf,
+                            page_in_section[index] == 0,
+                            (index + 1) as u32,
+                        );
                         section_hf
                             .floating_images
                             .iter()
+                            .filter(move |img| img.variant == variant)
                             .map(|img| pdf_out::RenderImage {
                                 image: img.image_index,
                                 x_tw: mantoconvert_units::Twips::new(img.x_tw),
@@ -3313,6 +3327,7 @@ pub(crate) fn compose_document(
         let mut section_floats: Vec<HfFloatingImage> = Vec::new();
         let mut section_textboxes: Vec<HfPartTextbox> = Vec::new();
         let header = hf_slot(
+            HfSlotVariant::Default,
             HfKind::Header,
             header_name,
             section_index,
@@ -3329,6 +3344,7 @@ pub(crate) fn compose_document(
             &mut section_textboxes,
         )?;
         let footer = hf_slot(
+            HfSlotVariant::Default,
             HfKind::Footer,
             footer_name,
             section_index,
@@ -3345,6 +3361,7 @@ pub(crate) fn compose_document(
             &mut section_textboxes,
         )?;
         let first_header = hf_slot(
+            HfSlotVariant::First,
             HfKind::Header,
             first_header_name,
             section_index,
@@ -3361,6 +3378,7 @@ pub(crate) fn compose_document(
             &mut section_textboxes,
         )?;
         let first_footer = hf_slot(
+            HfSlotVariant::First,
             HfKind::Footer,
             first_footer_name,
             section_index,
@@ -3377,6 +3395,7 @@ pub(crate) fn compose_document(
             &mut section_textboxes,
         )?;
         let even_header = hf_slot(
+            HfSlotVariant::Even,
             HfKind::Header,
             even_header_name,
             section_index,
@@ -3393,6 +3412,7 @@ pub(crate) fn compose_document(
             &mut section_textboxes,
         )?;
         let even_footer = hf_slot(
+            HfSlotVariant::Even,
             HfKind::Footer,
             even_footer_name,
             section_index,
@@ -3424,10 +3444,12 @@ pub(crate) fn compose_document(
             even_footer_top_tw: slot_clamp(&even_footer),
             even_active: document.even_and_odd_headers,
         };
-        // T28x-g: the section's floating images - the merged,
+        // T28x-g: the section's floating images - the
         // deduplicated union of the six slots (a part composed for
         // two slots lands twice; the same coordinates mean the same
-        // image).
+        // image). G3 (law L-HF-SLOT): the variant joins the key -
+        // the same logo in the FIRST and the DEFAULT slot renders
+        // on disjoint page sets, both stay.
         let mut seen = std::collections::HashSet::new();
         section_floats.retain(|image| {
             seen.insert((
@@ -3437,6 +3459,7 @@ pub(crate) fn compose_document(
                 image.width_tw,
                 image.height_tw,
                 image.behind_doc,
+                image.variant,
             ))
         });
         // DOCX-NEW causa 3c: the part textboxes merge across the
@@ -3598,6 +3621,41 @@ pub struct HfFloatingImage {
     pub height_tw: i32,
     /// Whether the anchor is behind the document text (Z-order).
     pub behind_doc: bool,
+    /// Which slot variant the anchor's part composes for (G3, law
+    /// L-HF-SLOT): the image renders only on the pages that carry
+    /// that variant - a FIRST reference without `w:titlePg` never
+    /// renders, with it only on the section's first page.
+    pub variant: HfSlotVariant,
+}
+
+/// Which slot variant a header/footer part composes for (G3, law
+/// L-HF-SLOT, verbale `TMP\g3\diag-img\verbale.md`): the images a
+/// part places follow the SAME per-page slot selection as its text
+/// (the T28d laws HF-L1/HF-L2) - a FIRST reference renders only on
+/// the section's first page under `w:titlePg` (inert without it),
+/// an EVEN one only on the physical even pages under the settings
+/// flag, the DEFAULT one everywhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HfSlotVariant {
+    Default,
+    First,
+    Even,
+}
+
+/// The slot variant one page carries (G3, law L-HF-SLOT): the
+/// text's own T28d selection - the FIRST pair on the section's
+/// first page under `w:titlePg` (a missing first slot stays
+/// blank, never the default fallback), the EVEN pair on a
+/// physical even page under the settings flag, the default pair
+/// everywhere else.
+fn page_hf_variant(section_hf: &SectionHf, first_of_section: bool, physical: u32) -> HfSlotVariant {
+    if first_of_section && section_hf.title_page {
+        HfSlotVariant::First
+    } else if section_hf.even_headers && physical.is_multiple_of(2) {
+        HfSlotVariant::Even
+    } else {
+        HfSlotVariant::Default
+    }
 }
 
 /// One VML textbox placed by a header/footer part (DOCX-NEW causa
@@ -3660,12 +3718,13 @@ pub struct SectionHf {
     /// one.
     pub footer: HfSlot,
     /// The anchored (wrapNone) images of the section's header parts
-    /// (T28x-g, measured law): page-absolute coordinates, rendered
-    /// on every page of the section. The list is the merged,
-    /// deduplicated union of the slots - a first/even variant
-    /// carrying a DIFFERENT floating logo than its default twin
-    /// would over-render (declared lacuna, zero instances in the
-    /// measured documents).
+    /// (T28x-g, measured law; G3 law L-HF-SLOT): page-absolute
+    /// coordinates, each rendered only on the pages that carry its
+    /// slot variant - the images follow the SAME per-page selection
+    /// as the text (a FIRST logo never leaks past the section's
+    /// first page). The list is the deduplicated union per variant:
+    /// two slots landing the same image at the same place on the
+    /// SAME variant render once.
     pub floating_images: Vec<HfFloatingImage>,
     /// The VML textboxes of the section's header/footer parts
     /// (DOCX-NEW causa 3c, law L-HFTXBX): page-absolute coordinates,
@@ -4320,6 +4379,7 @@ fn compose_note_flow(
 #[allow(clippy::too_many_arguments)] // the composition consumes the
 // walk services one by one, like `compose_hf_lines` below.
 fn hf_slot(
+    variant: HfSlotVariant,
     kind: HfKind,
     part_name: Option<&str>,
     section_index: usize,
@@ -4362,7 +4422,13 @@ fn hf_slot(
             package,
             images,
         )?;
-        floats.extend(part_floats);
+        // G3 (law L-HF-SLOT): the floats carry the variant they
+        // compose for - the assembly renders them only on the
+        // pages that carry this slot.
+        for mut image in part_floats {
+            image.variant = variant;
+            floats.push(image);
+        }
         textboxes.extend(part_textboxes);
         return Ok(HfSlot::Static(lines));
     }
@@ -4397,8 +4463,12 @@ fn hf_slot(
     // T28x-g: the floats are page-independent (absolute
     // coordinates) - the representative's copy is the one that
     // renders on every page. DOCX-NEW causa 3c: the part textboxes
-    // follow the same law.
-    floats.extend(part_floats);
+    // follow the same law. G3 (law L-HF-SLOT): the floats carry
+    // the variant they compose for.
+    for mut image in part_floats {
+        image.variant = variant;
+        floats.push(image);
+    }
     textboxes.extend(part_textboxes);
     Ok(HfSlot::PerPage(PerPageHf {
         part: name.to_owned(),
@@ -4953,6 +5023,10 @@ fn compose_hf_lines(
     // walk, one (rhythm, image, v-offset) per anchor - the y resolves
     // after the stack placement knows every paragraph's top.
     let mut floats_pending: Vec<(usize, HfFloatingImage, i32)> = Vec::new();
+    // G3 (law L-HF-PAGEREL): the page-relative V anchors - the y is
+    // final at collection (the absolute page-top coordinate), no
+    // rhythm resolution.
+    let mut floats_page: Vec<HfFloatingImage> = Vec::new();
     // DOCX-NEW causa 3c (law L-HFTXBX): the VML textboxes collected
     // during the walk, one (rhythm, box, v-offset) per anchor - the y
     // resolves on the anchor paragraph's top like the floats'.
@@ -5183,24 +5257,40 @@ fn compose_hf_lines(
                     continue;
                 }
                 if let WrapKind::Floating(position) = &image_ref.wrap {
-                    // The measured law (header only): H = left
-                    // margin + offset (align left reads as zero).
-                    // DOCX-NEW causa 5 (law L-HFANCHOR extension,
-                    // measured on the L0-01 golden at the tenth: H
-                    // = filo 1134 + 460 = 79.7 pt): a
-                    // `relativeFrom="column"` H reads the same - the
-                    // part's text column is the page left margin
-                    // (single-column approximation; the L0-01
-                    // probe). ANY wrap renders as floating here (the
-                    // wrap never engages in an anchor-only part;
+                    // The measured laws, one per axis. H: the left
+                    // margin plus the offset (align left reads as
+                    // zero) - DOCX-NEW causa 5 (law L-HFANCHOR
+                    // extension, measured on the L0-01 golden at
+                    // the tenth: H = filo 1134 + 460 = 79.7 pt): a
+                    // `relativeFrom="column"` H reads the same -
+                    // the part's text column is the page left
+                    // margin (single-column approximation; the
+                    // L0-01 probe). G3 (law L-HF-PAGEREL): a
+                    // `relativeFrom="page"` H places at the
+                    // absolute page coordinate, in a header AND a
+                    // footer (L5-227: H page/6336030 -> x0
+                    // 498,9 pt). V: the paragraph law (header
+                    // only, T28x-g) or - G3, law L-HF-PAGEREL -
+                    // the absolute page-top coordinate of a
+                    // `relativeFrom="page"` V, in a header AND a
+                    // footer (L4-088: V page/385445 -> 30,30 pt
+                    // from the page top; L5-227: the footer twin).
+                    // ANY wrap renders as floating here (the wrap
+                    // never engages in an anchor-only part;
                     // wrap-around-text is a declared lacuna) - the
                     // wrap kind is data since the parse stopped
-                    // rejecting it. V stays the paragraph law.
-                    let measured = kind == HfKind::Header
-                        && matches!(
-                            position.horizontal.relative_from,
-                            RelativeFrom::Margin | RelativeFrom::Column
-                        )
+                    // rejecting it. The unmeasured combinations (a
+                    // footer's margin H, a footer's paragraph V, a
+                    // paragraph H) keep the honest reason below.
+                    let h_base = match position.horizontal.relative_from {
+                        RelativeFrom::Page => Some(0),
+                        RelativeFrom::Margin | RelativeFrom::Column if kind == HfKind::Header => {
+                            Some(page.margins.left.get())
+                        }
+                        _ => None,
+                    };
+                    let v_page = matches!(position.vertical.relative_from, RelativeFrom::Page);
+                    let v_paragraph = kind == HfKind::Header
                         && matches!(position.vertical.relative_from, RelativeFrom::Paragraph);
                     let h_offset = match &position.horizontal.pos_or_align {
                         PosOrAlign::Offset(tw) => Some(*tw),
@@ -5212,26 +5302,35 @@ fn compose_hf_lines(
                         _ => None,
                     };
                     // The measured placement, when every condition
-                    // of the law holds.
-                    let placement = match (measured, h_offset, v_offset) {
-                        (true, Some(h_off), Some(v_off)) => Some((h_off, v_off)),
+                    // of the law holds: the x base, the H offset
+                    // and the V offset, with a measured V origin.
+                    let placement = match (h_base, h_offset, v_offset) {
+                        (Some(base), Some(h_off), Some(v_off)) if v_page || v_paragraph => {
+                            Some((base + h_off, v_off, v_page))
+                        }
                         _ => None,
                     };
-                    if let Some((h_off, v_off)) = placement {
+                    if let Some((x_tw, v_off, v_page)) = placement {
                         match images.intern(package, &image_ref.part, name, fallback_reasons)? {
                             Some(index) => {
-                                floats_pending.push((
-                                    rhythm_index,
-                                    HfFloatingImage {
-                                        image_index: index,
-                                        x_tw: page.margins.left.get() + h_off,
-                                        y_tw: 0,
-                                        width_tw: emu_to_twips(position.extent_cx),
-                                        height_tw: emu_to_twips(position.extent_cy),
-                                        behind_doc: position.behind_doc,
-                                    },
-                                    v_off,
-                                ));
+                                let image = HfFloatingImage {
+                                    image_index: index,
+                                    x_tw,
+                                    // G3 (law L-HF-PAGEREL): a
+                                    // page-relative V is final
+                                    // here - the anchor paragraph
+                                    // never moves it.
+                                    y_tw: if v_page { v_off } else { 0 },
+                                    width_tw: emu_to_twips(position.extent_cx),
+                                    height_tw: emu_to_twips(position.extent_cy),
+                                    behind_doc: position.behind_doc,
+                                    variant: HfSlotVariant::Default,
+                                };
+                                if v_page {
+                                    floats_page.push(image);
+                                } else {
+                                    floats_pending.push((rhythm_index, image, v_off));
+                                }
                                 // The anchor does not consume a
                                 // line; a paragraph whose only
                                 // content is anchors still needs
@@ -5555,13 +5654,20 @@ fn compose_hf_lines(
     }
     Ok((
         placed,
-        floats_pending
-            .into_iter()
-            .filter_map(|(rhythm, mut image, v_off)| {
-                image.y_tw = rhythm_top[rhythm]? + v_off;
-                Some(image)
-            })
-            .collect(),
+        {
+            // G3 (law L-HF-PAGEREL): the page-relative anchors join
+            // as-is - their y never read the rhythm.
+            let mut floats = floats_page;
+            floats.extend(
+                floats_pending
+                    .into_iter()
+                    .filter_map(|(rhythm, mut image, v_off)| {
+                        image.y_tw = rhythm_top[rhythm]? + v_off;
+                        Some(image)
+                    }),
+            );
+            floats
+        },
         textboxes_pending
             .into_iter()
             .filter_map(|(rhythm, mut textbox, v_off)| {

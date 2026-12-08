@@ -117,10 +117,7 @@ fn inline_run() -> String {
             r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
             r#"</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#,
         ),
-        CX,
-        CY,
-        CX,
-        CY,
+        CX, CY, CX, CY,
     )
 }
 
@@ -169,8 +166,7 @@ fn sectpr(default: bool, title_pg: bool) -> String {
             r#"<w:pgMar w:top="1440" w:right="720" w:bottom="1440" w:left="720""#,
             r#" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"#,
         ),
-        default_ref,
-        title,
+        default_ref, title,
     )
 }
 
@@ -189,10 +185,8 @@ fn compose_fixture(
     let mut spec = DocxSpec::a4(&body)
         .with_styles(&styles())
         .with_sectpr(&sectpr(default_runs.is_some(), title_pg));
-    spec.hf_parts.push((
-        "word/header1.xml".to_string(),
-        header_xml(first_runs),
-    ));
+    spec.hf_parts
+        .push(("word/header1.xml".to_string(), header_xml(first_runs)));
     spec.header_refs.push("header1.xml".to_string());
     spec.part_rels
         .push(("word/header1.xml".to_string(), header_rels()));

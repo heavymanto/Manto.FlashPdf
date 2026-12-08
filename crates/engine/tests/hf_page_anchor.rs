@@ -14,8 +14,8 @@
 // <https://www.gnu.org/licenses/>.
 
 //! L1 tests of the PAGE-relative anchor inside a header/footer
-//! part (G3, law L-HF-PAGEREL, verbale `TMP\g3\diag-img\verbale.md`
-//! - the carriers L4-088, L5-227, L4-118 close the `M1_img`
+//! part (G3, law L-HF-PAGEREL, verbale `TMP\g3\diag-img\verbale.md`,
+//! where the carriers L4-088, L5-227 and L4-118 close the `M1_img`
 //! channel with it): an axis with `relativeFrom="page"` places at
 //! the ABSOLUTE page coordinate - `x0 = posOffset_H`,
 //! `y_top = posOffset_V` from the page border, dimensions =
@@ -92,15 +92,7 @@ fn anchor_run(
             r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>"#,
             r#"</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#,
         ),
-        h_rel,
-        h_off_emu,
-        v_rel,
-        v_off_emu,
-        cx,
-        cy,
-        wrap,
-        cx,
-        cy,
+        h_rel, h_off_emu, v_rel, v_off_emu, cx, cy, wrap, cx, cy,
     )
 }
 
@@ -250,7 +242,15 @@ fn header_page_relative_v_anchors_at_the_page_top() {
     let composed = compose_fixture(
         &dir,
         false,
-        &anchor_run("margin", 0, "page", 385445, "<wp:wrapNone/>", 6120130, 810260),
+        &anchor_run(
+            "margin",
+            0,
+            "page",
+            385445,
+            "<wp:wrapNone/>",
+            6120130,
+            810260,
+        ),
     );
     assert_eq!(
         composed.decision,
