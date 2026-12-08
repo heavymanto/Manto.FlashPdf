@@ -3444,9 +3444,21 @@ pub(crate) fn compose_document(
         // lifted clamp, a blank first slot stays lifted), the EVEN
         // pair on physical even pages under the flag (the layout
         // owns that half of the law).
+        // L-SECTFIRST (G3, the hf/txbx verbale B3): the first-page
+        // variants activate only on a page the section OPENS
+        // through the document start or a nextPage break - the
+        // document's first section always honors `titlePg` (a
+        // `continuous` declaration on it is inert, the real L4-161
+        // shape), every other continuous section never does (not
+        // even when its content starts at a page top or a hard
+        // break opens a page inside it - the t2 artifact: the D
+        // pages after the hard break carry D's DEFAULT).
+        let effective_title_page = section.title_page
+            && (section_index == 0
+                || section.break_kind != docx_model::SectionBreakKind::Continuous);
         sections[section_index].header_extent_bottom_tw = slot_clamp(&header);
         sections[section_index].footer_extent_top_tw = slot_clamp(&footer);
-        sections[section_index].title_page = section.title_page;
+        sections[section_index].title_page = effective_title_page;
         sections[section_index].hf_variants = layout::HfVariantClamps {
             first_header_bottom_tw: slot_clamp(&first_header),
             first_footer_top_tw: slot_clamp(&first_footer),
@@ -3482,7 +3494,10 @@ pub(crate) fn compose_document(
             ))
         });
         hf.push(SectionHf {
-            title_page: section.title_page,
+            // L-SECTFIRST: the effective reading (see the frame
+            // assignment above) - a continuous section never
+            // activates its first slot.
+            title_page: effective_title_page,
             even_headers: document.even_and_odd_headers,
             header,
             footer,

@@ -127,7 +127,10 @@ fn sectpr(first: Option<&str>, default: &str, kind: &str, title_pg: bool) -> Str
             ),
             first, default,
         ),
-        None => format!(r#"<w:headerReference w:type="default" r:id="{}"/>"#, default),
+        None => format!(
+            r#"<w:headerReference w:type="default" r:id="{}"/>"#,
+            default
+        ),
     };
     format!(
         concat!(
@@ -162,15 +165,14 @@ fn closing_para(text: &str, sectpr: &str) -> String {
 /// The hard-break paragraph of section D: the break closes p3, the
 /// trailing text opens p4.
 fn break_para() -> String {
-    format!(
-        concat!(
-            r#"<w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/>"#,
-            r#"<w:rPr><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:pPr>"#,
-            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
-            r#"<w:t>prima</w:t><w:br w:type="page"/><w:t>dopo</w:t></w:r></w:p>"#,
-        ),
+    concat!(
+        r#"<w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/>"#,
+        r#"<w:rPr><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:pPr>"#,
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+        r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+        r#"<w:t>prima</w:t><w:br w:type="page"/><w:t>dopo</w:t></w:r></w:p>"#,
     )
+    .to_string()
 }
 
 fn spec() -> DocxSpec {
@@ -230,7 +232,11 @@ fn the_first_slot_and_the_page_style_follow_the_explicit_boundaries() {
     let dir = TempDir::new("sectfirst");
     let composed = compose(&dir);
     let pages = &composed.document.pages;
-    assert_eq!(pages.len(), 4, "four pages: 70 lines each, D's break opens p4");
+    assert_eq!(
+        pages.len(),
+        4,
+        "four pages: 70 lines each, D's break opens p4"
+    );
     // p1: the document start opens it with A - A's titlePg is
     // honored (the continuous declaration on the FIRST section is
     // inert), so the FIRST header renders.

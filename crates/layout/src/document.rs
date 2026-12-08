@@ -1070,25 +1070,30 @@ fn retract_table_rows(current: &mut Vec<Placed>, table: usize) {
 /// endnote lines placed in flow route to their own output and the
 /// footnote area (with its separator) lays bottom-anchored on the
 /// page of the surviving references.
-// N2-4: the page_section pair (who opened the page, who is live
+// N2-4: the page_section state (who opened the page, who is live
 // now) is one law (L-WT5), not two parameters of design.
+// L-SECTFIRST (G3): page_section is the section whose PAGE STYLE an
+// EXPLICIT boundary established (the document start, a nextPage
+// section break, a hard page break, a pageBreakBefore) - a natural
+// boundary NEVER changes it and a continuous section never claims
+// it. The explicit callers update the state after their close; the
+// natural fit-failure closes leave it alone (the next page inherits
+// the closing page's style).
 #[allow(clippy::too_many_arguments)]
 fn close_page(
     pages: &mut Vec<Page>,
     current: &mut Vec<Placed>,
     page_section: &mut usize,
-    live_section: usize,
     doc: &Document,
     first_page_of_section: &mut bool,
     column: &mut ColumnCursor,
     notes: &mut NoteState,
 ) {
     // N2-4 (law L-WT5): the page being closed belongs to the
-    // section that OPENED it (`page_section`) - a mid-page
-    // continuous section never claims it - and the page that opens
-    // next belongs to the live section.
+    // section whose page style is live (`page_section`) - a
+    // mid-page continuous section never claims it - and L-SECTFIRST
+    // extends the same reading to every natural boundary.
     let section = *page_section;
-    *page_section = live_section;
     if current.is_empty() {
         return;
     }
@@ -2752,22 +2757,27 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                     // Section change (R-12 D9: nextPage default).
                     if li == 0 && current_section != para.section {
-                        // N2-4 (laws L-WT1..L-WT5): a section whose
-                        // own break kind is `continuous` keeps the
-                        // flow on the page the previous section
-                        // opened. The columns restart from the
-                        // current content bottom (L-WT2: the column
-                        // cursor resets with the bottom as its top
-                        // override - the first line anchors there
-                        // through the natural R-04 boundary, the two
-                        // readings coincide); the page is NOT its
-                        // first page (L-WT5: the opening section
-                        // keeps the header/footer - the page_section
-                        // variable below); the natural boundary with
-                        // the previous unit stays. A mid-page
-                        // `continuous` on an EMPTY page falls
-                        // through to the next-page branch (nothing
-                        // to continue: the fresh page top).
+                        // N2-4 (laws L-WT1..L-WT5) + L-SECTFIRST: a
+                        // section whose own break kind is
+                        // `continuous` keeps the flow on the page the
+                        // previous section opened AND never claims
+                        // the page style (not at its start, not at
+                        // the natural boundaries that follow - only
+                        // an explicit break switches it). The columns
+                        // restart from the current content bottom
+                        // (L-WT2: the column cursor resets with the
+                        // bottom as its top override - the first line
+                        // anchors there through the natural R-04
+                        // boundary, the two readings coincide); the
+                        // page is NOT its first page (L-WT5: the
+                        // opening section keeps the header/footer -
+                        // the page_section state); the natural
+                        // boundary with the previous unit stays. A
+                        // mid-page `continuous` on an EMPTY page
+                        // falls through to the next-page branch
+                        // (nothing to continue: the fresh page top;
+                        // the page style stays the previous one's -
+                        // L-SECTFIRST, the sonda v2).
                         let continuous_bottom = if doc.sections[para.section].break_kind
                             == docx_model::SectionBreakKind::Continuous
                             && !current.is_empty()
@@ -2790,12 +2800,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &mut pages,
                                 &mut current,
                                 &mut page_section,
-                                current_section,
                                 doc,
                                 &mut first_page_of_section,
                                 &mut column,
                                 &mut notes,
                             );
+                            // L-SECTFIRST: the nextPage break is an
+                            // EXPLICIT boundary - the next page
+                            // carries the new section's style.
+                            page_section = current_section;
                             first_page_of_section = true;
                             last = None;
                         }
@@ -2809,12 +2822,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             &mut pages,
                             &mut current,
                             &mut page_section,
-                            current_section,
                             doc,
                             &mut first_page_of_section,
                             &mut column,
                             &mut notes,
                         );
+                        // L-SECTFIRST: the hard break is an EXPLICIT
+                        // boundary - the next page carries the style
+                        // of the section live at the break.
+                        page_section = current_section;
                         last = None;
                     }
 
@@ -2830,12 +2846,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             &mut pages,
                             &mut current,
                             &mut page_section,
-                            current_section,
                             doc,
                             &mut first_page_of_section,
                             &mut column,
                             &mut notes,
                         );
+                        // L-SECTFIRST: the pageBreakBefore is an
+                        // EXPLICIT boundary.
+                        page_section = current_section;
                         last = None;
                     }
 
@@ -3487,7 +3505,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         &mut pages,
                         &mut current,
                         &mut page_section,
-                        current_section,
                         doc,
                         &mut first_page_of_section,
                         &mut column,
@@ -3514,9 +3531,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // N2-4: the table follows the section's own
                     // break kind - a continuous section keeps the
                     // flow on the open page (L-WT1/L-WT2), a
-                    // next-page one breaks (the assignment comes
-                    // first so the closing page hands over to the
-                    // live section, the page_section law L-WT5).
+                    // next-page one breaks (L-SECTFIRST: only the
+                    // explicit boundary hands the page style over,
+                    // after the close).
                     let continuous_bottom = if doc.sections[table.section].break_kind
                         == docx_model::SectionBreakKind::Continuous
                         && !current.is_empty()
@@ -3539,12 +3556,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             &mut pages,
                             &mut current,
                             &mut page_section,
-                            current_section,
                             doc,
                             &mut first_page_of_section,
                             &mut column,
                             &mut notes,
                         );
+                        // L-SECTFIRST: the nextPage break is an
+                        // EXPLICIT boundary.
+                        page_section = current_section;
                         first_page_of_section = true;
                         last = None;
                     }
@@ -3558,12 +3577,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         &mut pages,
                         &mut current,
                         &mut page_section,
-                        current_section,
                         doc,
                         &mut first_page_of_section,
                         &mut column,
                         &mut notes,
                     );
+                    // L-SECTFIRST: the hard break is an EXPLICIT
+                    // boundary.
+                    page_section = current_section;
                     last = None;
                 }
 
@@ -3947,7 +3968,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 &mut pages,
                                 &mut current,
                                 &mut page_section,
-                                current_section,
                                 doc,
                                 &mut first_page_of_section,
                                 &mut column,
@@ -4052,7 +4072,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         &mut pages,
                                         &mut current,
                                         &mut page_section,
-                                        current_section,
                                         doc,
                                         &mut first_page_of_section,
                                         &mut column,
@@ -4268,7 +4287,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         &mut pages,
                                         &mut current,
                                         &mut page_section,
-                                        current_section,
                                         doc,
                                         &mut first_page_of_section,
                                         &mut column,
@@ -4340,7 +4358,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         &mut pages,
                                         &mut current,
                                         &mut page_section,
-                                        current_section,
                                         doc,
                                         &mut first_page_of_section,
                                         &mut column,
@@ -4431,12 +4448,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 &mut pages,
                 &mut current,
                 &mut page_section,
-                current_section,
                 doc,
                 &mut first_page_of_section,
                 &mut column,
                 &mut notes,
             );
+            // L-SECTFIRST: the hard break is an EXPLICIT boundary -
+            // the endnote walk closes it with the live section.
+            page_section = current_section;
             last = None;
         }
 
@@ -4523,7 +4542,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 &mut pages,
                 &mut current,
                 &mut page_section,
-                current_section,
                 doc,
                 &mut first_page_of_section,
                 &mut column,
@@ -4536,7 +4554,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         &mut pages,
         &mut current,
         &mut page_section,
-        current_section,
         doc,
         &mut first_page_of_section,
         &mut column,
