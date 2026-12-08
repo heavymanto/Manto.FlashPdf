@@ -738,6 +738,16 @@ impl Styles {
             .map(|numbering| numbering.num_id)
     }
 
+    /// G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): whether
+    /// `style_id` names a style the document's styles.xml DEFINES.
+    /// The closure precomputes every referenced style, so a
+    /// defined id is always here. The hf numbering predicate reads
+    /// the DEFINITION, not the reference: a dangling `Footer`
+    /// reference numbers, a defined one does not (sonde B2/B3).
+    pub fn style_defined(&self, style_id: &str) -> bool {
+        self.entries.contains_key(style_id)
+    }
+
     /// The style entry a paragraph resolves through: its pStyle
     /// when known, else the default of the type (D2 - an unknown
     /// reference resolves as if absent).

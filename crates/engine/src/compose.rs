@@ -423,6 +423,44 @@ fn line_number_run(
     }))
 }
 
+/// G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): whether a
+/// part paragraph's lines join the hf numbering - every paragraph
+/// unless its pStyle names a DEFINED style of styleId
+/// `Footer`/`Header`, the built-in pair LibreOffice excludes (the
+/// L4-148 baseline, sonde J/B3). A dangling reference is
+/// conservatively out (the sonde A2/B2 contradiction, zero
+/// instances in the park); a paragraph without a pStyle numbers
+/// (sonde E1, the L6-235 header).
+fn hf_paragraph_numbers(style_id: Option<&str>, styles: &Styles) -> bool {
+    match style_id {
+        None => true,
+        Some(id) => styles.style_defined(id) && id != "Footer" && id != "Header",
+    }
+}
+
+/// The font a line's number shapes on (C3a, law L-LN6): a line
+/// without runs - the pilcrow of an empty paragraph - inherits
+/// within its group, the previous line's first run first, the next
+/// one when none precedes.
+fn inherit_line_fonts(slots: &mut [Option<(usize, f64)>]) {
+    let mut last = None;
+    for slot in slots.iter_mut() {
+        if slot.is_some() {
+            last = *slot;
+        } else {
+            *slot = last;
+        }
+    }
+    let mut next = None;
+    for slot in slots.iter_mut().rev() {
+        if slot.is_some() {
+            next = *slot;
+        } else {
+            *slot = next;
+        }
+    }
+}
+
 /// The assembly walks every pipeline product at once - the pages,
 /// the composed lines, the tables, the parts - and each parameter
 /// is a distinct pipeline lane (the T17e/T22e precedent).
@@ -475,6 +513,11 @@ pub fn assemble_document(
     // tables after the walk (the ToUnicode and `/W` entries the
     // text channel reads).
     let mut body_counter: u64 = 0;
+    // G3 (law L-LN3-bis): the hf counter - its own, one per
+    // document, continuous across the pages and sections,
+    // independent of the body's, scanning each page's header lines
+    // first and its footer lines then.
+    let mut hf_counter: u64 = 0;
     let mut digit_notes: Vec<DigitNote> = Vec::new();
     // C3a: the digits shape through the context's shaper. A
     // context with no shaper serves only sections without a
@@ -548,16 +591,15 @@ pub fn assemble_document(
                         HfSlotVariant::Even => (&section_hf.even_header, &section_hf.even_footer),
                         HfSlotVariant::Default => (&section_hf.header, &section_hf.footer),
                     };
-                // C3a: the hf lines DO NOT number. The measured law
-                // turned out contradictory on the two carrier
-                // shapes - LibreOffice numbers the header and
-                // footer lines of L6-235 (1..3 and 4..5, one per
-                // page) but leaves L4-148's page-number footer
-                // unnumbered, with no discriminating structure
-                // found between them. The body count (which matches
-                // the golden on all 13 carriers) is the law; the hf
-                // numbering is a declared lacuna (follow-up
-                // registered, `L-LN3-confutata` in the verbale).
+                // G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md`
+                // §5): the hf lines NUMBER - the C3a
+                // `L-LN3-confutata` lacuna closed by the
+                // discriminant the verbale measured. The counter is
+                // the hf's own (one per document, continuous,
+                // independent of the body's), and the paragraph's
+                // `numbered` flag - computed where the part
+                // composed, the pStyle discriminant - decides
+                // which lines join it.
                 for slot in [header_slot, footer_slot] {
                     let hf_lines: &[HfLine] = match slot {
                         HfSlot::Static(lines) => lines,
@@ -567,14 +609,23 @@ pub fn assemble_document(
                             .map(|lines| lines.as_slice())
                             .unwrap_or(&[]),
                     };
-                    for hf_line in hf_lines {
+                    // The number's font follows the body's own
+                    // inheritance law (L-LN6) within the part: a
+                    // pilcrow line takes the previous line's first
+                    // run, the next one when none precedes.
+                    let mut line_fonts: Vec<Option<(usize, f64)>> = hf_lines
+                        .iter()
+                        .map(|line| line.line.runs.first().map(|run| (run.font, run.size_pt)))
+                        .collect();
+                    inherit_line_fonts(&mut line_fonts);
+                    for (hf_line, font) in hf_lines.iter().zip(line_fonts) {
                         // The hf lines refine first (the
                         // reference paints them before the body
                         // - a footer cluster can define the
                         // label the body's naked uses then
                         // mismatch, the tec-05 law).
                         let extra = race.refine(&hf_line.line, |font| font);
-                        lines.push(RenderLine {
+                        let mut render_line = RenderLine {
                             rotated: false,
                             baseline_tw: mantoconvert_units::Twips::new(hf_line.baseline_tw),
                             // T27b: the parts keep the T20b/T27a
@@ -595,7 +646,32 @@ pub fn assemble_document(
                                 hf_line.box_left_tw,
                                 hf_line.box_width_tw,
                             ),
-                        });
+                        };
+                        if let (Some(numbering), Some(shaper)) = (numbering, number_shaper)
+                            && hf_line.numbered
+                        {
+                            hf_counter += 1;
+                            let number = if hf_counter.is_multiple_of(numbering.count_by as u64) {
+                                match font {
+                                    Some((font, size_pt)) => line_number_run(
+                                        shaper,
+                                        hf_counter,
+                                        font,
+                                        size_pt,
+                                        &fonts,
+                                        number_right_tw,
+                                        &mut digit_notes,
+                                    )?,
+                                    None => None,
+                                }
+                            } else {
+                                None
+                            };
+                            if let Some(run) = number {
+                                render_line.runs.push(run);
+                            }
+                        }
+                        lines.push(render_line);
                     }
                 }
             }
@@ -636,22 +712,7 @@ pub fn assemble_document(
                     line_fonts.push(composed.runs.first().map(|run| (run.font, run.size_pt)));
                 }
                 let mut inherited = line_fonts;
-                let mut last = None;
-                for slot in inherited.iter_mut() {
-                    if slot.is_some() {
-                        last = *slot;
-                    } else {
-                        *slot = last;
-                    }
-                }
-                let mut next = None;
-                for slot in inherited.iter_mut().rev() {
-                    if slot.is_some() {
-                        next = *slot;
-                    } else {
-                        *slot = next;
-                    }
-                }
+                inherit_line_fonts(&mut inherited);
                 for (_placed, font) in page.lines.iter().zip(inherited) {
                     body_counter += 1;
                     let number = if body_counter.is_multiple_of(numbering.count_by as u64) {
@@ -1915,6 +1976,12 @@ pub struct HfLine {
     /// (the extent bottom), footer `page height - w:footer -
     /// (A + D)` (the extent top) - law L5.
     pub clamp_tw: i32,
+    /// G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): whether
+    /// this line joins the hf numbering - every part paragraph's
+    /// line unless its pStyle names a DEFINED style of styleId
+    /// `Footer`/`Header` (the built-in pair LibreOffice excludes;
+    /// table lines stay out, an unmeasured shape).
+    pub numbered: bool,
 }
 
 /// One composed table (T17c, I-08 amendment - ratifica differita
@@ -5463,6 +5530,10 @@ fn compose_hf_lines(
         after_tw: i32,
         before_tw: i32,
         border: Option<BorderBottom>,
+        /// G3 (law L-LN3-bis): whether this paragraph's lines join
+        /// the hf numbering (the pStyle discriminant, computed
+        /// once here where the styles closure is at hand).
+        numbered: bool,
     }
     let mut rhythms: Vec<ParaRhythm> = Vec::new();
     // The lines of the whole part, in document order, with the
@@ -5615,6 +5686,10 @@ fn compose_hf_lines(
                         after_tw: 0,
                         before_tw: 0,
                         border: None,
+                        // A table group's cell lines stay out of the
+                        // hf numbering (an unmeasured shape, zero
+                        // instances in the park).
+                        numbered: false,
                     });
                     stack.push(StackUnit::Table(HfTableGroup {
                         rhythm: rhythm_index,
@@ -5638,6 +5713,12 @@ fn compose_hf_lines(
             _ => continue,
         };
         let resolved = styles.resolve_paragraph(paragraph);
+        // G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): this
+        // paragraph's lines join the hf numbering unless its pStyle
+        // names a DEFINED style of styleId `Footer`/`Header` (the
+        // built-in pair LibreOffice excludes; dangling is
+        // conservatively out, zero instances).
+        let numbered = hf_paragraph_numbers(paragraph.style_id.as_deref(), styles);
         // T22a: the header/footer threads wrap at the full filo.
         let (filo_tw, filo_pt) = filo(section);
         let thread = thread(&resolved, filo_tw, filo_pt);
@@ -5647,6 +5728,7 @@ fn compose_hf_lines(
             after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
             before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
             border: resolved.border_bottom.clone(),
+            numbered,
         });
         // DOCX-NEW causa 16 (law L-PARTTBLFLOAT): this paragraph is
         // the ANCHOR of every float table declared before it - the
@@ -6104,13 +6186,14 @@ fn compose_hf_lines(
     for (j, unit) in stack.into_iter().enumerate() {
         match unit {
             StackUnit::Line(inner) => {
-                let (_, flow, line) = *inner;
+                let (rhythm, flow, line) = *inner;
                 placed.push(HfLine {
                     line,
                     baseline_tw: baselines[j],
                     box_left_tw: page.margins.left.get() + flow.box_left_tw,
                     box_width_tw: flow.box_width_tw,
                     clamp_tw,
+                    numbered: rhythms[rhythm].numbered,
                 })
             }
             StackUnit::Table(group) => {
@@ -6121,6 +6204,7 @@ fn compose_hf_lines(
                         box_left_tw: page.margins.left.get() + entry.flow.box_left_tw,
                         box_width_tw: entry.flow.box_width_tw,
                         clamp_tw,
+                        numbered: false,
                     });
                 }
             }
@@ -6146,6 +6230,7 @@ fn compose_hf_lines(
                 box_left_tw: page.margins.left.get() + entry.flow.box_left_tw,
                 box_width_tw: entry.flow.box_width_tw,
                 clamp_tw,
+                numbered: false,
             });
         }
     }
