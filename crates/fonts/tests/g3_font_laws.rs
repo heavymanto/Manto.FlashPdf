@@ -173,6 +173,93 @@ fn legacy_times_alias_resolves_to_liberation_serif() {
     assert!(store.require(["Times"]).is_ok());
 }
 
+/// L-SUBST (diag-geom verbale LEGGE 4, row 2): the style-aware
+/// Aptos mapping extends to the BOLD+ITALIC usage - LibreOffice
+/// embeds BodoniMTBlack-Italic there (the sonda
+/// `TMP\g3\diag-geom\lo_font_probe.txt` A_theme_minor_aptos:
+/// ['BodoniMTBlack', 'BodoniMTBlack-Italic', 'LiberationSerif',
+/// 'LiberationSerif-Italic']), while the plain family row reads
+/// Liberation Serif (regular/italic) and the bold row Bodoni MT
+/// Black (ADV1-B / T31u). The carriers resolve the style through
+/// the CHAIN, not the direct rPr (L2-028/L2-046/L2-056: the
+/// Caption style is italic + minorHAnsi = Aptos, the "Supplementary
+/// Table N." runs carry a direct `w:b` - three text ops per page
+/// that the golden draws from BodoniMTBlack-Italic and we from
+/// LiberationSerif-BoldItalic).
+#[test]
+fn aptos_bold_italic_reads_bodoni_black_italic() {
+    let bundle = TempDir::new("g3-subst-bolditalic");
+    for (file, subfamily) in [
+        ("liberation-serif.ttf", "Regular"),
+        ("liberation-serif-bold.ttf", "Bold"),
+        ("liberation-serif-italic.ttf", "Italic"),
+        ("liberation-serif-bold-italic.ttf", "Bold Italic"),
+    ] {
+        bundle.write(file, &ttf(&FontSpec::new("Liberation Serif", subfamily)));
+    }
+    // The bench's "Bodoni MT Black" family carries a Regular and an
+    // Italic face (BOD_BLAR/BOD_BLAI, neither bold-flagged).
+    bundle.write("bodoni-black.ttf", &ttf(&FontSpec::new("Bodoni MT Black", "Regular")));
+    bundle.write(
+        "bodoni-black-italic.ttf",
+        &ttf(&FontSpec::new("Bodoni MT Black", "Italic")),
+    );
+    let store = open_store(Vec::new(), Some(bundle.path().to_path_buf()));
+
+    // The measured shape: the bench's "Bodoni MT Black" family
+    // carries a Regular and an Italic face (BOD_BLAR/BOD_BLAI,
+    // neither bold-flagged) - the bold+italic request lands on the
+    // italic face with `approximated` set, exactly like the golden's
+    // BodoniMTBlack-Italic.
+    let bolditalic = store.select(
+        "Aptos",
+        FontStyle {
+            bold: true,
+            italic: true,
+        },
+    );
+    assert_eq!(
+        bolditalic.family, "Bodoni MT Black",
+        "the bold+italic Aptos usage reads the Bodoni family: {:?}",
+        bolditalic
+    );
+    assert_eq!(bolditalic.subfamily, "Italic");
+    assert!(
+        bolditalic.approximated,
+        "the italic face carries no bold - the approximation is honest"
+    );
+    let Some(Substitution {
+        original,
+        replacement,
+    }) = &bolditalic.substituted
+    else {
+        panic!("the style-qualified Aptos bold-italic substitution must fire");
+    };
+    assert_eq!(original, "Aptos");
+    assert_eq!(replacement, "Bodoni MT Black");
+
+    // The neighbouring measured rows stay: bold reads the plain
+    // Bodoni face (ADV1-B), regular and italic stay on Liberation
+    // Serif (the plain family row).
+    let bold = store.select(
+        "Aptos",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
+    assert_eq!(bold.family, "Bodoni MT Black");
+    let italic = store.select(
+        "Aptos",
+        FontStyle {
+            bold: false,
+            italic: true,
+        },
+    );
+    assert_eq!(italic.family, "Liberation Serif");
+    assert_eq!(italic.subfamily, "Italic");
+}
+
 /// L-SEGoeUI: the glued spelling "SegoeUI" reaches the real Segoe
 /// UI family (the identity match does not normalize spaces).
 #[test]
