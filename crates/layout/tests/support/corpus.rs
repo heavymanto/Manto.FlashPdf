@@ -371,6 +371,9 @@ fn compose_table(
                 // model (zero instances in the frozen corpus - the
                 // census; the mirror stays faithful).
                 v_align: cell.v_align,
+                // C3c (L-VMERGE): the region-host flag - the mirror
+                // builds plain cells, never hosts.
+                vmerge_host: false,
             });
             column = end;
         }
