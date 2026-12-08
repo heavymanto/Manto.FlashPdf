@@ -345,6 +345,36 @@ pub struct RenderImage {
     /// Whether the anchor is behind the document text (Z-order).
     /// Only meaningful when `floating = true`.
     pub behind_doc: bool,
+    /// L-SRCRECT (G3, law 4 of `TMP\g3\diag-c2\verbale.md`): how
+    /// far the DRAWN image extends beyond its visible box on each
+    /// side, in twips. `None` is the plain T19 law - the drawn box
+    /// IS the visible box. With a crop the box fields stay the
+    /// VISIBLE region (the declared `wp:extent`: the layout, the
+    /// flow and the wrap never see the crop - measured, the caption
+    /// under a cropped figure keeps its baseline under every wrap)
+    /// and the renderer draws the whole source in the enlarged
+    /// frame `extent / (1 - crop%)` per axis, clipped to the box
+    /// (`re W* n`, the LibreOffice emission).
+    pub crop: Option<ImageCrop>,
+}
+
+/// The frame extensions of one cropped image (I-07 amendment,
+/// L-SRCRECT): how far the drawn image extends beyond the visible
+/// box on each of the four sides, in twips. Per axis
+/// `full = extent / (1 - crop%)`, every extension is the cropped
+/// fraction of the full size and the last side absorbs the twip
+/// rounding; a negative crop (the park carries `-1` dust) keeps the
+/// same algebra, shrinking the frame inside the box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ImageCrop {
+    /// Extension to the LEFT of the visible box.
+    pub left_tw: Twips,
+    /// Extension ABOVE the visible box.
+    pub top_tw: Twips,
+    /// Extension to the RIGHT of the visible box.
+    pub right_tw: Twips,
+    /// Extension BELOW the visible box.
+    pub bottom_tw: Twips,
 }
 
 /// One interned PNG ready for embedding (I-07 amendment, T19): the

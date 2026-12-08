@@ -96,6 +96,7 @@ fn image_line(image: usize) -> RenderLine {
             x_tw: Twips::new(720),
             width_tw: Twips::new(3000),
             height_tw: Twips::new(1500),
+            crop: None,
         }],
     }
 }

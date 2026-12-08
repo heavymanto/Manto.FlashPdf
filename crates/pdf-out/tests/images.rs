@@ -66,6 +66,7 @@ fn image_line(image: usize, x: i32, width: i32, height: i32) -> RenderLine {
             x_tw: Twips::new(x),
             width_tw: Twips::new(width),
             height_tw: Twips::new(height),
+            crop: None,
         }],
     }
 }

@@ -22,7 +22,7 @@
 
 use docx_model::Alignment;
 use mantoconvert_units::Twips;
-use pdf_out::{ActualTextSpan, PlacedGlyph, PlacedRun, RenderImage, RenderMath};
+use pdf_out::{ActualTextSpan, ImageCrop, PlacedGlyph, PlacedRun, RenderImage, RenderMath};
 use shaping::LineMetrics;
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
@@ -30,6 +30,50 @@ use shaping::LineMetrics;
 /// crates pin the rule independently (T11a precedent).
 fn round_twips(points: f64) -> i32 {
     (points * 20.0).round() as i32
+}
+
+/// The frame extensions of one `a:srcRect` crop (L-SRCRECT, G3 law
+/// 4 of `TMP\g3\diag-c2\verbale.md`; measured black-box on the
+/// L2-038 carrier, exact to a tenth on the verbale's four
+/// variants): the DECLARED extent is the visible region, the full
+/// frame is `extent / (1 - crop%)` per axis and every extension is
+/// the cropped fraction of the full size - the visible region sits
+/// exactly on the extent box, the cropped bands extend beyond it
+/// (the renderer clips them away). The LAST side absorbs the twip
+/// rounding; a zero crop and a degenerate one (a side pair covering
+/// the whole axis, the frame would be infinite) return `None` - the
+/// plain T19 law, an honest render of the whole source.
+pub(crate) fn crop_extents(
+    src: docx_model::SrcRect,
+    width_tw: i32,
+    height_tw: i32,
+) -> Option<ImageCrop> {
+    if (src.left == 0 && src.right == 0 && src.top == 0 && src.bottom == 0)
+        || width_tw <= 0
+        || height_tw <= 0
+    {
+        return None;
+    }
+    let x = f64::from(src.left + src.right) / 100_000.0;
+    let y = f64::from(src.top + src.bottom) / 100_000.0;
+    if x >= 1.0 || y >= 1.0 {
+        return None;
+    }
+    let full_w = f64::from(width_tw) / (1.0 - x);
+    let full_h = f64::from(height_tw) / (1.0 - y);
+    if full_w.abs() > 2_000_000_000.0 || full_h.abs() > 2_000_000_000.0 {
+        return None;
+    }
+    let full_w = full_w.round() as i32;
+    let full_h = full_h.round() as i32;
+    let left = (f64::from(full_w) * f64::from(src.left) / 100_000.0).round() as i32;
+    let top = (f64::from(full_h) * f64::from(src.top) / 100_000.0).round() as i32;
+    Some(ImageCrop {
+        left_tw: Twips::new(left),
+        top_tw: Twips::new(top),
+        right_tw: Twips::new(full_w - width_tw - left),
+        bottom_tw: Twips::new(full_h - height_tw - top),
+    })
 }
 
 /// A run of the line being placed: everything `PlacedRun` carries
@@ -185,6 +229,13 @@ pub struct LineImage {
     /// attributes were explicit (the plain T19 law).
     pub dist_left_tw: i32,
     pub dist_right_tw: i32,
+    /// L-SRCRECT (G3, law 4): the frame extensions of the blip's
+    /// `a:srcRect` crop, computed by [`crop_extents`] on the
+    /// extent; `None` is the plain T19 image. The crop never
+    /// touches the line metrics or the placement (the extent is the
+    /// layout box, measured); the placement copies it onto the
+    /// render image.
+    pub crop: Option<ImageCrop>,
 }
 
 /// One ActualText span of a composed line (T22g, ratifica
@@ -1103,6 +1154,9 @@ pub fn place_images(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) ->
                 height_tw: Twips::new(image.height_tw),
                 floating: false,
                 behind_doc: false,
+                // L-SRCRECT: the crop rides the placed image; the
+                // padded-object law above reads the extent only.
+                crop: image.crop,
             }
         })
         .collect()

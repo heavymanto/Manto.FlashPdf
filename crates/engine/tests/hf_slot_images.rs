@@ -244,6 +244,7 @@ fn first_slot_image_renders_only_on_the_sections_first_page() {
         y_tw: mantoconvert_units::Twips::new(216),
         floating: true,
         behind_doc: false,
+        crop: None,
     };
     let first = &composed.document.pages[0];
     assert_eq!(

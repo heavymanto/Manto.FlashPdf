@@ -513,6 +513,71 @@ struct PageContext<'a> {
     subsets: &'a [FontSubset],
 }
 
+/// Emits one placed image XObject (I-07 amendment, T19; L-SRCRECT,
+/// G3 law 4 of `TMP\g3\diag-c2\verbale.md`): `q [clip] w 0 0 h x y
+/// cm /ImN Do Q` - the unit square (or the form BBox, T31h) scaled
+/// to the drawn box. With a crop the drawn box is the FULL frame
+/// `extent / (1 - crop%)` around the visible one and an `re W* n`
+/// clip keeps the visible region - the measured LibreOffice
+/// emission (`q 57 269.35 407.25 171.8 re W* n q 446 0 0 248.9 57
+/// 226.35 cm /Im20 Do Q` on the L2-038 carrier): the cropped bands
+/// never ink, even when the frame runs off the page.
+/// `bottom_topdown_pt` is the top-down y of the VISIBLE box's
+/// bottom edge (the inline baseline; the floating box bottom).
+fn emit_image(
+    content: &mut Content,
+    image: &RenderImage,
+    ylaw: &YLaw,
+    height: f64,
+    bottom_topdown_pt: f64,
+    scale: (f64, f64),
+) {
+    let (sx, sy) = scale;
+    let x = round4(image.x_tw.to_points());
+    let width = round4(image.width_tw.to_points());
+    let visible_height = round4(image.height_tw.to_points());
+    let visible_bottom = ylaw.y(height - bottom_topdown_pt);
+    // The full frame: the visible box extended by the crop sides.
+    // The x/width operands stay twip-exact, every page-space y
+    // keeps the T22h law.
+    let (frame_x, frame_width, frame_bottom, frame_height) = match &image.crop {
+        None => (x, width, visible_bottom, visible_height),
+        Some(crop) => {
+            let left = crop.left_tw.to_points();
+            let top = crop.top_tw.to_points();
+            let right = crop.right_tw.to_points();
+            let bottom = crop.bottom_tw.to_points();
+            (
+                round4(x - left),
+                round4(width + left + right),
+                ylaw.y(height - bottom_topdown_pt - bottom),
+                round4(visible_height + top + bottom),
+            )
+        }
+    };
+    content.save_state();
+    if image.crop.is_some() {
+        content.rect(
+            x as f32,
+            visible_bottom as f32,
+            width as f32,
+            visible_height as f32,
+        );
+        content.clip_even_odd();
+    }
+    content.transform([
+        round4(frame_width * sx) as f32,
+        0.0,
+        0.0,
+        round4(frame_height * sy) as f32,
+        frame_x as f32,
+        frame_bottom as f32,
+    ]);
+    let name = format!("Im{}", image.image);
+    content.x_object(Name(name.as_bytes()));
+    content.restore_state();
+}
+
 /// The BBox scale of one placed image (T31h, law L4): the pixel
 /// kinds paint the unit square (`(1.0, 1.0)` - the image space of
 /// an image XObject), a form scales its own BBox into the drawn
@@ -1013,19 +1078,14 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     // drawn BEFORE the text (Z-order: behind document).
     for image in &page.anchored_images {
         if image.floating && image.behind_doc {
-            let name = format!("Im{}", image.image);
-            let (sx, sy) = form_scale(context, image);
-            content.save_state();
-            content.transform([
-                round4(image.width_tw.to_points() * sx) as f32,
-                0.0,
-                0.0,
-                round4(image.height_tw.to_points() * sy) as f32,
-                round4(image.x_tw.to_points()) as f32,
-                ylaw.y(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
-            ]);
-            content.x_object(Name(name.as_bytes()));
-            content.restore_state();
+            emit_image(
+                &mut content,
+                image,
+                &ylaw,
+                height,
+                image.y_tw.to_points() + image.height_tw.to_points(),
+                form_scale(context, image),
+            );
         }
     }
 
@@ -1035,22 +1095,18 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     // outside the text objects like the strokes (XObjects are not
     // allowed between BT and ET either). The T31h amendment: a form
     // scales its BBox into the drawn box instead of the unit square.
+    // The L-SRCRECT amendment: a crop draws the full frame inside
+    // an extent clip (`emit_image`).
     for line in &page.lines {
         for image in &line.images {
-            let baseline = round4(line.baseline_tw.to_points());
-            let name = format!("Im{}", image.image);
-            let (sx, sy) = form_scale(context, image);
-            content.save_state();
-            content.transform([
-                round4(image.width_tw.to_points() * sx) as f32,
-                0.0,
-                0.0,
-                round4(image.height_tw.to_points() * sy) as f32,
-                round4(image.x_tw.to_points()) as f32,
-                ylaw.y(height - baseline) as f32,
-            ]);
-            content.x_object(Name(name.as_bytes()));
-            content.restore_state();
+            emit_image(
+                &mut content,
+                image,
+                &ylaw,
+                height,
+                round4(line.baseline_tw.to_points()),
+                form_scale(context, image),
+            );
         }
     }
 
@@ -1058,19 +1114,14 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
     // drawn AFTER the text but BEFORE strokes (Z-order: above document).
     for image in &page.anchored_images {
         if image.floating && !image.behind_doc {
-            let name = format!("Im{}", image.image);
-            let (sx, sy) = form_scale(context, image);
-            content.save_state();
-            content.transform([
-                round4(image.width_tw.to_points() * sx) as f32,
-                0.0,
-                0.0,
-                round4(image.height_tw.to_points() * sy) as f32,
-                round4(image.x_tw.to_points()) as f32,
-                ylaw.y(height - image.y_tw.to_points() - image.height_tw.to_points()) as f32,
-            ]);
-            content.x_object(Name(name.as_bytes()));
-            content.restore_state();
+            emit_image(
+                &mut content,
+                image,
+                &ylaw,
+                height,
+                image.y_tw.to_points() + image.height_tw.to_points(),
+                form_scale(context, image),
+            );
         }
     }
 

@@ -212,6 +212,7 @@ fn an_inline_image_composes_its_own_centered_line() {
             height_tw: Twips::new(1500),
             floating: false,
             behind_doc: false,
+            crop: None,
         }],
         "the centered figure: 720 + (10466 - 3000) / 2, extent from EMU"
     );

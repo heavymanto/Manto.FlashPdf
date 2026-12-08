@@ -220,6 +220,7 @@ fn a_cell_image_composes_and_renders_its_line() {
             height_tw: Twips::new(1500),
             floating: false,
             behind_doc: false,
+            crop: None,
         }],
         "the centered figure on the cell content box"
     );

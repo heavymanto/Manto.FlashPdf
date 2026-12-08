@@ -162,10 +162,7 @@ fn fixture(dir: &TempDir, body: &str) -> Composed {
             extra_body: body.to_string(),
             styles_xml: Some(styles()),
             numbering_xml: None,
-            media: vec![(
-                "word/media/image1.png".to_string(),
-                flat_png(6, 3, 2, 0x7B),
-            )],
+            media: vec![("word/media/image1.png".to_string(), flat_png(6, 3, 2, 0x7B))],
             ..DocxSpec::a4(&[])
         }),
     );
@@ -254,11 +251,18 @@ fn the_src_rect_variants_grow_the_frame_around_the_extent() {
         );
         let image = figure_image(&composed);
         assert_eq!(image.x_tw, Twips::new(4453), "variant {index}: the pen");
-        assert_eq!(image.width_tw, Twips::new(3000), "variant {index}: extent w");
-        assert_eq!(image.height_tw, Twips::new(1500), "variant {index}: extent h");
         assert_eq!(
-            &image.crop,
-            expected,
+            image.width_tw,
+            Twips::new(3000),
+            "variant {index}: extent w"
+        );
+        assert_eq!(
+            image.height_tw,
+            Twips::new(1500),
+            "variant {index}: extent h"
+        );
+        assert_eq!(
+            &image.crop, expected,
             "variant {index}: the frame extensions"
         );
     }
@@ -282,7 +286,7 @@ fn an_anchored_src_rect_carries_the_crop_without_moving_the_layout() {
     let images = &composed.document.pages[0].anchored_images;
     assert_eq!(images.len(), 1, "the anchored image is collected");
     assert_eq!(
-        images[0],
+        &images[0],
         &RenderImage {
             image: 0,
             x_tw: Twips::new(4500),

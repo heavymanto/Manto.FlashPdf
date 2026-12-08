@@ -2570,6 +2570,9 @@ fn position_anchored_image(
             dist_bottom: img.position.dist_bottom,
             dist_left: img.position.dist_left,
             dist_right: img.position.dist_right,
+            // L-SRCRECT (G3, law 4): the crop rides the position
+            // data untouched - the layout NEVER widens (measured).
+            src_rect: img.position.src_rect,
         },
         paragraph_index: img.paragraph_index,
         section_index: img.section_index,

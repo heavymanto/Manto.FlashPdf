@@ -51,7 +51,7 @@ pub use error::ModelError;
 pub use extract::ParagraphText;
 pub use image::{
     AnchorAxis, AnchorPosition, AnchorWrap, Dimensions, ImageRef, PosOrAlign, RelativeFrom,
-    WrapKind,
+    SrcRect, WrapKind,
 };
 pub use math::{MathNode, MathZone};
 pub use paragraph::{

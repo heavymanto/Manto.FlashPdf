@@ -221,6 +221,7 @@ fn footer_page_relative_anchor_places_at_absolute_page_coordinates() {
         y_tw: mantoconvert_units::Twips::new(16384),
         floating: true,
         behind_doc: false,
+        crop: None,
     };
     for page in &composed.document.pages {
         assert_eq!(
@@ -270,6 +271,7 @@ fn header_page_relative_v_anchors_at_the_page_top() {
         y_tw: mantoconvert_units::Twips::new(607),
         floating: true,
         behind_doc: false,
+        crop: None,
     };
     for page in &composed.document.pages {
         assert_eq!(

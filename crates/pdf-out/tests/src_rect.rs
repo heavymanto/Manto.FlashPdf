@@ -180,10 +180,7 @@ fn clip_rects(stream: &[u8]) -> Vec<[f64; 4]> {
     let mut pending: Vec<f64> = Vec::new();
     let mut rects = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
-        if token == &"re"
-            && tokens.get(index + 1) == Some(&"W*")
-            && pending.len() >= 4
-        {
+        if token == &"re" && tokens.get(index + 1) == Some(&"W*") && pending.len() >= 4 {
             let rect: [f64; 4] = pending[pending.len() - 4..].try_into().unwrap();
             rects.push(rect);
             pending.clear();
@@ -237,10 +234,7 @@ fn an_uncropped_image_keeps_the_plain_emission() {
     // T19 emission, byte-identical to the pre-law output (the
     // certified corpus is immune by construction, census
     // `TMP\g3\srcrect\census_srcrect.py`: 0/128).
-    let doc = document(vec![page(vec![
-        image_line(None),
-        text_line(3061),
-    ])]);
+    let doc = document(vec![page(vec![image_line(None), text_line(3061)])]);
     let bytes = render(&doc).expect("render succeeds");
     let streams = Emitted::new(bytes).content_streams();
     assert_eq!(streams.len(), 1);

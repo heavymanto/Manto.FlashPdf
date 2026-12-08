@@ -238,6 +238,7 @@ fn anchored_header_image_renders_on_every_page_at_the_margin_law() {
         y_tw: mantoconvert_units::Twips::new(216),
         floating: true,
         behind_doc: false,
+        crop: None,
     };
     for page in &composed.document.pages {
         assert_eq!(
@@ -345,6 +346,7 @@ fn square_column_anchor_in_header_renders() {
         y_tw: mantoconvert_units::Twips::new(216),
         floating: true,
         behind_doc: false,
+        crop: None,
     };
     for page in &composed.document.pages {
         assert_eq!(

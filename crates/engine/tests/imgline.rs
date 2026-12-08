@@ -279,6 +279,7 @@ fn text_after_an_image_joins_its_line() {
             height_tw: Twips::new(1500),
             floating: false,
             behind_doc: false,
+            crop: None,
         }],
         "the left-aligned figure at the box left"
     );
