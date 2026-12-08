@@ -272,7 +272,11 @@ fn coincident_borders_keep_the_stronger_dedup() {
     );
     assert_eq!(
         horizontals(&plain),
-        vec![(607, 4617, 1173, 10), (617, 4607, 1403, 10), (607, 4617, 1633, 10)]
+        vec![
+            (607, 4617, 1173, 10),
+            (617, 4607, 1403, 10),
+            (607, 4617, 1633, 10)
+        ]
     );
 
     // A THICKER single still wins over a double (T28k law L2: the
@@ -292,7 +296,9 @@ fn coincident_borders_keep_the_stronger_dedup() {
             ) + &cell_pr(
                 &para("beta"),
                 r#"<w:tcBorders><w:bottom w:val="single" w:sz="8" w:space="0" w:color="auto"/></w:tcBorders>"#,
-            ))) + &row(&(cell_pr(&para("gamma"), DOUBLE_TOP) + &cell_pr(&para("delta"), DOUBLE_TOP)))),
+            ))) + &row(
+                &(cell_pr(&para("gamma"), DOUBLE_TOP) + &cell_pr(&para("delta"), DOUBLE_TOP))
+            )),
         ),
     );
     assert_eq!(

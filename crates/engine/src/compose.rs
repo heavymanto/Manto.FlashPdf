@@ -1443,13 +1443,16 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         }
         edges
     };
-    // The horizontal thickness of one boundary per column: the
+    // The horizontal resolution of one boundary per column: the
     // conflict of the cell above's bottom and the cell below's top
     // (law L2), with the vMerge suppression of the T17e law.
-    let boundary_columns = |above: usize, below: usize| -> Vec<i32> {
+    // L-DUPBORDER: the resolution carries the winning STYLE too -
+    // a `double` winner renders two pens (the thickness the
+    // metrics read stays `side_border_tw`, emission only).
+    let boundary_columns = |above: usize, below: usize| -> Vec<ColumnBorder> {
         let above_cells = band_cells(above);
         let below_cells = band_cells(below);
-        let mut columns = vec![0i32; n];
+        let mut columns = vec![ColumnBorder::NONE; n];
         for (start, end, cell) in &below_cells {
             let top = stronger(
                 &above_cells
@@ -1459,9 +1462,9 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                     .unwrap_or(None),
                 &cell.borders.top,
             );
-            let thickness = side_border_tw(&top);
+            let resolution = ColumnBorder::of(&top);
             for column in &mut columns[*start..*end] {
-                *column = thickness;
+                *column = resolution;
             }
         }
         // The vMerge suppression: a Continue cell's columns drop.
@@ -1469,31 +1472,35 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
             if is_continue {
                 let end = (start + span.max(1) as usize).min(n);
                 for column in &mut columns[start..end] {
-                    *column = 0;
+                    *column = ColumnBorder::NONE;
                 }
             }
         }
         columns
     };
-    // One stroke per contiguous run of equal thickness (the merge
+    // One stroke per contiguous run of equal resolution (the merge
     // keeps the uniform emission identical). The exterior strokes
     // (top, closing) EXTEND past the outer verticals by half their
     // thickness; the interior boundaries INSET inside them (the
-    // T17e/T28j measured law).
+    // T17e/T28j measured law). L-DUPBORDER: a `double` run draws
+    // TWO pens of the run's thickness - the first on the single's
+    // own band [y, y+t], the second at [y+2t, y+3t] (the anchor
+    // probe: same boundary top, 3x the single's total ink).
     let push_runs = |horizontals: &mut Vec<RenderTableStroke>,
-                     columns: &[i32],
+                     columns: &[ColumnBorder],
                      edges: &[i32],
                      y: i32,
                      exterior: bool| {
         let mut column = 0usize;
         while column < n {
-            let thickness = columns[column];
-            if thickness == 0 {
+            let resolution = columns[column];
+            if resolution.thickness_tw == 0 {
                 column += 1;
                 continue;
             }
+            let thickness = resolution.thickness_tw;
             let first = column;
-            while column < n && columns[column] == thickness {
+            while column < n && columns[column] == resolution {
                 column += 1;
             }
             let last = column - 1;
@@ -1524,13 +1531,17 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                     },
                 )
             };
-            horizontals.push(RenderTableStroke {
+            let pen = |top: i32| RenderTableStroke {
                 x0_tw: Twips::new(x0),
                 x1_tw: Twips::new(x1),
-                top_tw: Twips::new(y),
+                top_tw: Twips::new(top),
                 thickness_tw: Twips::new(thickness),
                 color: None,
-            });
+            };
+            horizontals.push(pen(y));
+            if resolution.double {
+                horizontals.push(pen(y + 2 * thickness));
+            }
         }
     };
 
@@ -1539,16 +1550,16 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     if let Some(first_row) = fragment.rows.first() {
         let cells = band_cells(first_row.row);
         let edges = band_edges(first_row.row);
-        let columns: Vec<i32> = cells
+        let columns: Vec<ColumnBorder> = cells
             .iter()
             .flat_map(|(start, end, cell)| {
-                vec![side_border_tw(&cell.borders.top); end.saturating_sub(*start)].into_iter()
+                vec![ColumnBorder::of(&cell.borders.top); end.saturating_sub(*start)].into_iter()
             })
             .collect();
         let columns = if columns.len() == n {
             columns
         } else {
-            vec![0; n]
+            vec![ColumnBorder::NONE; n]
         };
         push_runs(&mut horizontals, &columns, &edges, b_first, true);
     }
@@ -1563,16 +1574,16 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     if let Some(last_row) = fragment.rows.last() {
         let cells = band_cells(last_row.row);
         let edges = band_edges(last_row.row);
-        let columns: Vec<i32> = cells
+        let columns: Vec<ColumnBorder> = cells
             .iter()
             .flat_map(|(start, end, cell)| {
-                vec![side_border_tw(&cell.borders.bottom); end.saturating_sub(*start)].into_iter()
+                vec![ColumnBorder::of(&cell.borders.bottom); end.saturating_sub(*start)].into_iter()
             })
             .collect();
         let columns = if columns.len() == n {
             columns
         } else {
-            vec![0; n]
+            vec![ColumnBorder::NONE; n]
         };
         push_runs(&mut horizontals, &columns, &edges, e_last, true);
     }
@@ -1762,14 +1773,58 @@ fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
 /// The shared-edge conflict (T28k law L2): the thicker VISIBLE
 /// resolution wins, order irrelevant; a `nil` or absent side never
 /// wins; two non-visible resolutions draw nothing.
+/// L-DUPBORDER amendment: on a thickness TIE the `double` style
+/// wins (the measured L2-057 16/17 boundary - the chain insideH
+/// single sz=4 above, a double sz=4 below, LO renders the pair).
+/// The thickness is identical, so every metric that reads the
+/// winner (bt, boxes, anchors, fit) is unchanged - only the
+/// emission gains the second pen. A THICKER side still wins over a
+/// double: the preference never overrides the thickness.
 fn stronger(
     a: &Option<docx_model::Border>,
     b: &Option<docx_model::Border>,
 ) -> Option<docx_model::Border> {
+    let is_double = |border: &Option<docx_model::Border>| matches!(border, Some(b) if b.style == docx_model::BorderStyle::Double);
     match (side_border_tw(a), side_border_tw(b)) {
         (0, 0) => None,
         (ta, tb) if tb > ta => b.clone(),
-        _ => a.clone(),
+        (ta, tb) if ta > tb => a.clone(),
+        _ => {
+            if is_double(b) && !is_double(a) {
+                b.clone()
+            } else {
+                a.clone()
+            }
+        }
+    }
+}
+
+/// One horizontal boundary column's resolution (L-DUPBORDER): the
+/// thickness every metric reads (unchanged by the law) plus
+/// whether the winning style is `double` - a double winner emits
+/// two pens instead of one, `[b, b+t]` and `[b+2t, b+3t]` (the
+/// anchor probe: same boundary top, 3x the single's total ink).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ColumnBorder {
+    thickness_tw: i32,
+    double: bool,
+}
+
+impl ColumnBorder {
+    const NONE: ColumnBorder = ColumnBorder {
+        thickness_tw: 0,
+        double: false,
+    };
+
+    /// The resolution of one resolved border side.
+    fn of(border: &Option<docx_model::Border>) -> ColumnBorder {
+        ColumnBorder {
+            thickness_tw: side_border_tw(border),
+            double: matches!(
+                border,
+                Some(b) if b.style == docx_model::BorderStyle::Double
+            ),
+        }
     }
 }
 
