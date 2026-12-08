@@ -447,8 +447,24 @@ fn write_font(pdf: &mut Pdf, ids: &FontIds, font: &RenderFont, subset: &FontSubs
         }
     }
 
+    // L-FDASC: the vertical extent the text channel reads. The win
+    // pair of the face (OS/2, composition data like the underline
+    // pair), scaled to the 1000-unit glyph space with truncation
+    // toward zero and the descent negated - the exact values
+    // LibreOffice declares in its reference PDFs (probe
+    // `TMP\g3\fdasc-impl\lo_fd_discriminator.py`: wherever hhea and
+    // win differ, LO declares win; Arial 1854/434@2048 -> 905/-211,
+    // Tahoma 2049/423@2048 -> 1000/-206). Integer division IS the
+    // truncation; without the pair poppler computes the word boxes
+    // from the font program (~1.30 em) and adjacent lines at a
+    // 1.12 em pitch fuse or split in the M4 channel.
+    let upem = i64::from(font.units_per_em);
+    let ascent = (1000 * i64::from(font.win.ascent_units) / upem) as f32;
+    let descent = -(1000 * i64::from(font.win.descent_units) / upem) as f32;
     pdf.font_descriptor(ids.descriptor)
         .name(base_font)
+        .ascent(ascent)
+        .descent(descent)
         .font_file2(ids.file);
 
     // The font program stream, uncompressed (declared gap: no

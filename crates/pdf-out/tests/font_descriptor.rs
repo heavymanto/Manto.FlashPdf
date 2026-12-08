@@ -124,7 +124,10 @@ fn descriptor_bodies(bytes: &[u8]) -> Vec<Vec<u8>> {
         .objects()
         .into_iter()
         .map(|(_, body)| body)
-        .filter(|body| body.windows(b"/Type/FontDescriptor".len()).any(|w| w == b"/Type/FontDescriptor"))
+        .filter(|body| {
+            body.windows(b"/Type/FontDescriptor".len())
+                .any(|w| w == b"/Type/FontDescriptor")
+        })
         .collect()
 }
 
