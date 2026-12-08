@@ -131,7 +131,11 @@ fn f01_report_notes_and_dropped() {
     assert!(report.notes.contains(&StyleNote::ThemeFontUnresolved {
         slot: ThemeSlot::EastAsia
     }));
-    assert!(report.notes.contains(&StyleNote::ThemeFontUnresolved {
+    // G3 (law L-EMPTYFONT) re-pin: a DECLARED-EMPTY cs slot is a
+    // NAME now (the empty family), not an unresolved slot - the
+    // note fires only for a MISSING cs element (f-01 declares it
+    // empty, the corpus template's shape).
+    assert!(!report.notes.contains(&StyleNote::ThemeFontUnresolved {
         slot: ThemeSlot::Cs
     }));
     assert_eq!(
