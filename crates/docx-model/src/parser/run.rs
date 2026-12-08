@@ -1969,6 +1969,21 @@ fn parse_wps_choice(
                                 )
                         {
                             collect_wpg_group(scanner, context, group_images, &group_anchor)?;
+                        } else if uri.as_deref()
+                            == Some(
+                                "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+                            )
+                        {
+                            // L-WPSTXBX (G3): the wordprocessingShape
+                            // payload stays TRANSPARENT - the real
+                            // Word structure wraps the `wps:wsp` in
+                            // `a:graphic`/`a:graphicData`, and the
+                            // generic skip swallowed the whole shape
+                            // with its `w:txbxContent` (the IHM OGL
+                            // box: a wrapping Choice wins over the
+                            // fallback and served ZERO paragraphs).
+                            // The children flow as their own events;
+                            // an empty element carries none.
                         } else {
                             context.note_skipped("a:graphicData");
                             scanner.skip_content(element_empty)?;
@@ -2578,6 +2593,23 @@ fn parse_vml_style(style: &str, position: &mut TextboxPosition) {
                         _ => TextboxRelative::Text,
                     };
                 }
+                // L-WPSTXBX (G3, `TMP/g3/wpstxbx/`): the alignment
+                // keyword - the shape aligns inside the
+                // `mso-position-horizontal-relative` box and the
+                // stale `margin-left` Word still writes dies (the
+                // IHM trio carries margin-left:397.5pt next to a
+                // right alignment, the offset reading loses the
+                // whole textbox). The keyword parses as the
+                // `h_align` data the layout resolves
+                // (`resolve_horizontal`, the DrawingML `wp:align`
+                // twin of the L-WPS3 law); `absolute` and the
+                // unknown keywords keep the T22f offset law.
+                "mso-position-horizontal" => match value.trim() {
+                    "left" | "center" | "right" => {
+                        position.h_align = Some(value.trim().to_string());
+                    }
+                    _ => {}
+                },
                 "mso-position-vertical-relative" => {
                     position.v_relative = match value.trim() {
                         "text" => TextboxRelative::Text,

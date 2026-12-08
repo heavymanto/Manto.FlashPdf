@@ -83,7 +83,8 @@ fn a_right_aligned_vml_shape_parses_the_alignment_as_data() {
         "the alignment keyword parses as the h_align data"
     );
     assert_eq!(
-        position.h_relative, TextboxRelative::Margin,
+        position.h_relative,
+        TextboxRelative::Margin,
         "the -relative origin maps the margin box"
     );
     // The raw geometry stays verbatim (the resolution owns the
@@ -116,10 +117,10 @@ fn left_and_center_keywords_parse_as_alignments() {
 /// data.
 #[test]
 fn the_absolute_keyword_keeps_the_offset_law() {
-    for pict in [aligned_pict("absolute"), aligned_pict("absolute").replace(
-        ";mso-position-horizontal:absolute",
-        "",
-    )] {
+    for pict in [
+        aligned_pict("absolute"),
+        aligned_pict("absolute").replace(";mso-position-horizontal:absolute", ""),
+    ] {
         let document = parse_body(&pict);
         let Some(textbox) = body_textbox(&document) else {
             panic!("the offset pict must carry a Textbox");
@@ -129,9 +130,74 @@ fn the_absolute_keyword_keeps_the_offset_law() {
             "the offset law carries no alignment data"
         );
         assert_eq!(
-            textbox.position.h_relative, TextboxRelative::Margin,
+            textbox.position.h_relative,
+            TextboxRelative::Margin,
             "the relative origin still parses"
         );
         assert_eq!(textbox.position.left_tw, 7950, "the offset applies");
     }
+}
+
+/// The DrawingML half of the law, the REAL Word structure: the
+/// `wps:wsp` of a choice lives inside an `a:graphic` /
+/// `a:graphicData` wrapper whose URI is `wordprocessingShape`. A
+/// choice carrying a wrap wins over the VML fallback (the errata
+/// of the causa-3c law) - the IHM OGL box (L5-191 AC[7],
+/// `wp:wrapSquare`) serves from the Choice, and the graphicData
+/// skip swallows the whole `wps:wsp` today: the textbox reaches
+/// the model with ZERO paragraphs and the text is lost.
+#[test]
+fn a_wps_choice_inside_a_graphic_wrapper_keeps_its_txbx_content() {
+    let xml = concat!(
+        r#"<w:p><w:r><mc:AlternateContent>"#,
+        r#"<mc:Choice Requires="wps"><w:drawing>"#,
+        r#"<wp:anchor distT="45720" distB="45720" distL="114300" distR="114300" simplePos="0" relativeHeight="251658248" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+        r#"<wp:simplePos x="0" y="0"/>"#,
+        r#"<wp:positionH relativeFrom="margin"><wp:align>right</wp:align></wp:positionH>"#,
+        r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>4916347</wp:posOffset></wp:positionV>"#,
+        r#"<wp:extent cx="5709285" cy="1404620"/>"#,
+        r#"<wp:effectExtent l="0" t="0" r="24765" b="18415"/>"#,
+        r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+        r#"<wp:docPr id="217" name="Text Box 2"/>"#,
+        r#"<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">"#,
+        r#"<wps:wsp><wps:cNvSpPr txBox="1"/>"#,
+        r#"<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5709285" cy="1404620"/></a:xfrm>"#,
+        r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>"#,
+        r#"<wps:txbx><w:txbxContent>"#,
+        r#"<w:p><w:r><w:t>Crown copyright 2026</w:t></w:r></w:p>"#,
+        r#"</w:txbxContent></wps:txbx>"#,
+        r#"</wps:wsp></a:graphicData></a:graphic>"#,
+        r#"</wp:anchor></w:drawing></mc:Choice>"#,
+        r#"<mc:Fallback><w:pict><v:shape style="position:absolute;margin-left:398.35pt;margin-top:387.1pt;width:449.55pt;height:110.6pt"><v:textbox><w:txbxContent>"#,
+        r#"<w:p><w:r><w:t>VML perde</w:t></w:r></w:p>"#,
+        r#"</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>"#,
+        r#"</mc:AlternateContent></w:r></w:p>"#
+    )
+    .to_string();
+    let document = parse_body(&xml);
+
+    let Some(textbox) = body_textbox(&document) else {
+        panic!("the wrapping choice must serve the shape as a Textbox");
+    };
+    assert_eq!(
+        textbox.paragraphs.len(),
+        1,
+        "the graphicData wrapper must not swallow the txbxContent, got {} paragraphs",
+        textbox.paragraphs.len()
+    );
+    assert!(
+        matches!(&textbox.paragraphs[0].runs[0].content[0],
+            RunContent::Text(text) if text == "Crown copyright 2026"),
+        "the Choice text survives the graphic wrapper"
+    );
+    assert_eq!(
+        textbox.position.wrap,
+        docx_model::AnchorWrap::Square,
+        "the wrap that made the Choice win"
+    );
+    assert_eq!(
+        textbox.position.h_align.as_deref(),
+        Some("right"),
+        "the wp:align reaches the same alignment data"
+    );
 }
