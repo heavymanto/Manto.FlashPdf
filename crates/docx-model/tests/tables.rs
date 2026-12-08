@@ -182,9 +182,12 @@ fn shd_without_fill_or_with_auto_is_no_shading() {
 #[test]
 fn shd_with_a_non_clear_val_keeps_the_feature() {
     // Only `clear` + hex fill is measured (18 cells, F2DCDB);
-    // anything else is out of the subset and stays honest.
+    // anything else is out of the subset and stays honest. G3
+    // (law L-SOLIDSHD) re-pin: `solid` is now a modeled value (the
+    // w:color band) - the honest reason belongs to the OTHER
+    // non-clear values, `gradient` here.
     let document = parse_body(&format!(
-        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:shd w:val="solid" w:fill="F2DCDB"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
+        r#"<w:tbl>{TABLE_PR}{TABLE_GRID}<w:tr><w:tc><w:tcPr><w:shd w:val="gradient" w:fill="F2DCDB"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#
     ));
     assert!(features(&document).contains(&&Feature::Table));
     // The structure is still parsed: the note marks the fallback,

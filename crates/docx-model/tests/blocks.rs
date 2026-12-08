@@ -259,6 +259,7 @@ fn table_carries_grid_merges_borders_and_nested_blocks() {
                             g: 0xDC,
                             b: 0xDB,
                         }),
+                        solid_shd: None,
                         width: TableWidth::Fixed(Twips::new(4675)),
                         borders: CellBorderDecls::default(),
                         cell_margins: CellMarginDecls::default(),
