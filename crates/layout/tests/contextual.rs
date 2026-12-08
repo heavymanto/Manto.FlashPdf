@@ -67,6 +67,7 @@ fn para(style_key: Option<u32>, contextual: bool) -> ParagraphFlow {
     ParagraphFlow {
         style_key,
         contextual_spacing: contextual,
+        num_id: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,

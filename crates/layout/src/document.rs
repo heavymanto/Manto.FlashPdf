@@ -252,6 +252,17 @@ pub struct ParagraphFlow {
     /// and equals only itself. The style identity contextual
     /// suppression is tested against.
     pub style_key: Option<u32>,
+    /// G3 (law L-LISTSPACING, `TMP\g3\diag-c2\verbale.md` law 2):
+    /// the effective list numId of the paragraph - direct or from
+    /// the style chain, non-zero and defined in
+    /// `word/numbering.xml` (the T16c marker discriminator, fed by
+    /// the engine through `Styles::effective_num_id`). Two adjacent
+    /// paragraphs that share it belong to the same list and their
+    /// R-04 section 4.1 boundary drops BOTH spacing terms - the
+    /// implicit contextualSpacing of list continuity (L1-012: LO
+    /// pitch 17.2 pt vs our 23.2; the numId change of probe v4
+    /// restores the boundary). `None` or `Some(0)` never match.
+    pub num_id: Option<u32>,
     /// `w:widowControl` resolved: on unless explicitly turned
     /// off (R-12 D5 default on).
     pub widow_control: bool,

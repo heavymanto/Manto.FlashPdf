@@ -129,6 +129,7 @@ fn para(lines: usize) -> ParagraphFlow {
         keep_with_next: false,
         keep_lines: false,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: false,
         border_bottom: None,

@@ -267,6 +267,7 @@ pub fn compose_document(
                 keep_lines: resolved.keep_lines,
                 contextual_spacing: resolved.contextual_spacing,
                 style_key,
+                num_id: styles.effective_num_id(&resolved),
                 widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                 border_bottom: resolved.border_bottom.clone(),
                 mark_revision: false,

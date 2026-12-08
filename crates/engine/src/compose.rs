@@ -3532,6 +3532,7 @@ pub(crate) fn compose_document(
                     keep_lines: resolved.keep_lines,
                     contextual_spacing: resolved.contextual_spacing,
                     style_key,
+                    num_id: styles.effective_num_id(&resolved),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
@@ -3552,6 +3553,7 @@ pub(crate) fn compose_document(
                     keep_lines: resolved.keep_lines,
                     contextual_spacing: resolved.contextual_spacing,
                     style_key,
+                    num_id: styles.effective_num_id(&resolved),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
@@ -4700,6 +4702,9 @@ fn compose_note_flow(
             // in the census, declared gap)
             contextual_spacing: resolved.contextual_spacing,
             style_key,
+            // The note areas place as one flow (T21b) and carry no
+            // numbering markers (declared lacuna): no list identity.
+            num_id: None,
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
             border_bottom: resolved.border_bottom.clone(),
             mark_revision: cloned.mark_revision,

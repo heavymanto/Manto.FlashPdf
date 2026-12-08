@@ -720,6 +720,24 @@ impl Styles {
         self.numberings.get(&num_id)
     }
 
+    /// G3 (law L-LISTSPACING, `TMP\g3\diag-c2\verbale.md` law 2):
+    /// the effective list numId of a resolved paragraph - direct
+    /// or from the style chain, non-zero and defined in
+    /// `word/numbering.xml` (the same discriminator the T16c
+    /// marker machine reads). `None` when the paragraph is not a
+    /// list item: a zero or dangling numId switches the whole
+    /// numbering off (R-05 par. 4.6 errata), so it is no list
+    /// identity. The engine feeds this into `ParagraphFlow` and
+    /// the layout boundary suppresses the R-04 spacing between two
+    /// paragraphs of the same list.
+    pub fn effective_num_id(&self, props: &ParagraphProps) -> Option<u32> {
+        props
+            .numbering
+            .filter(|numbering| numbering.num_id != 0)
+            .filter(|numbering| self.numberings.contains_key(&numbering.num_id))
+            .map(|numbering| numbering.num_id)
+    }
+
     /// The style entry a paragraph resolves through: its pStyle
     /// when known, else the default of the type (D2 - an unknown
     /// reference resolves as if absent).

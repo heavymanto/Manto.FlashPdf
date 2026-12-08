@@ -98,6 +98,7 @@ fn para(lines: Vec<LineFlow>, keep_next: bool, keep_lines: bool) -> ParagraphFlo
         keep_with_next: keep_next,
         keep_lines,
         contextual_spacing: false,
+        num_id: None,
         style_key: None,
         widow_control: true,
         border_bottom: None,
