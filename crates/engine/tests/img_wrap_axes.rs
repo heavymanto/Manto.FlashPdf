@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3,
+// as published by the Free Software Foundation.
+//
+// You should have received a copy of the GNU Affero General Public
+// License along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the L-IMGWRAP law (G3 campaign, `TMP\g3\diag-wrap\
+//! verbale.md` legge 1; black-box evidence: the L2-019 golden and
+//! the Q1/Q2/Q3 probes, the L5-210 golden textbox pen, no
+//! LibreOffice source read): the beside-wrap machine (N2-1 stage
+//! B) extends to the MARGIN and PAGE vertical axes - the axes the
+//! G3 carriers actually carry (census `TMP\g3\imgwrap\
+//! census-axes.txt`: V=margin x5 - L2-019/020, L4-112, L4-142,
+//! L4-169, all in-window; V=page x7 square + x4 topAndBottom).
+//!
+//! - a `wp:wrapSquare` anchor with V=margin narrows the beside
+//!   lines exactly like the paragraph-relative twin: the margin
+//!   origin is the text area top, which the page-top assumption
+//!   maps to the anchor paragraph's first line top (L2-019: the
+//!   golden title pen x0 234.6 = img right 225.4 + distR 9.1);
+//! - a `wp:wrapSquare` anchor with V=page AND H=page maps BOTH
+//!   origins to the page edges (the L5-210 golden: the textbox
+//!   text pen at 349.95 = posH 349.85 + inset, y 210.4 - not
+//!   text_left + 349.85 / text_top + 210.4), so the band sits
+//!   mid-flow and the image renders at the absolute page
+//!   coordinates;
+//! - a `wp:wrapTopAndBottom` anchor with V=page is a barrier on
+//!   the page-absolute region (the L5-202/203/208 carriers): the
+//!   lines intersecting [img_top, img_bottom] place below, no
+//!   line is narrowed, the image keeps its page position;
+//! - a `wp:wrapNone` anchor with V=page/H=page never narrows
+//!   (the T22d pin) and renders at the absolute page coordinates.
+//!
+//! Fixture arithmetic (the probe face, 11 pt, after=0, line=276):
+//! A4 11906, margins 720 -> filo 10466, text top 720. The pitch
+//! 253 tw (A 176 + D 44 + extra 33), box height 220; the full filo
+//! fits 14 words (97 glyphs), the pen at 722 (the +2 emission
+//! bias). The figure: extent 1270000 x 1270000 EMU = 2000 x 2000
+//! tw, distL/R = 114300 EMU = 180 tw.
+//!
+//! RED stage: runtime - `wrap_region_of` rejects every vertical
+//! axis except paragraph (the honest `Feature::AnchoredImage`
+//! reason fires, no line narrows), the topAndBottom page anchor
+//! keeps its reason, and the layout places the V=page image at
+//! text_top + offset instead of the page edge.
+
+mod support;
+
+use docx_model::Feature;
+use engine::{Composed, Engine, EngineOptions, FallbackDecision};
+
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, flat_png, font_config, ttf};
+
+use mantoconvert_units::Twips;
+
+/// The fixture styles: the probe face at 11 pt, zero spacing (the
+/// wrap_beside.rs arithmetic).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/>"#,
+            r#"</w:pPr></w:pPrDefault></w:docDefaults></w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// `n` six-letter words separated by single spaces.
+fn words(n: usize) -> String {
+    vec!["aaaaaa"; n].join(" ")
+}
+
+/// One anchor paragraph with caller-chosen position axes: the
+/// wrapped drawing run at the paragraph start, then a probe run
+/// carrying `text`.
+fn anchor_paragraph(pos_h: &str, pos_v: &str, wrap_element: &str, dists: &str, text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr>"#,
+            r#"<w:r><w:drawing>"#,
+            r#"<wp:anchor behindDoc="0" {dists} simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">"#,
+            r#"<wp:simplePos x="0" y="0"/>"#,
+            r#"<wp:positionH {pos_h}</wp:positionH>"#,
+            r#"<wp:positionV {pos_v}</wp:positionV>"#,
+            r#"<wp:extent cx="1270000" cy="1270000"/>"#,
+            r#"<wp:effectExtent l="0" t="0" r="0" b="0"/>"#,
+            r#"<wp:docPr id="2" name="Img 2"/>"#,
+            r#"{wrap_element}"#,
+            r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="2" name="p.png"/><pic:cNvPicPr/></pic:nvPicPr>"#,
+            r#"<pic:blipFill><a:blip r:embed="{embed}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+            r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/></a:xfrm>"#,
+            r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>"#,
+            r#"</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#,
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#,
+        ),
+        dists = dists,
+        pos_h = pos_h,
+        pos_v = pos_v,
+        wrap_element = wrap_element,
+        embed = "rIdMedia1",
+        text = text,
+    )
+}
+
+/// A plain text paragraph (the region spans into it, L-W6).
+fn text_paragraph(text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr>"#,
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{text}</w:t></w:r></w:p>"#,
+        ),
+        text = text,
+    )
+}
+
+/// The 9 pt side distances of the DWP logo (114300 EMU each side).
+const DISTS_SIDES_9PT: &str = r#"distT="0" distB="0" distL="114300" distR="114300""#;
+
+fn compose(dir: &TempDir, body: &str) -> Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(&DocxSpec {
+            extra_body: body.to_string(),
+            styles_xml: Some(styles()),
+            media: vec![("word/media/image1.png".to_string(), flat_png(6, 3, 2, 0x7B))],
+            ..DocxSpec::a4(&[])
+        }),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+/// The (x, glyph count) of the first run of every body line of
+/// page 0 - the render-level observable of the narrowed thread.
+fn first_runs(composed: &Composed) -> Vec<(i32, usize)> {
+    composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| {
+            let run = &line.runs[0];
+            (run.x_tw.get(), run.glyphs.len())
+        })
+        .collect()
+}
+
+fn baselines(composed: &Composed) -> Vec<i32> {
+    composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect()
+}
+
+fn has_anchored_image_reason(composed: &Composed) -> bool {
+    match &composed.decision {
+        FallbackDecision::Convert => false,
+        FallbackDecision::Fallback(reasons) => reasons
+            .iter()
+            .any(|reason| matches!(reason.feature, Feature::AnchoredImage)),
+    }
+}
+
+#[test]
+fn a_margin_anchored_square_wrap_narrows_the_beside_lines() {
+    // The L2-019 shape (the DWP logo): H=margin -254000 EMU
+    // (-400 tw -> img [320, 2320]), V=margin -127000 EMU (-200 tw
+    // -> the region [-200, 1800] flow, the margin origin maps to
+    // the anchor paragraph's top under the page-top assumption).
+    // The left room is negative -> the text runs on the right of
+    // the image: narrow [2500, 11186] = width 8686 -> 11 words
+    // (76 glyphs), pen 2502. Lines 1-8 narrow (tops < 1800), line
+    // 9 (top 2024) back to the 14-word filo. The image renders at
+    // the page-absolute margin position (320, 720 - 200 = 520).
+    let dir = TempDir::new("imgwrap-margin");
+    let body = anchor_paragraph(
+        r#"relativeFrom="margin"><wp:posOffset>-254000</wp:posOffset>"#,
+        r#"relativeFrom="margin"><wp:posOffset>-127000</wp:posOffset>"#,
+        r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+        DISTS_SIDES_9PT,
+        &words(150),
+    ) + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a margin-anchored square wrap is no fallback reason"
+    );
+    assert!(!has_anchored_image_reason(&composed));
+
+    let images = &composed.document.pages[0].anchored_images;
+    assert_eq!(images.len(), 1, "the wrapped image is collected");
+    assert_eq!(images[0].x_tw, Twips::new(320), "margin H: 720 - 400");
+    assert_eq!(
+        images[0].y_tw,
+        Twips::new(520),
+        "margin V: the text area top 720 + (-200)"
+    );
+    assert_eq!(images[0].width_tw, Twips::new(2000));
+
+    let runs = first_runs(&composed);
+    assert!(runs.len() > 12, "the long text wraps: {:?}", runs.len());
+    assert_eq!(
+        runs[0],
+        (2502, 76),
+        "the anchor paragraph's first line starts at img right + distR: 2320 + 180 (+2 bias)"
+    );
+    assert_eq!(
+        runs[7],
+        (2502, 76),
+        "the eighth line is still inside the region (top 1771 < 1800)"
+    );
+    assert_eq!(
+        runs[8],
+        (722, 97),
+        "the ninth line (top 2024 >= 1800) returns to the 14-word filo"
+    );
+}
+
+#[test]
+fn a_page_anchored_square_wrap_maps_the_page_origin() {
+    // The L5-210 shape: H=page 3200000 EMU (5040 tw from the page
+    // left edge -> img [5040, 7040]), V=page 1270000 EMU (2000 tw
+    // from the page top -> flow top 2000 - 720 = 1280, region
+    // [1280, 3280]). The right room wins -> narrow [7220, 11186] =
+    // width 3966 -> 5 words (34 glyphs), pen 7222. Lines 1-5 full
+    // (bottoms <= 1232 < 1280), 6-13 narrow, 14 (top 3289) full
+    // again. The image renders at the ABSOLUTE page coordinates
+    // (5040, 2000) - not text_left/text_top + offset.
+    let dir = TempDir::new("imgwrap-page");
+    let body = anchor_paragraph(
+        r#"relativeFrom="page"><wp:posOffset>3200000</wp:posOffset>"#,
+        r#"relativeFrom="page"><wp:posOffset>1270000</wp:posOffset>"#,
+        r#"<wp:wrapSquare wrapText="bothSides"/>"#,
+        DISTS_SIDES_9PT,
+        &words(150),
+    ) + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a page-anchored square wrap is no fallback reason"
+    );
+    assert!(!has_anchored_image_reason(&composed));
+
+    let images = &composed.document.pages[0].anchored_images;
+    assert_eq!(images.len(), 1, "the wrapped image is collected");
+    assert_eq!(
+        images[0].x_tw,
+        Twips::new(5040),
+        "page H: the offset counts from the page left edge (L5-210 golden)"
+    );
+    assert_eq!(
+        images[0].y_tw,
+        Twips::new(2000),
+        "page V: the offset counts from the page top edge (L5-210 golden), not text_top 720 + 2000"
+    );
+
+    let runs = first_runs(&composed);
+    assert!(runs.len() > 14, "the long text wraps: {:?}", runs.len());
+    assert_eq!(
+        runs[0],
+        (722, 97),
+        "the first five lines sit above the region (bottom 1232 < 1280)"
+    );
+    assert_eq!(runs[4], (722, 97), "the fifth line is still full");
+    assert_eq!(
+        runs[5],
+        (7222, 34),
+        "the sixth line (top 1265, bottom 1485 > 1280) narrows to 5 words"
+    );
+    assert_eq!(
+        runs[12],
+        (7222, 34),
+        "the thirteenth line (top 3036 < 3280) is still narrow"
+    );
+    assert_eq!(
+        runs[13],
+        (722, 97),
+        "the fourteenth line (top 3289 >= 3280) returns to the filo"
+    );
+}
+
+#[test]
+fn a_page_anchored_top_and_bottom_is_a_page_barrier() {
+    // The L5-202/203/208 shape: V=page 1270000 EMU (2000 tw),
+    // extent 2000, distT/B 0 -> the page-absolute region
+    // [2000, 4000]. No line narrows (the barrier is full-width):
+    // lines 1-8 keep the natural rhythm (bottoms <= 1991), the
+    // ninth line (top 2024, bottom 2244 > 2000) is pushed below
+    // the region bottom: baseline 4000 + 176 = 4176, the tenth
+    // follows at 4429. The image keeps its page position.
+    let dir = TempDir::new("imgwrap-topbot-page");
+    let body = anchor_paragraph(
+        r#"relativeFrom="column"><wp:posOffset>0</wp:posOffset>"#,
+        r#"relativeFrom="page"><wp:posOffset>1270000</wp:posOffset>"#,
+        r#"<wp:wrapTopAndBottom/>"#,
+        r#"distT="0" distB="0" distL="114300" distR="114300""#,
+        &words(150),
+    ) + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a page-anchored topAndBottom anchor is no fallback reason once the barrier lives"
+    );
+    assert!(!has_anchored_image_reason(&composed));
+
+    let images = &composed.document.pages[0].anchored_images;
+    assert_eq!(images.len(), 1, "the barrier image renders");
+    assert_eq!(
+        images[0].y_tw,
+        Twips::new(2000),
+        "the barrier image keeps its page-absolute position"
+    );
+
+    let runs = first_runs(&composed);
+    assert!(
+        runs.iter().all(|&(_, g)| g == 97),
+        "the barrier never narrows a line: {:?}",
+        &runs[..runs.len().min(4)]
+    );
+    let b = baselines(&composed);
+    assert_eq!(b[7], 1947, "the eighth line keeps the natural rhythm");
+    assert_eq!(
+        b[8], 4176,
+        "the ninth line (box [2024, 2244] inside [2000, 4000]) places below the region"
+    );
+    assert_eq!(b[9], 4429, "the tenth line follows the pushed rhythm");
+}
+
+#[test]
+fn a_page_anchored_wrap_none_never_wraps() {
+    // The T22d pin on the new page-origin law: a wrapNone anchor
+    // with V=page/H=page renders at the absolute page coordinates
+    // and never narrows a line - the text runs through at the
+    // full filo.
+    let dir = TempDir::new("imgwrap-none-page");
+    let body = anchor_paragraph(
+        r#"relativeFrom="page"><wp:posOffset>3200000</wp:posOffset>"#,
+        r#"relativeFrom="page"><wp:posOffset>1270000</wp:posOffset>"#,
+        r#"<wp:wrapNone/>"#,
+        DISTS_SIDES_9PT,
+        &words(150),
+    ) + &text_paragraph(&words(60));
+    let composed = compose(&dir, &body);
+
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    assert!(!has_anchored_image_reason(&composed));
+
+    let images = &composed.document.pages[0].anchored_images;
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].x_tw, Twips::new(5040));
+    assert_eq!(
+        images[0].y_tw,
+        Twips::new(2000),
+        "wrapNone page V: the absolute page position (T22d on the L5-210 origin law)"
+    );
+
+    let runs = first_runs(&composed);
+    assert_eq!(runs[0], (722, 97), "no line narrows without a wrap");
+    assert!(runs.iter().all(|&(x, _)| x == 722));
+}
