@@ -365,7 +365,7 @@ pub(crate) fn parse_run(
                     }
                     // T22e: VML textbox (w:pict with v:shape + v:textbox)
                     "w:pict" => {
-                        parse_pict(scanner, context, empty, &mut run)?;
+                        parse_pict(scanner, context, empty, &mut run, false)?;
                     }
                     // DOCX-NEW causa 3c (law L-HFTXBX): the wrapper
                     // offers the same shape twice - the DrawingML
@@ -1299,6 +1299,7 @@ fn parse_pict(
     context: &mut ParseContext,
     empty: bool,
     run: &mut Run,
+    suppress_images: bool,
 ) -> Result<(), ModelError> {
     if empty {
         context.note_unsupported(feature_other("w:pict"));
@@ -1384,7 +1385,7 @@ fn parse_pict(
                     if scanner.depth < content_depth {
                         match frames.pop() {
                             Some(VmlFrame::Shape(shape)) => {
-                                emitted |= finish_shape(shape, run, context);
+                                emitted |= finish_shape(shape, run, context, suppress_images);
                             }
                             // A closed group emits nothing of its own.
                             Some(VmlFrame::Group(_)) => {}
@@ -1648,8 +1649,17 @@ fn parse_txbx_content(
 /// content but with a resolvable `v:imagedata` and style dimensions
 /// is an inline image (the L-HFPICT law - the same law the inline
 /// `wp:drawing` follows, T19/T28d HF-L4). Returns whether anything
-/// emitted: the pict-level honest reason reads it.
-fn finish_shape(shape: ShapeFrame, run: &mut Run, context: &ParseContext) -> bool {
+/// emitted: the pict-level honest reason reads it. G3 (law
+/// L-GROUP-IMG): `suppress_images` darkens the image branch - the
+/// fallback of a group couple keeps serving its textboxes (the
+/// causa-3c twin geometry) while its `v:imagedata` members render
+/// nothing (LibreOffice renders only the Choice's pic).
+fn finish_shape(
+    shape: ShapeFrame,
+    run: &mut Run,
+    context: &ParseContext,
+    suppress_images: bool,
+) -> bool {
     if !shape.blocks.is_empty() || !shape.paragraphs.is_empty() {
         run.content.push(RunContent::Textbox(Textbox {
             paragraphs: shape.paragraphs,
@@ -1660,6 +1670,9 @@ fn finish_shape(shape: ShapeFrame, run: &mut Run, context: &ParseContext) -> boo
             stroke_width_tw: shape.stroke_width_tw,
         }));
         return true;
+    }
+    if suppress_images {
+        return false;
     }
     if let Some(rid) = shape.image_rid
         && shape.position.width_tw > 0
@@ -1723,10 +1736,15 @@ fn wps_element_text(scanner: &mut Scanner<'_>, closing: &str) -> Result<String, 
 /// Parse the content of one `mc:Choice` (already opened): the
 /// anchor events keep coming and the notable names are matched at
 /// any depth - the closing tags of the wrappers fall through.
+/// G3 (law L-GROUP-IMG): the `wpg` group choice feeds a second
+/// collector - the pics nested in `wpg:wgp` become anchored images
+/// carrying the group transform (they travel in `group_images`,
+/// the textbox accumulator stays the wps law's own).
 fn parse_wps_choice(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     choice: &mut Option<WpsChoice>,
+    group_images: &mut Vec<ImageRef>,
 ) -> Result<bool, ModelError> {
     let depth = scanner.depth;
     let mut position = TextboxPosition {
@@ -1742,6 +1760,14 @@ fn parse_wps_choice(
     let mut blocks: Vec<crate::document::Block> = Vec::new();
     let mut wrap = AnchorWrap::None;
     let mut seen_shape = false;
+    // G3 (law L-GROUP-IMG): the anchor data the group transform
+    // needs - the RAW posOffset EMU per axis (the textbox
+    // accumulator truncates to twips, the transform computes in
+    // EMU), the raw `relativeFrom` keywords (the image channel's
+    // own `Column` origin would not survive the textbox enum), and
+    // the anchor flags the image channel reads.
+    let mut group_anchor = GroupAnchor::default();
+    let mut in_anchor = false;
     // G3 (law L-CLASSSKIP): the Purview sensitivity marker found on
     // `wp:docPr` - the caller skips the WHOLE AlternateContent
     // wrapper (the fallback pict included), silently.
@@ -1770,8 +1796,9 @@ fn parse_wps_choice(
                         scanner.skip_content(element_empty)?;
                     }
                     "wp:positionH" => {
-                        position.h_relative =
-                            wps_relative(&scanner.attribute(element, "relativeFrom")?);
+                        let raw = scanner.attribute(element, "relativeFrom")?;
+                        position.h_relative = wps_relative(&raw);
+                        group_anchor.relative_h = raw;
                         axis = Some(false);
                         // The posOffset child flows as its own event.
                         if element_empty {
@@ -1779,8 +1806,9 @@ fn parse_wps_choice(
                         }
                     }
                     "wp:positionV" => {
-                        position.v_relative =
-                            wps_relative(&scanner.attribute(element, "relativeFrom")?);
+                        let raw = scanner.attribute(element, "relativeFrom")?;
+                        position.v_relative = wps_relative(&raw);
+                        group_anchor.relative_v = raw;
                         axis = Some(true);
                         if element_empty {
                             axis = None;
@@ -1791,8 +1819,10 @@ fn parse_wps_choice(
                         let emu: i64 = text.trim().parse().unwrap_or(0);
                         if axis == Some(true) {
                             position.top_tw = (emu / 635) as i32;
+                            group_anchor.offset_v = emu;
                         } else {
                             position.left_tw = (emu / 635) as i32;
+                            group_anchor.offset_h = emu;
                         }
                         axis = None;
                     }
@@ -1890,6 +1920,27 @@ fn parse_wps_choice(
                     // children (the anchor, the shape) flow as their
                     // own events.
                     "w:drawing" | "wps:wsp" | "wps:txbx" => {}
+                    // G3 (law L-GROUP-IMG): the graphic wrapper is
+                    // transparent so its `a:graphicData` reaches the
+                    // dispatch below - a non-wpg graphicData keeps
+                    // the generic skip (the wps shapes inside stay
+                    // swallowed whole, the measured law).
+                    "a:graphic" => {}
+                    "a:graphicData" => {
+                        let uri = scanner.attribute(element, "uri")?;
+                        if !element_empty
+                            && in_anchor
+                            && uri.as_deref()
+                                == Some(
+                                    "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+                                )
+                        {
+                            collect_wpg_group(scanner, context, group_images, &group_anchor)?;
+                        } else {
+                            context.note_skipped("a:graphicData");
+                            scanner.skip_content(element_empty)?;
+                        }
+                    }
                     "wp:anchor" => {
                         // N2-1 law L-W1: the four wrap distances,
                         // EMU verbatim (absent = 0, the ECMA
@@ -1919,6 +1970,19 @@ fn parse_wps_choice(
                                 .and_then(|raw| raw.parse().ok())
                                 .unwrap_or(0),
                         );
+                        group_anchor.dist_top = position.dist_top;
+                        group_anchor.dist_bottom = position.dist_bottom;
+                        group_anchor.dist_left = position.dist_left;
+                        group_anchor.dist_right = position.dist_right;
+                        // G3 (law L-GROUP-IMG): the flags the image
+                        // channel reads on every `wp:anchor`.
+                        if let Some(v) = scanner.attribute(element, "behindDoc")? {
+                            group_anchor.behind_doc = v.parse::<i32>().unwrap_or(0) != 0;
+                        }
+                        if let Some(v) = scanner.attribute(element, "allowOverlap")? {
+                            group_anchor.allow_overlap = v.parse::<i32>().unwrap_or(0) != 0;
+                        }
+                        in_anchor = true;
                     }
                     "w:txbxContent" => {
                         // The content paragraphs parse exactly like
@@ -1999,6 +2063,273 @@ fn wps_relative(raw: &Option<String>) -> TextboxRelative {
     }
 }
 
+/// The anchor context the group transform reads (G3, law
+/// L-GROUP-IMG): the RAW per-axis data of the `wp:anchor` carrying
+/// the group - offsets stay EMU (the transform computes before any
+/// twip truncation), the origins keep the image channel's own
+/// `Column` keyword the textbox enum cannot carry.
+#[derive(Default)]
+struct GroupAnchor {
+    offset_h: i64,
+    offset_v: i64,
+    relative_h: Option<String>,
+    relative_v: Option<String>,
+    behind_doc: bool,
+    allow_overlap: bool,
+    dist_top: Emu,
+    dist_bottom: Emu,
+    dist_left: Emu,
+    dist_right: Emu,
+}
+
+/// One `pic:pic` of a `wpg:wgp` group, raw (G3, law L-GROUP-IMG):
+/// the child-space offset/extent and the blip relationship.
+#[derive(Default)]
+struct GroupPic {
+    off_x: i64,
+    off_y: i64,
+    ext_x: i64,
+    ext_y: i64,
+    embed: Option<String>,
+}
+
+/// The group transform (G3, law L-GROUP-IMG, the verbale's LEGGE 3
+/// algebra measured closed to a tenth of a point on the L5-187
+/// carrier): `pos_assoluta = pos_ancora + (pic_off - chOff) x
+/// (group_ext / chExt)`, `size = pic_ext x (group_ext / chExt)`.
+/// The group `a:off` is additive (every censured group carries
+/// (0,0), the general DrawingML law keeps it). A degenerate chExt
+/// (zero or negative on either axis) keeps the honest reason.
+fn collect_wpg_group(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    group_images: &mut Vec<ImageRef>,
+    anchor: &GroupAnchor,
+) -> Result<(), ModelError> {
+    let depth = scanner.depth;
+    // The group xfrm, raw EMU / child units.
+    let mut g_off = (0i64, 0i64);
+    let mut g_ext = (0i64, 0i64);
+    let mut g_ch_off = (0i64, 0i64);
+    let mut g_ch_ext = (0i64, 0i64);
+    let mut pics: Vec<GroupPic> = Vec::new();
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    // The group itself stays transparent - its members
+                    // (the props, the pics, the shapes) flow as their
+                    // own events; the non-visual props carry nothing.
+                    "wpg:wgp" => {}
+                    "wpg:cNvGrpSpPr" => {
+                        scanner.skip_content(element_empty)?;
+                    }
+                    "wpg:grpSpPr" => {
+                        if !element_empty {
+                            let inner = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                let empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref el) | Event::Empty(ref el) => {
+                                        match el.name().as_ref() {
+                                            "a:xfrm" => {}
+                                            "a:off" => {
+                                                g_off = (
+                                                    int_attr(scanner, el, "x"),
+                                                    int_attr(scanner, el, "y"),
+                                                );
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:ext" => {
+                                                g_ext = (
+                                                    int_attr(scanner, el, "cx"),
+                                                    int_attr(scanner, el, "cy"),
+                                                );
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:chOff" => {
+                                                g_ch_off = (
+                                                    int_attr(scanner, el, "x"),
+                                                    int_attr(scanner, el, "y"),
+                                                );
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:chExt" => {
+                                                g_ch_ext = (
+                                                    int_attr(scanner, el, "cx"),
+                                                    int_attr(scanner, el, "cy"),
+                                                );
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            name => {
+                                                context.note_skipped(name);
+                                                scanner.skip_content(empty)?;
+                                            }
+                                        }
+                                    }
+                                    Event::End(_) if scanner.depth < inner => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    "pic:pic" => {
+                        if !element_empty {
+                            let mut pic = GroupPic::default();
+                            let inner = scanner.depth;
+                            loop {
+                                let event = scanner.next()?;
+                                let empty = matches!(event, Event::Empty(_));
+                                match event {
+                                    Event::Start(ref el) | Event::Empty(ref el) => {
+                                        match el.name().as_ref() {
+                                            // The blip lives inside
+                                            // `pic:blipFill`, the geometry
+                                            // inside `pic:spPr/a:xfrm` -
+                                            // the containers stay
+                                            // transparent so the flat
+                                            // match reaches them.
+                                            "pic:blipFill" | "pic:spPr" | "a:xfrm"
+                                            | "a:stretch" => {}
+                                            "a:blip" => {
+                                                if pic.embed.is_none() {
+                                                    pic.embed = scanner.attribute(el, "r:embed")?;
+                                                }
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            // The only xfrm of a pic lives in
+                                            // `pic:spPr` - the flat match is
+                                            // the measured shape.
+                                            "a:off" => {
+                                                pic.off_x = int_attr(scanner, el, "x");
+                                                pic.off_y = int_attr(scanner, el, "y");
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            "a:ext" => {
+                                                pic.ext_x = int_attr(scanner, el, "cx");
+                                                pic.ext_y = int_attr(scanner, el, "cy");
+                                                scanner.skip_content(empty)?;
+                                            }
+                                            name => {
+                                                context.note_skipped(name);
+                                                scanner.skip_content(empty)?;
+                                            }
+                                        }
+                                    }
+                                    Event::End(_) if scanner.depth < inner => break,
+                                    Event::Eof => return Err(scanner.xml_error()),
+                                    _ => {}
+                                }
+                            }
+                            pics.push(pic);
+                        }
+                    }
+                    // The wps shapes of the group (and any nested
+                    // group) stay outside the vocabulary - swallowed
+                    // whole, counted, exactly as the pre-law skip of
+                    // the whole `a:graphic` subtree left them.
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(element_empty)?;
+                    }
+                }
+            }
+            Event::End(_) if scanner.depth < depth => break,
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+    // The transform. A degenerate child space (zero or negative
+    // chExt) has no scale: the honest reason, no image.
+    if g_ch_ext.0 <= 0 || g_ch_ext.1 <= 0 {
+        context.note_unsupported(feature_other("wpg:wgp"));
+        return Ok(());
+    }
+    let scale_x = g_ext.0 as f64 / g_ch_ext.0 as f64;
+    let scale_y = g_ext.1 as f64 / g_ch_ext.1 as f64;
+    for pic in pics {
+        let Some(embed) = pic.embed else {
+            context.note_unsupported(feature_other("wpg:wgp"));
+            continue;
+        };
+        let Some(relationship) = context.relationship(&embed) else {
+            // Dangling r:embed: no part to reference (the
+            // `w:drawing` law's own honest reason).
+            context.note_unsupported(feature_other("w:drawing"));
+            continue;
+        };
+        let abs_x =
+            anchor.offset_h as f64 + g_off.0 as f64 + (pic.off_x - g_ch_off.0) as f64 * scale_x;
+        let abs_y =
+            anchor.offset_v as f64 + g_off.1 as f64 + (pic.off_y - g_ch_off.1) as f64 * scale_y;
+        let width = (pic.ext_x as f64 * scale_x).round() as i64;
+        let height = (pic.ext_y as f64 * scale_y).round() as i64;
+        group_images.push(ImageRef {
+            part: relationship.target.clone(),
+            dimensions: Dimensions {
+                width: Emu::new(width),
+                height: Emu::new(height),
+            },
+            wrap: WrapKind::Floating(AnchorPosition {
+                horizontal: AnchorAxis {
+                    relative_from: image_relative(anchor.relative_h.as_deref()),
+                    pos_or_align: PosOrAlign::Offset((abs_x / 635.0) as i32),
+                },
+                vertical: AnchorAxis {
+                    relative_from: image_relative(anchor.relative_v.as_deref()),
+                    pos_or_align: PosOrAlign::Offset((abs_y / 635.0) as i32),
+                },
+                extent_cx: width,
+                extent_cy: height,
+                behind_doc: anchor.behind_doc,
+                allow_overlap: anchor.allow_overlap,
+                // The group's own wrap stays with the Choice's
+                // textbox channel (the N2-1 stage B law for the
+                // wrap-carrying choices): the pics render, the flow
+                // belongs to the shape.
+                wrap: AnchorWrap::None,
+                dist_top: anchor.dist_top,
+                dist_bottom: anchor.dist_bottom,
+                dist_left: anchor.dist_left,
+                dist_right: anchor.dist_right,
+            }),
+            // The anchor's own offsets place the image: the fields
+            // carry the reference default (the T31q-A2 law).
+            dist_left: Emu::new(114_300),
+            dist_right: Emu::new(114_300),
+        });
+    }
+    Ok(())
+}
+
+/// One integer attribute of an element, absent or malformed = 0.
+fn int_attr(scanner: &Scanner<'_>, element: &BytesStart<'_>, name: &str) -> i64 {
+    scanner
+        .attribute(element, name)
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// The `relativeFrom` keyword of an image anchor axis (the
+/// `parse_position_axis` table, verbatim): the group transform maps
+/// the raw keyword straight - `column` survives, the unknown
+/// keyword falls back to the ECMA default.
+fn image_relative(raw: Option<&str>) -> RelativeFrom {
+    match raw {
+        Some("column") => RelativeFrom::Column,
+        Some("page") => RelativeFrom::Page,
+        Some("margin") => RelativeFrom::Margin,
+        Some("paragraph") => RelativeFrom::Paragraph,
+        _ => RelativeFrom::Column,
+    }
+}
+
 /// Parse an `mc:AlternateContent` (DOCX-NEW causa 3c, law L-HFTXBX):
 /// the fallback's VML `w:pict` is the measured vocabulary (T22f) -
 /// the DrawingML choice skips whole (its geometry equals the
@@ -2022,6 +2353,10 @@ fn parse_alternate_content(
     // N2-5 (law L-WPS1): the DrawingML half collects here when the
     // wrapper carries no fallback pict.
     let mut choice: Option<WpsChoice> = None;
+    // G3 (law L-GROUP-IMG): the pics of a `wpg` group choice
+    // collect here - they win over the fallback's `v:imagedata`
+    // twins (LibreOffice renders only the Choice half).
+    let mut group_images: Vec<ImageRef> = Vec::new();
     // G3 (law L-CLASSSKIP): the Purview marker on the Choice's
     // docPr skips the WHOLE wrapper - the fallback pict included -
     // silently (no content, no honest reason).
@@ -2039,7 +2374,8 @@ fn parse_alternate_content(
                         if element_empty {
                             scanner.skip_content(true)?;
                         } else {
-                            classification = parse_wps_choice(scanner, context, &mut choice)?;
+                            classification =
+                                parse_wps_choice(scanner, context, &mut choice, &mut group_images)?;
                         }
                     }
                     // The VML half: transparent - the `w:pict` inside
@@ -2056,14 +2392,24 @@ fn parse_alternate_content(
                         // geometry on every measured document). The
                         // Choice precedes the Fallback by schema, so
                         // the wrap is known here.
+                        // G3 (law L-GROUP-IMG): a Choice carrying
+                        // group pics wins over the fallback's IMAGES
+                        // - the fallback still parses (its textboxes
+                        // keep the causa-3c twin geometry) but its
+                        // `v:imagedata` members render nothing (LO
+                        // renders exactly the Choice's pic: L5-170,
+                        // 17 couples, 19 usi).
                         if classification
                             || choice
                                 .as_ref()
                                 .is_some_and(|c| c.position.wrap != AnchorWrap::None)
                         {
                             scanner.skip_content(element_empty)?;
+                        } else if !group_images.is_empty() {
+                            parse_pict(scanner, context, element_empty, run, true)?;
+                            found_pict = true;
                         } else {
-                            parse_pict(scanner, context, element_empty, run)?;
+                            parse_pict(scanner, context, element_empty, run, false)?;
                             found_pict = true;
                         }
                     }
@@ -2077,6 +2423,13 @@ fn parse_alternate_content(
             Event::Eof => return Err(scanner.xml_error()),
             _ => {}
         }
+    }
+    // G3 (law L-GROUP-IMG): the Choice's group pics join the run
+    // content as anchored images - the transform already folded the
+    // group geometry into each position.
+    let rendered_group_images = !group_images.is_empty();
+    for image in group_images {
+        run.content.push(RunContent::Image(image));
     }
     if !found_pict {
         if classification {
@@ -2097,7 +2450,9 @@ fn parse_alternate_content(
                 stroke: None,
                 stroke_width_tw: 0,
             }));
-        } else {
+        } else if !rendered_group_images {
+            // The honest generic reason only when nothing rendered:
+            // the group's pics already joined the content.
             context.note_unsupported(feature_other("mc:AlternateContent"));
         }
     }

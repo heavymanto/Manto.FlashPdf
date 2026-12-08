@@ -31,11 +31,9 @@
 
 mod common;
 
-use common::{zip_bytes, PACKAGE_RELS};
+use common::{PACKAGE_RELS, zip_bytes};
 use docx_model::parse;
-use docx_model::{
-    Block, Document, ImageRef, PosOrAlign, RelativeFrom, RunContent, WrapKind,
-};
+use docx_model::{Block, Document, ImageRef, PosOrAlign, RelativeFrom, RunContent, WrapKind};
 use mantoconvert_units::Emu;
 use ooxml_pkg::Package;
 
@@ -134,13 +132,17 @@ fn parse_couple(choice: &str, fallback: Option<&str>) -> Document {
     let mut wrapper = choice.to_string();
     if let Some(fallback) = fallback {
         // Splice the fallback in before the closing wrapper tag.
-        wrapper = wrapper
-            .replace("</mc:AlternateContent>", &format!("{fallback}</mc:AlternateContent>"));
+        wrapper = wrapper.replace(
+            "</mc:AlternateContent>",
+            &format!("{fallback}</mc:AlternateContent>"),
+        );
     }
     let body = format!(r#"<w:p><w:r>{wrapper}</w:r></w:p>"#);
     let document = common::wrap_body(&body);
-    let types = common::CONTENT_TYPES
-        .replace("</Types>", r#"<Default Extension="png" ContentType="image/png"/></Types>"#);
+    let types = common::CONTENT_TYPES.replace(
+        "</Types>",
+        r#"<Default Extension="png" ContentType="image/png"/></Types>"#,
+    );
     let entries: Vec<(&str, &[u8])> = vec![
         ("[Content_Types].xml", types.as_bytes()),
         ("_rels/.rels", PACKAGE_RELS.as_bytes()),
@@ -301,8 +303,7 @@ fn c_the_fallback_pict_of_a_group_couple_renders_no_image() {
         "exactly one image: the Choice's pic, never the fallback's twin"
     );
     assert_eq!(
-        images[0].part,
-        "word/media/image1.png",
+        images[0].part, "word/media/image1.png",
         "the image is the Choice's pic, not the fallback's imagedata (word/media/image2.png)"
     );
     assert!(
