@@ -15,10 +15,18 @@
 //!
 //! - every placed body line carries the next number, empty lines
 //!   included (L-LN1/L-LN6);
-//! - `restart=continuous` never resets across pages (L-LN2);
+//! - `restart=continuous` never resets across pages (L-LN2), and
+//!   the declaration is DOCUMENT-wide: a `w:lnNumType` in any
+//!   section numbers every section's pages, the body counter
+//!   continuing through the non-declaring ones (L-LN2-bis, the
+//!   `TMP\g3\lnnum\verbale.md` sonda C);
 //! - table cell lines never number (L-LN1);
-//! - the header and footer lines of a page share their own
-//!   counter, restarting on every page (L-LN3);
+//! - the header and footer lines number with a counter of their
+//!   own - one per document, continuous, independent of the body's,
+//!   scanning each page's header lines first and its footer lines
+//!   then - unless the paragraph's pStyle names a DEFINED style of
+//!   styleId `Footer`/`Header`, the built-in pair LibreOffice
+//!   excludes (L-LN3-bis);
 //! - the number is right-aligned at the text left minus 280tw,
 //!   on its line's baseline (L-LN4).
 
@@ -132,6 +140,114 @@ fn numbers_of(composed: &engine::Composed, page_index: usize) -> Vec<Number> {
     out
 }
 
+/// The body text-area top (margins 720): every header line sits
+/// above it, the body's first line below it.
+const BODY_TOP_TW: i32 = 720;
+/// The body text-area bottom (page height minus the 720 margin):
+/// every footer line sits below it.
+const BODY_BOTTOM_TW: i32 = 16838 - 720;
+
+/// The numbers of a page within a baseline band (the header band
+/// above the text top, the footer band below the text bottom - the
+/// two bands the hf lines live in).
+fn numbers_in_band(
+    composed: &engine::Composed,
+    page_index: usize,
+    band: impl Fn(i32) -> bool,
+) -> Vec<Number> {
+    numbers_of(composed, page_index)
+        .into_iter()
+        .filter(|number| band(number.baseline_tw))
+        .collect()
+}
+
+/// A `w:ftr` part wrapping the given inner XML.
+fn ftr(inner: &str) -> String {
+    format!(
+        r#"<?xml version="1.0"?><w:ftr xmlns:w="{}">{inner}</w:ftr>"#,
+        support::W_NS
+    )
+}
+
+/// The fixture sectPr with or without the `w:lnNumType`
+/// declaration: the document-scope laws declare it in ONE section
+/// only (the other section's sectPr stays plain).
+fn sectpr(declared: bool) -> String {
+    format!(
+        concat!(
+            r#"<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>"#,
+            r#"<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720""#,
+            r#" w:header="360" w:footer="360" w:gutter="0"/>{}"#,
+            r#"</w:sectPr>"#,
+        ),
+        if declared {
+            r#"<w:lnNumType w:countBy="1" w:restart="continuous"/>"#
+        } else {
+            ""
+        }
+    )
+}
+
+/// A body paragraph with one probe run: the second section's
+/// content of the document-scope fixtures, appended through
+/// `with_extra_body` after the section break.
+fn body_para(text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
+        text
+    )
+}
+
+/// A part paragraph carrying `style` as its pStyle: the mark rPr
+/// keeps the pilcrow of the empty variant on the probe face, the
+/// optional run carries the text.
+fn styled_hf_para(style: &str, text: Option<&str>) -> String {
+    let run = text
+        .map(|text| {
+            format!(
+                concat!(
+                    r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+                    r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+                    r#"<w:t xml:space="preserve">{}</w:t></w:r>"#,
+                ),
+                text
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        concat!(
+            r#"<w:p><w:pPr><w:pStyle w:val="{}"/>"#,
+            r#"<w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:pPr>"#,
+            r#"{}"#,
+            r#"</w:p>"#,
+        ),
+        style, run
+    )
+}
+
+/// A styles part defining one paragraph style per id (the
+/// discriminant fixtures: a pStyle numbers unless it names a
+/// DEFINED `Footer`/`Header` style).
+fn styles_part(ids: &[&str]) -> String {
+    let styles: String = ids
+        .iter()
+        .map(|id| {
+            format!(
+                r#"<w:style w:type="paragraph" w:styleId="{id}"><w:name w:val="fixture {id}"/></w:style>"#
+            )
+        })
+        .collect();
+    format!(
+        r#"<?xml version="1.0"?><w:styles xmlns:w="{}">{styles}</w:styles>"#,
+        support::W_NS
+    )
+}
+
 #[test]
 fn body_lines_carry_consecutive_numbers() {
     let dir = TempDir::new("lnnum-body");
@@ -222,23 +338,28 @@ fn table_lines_are_not_numbered() {
 }
 
 #[test]
-fn hf_lines_do_not_number() {
-    // The L-LN3 lacuna (the measured law turned out contradictory
-    // on the two carrier shapes: LibreOffice numbers the hf lines
-    // of L6-235 but leaves L4-148's page-number footer unnumbered,
-    // no discriminating structure found - the verbale's
-    // `L-LN3-confutata`). The body count alone is the law; the hf
-    // lines never carry a number.
+fn defined_header_style_stays_out_of_the_numbering() {
+    // RE-PIN (errata, `TMP\g3\lnnum\verbale.md` §5): the original
+    // fixture's header paragraphs carried NO pStyle and pinned the
+    // C3a reading "the hf lines never number"
+    // (`L-LN3-confutata`). The verbale's sonde E1/E2 and the
+    // L6-235 header falsified it: an unstyled part paragraph
+    // NUMBERS. What stays out is the built-in pair - a pStyle
+    // resolving to a DEFINED style of styleId `Header` (the
+    // `Footer` half is the measured one, L4-148 baseline + sonde
+    // J/B3; the `Header` half is the symmetric unmeasured reading,
+    // zero instances in the park).
     let dir = TempDir::new("lnnum-hf");
     let paragraphs: Vec<String> = (0..80)
         .map(|index| format!("riga numero {index} del documento"))
         .collect();
     let refs: Vec<&str> = paragraphs.iter().map(String::as_str).collect();
     let spec = DocxSpec::a4(&refs)
+        .with_styles(&styles_part(&["Header"]))
         .with_header(&hdr(&format!(
             "{}{}",
-            hf_para("intestazione una"),
-            hf_para("intestazione due")
+            styled_hf_para("Header", Some("intestazione una")),
+            styled_hf_para("Header", Some("intestazione due"))
         )))
         .with_sectpr(&SECTPR_LNNUM.replace("{w}", support::W_NS));
     let composed = compose(&dir, &spec).expect("the document composes");
@@ -290,6 +411,253 @@ fn without_the_declaration_no_column_exists() {
         assert!(
             numbers_of(&composed, page_index).is_empty(),
             "no declaration, no number column (byte-identity guard)"
+        );
+    }
+}
+
+/// G3 (law L-LN2-bis, `TMP\g3\lnnum\verbale.md` §4): the
+/// declaration is document-wide. A `w:lnNumType` in the FIRST
+/// section only numbers the second section's pages too, the body
+/// counter continuing through the non-declaring section without a
+/// reset and without freezing (the increment lives inside the
+/// numbering branch - a frozen counter would restart at 1).
+#[test]
+fn any_section_declaration_numbers_the_whole_document() {
+    let dir = TempDir::new("lnnum-docscope");
+    let break_par = format!(
+        concat!(
+            r#"<w:p><w:pPr>{}</w:pPr>"#,
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t>fine della prima sezione</w:t></w:r></w:p>"#,
+        ),
+        sectpr(true)
+    );
+    let spec = DocxSpec::a4(&["riga uno", "riga due"])
+        .with_extra_body(&format!(
+            "{}{}{}",
+            break_par,
+            body_para("riga tre"),
+            body_para("riga quattro")
+        ))
+        .with_sectpr(&sectpr(false));
+    let composed = compose(&dir, &spec).expect("the document composes");
+    assert_eq!(
+        composed.document.pages.len(),
+        2,
+        "the section break opens the second section's page"
+    );
+    let first = numbers_of(&composed, 0);
+    let texts: Vec<&str> = first.iter().map(|n| n.text.as_str()).collect();
+    assert_eq!(texts, vec!["1", "2", "3"], "the declaring section numbers");
+    let second = numbers_of(&composed, 1);
+    let texts: Vec<&str> = second.iter().map(|n| n.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        vec!["4", "5"],
+        "the non-declaring section numbers, the counter continuing (L-LN2-bis)"
+    );
+    for number in &second {
+        assert!(
+            (number.right_tw - NUMBER_RIGHT_TW).abs() <= 2,
+            "the column hangs from the page's own section text left: {} at {}",
+            number.text,
+            number.right_tw
+        );
+    }
+}
+
+/// G3 (law L-LN2-bis, the sonda C mirror): the declaration in the
+/// LAST section only numbers the whole document from 1 - the
+/// switch reads the document, not the section the page belongs to.
+#[test]
+fn last_section_declaration_numbers_from_the_start() {
+    let dir = TempDir::new("lnnum-docscope-last");
+    let break_par = format!(
+        concat!(
+            r#"<w:p><w:pPr>{}</w:pPr>"#,
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t>fine della prima sezione</w:t></w:r></w:p>"#,
+        ),
+        sectpr(false)
+    );
+    let spec = DocxSpec::a4(&["riga uno", "riga due"])
+        .with_extra_body(&format!(
+            "{}{}{}",
+            break_par,
+            body_para("riga tre"),
+            body_para("riga quattro")
+        ))
+        .with_sectpr(&sectpr(true));
+    let composed = compose(&dir, &spec).expect("the document composes");
+    assert_eq!(
+        composed.document.pages.len(),
+        2,
+        "the section break opens the second section's page"
+    );
+    let first = numbers_of(&composed, 0);
+    let texts: Vec<&str> = first.iter().map(|n| n.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        vec!["1", "2", "3"],
+        "the non-declaring first section numbers from the start (sonda C)"
+    );
+    let second = numbers_of(&composed, 1);
+    let texts: Vec<&str> = second.iter().map(|n| n.text.as_str()).collect();
+    assert_eq!(texts, vec!["4", "5"], "the declaring section continues the count");
+}
+
+/// G3 (law L-LN3-bis, `TMP\g3\lnnum\verbale.md` §5): the footer
+/// lines number - their OWN counter, one per document, continuous
+/// across the pages, independent of the body's - one number per
+/// rendered line, the empty paragraph's pilcrow included (the
+/// L-LN6 inheritance gives it the previous line's font). The
+/// footer paragraphs carry a DEFINED custom pStyle: only the
+/// built-in `Footer`/`Header` pair stays out (the pin below).
+#[test]
+fn hf_lines_number_with_their_own_document_counter() {
+    let dir = TempDir::new("lnnum-hf-counter");
+    let paragraphs: Vec<String> = (0..150)
+        .map(|index| format!("riga numero {index} del documento"))
+        .collect();
+    let refs: Vec<&str> = paragraphs.iter().map(String::as_str).collect();
+    let spec = DocxSpec::a4(&refs)
+        .with_styles(&styles_part(&["MyFooter"]))
+        .with_footer(&ftr(&format!(
+            "{}{}",
+            styled_hf_para("MyFooter", Some("piè di pagina")),
+            styled_hf_para("MyFooter", None)
+        )))
+        .with_sectpr(&SECTPR_LNNUM.replace("{w}", support::W_NS));
+    let composed = compose(&dir, &spec).expect("the document composes");
+    assert!(
+        composed.document.pages.len() >= 3,
+        "the fixture spans three pages: {}",
+        composed.document.pages.len()
+    );
+    for page_index in 0..3 {
+        let footer = numbers_in_band(&composed, page_index, |baseline| {
+            baseline > BODY_BOTTOM_TW
+        });
+        let first = (2 * page_index + 1).to_string();
+        let second = (2 * page_index + 2).to_string();
+        let texts: Vec<&str> = footer.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            vec![first.as_str(), second.as_str()],
+            "the footer counter is continuous per document (page {page_index})"
+        );
+        for number in &footer {
+            assert!(
+                (number.right_tw - NUMBER_RIGHT_TW).abs() <= 2,
+                "the hf column is the body's own (L-LN3-bis geometry): {} at {}",
+                number.text,
+                number.right_tw
+            );
+        }
+    }
+    // The two counters are independent: page one's body numbers are
+    // all past page zero's dozens of body lines, while its footer
+    // numbers are 3 and 4.
+    let body_min = numbers_in_band(&composed, 1, |baseline| {
+        (BODY_TOP_TW..=BODY_BOTTOM_TW).contains(&baseline)
+    })
+    .iter()
+    .filter_map(|n| n.text.parse::<u32>().ok())
+    .min()
+    .expect("page one carries body numbers");
+    assert!(
+        body_min > 4,
+        "the body counter never feeds the hf counter (min body number {body_min})"
+    );
+}
+
+/// G3 (law L-LN3-bis): the header lines number too - a paragraph
+/// WITHOUT a pStyle always numbers (the L6-235 header, sonde E1) -
+/// and the page's header numbers BEFORE its footer (the scan
+/// order: the header lines first, the footer lines then).
+#[test]
+fn unstyled_header_lines_number_before_the_footer() {
+    let dir = TempDir::new("lnnum-hf-order");
+    let paragraphs: Vec<String> = (0..80)
+        .map(|index| format!("riga numero {index} del documento"))
+        .collect();
+    let refs: Vec<&str> = paragraphs.iter().map(String::as_str).collect();
+    let spec = DocxSpec::a4(&refs)
+        .with_styles(&styles_part(&["MyFooter"]))
+        .with_header(&hdr(&hf_para("intestazione")))
+        .with_footer(&ftr(&styled_hf_para("MyFooter", Some("piè di pagina"))))
+        .with_sectpr(&SECTPR_LNNUM.replace("{w}", support::W_NS));
+    let composed = compose(&dir, &spec).expect("the document composes");
+    assert!(
+        composed.document.pages.len() >= 2,
+        "the fixture spans two pages: {}",
+        composed.document.pages.len()
+    );
+    for page_index in 0..2 {
+        let header = numbers_in_band(&composed, page_index, |baseline| {
+            baseline < BODY_TOP_TW
+        });
+        let footer = numbers_in_band(&composed, page_index, |baseline| {
+            baseline > BODY_BOTTOM_TW
+        });
+        let header_expected = (2 * page_index + 1).to_string();
+        let footer_expected = (2 * page_index + 2).to_string();
+        let header_texts: Vec<&str> = header.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(
+            header_texts,
+            vec![header_expected.as_str()],
+            "the unstyled header line numbers first (page {page_index})"
+        );
+        let footer_texts: Vec<&str> = footer.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(
+            footer_texts,
+            vec![footer_expected.as_str()],
+            "the footer line numbers after the header (page {page_index})"
+        );
+    }
+}
+
+/// G3 (law L-LN3-bis, the discriminant): a footer paragraph whose
+/// pStyle names a DEFINED style of styleId `Footer` never numbers -
+/// the built-in pair LibreOffice excludes (the L4-148 baseline,
+/// sonde J, sonda B3). A dangling reference would number (sonda
+/// B2), so the predicate reads the DEFINITION, not the reference
+/// string.
+#[test]
+fn defined_footer_style_stays_out_of_the_numbering() {
+    let dir = TempDir::new("lnnum-hf-footer-style");
+    let paragraphs: Vec<String> = (0..80)
+        .map(|index| format!("riga numero {index} del documento"))
+        .collect();
+    let refs: Vec<&str> = paragraphs.iter().map(String::as_str).collect();
+    let spec = DocxSpec::a4(&refs)
+        .with_styles(&styles_part(&["Footer"]))
+        .with_footer(&ftr(&styled_hf_para("Footer", Some("piè di pagina"))))
+        .with_sectpr(&SECTPR_LNNUM.replace("{w}", support::W_NS));
+    let composed = compose(&dir, &spec).expect("the document composes");
+    assert!(
+        composed.document.pages.len() >= 2,
+        "the fixture spans two pages: {}",
+        composed.document.pages.len()
+    );
+    for page_index in 0..2 {
+        let footer = numbers_in_band(&composed, page_index, |baseline| {
+            baseline > BODY_BOTTOM_TW
+        });
+        assert!(
+            footer.is_empty(),
+            "a defined Footer styleId stays out of the numbering (page {page_index}): {:?}",
+            footer.iter().map(|n| n.text.as_str()).collect::<Vec<_>>()
+        );
+        // The body numbers still exist - the declaration is served.
+        let body = numbers_in_band(&composed, page_index, |baseline| {
+            (BODY_TOP_TW..=BODY_BOTTOM_TW).contains(&baseline)
+        });
+        assert!(
+            !body.is_empty(),
+            "the body numbers (page {page_index})"
         );
     }
 }
