@@ -73,6 +73,16 @@ pub struct LineRun {
     /// the placed advances and the pen of this run, never the law's
     /// inputs. 100 = no scale.
     pub scale_percent: u32,
+    /// L-ZEROINK (G3, `TMP\g3\diag-geom\verbale.md` LEGGE 2): the
+    /// run's entire text is ASCII spaces - it draws no ink. The run
+    /// still shapes and advances the pen (the breaks and the
+    /// following run origins read its spaces) but its glyphs never
+    /// join a placed run, never note the font maps and never enter
+    /// the label race: LibreOffice emits no text op for them and
+    /// keeps their face out of the page resources when nothing else
+    /// uses it. `false` on every synthesized run (markers, tab
+    /// leaders, line numbers).
+    pub zero_ink: bool,
 }
 
 /// One glyph of the line being placed.
@@ -696,6 +706,19 @@ fn place_line_law(
 
         while i < glyphs.len() && glyphs[i].run == run_index {
             let glyph = &glyphs[i];
+            if run.zero_ink {
+                // L-ZEROINK (G3): the spaces-only run advances the
+                // pen - its law contribution and its justify stretch
+                // included, the following run's origin telescopes
+                // over them - but never emits: no span opens, no
+                // glyph joins a placed run (the reference draws no
+                // text op for the lone spaces).
+                let tracking = i64::from(glyph_tracking(glyph, run.tracking_tw));
+                pen_num += i64::from(glyph.advance_units) * 2 * t + tracking * upem;
+                stretch_run += i64::from(stretch[i]);
+                i += 1;
+                continue;
+            }
             let followed_by_mark = glyphs
                 .get(i + 1)
                 .is_some_and(|next| next.run == run_index && is_mark(next));
@@ -891,6 +914,7 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
     while index < line.glyphs.len() {
         // One contiguous span of one run.
         let run_index = line.glyphs[index].run;
+        let run = &line.runs[run_index];
         // T18c: a span starting at an anchor jumps the cursor to
         // the box-relative offset - the leader at the pen, the post
         // at the stop. The anchored span sits at the offset without
@@ -918,18 +942,27 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
             } else {
                 glyph.advance_pt
             };
-            glyphs.push(PlacedGlyph {
-                id: glyph.id,
-                advance_pt,
-                // T22g: a decomposition mark of a tab line keeps its
-                // GPOS offset here too (the legacy law predates the
-                // marks; with `ccmp` on, tab lines can carry them).
-                x_offset_pt: glyph.x_offset_pt,
-            });
+            // L-ZEROINK (G3): the spaces-only run advances the
+            // cursor but its glyphs never join a placed run.
+            if !run.zero_ink {
+                glyphs.push(PlacedGlyph {
+                    id: glyph.id,
+                    advance_pt,
+                    // T22g: a decomposition mark of a tab line keeps its
+                    // GPOS offset here too (the legacy law predates the
+                    // marks; with `ccmp` on, tab lines can carry them).
+                    x_offset_pt: glyph.x_offset_pt,
+                });
+            }
             cursor_pt += advance_pt;
             index += 1;
         }
-        let run = &line.runs[run_index];
+        // L-ZEROINK: a run whose every glyph stayed out of the
+        // placement (the spaces-only run of an anchored line) emits
+        // nothing - the cursor already moved past its spaces.
+        if glyphs.is_empty() {
+            continue;
+        }
         let first = index - glyphs.len();
         placed.push(PlacedRun {
             font: run.font,

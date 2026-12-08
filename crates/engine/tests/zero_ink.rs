@@ -99,7 +99,9 @@ fn compose(dir: &TempDir) -> engine::Composed {
             ..FaceSpec::probe()
         }),
     );
-    let spec = DocxSpec::a4(&[]).with_extra_body(&body()).with_styles(&styles());
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(&body())
+        .with_styles(&styles());
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
@@ -126,7 +128,11 @@ fn a_spaces_only_run_registers_no_font_and_emits_no_space() {
         "the lone space is a legal shape, no honest reason"
     );
     let document = &composed.document;
-    let names: Vec<&str> = document.fonts.iter().map(|font| font.name.as_str()).collect();
+    let names: Vec<&str> = document
+        .fonts
+        .iter()
+        .map(|font| font.name.as_str())
+        .collect();
     assert_eq!(
         document.fonts.len(),
         1,
