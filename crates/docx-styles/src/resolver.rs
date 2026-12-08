@@ -77,6 +77,9 @@ pub struct Styles {
 /// One precomputed style (I-03: chains merged at construction).
 struct StyleEntry {
     style_type: StyleType,
+    /// The display name (`w:name`): read by the exact-name laws
+    /// (G3 L-HLSZ - the "Hyperlink" character style).
+    name: Option<String>,
     /// docDefaults + `basedOn` chain, paragraph side.
     para_merge: CascadeParagraph,
     /// docDefaults + `basedOn` chain, run side: where the runs of
@@ -342,6 +345,7 @@ impl Styles {
                 style.id.clone(),
                 StyleEntry {
                     style_type: style.style_type,
+                    name: style.name.clone(),
                     para_merge,
                     run_base,
                     char_overlay,
@@ -495,7 +499,17 @@ impl Styles {
                     // D4: ignored, the note is already in the report.
                     StyleType::Table | StyleType::Numbering => {}
                     StyleType::Paragraph | StyleType::Character => {
-                        cascade.overlay(&entry.char_overlay)
+                        cascade.overlay(&entry.char_overlay);
+                        // G3 (law L-HLSZ): the exact-name
+                        // "Hyperlink" character style that DECLARES
+                        // a size reserves it over the direct `w:sz`
+                        // (P7: a Hyperlink without sz leaves the
+                        // direct size alone).
+                        if entry.name.as_deref() == Some("Hyperlink")
+                            && entry.char_overlay.font_size.is_some()
+                        {
+                            cascade.reserved_size = true;
+                        }
                     }
                 },
             },
@@ -534,7 +548,14 @@ impl Styles {
                 Some(entry) => match entry.style_type {
                     StyleType::Table | StyleType::Numbering => {}
                     StyleType::Paragraph | StyleType::Character => {
-                        cascade.overlay(&entry.char_overlay)
+                        cascade.overlay(&entry.char_overlay);
+                        // G3 (law L-HLSZ): the twin of `resolve_run`
+                        // (the declaration gates the reservation).
+                        if entry.name.as_deref() == Some("Hyperlink")
+                            && entry.char_overlay.font_size.is_some()
+                        {
+                            cascade.reserved_size = true;
+                        }
                     }
                 },
             },

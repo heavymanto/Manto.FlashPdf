@@ -161,6 +161,12 @@ pub(crate) struct CascadeRun {
     pub caps: Option<bool>,
     /// Small caps (DOCX-NEW causa 10, law L-SMALLCAPS).
     pub small_caps: Option<bool>,
+    /// G3 (law L-HLSZ): the exact-name "Hyperlink" character style
+    /// reserves the SIZE slot - the direct `w:sz` of the run does
+    /// not override the style's size (the measured LibreOffice
+    /// behaviour: the style's sz wins, the direct bold/color still
+    /// do). A control flag, never a cascade declaration.
+    pub(crate) reserved_size: bool,
 }
 
 impl CascadeRun {
@@ -205,7 +211,14 @@ impl CascadeRun {
             underline: direct.underline.or(self.underline),
             font_family,
             font_theme: None,
-            font_size: direct.font_size.or(self.font_size),
+            font_size: if self.reserved_size {
+                // G3 (law L-HLSZ): the reserved slot inverts the
+                // precedence - the style's size wins, the direct
+                // one fills only when the style carries none.
+                self.font_size.or(direct.font_size)
+            } else {
+                direct.font_size.or(self.font_size)
+            },
             color: direct.color.or(self.color),
             highlight: direct.highlight.or(self.highlight),
             vert_align: direct.vert_align.or(self.vert_align),

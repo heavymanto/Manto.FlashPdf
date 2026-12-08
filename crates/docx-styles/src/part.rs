@@ -63,6 +63,10 @@ pub(crate) struct RawStyle {
     pub is_default: bool,
     pub based_on: Option<String>,
     pub link: Option<String>,
+    /// The display name (`w:name`): metadata for the cascade, read
+    /// by the exact-name laws (G3 L-HLSZ: the "Hyperlink" character
+    /// style reserves its size slot).
+    pub name: Option<String>,
     pub declaration: Declaration,
 }
 
@@ -212,6 +216,7 @@ fn parse_style(
         is_default,
         based_on: None,
         link: None,
+        name: None,
         declaration: Declaration::default(),
     };
     if !empty {
@@ -274,8 +279,17 @@ fn parse_style(
                                 empty,
                             )?;
                         }
-                        // Name, aliases, next, uiPriority, qFormat,
-                        // rsid and the conditional formats
+                        // G3 (law L-HLSZ): the style's display name
+                        // - the exact-name "Hyperlink" character
+                        // style reserves its size slot over the
+                        // direct `w:sz` (the measured LibreOffice
+                        // behaviour, the privacy-notice URLs).
+                        "w:name" => {
+                            style.name = attribute(scanner, &child, "w:val")?;
+                            scanner.skip_content(empty)?;
+                        }
+                        // Aliases, next, uiPriority, qFormat, rsid
+                        // and the conditional formats
                         // (`w:tblStylePr`, inert for the measured
                         // vocabulary): metadata or other style
                         // types' machinery, not cascade declarations.
