@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! G3 (law L-CELL-EXIT-LEAD, `TMP\g3\diag-c2\verbale.md` section
+//! 2.5 - the supplementary-tables cluster): the LAST row of a table
+//! whose cell paragraph declares `w:line=N auto` (N > 240) carries
+//! only `(N - 240)/20` pt of trailing lead below the ink (NOT the
+//! full font-proportional rule extra - that is the INTERIOR pitch
+//! law, L-LINEXIT-CELL), and the table exit adds ZERO rule lead:
+//! the paragraph after the table anchors at the natural boundary
+//! only.
+//!
+//! The bisection (L2-047, the F: row `trHeight 288 atLeast`,
+//! `line 480 auto`, probes `probe_exitgap` / `probe_lastrow` /
+//! `lastrow_h`): LibreOffice grows the last row 26.9 pt against
+//! 14.9 pt at single - exactly `+12.0 = (480 - 240)/20` - and the
+//! caption after the table sits at `row_bottom + 0.7` pt, while we
+//! measured `+13.9`: the full extra inside the row PLUS the exit
+//! boundary's extra (the double count). The v-line240 mutant (only
+//! the last row's cell paragraph dropped to 240) closes the whole
+//! document gap to -0.4 pt; trHeight, vAlign and tcMar are
+//! innocent; the empty paragraph after the table is equal height in
+//! both engines.
+//!
+//! Relation to L-LINEXIT-CELL (`c3c_cell_line_extra.rs`): a
+//! COMPLETION with an errata on its exit pin. The interior pitch
+//! keeps the full extra (the L2-045 measurement: 27.6 pt rows -
+//! the first two tests of that suite stay green); the LAST row's
+//! trailing lead and the exit are THIS law's territory.
+//!
+//! RED stage: runtime - `place_row_lines` carries the full
+//! departing extra into every row's content bottom and the exit
+//! boundary reserves it again through
+//! `shaping::boundary_advance_tw`.
+
+use docx_model::VAlign;
+use layout::{
+    CellParagraphFlow, Document, FlowBlock, LineFlow, Notes, ParagraphFlow, SectionFrame,
+    TableCellFlow, TableFlow, TableRowFlow, paginate,
+};
+use shaping::{LineMetrics, LineRule};
+
+/// The exit_border.rs frame: text area 1000..5000, one column from
+/// x=1000, 6000 tw wide.
+fn frame() -> SectionFrame {
+    SectionFrame {
+        break_kind: docx_model::SectionBreakKind::NextPage,
+        text_top_tw: 1000,
+        text_bottom_tw: 5000,
+        text_left_tw: 1000,
+        column_width_tw: 6000,
+        column_count: 1,
+        column_gap_tw: 0,
+        header_extent_bottom_tw: None,
+        footer_extent_top_tw: None,
+        title_page: false,
+        hf_variants: Default::default(),
+    }
+}
+
+/// A=200, D=100, single=300 (the exit_border.rs body).
+fn body() -> LineMetrics {
+    LineMetrics {
+        ascent_pt: 10.0,
+        descent_pt: 5.0,
+        single_tw: 300,
+    }
+}
+
+fn single() -> LineRule {
+    LineRule::Auto { line: 240 }
+}
+
+/// The law's rule: proportional 200% (`auto 480`).
+fn doubled() -> LineRule {
+    LineRule::Auto { line: 480 }
+}
+
+fn cell_line() -> LineFlow {
+    LineFlow {
+        metrics: body(),
+        box_left_tw: 108,
+        box_width_tw: 5784,
+        page_break_after: false,
+    }
+}
+
+/// A cell paragraph at the given rule, `after` 0 (the L2-047 cell
+/// shape: the spacing lives in the rule, not the after).
+fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
+    CellParagraphFlow {
+        ink_exceed_tw: 0,
+        line_rule: rule,
+        spacing_before_tw: 0,
+        spacing_after_tw: 0,
+        border_bottom: None,
+        lines: (0..lines).map(|_| cell_line()).collect(),
+    }
+}
+
+fn row(lines: usize, rule: LineRule) -> TableRowFlow {
+    TableRowFlow {
+        cells: vec![TableCellFlow {
+            paragraphs: vec![cell_para(lines, rule)],
+            blocks: Vec::new(),
+            v_align: VAlign::Top,
+            vmerge_host: false,
+        }],
+        tr_height: None,
+        tbl_header: false,
+        cant_split: false,
+        border_top_tw: 10,
+        own_border_top_tw: 10,
+        border_bottom_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
+        has_empty_cell: false,
+    }
+}
+
+fn table(rows: Vec<TableRowFlow>) -> TableFlow {
+    TableFlow {
+        floating_y_tw: None,
+        top_float: None,
+        section: 0,
+        border_bottom_tw: 10,
+        left_offset_tw: -108,
+        grid: vec![6000],
+        rows,
+        nested: None,
+    }
+}
+
+fn para(lines: usize) -> ParagraphFlow {
+    ParagraphFlow {
+        section: 0,
+        spacing_before_tw: 0,
+        spacing_after_tw: 0,
+        line_rule: single(),
+        keep_with_next: false,
+        keep_lines: false,
+        contextual_spacing: false,
+        num_id: None,
+        style_key: None,
+        widow_control: true,
+        border_bottom: None,
+        mark_revision: false,
+        page_break_before: false,
+        lines: (0..lines).map(|_| cell_line()).collect(),
+    }
+}
+
+fn doc(rows: Vec<TableRowFlow>) -> Document {
+    Document {
+        float_push: Vec::new(),
+        spacing_sum: false,
+        textboxes: Vec::new(),
+        anchored_images: Vec::new(),
+        sections: vec![frame()],
+        notes: Notes::none(1),
+        paragraphs: vec![para(1)],
+        tables: vec![table(rows)],
+        blocks: vec![FlowBlock::Table(0), FlowBlock::Paragraph(0)],
+    }
+}
+
+fn run(document: &Document) -> Vec<layout::Page> {
+    paginate(document).expect("a valid document must paginate")
+}
+
+#[test]
+fn the_exit_below_the_table_adds_zero_rule_lead() {
+    // Two single-line `auto 480` rows + a body paragraph. Row 0
+    // anchors at the area top: content top 1010, baseline 1210,
+    // content bottom 1210 + D 100 + the INTERIOR full extra 300 =
+    // 1610 (the L-LINEXIT-CELL pitch law). Row 1 (the LAST row):
+    // top 1610, content top 1620, baseline 1820. The exit step is
+    // the natural boundary only - D 100 + A 200 - plus the
+    // departing row's band 10: 1820 + 310 = 2130. The pre-law exit
+    // reserved the departing paragraph's full extra too (1820 + 600
+    // + 10 = 2430) - the L2-047 double count (+13.9 pt against
+    // LibreOffice's +0.7).
+    let pages = run(&doc(vec![row(1, doubled()), row(1, doubled())]));
+    assert_eq!(pages.len(), 1);
+    let placed = &pages[0].tables[0];
+    let last_baseline = placed.rows[1].lines[0].baseline_tw;
+    assert_eq!(last_baseline, 1820);
+    assert_eq!(
+        pages[0].lines[0].baseline_tw,
+        2130,
+        "the table exit anchors the following paragraph at the natural \
+         boundary: the departing auto extra adds ZERO (L2-047)"
+    );
+}
+
+#[test]
+fn the_last_row_carries_the_exit_lead_once_below_the_ink() {
+    // The LAST row's trailing lead is `(N - 240)/20` pt - 240 tw at
+    // `auto 480` - not the full font-proportional extra (300). Row
+    // 0 (INTERIOR, control): height 10 + A 200 + D 100 + extra 300
+    // = 610 - the L-LINEXIT-CELL pitch law, untouched. Row 1 (the
+    // LAST row) carries TWO lines: the INTRA-paragraph pitch keeps
+    // the full rule (line_advance = D 100 + A 200 + extra 300 = 600
+    // - the leading interno of the verbale's RED proposal), and the
+    // trailing lead below the second line's descent is 240 ONCE:
+    // height 10 + 200 + 600 + 100 + 240 = 1150 (the pre-law row
+    // read 1210 - the full extra 300 in the trailing seat).
+    let pages = run(&doc(vec![row(1, doubled()), row(2, doubled())]));
+    assert_eq!(pages.len(), 1);
+    let placed = &pages[0].tables[0];
+    assert_eq!(placed.rows[0].height_tw, 610, "the interior row keeps the full rule extra");
+    let baselines: Vec<i32> = placed.rows[1].lines.iter().map(|l| l.baseline_tw).collect();
+    assert_eq!(baselines, vec![1820, 2420], "the intra-cell pitch keeps the full rule");
+    assert_eq!(
+        placed.rows[1].height_tw, 1150,
+        "the LAST row's trailing lead is (N-240) tw, once below the ink"
+    );
+}
