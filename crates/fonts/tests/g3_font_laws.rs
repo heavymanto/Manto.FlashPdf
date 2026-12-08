@@ -119,10 +119,7 @@ fn empty_family_name_resolves_to_the_measured_fallback() {
     // The strict API sees the empty name as resolved, not missing.
     assert!(store.require([""]).is_ok());
     assert!(
-        !matches!(
-            store.resolve("").origin,
-            FontOrigin::LastResort
-        ),
+        !matches!(store.resolve("").origin, FontOrigin::LastResort),
         "the empty name must not fall back to LastResort"
     );
 }

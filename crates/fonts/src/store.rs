@@ -38,7 +38,7 @@ use crate::types::{
 /// spellings of Arial, "Courier" the GDI map to Courier New. They
 /// exist because real documents (DOCK-ADV) steer whole styles
 /// through them and LibreOffice resolves them to the real families.
-const SUBSTITUTIONS: [(&str, &str); 11] = [
+const SUBSTITUTIONS: [(&str, &str); 14] = [
     ("Calibri", "Carlito"),
     ("Cambria", "Caladea"),
     ("Arial", "Liberation Sans"),
@@ -56,6 +56,25 @@ const SUBSTITUTIONS: [(&str, &str); 11] = [
     ("Aptos", "Liberation Serif"),
     ("Aptos Display", "Liberation Serif"),
     ("Helvetica", "Liberation Sans"),
+    // G3 font laws (8 Dec 2026, `TMP\g3\diag-render` verbale
+    // L2/L3/L8): three measured LibreOffice mappings.
+    // L-EMPTYFONT: a run whose ascii family resolves to the EMPTY
+    // NAME (`asciiTheme="majorBidi"` over a declared-empty theme cs
+    // slot, or a bare `w:ascii=""`) renders from Liberation Serif -
+    // measured on the L2-035 golden, where the `w:ascii=""` mutant
+    // is identical to the original (the cause is the empty name,
+    // not the theme lookup). The empty name is absent from every
+    // source by construction, so the row always fires (D4).
+    ("", "Liberation Serif"),
+    // L-TIMES: the legacy Mac family "Times" is Liberation Serif
+    // for LibreOffice (L2-049: 396 runs, the whole golden in
+    // LiberationSerif; the "Liberation Serif" mutant is identical
+    // to the tenth).
+    ("Times", "Liberation Serif"),
+    // L-SEGoeUI: the glued spelling of L4-074 reaches the real
+    // family - the identity match (trim + lowercase) does not
+    // normalize spaces, so "segoeui" never pairs with "segoe ui".
+    ("SegoeUI", "Segoe UI"),
 ];
 
 /// Style-qualified substitution rows (ADV1, R-10 par. 4.3 errata):
@@ -71,7 +90,7 @@ const SUBSTITUTIONS: [(&str, &str); 11] = [
 /// plain family row covers everything else (a declared
 /// approximation for bold usage outside the measured shapes -
 /// bold-italic is unmeasured).
-const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 2] = [
+const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 3] = [
     (
         "Aptos Display",
         FontStyle {
@@ -82,6 +101,24 @@ const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 2] = [
     ),
     (
         "Aptos",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+        "Bodoni MT Black",
+    ),
+    // G3 L-EMPTYFONT (8 Dec 2026, `TMP\g3\diag-render` verbale L2):
+    // the empty family name + BOLD reads Bodoni MT Black too - the
+    // same style-aware fallback measured for the absent theme
+    // families. Measured on the L2-035 golden (the bold title
+    // "Supplementary table 1." embeds BodoniMTBlack): the
+    // `w:ascii="Liberation Serif"` mutant embeds LiberationSerif-Bold
+    // instead, so Bodoni is the empty-name bold fallback, not a
+    // Liberation Serif substitution. Bold-italic of the empty name
+    // is unmeasured - the plain row covers it (declared
+    // approximation).
+    (
+        "",
         FontStyle {
             bold: true,
             italic: false,

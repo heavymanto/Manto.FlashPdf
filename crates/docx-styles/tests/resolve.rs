@@ -763,7 +763,6 @@ fn major_bidi_empty_cs_slot_resolves_to_the_empty_family() {
     );
 }
 
-
 #[test]
 fn duplicate_default_first_wins_with_note() {
     // R-01 D3: two defaults of the same type - the first in
