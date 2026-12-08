@@ -1757,9 +1757,20 @@ impl<'a> Composer<'a> {
     /// Places one delimiter glyph of an `m:d` (T29): the glyph
     /// scales so its ink height covers the content ink plus
     /// `2 x DELIM_MARGIN_EM` of the parent size, and its ink center
-    /// sits on the content's. The atom lands on the regular face at
-    /// the computed size and baseline; the ink end and the baseline
-    /// return to the caller.
+    /// sits on the content's. The atom lands at the computed size
+    /// and baseline; the ink end and the baseline return to the
+    /// caller.
+    ///
+    /// L-DELIMFALLBACK (G3 math laws, verbale
+    /// `TMP\g3\diag-math\verbale.md` legge 3): the glyph resolves
+    /// through the regular L1 face FIRST (the ASCII delimiters never
+    /// move - the byte-identity guard of every existing pin), then
+    /// the fallback cascade - OpenSymbol, then Lucida Sans Unicode -
+    /// for the characters the L1 faces lack (the golden's own
+    /// carriers: U+27E8/U+27E9 from OpenSymbol GID 2/3). The
+    /// fallback atoms ride the sentinel font indices, rewritten to
+    /// the real render fonts when - and only when - the face
+    /// registers (the T30b determinism law).
     #[allow(clippy::too_many_arguments)]
     fn delim_placement(
         &mut self,
@@ -1773,9 +1784,21 @@ impl<'a> Composer<'a> {
         let Some(character) = delimiter.chars().next() else {
             return (anchor, 0.0);
         };
-        let face = &self.faces.regular;
-        let Some(ink) = face.glyph_ink(character) else {
-            // Off the face: transparent like any unmapped character.
+        let mut ink = self.faces.regular.glyph_ink(character);
+        let mut delim_font = self.faces.regular_font;
+        if ink.is_none() && self.faces.symbol_available {
+            ink = self.faces.symbol.glyph_ink(character);
+            delim_font = self.faces.symbol_font;
+        }
+        if ink.is_none() && self.faces.lucida_available {
+            // T31b: the second fallback for the codepoints every
+            // other face lacks.
+            ink = self.faces.lucida.glyph_ink(character);
+            delim_font = self.faces.lucida_font;
+        }
+        let Some(ink) = ink else {
+            // Off every face of the chain: transparent like any
+            // unmapped character.
             return (anchor, 0.0);
         };
         let ink_height_em = ink.ink_y1_em - ink.ink_y0_em;
@@ -1811,7 +1834,7 @@ impl<'a> Composer<'a> {
         let ink_x0 = pen + lsb_tw;
         let ink_x1 = pen + ink.ink_x1_em * parent_size_tw;
         self.atoms.push(AtomDraft {
-            font: self.faces.regular_font,
+            font: delim_font,
             size_pt: parent_size_pt,
             y_size_pt,
             x_size_pt: parent_size_pt,
