@@ -1177,7 +1177,10 @@ fn parse_rpr(
                     }
                     // G3 (law L-WSCALE): the `w:w` text scale, an
                     // integer percent - the cascade overlays it like
-                    // the other run properties.
+                    // the other run properties. (Collapsed form: the
+                    // L-ATSPLIT worktree's clippy gate runs over this
+                    // dependency - a mechanical lint fix, no law
+                    // change.)
                     "w:w" => {
                         if let Some(raw) = attribute(scanner, &element, "w:val")?
                             && let Ok(percent) = raw.trim().parse::<u32>()

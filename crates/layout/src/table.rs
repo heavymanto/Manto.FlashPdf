@@ -110,6 +110,12 @@ pub struct TableRowFlow {
     /// Header-row flag (T28c laws L5/L6): the leading run from row 0
     /// repeats at the top of every continuation page.
     pub tbl_header: bool,
+    /// `w:cantSplit` (L-ATSPLIT, G3 verbale section A, probe
+    /// m4cantsp): the row never splits at a page boundary - it
+    /// moves whole to the next page (the atomicity law condition
+    /// 1; `exact` is condition 2, the no-line-fits progress rule
+    /// is condition 3, the all-content-fits floor is condition 4).
+    pub cant_split: bool,
     /// The row's top filetto (T28k laws L3/L4): the max of the
     /// table side the row faces and the row's resolved cell tops -
     /// the box, the anchors and the fit all read it.

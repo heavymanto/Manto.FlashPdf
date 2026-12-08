@@ -3627,6 +3627,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // The remaining cursor of a split row: (cell,
                 // paragraph, line).
                 let mut resume: Option<(usize, usize, usize)> = None;
+                // L-ATSPLIT (probe m2bigH): the declared box left
+                // to the resumed fragment of a split declared row -
+                // the atLeast floor applies to the row's TOTAL
+                // height, distributed over the fragments (H=6000:
+                // fragments 580 + 5260). `None` on every fresh row
+                // and after the completion consumes it.
+                let mut resume_box: Option<i32> = None;
                 // C1 (G3, L4-081): the keep-move whole-move loop guard - the
                 // retract never fires TWICE for the same pending row. A second
                 // consecutive whole-move of the same row proves the retract
@@ -3885,11 +3892,26 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             fit_bottom = fit_bottom.min(floor);
                         }
                     }
-                    // T28c law L4: the fit test of a declared row
+                    // T28c law L4 (L-ATSPLIT errata, G3 verbale
+                    // section A): the fit test of a declared row
                     // height reads the inflated box - a row whose
-                    // box does not fit moves WHOLE to the next
-                    // page, no line-granular split (probes atlfit,
-                    // atl4split, exact4split). A resumed fragment
+                    // box does not fit moves WHOLE to the next page
+                    // under the FOUR atomicity conditions only:
+                    // (1) `w:cantSplit` (probe m4cantsp);
+                    // (2) `w:hRule="exact"` (probe m3exact);
+                    // (3) no line of the content fits the residual
+                    // space (probe m6b - the progress rule, handled
+                    // by the empty-fragment whole-move below);
+                    // (4) ALL the content fits but the inflated box
+                    // does not (probes atlfit, atl4split - the
+                    // T28c reading, which was measured only on
+                    // this floor case). Otherwise an atLeast row
+                    // whose content OVERFLOWS the residual space
+                    // splits line-granularly (probe m0ctrl/m6a:
+                    // every cell places its own lines while
+                    // `baseline + D <= bottom`, one line per cell
+                    // is enough, the first row of a table splits
+                    // too - probe m7tallfirst). A resumed fragment
                     // keeps the line-granular law (the split
                     // predates the declaration, verbale lacuna 3);
                     // a fresh page places the box regardless (the
@@ -3899,8 +3921,61 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     } else {
                         None
                     };
-                    if let Some(box_h) = declared_box
-                        && b + box_h > fit_bottom
+                    // LARGE (laws L-SPLIT-BAND, measured with a
+                    // 2-tw sweep on the LO golden): EVERY row's
+                    // fit includes its own bottom band - the
+                    // filetto the cells draw below the row must
+                    // fit on the page too (the real p9 split is a
+                    // MIDDLE row: its band is the conditional
+                    // `bottom sz8` of the band rows; the last row
+                    // carries the table's bottom). The corpus
+                    // tables carry sz-4 bands (10 tw): the gates
+                    // will tell.
+                    let row_fit_bottom = if header_copy {
+                        fit_bottom
+                    } else {
+                        fit_bottom - doc.tables[ti].rows[active].border_bottom_tw
+                    };
+                    // The placement runs BEFORE the whole-move
+                    // decision: its outcome decides the L-ATSPLIT
+                    // conditions (all-placed vs overflowing), and
+                    // `place_row_lines` is pure - a whole-moved
+                    // row simply discards it.
+                    let mut placement = place_row_lines(
+                        &doc.tables,
+                        ti,
+                        active,
+                        left_tw,
+                        content_top,
+                        // A repeated header copy places at an
+                        // unlimited bottom: identical internal
+                        // geometry, never a fragment (law L5).
+                        if header_copy {
+                            i32::MAX
+                        } else {
+                            row_fit_bottom
+                        },
+                        current.len() == column.start || page_only_header,
+                        cursor,
+                    );
+                    // L-ATSPLIT: the row is atomic under cantSplit
+                    // or exact; an atLeast row whole-moves only
+                    // when everything placed (condition 4) - the
+                    // placement's own empty outcome is condition 3
+                    // (the empty-fragment whole-move below). A
+                    // cantSplit row that would split moves whole
+                    // even without a declaration (the natural-box
+                    // reading of the m4cantsp law).
+                    let cant_split_row = table.rows[active].cant_split;
+                    let exact_row = table.rows[active]
+                        .tr_height
+                        .is_some_and(|tr| tr.rule == HeightRule::Exact);
+                    let would_split = placement.remaining.is_some() || placement.trailing_split;
+                    if ((declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
+                        && (cant_split_row
+                            || exact_row
+                            || (placement.remaining.is_none() && !placement.trailing_split)))
+                        || (cant_split_row && would_split))
                         && current.len() > column.start
                         && !page_only_header
                     {
@@ -3945,6 +4020,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         last = None;
                         e_prev = None;
                         resume = None;
+                        resume_box = None;
                         open_b = None;
                         if keep_move {
                             ri = 0;
@@ -3957,38 +4033,6 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         }
                         continue;
                     }
-                    // LARGE (laws L-SPLIT-BAND, measured with a
-                    // 2-tw sweep on the LO golden): EVERY row's
-                    // fit includes its own bottom band - the
-                    // filetto the cells draw below the row must
-                    // fit on the page too (the real p9 split is a
-                    // MIDDLE row: its band is the conditional
-                    // `bottom sz8` of the band rows; the last row
-                    // carries the table's bottom). The corpus
-                    // tables carry sz-4 bands (10 tw): the gates
-                    // will tell.
-                    let row_fit_bottom = if header_copy {
-                        fit_bottom
-                    } else {
-                        fit_bottom - doc.tables[ti].rows[active].border_bottom_tw
-                    };
-                    let mut placement = place_row_lines(
-                        &doc.tables,
-                        ti,
-                        active,
-                        left_tw,
-                        content_top,
-                        // A repeated header copy places at an
-                        // unlimited bottom: identical internal
-                        // geometry, never a fragment (law L5).
-                        if header_copy {
-                            i32::MAX
-                        } else {
-                            row_fit_bottom
-                        },
-                        current.len() == column.start || page_only_header,
-                        cursor,
-                    );
 
                     match placement.remaining {
                         None => {
@@ -4005,6 +4049,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // advance: the slot pass completes it.
                             if placement.trailing_split {
                                 let height = placement.content_bottom - b;
+                                // L-ATSPLIT (probe m2bigH): the
+                                // declared box left rides the slot
+                                // continuation - a first split
+                                // inherits the whole box minus this
+                                // fragment, a later one consumes
+                                // what it placed.
+                                resume_box = match resume_box {
+                                    Some(left) => Some(left - height),
+                                    None => declared_box.map(|box_h| box_h - height),
+                                };
                                 push_row(
                                     &mut current,
                                     ti,
@@ -4061,6 +4115,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // exact); the placed lines keep their
                             // natural anchors (top-anchored, law
                             // L1; overflow painted, law L3).
+                            let mut floor_extended = false;
                             let content_bottom = match declared_box {
                                 Some(box_h) => b + box_h,
                                 // T28j law L5: the completed row's
@@ -4069,7 +4124,36 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // the margin belongs to the row's
                                 // end).
                                 None => {
-                                    placement.content_bottom + table.rows[active].margin_bottom_tw
+                                    let natural = placement.content_bottom
+                                        + table.rows[active].margin_bottom_tw;
+                                    // L-ATSPLIT (probe m2bigH): a
+                                    // resumed fragment inherits the
+                                    // declared floor - its
+                                    // completion extends to the box
+                                    // left when that exceeds the
+                                    // natural stack (the floor is
+                                    // empty space, never re-tested
+                                    // against the fit - the probe's
+                                    // second fragment carried
+                                    // 5260 tw of it). A repeated
+                                    // header copy NEVER consumes
+                                    // the pending row's box (the
+                                    // floor belongs to the row the
+                                    // walk is resuming, not to the
+                                    // header that repeats above
+                                    // it).
+                                    if header_copy {
+                                        natural
+                                    } else {
+                                        match resume_box {
+                                            Some(left) => {
+                                                resume_box = None;
+                                                floor_extended = true;
+                                                natural.max(b + left)
+                                            }
+                                            None => natural,
+                                        }
+                                    }
                                 }
                             };
                             // T28f laws VF1/VF2: the vAlign shift
@@ -4119,8 +4203,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // bottom beyond the row's bottom margin
                             // (the atLeast floor, the exact box).
                             // Zero without a declaration (the
-                            // content bottom is the line bottom).
-                            let row_slack = if declared_box.is_some() {
+                            // content bottom is the line bottom);
+                            // L-ATSPLIT: an extended resumed
+                            // fragment reads the same law (the
+                            // floor left is box slack too).
+                            let row_slack = if declared_box.is_some() || floor_extended {
                                 (content_bottom
                                     - table.rows[active].margin_bottom_tw
                                     - dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
@@ -4260,6 +4347,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 last = None;
                                 e_prev = None;
                                 resume = None;
+                                resume_box = None;
                                 open_b = None;
                                 if keep_move {
                                     ri = 0;
@@ -4286,7 +4374,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 // the split fragment (the failing
                                 // table's rows were discarded
                                 // inside `place_row_lines`).
+                                // L-ATSPLIT: this is the declared
+                                // row's law too - an atLeast row
+                                // whose content overflows the
+                                // residual space splits here
+                                // (probes m0ctrl/m6a), the box
+                                // left riding the continuation.
                                 let height = placement.content_bottom - b;
+                                resume_box = match resume_box {
+                                    Some(left) => Some(left - height),
+                                    None => declared_box.map(|box_h| box_h - height),
+                                };
                                 push_row(
                                     &mut current,
                                     ti,

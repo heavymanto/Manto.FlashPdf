@@ -1794,6 +1794,9 @@ pub struct ComposedTableRow {
     pub tr_height: Option<docx_model::TrHeight>,
     /// Header-row flag (`w:tblHeader`, T28c laws L5/L6).
     pub tbl_header: bool,
+    /// `w:cantSplit` (L-ATSPLIT, G3): the row never splits at a
+    /// page boundary - it moves whole.
+    pub cant_split: bool,
     /// The row's top filetto (T28k laws L3/L4): the max of the
     /// table side its position faces and the row's resolved cell
     /// tops - the box, the anchors and the fit all read it.
@@ -6310,6 +6313,7 @@ fn compose_table(
             cells,
             tr_height: row.tr_height,
             tbl_header: row.tbl_header,
+            cant_split: row.cant_split,
             border_top_tw: 0,
             border_bottom_tw: 0,
             margin_top_tw: 0,
@@ -6506,6 +6510,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
             .map(|(ri, row)| TableRowFlow {
                 tr_height: row.tr_height,
                 tbl_header: row.tbl_header,
+                cant_split: row.cant_split,
                 border_top_tw: row.border_top_tw,
                 border_bottom_tw: row.border_bottom_tw,
                 margin_top_tw: row.margin_top_tw,

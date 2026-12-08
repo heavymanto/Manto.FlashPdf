@@ -173,6 +173,7 @@ fn row(cells: Vec<TableCellFlow>) -> TableRowFlow {
         cells,
         tr_height: None,
         tbl_header: false,
+        cant_split: false,
         border_top_tw: 10,
         border_bottom_tw: 10,
         margin_top_tw: 0,
