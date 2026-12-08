@@ -24,14 +24,18 @@
 //!   after = 200, line = 276 -> extra = 33;
 //! - the campaign figure: extent 1905000 x 952500 EMU = 3000 x 1500
 //!   twips (150 x 75 pt), a 6 x 3 pixel flat PNG;
-//! - **the image line metrics law**: ascent = max(pilcrow ascent,
-//!   image height) = 1500, descent = the pilcrow's 44 (the image
-//!   adds no descent), single = 0 - so the image->caption boundary
-//!   fits (20.50 pt measured) and the image->image boundary lands at
-//!   4417: a font single of 258 tw would add ~1.9 pt and break both;
+//! - **the image line metrics law** (L-IMGLINE errata, G3: the
+//!   auto-276 excess below the image is 0.15 x single = 33 tw,
+//!   measured on the mkt-06 corpus golden - the old "the
+//!   pilcrow's 44" was a misattribution): ascent = max(pilcrow ascent,
+//!   image height) = 1500, descent = 33 under the 276-auto
+//!   docDefaults (0 under single), single = 0 - so the image->caption boundary
+//!   fits (20.50 pt measured, the 39-tw excess of the real Cambria
+//!   corpus) and the image->image boundary lands at
+//!   4406: a font single of 258 tw would add ~1.9 pt and break both;
 //! - body baseline 896, image baseline 2673 = 896 + D 44 + A 1500 +
 //!   extra 33 + after 200, caption baseline (9 pt, A = 144, D = 36,
-//!   extra = 27) 3061 = 2673 + 44 + 144 + 0 + 200;
+//!   extra = 27) 3050 = 2673 + 33 + 144 + 0 + 200;
 //! - the column is 10466 tw: a centered 3000 tw image starts at
 //!   720 + (10466 - 3000) / 2 = 4453.
 //!
@@ -191,7 +195,7 @@ fn an_inline_image_composes_its_own_centered_line() {
         "a resolvable inline image is no fallback reason"
     );
     assert_eq!(composed.document.pages.len(), 1);
-    assert_eq!(baselines(&composed, 0), vec![896, 2673, 3061]);
+    assert_eq!(baselines(&composed, 0), vec![896, 2673, 3050]);
 
     let image_line = &composed.document.pages[0].lines[1];
     assert!(
@@ -226,8 +230,9 @@ fn an_inline_image_composes_its_own_centered_line() {
 fn the_same_part_interns_one_xobject_and_pins_the_boundary() {
     // Two figure paragraphs on the same part: one XObject (the
     // interning mirrors the font law), and the image -> image
-    // boundary lands at 4417 = 2673 + D 44 + A 1500 + extra 0 +
-    // after 200 - the single = 0 half of the metrics law.
+    // boundary lands at 4406 = 2673 + D 33 + A 1500 + extra 0 +
+    // after 200 - the auto excess of L-IMGLINE under the 276
+    // docDefaults (the single = 0 half of the metrics law).
     let dir = TempDir::new("image-interning");
     let media = flat_png(4, 2, 2, 0x42);
     let body = image_paragraph("rIdMedia1") + &image_paragraph("rIdMedia1");
@@ -237,7 +242,7 @@ fn the_same_part_interns_one_xobject_and_pins_the_boundary() {
         &body,
     );
     assert_eq!(composed.decision, FallbackDecision::Convert);
-    assert_eq!(baselines(&composed, 0), vec![896, 2673, 4417]);
+    assert_eq!(baselines(&composed, 0), vec![896, 2673, 4406]);
     assert_eq!(
         composed.document.images.len(),
         1,
