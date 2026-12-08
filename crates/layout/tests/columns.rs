@@ -242,6 +242,7 @@ fn table_in_multicolumn_section_threads_in_the_current_column() {
     // from the column-2 origin 4200) and the flow after it
     // continues in column 2 - B's line sits at x=4200.
     let cell_para = CellParagraphFlow {
+        note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: single(),
         spacing_before_tw: 0,

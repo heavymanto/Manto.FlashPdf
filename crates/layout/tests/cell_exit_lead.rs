@@ -96,6 +96,7 @@ fn cell_line() -> LineFlow {
 /// shape: the spacing lives in the rule, not the after).
 fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
     CellParagraphFlow {
+        note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: rule,
         spacing_before_tw: 0,

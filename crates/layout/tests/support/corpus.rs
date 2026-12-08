@@ -535,6 +535,7 @@ fn compose_cell_paragraphs(
             lines.extend(unit);
         }
         out.push(CellParagraphFlow {
+            note_flows: Vec::new(),
             ink_exceed_tw: 0,
             line_rule: line_rule(resolved.line_spacing),
             spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),

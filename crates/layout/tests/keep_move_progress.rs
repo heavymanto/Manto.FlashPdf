@@ -66,6 +66,7 @@ fn cell_line() -> LineFlow {
 
 fn cell_para(lines: usize) -> CellParagraphFlow {
     CellParagraphFlow {
+        note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: LineRule::Auto { line: 240 },
         spacing_before_tw: 0,

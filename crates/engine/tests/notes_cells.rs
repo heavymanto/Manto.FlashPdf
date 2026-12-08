@@ -289,10 +289,18 @@ fn mixed_body_and_cell_references_number_in_document_order() {
     // the auto-marks of the notes they bring (the body twin of
     // notes.rs, the cellmark counter law).
     let dir = TempDir::new("fn-cell-order");
-    let cell = paragraph(&format!("{}{}", run(RPR, "Cella"), reference("footnote", 1),));
+    let cell = paragraph(&format!(
+        "{}{}",
+        run(RPR, "Cella"),
+        reference("footnote", 1),
+    ));
     let body = format!(
         "{}{}",
-        paragraph(&format!("{}{}", run(RPR, "Prima"), reference("footnote", 2),)),
+        paragraph(&format!(
+            "{}{}",
+            run(RPR, "Prima"),
+            reference("footnote", 2),
+        )),
         cell_table(&cell),
     );
     let entries = format!(

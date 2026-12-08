@@ -124,6 +124,7 @@ fn nested_line() -> LineFlow {
 /// One cell paragraph: single rule, no spacing, no border.
 fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
     CellParagraphFlow {
+        note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: single(),
         spacing_before_tw: 0,

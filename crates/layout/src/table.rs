@@ -242,4 +242,11 @@ pub struct CellParagraphFlow {
     /// empty: the composition synthesizes one line for an empty
     /// paragraph (R-04 D3).
     pub lines: Vec<LineFlow>,
+    /// L-NOTETBL (G3, family D5 of `TMP\g3\diag-d2\verbale.md`, the
+    /// declared T21b lacuna closed): the footnote flows each line
+    /// carries, index-aligned with `lines` (usually empty). The flow
+    /// index points into `Notes::footnotes` - the same space the body
+    /// `LineNoteRef`s use - so the note renders in the bottom-anchored
+    /// area of the page whose placed cell line carries the reference.
+    pub note_flows: Vec<Vec<usize>>,
 }

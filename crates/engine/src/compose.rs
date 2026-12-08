@@ -2157,6 +2157,11 @@ pub struct ComposedCellParagraph {
     pub flow_lines: Vec<LineFlow>,
     /// The same lines with their glyphs (I-05 amendment).
     pub lines: Vec<ComposedLine>,
+    /// L-NOTETBL: the footnote flows each line carries, index-aligned
+    /// with `flow_lines`/`lines` (the cell twin of the body's
+    /// `LineNoteRef` push) - the note renders in the area of the page
+    /// whose placed cell line carries the reference.
+    pub note_flows: Vec<Vec<usize>>,
 }
 /// Composes one document into the layout input plus the placement
 /// data: every section as a frame (R-12 D1), every top-level
@@ -2334,6 +2339,11 @@ pub(crate) fn compose_document(
                 // - the walk no longer owns a `Feature::Table`
                 // reason. The parser's reasons stay honest for the
                 // out-of-vocabulary shapes (no grid, nesting).
+                // L-NOTETBL: whether THIS table composed - the reason
+                // site below the table scope reads it (a cell
+                // reference of a composed table renders, so only the
+                // dangling ones keep the honest reason).
+                let mut table_composed = false;
                 if let Block::Table(docx_table) = block {
                     // T28x-f: a top-level `w:tblpPr` in the measured
                     // vocabulary (the parser owns the honest reasons
@@ -2400,6 +2410,9 @@ pub(crate) fn compose_document(
                         // 07533/31041 goldens: W = column, no move).
                         Some(wrap_widths[section_index].0),
                         None,
+                        // L-NOTETBL: the body tables carry the note
+                        // numbers - their cell references render.
+                        Some(&note_numbers),
                         legacy_cellmar,
                         &mut tables,
                         &mut cell_math,
@@ -2457,6 +2470,7 @@ pub(crate) fn compose_document(
                     // keeps the blind reason - the model walk owns
                     // it.
                     if table_index.is_some() {
+                        table_composed = true;
                         fallback_reasons.append(&mut cell_images.reasons);
                     } else if table_carries_image(block) {
                         fallback_reasons.push(FallbackReason {
@@ -2465,11 +2479,21 @@ pub(crate) fn compose_document(
                         });
                     }
                 }
-                // T21a: a fn/en reference inside a cell renders
-                // nothing yet - the walk owns the honest reason at
-                // the table's body location, once per kind, nested
-                // tables included.
-                let notes = table_notes(block);
+                // T21a/L-NOTETBL: a fn/en reference inside a cell
+                // RENDS now (the number in the cell, the note in the
+                // page's area) - a reference that resolves discharges
+                // the reason. A DANGLING one - an entry the part does
+                // not carry, or one without paragraphs - keeps the
+                // honest reason at the table's body location, once
+                // per kind, nested tables included; so does every
+                // reference of a table that did not compose at all
+                // (no grid: nothing renders, the parser's reason
+                // owns the table).
+                let notes = if table_composed {
+                    table_dangling_notes(block, &note_numbers)
+                } else {
+                    table_notes(block)
+                };
                 if notes.footnote {
                     fallback_reasons.push(FallbackReason {
                         feature: Feature::Footnote,
@@ -4418,6 +4442,56 @@ fn table_notes(block: &Block) -> NoteRefs {
     notes
 }
 
+/// The fn/en references of a block's tables that resolve to NOTHING
+/// (L-NOTETBL): the honest reason a cell reference keeps - a dangling
+/// id, an entry the part does not carry or one without paragraphs -
+/// at the table's body location, once per kind, the T21a shape. A
+/// reference that resolves renders inside its cell now: the declared
+/// T21b lacuna closed, the reason discharges.
+fn table_dangling_notes(block: &Block, numbers: &NoteNumbers) -> NoteRefs {
+    let Block::Table(table) = block else {
+        return NoteRefs::default();
+    };
+    fn run_walk(run: &Run, numbers: &NoteNumbers, notes: &mut NoteRefs) {
+        for content in &run.content {
+            match content {
+                RunContent::FootnoteRef(id) if !numbers.footnote.contains_key(&id.0) => {
+                    notes.footnote = true;
+                }
+                RunContent::EndnoteRef(id) if !numbers.endnote.contains_key(&id.0) => {
+                    notes.endnote = true;
+                }
+                RunContent::Hyperlink(link) => {
+                    for nested in &link.runs {
+                        run_walk(nested, numbers, notes);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    fn walk(table: &Table, numbers: &NoteNumbers, notes: &mut NoteRefs) {
+        for row in &table.rows {
+            for cell in &row.cells {
+                for block in &cell.content {
+                    match block {
+                        Block::Paragraph(paragraph) => {
+                            for run in &paragraph.runs {
+                                run_walk(run, numbers, notes);
+                            }
+                        }
+                        Block::Table(nested) => walk(nested, numbers, notes),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let mut notes = NoteRefs::default();
+    walk(table, numbers, &mut notes);
+    notes
+}
+
 /// The fn/en references of a header/footer part (T21a).
 fn part_notes(part: &HeaderFooterPart) -> NoteRefs {
     let mut notes = NoteRefs::default();
@@ -4601,33 +4675,65 @@ fn note_text(is_endnote: bool, counter: u32) -> String {
     out
 }
 
+/// The fn/en references of one run, hyperlink runs included (T21b).
+fn collect_note_refs(run: &Run, out: &mut Vec<(bool, u32)>) {
+    for content in &run.content {
+        match content {
+            RunContent::FootnoteRef(id) => out.push((false, id.0)),
+            RunContent::EndnoteRef(id) => out.push((true, id.0)),
+            RunContent::Hyperlink(link) => {
+                for nested in &link.runs {
+                    collect_note_refs(nested, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The fn/en references of a table, cells and nested tables included
+/// (L-NOTETBL): rows in order, cells left to right, blocks in
+/// document order - the same order the cell composition consumes
+/// them, so the numbers the walk assigns here are the numbers the
+/// cell references render.
+fn table_note_refs(table: &Table, out: &mut Vec<(bool, u32)>) {
+    for row in &table.rows {
+        for cell in &row.cells {
+            for block in &cell.content {
+                match block {
+                    Block::Paragraph(paragraph) => {
+                        for run in &paragraph.runs {
+                            collect_note_refs(run, out);
+                        }
+                    }
+                    Block::Table(nested) => table_note_refs(nested, out),
+                    // The enum is non-exhaustive (I-02 style): a
+                    // future block carries no reference by
+                    // construction.
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 /// Assigns the note numbers of a document (T21b, law L6): the body
 /// references walk in document order - the same order the body loop
 /// consumes them - and each that resolves to a real, paragraphed
 /// entry counts once, in the sequence of its first reference (a
 /// repeated reference reuses the number; the w:id is linkage, not
 /// the number). Unresolvable references stay out: the honest reason
-/// is the body walk's. References inside tables, parts and notes
-/// never reach this walk - they do not place, so they do not count
-/// (declared lacuna, zero instances in the corpus and the campaign).
+/// is the body walk's. L-NOTETBL (the declared T21b lacuna closed):
+/// the references inside table CELLS join the same document
+/// sequence, in document order - a table's refs count where the
+/// table sits in the flow, nested tables included. The references
+/// of the parts (header/footer) and of the notes themselves stay
+/// out: they never place, so they do not count (still declared
+/// lacunae, zero instances in the park).
 fn assign_note_numbers<'a>(
     document: &'a Document,
     styles: &Styles,
 ) -> (NoteNumbers, Vec<NoteFlowDraft<'a>>, Vec<NoteFlowDraft<'a>>) {
-    fn collect(run: &Run, out: &mut Vec<(bool, u32)>) {
-        for content in &run.content {
-            match content {
-                RunContent::FootnoteRef(id) => out.push((false, id.0)),
-                RunContent::EndnoteRef(id) => out.push((true, id.0)),
-                RunContent::Hyperlink(link) => {
-                    for nested in &link.runs {
-                        collect(nested, out);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
     let mut numbers = NoteNumbers::default();
     let mut footnote_flows: Vec<NoteFlowDraft> = Vec::new();
     let mut endnote_flows: Vec<NoteFlowDraft> = Vec::new();
@@ -4639,20 +4745,32 @@ fn assign_note_numbers<'a>(
         // LibreOffice law (07725's three streams align with the
         // Heading-1 positions). Inside a chapter the numbering stays
         // by reference order (T21b L6); without the flag it stays
-        // document-wide (the T21b default).
+        // document-wide (the T21b default). A table never resets the
+        // counter: its references count under the chapter the flow
+        // sits in.
         let restart_per_chapter = section.footnote_num_restart == FootnoteNumRestart::EachSection;
         for block in &section.body {
-            let Block::Paragraph(paragraph) = block else {
-                continue;
+            let refs: Vec<(bool, u32)> = match block {
+                Block::Paragraph(paragraph) => {
+                    if restart_per_chapter && styles.outline_level(paragraph) == Some(0) {
+                        fn_counter = 0;
+                        en_counter = 0;
+                    }
+                    let mut refs = Vec::new();
+                    for run in &paragraph.runs {
+                        collect_note_refs(run, &mut refs);
+                    }
+                    refs
+                }
+                // L-NOTETBL: the cells' references, nested tables
+                // included.
+                Block::Table(table) => {
+                    let mut refs = Vec::new();
+                    table_note_refs(table, &mut refs);
+                    refs
+                }
+                _ => continue,
             };
-            if restart_per_chapter && styles.outline_level(paragraph) == Some(0) {
-                fn_counter = 0;
-                en_counter = 0;
-            }
-            let mut refs = Vec::new();
-            for run in &paragraph.runs {
-                collect(run, &mut refs);
-            }
             for (is_endnote, id) in refs {
                 let map = if is_endnote {
                     &mut numbers.endnote
@@ -5629,6 +5747,9 @@ fn compose_hf_lines(
                     // filo itself.
                     Some(filo_tw),
                     values.copied(),
+                    // L-NOTETBL: the part tables never place note
+                    // references (the parts' own declared lacuna).
+                    None,
                     // G3 (L-TBLIND-UNIFIED): the same document mode
                     // gates the part tables' border law.
                     document.compatibility_mode.is_none_or(|mode| mode <= 14),
@@ -6449,6 +6570,14 @@ struct CellContext<'a, 'i, 'c> {
     /// `w:fldSimple` law is T22c, the note walk never resolves).
     /// `FieldValues` is `Copy` - no extra lifetime.
     values: Option<FieldValues>,
+    /// L-NOTETBL (G3, family D5 of `TMP\g3\diag-d2\verbale.md`): the
+    /// document's note numbers, shared with the body walk - a cell
+    /// reference that resolves renders its sequence number inside the
+    /// cell (the body law of T21b, mirrored). `None` in the parts
+    /// (header/footer) and the notes themselves: their references
+    /// never place, the honest reasons own them (declared lacunae,
+    /// zero instances in the park).
+    notes: Option<&'a NoteNumbers>,
     /// The math names that stay honest in this table's cells (T31c):
     /// the zone element of a guard-failed zone plus the
     /// out-of-perimeter constructs of every zone - composed or not -
@@ -6534,6 +6663,9 @@ fn compose_table<'w>(
     available_tw: Option<i32>,
     jc_box_tw: Option<i32>,
     values: Option<FieldValues>,
+    // L-NOTETBL: the document's note numbers - the body walk passes
+    // its own, the parts pass None (their references never place).
+    notes: Option<&NoteNumbers>,
     // G3 (law L-TBLIND-UNIFIED): the document runs a legacy
     // compatibility mode (`compatibilityMode` absent or <= 14) -
     // the table border keeps the cellMar subtraction there. Mode
@@ -6843,6 +6975,9 @@ fn compose_table<'w>(
                         fonts,
                         tables,
                         values,
+                        // L-NOTETBL: the note numbers ride the context
+                        // into the cell compositions.
+                        notes,
                         math_names,
                         images,
                         cond_run,
@@ -7149,6 +7284,9 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                                 spacing_after_tw: paragraph.spacing_after_tw,
                                 border_bottom: paragraph.border_bottom.clone(),
                                 lines: paragraph.flow_lines.clone(),
+                                // L-NOTETBL: the cell lines' note
+                                // flows ride the layout input.
+                                note_flows: paragraph.note_flows.clone(),
                             })
                             .collect(),
                         blocks: cell.blocks.clone(),
@@ -7248,6 +7386,9 @@ fn compose_cell_blocks(
                     None,
                     None,
                     ctx.values,
+                    // L-NOTETBL: the nested compositions carry the
+                    // note numbers through.
+                    ctx.notes,
                     ctx.legacy_cellmar,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
@@ -7303,6 +7444,9 @@ fn compose_cell_blocks(
                     None,
                     None,
                     ctx.values,
+                    // L-NOTETBL: the nested compositions carry the
+                    // note numbers through.
+                    ctx.notes,
                     ctx.legacy_cellmar,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
@@ -7583,9 +7727,16 @@ fn compose_cell_paragraph(
     // and its name in `math_names` (the table-level reason); a zone
     // that composes discharges the zone-element name, its
     // out-of-perimeter constructs stay.
-    let segment_list = segments_with(paragraph, ctx.values.as_ref(), None, false);
+    // L-NOTETBL: the note numbers ride the segment walk - a cell
+    // reference that resolves becomes its sequence-number chunk (the
+    // body law of T21b, mirrored), and the placed lines record the
+    // note flows they carry for the layout's note areas.
+    let segment_list = segments_with(paragraph, ctx.values.as_ref(), ctx.notes, false);
     let mut graft: Option<(usize, i32)> = None;
     let mut produced = false;
+    // L-NOTETBL: the (line, flows) pairs of this paragraph's placed
+    // lines - the cell twin of the body's `LineNoteRef` push.
+    let mut note_flows: Vec<(usize, Vec<usize>)> = Vec::new();
     // T31o: whether the PREVIOUS segment was an image that produced
     // a line (its own image line, or the rejection pilcrow) - the
     // trailing-empty skip below fires only then. A non-inline wrap
@@ -7789,11 +7940,27 @@ fn compose_cell_paragraph(
         // T18c: tabs inside cells keep the space mirror (a
         // declared lacuna of the passo-0 census).
         let mirrored = mirror_tabs(&segment.chunks);
+        // L-NOTETBL: the note chunks of this segment by shape-run
+        // index (the body walk's mechanism, verbatim): `runs` skips
+        // the empty chunks on both sides, so the indices stay
+        // aligned.
+        let mut note_runs: Vec<Option<NoteMark>> = Vec::new();
+        for chunk in &mirrored {
+            if chunk.text.is_empty() {
+                continue;
+            }
+            note_runs.push(chunk.note);
+        }
         // T29c mirrored: a plain text segment after a grafted zone
         // (or a zone's own line) continues on that line - its first
         // line breaks against the remaining width and merges into
-        // the graft line when it fits.
-        let can_graft = graft.is_some() && !segment.chunks.is_empty();
+        // the graft line when it fits. L-NOTETBL: a segment carrying
+        // a note chunk never grafts (the body's declared lacuna of
+        // the graft path, mirrored - the reference line arithmetic
+        // owns its line).
+        let can_graft = graft.is_some()
+            && !segment.chunks.is_empty()
+            && segment.chunks.iter().all(|chunk| chunk.note.is_none());
         let pairs = if can_graft {
             let (index, box_w) = graft.expect("checked above");
             let fill_pt = placed_lines[index].width_pt;
@@ -7847,6 +8014,26 @@ fn compose_cell_paragraph(
         } else {
             compose_segment(&walk, &mirrored, number, first_box.as_ref(), fonts)?
         };
+        // L-NOTETBL: the line-level footnote references of this
+        // segment - the body's NoteMark walk, mirrored (a number is
+        // one unbreakable chunk, so every glyph of the reference
+        // lands on one line; a line may bring more than one note,
+        // each once). The (line, flows) pairs land on the paragraph's
+        // `note_flows` for the layout.
+        let base_line = flow_lines.len();
+        for (local, (_, placed)) in pairs.iter().enumerate() {
+            let mut flows: Vec<usize> = Vec::new();
+            for glyph in &placed.glyphs {
+                if let Some(Some(NoteMark::Footnote(flow))) = note_runs.get(glyph.run)
+                    && !flows.contains(flow)
+                {
+                    flows.push(*flow);
+                }
+            }
+            if !flows.is_empty() {
+                note_flows.push((base_line + local, flows));
+            }
+        }
         for (flow, placed) in pairs {
             flow_lines.push(flow);
             placed_lines.push(placed);
@@ -7911,6 +8098,14 @@ fn compose_cell_paragraph(
             }
         }
     }
+    // L-NOTETBL: the (line, flows) pairs become the per-line map,
+    // index-aligned with the placed lines.
+    let mut line_note_flows: Vec<Vec<usize>> = vec![Vec::new(); placed_lines.len()];
+    for (line, flows) in note_flows {
+        if let Some(slot) = line_note_flows.get_mut(line) {
+            slot.extend(flows);
+        }
+    }
     Ok(ComposedCellParagraph {
         line_rule: line_rule(resolved.line_spacing),
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
@@ -7919,6 +8114,7 @@ fn compose_cell_paragraph(
         ink_exceed_tw,
         flow_lines,
         lines: placed_lines,
+        note_flows: line_note_flows,
     })
 }
 
@@ -11305,6 +11501,10 @@ fn compose_textbox(
             None,
             Some(wrap_width_tw),
             Some(wrap_width_tw),
+            None,
+            // L-NOTETBL: the textbox tables never place note
+            // references (the box's own declared lacuna, the part
+            // precedent).
             None,
             // G3 (law L-TBLIND-UNIFIED): the textbox tables follow
             // the document's compatibility gate like the body ones.

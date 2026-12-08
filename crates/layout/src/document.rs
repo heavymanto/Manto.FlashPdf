@@ -847,6 +847,64 @@ fn page_footnotes(doc: &Document, pairs: &[(usize, usize)]) -> Vec<usize> {
     flows
 }
 
+/// L-NOTETBL (G3, family D5 of `TMP\g3\diag-d2\verbale.md`): the
+/// footnote flows the placed table cell lines carry - the cell twin
+/// of the `Placed::Line` pairs the body sites read. One lookup per
+/// placed cell line (the engine recorded the flows per line,
+/// index-aligned), deduplicated, column-filtered like the body
+/// lines.
+fn placed_cell_note_flows<'a>(
+    doc: &Document,
+    tables: impl Iterator<Item = &'a PageTable>,
+    col_lo: i32,
+    col_hi: i32,
+) -> Vec<usize> {
+    let mut flows = Vec::new();
+    for table in tables {
+        let Some(model) = doc.tables.get(table.table) else {
+            continue;
+        };
+        for row in &table.rows {
+            let Some(cells) = model.rows.get(row.row) else {
+                continue;
+            };
+            for line in &row.lines {
+                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                    continue;
+                }
+                let Some(line_flows) = cells
+                    .cells
+                    .get(line.cell)
+                    .and_then(|cell| cell.paragraphs.get(line.paragraph))
+                    .and_then(|paragraph| paragraph.note_flows.get(line.line))
+                else {
+                    continue;
+                };
+                for &flow in line_flows {
+                    if !flows.contains(&flow) {
+                        flows.push(flow);
+                    }
+                }
+            }
+        }
+    }
+    flows
+}
+
+/// L-NOTETBL: the placed cell lines' flows join the body ones in
+/// WALK ORDER - the flow index IS the sequence (the numbers count
+/// the references in document order), so the ascending sort
+/// interleaves the two sources exactly and is a no-op on a body-only
+/// list (already ascending).
+fn merge_cell_flows(flows: &mut Vec<usize>, cell_flows: Vec<usize>) {
+    for flow in cell_flows {
+        if !flows.contains(&flow) {
+            flows.push(flow);
+        }
+    }
+    flows.sort_unstable();
+}
+
 /// The (paragraph, line) pairs of a set of footnote flows (T21b):
 /// the flows' paragraphs concatenated, in sequence order.
 fn footnote_pairs(doc: &Document, flows: &[usize]) -> Vec<(usize, usize)> {
@@ -1215,6 +1273,12 @@ fn close_page(
             .map(|line| (line.paragraph, line.line))
             .collect();
         let mut flows = page_footnotes(doc, &pairs);
+        // L-NOTETBL: the placed cell lines' notes join the column's
+        // stack, in walk order (the flow index is the sequence).
+        merge_cell_flows(
+            &mut flows,
+            placed_cell_note_flows(doc, tables.iter(), column_left, column_right),
+        );
         flows.retain(|flow| !notes.deferred.contains(flow));
         if col == 0 && !notes.carry.is_empty() {
             let mut with_carry = notes.carry.clone();
@@ -2120,6 +2184,19 @@ fn validate(doc: &Document) -> Result<(), LayoutError> {
                         return Err(LayoutError::InvalidDocument(format!(
                             "table {i} has a cell paragraph with no lines"
                         )));
+                    }
+                    // L-NOTETBL: the cell lines' note flows point at
+                    // real footnotes (forward validation, the
+                    // LineNoteRef precedent).
+                    for line_flows in &para.note_flows {
+                        for &flow in line_flows {
+                            if flow >= doc.notes.footnotes.len() {
+                                return Err(LayoutError::InvalidDocument(format!(
+                                    "table {i} has a cell line referencing footnote flow \
+                                     {flow}, which does not exist"
+                                )));
+                            }
+                        }
                     }
                 }
                 // T22b: the cell's blocks - in range, each
@@ -3281,7 +3358,25 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // placed or rides the candidate - the
                         // single-column lookahead notes raise the
                         // floor, never the render).
-                        let flows_all = page_footnotes(doc, &pairs);
+                        let mut flows_all = page_footnotes(doc, &pairs);
+                        // L-NOTETBL: the notes the placed CELL lines
+                        // of this column carry join the aggregation -
+                        // the same stack the floor reads (they never
+                        // commit: a cell reference's note renders on
+                        // the page its line lands on, the join/defer
+                        // machinery is the body lines' own).
+                        merge_cell_flows(
+                            &mut flows_all,
+                            placed_cell_note_flows(
+                                doc,
+                                current.iter().filter_map(|item| match item {
+                                    Placed::Table(table) => Some(table),
+                                    _ => None,
+                                }),
+                                col_lo,
+                                col_hi,
+                            ),
+                        );
                         let mut pairs_own: Vec<(usize, usize)> = Vec::new();
                         for placed in &current {
                             if let Placed::Line(line) = placed {
@@ -3325,6 +3420,21 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 _ => None,
                             })
                             .unwrap_or(area_top);
+                        // L-NOTETBL: a placed table's fragments extend
+                        // the body extent the note area must not
+                        // collide with - a table carrying cell
+                        // references is often the last placed content
+                        // of the column (the line-only reading predates
+                        // cell references entirely).
+                        let body_bottom = current[column.start..]
+                            .iter()
+                            .filter_map(|item| match item {
+                                Placed::Table(table) => Some(table),
+                                _ => None,
+                            })
+                            .flat_map(|table| table.rows.iter())
+                            .map(|row| row.top_tw + row.height_tw)
+                            .fold(body_bottom, i32::max);
                         let mut blocked = false;
                         for flow in flows_all {
                             if stack.contains(&flow) {
@@ -4033,13 +4143,44 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         effective_area(frame, first_page_of_section, page_number(&pages));
                     // T21b (lacuna 1): the notes the page's body
                     // lines bring pull the row fit bottom up to
-                    // the note-area separator (a table cell line
-                    // never carries a reference itself - refs in
-                    // tables are the engine's honest reason).
-                    // T21b fix: incremental floor from refs on this page.
+                    // the note-area separator. T21b fix: incremental
+                    // floor from refs on this page.
                     // `note_floor` answers None for an empty pair list.
+                    // L-NOTETBL (the declared T21b cell lacuna
+                    // closed): the cell references of the placed
+                    // fragments AND of the candidate row join the
+                    // floor's stack - the row's notes render on the
+                    // page its lines land on (a split row's deferred
+                    // lines own their own floor on the next page -
+                    // declared conservative, the bottom-form
+                    // table-site gap of T31l).
+                    let cell_flows = {
+                        let col_lo = frame.column_left_tw(column.current);
+                        let col_hi = col_lo + frame.column_width_tw;
+                        let mut flows = placed_cell_note_flows(
+                            doc,
+                            current.iter().filter_map(|item| match item {
+                                Placed::Table(table) => Some(table),
+                                _ => None,
+                            }),
+                            col_lo,
+                            col_hi,
+                        );
+                        for cell in &table.rows[active].cells {
+                            for paragraph in &cell.paragraphs {
+                                for line_flows in &paragraph.note_flows {
+                                    for &flow in line_flows {
+                                        if !flows.contains(&flow) {
+                                            flows.push(flow);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        flows
+                    };
                     let mut fit_bottom = area_bottom;
-                    if !doc.notes.refs.is_empty() {
+                    if !doc.notes.refs.is_empty() || !cell_flows.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
                         // T31j (law L-NOTECOL): only the current
                         // column's references raise this column's
@@ -4065,6 +4206,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // flows, minus the deferred ones) - bottom
                         // form, the declared table-site gap.
                         let mut flows = page_footnotes(doc, &pairs);
+                        merge_cell_flows(&mut flows, cell_flows);
                         flows.retain(|flow| !notes.deferred.contains(flow));
                         if column.current == 0 && !notes.carry.is_empty() {
                             let mut with_carry = notes.carry.clone();

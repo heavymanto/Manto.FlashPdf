@@ -83,6 +83,7 @@ fn row(header: bool) -> TableRowFlow {
     TableRowFlow {
         cells: vec![TableCellFlow {
             paragraphs: vec![CellParagraphFlow {
+                note_flows: Vec::new(),
                 ink_exceed_tw: 0,
                 line_rule: single(),
                 spacing_before_tw: 0,
