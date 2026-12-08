@@ -2656,6 +2656,8 @@ pub(crate) fn compose_document(
                                     line_rule(resolved.line_spacing),
                                     walk.box_left_tw,
                                     walk.box_width_tw,
+                                    sections[section_index].text_top_tw,
+                                    sections[section_index].text_left_tw,
                                     tight,
                                 ) {
                                     Some(region) => wrap_bands = Some(region),
@@ -2671,8 +2673,20 @@ pub(crate) fn compose_document(
                             }
                             docx_model::AnchorWrap::Tight { polygon: false } => {}
                             docx_model::AnchorWrap::TopAndBottom => {
-                                if textbox.position.v_relative != docx_model::TextboxRelative::Text
-                                {
+                                // L-IMGWRAP: the margin and page
+                                // axes join the barrier law (the
+                                // image twin); the region reads
+                                // top_tw, so a vertical ALIGN on
+                                // the new axes stays unmeasured.
+                                let measurable = matches!(
+                                    textbox.position.v_relative,
+                                    docx_model::TextboxRelative::Text
+                                        | docx_model::TextboxRelative::Margin
+                                        | docx_model::TextboxRelative::Page
+                                ) && (textbox.position.v_relative
+                                    == docx_model::TextboxRelative::Text
+                                    || textbox.position.v_align.is_none());
+                                if !measurable {
                                     fallback_reasons.push(FallbackReason {
                                         feature: Feature::TextBox,
                                         location: format!("body[{block_index}]"),
@@ -2738,6 +2752,8 @@ pub(crate) fn compose_document(
                                             line_rule(resolved.line_spacing),
                                             walk.box_left_tw,
                                             walk.box_width_tw,
+                                            sections[section_index].text_top_tw,
+                                            sections[section_index].text_left_tw,
                                             tight,
                                         ) {
                                             Some(region) => wrap_bands = Some(region),
@@ -2759,15 +2775,38 @@ pub(crate) fn compose_document(
                                         // the image collects when the
                                         // measured law's vertical axis
                                         // is paragraph-relative.
-                                        if position.vertical.relative_from
-                                            != RelativeFrom::Paragraph
-                                        {
+                                        // L-IMGWRAP (G3): the margin
+                                        // and page axes join the law
+                                        // (the L5-202/203/208 golden
+                                        // carriers) - the barrier
+                                        // region is page-absolute
+                                        // there, the layout maps it.
+                                        let measurable = matches!(
+                                            position.vertical.relative_from,
+                                            RelativeFrom::Paragraph
+                                                | RelativeFrom::Margin
+                                                | RelativeFrom::Page
+                                        ) && matches!(
+                                            position.vertical.pos_or_align,
+                                            PosOrAlign::Offset(_)
+                                        );
+                                        if !measurable {
                                             fallback_reasons.push(FallbackReason {
                                                 feature: Feature::AnchoredImage,
                                                 location: format!("body[{block_index}]"),
                                             });
                                         }
                                     }
+                                    // T22d: wrapNone collects and
+                                    // renders with no reason - the
+                                    // arm the N2-1 stage B refactor
+                                    // dropped into the catch-all
+                                    // (a latent defect every wrapNone
+                                    // body image carried since
+                                    // d7d899b; the byte gate never
+                                    // saw it - the reason is not in
+                                    // the PDF bytes).
+                                    docx_model::AnchorWrap::None => {}
                                     _ => {
                                         fallback_reasons.push(FallbackReason {
                                             feature: Feature::AnchoredImage,
@@ -9152,40 +9191,66 @@ fn anchor_position_of_textbox(
 }
 
 /// The wrap region of an anchor (N2-1 laws L-W1..L-W3,
-/// `TMP\docx-new2\verbale-n2-1.md`): the image rect from the
+/// `TMP\docx-new2\verbale-n2-1.md`; G3 L-IMGWRAP extends the axes,
+/// `TMP\g3\diag-wrap\verbale.md` legge 1): the image rect from the
 /// position axes - H margin/column (align right at the filo, left
 /// at the left edge, center, or an offset from it; one column is
 /// the margin frame of the walk box, a multi-column section
-/// approximates to the current column - declared), V
-/// paragraph-relative only (the measured law) - inflated by the
-/// four `wp:anchor` distances, and the narrowed thread on the side
-/// the image sits (the side with less room). Flow coordinates are
-/// twips from the anchor paragraph's first line top. `None` = an
-/// axis outside the measured law, the honest reason stays.
+/// approximates to the current column - declared), H page counts
+/// the offset from the page's LEFT EDGE (the L5-210 golden: the
+/// textbox pen at 349.95 = posH 349.85 + inset, not text_left +
+/// 349.85), V paragraph/margin/page - the paragraph offset is
+/// verbatim, the margin origin is the text area top (which the
+/// page-top assumption maps to the anchor paragraph's first line
+/// top - the L2-019 golden: the DWP logo band [-200, 1800] flow
+/// narrows the title at img right + distR), the page origin is
+/// the page top edge (flow = offset - text_top, the L5-210
+/// golden) - inflated by the four `wp:anchor` distances, and the
+/// narrowed thread on the side the image sits (the side with less
+/// room). Flow coordinates are twips from the anchor paragraph's
+/// first line top. `None` = an axis outside the measured law, the
+/// honest reason stays.
 fn wrap_region_of(
     position: &docx_model::AnchorPosition,
     rule: LineRule,
     box_left_tw: i32,
     box_width_tw: i32,
+    text_top_tw: i32,
+    text_left_tw: i32,
     tight: bool,
 ) -> Option<WrapBands> {
-    if position.vertical.relative_from != RelativeFrom::Paragraph {
-        return None;
-    }
     let PosOrAlign::Offset(v_off) = &position.vertical.pos_or_align else {
         return None;
+    };
+    let v_off = match position.vertical.relative_from {
+        RelativeFrom::Paragraph | RelativeFrom::Margin => *v_off,
+        RelativeFrom::Page => *v_off - text_top_tw,
+        RelativeFrom::Column => return None,
     };
     let img_width_tw = emu_to_twips(position.extent_cx);
     let img_height_tw = emu_to_twips(position.extent_cy);
     let box_right_tw = box_left_tw + box_width_tw;
-    let img_x0 = match &position.horizontal.pos_or_align {
-        PosOrAlign::Align(keyword) => match keyword.as_str() {
-            "left" => box_left_tw,
-            "right" => box_right_tw - img_width_tw,
-            "center" => box_left_tw + (box_width_tw - img_width_tw) / 2,
-            _ => return None,
+    let img_x0 = match (
+        &position.horizontal.relative_from,
+        &position.horizontal.pos_or_align,
+    ) {
+        // L-IMGWRAP: a page-relative H offset counts from the
+        // page's left edge (the L5-210 golden: the textbox pen at
+        // 349.95 = posH 349.85 + inset, not text_left + 349.85) -
+        // translated into the walk's column-relative coordinates
+        // by the section's text left (a multi-column section
+        // approximates to the first column - declared, the
+        // single-column reading of the whole band driver).
+        (RelativeFrom::Page, PosOrAlign::Offset(h_off)) => *h_off - text_left_tw,
+        _ => match &position.horizontal.pos_or_align {
+            PosOrAlign::Align(keyword) => match keyword.as_str() {
+                "left" => box_left_tw,
+                "right" => box_right_tw - img_width_tw,
+                "center" => box_left_tw + (box_width_tw - img_width_tw) / 2,
+                _ => return None,
+            },
+            PosOrAlign::Offset(h_off) => box_left_tw + h_off,
         },
-        PosOrAlign::Offset(h_off) => box_left_tw + h_off,
     };
     let img_x1 = img_x0 + img_width_tw;
     let dist_l = emu_to_twips(position.dist_left.get());

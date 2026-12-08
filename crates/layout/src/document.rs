@@ -505,13 +505,41 @@ struct Barrier {
     /// The index into `Document::textboxes` when the barrier
     /// renders a WPS shape (N2-5).
     textbox_index: Option<usize>,
-    /// The posV offset (twips from the anchor paragraph's top).
+    /// The vertical origin of `offset_tw` (L-IMGWRAP, G3: the
+    /// margin and page axes join the paragraph-relative law - the
+    /// L5-202/203/208 golden carriers; the region is page-absolute
+    /// there, the anchor paragraph's top never enters it).
+    v_origin: BarrierOrigin,
+    /// The posV offset (twips from the vertical origin).
     offset_tw: i32,
     /// The image height (twips).
     height_tw: i32,
     /// The top and bottom wrap distances (twips).
     dist_t_tw: i32,
     dist_b_tw: i32,
+}
+
+/// The vertical origin of a barrier region (L-IMGWRAP).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BarrierOrigin {
+    /// The anchor paragraph's first line top (N2-1, the measured
+    /// law).
+    Paragraph,
+    /// The text area top of the anchor's section.
+    Margin,
+    /// The page top edge.
+    Page,
+}
+
+/// The barrier origin of a vertical axis, `None` when the axis is
+/// outside the law (the column axis is unmeasured).
+fn barrier_origin(relative: docx_model::RelativeFrom) -> Option<BarrierOrigin> {
+    match relative {
+        docx_model::RelativeFrom::Paragraph => Some(BarrierOrigin::Paragraph),
+        docx_model::RelativeFrom::Margin => Some(BarrierOrigin::Margin),
+        docx_model::RelativeFrom::Page => Some(BarrierOrigin::Page),
+        docx_model::RelativeFrom::Column => None,
+    }
 }
 
 /// The result of placing one row's lines (I-06 amendment, T17d):
@@ -2555,7 +2583,15 @@ fn resolve_vertical(axis: &docx_model::AnchorAxis, baseline_tw: i32, frame: &Sec
     use docx_model::{PosOrAlign, RelativeFrom};
     let origin = match axis.relative_from {
         RelativeFrom::Column | RelativeFrom::Paragraph => baseline_tw,
-        RelativeFrom::Page => frame.text_top_tw,
+        // L-IMGWRAP (G3, the L5-210 golden): a page-relative V
+        // offset counts from the PAGE TOP EDGE - the golden places
+        // the V=page textbox pen at 210.4 (= posV 210.4), not at
+        // text_top + 210.4. The former T22d reading (text_top)
+        // shifted every page-anchored body image down by the whole
+        // top margin; the certified corpus carries none (census
+        // `TMP\g3\imgwrap\census_corpus.py`), so the law changes
+        // no frozen byte.
+        RelativeFrom::Page => 0,
         RelativeFrom::Margin => frame.text_top_tw,
     };
     match &axis.pos_or_align {
@@ -2673,7 +2709,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     let mut barriers: std::collections::HashMap<usize, Barrier> = std::collections::HashMap::new();
     for (image_index, img) in doc.anchored_images.iter().enumerate() {
         if img.position.wrap == docx_model::AnchorWrap::TopAndBottom
-            && img.position.vertical.relative_from == docx_model::RelativeFrom::Paragraph
+            && let Some(v_origin) = barrier_origin(img.position.vertical.relative_from)
             && let docx_model::PosOrAlign::Offset(offset) = img.position.vertical.pos_or_align
             && !barriers.contains_key(&img.paragraph_index)
         {
@@ -2682,6 +2718,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 Barrier {
                     image_index: Some(image_index),
                     textbox_index: None,
+                    v_origin,
                     offset_tw: offset,
                     height_tw: (img.position.extent_cy / 635) as i32,
                     dist_t_tw: (img.position.dist_top.get() / 635) as i32,
@@ -2691,8 +2728,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         }
     }
     for (textbox_index, tb) in doc.textboxes.iter().enumerate() {
+        // L-IMGWRAP: the margin and page vertical axes join the
+        // barrier law (the image twin); a vertical ALIGN on the new
+        // axes stays outside (the region reads top_tw).
+        let v_origin = match tb.position.v_relative {
+            docx_model::TextboxRelative::Text => Some(BarrierOrigin::Paragraph),
+            docx_model::TextboxRelative::Margin => Some(BarrierOrigin::Margin),
+            docx_model::TextboxRelative::Page => Some(BarrierOrigin::Page),
+            docx_model::TextboxRelative::Line => None,
+        };
         if tb.position.wrap == docx_model::AnchorWrap::TopAndBottom
-            && tb.position.v_relative == docx_model::TextboxRelative::Text
+            && let Some(v_origin) = v_origin
+            && (tb.position.v_relative == docx_model::TextboxRelative::Text
+                || tb.position.v_align.is_none())
             && !barriers.contains_key(&tb.paragraph_index)
         {
             barriers.insert(
@@ -2700,6 +2748,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 Barrier {
                     image_index: None,
                     textbox_index: Some(textbox_index),
+                    v_origin,
                     offset_tw: tb.position.top_tw,
                     height_tw: tb.position.height_tw,
                     dist_t_tw: (tb.position.dist_top.get() / 635) as i32,
@@ -2960,9 +3009,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         && let Some(barrier) = barriers.get(&pi)
                     {
                         let para_top = baseline - ascent_tw(&eff);
-                        let region_top = para_top + barrier.offset_tw - barrier.dist_t_tw;
-                        let region_bottom =
-                            para_top + barrier.offset_tw + barrier.height_tw + barrier.dist_b_tw;
+                        // L-IMGWRAP: the region base reads the
+                        // barrier's vertical origin - the anchor
+                        // paragraph's top (N2-1), the text area top
+                        // (margin) or the page top edge (page), the
+                        // two page-absolute axes of the G3
+                        // carriers.
+                        let region_base = match barrier.v_origin {
+                            BarrierOrigin::Paragraph => para_top + barrier.offset_tw,
+                            BarrierOrigin::Margin => frame.text_top_tw + barrier.offset_tw,
+                            BarrierOrigin::Page => barrier.offset_tw,
+                        };
+                        let region_top = region_base - barrier.dist_t_tw;
+                        let region_bottom = region_base + barrier.height_tw + barrier.dist_b_tw;
                         // The retro-push: the trailing placed lines
                         // of the flow that intersect the region
                         // re-place below its bottom, in order, with
@@ -3012,11 +3071,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     + step_between(doc, (tail.paragraph, tail.line), (pi, 0));
                             }
                         }
-                        if let Some(image_index) = barrier.image_index {
-                            barrier_tops.insert(image_index, para_top);
-                        }
-                        if let Some(textbox_index) = barrier.textbox_index {
-                            textbox_tops.insert(textbox_index, para_top);
+                        // The natural-top map feeds the image/shape
+                        // re-anchoring - a PARAGRAPH-origin barrier
+                        // only: the margin/page axes place the
+                        // object page-absolutely, the pushed lines
+                        // never move it.
+                        if barrier.v_origin == BarrierOrigin::Paragraph {
+                            if let Some(image_index) = barrier.image_index {
+                                barrier_tops.insert(image_index, para_top);
+                            }
+                            if let Some(textbox_index) = barrier.textbox_index {
+                                textbox_tops.insert(textbox_index, para_top);
+                            }
                         }
                         active_barrier = Some((region_top, region_bottom));
                     }

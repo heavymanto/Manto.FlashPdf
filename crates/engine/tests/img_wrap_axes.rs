@@ -83,7 +83,13 @@ fn words(n: usize) -> String {
 /// One anchor paragraph with caller-chosen position axes: the
 /// wrapped drawing run at the paragraph start, then a probe run
 /// carrying `text`.
-fn anchor_paragraph(pos_h: &str, pos_v: &str, wrap_element: &str, dists: &str, text: &str) -> String {
+fn anchor_paragraph(
+    pos_h: &str,
+    pos_v: &str,
+    wrap_element: &str,
+    dists: &str,
+    text: &str,
+) -> String {
     format!(
         concat!(
             r#"<w:p><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr>"#,
@@ -186,10 +192,13 @@ fn a_margin_anchored_square_wrap_narrows_the_beside_lines() {
     // -> the region [-200, 1800] flow, the margin origin maps to
     // the anchor paragraph's top under the page-top assumption).
     // The left room is negative -> the text runs on the right of
-    // the image: narrow [2500, 11186] = width 8686 -> 11 words
-    // (76 glyphs), pen 2502. Lines 1-8 narrow (tops < 1800), line
-    // 9 (top 2024) back to the 14-word filo. The image renders at
-    // the page-absolute margin position (320, 720 - 200 = 520).
+    // the image: narrow [2500, 11186] = width 8686 -> 12 words
+    // (83 glyphs - the fixture correction: the probe-face word
+    // unit is ~724 tw, the pre-RED estimate of 753 came from the
+    // 8286-width twin), pen 2502. Lines 1-8 narrow (tops < 1800),
+    // line 9 (top 2024) back to the 14-word filo. The image
+    // renders at the page-absolute margin position (320, 720 -
+    // 200 = 520).
     let dir = TempDir::new("imgwrap-margin");
     let body = anchor_paragraph(
         r#"relativeFrom="margin"><wp:posOffset>-254000</wp:posOffset>"#,
@@ -221,12 +230,12 @@ fn a_margin_anchored_square_wrap_narrows_the_beside_lines() {
     assert!(runs.len() > 12, "the long text wraps: {:?}", runs.len());
     assert_eq!(
         runs[0],
-        (2502, 76),
+        (2502, 83),
         "the anchor paragraph's first line starts at img right + distR: 2320 + 180 (+2 bias)"
     );
     assert_eq!(
         runs[7],
-        (2502, 76),
+        (2502, 83),
         "the eighth line is still inside the region (top 1771 < 1800)"
     );
     assert_eq!(
@@ -238,17 +247,17 @@ fn a_margin_anchored_square_wrap_narrows_the_beside_lines() {
 
 #[test]
 fn a_page_anchored_square_wrap_maps_the_page_origin() {
-    // The L5-210 shape: H=page 3200000 EMU (5040 tw from the page
-    // left edge -> img [5040, 7040]), V=page 1270000 EMU (2000 tw
+    // The L5-210 shape: H=page 2857500 EMU (4500 tw from the page
+    // left edge -> img [4500, 6500]), V=page 1270000 EMU (2000 tw
     // from the page top -> flow top 2000 - 720 = 1280, region
-    // [1280, 3280]). The right room wins -> narrow [7220, 11186] =
-    // width 3966 -> 5 words (34 glyphs), pen 7222. Lines 1-5 full
+    // [1280, 3280]). The right room wins -> narrow [6680, 11186] =
+    // width 4506 -> 6 words (41 glyphs), pen 6682. Lines 1-5 full
     // (bottoms <= 1232 < 1280), 6-13 narrow, 14 (top 3289) full
     // again. The image renders at the ABSOLUTE page coordinates
-    // (5040, 2000) - not text_left/text_top + offset.
+    // (4500, 2000) - not text_left/text_top + offset.
     let dir = TempDir::new("imgwrap-page");
     let body = anchor_paragraph(
-        r#"relativeFrom="page"><wp:posOffset>3200000</wp:posOffset>"#,
+        r#"relativeFrom="page"><wp:posOffset>2857500</wp:posOffset>"#,
         r#"relativeFrom="page"><wp:posOffset>1270000</wp:posOffset>"#,
         r#"<wp:wrapSquare wrapText="bothSides"/>"#,
         DISTS_SIDES_9PT,
@@ -267,7 +276,7 @@ fn a_page_anchored_square_wrap_maps_the_page_origin() {
     assert_eq!(images.len(), 1, "the wrapped image is collected");
     assert_eq!(
         images[0].x_tw,
-        Twips::new(5040),
+        Twips::new(4500),
         "page H: the offset counts from the page left edge (L5-210 golden)"
     );
     assert_eq!(
@@ -286,12 +295,12 @@ fn a_page_anchored_square_wrap_maps_the_page_origin() {
     assert_eq!(runs[4], (722, 97), "the fifth line is still full");
     assert_eq!(
         runs[5],
-        (7222, 34),
-        "the sixth line (top 1265, bottom 1485 > 1280) narrows to 5 words"
+        (6682, 41),
+        "the sixth line (top 1265, bottom 1485 > 1280) narrows to 6 words"
     );
     assert_eq!(
         runs[12],
-        (7222, 34),
+        (6682, 41),
         "the thirteenth line (top 3036 < 3280) is still narrow"
     );
     assert_eq!(
@@ -306,10 +315,11 @@ fn a_page_anchored_top_and_bottom_is_a_page_barrier() {
     // The L5-202/203/208 shape: V=page 1270000 EMU (2000 tw),
     // extent 2000, distT/B 0 -> the page-absolute region
     // [2000, 4000]. No line narrows (the barrier is full-width):
-    // lines 1-8 keep the natural rhythm (bottoms <= 1991), the
-    // ninth line (top 2024, bottom 2244 > 2000) is pushed below
-    // the region bottom: baseline 4000 + 176 = 4176, the tenth
-    // follows at 4429. The image keeps its page position.
+    // lines 1-5 keep the natural rhythm (page baselines 896..1908,
+    // boxes ending at 1952 < 2000), the sixth line (box [1985,
+    // 2205] straddling the region top) is pushed below the region
+    // bottom: baseline 4000 + 176 = 4176, the seventh follows at
+    // 4429. The image keeps its page position.
     let dir = TempDir::new("imgwrap-topbot-page");
     let body = anchor_paragraph(
         r#"relativeFrom="column"><wp:posOffset>0</wp:posOffset>"#,
@@ -337,17 +347,18 @@ fn a_page_anchored_top_and_bottom_is_a_page_barrier() {
 
     let runs = first_runs(&composed);
     assert!(
-        runs.iter().all(|&(_, g)| g == 97),
-        "the barrier never narrows a line: {:?}",
+        runs.iter().all(|&(x, _)| x == 722),
+        "the barrier never narrows a line (the pen never moves): {:?}",
         &runs[..runs.len().min(4)]
     );
+    assert_eq!(runs[0], (722, 97), "the lines keep the full filo");
     let b = baselines(&composed);
-    assert_eq!(b[7], 1947, "the eighth line keeps the natural rhythm");
+    assert_eq!(b[4], 1908, "the fifth line keeps the natural rhythm");
     assert_eq!(
-        b[8], 4176,
-        "the ninth line (box [2024, 2244] inside [2000, 4000]) places below the region"
+        b[5], 4176,
+        "the sixth line (box [1985, 2205] straddling the region top) places below the region"
     );
-    assert_eq!(b[9], 4429, "the tenth line follows the pushed rhythm");
+    assert_eq!(b[6], 4429, "the seventh line follows the pushed rhythm");
 }
 
 #[test]
@@ -358,7 +369,7 @@ fn a_page_anchored_wrap_none_never_wraps() {
     // full filo.
     let dir = TempDir::new("imgwrap-none-page");
     let body = anchor_paragraph(
-        r#"relativeFrom="page"><wp:posOffset>3200000</wp:posOffset>"#,
+        r#"relativeFrom="page"><wp:posOffset>2857500</wp:posOffset>"#,
         r#"relativeFrom="page"><wp:posOffset>1270000</wp:posOffset>"#,
         r#"<wp:wrapNone/>"#,
         DISTS_SIDES_9PT,
@@ -371,7 +382,7 @@ fn a_page_anchored_wrap_none_never_wraps() {
 
     let images = &composed.document.pages[0].anchored_images;
     assert_eq!(images.len(), 1);
-    assert_eq!(images[0].x_tw, Twips::new(5040));
+    assert_eq!(images[0].x_tw, Twips::new(4500));
     assert_eq!(
         images[0].y_tw,
         Twips::new(2000),
