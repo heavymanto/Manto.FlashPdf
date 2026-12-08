@@ -426,6 +426,51 @@ impl<'a> Composer<'a> {
                     let mut prev_pen = 0.0;
                     let mut prev_advance_tw = 0.0;
                     for character in text.chars() {
+                        // L-U2061 (G3 math laws, verbale
+                        // `TMP\g3\diag-math\verbale.md` legge 5):
+                        // FUNCTION APPLICATION - a source character
+                        // pandoc inserts after the function names
+                        // ('Pr', 'ln', 'log'; LO never generates it
+                        // composing m:func, the p4 probe). No face
+                        // carries the codepoint, so it renders as the
+                        // EMPTY `.notdef` glyph (gid 0, the blank
+                        // outline every face carries) with a ZERO
+                        // advance and its own ToUnicode voice - the
+                        // golden's own shape (the F2 gid-1 empty
+                        // glyph of the p4 PDF). Transparent to the
+                        // pen law AND the merge regime: no ink, no
+                        // prev_end, no merge break (the trailing
+                        // letter keeps the pen it would have without
+                        // the character).
+                        if character == '\u{2061}' {
+                            let font = if self.upright {
+                                self.faces.regular_font
+                            } else {
+                                self.faces.italic_font
+                            };
+                            let x_tw = if merge.is_some() {
+                                prev_pen + prev_advance_tw
+                            } else if let Some(end) = prev_end {
+                                end
+                            } else {
+                                match start {
+                                    Start::Pen(pen) => pen,
+                                    Start::Ink(x) => x,
+                                }
+                            };
+                            self.atoms.push(AtomDraft {
+                                font,
+                                size_pt,
+                                y_size_pt: size_pt,
+                                x_size_pt: size_pt,
+                                glyph: 0,
+                                text: character,
+                                x_tw,
+                                baseline_pt,
+                                advance_em: 0.0,
+                            });
+                            continue;
+                        }
                         // T30b (L1-bis) + T31b: the face chain - the
                         // L1 map class first, then the OpenSymbol
                         // fallback for the characters off the map

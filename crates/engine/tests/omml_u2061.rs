@@ -119,3 +119,25 @@ fn function_application_is_transparent_to_the_pen() {
     // the ink origin 15 and the display box left 720 -> 825).
     assert_eq!(math.atoms[1].x_tw.get(), 825, "the mark pen");
 }
+
+#[test]
+fn function_application_carries_its_tounicode_voice() {
+    // The render contract: the glyph-0 atom lands in its font's
+    // ToUnicode map as U+2061 with a zero /W width - the channel
+    // voice the golden's own PDF carries (the F2 gid-1 empty glyph
+    // of the p4 probe).
+    let dir = TempDir::new("u2061-voice");
+    let composed = compose(&dir, "<m:oMath><m:r><m:t>a\u{2061}c</m:t></m:r></m:oMath>");
+    let math = zone(&composed);
+    let font = &composed.document.fonts[math.atoms[1].font];
+    assert_eq!(
+        font.to_unicode.get(&0),
+        Some(&"\u{2061}".to_string()),
+        "the ToUnicode voice of the zero-width glyph"
+    );
+    assert_eq!(
+        font.widths.get(&0),
+        Some(&0),
+        "the zero width of the function application"
+    );
+}
