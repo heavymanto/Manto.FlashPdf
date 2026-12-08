@@ -119,7 +119,7 @@ fn justified_compression_stops_at_the_budget() {
     // budget of two spaces: ONE compressed line. The taratura is a
     // declared event - the errata of the ratified T28x-e constant,
     // awaiting the reviewer's ratification (see the law report).
-    let shaped = shape_one(&plain_face(), "AA B C D");
+    let shaped = shape_one(&plain_face(), "AA B C");
     let compressed = shaped.break_lines_justify_with(24.2, 24.2, K_JUSTIFY_COMPRESSION);
     assert_eq!(compressed.len(), 1, "the widened budget keeps the line");
     assert_eq!(compressed[0].text.as_str(), "AA B C");
@@ -131,11 +131,11 @@ fn justified_compression_stops_at_the_budget() {
 
     // The floor holds: the same shape at a 23.5 pt thread is over
     // by a full point and a half - beyond the 1.1 pt budget. Both
-    // breaks retreat to "AA B".
+    // breaks retreat to "AA B", the "C" word wraps.
     let compressed = shaped.break_lines_justify_with(23.5, 23.5, K_JUSTIFY_COMPRESSION);
     assert_eq!(compressed.len(), 2);
     assert_eq!(compressed[0].text.as_str(), "AA B");
-    assert_eq!(compressed[1].text.as_str(), "C D");
+    assert_eq!(compressed[1].text.as_str(), "C");
 }
 
 #[test]

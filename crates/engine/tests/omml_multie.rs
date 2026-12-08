@@ -114,7 +114,11 @@ fn two_elements_render_with_the_grown_separator() {
     // 13.4179 pt over the 1.125 em paren ink -> y size 11.95 pt,
     // the same scale as every delimiter of the zone.
     let dir = TempDir::new("multie-two");
-    let body = format!("<w:p><m:oMath><m:d>{}{}</m:d></m:oMath></w:p>", e("a"), e("b"));
+    let body = format!(
+        "<w:p><m:oMath><m:d>{}{}</m:d></m:oMath></w:p>",
+        e("a"),
+        e("b")
+    );
     let composed = compose(&dir, &body);
     let math = zone(&composed);
     assert_eq!(texts(math), "(a|b)", "every element and the separator");
@@ -143,7 +147,10 @@ fn two_elements_render_with_the_grown_separator() {
     }
     // The letters stay plain on the main baseline.
     assert_eq!(math.atoms[1].y_size_pt, 12.0, "the element letters");
-    assert!((math.atoms[1].baseline_pt).abs() < 1e-9, "the main baseline");
+    assert!(
+        (math.atoms[1].baseline_pt).abs() < 1e-9,
+        "the main baseline"
+    );
 }
 
 #[test]

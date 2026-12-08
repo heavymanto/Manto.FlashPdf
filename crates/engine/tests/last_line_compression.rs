@@ -13,8 +13,8 @@
 //! laws, verbale `TMP\g3\diag-math\verbale.md` legge 1): the last
 //! line of a justified paragraph under `compatibilityMode >= 15`
 //! that only fits through the compression budget RENDERS compressed
-//! - the integer e-rule with a NEGATIVE e squeezes the spaces to the
-//! filo instead of letting the line pend past the margin. Measured
+//! (the integer e-rule with a NEGATIVE e squeezes the spaces to the
+//! filo instead of letting the line pend past the margin). Measured
 //! on the L6-240 title probes (analyze-p6/p7): the golden compresses
 //! a 3.6 pt overfull to the exact need (gap 4.00 -> 3.66) and keeps
 //! the graft title on ONE line ending at the filo (540.07); the old
@@ -128,7 +128,10 @@ fn assert_runs(placed: &[PlacedRun], expected: &[(i32, &[ExpectedGlyph])]) {
         for (glyph, (id, advance, x_offset)) in placed.glyphs.iter().zip(glyphs.iter()) {
             assert_eq!(glyph.id, *id, "glyph id");
             assert!((glyph.advance_pt - advance).abs() < 1e-9, "advance of {id}");
-            assert!((glyph.x_offset_pt - x_offset).abs() < 1e-9, "x offset of {id}");
+            assert!(
+                (glyph.x_offset_pt - x_offset).abs() < 1e-9,
+                "x offset of {id}"
+            );
         }
     }
 }
@@ -320,7 +323,13 @@ fn the_overfull_last_line_renders_compressed_to_the_filo() {
     // and the per-mille quantization), where the old engine let it
     // pend ~200 tw past the margin.
     let dir = TempDir::new("compr-last-plain");
-    let body = format!(r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>{}</w:p>"#, wide_text());
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>"#,
+            r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
+        wide_text()
+    );
     let composed = compose_justify(&dir, &body, 10466, false);
     let page = &composed.document.pages[0];
     assert_eq!(page.lines.len(), 1, "the break keeps one line");
@@ -341,7 +350,13 @@ fn a_ragged_paragraph_never_compresses() {
     // The p6e control: jc=left keeps the natural break (two lines),
     // whatever the compatibility mode.
     let dir = TempDir::new("compr-last-left");
-    let body = format!(r#"<w:p><w:pPr><w:jc w:val="left"/></w:pPr>{}</w:p>"#, wide_text());
+    let body = format!(
+        concat!(
+            r#"<w:p><w:pPr><w:jc w:val="left"/></w:pPr>"#,
+            r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
+        wide_text()
+    );
     let composed = compose_justify(&dir, &body, 10466, false);
     assert_eq!(
         composed.document.pages[0].lines.len(),
@@ -357,7 +372,10 @@ fn an_overfull_beyond_the_budget_wraps() {
     // - the line wraps even under compat 15.
     let dir = TempDir::new("compr-last-beyond");
     let body = format!(
-        r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>{}</w:p>"#,
+        concat!(
+            r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>"#,
+            r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+        ),
         "AA ".repeat(40).trim_end()
     );
     let composed = compose_justify(&dir, &body, 10466, false);
@@ -377,7 +395,9 @@ fn the_graft_title_stays_on_one_compressed_line() {
     let dir = TempDir::new("compr-last-graft-a");
     let body = concat!(
         r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>"#,
-        r#"A<m:oMath><m:r><m:t>a</m:t></m:r></m:oMath>B B B B</w:p>"#,
+        r#"<w:r><w:t>A</w:t></w:r>"#,
+        r#"<m:oMath><m:r><m:t>a</m:t></m:r></m:oMath>"#,
+        r#"<w:r><w:t xml:space="preserve">B B B B</w:t></w:r></w:p>"#,
     );
     let composed = compose_justify(&dir, body, 800, true);
     let page = &composed.document.pages[0];
@@ -405,15 +425,14 @@ fn the_graft_budget_counts_the_pre_line_spaces() {
     let dir = TempDir::new("compr-last-graft-b");
     let body = concat!(
         r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>"#,
-        r#"A A A A A A A A A A<m:oMath><m:r><m:t>a</m:t></m:r></m:oMath>B B B</w:p>"#,
+        r#"<w:r><w:t xml:space="preserve">A A A A A A A A A A</w:t></w:r>"#,
+        r#"<m:oMath><m:r><m:t>a</m:t></m:r></m:oMath>"#,
+        r#"<w:r><w:t xml:space="preserve">B B B</w:t></w:r></w:p>"#,
     );
     let composed = compose_justify(&dir, body, 2000, true);
     let page = &composed.document.pages[0];
     assert_eq!(page.lines.len(), 1, "the merged budget keeps ONE line");
-    assert!(
-        page.lines[0].math[0].graft.is_some(),
-        "the zone is grafted"
-    );
+    assert!(page.lines[0].math[0].graft.is_some(), "the zone is grafted");
     let end = line_end_tw(&page.lines[0]);
     let filo = 720 + 2000;
     assert!(

@@ -224,6 +224,17 @@ pub struct ComposedLine {
     /// the justify exemption. A line closed by a space, a hyphen
     /// division or an emergency cut is still stretched.
     pub last_line: bool,
+    /// L-COMPR-LAST (G3 math laws, verbale
+    /// `TMP\g3\diag-math\verbale.md` legge 1): the line only fits
+    /// through the justified-compression budget - the break accepted
+    /// it overfull within `K_JUSTIFY_COMPRESSION` of its own spaces
+    /// (a T30d `ParagraphEndCompressed` close, or a graft merge
+    /// accepted through the merged budget). The placement squeezes
+    /// such a line by the NEGATIVE e-rule instead of exempting it:
+    /// the golden master compresses the spaces to the filo (the
+    /// L6-240 title probes), never lets the ink pend past the
+    /// margin.
+    pub compressed: bool,
     /// The numbering marker of the paragraph's first line (T16c):
     /// `None` on every other line and on every paragraph whose
     /// level does not count in decimal.
@@ -377,6 +388,17 @@ fn t_multiplier(size_pt: f64) -> i64 {
     sign * i64::try_from(value).unwrap_or(i64::MAX)
 }
 
+/// The natural advance of a line's stretchable spaces, in pt
+/// (L-COMPR-LAST): the budget base of the graft merge - the merged
+/// line may exceed its box by `K_JUSTIFY_COMPRESSION` of this sum.
+pub fn stretchable_advance_sum_pt(line: &ComposedLine) -> f64 {
+    line.glyphs
+        .iter()
+        .filter(|glyph| glyph.stretchable)
+        .map(|glyph| glyph.advance_pt)
+        .sum()
+}
+
 /// The per-mille advance law (T22g fix3, unified on all the
 /// black-box evidence: sci-01 title/subtitle 152/152 in
 /// `law-validate.txt` AND the com-10 untracked body 8167/0 in
@@ -423,7 +445,14 @@ fn glyph_tracking(glyph: &LineGlyph, tracking_tw: i32) -> i32 {
 fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
     let glyphs = &line.glyphs;
     let mut stretch = vec![0i32; glyphs.len()];
-    if line.alignment != Alignment::Justify || line.last_line || glyphs.is_empty() {
+    // L-COMPR-LAST: the compressed line bypasses the last-line
+    // exemption - it renders SQUEEZED (the negative e-rule below),
+    // never natural (the old engine let the T30d close pend past
+    // the margin, the p7a probe: 552.63 against a 549 filo).
+    if line.alignment != Alignment::Justify
+        || (line.last_line && !line.compressed)
+        || glyphs.is_empty()
+    {
         return stretch;
     }
 
@@ -488,9 +517,19 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         .map(|(num, den)| num.div_euclid(*den))
         .sum();
     let ng = gaps.len() as i64;
-    let e = (i64::from(box_width_tw) + 1 - n_total)
-        .div_euclid(ng)
-        .max(0);
+    // L-COMPR-LAST: the compressed line's e goes NEGATIVE - the
+    // squeeze to the need (the floor budget already gated the break,
+    // so the arithmetic cannot cross it); every other justified line
+    // keeps the T22g clamp (an overfull mid-line accepted by the
+    // T28x-e space budget renders natural, the declared lacuna of
+    // the unmeasured case).
+    let e = if line.compressed {
+        (i64::from(box_width_tw) + 1 - n_total).div_euclid(ng)
+    } else {
+        (i64::from(box_width_tw) + 1 - n_total)
+            .div_euclid(ng)
+            .max(0)
+    };
 
     // The phi after every glyph (the run-continued pen; marks add
     // nothing), kept as numerators over the run's upem.
