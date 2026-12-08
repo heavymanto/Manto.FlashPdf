@@ -351,6 +351,11 @@ pub enum TextboxRelative {
 pub struct Textbox {
     /// The paragraphs inside the textbox (from `w:txbxContent`).
     pub paragraphs: Vec<Paragraph>,
+    /// The content blocks in document order (G3, law L-TXBX-TBL):
+    /// paragraphs and tables - the `HeaderFooterPart::blocks`
+    /// precedent. The `paragraphs` field above stays the report view
+    /// (the top-level paragraphs only).
+    pub blocks: Vec<crate::document::Block>,
     /// Position and size of the textbox box.
     pub position: TextboxPosition,
     /// Background fill color (from `fillcolor`).

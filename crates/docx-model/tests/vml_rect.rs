@@ -149,13 +149,11 @@ fn c_vml_group_collects_the_member_textboxes_with_transformed_geometry() {
     // size 4000x2000tw over a 10000x5000 coordsize - the member
     // scales at 0.4.
     assert_eq!(
-        textbox.position.left_tw,
-        3000,
+        textbox.position.left_tw, 3000,
         "group left 2000 + member 2500 x 0.4"
     );
     assert_eq!(
-        textbox.position.top_tw,
-        1500,
+        textbox.position.top_tw, 1500,
         "group top 1000 + member 1250 x 0.4"
     );
     assert_eq!(textbox.position.width_tw, 2000, "member 5000 x 0.4");

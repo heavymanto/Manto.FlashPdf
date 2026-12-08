@@ -34,6 +34,7 @@ use crate::{
 use mantoconvert_units::{Emu, HalfPoints};
 
 use super::paragraph::parse_paragraph;
+use super::table;
 use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_rpr_unrepresented, on_off};
 
 /// The complex-field state shared by every run of one paragraph
@@ -1157,10 +1158,10 @@ pub(crate) fn parse_rpr(
                     // integer percent (ST_TextScale) that scales the
                     // horizontal advances only.
                     "w:w" => {
-                        if let Some(raw) = scanner.attribute(&element, "w:val")? {
-                            if let Ok(percent) = raw.trim().parse::<u32>() {
-                                run.props.text_scale = Some(percent);
-                            }
+                        if let Some(raw) = scanner.attribute(&element, "w:val")?
+                            && let Ok(percent) = raw.trim().parse::<u32>()
+                        {
+                            run.props.text_scale = Some(percent);
                         }
                         scanner.skip_content(empty)?;
                     }
@@ -1285,6 +1286,14 @@ fn break_kind(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<BreakKi
 /// Parse a `w:pict` (VML textbox) - T22e.
 /// Extracts the VML shape (position, size, fill, stroke) and the
 /// textbox content (`w:txbxContent` paragraphs).
+/// G3 (law L-VMLRECT, verbale `TMP/g3/diag-tbl/verbale.md` B1): the
+/// typed shapes `v:rect`/`v:roundrect` carry textboxes exactly like
+/// the `v:shape` of T22f (the L5-204 PRISMA diagram lost its whole
+/// text), and a `v:group` nests its members - each member textbox
+/// parses with its own geometry, transformed from the group
+/// coordinate space into the anchor space (the L5-187 carrier). The
+/// frame machine keeps one accumulator per open shape (the flat
+/// loop merged every textbox of a group into one degenerate box).
 fn parse_pict(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -1296,6 +1305,160 @@ fn parse_pict(
         return Ok(());
     }
     let depth = scanner.depth;
+    let mut frames: Vec<VmlFrame> = Vec::new();
+    let mut emitted = false;
+    loop {
+        let event = scanner.next()?;
+        let element_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(ref element) | Event::Empty(ref element) => {
+                match element.name().as_ref() {
+                    "v:shape" | "v:rect" | "v:roundrect" => {
+                        // The typed textbox shapes (T22f for
+                        // `v:shape`, L-VMLRECT for the rect family).
+                        // The subtree stays live: the textbox content
+                        // is inside.
+                        if !element_empty {
+                            let shape = open_shape_frame(scanner, element, &frames)?;
+                            frames.push(VmlFrame::Shape(shape));
+                        }
+                    }
+                    // G3 (law L-VMLRECT): the group nests its members
+                    // - the subtree stays live, the members open their
+                    // own frames inside the group's coordinate space.
+                    "v:group" => {
+                        if !element_empty {
+                            let group = open_group_frame(scanner, element, &frames)?;
+                            frames.push(VmlFrame::Group(group));
+                        }
+                    }
+                    "v:textbox" => {
+                        // The text insets (T22f second cycle): the
+                        // wrap width and the line origins live
+                        // inside them.
+                        let inset = scanner.attribute(element, "inset")?;
+                        if let (Some(raw), Some(VmlFrame::Shape(shape))) =
+                            (inset, frames.last_mut())
+                        {
+                            parse_vml_inset(&raw, &mut shape.position);
+                        }
+                        // The subtree stays live (T22f): the
+                        // `w:txbxContent` is inside.
+                    }
+                    // DOCX-NEW causa 3d (law L-HFPICT): the image
+                    // data of an image shape - the r:id resolves at
+                    // the frame's close (the style carries the
+                    // dimensions).
+                    "v:imagedata" => {
+                        if let Some(rid) = scanner.attribute(element, "r:id")?
+                            && let Some(VmlFrame::Shape(shape)) = frames.last_mut()
+                        {
+                            shape.image_rid = Some(rid);
+                        }
+                        // The element is empty or carries only
+                        // metadata: the subtree stays live.
+                    }
+                    "w:txbxContent" => {
+                        // The content blocks (T22f for the
+                        // paragraphs; G3 law L-TXBX-TBL for the
+                        // tables): the bespoke parser dropped every
+                        // direct prop (pPr/rPr), the tables never
+                        // parsed at all.
+                        parse_txbx_content(scanner, context, &mut frames)?;
+                    }
+                    name => {
+                        context.note_skipped(name);
+                        scanner.skip_content(element_empty)?;
+                    }
+                }
+            }
+            Event::End(_) => {
+                // Close the frames the End escapes (an End closes at
+                // most one element, the loop is defensive); a closed
+                // shape frame emits its textbox or its image.
+                while let Some(frame) = frames.last() {
+                    let content_depth = match frame {
+                        VmlFrame::Group(group) => group.content_depth,
+                        VmlFrame::Shape(shape) => shape.content_depth,
+                    };
+                    if scanner.depth < content_depth {
+                        match frames.pop() {
+                            Some(VmlFrame::Shape(shape)) => {
+                                emitted |= finish_shape(shape, run, context);
+                            }
+                            // A closed group emits nothing of its own.
+                            Some(VmlFrame::Group(_)) => {}
+                            None => break,
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                if scanner.depth < depth {
+                    break;
+                }
+            }
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+
+    // The pict-level honest reason: nothing the vocabulary models
+    // emitted (a bare graphic, an unknown shape).
+    if !emitted {
+        context.note_unsupported(feature_other("w:pict"));
+    }
+    Ok(())
+}
+
+/// One open element of the `w:pict` frame machine (L-VMLRECT): a
+/// `v:group` (the member coordinate space) or a typed shape (the
+/// textbox accumulator).
+enum VmlFrame {
+    Group(GroupFrame),
+    Shape(ShapeFrame),
+}
+
+/// A `v:group` frame (G3, law L-VMLRECT): the group's absolute
+/// anchor box and the member coordinate transform - the group-local
+/// units (the `coordsize` space) scale into anchor twips. The
+/// members inherit the group's relative origins and z-index (they
+/// carry none of their own).
+struct GroupFrame {
+    content_depth: usize,
+    left_tw: i32,
+    top_tw: i32,
+    scale_x: f64,
+    scale_y: f64,
+    h_relative: TextboxRelative,
+    v_relative: TextboxRelative,
+    z_index: i32,
+}
+
+/// One typed shape frame (`v:shape`, `v:rect`, `v:roundrect`): the
+/// textbox content and the shape's own paint accumulate here until
+/// the closing tag emits it.
+struct ShapeFrame {
+    content_depth: usize,
+    position: TextboxPosition,
+    fill: Option<Color>,
+    stroke: Option<Color>,
+    stroke_width_tw: i32,
+    blocks: Vec<crate::document::Block>,
+    paragraphs: Vec<Paragraph>,
+    image_rid: Option<String>,
+}
+
+/// Open one typed shape frame (L-VMLRECT): a top-level shape carries
+/// its own anchor style (the T22f law, verbatim); a group member
+/// reads the member keys (`left`/`top`, group-local units),
+/// transforms into the anchor space and inherits the group's
+/// relative origins.
+fn open_shape_frame(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    frames: &[VmlFrame],
+) -> Result<ShapeFrame, ModelError> {
     // The Word defaults for the text insets (0.1in left and right,
     // 0.05in top and bottom): the `v:textbox/@inset` overrides.
     let mut position = TextboxPosition {
@@ -1305,141 +1468,209 @@ fn parse_pict(
         inset_bottom_tw: 72,
         ..Default::default()
     };
+    let style = scanner.attribute(element, "style")?;
+    match frames.last() {
+        None => {
+            if let Some(style) = &style {
+                parse_vml_style(style, &mut position);
+            }
+        }
+        Some(VmlFrame::Group(group)) => {
+            if let Some(style) = &style {
+                parse_vml_member_style(style, &mut position);
+            }
+            position.h_relative = group.h_relative;
+            position.v_relative = group.v_relative;
+            position.z_index = group.z_index;
+            transform_member(&mut position, group);
+        }
+        // A shape nested inside another shape is outside the
+        // measured vocabulary: the frame stays transparent (the
+        // outer shape owns the anchor).
+        Some(VmlFrame::Shape(_)) => {}
+    }
     let mut fill: Option<Color> = None;
     let mut stroke: Option<Color> = None;
-    let mut stroke_width_tw: i32 = 0;
-    let mut textbox_paragraphs: Vec<Paragraph> = Vec::new();
-    // DOCX-NEW causa 3d (law L-HFPICT): the image shape - the
-    // `v:imagedata/@r:id`, resolved at the end against the shape
-    // style's dimensions.
-    let mut image_rid: Option<String> = None;
+    let mut stroke_width_tw = 0;
+    if let Some(c) = scanner
+        .attribute(element, "fillcolor")?
+        .and_then(|ref f| parse_vml_color(f))
+    {
+        fill = Some(c);
+    }
+    if scanner
+        .attribute(element, "stroked")?
+        .is_some_and(|s| s == "t" || s == "true")
+    {
+        if let Some(c) = scanner
+            .attribute(element, "strokecolor")?
+            .and_then(|ref s| parse_vml_color(s))
+        {
+            stroke = Some(c);
+        }
+        if let Some(strokeweight) = scanner.attribute(element, "strokeweight")? {
+            stroke_width_tw = parse_vml_measure(&strokeweight);
+        }
+    }
+    Ok(ShapeFrame {
+        content_depth: scanner.depth,
+        position,
+        fill,
+        stroke,
+        stroke_width_tw,
+        blocks: Vec::new(),
+        paragraphs: Vec::new(),
+        image_rid: None,
+    })
+}
 
+/// Open one `v:group` frame (L-VMLRECT): the group's own style is
+/// the anchor geometry (a top-level group) or a member geometry
+/// transformed by the enclosing group (a nested one); the
+/// `coordsize` fixes the member coordinate space (the VML default
+/// is 1000x1000).
+fn open_group_frame(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    frames: &[VmlFrame],
+) -> Result<GroupFrame, ModelError> {
+    let mut position = TextboxPosition::default();
+    let style = scanner.attribute(element, "style")?;
+    match frames.last() {
+        None => {
+            if let Some(style) = &style {
+                parse_vml_style(style, &mut position);
+            }
+        }
+        Some(VmlFrame::Group(parent)) => {
+            if let Some(style) = &style {
+                parse_vml_member_style(style, &mut position);
+            }
+            transform_member(&mut position, parent);
+        }
+        Some(VmlFrame::Shape(_)) => {}
+    }
+    let (mut coord_x, mut coord_y) = (1000.0f64, 1000.0f64);
+    if let Some(raw) = scanner.attribute(element, "coordsize")? {
+        let mut parts = raw.split(',');
+        if let (Some(x), Some(y)) = (parts.next(), parts.next())
+            && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
+        {
+            if x > 0.0 {
+                coord_x = x;
+            }
+            if y > 0.0 {
+                coord_y = y;
+            }
+        }
+    }
+    Ok(GroupFrame {
+        content_depth: scanner.depth,
+        left_tw: position.left_tw,
+        top_tw: position.top_tw,
+        scale_x: position.width_tw as f64 / coord_x,
+        scale_y: position.height_tw as f64 / coord_y,
+        h_relative: position.h_relative,
+        v_relative: position.v_relative,
+        z_index: position.z_index,
+    })
+}
+
+/// The member geometry transform (L-VMLRECT): the group-local units
+/// scale into anchor twips - `abs = group_origin + local x scale`.
+/// A pt-suffixed member value (zero instances in the census) is a
+/// declared approximation: it converts to twips and scales like a
+/// local unit.
+fn transform_member(position: &mut TextboxPosition, group: &GroupFrame) {
+    position.left_tw = group.left_tw + (position.left_tw as f64 * group.scale_x).round() as i32;
+    position.top_tw = group.top_tw + (position.top_tw as f64 * group.scale_y).round() as i32;
+    position.width_tw = (position.width_tw as f64 * group.scale_x).round() as i32;
+    position.height_tw = (position.height_tw as f64 * group.scale_y).round() as i32;
+}
+
+/// The `w:txbxContent` of the innermost shape frame (T22f for the
+/// paragraphs; G3 law L-TXBX-TBL for the tables): the paragraphs
+/// parse exactly like the body ones, a `w:tbl` with the body's table
+/// walker into the `blocks` composition view (the
+/// `HeaderFooterPart` precedent).
+fn parse_txbx_content(
+    scanner: &mut Scanner<'_>,
+    context: &mut ParseContext,
+    frames: &mut [VmlFrame],
+) -> Result<(), ModelError> {
+    let content_depth = scanner.depth;
     loop {
         let event = scanner.next()?;
-        let empty = matches!(event, Event::Empty(_));
+        let element_empty = matches!(event, Event::Empty(_));
         match event {
-            Event::Start(ref element) | Event::Empty(ref element) => {
-                match element.name().as_ref() {
-                    "v:shape" => {
-                        if let Some(style) = scanner.attribute(element, "style")? {
-                            parse_vml_style(&style, &mut position);
-                        }
-                        if let Some(c) = scanner
-                            .attribute(element, "fillcolor")?
-                            .and_then(|ref f| parse_vml_color(f))
-                        {
-                            fill = Some(c);
-                        }
-                        if scanner
-                            .attribute(element, "stroked")?
-                            .is_some_and(|s| s == "t" || s == "true")
-                        {
-                            if let Some(c) = scanner
-                                .attribute(element, "strokecolor")?
-                                .and_then(|ref s| parse_vml_color(s))
-                            {
-                                stroke = Some(c);
-                            }
-                            if let Some(strokeweight) =
-                                scanner.attribute(element, "strokeweight")?
-                            {
-                                stroke_width_tw = parse_vml_measure(&strokeweight);
-                            }
-                        }
-                        // The subtree stays live (T22f): the
-                        // textbox content is inside.
-                    }
-                    "v:textbox" => {
-                        // The text insets (T22f second cycle): the
-                        // wrap width and the line origins live
-                        // inside them.
-                        if let Some(raw) = scanner.attribute(element, "inset")? {
-                            parse_vml_inset(&raw, &mut position);
-                        }
-                        // The subtree stays live (T22f): the
-                        // `w:txbxContent` is inside.
-                    }
-                    // DOCX-NEW causa 3d (law L-HFPICT): the image
-                    // data of an image shape - the r:id resolves at
-                    // the end (the style carries the dimensions).
-                    "v:imagedata" => {
-                        if let Some(rid) = scanner.attribute(element, "r:id")? {
-                            image_rid = Some(rid);
-                        }
-                        // The element is empty or carries only
-                        // metadata: the subtree stays live.
-                    }
-                    "w:txbxContent" => {
-                        // The content paragraphs parse exactly like
-                        // the body ones (T22f): the bespoke parser
-                        // dropped every direct prop (pPr/rPr).
-                        let content_depth = scanner.depth;
-                        loop {
-                            let event = scanner.next()?;
-                            match event {
-                                Event::Start(ref element) | Event::Empty(ref element)
-                                    if element.name().as_ref() == "w:p" =>
-                                {
-                                    let (paragraph, _) = parse_paragraph(
-                                        scanner,
-                                        context,
-                                        matches!(event, Event::Empty(_)),
-                                    )?;
-                                    textbox_paragraphs.push(paragraph);
-                                }
-                                Event::End(_) if scanner.depth < content_depth => break,
-                                Event::Start(ref element) => {
-                                    context.note_skipped(element.name().as_ref());
-                                    scanner.skip_content(false)?;
-                                }
-                                Event::Empty(ref element) => {
-                                    context.note_skipped(element.name().as_ref());
-                                }
-                                Event::Eof => return Err(scanner.xml_error()),
-                                _ => {}
-                            }
-                        }
-                    }
-                    name => {
-                        context.note_skipped(name);
-                        scanner.skip_content(empty)?;
-                    }
+            Event::Start(ref element) | Event::Empty(ref element)
+                if element.name().as_ref() == "w:p" =>
+            {
+                let (paragraph, _) = parse_paragraph(scanner, context, element_empty)?;
+                // The two views carry the same paragraph (the report
+                // view reads it, the composition view places it).
+                if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
+                    shape.paragraphs.push(paragraph.clone());
+                    shape
+                        .blocks
+                        .push(crate::document::Block::Paragraph(paragraph));
                 }
             }
-            Event::End(_) if scanner.depth < depth => break,
+            // G3 (law L-TXBX-TBL): the table walker of the body,
+            // reused verbatim - the honest `Feature::Table` reasons
+            // of the walker (missing grid, autofit) stay its own.
+            Event::Start(ref element) | Event::Empty(ref element)
+                if element.name().as_ref() == "w:tbl" =>
+            {
+                let table = table::parse_table(scanner, context, element_empty)?;
+                if let Some(VmlFrame::Shape(shape)) = frames.last_mut() {
+                    shape.blocks.push(crate::document::Block::Table(table));
+                }
+            }
+            Event::End(_) if scanner.depth < content_depth => break,
+            Event::Start(ref element) => {
+                context.note_skipped(element.name().as_ref());
+                scanner.skip_content(false)?;
+            }
+            Event::Empty(ref element) => {
+                context.note_skipped(element.name().as_ref());
+            }
             Event::Eof => return Err(scanner.xml_error()),
             _ => {}
         }
     }
+    Ok(())
+}
 
-    if !textbox_paragraphs.is_empty() {
-        let textbox = Textbox {
-            paragraphs: textbox_paragraphs,
-            position,
-            fill,
-            stroke,
-            stroke_width_tw,
-        };
-        run.content.push(RunContent::Textbox(textbox));
-        return Ok(());
+/// Emit one closed shape frame (L-VMLRECT): a shape with textbox
+/// content is a `RunContent::Textbox` (the T22f law, now for every
+/// typed shape and every group member); a shape without textbox
+/// content but with a resolvable `v:imagedata` and style dimensions
+/// is an inline image (the L-HFPICT law - the same law the inline
+/// `wp:drawing` follows, T19/T28d HF-L4). Returns whether anything
+/// emitted: the pict-level honest reason reads it.
+fn finish_shape(shape: ShapeFrame, run: &mut Run, context: &ParseContext) -> bool {
+    if !shape.blocks.is_empty() || !shape.paragraphs.is_empty() {
+        run.content.push(RunContent::Textbox(Textbox {
+            paragraphs: shape.paragraphs,
+            blocks: shape.blocks,
+            position: shape.position,
+            fill: shape.fill,
+            stroke: shape.stroke,
+            stroke_width_tw: shape.stroke_width_tw,
+        }));
+        return true;
     }
-    // DOCX-NEW causa 3d (law L-HFPICT): an image shape (no textbox
-    // content, a `v:imagedata` with a resolvable relationship and
-    // the style's dimensions) is an INLINE image of the run flow -
-    // the same law the inline `wp:drawing` follows (T19/T28d
-    // HF-L4): the dimensions come from the `v:shape/@style`
-    // (twips to EMU), the part from the carrying part's
-    // relationship. Anything missing keeps the honest reason.
-    if let Some(rid) = image_rid
-        && position.width_tw > 0
-        && position.height_tw > 0
+    if let Some(rid) = shape.image_rid
+        && shape.position.width_tw > 0
+        && shape.position.height_tw > 0
         && let Some(relationship) = context.relationship(&rid)
     {
         run.content.push(RunContent::Image(ImageRef {
             part: relationship.target.clone(),
             dimensions: Dimensions {
-                width: Emu::new(i64::from(position.width_tw) * 635),
-                height: Emu::new(i64::from(position.height_tw) * 635),
+                width: Emu::new(i64::from(shape.position.width_tw) * 635),
+                height: Emu::new(i64::from(shape.position.height_tw) * 635),
             },
             wrap: WrapKind::Inline,
             // VML carries no wrap distances: the reference default
@@ -1447,10 +1678,9 @@ fn parse_pict(
             dist_left: Emu::new(114_300),
             dist_right: Emu::new(114_300),
         }));
-        return Ok(());
+        return true;
     }
-    context.note_unsupported(feature_other("w:pict"));
-    Ok(())
+    false
 }
 
 /// The DrawingML half of one `mc:AlternateContent` (N2-5, law
@@ -1465,6 +1695,9 @@ fn parse_pict(
 struct WpsChoice {
     position: TextboxPosition,
     paragraphs: Vec<Paragraph>,
+    /// The content blocks in document order (G3, law L-TXBX-TBL):
+    /// paragraphs and tables, the VML half's mirror.
+    blocks: Vec<crate::document::Block>,
 }
 
 /// Read the text content of one element (the `wp:posOffset` body).
@@ -1504,6 +1737,9 @@ fn parse_wps_choice(
         ..Default::default()
     };
     let mut paragraphs: Vec<Paragraph> = Vec::new();
+    // G3 (law L-TXBX-TBL): the blocks composition view, the VML
+    // half's mirror.
+    let mut blocks: Vec<crate::document::Block> = Vec::new();
     let mut wrap = AnchorWrap::None;
     let mut seen_shape = false;
     // G3 (law L-CLASSSKIP): the Purview sensitivity marker found on
@@ -1691,16 +1927,24 @@ fn parse_wps_choice(
                         let content_depth = scanner.depth;
                         loop {
                             let event = scanner.next()?;
+                            let element_empty = matches!(event, Event::Empty(_));
                             match event {
                                 Event::Start(ref element) | Event::Empty(ref element)
                                     if element.name().as_ref() == "w:p" =>
                                 {
-                                    let (paragraph, _) = parse_paragraph(
-                                        scanner,
-                                        context,
-                                        matches!(event, Event::Empty(_)),
-                                    )?;
-                                    paragraphs.push(paragraph);
+                                    let (paragraph, _) =
+                                        parse_paragraph(scanner, context, element_empty)?;
+                                    paragraphs.push(paragraph.clone());
+                                    blocks.push(crate::document::Block::Paragraph(paragraph));
+                                }
+                                // G3 (law L-TXBX-TBL): the table walker
+                                // of the body, the VML half's mirror.
+                                Event::Start(ref element) | Event::Empty(ref element)
+                                    if element.name().as_ref() == "w:tbl" =>
+                                {
+                                    let table =
+                                        table::parse_table(scanner, context, element_empty)?;
+                                    blocks.push(crate::document::Block::Table(table));
                                 }
                                 Event::End(_) if scanner.depth < content_depth => break,
                                 Event::Start(ref element) => {
@@ -1737,6 +1981,7 @@ fn parse_wps_choice(
         *choice = Some(WpsChoice {
             position,
             paragraphs,
+            blocks,
         });
     }
     Ok(classification)
@@ -1846,6 +2091,7 @@ fn parse_alternate_content(
             // owns the honest reasons for the wraps it cannot serve).
             run.content.push(RunContent::Textbox(Textbox {
                 paragraphs: wps.paragraphs,
+                blocks: wps.blocks,
                 position: wps.position,
                 fill: None,
                 stroke: None,
@@ -1856,6 +2102,49 @@ fn parse_alternate_content(
         }
     }
     Ok(())
+}
+
+/// Parse the style of a `v:group` member (G3, law L-VMLRECT): the
+/// member keys `left`/`top` (the `margin-left` spelling maps the
+/// same) and `width`/`height`. A unitless value stays RAW - it lives
+/// in the parent group's coordinate space, the caller's transform
+/// scales it; a pt/px value converts to twips (zero instances in the
+/// census, a declared approximation the transform then scales like a
+/// local unit).
+fn parse_vml_member_style(style: &str, position: &mut TextboxPosition) {
+    for part in style.split(';') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if let Some((key, value)) = part.split_once(':') {
+            let key = key.trim();
+            let value = value.trim();
+            match key {
+                "left" | "margin-left" => position.left_tw = parse_vml_member_measure(value),
+                "top" | "margin-top" => position.top_tw = parse_vml_member_measure(value),
+                "width" => position.width_tw = parse_vml_member_measure(value),
+                "height" => position.height_tw = parse_vml_member_measure(value),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// One member style measure (L-VMLRECT): a unitless number is a RAW
+/// group-local unit (never the EMU reading of the top-level
+/// measures); pt/px convert to twips.
+fn parse_vml_member_measure(s: &str) -> i32 {
+    let s = s.trim();
+    if let Some(v) = s.strip_suffix("pt") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
+        (val * 20.0).round() as i32
+    } else if let Some(v) = s.strip_suffix("px") {
+        let val = v.trim().parse::<f64>().unwrap_or(0.0);
+        (val * 20.0 / 1.333).round() as i32
+    } else {
+        s.parse::<i32>().unwrap_or(0)
+    }
 }
 
 /// Parse VML style string (e.g., "position:absolute;margin-left:0;margin-top:0;width:200pt;height:66pt;...")

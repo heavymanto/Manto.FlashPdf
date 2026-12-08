@@ -40,7 +40,7 @@ fn table_pict() -> String {
     format!(
         concat!(
             r##"<w:p><w:r><w:pict>"##,
-            r#"<v:shape id="mrpTextBox1" style="position:absolute;margin-left:0;margin-top:0;width:200pt;height:66pt;z-index:10;mso-position-horizontal-relative:text" fillcolor="#f2f2f2" stroked="f">"#,
+            r##"<v:shape id="mrpTextBox1" style="position:absolute;margin-left:0;margin-top:0;width:200pt;height:66pt;z-index:10;mso-position-horizontal-relative:text" fillcolor="#f2f2f2" stroked="f">"##,
             r#"<v:textbox inset="5.85pt,3.9pt,5.85pt,3.9pt">"#,
             r#"<w:txbxContent><w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/>"#,
             r#"<w:tblLayout w:type="fixed"/></w:tblPr>"#,
