@@ -88,9 +88,10 @@ const SUBSTITUTIONS: [(&str, &str); 14] = [
 /// rows fire in `select` only when the requested family is absent
 /// from every source AND the requested style matches exactly; the
 /// plain family row covers everything else (a declared
-/// approximation for bold usage outside the measured shapes -
-/// bold-italic is unmeasured).
-const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 3] = [
+/// approximation for style usages outside the measured shapes -
+/// G3 L-SUBST measured the Aptos bold+italic row, the empty-name
+/// bold-italic stays unmeasured).
+const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 4] = [
     (
         "Aptos Display",
         FontStyle {
@@ -104,6 +105,27 @@ const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 3] = [
         FontStyle {
             bold: true,
             italic: false,
+        },
+        "Bodoni MT Black",
+    ),
+    // G3 L-SUBST (8 Dec 2026, diag-geom verbale LEGGE 4 row 2): the
+    // bold+ITALIC usage of the theme-minor Aptos reads the italic
+    // face of Bodoni MT Black - the sonda
+    // `TMP\g3\diag-geom\lo_font_probe.txt` A_theme_minor_aptos
+    // embeds BodoniMTBlack-Italic, and the carriers (L2-028/
+    // L2-046/L2-056) reach the style through the CHAIN (the italic
+    // Caption style + a direct `w:b` on the "Supplementary Table
+    // N." runs), so the selection the store sees is exactly
+    // ("Aptos", bold+italic). On the bench the family carries a
+    // Regular and an Italic face (BOD_BLAR/BOD_BLAI, neither
+    // bold-flagged): the request lands on the italic face with
+    // `approximated` set - the honest shape of the golden's
+    // BodoniMTBlack-Italic.
+    (
+        "Aptos",
+        FontStyle {
+            bold: true,
+            italic: true,
         },
         "Bodoni MT Black",
     ),

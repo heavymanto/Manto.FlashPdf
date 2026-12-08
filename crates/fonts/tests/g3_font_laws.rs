@@ -199,7 +199,10 @@ fn aptos_bold_italic_reads_bodoni_black_italic() {
     }
     // The bench's "Bodoni MT Black" family carries a Regular and an
     // Italic face (BOD_BLAR/BOD_BLAI, neither bold-flagged).
-    bundle.write("bodoni-black.ttf", &ttf(&FontSpec::new("Bodoni MT Black", "Regular")));
+    bundle.write(
+        "bodoni-black.ttf",
+        &ttf(&FontSpec::new("Bodoni MT Black", "Regular")),
+    );
     bundle.write(
         "bodoni-black-italic.ttf",
         &ttf(&FontSpec::new("Bodoni MT Black", "Italic")),
