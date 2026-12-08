@@ -1797,10 +1797,24 @@ pub struct ComposedTableRow {
     /// `w:cantSplit` (L-ATSPLIT, G3): the row never splits at a
     /// page boundary - it moves whole.
     pub cant_split: bool,
-    /// The row's top filetto (T28k laws L3/L4): the max of the
-    /// table side its position faces and the row's resolved cell
-    /// tops - the box, the anchors and the fit all read it.
+    /// The row's top filetto (T28k laws L3/L4): the boundary
+    /// aggregate - the max of the table side its position faces, the
+    /// row's resolved cell tops and the shared-edge conflict with
+    /// the row above's bottoms. The anchors and the fit read it.
     pub border_top_tw: i32,
+    /// The row's OWN top filetto (L-EMPTYROW-H, G3): the max of the
+    /// table side the row faces and its resolved cell tops WITHOUT
+    /// the shared-edge conflict with the row above's bottoms - a
+    /// `nil` own top is 0. The atLeast declared box reads THIS term
+    /// (`own + m_top + max(stack, H) + m_bot`), not the boundary:
+    /// the real L3-066 rows (top nil, bottom single sz4, trHeight
+    /// 300) pitch at 300 in the golden master, 310 under the
+    /// boundary reading (the black-box bisect
+    /// `TMP\g3\engine-laws\sonda-emptyrow-bisect.txt`, mutant m4).
+    /// Equals `border_top_tw` whenever the row's own top is at
+    /// least as thick as the row above's bottom (the symmetric
+    /// fixtures and the DOCK-ADV acts - the T28c reconciliation).
+    pub own_border_top_tw: i32,
     /// The row's effective bottom band (T28s-bis stadio 2b): the
     /// max of the table side the row faces (`bottom` for the last
     /// row, `insideH` otherwise) and the cells' direct
@@ -2102,6 +2116,18 @@ pub(crate) fn compose_document(
                         reasons: Vec::new(),
                         location: format!("body[{block_index}]"),
                     };
+                    // L-CELLMARK (G3, the wrap verbale law 6): the
+                    // numbering services - the cell markers count in
+                    // the DOCUMENT sequence (the body walk's own
+                    // counters) and their honest reasons surface
+                    // here, once per table (the cell_math pattern).
+                    let mut cell_numbering = CellNumbering {
+                        counters: &mut numbering_counters,
+                        fired_resets: &mut fired_resets,
+                        reasons: Vec::new(),
+                        location: format!("body[{block_index}]"),
+                        default_tab_stop: document.default_tab_stop,
+                    };
                     let table_index = compose_table(
                         docx_table,
                         section_index,
@@ -2124,7 +2150,11 @@ pub(crate) fn compose_document(
                         &mut tables,
                         &mut cell_math,
                         &mut cell_images,
+                        &mut cell_numbering,
                     )?;
+                    for reason in std::mem::take(&mut cell_numbering.reasons) {
+                        push_reason_once(&mut fallback_reasons, reason.feature, &reason.location);
+                    }
                     if let Some(index) = table_index {
                         if let Some(props) = &docx_table.props.floating {
                             tables[index].top_float = Some((
@@ -3571,9 +3601,21 @@ pub(crate) fn compose_document(
         // lifted clamp, a blank first slot stays lifted), the EVEN
         // pair on physical even pages under the flag (the layout
         // owns that half of the law).
+        // L-SECTFIRST (G3, the hf/txbx verbale B3): the first-page
+        // variants activate only on a page the section OPENS
+        // through the document start or a nextPage break - the
+        // document's first section always honors `titlePg` (a
+        // `continuous` declaration on it is inert, the real L4-161
+        // shape), every other continuous section never does (not
+        // even when its content starts at a page top or a hard
+        // break opens a page inside it - the t2 artifact: the D
+        // pages after the hard break carry D's DEFAULT).
+        let effective_title_page = section.title_page
+            && (section_index == 0
+                || section.break_kind != docx_model::SectionBreakKind::Continuous);
         sections[section_index].header_extent_bottom_tw = slot_clamp(&header);
         sections[section_index].footer_extent_top_tw = slot_clamp(&footer);
-        sections[section_index].title_page = section.title_page;
+        sections[section_index].title_page = effective_title_page;
         sections[section_index].hf_variants = layout::HfVariantClamps {
             first_header_bottom_tw: slot_clamp(&first_header),
             first_footer_top_tw: slot_clamp(&first_footer),
@@ -3612,7 +3654,10 @@ pub(crate) fn compose_document(
             ))
         });
         hf.push(SectionHf {
-            title_page: section.title_page,
+            // L-SECTFIRST: the effective reading (see the frame
+            // assignment above) - a continuous section never
+            // activates its first slot.
+            title_page: effective_title_page,
             even_headers: document.even_and_odd_headers,
             header,
             footer,
@@ -4992,15 +5037,18 @@ fn flatten_hf_table(
                     content_bottom.max(*baseline + descent_tw(&eff) + para.spacing_after_tw.max(0));
             }
         }
-        // The declared row box (T28c laws L1-L3): atLeast inflates
-        // around the stack, exact pins the whole row.
+        // The declared row box (T28c laws L1-L3 + L-EMPTYROW-H): the
+        // atLeast floor reads the row's OWN top filetto (a `nil`
+        // own top drops out - the L3-066 pitch law), exact pins the
+        // whole row.
         let declared_box = row.tr_height.and_then(|tr| match tr.rule {
             docx_model::HeightRule::Auto => None,
             docx_model::HeightRule::Exact => Some(tr.val.get()),
             docx_model::HeightRule::AtLeast => {
                 let h = tr.val.get();
                 Some(
-                    bt + row.margin_top_tw
+                    row.own_border_top_tw
+                        + row.margin_top_tw
                         + (content_bottom - content_top).max(h)
                         + row.margin_bottom_tw,
                 )
@@ -5029,7 +5077,7 @@ fn flatten_hf_table(
             }
         }
         let centering_box = match declared_box {
-            Some(box_h) => box_h - bt - row.margin_top_tw - row.margin_bottom_tw,
+            Some(box_h) => box_h - row.own_border_top_tw - row.margin_top_tw - row.margin_bottom_tw,
             None => stack_only_bottom - content_top,
         };
         for (ci, cell) in row.cells.iter().enumerate() {
@@ -5215,6 +5263,20 @@ fn compose_hf_lines(
                 // column (the full filo).
                 let (filo_tw, _) = filo(section);
                 let page_right_rel = page.width.get() - page.margins.left.get();
+                // L-CELLMARK: the part's own numbering services - a
+                // fresh counter map (the part sequences are
+                // independent of the body's, declared unmeasured)
+                // and the honest reasons at the part name.
+                let mut part_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
+                let mut part_resets: std::collections::HashSet<(u32, u32)> =
+                    std::collections::HashSet::new();
+                let mut part_numbering = CellNumbering {
+                    counters: &mut part_counters,
+                    fired_resets: &mut part_resets,
+                    reasons: Vec::new(),
+                    location: name.to_string(),
+                    default_tab_stop: document.default_tab_stop,
+                };
                 let index = compose_table(
                     docx_table,
                     section_index,
@@ -5237,7 +5299,11 @@ fn compose_hf_lines(
                     &mut part_tables,
                     &mut cell_math,
                     &mut cell_images,
+                    &mut part_numbering,
                 )?;
+                for reason in std::mem::take(&mut part_numbering.reasons) {
+                    push_reason_once(fallback_reasons, reason.feature, &reason.location);
+                }
                 if let Some(index) = index {
                     for math_name in cell_math {
                         push_reason_once(fallback_reasons, Feature::Math(math_name), name);
@@ -5973,6 +6039,26 @@ struct CellImages<'a> {
 /// `compose_table` already holds, with the cell font table the
 /// isolation law keeps apart from the render fonts and the table
 /// vector the T22b nested tables intern into.
+/// The numbering services a cell composition shares with the walk
+/// that owns its table (L-CELLMARK, G3 - the wrap verbale law 6):
+/// the DOCUMENT-WIDE counters and reset guard (the body walk's own
+/// maps - a cell paragraph counts in the same sequence, in document
+/// order, the natural mirror of the body law; declared unmeasured
+/// on the golden: the six carrier documents are bullets), the
+/// honest reasons a cell numbering keeps, the location they surface
+/// at (the cell_math pattern - the owning walk drains them once per
+/// table) and the document's default tab stop (the numbering pen
+/// law L-NUMTAB, shared verbatim with the body).
+struct CellNumbering<'a> {
+    counters: &'a mut HashMap<u32, BTreeMap<u32, u32>>,
+    fired_resets: &'a mut std::collections::HashSet<(u32, u32)>,
+    /// Owned: the nested tables push through the shared `&mut`
+    /// context and the owning walk drains once per table.
+    reasons: Vec<FallbackReason>,
+    location: String,
+    default_tab_stop: Option<u32>,
+}
+
 struct CellContext<'a, 'i, 'c> {
     styles: &'a Styles,
     store: &'a FontStore,
@@ -6014,6 +6100,12 @@ struct CellContext<'a, 'i, 'c> {
     /// compatibility mode - the nested tables of this cell compose
     /// their borders under the same mode gate as the body.
     legacy_cellmar: bool,
+    /// L-CELLMARK (G3): the numbering services shared with the
+    /// owning walk - the counters, the honest reasons and the tab
+    /// stop of the numbering pen. Two lifetimes (the `CellImages`
+    /// precedent: the context borrows the service ('i) for one
+    /// composition while the service itself borrows the walk ('c).
+    numbering: &'i mut CellNumbering<'c>,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -6031,8 +6123,10 @@ struct CellContext<'a, 'i, 'c> {
 /// `(column start, column width, host border thickness)`, all in
 /// the HOST's border-edge coordinates - and is `None` for a
 /// top-level table; the render clip and the LN1 left edge derive
-/// from it. Numbering inside cells renders no marker (gap 5 of the
-/// passo 0 verbale); the `exact` line rule keeps its font metrics
+/// from it. L-CELLMARK (G3, the wrap verbale law 6): a numbered
+/// cell paragraph renders its marker through the same T16c/T28i
+/// machinery as the body, counting in the shared document sequence;
+/// the `exact` line rule keeps its font metrics
 /// (the T12a box law is T17d territory, declared gap).
 #[allow(clippy::too_many_arguments)]
 // T22b: the nesting signature
@@ -6045,7 +6139,7 @@ struct CellContext<'a, 'i, 'c> {
 // image services join (the package, the XObject table and the
 // honest reasons - the cell images intern into the WALK's table,
 // the dedup law of the body).
-fn compose_table(
+fn compose_table<'w>(
     table: &Table,
     section: usize,
     styles: &Styles,
@@ -6065,7 +6159,10 @@ fn compose_table(
     legacy_cellmar: bool,
     tables: &mut Vec<ComposedTable>,
     math_names: &mut Vec<String>,
-    images: &mut CellImages<'_>,
+    // L-CELLMARK: the two cell services share the walk's region
+    // ('w) - the CellContext they fill carries one 'c for both.
+    images: &mut CellImages<'w>,
+    numbering: &mut CellNumbering<'w>,
 ) -> Result<Option<usize>, EngineError> {
     if table.grid.is_empty() {
         return Ok(None);
@@ -6364,6 +6461,7 @@ fn compose_table(
                         // G3 (L-TBLIND-UNIFIED): the mode gate rides
                         // the context into the nested compositions.
                         legacy_cellmar,
+                        numbering,
                     },
                     section,
                     start_tw,
@@ -6413,24 +6511,30 @@ fn compose_table(
             tbl_header: row.tbl_header,
             cant_split: row.cant_split,
             border_top_tw: 0,
+            own_border_top_tw: 0,
             border_bottom_tw: 0,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
         });
     }
-    // T28k laws L3/L4/L6: the per-row aggregates - the top filetto
-    // is the max of the table side the row faces and the row's
-    // boundary resolutions (for the rows below the first, the
-    // conflict with the row above's bottoms - the int_above_single
-    // probe); the margins are the max of the table values and the
-    // cells' declared `w:tcMar` sides.
-    let mut aggregates: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
+    // T28k laws L3/L4/L6 + L-EMPTYROW-H: the per-row aggregates -
+    // the top filetto is the max of the table side the row faces and
+    // the row's boundary resolutions (for the rows below the first,
+    // the conflict with the row above's bottoms - the
+    // int_above_single probe); the OWN top drops that conflict (a
+    // `nil` own top is 0) and feeds the atLeast declared box; the
+    // margins are the max of the table values and the cells'
+    // declared `w:tcMar` sides.
+    let mut aggregates: Vec<(i32, i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
     for (ri, row) in rows.iter().enumerate() {
         // C5c-bis: the boundary filetti computed before the cell
         // loop - the row's top reads its own boundary, the bottom
         // the next one (the departing condition's bottom owning
         // it, `nil` suppressing).
         let mut border_top_tw = side_border_tw(&boundaries[ri]);
+        // L-EMPTYROW-H: the own top starts from the same table
+        // side but never merges the row above's bottoms.
+        let mut own_border_top_tw = side_border_tw(&boundaries[ri]);
         // T28s-bis stadio 2b: the row's effective bottom band - the
         // table side the row faces (`bottom` for the last row,
         // `insideH` otherwise) max the cells' direct bottoms. The
@@ -6441,6 +6545,7 @@ fn compose_table(
         let mut column = 0usize;
         for cell in &row.cells {
             let end = (column + cell.span.max(1) as usize).min(table.grid.len());
+            own_border_top_tw = own_border_top_tw.max(side_border_tw(&cell.borders.top));
             let top = if ri == 0 {
                 cell.borders.top.clone()
             } else {
@@ -6475,13 +6580,21 @@ fn compose_table(
                 margin_bottom = margin_bottom.max(bottom.get());
             }
         }
-        aggregates.push((border_top_tw, border_bottom_tw, margin_top, margin_bottom));
+        aggregates.push((
+            border_top_tw,
+            own_border_top_tw,
+            border_bottom_tw,
+            margin_top,
+            margin_bottom,
+        ));
     }
     // A row with content carries the margins, an all-continue row
     // stays at zero (the region belongs to its restart row).
     for (ri, row) in rows.iter_mut().enumerate() {
-        let (border_top_tw, border_bottom_tw, margin_top, margin_bottom) = aggregates[ri];
+        let (border_top_tw, own_border_top_tw, border_bottom_tw, margin_top, margin_bottom) =
+            aggregates[ri];
         row.border_top_tw = border_top_tw;
+        row.own_border_top_tw = own_border_top_tw;
         row.border_bottom_tw = border_bottom_tw;
         row.margin_top_tw = margin_top;
         row.margin_bottom_tw = margin_bottom;
@@ -6610,6 +6723,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 tbl_header: row.tbl_header,
                 cant_split: row.cant_split,
                 border_top_tw: row.border_top_tw,
+                own_border_top_tw: row.own_border_top_tw,
                 border_bottom_tw: row.border_bottom_tw,
                 margin_top_tw: row.margin_top_tw,
                 margin_bottom_tw: row.margin_bottom_tw,
@@ -6742,6 +6856,7 @@ fn compose_cell_blocks(
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
+                    &mut *ctx.numbering,
                 )? {
                     blocks.push(layout::CellBlock::Table(index));
                     // T28o law O1 (errata of the T28m M3c): the
@@ -6796,6 +6911,7 @@ fn compose_cell_blocks(
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
+                    &mut *ctx.numbering,
                 )? {
                     Some(index) => {
                         blocks.push(layout::CellBlock::Table(index));
@@ -6853,32 +6969,54 @@ fn compose_cell_paragraph(
     } else {
         (box_width_tw, width_pt)
     };
-    let resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
+    let mut resolved = ctx.styles.resolve_cell_paragraph(table, paragraph);
+    // L-CELLMARK (G3, the wrap verbale law 6): the T16b level
+    // geometry applies inside the cell as in the body
+    // (`resolve_cell_paragraph` does not merge it): a defined numId
+    // takes the level `left` on every line and the level
+    // `firstLine` when it carries one (the direct `w:ind` slots
+    // win, the chain `right` survives); a dangling numId (or 0)
+    // switches the whole chain indent off (the T12f suppression).
+    if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0) {
+        match ctx.styles.numbering_instance(numbering.num_id) {
+            None => {
+                resolved.indent = paragraph.props.indent;
+            }
+            Some(instance) => {
+                let ilvl = numbering.level;
+                let level_left = instance
+                    .levels
+                    .get(&ilvl)
+                    .map(|level| level.left_tw)
+                    .unwrap_or_else(|| mantoconvert_units::Twips::new(360));
+                let level_first = instance
+                    .levels
+                    .get(&ilvl)
+                    .and_then(|level| level.first_line_tw);
+                let cascade = resolved.indent;
+                let direct = paragraph.props.indent;
+                resolved.indent = Some(docx_model::Indent {
+                    left: direct.and_then(|ind| ind.left).or(Some(level_left)),
+                    right: cascade.and_then(|ind| ind.right),
+                    first_line: direct.and_then(|ind| ind.first_line).or(level_first),
+                    hanging: direct.and_then(|ind| ind.hanging),
+                });
+            }
+        }
+    }
     // T28l (laws CI1-CI4): a cell paragraph threads through the SAME
     // indent law as the body - the content box minus the left/right
     // indents, the first line in its own firstLine/hanging box (the
     // cellind probes; the T18a point 4 amendment "the corpus carries
     // no w:ind inside a cell" held only for the corpus). The box left
     // is absolute here (start_tw + margins), so the first-line box
-    // re-anchors onto it. The numbering discriminator mirrors the
-    // body (I-08 T18a): an effective numbering owns the first line -
-    // cell markers do not render at all, a declared pre-existing
-    // lacuna with zero instances on the real acts.
+    // re-anchors onto it.
     let thread = thread(&resolved, box_width_tw, width_pt);
     let numbered = resolved
         .numbering
         .filter(|numbering| numbering.num_id != 0)
         .and_then(|numbering| ctx.styles.numbering_instance(numbering.num_id))
         .is_some();
-    let first_box = if numbered {
-        None
-    } else {
-        thread.first.as_ref().map(|first| FirstLineBox {
-            left_tw: box_left_tw + first.left_tw,
-            width_tw: first.width_tw,
-            width_pt: first.width_pt,
-        })
-    };
     let walk = Walk {
         paragraph,
         styles: ctx.styles,
@@ -6896,6 +7034,149 @@ fn compose_cell_paragraph(
     let math_names = &mut *ctx.math_names;
     let mut flow_lines: Vec<LineFlow> = Vec::new();
     let mut placed_lines: Vec<ComposedLine> = Vec::new();
+    // L-CELLMARK (G3, the wrap verbale law 6): the numbering of
+    // this cell paragraph - the counter update and the marker of
+    // its first line, the body walk's T16c/T28i machinery mirrored
+    // verbatim. A DECIMAL (or letter/roman) level counts in the
+    // SHARED document sequence; a BULLET level renders its literal
+    // lvlText; everything else keeps the honest reason at the
+    // table's location. A dangling numId (T12f) touches nothing
+    // here.
+    let mut marker: Option<MarkerRun> = None;
+    // The synthetic first-line box of the numbered paragraph (the
+    // tab pen, L-NUMTAB mirrored) and the marker's absolute x.
+    let mut numbering_first: Option<FirstLineBox> = None;
+    let mut marker_x_tw: i32 = 0;
+    let mut numbering_suffix = NumberSuffix::Tab;
+    if let Some(numbering) = resolved.numbering.filter(|n| n.num_id != 0)
+        && let Some(instance) = ctx.styles.numbering_instance(numbering.num_id)
+    {
+        let ilvl = numbering.level;
+        let format = instance.levels.get(&ilvl).map(|level| &level.num_fmt);
+        let counts = format.is_some_and(NumberingFormat::is_counter);
+        let bullet = matches!(format, Some(NumberingFormat::Bullet))
+            && instance
+                .levels
+                .get(&ilvl)
+                .is_some_and(|level| !level.lvl_text.is_empty());
+        let literal = matches!(format, Some(NumberingFormat::Literal));
+        if counts || bullet || literal {
+            let level = &instance.levels[&ilvl];
+            // Law L-SHAREDCOUNTER: the counters live on the
+            // abstract, shared with the body walk (document order).
+            let counters = ctx
+                .numbering
+                .counters
+                .entry(instance.abstract_id)
+                .or_default();
+            if let Some(reset) = instance.start_overrides.get(&ilvl)
+                && !ctx
+                    .numbering
+                    .fired_resets
+                    .contains(&(numbering.num_id, ilvl))
+            {
+                counters.insert(ilvl, *reset);
+                ctx.numbering.fired_resets.insert((numbering.num_id, ilvl));
+            }
+            let value = match counters.get(&ilvl) {
+                Some(value) => *value,
+                None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
+            };
+            marker = walk.marker(instance, ilvl, value, counters, &mut *fonts)?;
+            numbering_suffix = level.suffix;
+            if counts {
+                // Use-then-increment, the shallower paragraph
+                // resets the deeper levels (law L2).
+                counters.insert(ilvl, value + 1);
+                counters.retain(|&lvl, _| lvl <= ilvl);
+            }
+            if marker.is_none() {
+                // The level text references a level the instance
+                // does not define (or shapes to nothing): honest.
+                push_reason_once(
+                    &mut ctx.numbering.reasons,
+                    Feature::Other("numbering: marker".to_string()),
+                    &ctx.numbering.location,
+                );
+            }
+        } else {
+            let name = match format {
+                Some(NumberingFormat::Bullet) => "bullet".to_string(),
+                Some(NumberingFormat::Other(raw)) => raw.clone(),
+                _ => "none".to_string(),
+            };
+            push_reason_once(
+                &mut ctx.numbering.reasons,
+                Feature::Other(format!("numbering: {name}")),
+                &ctx.numbering.location,
+            );
+        }
+    }
+    // L-NUMTAB mirrored: the tab pen of the numbered first line -
+    // where the text after the marker starts and what it wraps
+    // against. The pen arithmetic stays in the thread-relative
+    // coordinates of the body law (the wrap origin 0 = the cell's
+    // content box), the synthetic box re-anchors absolutely.
+    if let Some(marker) = &marker {
+        let left = thread.left_tw;
+        marker_x_tw = box_left_tw + left + marker.x_offset_tw;
+        let advance: i32 = marker
+            .glyphs
+            .iter()
+            .map(|glyph| round_twips(glyph.advance_pt))
+            .sum();
+        let marker_end = left + marker.x_offset_tw + advance;
+        let dts = ctx
+            .numbering
+            .default_tab_stop
+            .filter(|v| *v > 0)
+            .unwrap_or(709) as i32;
+        let pen = match numbering_suffix {
+            NumberSuffix::Space => marker_end + marker.space_tw,
+            NumberSuffix::Nothing => marker_end,
+            NumberSuffix::Tab => {
+                // A firstLine level has NO implicit stop (the marker
+                // zone IS the first line); a hanging level keeps the
+                // implicit stop at `left` while the pen stays inside
+                // the first grid cell past it (the body law, the
+                // goldens L2-16/L4-69/ai-06).
+                if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
+                    let k = (marker_end + dts - 1) / dts;
+                    k.max(1) * dts
+                } else {
+                    let cell = (left / dts + 1) * dts;
+                    if marker_end < cell {
+                        left
+                    } else {
+                        let k = (marker_end + dts - 1) / dts;
+                        k.max(1) * dts
+                    }
+                }
+            }
+        };
+        // The pen never leaves the thread box (the body law,
+        // declared edge, zero measured instances).
+        let pen = pen.clamp(left, left + thread.width_tw);
+        let first_width_tw = thread.width_tw - (pen - left);
+        numbering_first = Some(FirstLineBox {
+            left_tw: box_left_tw + pen,
+            width_tw: first_width_tw,
+            width_pt: first_width_tw as f64 / 20.0,
+        });
+    }
+    // T18a (I-08 amendment) mirrored: the numbered paragraph takes
+    // the synthetic pen box when its marker composed, the resolved
+    // first-line box otherwise (a dangling numId keeps the T12f
+    // behavior).
+    let first_box = if numbered {
+        numbering_first
+    } else {
+        thread.first.as_ref().map(|first| FirstLineBox {
+            left_tw: box_left_tw + first.left_tw,
+            width_tw: first.width_tw,
+            width_pt: first.width_pt,
+        })
+    };
     // T31c: the cell composes its math zones with the body's own
     // inline-flow law (T27b display form + the T29c graft) - the
     // papers carry dozens of them (06399: 22 zones in cells, 30231:
@@ -7194,6 +7475,18 @@ fn compose_cell_paragraph(
         let (flow, placed) = walk.pilcrow(fonts)?;
         flow_lines.push(flow);
         placed_lines.push(placed);
+    }
+    // L-CELLMARK: the marker belongs to the paragraph's first line
+    // (T16c), whatever segment produced it - the T28v metrics merge
+    // (the marker is a real run on the line it leads) and the box
+    // rebase onto the receiving line (the synthetic numbering box
+    // carries the tab pen), mirrored from the body walk.
+    if let Some(mut marker) = marker
+        && let (Some(flow), Some(composed)) = (flow_lines.first_mut(), placed_lines.first_mut())
+    {
+        flow.metrics = merge_metrics(flow.metrics, marker.marker_metrics);
+        marker.x_offset_tw = marker_x_tw - flow.box_left_tw;
+        composed.marker = Some(marker);
     }
     // C3c (G3, law L-INKSTACK, `TMP\g3\verbale-c3c-l3072.md`): the
     // vertAlign runs' raised ink poking ABOVE the line box top.
@@ -10359,6 +10652,21 @@ fn compose_textbox(
             _ => continue,
         };
         let mut box_tables: Vec<ComposedTable> = Vec::new();
+        // L-CELLMARK (G3): the numbering service of the textbox's
+        // tables - a LOCAL counter map (the part precedent; the
+        // textbox tables never share the body's document-wide
+        // counters, an unmeasured path declared). The default tab
+        // stop reads the metric fallback (no document here).
+        let mut box_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
+        let mut box_resets: std::collections::HashSet<(u32, u32)> =
+            std::collections::HashSet::new();
+        let mut box_numbering = CellNumbering {
+            counters: &mut box_counters,
+            fired_resets: &mut box_resets,
+            reasons: Vec::new(),
+            location: "textbox".to_string(),
+            default_tab_stop: None,
+        };
         // T31c mirror: the math the cell composition could not
         // resolve keeps its honest reason, once per name.
         let mut cell_math: Vec<String> = Vec::new();
@@ -10392,11 +10700,13 @@ fn compose_textbox(
             &mut box_tables,
             &mut cell_math,
             &mut cell_images,
+            &mut box_numbering,
         )?;
         for math_name in cell_math {
             push_reason_once(fallback_reasons, Feature::Math(math_name), "textbox");
         }
         fallback_reasons.append(&mut cell_images.reasons);
+        fallback_reasons.append(&mut box_numbering.reasons);
         let Some(index) = index else {
             // A gridless table composes nothing: the honest
             // `Feature::Table` reason at the textbox location (the

@@ -391,6 +391,15 @@ fn compose_table(
             } else {
                 &resolution.borders.inside_h
             }),
+            // L-EMPTYROW-H: the OWN top - the mirror resolves the
+            // table side only (the frozen corpus carries no
+            // `w:tcBorders` and no above-conflict divergence: own
+            // == boundary there, the census).
+            own_border_top_tw: side_tw(if ri == 0 {
+                &resolution.borders.top
+            } else {
+                &resolution.borders.inside_h
+            }),
             // T28s-bis stadio 2b: the row's effective bottom band.
             // The mirror resolves the TABLE side only - the frozen
             // corpus carries no `w:tcBorders` (the census), so the

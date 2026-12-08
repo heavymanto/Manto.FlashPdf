@@ -120,6 +120,15 @@ pub struct TableRowFlow {
     /// table side the row faces and the row's resolved cell tops -
     /// the box, the anchors and the fit all read it.
     pub border_top_tw: i32,
+    /// The row's OWN top filetto (L-EMPTYROW-H, G3): the same
+    /// resolution WITHOUT the shared-edge conflict with the row
+    /// above's bottoms (a `nil` own top is 0). The atLeast declared
+    /// box reads THIS term - `own + m_top + max(stack, H) + m_bot` -
+    /// while the content anchor and the natural pitch keep the
+    /// boundary `border_top_tw` (the f01/f10 sonda word deltas).
+    /// Equals `border_top_tw` on every symmetric fixture (the T28c
+    /// reconciliation).
+    pub own_border_top_tw: i32,
     /// The row's effective bottom band (T28s-bis stadio 2b): the
     /// max of the table side the row faces and the cells' direct
     /// `w:tcBorders` bottoms. The table-exit step of a following
