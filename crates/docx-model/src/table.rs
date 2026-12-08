@@ -270,6 +270,14 @@ pub enum VertAnchor {
     Paragraph,
     /// Relative to the anchor margin (measured equivalent).
     Margin,
+    /// Relative to the PAGE TOP (G3, law L-PGFLOAT, body top
+    /// level only): the float's opening boundary anchors at
+    /// `tblpY` from the top of the page - measured on the L2-042
+    /// golden (portrait, tblpY 3421 -> first rule at 171.35 pt)
+    /// and the L4-141 golden (landscape, tblpY 1659 -> first rule
+    /// at 83.0 pt). A page anchor nested in a cell or in a part
+    /// keeps the honest `Feature::Table`.
+    Page,
 }
 
 /// The horizontal anchor frame of a floating table (T28h law L3).
@@ -285,6 +293,15 @@ pub enum HorzAnchor {
     /// tblpX` (the L3-27 probe v13: tblpX shifts the border
     /// linearly, v5/v6: a declared tblInd is inert).
     AnchorText,
+    /// The PAGE EDGE (G3, law L-PGFLOAT, body top level only): the
+    /// float's border X anchors at `tblpX` from the page's left
+    /// edge - measured on the L2-042/L2-052 goldens (tblpX 829 ->
+    /// border box at 829 - 108 tw, the first cell text at tblpX),
+    /// keeping the L-TBLIND-UNIFIED cellMar subtraction of the
+    /// legacy compatibility modes. Requires an explicit numeric
+    /// `w:tblpX`: a `w:tblpXSpec` qualification (the L4-142
+    /// centered floats) stays honest.
+    Page,
 }
 
 /// The per-side cell-margin declarations of a `w:tblCellMar`

@@ -67,14 +67,39 @@ pub struct TableFlow {
     /// in-flow LN3 boundary does not apply. `None` on every other
     /// table (the placement branch reads it).
     pub floating_y_tw: Option<i32>,
-    /// The TOP-LEVEL floating offsets (I-06 amendment, T28x-f laws
-    /// TF1/TF2): `Some((tblpX, tblpY))` renders the table at the
-    /// ordinary in-flow position plus the offsets, and the flow
+    /// The TOP-LEVEL floating placement (I-06 amendment, T28x-f
+    /// laws TF1/TF2): `Some` renders the table at the ordinary
+    /// in-flow position plus the declared offsets, and the flow
     /// after it ignores its footprint (law TF3 - the trailing
     /// paragraphs anchor where they would without the table, the
     /// letter 013749590's five empty marks under its float).
-    /// `None` on every in-flow and nested table.
-    pub top_float: Option<(i32, i32)>,
+    /// `None` on every in-flow and nested table. G3 L-PGFLOAT: the
+    /// struct carries the anchor frames the offsets read.
+    pub top_float: Option<TopFloat>,
+}
+
+/// The TOP-LEVEL floating offsets and their anchor frames (T28x-f
+/// laws TF1/TF2; G3 law L-PGFLOAT): the declared `tblpX`/`tblpY`
+/// plus which origin each axis reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TopFloat {
+    /// The horizontal offset (`w:tblpX`, twips).
+    pub x_tw: i32,
+    /// The vertical offset (`w:tblpY`, twips).
+    pub y_tw: i32,
+    /// G3 L-PGFLOAT (`horzAnchor="page"`): the X offset reads the
+    /// PAGE EDGE - the border lands at `tblpX + left_offset`
+    /// instead of `column_left + left_offset + tblpX` (the
+    /// L2-042/L2-052 goldens: the border box at `tblpX - cellMar`
+    /// from the page edge, the first cell text at `tblpX`).
+    pub x_page: bool,
+    /// G3 L-PGFLOAT (`vertAnchor="page"`): the Y offset reads the
+    /// PAGE TOP - the opening boundary anchors at `tblpY` (page
+    /// absolute) instead of the in-flow boundary plus `tblpY` (the
+    /// L2-042 golden portrait, tblpY 3421 -> first rule at 171.35
+    /// pt; the L4-141 golden landscape, tblpY 1659 -> 83.0 pt).
+    /// Continuation pages keep the ordinary area-top anchor.
+    pub y_page: bool,
 }
 
 /// The host geometry of a nested table (I-06 amendment, T22b, laws

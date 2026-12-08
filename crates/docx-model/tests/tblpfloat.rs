@@ -183,9 +183,8 @@ fn tblppr_page_anchor_nested_in_a_cell_stays_honest() {
     // the honest `Feature::Table` reason and stays in flow (the
     // T28h nested law was measured on text/paragraph/margin
     // anchors; zero nested page instances in the park).
-    let inner = tbl(
-        r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="829" w:tblpY="3421"/>"#,
-    );
+    let inner =
+        tbl(r#"<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="829" w:tblpY="3421"/>"#);
     let body = format!(
         concat!(
             r#"<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/>"#,

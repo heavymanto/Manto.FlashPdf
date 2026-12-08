@@ -376,7 +376,10 @@ fn a_page_anchor_with_tblpx_spec_keeps_the_honest_reason() {
     );
     let composed = fixture(&dir, &body);
     let FallbackDecision::Fallback(reasons) = &composed.decision else {
-        panic!("a tblpXSpec page anchor stays honest: {:?}", composed.decision);
+        panic!(
+            "a tblpXSpec page anchor stays honest: {:?}",
+            composed.decision
+        );
     };
     assert!(
         reasons.iter().any(|r| r.feature == Feature::Table),

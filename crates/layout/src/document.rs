@@ -3771,10 +3771,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // cursor - the threading advances it mid-table,
                     // and every stint opens its own page entry.
                     // T28x-f law TF1: the float's border left adds
-                    // the declared `tblpX`.
-                    left_tw = frame.column_left_tw(column.current)
-                        + table.left_offset_tw
-                        + top_float.map_or(0, |(tblp_x, _)| tblp_x);
+                    // the declared `tblpX`. G3 L-PGFLOAT: a
+                    // page-anchored X drops the column base - the
+                    // offset reads the PAGE EDGE (the multi-column
+                    // page float is a declared approximation, the
+                    // park's floats never cross a column).
+                    left_tw = match top_float {
+                        Some(f) if f.x_page => f.x_tw + table.left_offset_tw,
+                        Some(f) => {
+                            frame.column_left_tw(column.current) + table.left_offset_tw + f.x_tw
+                        }
+                        None => frame.column_left_tw(column.current) + table.left_offset_tw,
+                    };
                     // T28c law L5: a continuation page of the table
                     // re-opens with the leading header run before
                     // the pending row; law L6 keeps every other
@@ -3921,9 +3929,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // anchor at the placed content as usual. The
                     // keep-move boundary above reads the pre-shift
                     // value (a float at the page top + tblpY is NOT
-                    // a below-top opening).
+                    // a below-top opening). G3 L-PGFLOAT
+                    // (`vertAnchor="page"`): the offset reads the
+                    // PAGE TOP - the opening boundary IS `tblpY`
+                    // (page absolute), not the in-flow boundary
+                    // plus the offset.
                     let b = match (top_float, e_prev) {
-                        (Some((_, tblp_y)), None) => b + tblp_y,
+                        (Some(f), None) if f.y_page => f.y_tw,
+                        (Some(f), None) => b + f.y_tw,
                         _ => b,
                     };
                     // T28j law L2: the row's own top filetto (row 0
@@ -4560,12 +4573,16 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // feeds the side lane of the next in-flow
                         // table (the opening column's geometry -
                         // declared approximation, the floats of the
-                        // park never cross a column).
-                        float_right_tw = top_float.map(|(tblp_x, _)| {
-                            frame.column_left_tw(column.current)
-                                + table.left_offset_tw
-                                + tblp_x
-                                + table.grid.iter().sum::<i32>()
+                        // park never cross a column; G3 L-PGFLOAT:
+                        // a page-anchored X reads the page edge
+                        // here too).
+                        float_right_tw = top_float.map(|f| {
+                            let left = if f.x_page {
+                                f.x_tw + table.left_offset_tw
+                            } else {
+                                frame.column_left_tw(column.current) + table.left_offset_tw + f.x_tw
+                            };
+                            left + table.grid.iter().sum::<i32>()
                         });
                     }
                 }

@@ -197,11 +197,13 @@ fn parse_tblpr(
                                 &mut table.props.cell_margins,
                             )?;
                         }
-                        // T28h law L1: the nested floating placement.
-                        // The measured vocabulary parses; anything
-                        // else (page anchors, an explicit tblpX, an
-                        // active textWrapping) keeps the honest
-                        // Feature::Table reason.
+                        // T28h law L1 / G3 L-PGFLOAT: the floating
+                        // placement. The measured vocabulary parses
+                        // (the page anchors at the body top level);
+                        // anything else (an active textWrapping, a
+                        // nested or `tblpXSpec`-qualified page
+                        // anchor) keeps the honest Feature::Table
+                        // reason.
                         "w:tblpPr" => {
                             parse_tblppr(scanner, context, &child, table)?;
                         }
@@ -252,32 +254,51 @@ fn parse_tblpr(
 
 /// One `w:tblpPr` (T28h law L1, T28x-f): the measured vocabulary of
 /// the floating tables parses into `TableProps.floating`;
-/// everything outside (a page anchor on either axis, an active
-/// `w:textWrapping`) keeps the honest `Feature::Table` reason and
-/// leaves the table in flow. T28x-f: an explicit `w:tblpX` joins
-/// the vocabulary - the TOP-LEVEL law shifts the border left by it
-/// (the letter 013749590 probe: tblpX -176/0/+300 move the border
-/// linearly); the NESTED law keeps ignoring it (the T28h clamp
-/// reads the host cell box, zero nested tblpX instances in the
-/// park).
+/// everything outside (an active `w:textWrapping`) keeps the honest
+/// `Feature::Table` reason and leaves the table in flow. T28x-f: an
+/// explicit `w:tblpX` joins the vocabulary - the TOP-LEVEL law
+/// shifts the border left by it (the letter 013749590 probe: tblpX
+/// -176/0/+300 move the border linearly); the NESTED law keeps
+/// ignoring it (the T28h clamp reads the host cell box, zero
+/// nested tblpX instances in the park). G3 (law L-PGFLOAT): the
+/// PAGE anchors join the vocabulary at the BODY TOP LEVEL - the
+/// page-edge X origin (with a numeric `tblpX`) and the page-top Y
+/// anchor; nested, part and `tblpXSpec`-qualified page anchors
+/// keep the honest reason.
 fn parse_tblppr(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     element: &BytesStart<'_>,
     table: &mut Table,
 ) -> Result<(), ModelError> {
+    let tblp_x = scanner.attribute_twips(element, "w:tblpX")?;
+    // G3 (law L-PGFLOAT): the page anchors are vocabulary at the
+    // BODY TOP LEVEL only - the measured laws read the page origin
+    // of a table the paginator places itself. A page anchor NESTED
+    // in a cell (the T28h law measured text/paragraph/margin) or in
+    // a header/footer part keeps the honest reason. A page-anchored
+    // table inside a TEXTBOX parses with the same body context
+    // (`table_depth` 1 there too) and keeps the box's in-flow
+    // placement - zero instances in the park, a declared
+    // approximation.
+    let body_top = !context.is_part() && context.table_depth == 1;
     let vert = match scanner.attribute(element, "w:vertAnchor")?.as_deref() {
         Some("text") => Some(VertAnchor::Text),
         Some("paragraph") => Some(VertAnchor::Paragraph),
         Some("margin") => Some(VertAnchor::Margin),
+        // G3 (law L-PGFLOAT): the page-top Y anchor.
+        Some("page") if body_top => Some(VertAnchor::Page),
         _ => None,
     };
     let horz_attribute = scanner.attribute(element, "w:horzAnchor")?;
     let horz = match horz_attribute.as_deref() {
         Some("margin") => Some(HorzAnchor::Margin),
+        // G3 (law L-PGFLOAT): the page-edge X origin - a numeric
+        // `tblpX` only (the `tblpXSpec` qualification of the L4-142
+        // carrier stays honest).
+        Some("page") if body_top && tblp_x.is_some() => Some(HorzAnchor::Page),
         _ => None,
     };
-    let tblp_x = scanner.attribute_twips(element, "w:tblpX")?;
     let wrapping = scanner
         .attribute(element, "w:textWrapping")?
         .is_some_and(|w| w != "none");
@@ -299,8 +320,9 @@ fn parse_tblppr(
     // FLOW, no reason (the body keeps the causa-16 law: the v14
     // probe renders the in-flow border at the filo, tblpY plays no
     // role, zero corpus instances; a part `vertAnchor` other than
-    // "text" is an unmeasured lacuna). An UNKNOWN horzAnchor VALUE
-    // ("page") keeps the honest reason of the old law.
+    // "text" is an unmeasured lacuna). A page-anchored PART table
+    // (L-PGFLOAT gates the vocabulary to the body top level) and
+    // any other unknown `horzAnchor` value keep the honest reason.
     if horz_attribute.is_none() {
         if context.is_part() && vert == Some(VertAnchor::Text) {
             table.props.floating = Some(FloatingTableProps {

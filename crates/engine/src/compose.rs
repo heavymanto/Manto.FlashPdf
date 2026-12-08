@@ -1770,12 +1770,14 @@ pub struct ComposedTable {
     /// (relative to the host's grid origin) and the `tblpY`
     /// offset. `None` on every in-flow table.
     pub floating: Option<(i32, i32)>,
-    /// The TOP-LEVEL floating geometry (T28x-f, laws TF1/TF2): the
-    /// declared `tblpX`/`tblpY` offsets - the table renders at the
-    /// ordinary in-flow position plus them, and the flow after it
-    /// ignores its footprint (law TF3). `None` on every in-flow
-    /// and nested table.
-    pub top_float: Option<(i32, i32)>,
+    /// The TOP-LEVEL floating geometry (T28x-f, laws TF1/TF2; G3
+    /// L-PGFLOAT): the declared `tblpX`/`tblpY` offsets and their
+    /// anchor frames - the table renders at the ordinary in-flow
+    /// position plus them (the page anchors read the page edge /
+    /// page top instead), and the flow after it ignores its
+    /// footprint (law TF3). `None` on every in-flow and nested
+    /// table.
+    pub top_float: Option<layout::TopFloat>,
 }
 
 /// One composed table row (T17c; T28k: the per-row aggregates):
@@ -2157,10 +2159,16 @@ pub(crate) fn compose_document(
                     }
                     if let Some(index) = table_index {
                         if let Some(props) = &docx_table.props.floating {
-                            tables[index].top_float = Some((
-                                props.tblp_x.map(|tw| tw.get()).unwrap_or_default(),
-                                props.tblp_y.get(),
-                            ));
+                            // G3 L-PGFLOAT: the anchor frames travel
+                            // with the offsets - a page-anchored X
+                            // reads the page edge, a page-anchored Y
+                            // the page top (the layout's laws).
+                            tables[index].top_float = Some(layout::TopFloat {
+                                x_tw: props.tblp_x.map(|tw| tw.get()).unwrap_or_default(),
+                                y_tw: props.tblp_y.get(),
+                                x_page: props.horz_anchor == docx_model::HorzAnchor::Page,
+                                y_page: props.vert_anchor == docx_model::VertAnchor::Page,
+                            });
                             // C3c (law L-TFPUSH): the first content
                             // paragraph after this float anchors
                             // below its exit.

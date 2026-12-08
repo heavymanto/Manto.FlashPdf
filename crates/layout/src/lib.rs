@@ -38,5 +38,6 @@ pub use document::{
 pub use error::LayoutError;
 pub use page::{Box, Page, PageCellLine, PageLine, PageRule, PageTable, PageTableRow};
 pub use table::{
-    CellBlock, CellParagraphFlow, FlowBlock, NestedGeometry, TableCellFlow, TableFlow, TableRowFlow,
+    CellBlock, CellParagraphFlow, FlowBlock, NestedGeometry, TableCellFlow, TableFlow,
+    TableRowFlow, TopFloat,
 };
