@@ -464,7 +464,43 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         .iter()
         .filter_map(|zone| zone.graft.as_ref().map(|graft| graft.width_tw))
         .sum();
-    let box_width_tw = box_width_tw - zone_width_tw;
+    // L-JTAB (G3, the esr06 author blocks): the tab anchors
+    // partition the line into segments and each anchor's TAB JUMP
+    // leaves the budget too - the anchored post stretches against
+    // its own room ([anchor, box right]). The jump is the anchor
+    // offset minus the natural pen at the anchor; the anchors sit
+    // at run boundaries (T18c), so the pen is the sum of the
+    // completed runs' floored natural widths.
+    let jumps_tw: i32 = if line.anchors.is_empty() {
+        0
+    } else {
+        let mut jumps = 0i32;
+        let mut pen_total: i64 = 0;
+        let mut cur_run: Option<usize> = None;
+        let mut pen_num: i64 = 0;
+        let mut pen_den: i64 = 1;
+        for (i, glyph) in line.glyphs.iter().enumerate() {
+            if cur_run != Some(glyph.run) {
+                if cur_run.is_some() {
+                    pen_total += pen_num.div_euclid(pen_den);
+                }
+                cur_run = Some(glyph.run);
+                pen_den = i64::from(line.runs[glyph.run].units_per_em);
+                pen_num = 0;
+            }
+            for anchor in &line.anchors {
+                if anchor.glyph_index == i {
+                    jumps += anchor.x_offset_tw - pen_total as i32;
+                }
+            }
+            let run = &line.runs[glyph.run];
+            let t = t_multiplier(run.size_pt);
+            pen_num += i64::from(glyph.advance_units) * 2 * t
+                + i64::from(glyph_tracking(glyph, run.tracking_tw)) * pen_den;
+        }
+        jumps
+    };
+    let box_width_tw = box_width_tw - zone_width_tw - jumps_tw;
 
     // The content range: everything but a trailing stretchable
     // glyph (its stretch could not move any ink).
@@ -814,14 +850,17 @@ fn place_line_law(
 }
 
 /// The T12/T18c law, kept verbatim for anchored lines (exempt from
-/// the T22g law, ENG-12): left lines start at the box left,
-/// centered lines split the slack, right lines take it all,
-/// justified lines stretch every space glyph equally - unless the
-/// line closes the paragraph (exemption) or carries no space. The
-/// T18c tab anchors override the origin of their spans (the leader
-/// at the pen, the post at the stop). The numbering marker keeps
-/// its pre-T22g origin (the marker+anchor combination never occurs
-/// in the corpus; declared decision).
+/// the T22g placement walk, ENG-12): left lines start at the box left,
+/// centered lines split the slack, right lines take it all, justified
+/// lines stretch every space glyph - unless the line closes the
+/// paragraph (exemption) or carries no space. The T18c tab anchors
+/// override the origin of their spans (the leader at the pen, the
+/// post at the stop); L-JTAB (G3): the justify stretch is the T22g
+/// integer e-rule vector with the tab jumps subtracted from its
+/// budget (the anchored post stretches to the margin, the esr06
+/// author lines). The numbering marker keeps its pre-T22g origin (the
+/// marker+anchor combination never occurs in the corpus; declared
+/// decision).
 fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> Vec<PlacedRun> {
     let mut placed = Vec::new();
     if let Some(marker) = &line.marker
@@ -864,18 +903,12 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
     let box_width_pt = f64::from(box_width_tw) / 20.0;
     let slack_pt = box_width_pt - line.width_pt;
 
-    // The justify stretch: only when there is room, the paragraph
-    // is not closing on this line, and a space can carry the extra.
-    let stretch_count = line.glyphs.iter().filter(|glyph| glyph.stretchable).count();
-    let justified = line.alignment == Alignment::Justify
-        && !line.last_line
-        && slack_pt > 0.0
-        && stretch_count > 0;
-    let extra_pt = if justified {
-        slack_pt / stretch_count as f64
-    } else {
-        0.0
-    };
+    // L-JTAB (G3): the anchored line participates in the T22g
+    // integer e-rule - the per-glyph stretch vector (with the tab
+    // jumps subtracted from its budget inside `justify_stretch`)
+    // replaces the legacy float split. Non-justified and last lines
+    // keep the all-zero vector: byte-identical placement.
+    let stretch = justify_stretch(line, box_width_tw);
 
     // The origin shift of the whole line (justify acts from the
     // left, like the reference).
@@ -894,9 +927,9 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
         // T18c: a span starting at an anchor jumps the cursor to
         // the box-relative offset - the leader at the pen, the post
         // at the stop. The anchored span sits at the offset without
-        // the `w:jc` shift and never stretches (the MarkerRun
-        // precedent); the cursor resumes after it so a later span
-        // flows on from the anchored ink.
+        // the `w:jc` shift (its stretch rides the e-rule vector
+        // below, the L-JTAB law); the cursor resumes after it so a
+        // later span flows on from the anchored ink.
         let anchor = line
             .anchors
             .iter()
@@ -904,7 +937,6 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
         if let Some(anchor) = anchor {
             cursor_pt = f64::from(anchor.x_offset_tw) / 20.0;
         }
-        let anchored = anchor.is_some();
         let span_x_tw = if let Some(anchor) = anchor {
             box_left_tw + anchor.x_offset_tw
         } else {
@@ -913,11 +945,12 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
         let mut glyphs = Vec::new();
         while index < line.glyphs.len() && line.glyphs[index].run == run_index {
             let glyph = &line.glyphs[index];
-            let advance_pt = if glyph.stretchable && !anchored {
-                glyph.advance_pt + extra_pt
-            } else {
-                glyph.advance_pt
-            };
+            // L-JTAB: the e-rule vector stretches every glyph of the
+            // line - the anchored post included, letters and spaces
+            // (the gap split gives the letter before a space its own
+            // half; the esr06 law: the justified tab line reaches
+            // the margin).
+            let advance_pt = glyph.advance_pt + f64::from(stretch[index]) / 20.0;
             glyphs.push(PlacedGlyph {
                 id: glyph.id,
                 advance_pt,
