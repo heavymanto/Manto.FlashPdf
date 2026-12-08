@@ -699,12 +699,26 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
         // (golden probes C/D/F/G', contextual2-report.txt). The
         // extra, the border and the max-vs-sum rule are untouched.
         let same_style = prev_para.style_key == next_para.style_key;
-        let after = if same_style && prev_para.contextual_spacing {
+        // G3 (law L-LISTSPACING): two adjacent paragraphs of the
+        // same EFFECTIVE list (same non-zero numId - the T16c
+        // discriminator the engine feeds) drop BOTH spacing terms
+        // at their boundary, the implicit contextualSpacing of list
+        // continuity (L1-012: LO pitch 17.2 vs our 23.2 pt; the
+        // numId change of probe v4 restores the boundary). A
+        // separate predicate from T16a's same_style on purpose:
+        // the list law is relation-owned (both terms die regardless
+        // of flags and styles), the T16a flag owns only its own
+        // term; the two suppressions OR together.
+        let same_list = matches!(
+            (prev_para.num_id, next_para.num_id),
+            (Some(id), Some(other)) if id == other && id != 0
+        );
+        let after = if same_list || (same_style && prev_para.contextual_spacing) {
             0
         } else {
             prev_para.spacing_after_tw
         };
-        let before = if same_style && next_para.contextual_spacing {
+        let before = if same_list || (same_style && next_para.contextual_spacing) {
             0
         } else {
             next_para.spacing_before_tw
