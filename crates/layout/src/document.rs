@@ -262,6 +262,11 @@ pub struct ParagraphFlow {
     /// this paragraph carries a tracked change - the assembly
     /// draws one 0.1 pt vertical bar per changed paragraph.
     pub mark_revision: bool,
+    /// `w:pageBreakBefore` resolved (G3, law L-PBB): the paragraph
+    /// opens a fresh page - direct or inherited through the style
+    /// chain. Inert on a paragraph that starts a fresh page anyway
+    /// (the document start, a page opened by a previous break).
+    pub page_break_before: bool,
     /// The broken lines, in order. Never empty: the composition
     /// synthesizes one line for an empty paragraph (R-04 D3).
     pub lines: Vec<LineFlow>,
@@ -2784,6 +2789,27 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // the page; the next one restarts at the text
                     // top, with no step and no `before`.
                     if last_closes_page(last, doc) {
+                        close_page(
+                            &mut pages,
+                            &mut current,
+                            &mut page_section,
+                            current_section,
+                            doc,
+                            &mut first_page_of_section,
+                            &mut column,
+                            &mut notes,
+                        );
+                        last = None;
+                    }
+
+                    // G3 (law L-PBB): the paragraph's own
+                    // `w:pageBreakBefore` opens a fresh page -
+                    // direct or inherited through the style chain
+                    // (the resolved flag). Inert when the page is
+                    // already fresh: the document start, or a page
+                    // a break just closed - the flag must not open
+                    // an empty leading page.
+                    if li == 0 && para.page_break_before && last.is_some() {
                         close_page(
                             &mut pages,
                             &mut current,

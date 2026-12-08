@@ -3162,6 +3162,9 @@ pub(crate) fn compose_document(
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
+                    // G3 (law L-PBB): the resolved pageBreakBefore
+                    // (direct or through the style chain).
+                    page_break_before: resolved.page_break_before,
                     lines: flow_lines,
                 }
             } else {
@@ -3177,6 +3180,9 @@ pub(crate) fn compose_document(
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
+                    // G3 (law L-PBB): the resolved pageBreakBefore
+                    // (direct or through the style chain).
+                    page_break_before: resolved.page_break_before,
                     lines: flow_lines,
                 }
             };
@@ -4258,6 +4264,7 @@ fn compose_note_flow(
             border_bottom: resolved.border_bottom.clone(),
             mark_revision: cloned.mark_revision,
             lines: flow_lines,
+            page_break_before: false,
         });
         lines.push(placed_lines);
     }

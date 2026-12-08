@@ -161,8 +161,16 @@ fn page_break_before_on_a_separator_paragraph_emits_no_phantom_line() {
     ]));
     assert_eq!(pages.len(), 2);
     assert_eq!(baselines(&pages[0]), vec![1200]);
-    let sequence: Vec<usize> = pages[1].lines.iter().map(|placed| placed.paragraph).collect();
-    assert_eq!(sequence, vec![1, 2], "page 2 = separator + heading, no phantom");
+    let sequence: Vec<usize> = pages[1]
+        .lines
+        .iter()
+        .map(|placed| placed.paragraph)
+        .collect();
+    assert_eq!(
+        sequence,
+        vec![1, 2],
+        "page 2 = separator + heading, no phantom"
+    );
     assert_eq!(baselines(&pages[1]), vec![1200, 1500]);
 }
 

@@ -59,6 +59,7 @@ fn para(section: usize, count: usize, width: i32) -> ParagraphFlow {
         widow_control: true,
         border_bottom: None,
         mark_revision: false,
+        page_break_before: false,
         lines: (0..count).map(|_| line(width)).collect(),
     }
 }

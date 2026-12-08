@@ -103,6 +103,7 @@ fn para(lines: Vec<LineFlow>, keep_next: bool, keep_lines: bool) -> ParagraphFlo
         border_bottom: None,
         mark_revision: false,
         lines,
+        page_break_before: false,
     }
 }
 

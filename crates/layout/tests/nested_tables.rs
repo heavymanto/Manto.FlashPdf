@@ -247,6 +247,7 @@ fn para() -> ParagraphFlow {
             box_width_tw: 6000,
             page_break_after: false,
         }],
+        page_break_before: false,
     }
 }
 

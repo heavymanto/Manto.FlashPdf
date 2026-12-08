@@ -271,6 +271,7 @@ pub fn compose_document(
                 border_bottom: resolved.border_bottom.clone(),
                 mark_revision: false,
                 lines,
+                page_break_before: false,
             });
             line_texts.push(texts);
         }
