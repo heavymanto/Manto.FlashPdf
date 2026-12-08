@@ -36,6 +36,7 @@ pub mod compose;
 mod image;
 pub mod labels;
 mod math;
+mod tiff;
 
 use std::path::Path;
 
