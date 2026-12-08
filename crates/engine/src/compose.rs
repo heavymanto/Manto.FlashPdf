@@ -1960,6 +1960,12 @@ pub(crate) fn compose_document(
         .iter()
         .map(|section| (section.page.width.get(), section.page.height.get()))
         .collect();
+    // G3 (law L-TBLIND-UNIFIED): the document runs a legacy
+    // compatibility mode (`compatibilityMode` absent or <= 14) - the
+    // table border keeps the cellMar subtraction there; mode >= 15
+    // (the letters, 112 of the 244 G3 documents) drops it. The same
+    // read the justified-compression budget does below.
+    let legacy_cellmar = document.compatibility_mode.is_none_or(|mode| mode <= 14);
 
     let mut table = FontTable::new();
     // T17c: the cell composition shapes on its own table - the
@@ -2092,6 +2098,7 @@ pub(crate) fn compose_document(
                         // 07533/31041 goldens: W = column, no move).
                         Some(wrap_widths[section_index].0),
                         None,
+                        legacy_cellmar,
                         &mut tables,
                         &mut cell_math,
                         &mut cell_images,
@@ -5094,6 +5101,9 @@ fn compose_hf_lines(
                     // filo itself.
                     Some(filo_tw),
                     values.copied(),
+                    // G3 (L-TBLIND-UNIFIED): the same document mode
+                    // gates the part tables' border law.
+                    document.compatibility_mode.is_none_or(|mode| mode <= 14),
                     &mut part_tables,
                     &mut cell_math,
                     &mut cell_images,
@@ -5857,6 +5867,10 @@ struct CellContext<'a, 'i, 'c> {
     /// headers): the composition breaks against the cell's HEIGHT
     /// (one line per paragraph), never its width.
     rotated: bool,
+    /// G3 (law L-TBLIND-UNIFIED): the document's legacy
+    /// compatibility mode - the nested tables of this cell compose
+    /// their borders under the same mode gate as the body.
+    legacy_cellmar: bool,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -5901,6 +5915,11 @@ fn compose_table(
     available_tw: Option<i32>,
     jc_box_tw: Option<i32>,
     values: Option<FieldValues>,
+    // G3 (law L-TBLIND-UNIFIED): the document runs a legacy
+    // compatibility mode (`compatibilityMode` absent or <= 14) -
+    // the table border keeps the cellMar subtraction there. Mode
+    // >= 15 (the letters, 112 of the 244 G3 documents) drops it.
+    legacy_cellmar: bool,
     tables: &mut Vec<ComposedTable>,
     math_names: &mut Vec<String>,
     images: &mut CellImages<'_>,
@@ -5931,9 +5950,11 @@ fn compose_table(
     let margins = resolution.cell_margins;
     // T28k law L7 / T28h law L3: the left offset (computed before
     // the rows so the nested floating clamp reads it): `tblInd`
-    // minus the FIRST cell's left margin. T28x-d: a resolution with
-    // no indent at all (a styleless table - the default style's
-    // tblInd is inert there) places the border edge AT the margin.
+    // minus the FIRST cell's left margin (G3 L-TBLIND-UNIFIED: the
+    // subtraction is the LEGACY-mode behaviour only, see below).
+    // T28x-d: a resolution with no indent at all (a styleless
+    // table - the default style's tblInd is inert there) places
+    // the border edge AT the margin, in every mode.
     let first_left = table
         .rows
         .first()
@@ -5942,21 +5963,35 @@ fn compose_table(
         .unwrap_or(margins.left)
         .get();
     let left_offset_tw = match resolution.indent {
-        Some(ind) => ind.get() - first_left,
+        // G3 (law L-TBLIND-UNIFIED, verbale
+        // `TMP\g3\recon-tblind\verbale.md` par. 1): the declared
+        // indent shifts the border by itself from
+        // `compatibilityMode` 15 on - the cellMar subtraction is
+        // the legacy behaviour (the V02/V04/V12 mode-15 rows of
+        // the 47-variant matrix: LibreOffice sits at filo + ind).
+        // The absent-indent rule above is mode-independent.
+        Some(ind) if legacy_cellmar => ind.get() - first_left,
+        Some(ind) => ind.get(),
         None => 0,
     };
-    // C3c (G3, law L-TFFLOATX, measured on L2-035): a FLOATING
-    // table whose `w:tblStyle` reference RESOLVES anchors its
-    // border at the filo plus the resolved indent - the in-flow
-    // cellMar subtraction is an in-flow law the float's placement
-    // path skips (L2-035's golden draws the first filetto AT the
-    // filo, 1412 of a 1417 margin). A float without a resolved
-    // reference keeps the in-flow law (the 013749590 letter) and
-    // an in-flow table keeps it always (the corpus, byte and
-    // raster certified). The `floating` PARAM stays None at the
-    // top level (the caller sets `top_float` after the return) -
-    // the props are the source of truth here.
-    let left_offset_tw = if table.props.floating.is_some() && resolution.style_resolves {
+    // G3 (law L-TBLIND-UNIFIED, the float half): a TOP-LEVEL float
+    // (no host cell, placed by the paginator's `top_float` - the
+    // parts and the body compose it with both params `None`) places
+    // its border at `filo + tblpX - cm-[mode<=14]` with the declared
+    // `tblInd` INERT (the g_ind200 probe on the 013749590 letter:
+    // LibreOffice does not move) and the cell text one cellMar right
+    // of the border, once. The legacy subtraction is the L2-025
+    // falsification (a mode-14 float moved to mode 15 shifts by
+    // exactly the cellMar). This REPLACES the C3c L-TFFLOATX
+    // reading at the top level: L2-035, its carrier, is a MODE-15
+    // document whose border at the filo the unified law explains
+    // without the resolved-reference condition (errata of
+    // `c3c_float_border.rs`, repinned). A NESTED float (a host
+    // cell, the `floating` param set by the T28h walk) keeps its
+    // own measured laws below.
+    let left_offset_tw = if table.props.floating.is_some() && host.is_none() && floating.is_none() {
+        if legacy_cellmar { -first_left } else { 0 }
+    } else if table.props.floating.is_some() && resolution.style_resolves {
         resolution.indent.map(|tw| tw.get()).unwrap_or(0)
     } else {
         left_offset_tw
@@ -6183,6 +6218,9 @@ fn compose_table(
                         // C3c (law L-BTLR): the rotated cell flag.
                         rotated: cell.text_direction
                             == Some(docx_model::TextDirection::BottomToTop),
+                        // G3 (L-TBLIND-UNIFIED): the mode gate rides
+                        // the context into the nested compositions.
+                        legacy_cellmar,
                     },
                     section,
                     start_tw,
@@ -6555,6 +6593,7 @@ fn compose_cell_blocks(
                     None,
                     None,
                     ctx.values,
+                    ctx.legacy_cellmar,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -6608,6 +6647,7 @@ fn compose_cell_blocks(
                     None,
                     None,
                     ctx.values,
+                    ctx.legacy_cellmar,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,

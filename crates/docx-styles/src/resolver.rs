@@ -581,11 +581,17 @@ impl Styles {
         // (the explicit-default case included) - only then does the
         // chain indent apply. A dangling or mistyped reference and
         // no reference at all follow the no-ref indent law.
+        // G3 (law L-TBLIND-UNIFIED, verbale
+        // `TMP\g3\recon-tblind\verbale.md` par. 1): the reference
+        // must also reach a style that CARRIES `w:name` - an
+        // unnamed `w:customStyle` loses the whole chain in
+        // LibreOffice (neither its indent nor its cellMar, the V09/
+        // V10 matrix rows), so it does not resolve.
         let style_resolves_to_table = table
             .style_id
             .as_deref()
             .and_then(|id| self.entries.get(id))
-            .is_some_and(|entry| entry.style_type == StyleType::Table);
+            .is_some_and(|entry| entry.style_type == StyleType::Table && entry.name.is_some());
         // The chain margins keep the ratified T17b law: they carry
         // only when the chain declares all four sides.
         let chain_margins = chain.and_then(|chain| {
@@ -740,8 +746,14 @@ impl Styles {
     fn table_entry(&self, style_id: Option<&str>) -> Option<&StyleEntry> {
         let fallback = self.default_entry(self.default_table.as_deref());
         match style_id {
+            // G3 (law L-TBLIND-UNIFIED): an UNNAMED style entry does
+            // not resolve either - LibreOffice loses its whole chain
+            // (the V09/V10 matrix rows), so the reference reads as
+            // absent and the default of the type underlays.
             Some(id) => match self.entries.get(id) {
-                Some(entry) if entry.style_type == StyleType::Table => Some(entry),
+                Some(entry) if entry.style_type == StyleType::Table && entry.name.is_some() => {
+                    Some(entry)
+                }
                 _ => fallback,
             },
             None => fallback,

@@ -8,14 +8,26 @@
 // along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! C3c (G3, law L-TFFLOATX, `TMP\g3\verbale-c3c-tfpush.md`): the
-//! border X of a FLOATING table with a resolved `w:tblStyle`
-//! reference. The in-flow law subtracts the first cell margin
-//! (`left_offset = ind - cellMar`, the letter's no-ref float and
-//! every in-flow table); a float whose style reference RESOLVES
-//! anchors at the filo plus the indent - L2-035's golden draws
-//! its first filetto AT the filo (1412 of a 1417 margin), not at
-//! filo-108.
+//! C3c/G3 (law L-TBLIND-UNIFIED, verbale
+//! `TMP\g3\recon-tblind\verbale.md`): the border X of a FLOATING
+//! table with a resolved `w:tblStyle` reference. ERRATA of the
+//! original L-TFFLOATX reading (C3c, measured on L2-035): "a float
+//! whose reference resolves anchors at the filo plus the resolved
+//! indent, no cellMar subtraction, in every mode" was an inference
+//! from a MODE-15 document - there the unified law already puts the
+//! border at the filo (plus `tblpX`) without any reference
+//! condition. The reconciled law (the 47-variant matrix and the
+//! letter probes):
+//!
+//! - a TOP-LEVEL float ignores the declared and the chain `tblInd`
+//!   (the g_ind200 probe on the 013749590 letter: LibreOffice does
+//!   not move) - only `tblpX` shifts it;
+//! - the cellMar subtraction is the LEGACY behaviour
+//!   (`compatibilityMode` absent or <= 14; the L2-025 falsification:
+//!   a mode-14 float mutated to 15 shifts by exactly the cellMar);
+//! - the same table IN FLOW keeps the measured in-flow laws: the
+//!   chain indent honored in both modes (V12), the cellMar
+//!   subtraction legacy-only (V02/V04).
 
 mod support;
 
@@ -43,7 +55,7 @@ fn styles() -> String {
             r#"</w:tblCellMar></w:tblPr></w:style>"#,
             r#"<w:style w:type="table" w:styleId="Griglia">"#,
             r#"<w:name w:val="Table Grid"/>"#,
-            r#"<w:tblPr><w:tblInd w:w="0" w:type="dxa"/>"#,
+            r#"<w:tblPr><w:tblInd w:w="300" w:type="dxa"/>"#,
             r#"<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>"#,
             r#"<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>"#,
             r#"</w:tblCellMar></w:tblPr></w:style>"#,
@@ -77,12 +89,24 @@ fn table(floating: bool) -> String {
     )
 }
 
-fn compose_table(tag: &str, floating: bool) -> engine::Composed {
+fn compose_table(tag: &str, floating: bool, mode: Option<u32>) -> engine::Composed {
     let dir = TempDir::new(tag);
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
-    let spec = DocxSpec::a4(&[])
+    let mut spec = DocxSpec::a4(&[])
         .with_extra_body(&table(floating))
         .with_styles(&styles());
+    if let Some(mode) = mode {
+        spec = spec.with_settings(&format!(
+            concat!(
+                r#"<w:settings xmlns:w="{}">"#,
+                r#"<w:compat><w:compatSetting w:name="compatibilityMode""#,
+                r#" w:uri="http://schemas.microsoft.com/office/word" w:val="{}"/>"#,
+                r#"</w:compat></w:settings>"#
+            ),
+            support::W_NS,
+            mode
+        ));
+    }
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
@@ -104,28 +128,43 @@ fn first_text_x(composed: &engine::Composed) -> i32 {
 }
 
 #[test]
-fn a_floating_table_with_a_resolved_style_ref_anchors_at_the_filo() {
-    // L-TFFLOATX (L2-035): the IN-FLOW table with a resolved
-    // reference keeps the cellMar subtraction (border at
-    // filo - 108, the text at the filo); the FLOAT with the same
-    // resolved reference anchors its border AT the filo (the text
-    // at filo + cellMar). The float drops the subtraction.
-    let floating = compose_table("c3c-floatx-ref", true);
-    let in_flow = compose_table("c3c-floatx-inflow", false);
-    let x_float = first_text_x(&floating);
-    let x_flow = first_text_x(&in_flow);
+fn a_floating_table_with_a_resolved_style_ref_follows_the_unified_law() {
+    // ERRATA (G3 L-TBLIND-UNIFIED, verbale
+    // `TMP\g3\recon-tblind\verbale.md` par. 1/4.3, repin of the
+    // original L-TFFLOATX expectation): the reference resolving
+    // changes NOTHING on a top-level float - the chain tblInd 300
+    // of Griglia moves the IN-FLOW border (V12: honored in both
+    // modes) while the float stays at the filo + tblpX (the
+    // g_ind200 probe on the letter: LibreOffice does not move),
+    // and the cellMar subtraction lives only in the legacy modes
+    // (the L2-025 falsification). Expected, margins 720, cellMar
+    // 108, bias 2:
+    // - legacy in-flow: border 720+300-108, text +108+2 = 1022;
+    // - legacy float:   border 720-108,     text +108+2 = 722;
+    // - mode-15 in-flow: border 720+300,    text +108+2 = 1130;
+    // - mode-15 float:   border 720,        text +108+2 = 830.
+    let legacy_flow = compose_table("c3c-floatx-inflow-legacy", false, None);
+    let legacy_float = compose_table("c3c-floatx-float-legacy", true, None);
     assert_eq!(
-        x_float - x_flow,
-        108,
-        "the float's border sits at the filo, the in-flow's at filo - cellMar: \
-         float text {x_float}, in-flow text {x_flow}"
+        first_text_x(&legacy_flow),
+        1022,
+        "the legacy in-flow border subtracts the cellMar under the chain indent"
     );
     assert_eq!(
-        x_float, 830,
-        "the floating cell text starts at filo + cellMar + the 2tw origin bias: {x_float}"
+        first_text_x(&legacy_float),
+        722,
+        "the legacy float ignores the chain indent and subtracts the cellMar"
+    );
+    let m15_flow = compose_table("c3c-floatx-inflow-m15", false, Some(15));
+    let m15_float = compose_table("c3c-floatx-float-m15", true, Some(15));
+    assert_eq!(
+        first_text_x(&m15_flow),
+        1130,
+        "the mode-15 in-flow border keeps the chain indent without the subtraction"
     );
     assert_eq!(
-        x_flow, 722,
-        "the in-flow cell text starts at the filo + the 2tw origin bias: {x_flow}"
+        first_text_x(&m15_float),
+        830,
+        "the mode-15 float sits at the filo plus tblpX, the chain indent inert"
     );
 }
