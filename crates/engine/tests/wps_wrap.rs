@@ -249,10 +249,18 @@ fn a_wps_top_and_bottom_shape_pushes_its_lines_below_the_region() {
 }
 
 #[test]
-fn a_wps_top_and_bottom_shape_on_an_unmeasured_axis_keeps_the_reason() {
-    // The image law mirror: the barrier lives only on the
-    // paragraph-relative vertical axis - anything else keeps the
-    // honest reason.
+fn a_wps_top_and_bottom_shape_on_the_page_axis_is_a_page_barrier() {
+    // RE-PIN (L-IMGWRAP, G3, errata of the N2-5 reading): the
+    // page-relative vertical axis is MEASURED now - the verbale
+    // `TMP\g3\diag-wrap\verbale.md` legge 1 and the L5-202/203/208
+    // golden carriers (wrapTopAndBottom V=page x4) put a
+    // page-absolute barrier under the shape; the L5-210 golden
+    // measures the page origin itself (the textbox pen at 210.4 =
+    // posV, not text_top + posV). Region: extent 2000, V=page
+    // offset 0, distT/B 0 -> the page region [0, 2000]; the
+    // anchor paragraph's first line (box [720, 940]) intersects it
+    // -> baseline 2000 + 176 = 2176, the second at 2429; the shape
+    // keeps its page-absolute position (y 0).
     let dir = TempDir::new("wps-wrap-topbot-page");
     let body = wps_shape_paragraph_page_v(
         r#"<wp:wrapTopAndBottom/>"#,
@@ -261,10 +269,29 @@ fn a_wps_top_and_bottom_shape_on_an_unmeasured_axis_keeps_the_reason() {
     ) + &text_paragraph(&words(60));
     let composed = compose(&dir, &body);
 
-    assert!(
-        has_textbox_reason(&composed),
-        "a barrier on a page-relative axis keeps the honest reason"
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "a barrier on the page-relative axis is no fallback reason (L-IMGWRAP)"
     );
+    assert!(!has_textbox_reason(&composed));
+    let textboxes = &composed.document.pages[0].textboxes;
+    assert_eq!(textboxes.len(), 1, "the barrier shape renders");
+    assert_eq!(
+        textboxes[0].y_tw,
+        Twips::new(0),
+        "the shape keeps its page-absolute position (the page origin law)"
+    );
+    let baselines: Vec<i32> = composed.document.pages[0]
+        .lines
+        .iter()
+        .map(|line| line.baseline_tw.get())
+        .collect();
+    assert_eq!(
+        baselines[0], 2176,
+        "the anchor paragraph's first line is pushed below the page region bottom"
+    );
+    assert_eq!(baselines[1], 2429, "the following lines keep the rhythm");
 }
 
 #[test]
