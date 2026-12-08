@@ -226,9 +226,10 @@ fn delimiter_zone_parses_into_the_typed_tree() {
         nodes: vec![
             MathNode::TextRun("ab".to_owned()),
             MathNode::Delim {
-                base: vec![MathNode::TextRun("cd".to_owned())],
+                elems: vec![vec![MathNode::TextRun("cd".to_owned())]],
                 beg: "(".to_owned(),
                 end: ")".to_owned(),
+                sep: "|".to_owned(),
             },
         ],
         unsupported: Vec::new(),
@@ -245,15 +246,88 @@ fn delimiter_zone_honors_the_begchr_endchr_overrides() {
     );
     let expected = MathZone {
         nodes: vec![MathNode::Delim {
-            base: vec![MathNode::TextRun("cd".to_owned())],
+            elems: vec![vec![MathNode::TextRun("cd".to_owned())]],
             beg: "[".to_owned(),
             end: String::new(),
+            sep: "|".to_owned(),
         }],
         unsupported: Vec::new(),
         display_jc: None,
     };
     assert_eq!(body_zones(&document).len(), 1);
     assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn multi_e_delimiter_collects_every_element_in_order() {
+    // L-DMULTIE (G3 math laws, verbale `TMP\g3\diag-math\verbale.md`
+    // legge 2): an `m:d` with N `m:e` siblings - the pandoc
+    // conditional-probability shapes ("Pr(0|0, s)", 39 zones on
+    // L6-239) - keeps EVERY element in document order. The parser of
+    // the old perimeter kept only the LAST one ("(0, s)" for a
+    // "(0|0, s)" golden).
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:d><m:e><m:r><m:t>0</m:t></m:r></m:e><m:e><m:r><m:t>0, s</m:t></m:r></m:e></m:d></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Delim {
+            elems: vec![
+                vec![MathNode::TextRun("0".to_owned())],
+                vec![MathNode::TextRun("0, s".to_owned())],
+            ],
+            beg: "(".to_owned(),
+            end: ")".to_owned(),
+            sep: "|".to_owned(),
+        }],
+        unsupported: Vec::new(),
+        display_jc: None,
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn delim_sepchr_is_honored_and_suppressible() {
+    // L-DMULTIE: the explicit `m:sepChr` overrides the pipe default
+    // (the p2-multie probe renders "(a,b)"); an empty value
+    // suppresses the separator (ECMA-376, the begChr/endChr law).
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:d><m:dPr><m:sepChr m:val=","/></m:dPr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:d></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Delim {
+            elems: vec![
+                vec![MathNode::TextRun("a".to_owned())],
+                vec![MathNode::TextRun("b".to_owned())],
+            ],
+            beg: "(".to_owned(),
+            end: ")".to_owned(),
+            sep: ",".to_owned(),
+        }],
+        unsupported: Vec::new(),
+        display_jc: None,
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+
+    let suppressed = parse_body(
+        r#"<w:p><m:oMath><m:d><m:dPr><m:sepChr m:val=""/></m:dPr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:d></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::Delim {
+            elems: vec![
+                vec![MathNode::TextRun("a".to_owned())],
+                vec![MathNode::TextRun("b".to_owned())],
+            ],
+            beg: "(".to_owned(),
+            end: ")".to_owned(),
+            sep: String::new(),
+        }],
+        unsupported: Vec::new(),
+        display_jc: None,
+    };
+    assert_eq!(body_zones(&suppressed).len(), 1);
+    assert_eq!(body_zones(&suppressed)[0], &expected);
 }
 
 #[test]
