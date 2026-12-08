@@ -84,7 +84,8 @@ fn shaded_table(shd: &str) -> String {
             r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/>"#,
             r#"<w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr>"#,
             r#"<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>"#,
-            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>{}"</#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>"#,
+            r#"{}"#,
             r#"</w:tcPr><w:p><w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
             r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
             r#"<w:t xml:space="preserve">Titolo</w:t></w:r></w:p></w:tc></w:tr>"#,
@@ -119,7 +120,10 @@ fn solid_shd_paints_the_cell_band_black() {
     // `w:fill="FFFF00"` attribute never participates: exactly one
     // fill, and it is black, never yellow.
     let dir = TempDir::new("solidshd-black");
-    let composed = compose(&dir, r#"<w:shd w:val="solid" w:color="auto" w:fill="FFFF00"/>"#);
+    let composed = compose(
+        &dir,
+        r#"<w:shd w:val="solid" w:color="auto" w:fill="FFFF00"/>"#,
+    );
     let fills = &composed.document.pages[0].tables[0].fills;
     assert_eq!(
         fills.len(),
@@ -128,11 +132,21 @@ fn solid_shd_paints_the_cell_band_black() {
     );
     assert_eq!(
         fills[0].color,
-        Color { r: 0.0, g: 0.0, b: 0.0 },
+        Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0
+        },
         "auto color is black (byte/255 of Color{{0,0,0}}), the yellow fill never paints"
     );
-    assert!(fills[0].x1_tw.get() > fills[0].x0_tw.get(), "a non-degenerate band");
-    assert!(fills[0].y1_tw.get() > fills[0].y0_tw.get(), "a non-degenerate band");
+    assert!(
+        fills[0].x1_tw.get() > fills[0].x0_tw.get(),
+        "a non-degenerate band"
+    );
+    assert!(
+        fills[0].y1_tw.get() > fills[0].y0_tw.get(),
+        "a non-degenerate band"
+    );
 }
 
 #[test]
@@ -141,12 +155,19 @@ fn clear_shd_still_paints_the_declared_fill() {
     // a hex `w:fill` keeps painting that fill - the control that the
     // new solid branch does not disturb the existing behavior.
     let dir = TempDir::new("solidshd-clear");
-    let composed = compose(&dir, r#"<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>"#);
+    let composed = compose(
+        &dir,
+        r#"<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>"#,
+    );
     let fills = &composed.document.pages[0].tables[0].fills;
     assert_eq!(fills.len(), 1);
     assert_eq!(
         fills[0].color,
-        Color { r: 1.0, g: 1.0, b: 0.0 },
+        Color {
+            r: 1.0,
+            g: 1.0,
+            b: 0.0
+        },
         "clear + hex fill paints the declared yellow (T17e pin)"
     );
 }

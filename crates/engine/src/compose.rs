@@ -5998,7 +5998,10 @@ fn compose_table(
                 ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
-                    shd: cell.shd.or(band_shd),
+                    // G3 (law L-SOLIDSHD): the solid band wins over the fill
+                    // and the conditional band (the w:fill never
+                    // participates under solid).
+                    shd: cell.solid_shd.or(cell.shd).or(band_shd),
                     borders,
                     v_align: cell.v_align,
                     rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),
@@ -6053,7 +6056,10 @@ fn compose_table(
                 let composed = ComposedTableCell {
                     span: cell.grid_span,
                     v_merge: cell.v_merge,
-                    shd: cell.shd.or(band_shd),
+                    // G3 (law L-SOLIDSHD): the solid band wins over the fill
+                    // and the conditional band (the w:fill never
+                    // participates under solid).
+                    shd: cell.solid_shd.or(cell.shd).or(band_shd),
                     borders,
                     v_align: cell.v_align,
                     rotated: cell.text_direction == Some(docx_model::TextDirection::BottomToTop),

@@ -35,6 +35,7 @@ use quick_xml::events::{BytesStart, Event};
 use mantoconvert_units::Twips;
 
 use crate::error::ModelError;
+use crate::run::Color;
 use crate::table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,
     HorzAnchor, Table, TableAlignment, TableBorders, TableCell, TableLook, TableRow, TableWidth,
@@ -689,6 +690,7 @@ fn parse_tc(
         grid_span: 1,
         v_merge: VMerge::None,
         shd: None,
+        solid_shd: None,
         width: TableWidth::Auto,
         borders: CellBorderDecls::default(),
         cell_margins: CellMarginDecls::default(),
@@ -794,12 +796,24 @@ fn parse_tcpr(
                             // `clear` + a hex fill is the measured
                             // shading (law L6); the val default is
                             // clear, `auto` or a missing fill is no
-                            // shading, anything else is outside the
-                            // subset.
+                            // shading. G3 (law L-SOLIDSHD): `solid`
+                            // paints the whole cell box with the
+                            // `w:color` color (auto or missing =
+                            // black, resolved here) - the `w:fill`
+                            // attribute does not participate (the
+                            // L2-025 black title band).
                             let val = scanner
                                 .attribute(&child, "w:val")?
                                 .unwrap_or_else(|| "clear".to_owned());
-                            if val != "clear" {
+                            if val == "solid" {
+                                let color = scanner.attribute(&child, "w:color")?;
+                                cell.solid_shd = Some(match color.as_deref() {
+                                    Some(hex) if hex != "auto" => {
+                                        rgb(hex).unwrap_or(Color { r: 0, g: 0, b: 0 })
+                                    }
+                                    _ => Color { r: 0, g: 0, b: 0 },
+                                });
+                            } else if val != "clear" {
                                 context.note_unsupported(Feature::Table);
                             } else if let Some(fill) = scanner.attribute(&child, "w:fill")?
                                 && fill != "auto"

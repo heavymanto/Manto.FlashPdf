@@ -69,7 +69,11 @@ const TABLE_PR: &str = r#"<w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblW w
 const TABLE_GRID: &str = r#"<w:tblGrid><w:gridCol w:w="4675"/><w:gridCol w:w="4675"/></w:tblGrid>"#;
 
 const BLACK: Color = Color { r: 0, g: 0, b: 0 };
-const RED: Color = Color { r: 0xFF, g: 0x00, b: 0x00 };
+const RED: Color = Color {
+    r: 0xFF,
+    g: 0x00,
+    b: 0x00,
+};
 const YELLOW: Color = Color {
     r: 0xFF,
     g: 0xFF,
@@ -85,13 +89,14 @@ fn solid_shd_reads_the_color_and_ignores_the_fill() {
     // `Feature::Table` reason of the non-clear val discharges.
     let document = parse_body(&format!(
         concat!(
-            r#"<w:tbl>{TABLE_PR}{TABLE_GRID}"#,
+            r#"<w:tbl>{}{}"#,
             r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4675" w:type="dxa"/>"#,
             r#"<w:shd w:val="solid" w:color="auto" w:fill="FFFF00"/>"#,
             r#"</w:tcPr><w:p><w:r><w:t>Cella uno</w:t></w:r></w:p></w:tc>"#,
             r#"<w:tc><w:tcPr><w:tcW w:w="4675" w:type="dxa"/></w:tcPr>"#,
             r#"<w:p><w:r><w:t>Cella due</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
         ),
+        TABLE_PR, TABLE_GRID,
     ));
 
     let table = first_table(&document);
@@ -120,7 +125,7 @@ fn explicit_solid_color_parses_and_clear_keeps_the_fill_law() {
     // no solid fill) - the regression pin for the existing behavior.
     let document = parse_body(&format!(
         concat!(
-            r#"<w:tbl>{TABLE_PR}{TABLE_GRID}"#,
+            r#"<w:tbl>{}{}"#,
             r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="4675" w:type="dxa"/>"#,
             r#"<w:shd w:val="solid" w:color="FF0000" w:fill="FFFF00"/>"#,
             r#"</w:tcPr><w:p><w:r><w:t>Cella uno</w:t></w:r></w:p></w:tc>"#,
@@ -128,6 +133,7 @@ fn explicit_solid_color_parses_and_clear_keeps_the_fill_law() {
             r#"<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>"#,
             r#"</w:tcPr><w:p><w:r><w:t>Cella due</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
         ),
+        TABLE_PR, TABLE_GRID,
     ));
 
     let table = first_table(&document);

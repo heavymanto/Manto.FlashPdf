@@ -91,6 +91,11 @@ pub struct TableCell {
     /// Cell background (`w:shd` clear + hex fill, law L6); `None`
     /// = no shading.
     pub shd: Option<Color>,
+    /// The `w:shd w:val="solid"` fill (G3, law L-SOLIDSHD): the
+    /// color comes from `w:color` (auto or missing = black, resolved
+    /// here) and `w:fill` does not participate; `None` = no solid
+    /// band. The render paints it over the whole cell box.
+    pub solid_shd: Option<Color>,
     /// Declared cell width (`w:tcW`): dxa or auto. The measured
     /// geometry honors the grid cumsum, not this value (law L1).
     pub width: TableWidth,
