@@ -1179,10 +1179,12 @@ fn parse_rpr(
                     // integer percent - the cascade overlays it like
                     // the other run properties.
                     "w:w" => {
-                        if let Some(raw) = attribute(scanner, &element, "w:val")? {
-                            if let Ok(percent) = raw.trim().parse::<u32>() {
-                                run.text_scale = Some(percent);
-                            }
+                        // (Pre-existing lint debt of f2e3027, collapsed
+                        // to unblock the workspace clippy gate.)
+                        if let Some(raw) = attribute(scanner, &element, "w:val")?
+                            && let Ok(percent) = raw.trim().parse::<u32>()
+                        {
+                            run.text_scale = Some(percent);
                         }
                         scanner.skip_content(empty)?;
                     }
