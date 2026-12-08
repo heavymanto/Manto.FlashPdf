@@ -18,8 +18,14 @@
 //! slots behind the `w:rFonts` theme references. Only the latin,
 //! east-asian and complex-script typefaces of `a:majorFont` and
 //! `a:minorFont` matter here; colors and effects are D7/out of
-//! scope. An empty `typeface` (the corpus template leaves `ea` and
-//! `cs` empty) or a missing theme part both mean "slot unresolved".
+//! scope. An empty `typeface` or a missing theme part mean "slot
+//! unresolved" - EXCEPT the complex-script slots: a DECLARED-EMPTY
+//! `a:cs` is a name, the empty name (G3 law L-EMPTYFONT, 8 Dec
+//! 2026: LibreOffice renders `asciiTheme="majorBidi"` runs over an
+//! empty cs slot from its empty-name fallback, and the
+//! `w:ascii=""` mutant of the L2-035 carrier is identical to the
+//! original golden). The latin and east-asian slots keep the
+//! R-01 par. 4.4 reading: their declared-empty case is unmeasured.
 
 use quick_xml::events::{BytesStart, Event};
 
@@ -95,16 +101,23 @@ impl Theme {
                 let empty = matches!(event, Event::Empty(_));
                 match event {
                     Event::Start(element) | Event::Empty(element) => {
-                        let slot = match element.name().as_ref() {
-                            "a:latin" => Some(&mut latin),
-                            "a:ea" => Some(&mut east_asia),
-                            "a:cs" => Some(&mut cs),
-                            _ => None,
-                        };
-                        if let Some(slot) = slot {
-                            // An empty typeface is an unresolved
-                            // slot, not a font name (R-01 par. 4.4).
-                            *slot = typeface(scanner, &element)?;
+                        match element.name().as_ref() {
+                            "a:latin" => latin = typeface(scanner, &element)?,
+                            "a:ea" => east_asia = typeface(scanner, &element)?,
+                            // G3 law L-EMPTYFONT: a DECLARED-EMPTY
+                            // complex-script slot is a name - the
+                            // empty name - not an unresolved slot.
+                            // A run referencing it
+                            // (asciiTheme="majorBidi") carries the
+                            // empty family to the store, where the
+                            // measured LibreOffice fallback resolves
+                            // it (Liberation Serif regular / Bodoni
+                            // MT Black bold). A missing `a:cs`
+                            // element or a missing theme part stay
+                            // unresolved (None): only the DECLARED
+                            // empty slot names the empty family.
+                            "a:cs" => cs = attribute(scanner, &element, "typeface")?,
+                            _ => {}
                         }
                         scanner.skip_content(empty)?;
                     }
@@ -134,8 +147,11 @@ impl Theme {
     }
 
     /// Resolve one theme font reference (ST_ThemeFont, R-01
-    /// par. 4.4): `None` when the slot is empty or the theme is
-    /// missing.
+    /// par. 4.4): `None` when the slot is absent or the theme is
+    /// missing. Exception (G3 L-EMPTYFONT): the complex-script
+    /// slots resolve a DECLARED-EMPTY typeface to the empty name
+    /// (`Some("")`), which the store maps to the measured
+    /// LibreOffice fallback.
     pub(crate) fn resolve(&self, kind: docx_model::ThemeFontKind) -> Option<&str> {
         use docx_model::ThemeFontKind::*;
         match kind {
