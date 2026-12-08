@@ -736,6 +736,35 @@ fn direct_font_theme_reference_resolves_against_theme() {
 }
 
 #[test]
+fn major_bidi_empty_cs_slot_resolves_to_the_empty_family() {
+    // L-EMPTYFONT (G3, TMP/g3/diag-render verbale L2): a run whose
+    // ascii slot references the complex-script theme slot while the
+    // theme DECLARES it empty (a:cs typeface="") resolves to the
+    // EMPTY NAME, not to an unresolved slot - LibreOffice renders
+    // such runs from its empty-name fallback (Liberation Serif
+    // regular / Bodoni MT Black bold, the store's measured rows),
+    // measured on the L2-035 golden where the w:ascii="" mutant is
+    // identical to the original. The reference is consumed like any
+    // other resolution.
+    let (document, styles) = resolve_with(
+        r#"<w:p><w:r><w:rPr><w:rFonts w:asciiTheme="majorBidi"/></w:rPr><w:t>a</w:t></w:r></w:p>"#,
+        &base_styles(""),
+    );
+    let run = styles.resolve_run(paragraph(&document, 0), &paragraph(&document, 0).runs[0]);
+    assert_eq!(run.font_family.as_deref(), Some(""));
+    assert_eq!(run.font_theme, None);
+    assert!(
+        !styles
+            .report()
+            .notes
+            .iter()
+            .any(|note| matches!(note, StyleNote::ThemeFontUnresolved { .. })),
+        "the declared-empty cs slot resolves to a name, it is not unresolved"
+    );
+}
+
+
+#[test]
 fn duplicate_default_first_wins_with_note() {
     // R-01 D3: two defaults of the same type - the first in
     // document order wins, and the report notes it.
