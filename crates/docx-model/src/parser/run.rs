@@ -21,7 +21,7 @@
 use quick_xml::events::{BytesStart, Event};
 
 use crate::error::ModelError;
-use crate::image::{Dimensions, ImageRef};
+use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
     BreakKind, Color, FieldRef, FootnoteId, PositionalTab, PtabAlignment, PtabRelative, Run,
     RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle,
@@ -463,6 +463,8 @@ struct InlineDrawing {
     /// the attribute is absent (the composition default is 9 pt).
     dist_left: Option<i64>,
     dist_right: Option<i64>,
+    /// L-SRCRECT (G3, law 4): the `a:srcRect` crop of the blip.
+    src_rect: Option<SrcRect>,
 }
 
 /// Parse one `w:drawing` (T19 law 5.1, I-02 amendment): an inline
@@ -491,6 +493,7 @@ fn parse_drawing(
         embed: None,
         dist_left: None,
         dist_right: None,
+        src_rect: None,
     };
     let mut seen_inline = false;
     let mut anchor = AnchorDrawing {
@@ -505,6 +508,7 @@ fn parse_drawing(
         dist_bottom: None,
         dist_left: None,
         dist_right: None,
+        src_rect: None,
     };
     let mut seen_anchor = false;
     loop {
@@ -610,6 +614,9 @@ fn parse_drawing(
                 dist_bottom: Emu::new(anchor.dist_bottom.unwrap_or(0)),
                 dist_left: Emu::new(anchor.dist_left.unwrap_or(0)),
                 dist_right: Emu::new(anchor.dist_right.unwrap_or(0)),
+                // L-SRCRECT (G3, law 4): the crop rides the position
+                // data - the layout passes it through untouched.
+                src_rect: anchor.src_rect,
             };
             run.content.push(RunContent::Image(ImageRef {
                 part: relationship.target.clone(),
@@ -620,6 +627,7 @@ fn parse_drawing(
                 // carry the default.
                 dist_left: Emu::new(114_300),
                 dist_right: Emu::new(114_300),
+                src_rect: None,
             }));
             return Ok(());
         }
@@ -646,6 +654,9 @@ fn parse_drawing(
         // default - 114300 EMU (9 pt) per side.
         dist_left: Emu::new(inline.dist_left.unwrap_or(114_300)),
         dist_right: Emu::new(inline.dist_right.unwrap_or(114_300)),
+        // L-SRCRECT (G3, law 4): the inline channel carries the
+        // crop on the reference itself.
+        src_rect: inline.src_rect,
     }));
     Ok(())
 }
@@ -680,6 +691,14 @@ fn collect_inline(
                     "a:blip" => {
                         if inline.embed.is_none() {
                             inline.embed = scanner.attribute(&element, "r:embed")?;
+                        }
+                        scanner.skip_content(empty)?;
+                    }
+                    // L-SRCRECT (G3, law 4): the crop of the blip -
+                    // a sibling of `a:blip` inside `pic:blipFill`.
+                    "a:srcRect" => {
+                        if inline.src_rect.is_none() {
+                            inline.src_rect = Some(parse_src_rect(scanner, &element));
                         }
                         scanner.skip_content(empty)?;
                     }
@@ -718,6 +737,8 @@ struct AnchorDrawing {
     dist_bottom: Option<i64>,
     dist_left: Option<i64>,
     dist_right: Option<i64>,
+    /// L-SRCRECT (G3, law 4): the `a:srcRect` crop of the blip.
+    src_rect: Option<SrcRect>,
 }
 
 /// Walk one `wp:anchor` whose `Start` was just read: collects the
@@ -782,6 +803,14 @@ fn collect_anchor(
                     }
                     "wp:wrapThrough" => {
                         anchor.wrap = AnchorWrap::Other(name.to_string());
+                        scanner.skip_content(empty)?;
+                    }
+                    // L-SRCRECT (G3, law 4): the crop of the blip -
+                    // a sibling of `a:blip` inside `pic:blipFill`.
+                    "a:srcRect" => {
+                        if anchor.src_rect.is_none() {
+                            anchor.src_rect = Some(parse_src_rect(scanner, element));
+                        }
                         scanner.skip_content(empty)?;
                     }
                     name => {
@@ -1690,6 +1719,10 @@ fn finish_shape(
             // (114300 EMU = 9 pt per side, the T31q-A2 law).
             dist_left: Emu::new(114_300),
             dist_right: Emu::new(114_300),
+            // VML `v:imagedata` has no srcRect vocabulary (its own
+            // crop attribute stays out of perimeter, zero measured
+            // instances on the carriers).
+            src_rect: None,
         }));
         return true;
     }
@@ -2296,11 +2329,16 @@ fn collect_wpg_group(
                 dist_bottom: anchor.dist_bottom,
                 dist_left: anchor.dist_left,
                 dist_right: anchor.dist_right,
+                // L-SRCRECT lacuna: a group pic's own srcRect stays
+                // outside the vocabulary (counted skip in the walk,
+                // zero measured instances on the carriers).
+                src_rect: None,
             }),
             // The anchor's own offsets place the image: the fields
             // carry the reference default (the T31q-A2 law).
             dist_left: Emu::new(114_300),
             dist_right: Emu::new(114_300),
+            src_rect: None,
         });
     }
     Ok(())
@@ -2314,6 +2352,20 @@ fn int_attr(scanner: &Scanner<'_>, element: &BytesStart<'_>, name: &str) -> i64 
         .flatten()
         .and_then(|raw| raw.trim().parse().ok())
         .unwrap_or(0)
+}
+
+/// The `a:srcRect` crop of one blip (L-SRCRECT, G3 law 4 of
+/// `TMP\g3\diag-c2\verbale.md`): the four per-side fractions in
+/// ST_Percentage units (100000 = the whole side), signed (the park
+/// carries `-1` dust), absent = 0. The first srcRect of the drawing
+/// walk wins - the pic's own crop.
+fn parse_src_rect(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> SrcRect {
+    SrcRect {
+        top: int_attr(scanner, element, "t") as i32,
+        right: int_attr(scanner, element, "r") as i32,
+        bottom: int_attr(scanner, element, "b") as i32,
+        left: int_attr(scanner, element, "l") as i32,
+    }
 }
 
 /// The `relativeFrom` keyword of an image anchor axis (the

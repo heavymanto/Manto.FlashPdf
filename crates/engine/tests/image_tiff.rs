@@ -432,6 +432,7 @@ fn an_lzw_rgb_tiff_decodes_into_split_planes_and_places_the_extent() {
             height_tw: Twips::new(1500),
             floating: false,
             behind_doc: false,
+            crop: None,
         }],
         "the centered figure: 720 + (10466 - 3000) / 2, extent from EMU"
     );

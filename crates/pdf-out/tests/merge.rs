@@ -228,6 +228,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
                 height_tw: Twips::new(960),
                 floating: false,
                 behind_doc: false,
+                crop: None,
             }],
             runs: vec![PlacedRun {
                 font: 0,

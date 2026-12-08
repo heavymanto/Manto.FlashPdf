@@ -979,6 +979,13 @@ pub fn assemble_document(
                         height_tw: mantoconvert_units::Twips::new(img.height_tw),
                         floating: true,
                         behind_doc: img.position.behind_doc,
+                        // L-SRCRECT (G3, law 4): the crop rides the
+                        // position data through the layout; the
+                        // placement itself reads the extent (the
+                        // layout never widens, measured).
+                        crop: img.position.src_rect.and_then(|src| {
+                            crate::align::crop_extents(src, img.width_tw, img.height_tw)
+                        }),
                     })
                     // T28x-g: the section's header floats render
                     // page-absolute. G3 (law L-HF-SLOT): only the
@@ -1004,6 +1011,7 @@ pub fn assemble_document(
                                 height_tw: mantoconvert_units::Twips::new(img.height_tw),
                                 floating: true,
                                 behind_doc: img.behind_doc,
+                                crop: img.crop,
                             })
                     }))
                     .collect(),
@@ -3024,6 +3032,7 @@ pub(crate) fn compose_document(
                                 height_tw,
                                 dist_left_tw,
                                 dist_right_tw,
+                                image_ref.src_rect,
                                 first,
                                 &mut table,
                             )?;
@@ -4000,6 +4009,11 @@ pub struct HfFloatingImage {
     /// that variant - a FIRST reference without `w:titlePg` never
     /// renders, with it only on the section's first page.
     pub variant: HfSlotVariant,
+    /// L-SRCRECT (G3, law 4): the frame extensions of the blip's
+    /// `a:srcRect` crop - `None` is the plain image. The part
+    /// placement reads the extent only (the layout never widens,
+    /// measured); the crop rides for the renderer.
+    pub crop: Option<pdf_out::ImageCrop>,
 }
 
 /// Which slot variant a header/footer part composes for (G3, law
@@ -5742,6 +5756,16 @@ fn compose_hf_lines(
                                     height_tw: emu_to_twips(position.extent_cy),
                                     behind_doc: position.behind_doc,
                                     variant: HfSlotVariant::Default,
+                                    // L-SRCRECT (G3, law 4): the
+                                    // part anchor carries its crop
+                                    // (the L5-185 header carrier).
+                                    crop: position.src_rect.and_then(|src| {
+                                        crate::align::crop_extents(
+                                            src,
+                                            emu_to_twips(position.extent_cx),
+                                            emu_to_twips(position.extent_cy),
+                                        )
+                                    }),
                                 };
                                 if v_page {
                                     floats_page.push(image);
@@ -5795,6 +5819,7 @@ fn compose_hf_lines(
                                     height_tw,
                                     dist_left_tw,
                                     dist_right_tw,
+                                    image_ref.src_rect,
                                     table,
                                 )?;
                                 stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
@@ -7593,6 +7618,7 @@ fn compose_cell_paragraph(
                                 height_tw,
                                 dist_left_tw,
                                 dist_right_tw,
+                                image_ref.src_rect,
                                 first,
                                 fonts,
                             )?;
@@ -8357,6 +8383,7 @@ impl Walk<'_> {
         height_tw: i32,
         dist_left_tw: i32,
         dist_right_tw: i32,
+        src_rect: Option<docx_model::SrcRect>,
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
@@ -8408,6 +8435,11 @@ impl Walk<'_> {
                     x_offset_tw: None,
                     dist_left_tw,
                     dist_right_tw,
+                    // L-SRCRECT (G3, law 4): the crop is render-only
+                    // - the metrics above read the extent (the
+                    // visible region), never the enlarged frame.
+                    crop: src_rect
+                        .and_then(|src| crate::align::crop_extents(src, width_tw, height_tw)),
                 }],
                 math: Vec::new(),
                 glyphs: Vec::new(),
@@ -8429,7 +8461,11 @@ impl Walk<'_> {
     /// keeps the pilcrow's descent, both measured on their own
     /// ground). Declared duplication of `image_line`: the body
     /// path is frozen corpus ground, the divergence belongs to
-    /// the parts alone.
+    /// the parts alone. L-SRCRECT note: the `src_rect` parameter
+    /// joins the body twin's signature (the parts share the crop
+    /// law); the argument count follows the duplication
+    /// precedent.
+    #[allow(clippy::too_many_arguments)]
     fn part_image_line(
         &self,
         image: usize,
@@ -8437,6 +8473,7 @@ impl Walk<'_> {
         height_tw: i32,
         dist_left_tw: i32,
         dist_right_tw: i32,
+        src_rect: Option<docx_model::SrcRect>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
@@ -8466,6 +8503,9 @@ impl Walk<'_> {
                     x_offset_tw: None,
                     dist_left_tw,
                     dist_right_tw,
+                    // L-SRCRECT: the parts share the body law.
+                    crop: src_rect
+                        .and_then(|src| crate::align::crop_extents(src, width_tw, height_tw)),
                 }],
                 math: Vec::new(),
                 glyphs: Vec::new(),
@@ -9781,6 +9821,7 @@ fn segments_with<'a>(
                         // placement); the fields carry the default.
                         dist_left: mantoconvert_units::Emu::new(114_300),
                         dist_right: mantoconvert_units::Emu::new(114_300),
+                        src_rect: None,
                     };
                     let current = out.last_mut().expect("the first segment opens the list");
                     if current.chunks.is_empty() && current.image.is_none() {
@@ -9874,6 +9915,8 @@ fn anchor_position_of_textbox(
         dist_bottom: position.dist_bottom,
         dist_left: position.dist_left,
         dist_right: position.dist_right,
+        // A textbox carries no image crop.
+        src_rect: None,
     }
 }
 
@@ -10635,6 +10678,10 @@ fn tab_segment(
                         // distance does not shift it.
                         dist_left_tw: 0,
                         dist_right_tw: 0,
+                        // L-SRCRECT declared lacuna: the tab-flow
+                        // image slot carries no crop (zero measured
+                        // instances in the park).
+                        crop: None,
                     });
                     metrics = merge_metrics(
                         metrics,
@@ -10769,6 +10816,9 @@ fn tab_segment(
                             // left-stop site above.
                             dist_left_tw: 0,
                             dist_right_tw: 0,
+                            // L-SRCRECT declared lacuna: see the
+                            // left-stop site above.
+                            crop: None,
                         });
                         metrics = merge_metrics(
                             metrics,

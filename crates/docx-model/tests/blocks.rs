@@ -173,6 +173,7 @@ fn run_content_covers_the_contract_kinds() {
             wrap: WrapKind::Inline,
             dist_left: Emu::new(0),
             dist_right: Emu::new(0),
+            src_rect: None,
         }),
         RunContent::Hyperlink(Hyperlink {
             target: "https://example.com/page".to_owned(),
@@ -353,6 +354,7 @@ fn image_is_a_lazy_part_reference() {
         wrap: WrapKind::Inline,
         dist_left: Emu::new(0),
         dist_right: Emu::new(0),
+        src_rect: None,
     };
     assert_eq!(image.part, "word/media/image2.png");
     assert_eq!(image.dimensions.width, Emu::new(952_500));
