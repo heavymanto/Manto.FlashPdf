@@ -1157,10 +1157,10 @@ pub(crate) fn parse_rpr(
                     // integer percent (ST_TextScale) that scales the
                     // horizontal advances only.
                     "w:w" => {
-                        if let Some(raw) = scanner.attribute(&element, "w:val")? {
-                            if let Ok(percent) = raw.trim().parse::<u32>() {
-                                run.props.text_scale = Some(percent);
-                            }
+                        if let Some(raw) = scanner.attribute(&element, "w:val")?
+                            && let Ok(percent) = raw.trim().parse::<u32>()
+                        {
+                            run.props.text_scale = Some(percent);
                         }
                         scanner.skip_content(empty)?;
                     }
