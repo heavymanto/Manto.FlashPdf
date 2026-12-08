@@ -155,6 +155,7 @@ fn doc(tables: Vec<TableFlow>, paras: Vec<ParagraphFlow>) -> Document {
     let n = paras.len();
     Document {
         float_push: Vec::new(),
+        spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],

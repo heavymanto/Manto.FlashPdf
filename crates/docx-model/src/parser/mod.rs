@@ -316,6 +316,8 @@ pub fn parse(package: &Package) -> Result<Document, ModelError> {
     // public vocabulary: direct callers build the default).
     document.even_and_odd_headers = settings::even_and_odd_headers(package);
     document.compatibility_mode = settings::compatibility_mode(package);
+    document.do_not_use_html_paragraph_auto_spacing =
+        settings::do_not_use_html_paragraph_auto_spacing(package);
     // DOCX-NEW causa 13 (law L-NUMTAB): the default tab grid step.
     document.default_tab_stop = settings::default_tab_stop(package);
     // DOCX-NEW causa 19 (L-PALETTE): the tracked-change author

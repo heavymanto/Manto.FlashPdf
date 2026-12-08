@@ -389,6 +389,11 @@ pub struct Document {
     /// float keep the natural position (the 013749590 pin: they
     /// flow under the overlay).
     pub float_push: Vec<usize>,
+    /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
+    /// (G3, law L-SPACINGSUM, I-06 amendment): the paragraph
+    /// boundary sums `after + before` instead of the max. Fed by
+    /// the engine from the model's settings flag.
+    pub spacing_sum: bool,
 }
 
 /// The note vocabulary of the layout input (I-06 amendment,
@@ -666,7 +671,15 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             next_para.spacing_before_tw
         };
         shaping::boundary_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
-            + after.max(before)
+            // G3 (law L-SPACINGSUM): `w:doNotUseHTMLParagraphAutoSpacing`
+            // sums the two spacing terms instead of taking the max
+            // (R-04 D1 without the flag; the L4-160 pitch probes:
+            // after=284 + before=120 = 404 tw with it, 284 without).
+            + if doc.spacing_sum {
+                after + before
+            } else {
+                after.max(before)
+            }
             + border_bottom_tw(prev_para.border_bottom.as_ref())
     }
 }

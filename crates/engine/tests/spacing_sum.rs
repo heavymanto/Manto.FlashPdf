@@ -83,7 +83,11 @@ fn compose(dir: &TempDir, with_flag: bool) -> engine::Composed {
     };
     let docx = dir.write(
         "input.docx",
-        &docx_bytes(&DocxSpec::a4(&[]).with_extra_body(&body).with_settings(&settings)),
+        &docx_bytes(
+            &DocxSpec::a4(&[])
+                .with_extra_body(&body)
+                .with_settings(&settings),
+        ),
     );
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),

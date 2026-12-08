@@ -57,6 +57,36 @@ pub(crate) fn even_and_odd_headers(package: &Package) -> bool {
     }
 }
 
+/// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
+/// (ST_OnOff; G3, law L-SPACINGSUM): with the flag, the paragraph
+/// boundary step sums `after_A + before_B` instead of taking the
+/// max (R-04 D1 stays the law without it). The same inert-gap
+/// discipline of [`even_and_odd_headers`]: a missing part, an
+/// unreadable one or broken XML leave the flag off.
+pub(crate) fn do_not_use_html_paragraph_auto_spacing(package: &Package) -> bool {
+    let Some(info) = package.settings_part() else {
+        return false;
+    };
+    let Ok(bytes) = package.read_part(&info.name) else {
+        return false;
+    };
+    let Ok(xml) = std::str::from_utf8(&bytes) else {
+        return false;
+    };
+    let mut scanner = Scanner::new(xml, info.name.clone());
+    loop {
+        match scanner.next() {
+            Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
+                if element.name().as_ref() == "w:doNotUseHTMLParagraphAutoSpacing" {
+                    return on_off(&scanner, &element).unwrap_or(false);
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return false,
+            Ok(_) => continue,
+        }
+    }
+}
+
 /// The `w:defaultTabStop` value (DOCX-NEW causa 13, law L-NUMTAB):
 /// the step in twips of the default tab grid - the grid the
 /// numbering tab lands on when the marker's pen passes the level's

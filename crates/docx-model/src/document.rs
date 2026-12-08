@@ -83,6 +83,12 @@ pub struct Document {
     /// LibreOffice's metric fallback (1.25 cm = 709 tw, the c9 probe
     /// evidence); the parser sets it after reading the settings part.
     pub default_tab_stop: Option<u32>,
+    /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
+    /// (G3, law L-SPACINGSUM): with the flag, the paragraph
+    /// boundary step sums `after_A + before_B` instead of the max
+    /// (R-04 D1 without it). `from_parts` defaults it off; the
+    /// parser sets it after reading the settings part.
+    pub do_not_use_html_paragraph_auto_spacing: bool,
     /// The tracked-change authors in order of FIRST APPEARANCE
     /// (DOCX-NEW causa 19, law L-PALETTE): the palette color of a
     /// revision mark is decided by the author's index here - the
@@ -114,6 +120,7 @@ impl Document {
             even_and_odd_headers: false,
             compatibility_mode: None,
             default_tab_stop: None,
+            do_not_use_html_paragraph_auto_spacing: false,
             revision_authors: Vec::new(),
         }
     }

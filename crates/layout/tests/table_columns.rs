@@ -146,6 +146,7 @@ fn para(lines: usize) -> ParagraphFlow {
 fn doc(paragraphs: Vec<ParagraphFlow>, tables: Vec<TableFlow>, blocks: Vec<FlowBlock>) -> Document {
     Document {
         float_push: Vec::new(),
+        spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],

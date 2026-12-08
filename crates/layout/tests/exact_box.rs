@@ -110,6 +110,7 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 fn document(paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         float_push: Vec::new(),
+        spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame()],
@@ -282,6 +283,7 @@ fn fit_test_uses_box_descent() {
     }];
     let doc = Document {
         float_push: Vec::new(),
+        spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![SectionFrame {

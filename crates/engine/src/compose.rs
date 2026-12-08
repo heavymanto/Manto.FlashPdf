@@ -3457,6 +3457,9 @@ pub(crate) fn compose_document(
             // C3c (G3, law L-TFPUSH): the paragraphs the walker
             // anchors below a preceding top-level float's exit.
             float_push,
+            // G3 (law L-SPACINGSUM): the settings flag - the
+            // boundary step sums after+before instead of the max.
+            spacing_sum: document.do_not_use_html_paragraph_auto_spacing,
         },
         lines,
         section_sizes,

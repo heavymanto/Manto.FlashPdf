@@ -103,6 +103,7 @@ fn frame_two(break_kind: SectionBreakKind) -> SectionFrame {
 fn document(sections: Vec<SectionFrame>, paragraphs: Vec<ParagraphFlow>) -> Document {
     Document {
         float_push: Vec::new(),
+        spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections,

@@ -261,6 +261,7 @@ fn doc_with(
 ) -> Document {
     Document {
         float_push: Vec::new(),
+        spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
         sections: vec![frame],
