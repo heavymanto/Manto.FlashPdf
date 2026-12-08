@@ -206,12 +206,12 @@ fn an_auto_multiple_leaves_its_excess_below_the_image() {
     let cases = [
         (
             "auto 276",
-            concat!(r#"<w:spacing w:after="200" w:line="276" w:lineRule="auto"/>"#,),
+            r#"<w:spacing w:after="200" w:line="276" w:lineRule="auto"/>"#,
             3049,
         ),
         (
             "auto 360",
-            concat!(r#"<w:spacing w:after="200" w:line="360" w:lineRule="auto"/>"#,),
+            r#"<w:spacing w:after="200" w:line="360" w:lineRule="auto"/>"#,
             3126,
         ),
         (

@@ -403,8 +403,9 @@ fn an_lzw_rgb_tiff_decodes_into_split_planes_and_places_the_extent() {
     // The park shape: 64 x 16 RGB, predictor 2, two strips of eight
     // rows, the dictionary crossing both width switches. The image
     // interns with the decoded RGB plane (no SMask: RGB), and the
-    // inline law T19 is untouched - the frozen baselines and the
-    // centered extent rectangle of the T19 suite.
+    // inline law T19 is untouched - the frozen baselines (the
+    // L-IMGLINE errata: the auto excess 33) and the centered
+    // extent rectangle of the T19 suite.
     let dir = TempDir::new("tiff-rgb");
     let rows = lcg_rows(64, 16, 3);
     let media = tiff_part(64, 16, 3, &rows, 8, 2, 5, &[]);
@@ -415,7 +416,7 @@ fn an_lzw_rgb_tiff_decodes_into_split_planes_and_places_the_extent() {
         "the LZW TIFF channel is in vocabulary"
     );
     assert_eq!(composed.document.pages.len(), 1);
-    assert_eq!(baselines(&composed, 0), vec![896, 2673, 3061]);
+    assert_eq!(baselines(&composed, 0), vec![896, 2673, 3050]);
     let image_line = &composed.document.pages[0].lines[1];
     assert!(
         image_line.runs.is_empty(),

@@ -2595,12 +2595,24 @@ pub(crate) fn compose_document(
             // (grafting the zone or keeping the own line), and every
             // other shape clears it.
             let mut graft: Option<(usize, i32)> = None;
+            // G3 (law L-IMGLINE, the p4 probe): the image line the
+            // last segment pushed - the TEXT that follows an image
+            // in the same paragraph grafts onto it (the T29c
+            // machinery), while math zones keep their no-graft law.
+            let mut img_graft: Option<(usize, i32)> = None;
+            // G3 (law L-IMGLINE, the p2 probe): whether the previous
+            // segment was an image that pushed its own line - the
+            // space-only runs the image paragraph trails are inert.
+            let mut after_image_line = false;
             for (number, segment) in segment_list.iter().enumerate() {
                 // T29c: a unit a hard break opened starts a fresh
                 // line - no inline graft may cross it.
                 if segment.after_line_break || segment.after_page_break {
                     graft = None;
+                    img_graft = None;
                 }
+                let prev_image_line = after_image_line;
+                after_image_line = false;
                 // T19: an image segment composes its own line - the
                 // unbreakable inline box, bottom on the baseline,
                 // always alone (mixed text+image is a declared
@@ -2883,8 +2895,16 @@ pub(crate) fn compose_document(
                                 first,
                                 &mut table,
                             )?;
+                            // G3 (law L-IMGLINE, the p4 probe): the
+                            // image line can receive the TEXT that
+                            // follows it in the same paragraph - the
+                            // graft the math zones use (T29c), with
+                            // the text's pen anchored at the image's
+                            // right edge.
+                            img_graft = Some((flow_lines.len(), flow.box_width_tw));
                             flow_lines.push(flow);
                             placed_lines.push(placed);
+                            after_image_line = true;
                         }
                         // A rejected channel (alpha, palette, 16
                         // bit...) keeps the pre-T19 shape: the
@@ -2940,6 +2960,19 @@ pub(crate) fn compose_document(
                 {
                     continue;
                 }
+                // G3 (law L-IMGLINE, the p2 probe): a spaces-only
+                // segment after an image line owns no line - the
+                // runs the image paragraph trails are inert
+                // (LibreOffice's next-paragraph baseline does not
+                // move; we added the whole space line).
+                if prev_image_line
+                    && !segment.chunks.is_empty()
+                    && segment.chunks.iter().all(|chunk| {
+                        !chunk.tab && !chunk.text.is_empty() && chunk.text.chars().all(|c| c == ' ')
+                    })
+                {
+                    continue;
+                }
                 // T27b (R-16 Q2) + T29c (the inline-flow law): a math
                 // zone composes as an unbreakable inline box. Between
                 // text it GRAFTS onto the previous line when there is
@@ -2958,6 +2991,10 @@ pub(crate) fn compose_document(
                     // N2-1 stage B: a math zone is outside the band
                     // driver (a declared lacuna) - the region closes.
                     wrap_bands = None;
+                    // L-IMGLINE: a zone between the image and the
+                    // text breaks the image adjacency (the no-graft
+                    // law of T29c keeps its own line).
+                    img_graft = None;
                     let first = if number == 0 { first_box } else { None };
                     match table.compose_math(store, zone)? {
                         Some(composed) => {
@@ -3129,13 +3166,22 @@ pub(crate) fn compose_document(
                     // line too wide for the remaining room.
                     // N2-1 stage B: the graft path is outside the
                     // band driver too (a declared lacuna).
-                    let can_graft = graft.is_some()
+                    // G3 (law L-IMGLINE): the image line joins the
+                    // graft sources - the text after an image in the
+                    // same paragraph rides the image's line.
+                    let can_graft = (graft.is_some() || img_graft.is_some())
                         && wrap_bands.is_none()
                         && marker.is_none()
                         && segment.chunks.iter().all(|chunk| chunk.note.is_none())
                         && !segment.chunks.is_empty();
                     if can_graft {
-                        let (index, box_w) = graft.expect("checked above");
+                        let from_image = graft.is_none();
+                        let (index, box_w) = graft
+                            .or(img_graft)
+                            .expect("one graft source is checked above");
+                        // The image graft is spent: only the segment
+                        // right after the image may ride it.
+                        img_graft = None;
                         let fill_pt = placed_lines[index].width_pt;
                         let remaining_pt = (f64::from(box_w) / 20.0 - fill_pt).max(0.0);
                         // L-COMPR-LAST (G3 math laws, verbale
@@ -3217,6 +3263,18 @@ pub(crate) fn compose_document(
                                 placed_lines[index].uses.push(used);
                             }
                             placed_lines[index].width_pt += add.width_pt;
+                            // G3 (law L-IMGLINE, the p4 probe): the
+                            // text grafted onto an IMAGE line anchors
+                            // its pen at the image's right edge - the
+                            // padded object's width from the box left
+                            // (the probe: the text at the image's
+                            // right edge, x 187.60 = 72 + 115.6).
+                            if from_image {
+                                placed_lines[index].anchors.push(LineAnchor {
+                                    glyph_index: glyph_base,
+                                    x_offset_tw: round_twips(fill_pt),
+                                });
+                            }
                             // L-COMPR-LAST: the merged line accepted
                             // through the budget - the squeeze flag
                             // rides it (the negative e-rule).
@@ -8102,9 +8160,26 @@ impl Walk<'_> {
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let pilcrow = self.pilcrow_metrics(table)?;
+        // G3 (law L-IMGLINE, `TMP\g3\diag-geom\verbale.md` legge 3):
+        // the image line OWNS the box - the image is pure ascent and
+        // the descent is ZERO under single and atLeast spacing (the
+        // mark, its `w:pPr/w:rPr` size and the trailing space-only
+        // runs are inert); an AUTO multiple leaves its excess BELOW
+        // the image, `(ratio - 1) x single(mark)` twips (the
+        // line-rule sweep: TNR 10 pt at 276/360/480 gains
+        // 34/115/231 tw; the mkt-06 corpus golden measures
+        // 0.15 x the Cambria single, NOT the mark's descent - the
+        // T19 "pilcrow descent" reading was a misattribution the
+        // raster gate's tolerance never falsified).
+        let descent_pt = match self.styles.resolve_paragraph(self.paragraph).line_spacing {
+            Some(LineSpacing::Multiple(ratio)) if ratio > 1.0 => {
+                f64::from(ratio - 1.0) * f64::from(pilcrow.single_tw) / 20.0
+            }
+            _ => 0.0,
+        };
         let metrics = LineMetrics {
             ascent_pt: pilcrow.ascent_pt.max(f64::from(height_tw) / 20.0),
-            descent_pt: pilcrow.descent_pt,
+            descent_pt,
             single_tw: 0,
         };
         let (box_left_tw, box_width_tw) = match first_box {

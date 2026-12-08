@@ -180,8 +180,9 @@ fn a_cell_image_composes_and_renders_its_line() {
     // bottom 940 + after 200 + the departing paragraph's boundary
     // extra 33 (the R-04 §4.1 errata term - fixture correction: the
     // first draft omitted it) = 1173, the image line anchors at
-    // 1173 + A 1500 = 2673, the caption at 2673 + round(D 44 + A
-    // 144) + max(0, 0) = 2861 (the cell pPr rhythm: after=0,
+    // 1173 + A 1500 = 2673, the caption at 2673 + round(D 33 + A
+    // 144) + max(0, 0) = 2850 (the L-IMGLINE auto excess under
+    // the 276 docDefaults; the cell pPr rhythm: after=0,
     // line=240 -> boundary extra 0). The centered 3000-tw image
     // starts at 720 + 730 = 1450 in the 4459-tw content box (the
     // border edge sits at 720 + tblInd 0 - cellMar 108 = 612, the
@@ -202,7 +203,7 @@ fn a_cell_image_composes_and_renders_its_line() {
         composed.decision
     );
     assert_eq!(composed.document.pages.len(), 1);
-    assert_eq!(baselines(&composed, 0), vec![896, 2673, 2861]);
+    assert_eq!(baselines(&composed, 0), vec![896, 2673, 2850]);
 
     let image_line = &composed.document.pages[0].lines[1];
     assert!(
