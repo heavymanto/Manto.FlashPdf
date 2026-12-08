@@ -5812,11 +5812,13 @@ impl ImageTable {
                         // (T31h): the pixel fields stay unused.
                         crate::image::MediaImage::Pdf(_) => 0,
                         crate::image::MediaImage::Jpeg(jpeg) => jpeg.width_px,
+                        crate::image::MediaImage::Tiff(tiff) => tiff.width_px,
                     },
                     height_px: match &media {
                         crate::image::MediaImage::Png(png) => png.height_px,
                         crate::image::MediaImage::Pdf(_) => 0,
                         crate::image::MediaImage::Jpeg(jpeg) => jpeg.height_px,
+                        crate::image::MediaImage::Tiff(tiff) => tiff.height_px,
                     },
                     pixels: match media {
                         crate::image::MediaImage::Png(png) => match png.pixels {
@@ -5831,6 +5833,17 @@ impl ImageTable {
                         crate::image::MediaImage::Jpeg(jpeg) => RenderImagePixels::Dct {
                             data: jpeg.data,
                             components: jpeg.components,
+                        },
+                        // The TIFF decode already produced the split
+                        // planes (law L-TIFF-LZW): they travel as the
+                        // RGBA PNGs do.
+                        crate::image::MediaImage::Tiff(tiff) => match tiff.pixels {
+                            crate::image::PngPixels::PassthroughIdat(idat) => {
+                                RenderImagePixels::PassthroughIdat(idat)
+                            }
+                            crate::image::PngPixels::SplitPlanes { rgb, alpha } => {
+                                RenderImagePixels::SplitPlanes { rgb, alpha }
+                            }
                         },
                     },
                 });

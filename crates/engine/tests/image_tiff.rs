@@ -162,13 +162,7 @@ fn lzw_encode(data: &[u8]) -> Vec<u8> {
     let mut width: u32 = 9;
     let mut table: HashMap<Vec<u8>, u16> = HashMap::new();
     let mut next: u32 = 258;
-    fn push_code(
-        out: &mut Vec<u8>,
-        acc: &mut u32,
-        held: &mut u32,
-        width: &u32,
-        code: u16,
-    ) {
+    fn push_code(out: &mut Vec<u8>, acc: &mut u32, held: &mut u32, width: &u32, code: u16) {
         *acc = (*acc << *width) | u32::from(code);
         *held += *width;
         while *held >= 8 {
@@ -311,7 +305,10 @@ fn assemble_tiff(mut entries: Vec<Entry>, strips: &[Vec<u8>]) -> Vec<u8> {
 /// row when `predictor` is 2, split into strips of `rows_per_strip`
 /// rows, each LZW-encoded as an independent stream. `extra` carries
 /// the out-of-vocabulary tags of the rejection probes; `compression`
-/// lands in tag 259 untouched.
+/// lands in tag 259 untouched. The eight parameters are the fixture
+/// axes of the law - each one is varied by at least one test below
+/// (the compose.rs `place_row_lines` precedent for the allow).
+#[allow(clippy::too_many_arguments)]
 fn tiff_part(
     width: u32,
     height: u32,
@@ -373,10 +370,7 @@ fn lcg_rows(width: u32, height: u32, spp: u16) -> Vec<Vec<u8>> {
         .map(|_| {
             (0..width as usize * spp as usize)
                 .map(|_| {
-                    seed = seed
-                        .wrapping_mul(1103515245)
-                        .wrapping_add(12345)
-                        & 0x7FFF_FFFF;
+                    seed = seed.wrapping_mul(1103515245).wrapping_add(12345) & 0x7FFF_FFFF;
                     ((seed >> 16) & 0xFF) as u8
                 })
                 .collect()
@@ -414,10 +408,7 @@ fn an_lzw_rgb_tiff_decodes_into_split_planes_and_places_the_extent() {
     let dir = TempDir::new("tiff-rgb");
     let rows = lcg_rows(64, 16, 3);
     let media = tiff_part(64, 16, 3, &rows, 8, 2, 5, &[]);
-    let composed = fixture(
-        &dir,
-        vec![("word/media/image1.tiff".to_string(), media)],
-    );
+    let composed = fixture(&dir, vec![("word/media/image1.tiff".to_string(), media)]);
     assert_eq!(
         composed.decision,
         FallbackDecision::Convert,
@@ -464,10 +455,7 @@ fn an_lzw_rgba_tiff_splits_the_alpha_plane() {
     let dir = TempDir::new("tiff-rgba");
     let rows = rgba_rows(6, 4);
     let media = tiff_part(6, 4, 4, &rows, 4, 2, 5, &[]);
-    let composed = fixture(
-        &dir,
-        vec![("word/media/image1.tiff".to_string(), media)],
-    );
+    let composed = fixture(&dir, vec![("word/media/image1.tiff".to_string(), media)]);
     assert_eq!(
         composed.decision,
         FallbackDecision::Convert,
@@ -526,7 +514,16 @@ fn out_of_vocabulary_tiffs_reject_honestly() {
     // anti-bomb guard on a lying header.
     let dir = TempDir::new("tiff-reject");
     let rows = rgba_rows(6, 4);
-    let tiled = tiff_part(6, 4, 4, &rows, 4, 2, 5, &[(322, 3, 1, vec![16]), (323, 3, 1, vec![16])]);
+    let tiled = tiff_part(
+        6,
+        4,
+        4,
+        &rows,
+        4,
+        2,
+        5,
+        &[(322, 3, 1, vec![16]), (323, 3, 1, vec![16])],
+    );
     let uncompressed = tiff_part(6, 4, 4, &rows, 4, 2, 1, &[]);
     let reversed_fill = tiff_part(6, 4, 4, &rows, 4, 2, 5, &[(266, 3, 1, vec![2])]);
     // A lying header claiming 65535 x 65535 RGBA (17 GB of expected
@@ -556,10 +553,7 @@ fn out_of_vocabulary_tiffs_reject_honestly() {
         ("reversed fill", reversed_fill),
         ("bomb", bomb),
     ] {
-        let composed = fixture(
-            &dir,
-            vec![(format!("word/media/{label}.tiff"), bytes)],
-        );
+        let composed = fixture(&dir, vec![(format!("word/media/{label}.tiff"), bytes)]);
         let FallbackDecision::Fallback(reasons) = composed.decision else {
             panic!("the {label} TIFF is an honest rejection, not a conversion");
         };

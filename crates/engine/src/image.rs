@@ -56,6 +56,8 @@ pub(crate) enum MediaImage {
     Pdf(Vec<u8>),
     /// A JPEG (law L-JPEG): the SOF facts plus the file verbatim.
     Jpeg(JpegImage),
+    /// A baseline LZW TIFF (law L-TIFF-LZW): the decoded planes.
+    Tiff(TiffImage),
 }
 
 /// The SOF facts of one JPEG (DOCX-NEW causa 2, law L-JPEG): the
@@ -69,6 +71,16 @@ pub(crate) struct JpegImage {
     pub(crate) data: Vec<u8>,
 }
 
+/// The facts of one baseline LZW TIFF (campaign G3, law L-TIFF-LZW):
+/// the pixel dimensions and the decoded planes - the split-plane
+/// vocabulary of the RGBA PNG channel (T28e), so the renderer and
+/// the SMask emission are shared with the PNGs.
+pub(crate) struct TiffImage {
+    pub(crate) width_px: u32,
+    pub(crate) height_px: u32,
+    pub(crate) pixels: crate::image::PngPixels,
+}
+
 /// The size guard of one embedded PDF part (law L6): the real
 /// figures are 18-365 KB; anything beyond this is not a figure.
 const MAX_PDF_BYTES: usize = 16 * 1024 * 1024;
@@ -79,12 +91,13 @@ const MAX_PDF_BYTES: usize = 16 * 1024 * 1024;
 const MAX_JPEG_BYTES: usize = 32 * 1024 * 1024;
 
 /// Reads one media part of the image channel (T31h law L1; causa 2
-/// adds the JPEG sniff): a part whose bytes start with `%PDF-` is a
-/// PDF image - validated, never re-encoded; a part starting with the
-/// SOI marker is a JPEG - the SOF facts and the verbatim bytes; the
-/// rest goes through the PNG channel. The error string names the
-/// channel and becomes the `Feature::Other` payload of the honest
-/// reason.
+/// adds the JPEG sniff, G3 adds the TIFF): a part whose bytes start
+/// with `%PDF-` is a PDF image - validated, never re-encoded; a part
+/// starting with the SOI marker is a JPEG - the SOF facts and the
+/// verbatim bytes; a part starting with the TIFF magic is a baseline
+/// LZW TIFF - decoded into the split planes; the rest goes through
+/// the PNG channel. The error string names the channel and becomes
+/// the `Feature::Other` payload of the honest reason.
 pub(crate) fn parse_media(bytes: &[u8]) -> Result<MediaImage, String> {
     if bytes.starts_with(b"%PDF-") {
         if bytes.len() > MAX_PDF_BYTES {
@@ -94,6 +107,9 @@ pub(crate) fn parse_media(bytes: &[u8]) -> Result<MediaImage, String> {
     }
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         return parse_jpeg(bytes).map(MediaImage::Jpeg);
+    }
+    if crate::tiff::is_tiff(bytes) {
+        return crate::tiff::parse_tiff(bytes).map(MediaImage::Tiff);
     }
     parse_png(bytes).map(MediaImage::Png)
 }
