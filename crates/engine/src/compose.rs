@@ -2606,6 +2606,7 @@ pub(crate) fn compose_document(
                             package,
                             &mut images,
                             &mut fallback_reasons,
+                            legacy_cellmar,
                         )?;
                         // C3b (G3): the walk pushes the lines and
                         // the layout box in parallel - the source
@@ -5280,6 +5281,9 @@ fn compose_hf_lines(
                         package,
                         images,
                         fallback_reasons,
+                        // G3 (law L-TBLIND-UNIFIED): the part's
+                        // textbox tables follow the document's gate.
+                        document.compatibility_mode.is_none_or(|mode| mode <= 14),
                     )?;
                     textboxes_pending.push((
                         rhythm_index,
@@ -10159,6 +10163,10 @@ fn compose_textbox(
     package: &Package,
     images: &mut ImageTable,
     fallback_reasons: &mut Vec<FallbackReason>,
+    // G3 (law L-TBLIND-UNIFIED): the document's legacy
+    // compatibility gate - the textbox tables follow it like the
+    // body ones.
+    legacy_cellmar: bool,
 ) -> Result<Vec<TextboxLine>, EngineError> {
     // The content box (T22f second cycle, mkt-10 geometry
     // diagnosis): the text wraps at the box width minus the VML
@@ -10240,6 +10248,9 @@ fn compose_textbox(
             Some(wrap_width_tw),
             Some(wrap_width_tw),
             None,
+            // G3 (law L-TBLIND-UNIFIED): the textbox tables follow
+            // the document's compatibility gate like the body ones.
+            legacy_cellmar,
             &mut box_tables,
             &mut cell_math,
             &mut cell_images,
