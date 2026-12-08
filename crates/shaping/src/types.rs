@@ -57,6 +57,14 @@ pub struct ShapeRun {
     /// glyph advance, spaces included (T1/T2), so the R-03 breaks
     /// see the tracked widths (T4).
     pub tracking_pt: f64,
+    /// The `w:w` text scale (G3, law L-WSCALE): an integer percent
+    /// that multiplies every HORIZONTAL advance of the run by
+    /// N/100 - spaces included, the kern and the tracking riding on
+    /// the scaled advances - while the vertical metrics (R-02) stay
+    /// at the face's natural values (the verbale's W1/W2/W3 probes:
+    /// the line pitch never moves, LibreOffice squashes only the
+    /// horizontal). 100 = no scale, the default every caller keeps.
+    pub scale_percent: u32,
 }
 
 /// A shaped paragraph (I-05): glyph advances in pt, per-run metrics,

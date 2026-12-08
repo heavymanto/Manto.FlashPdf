@@ -1175,6 +1175,17 @@ fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // G3 (law L-WSCALE): the `w:w` text scale, an
+                    // integer percent - the cascade overlays it like
+                    // the other run properties.
+                    "w:w" => {
+                        if let Some(raw) = attribute(scanner, &element, "w:val")? {
+                            if let Ok(percent) = raw.trim().parse::<u32>() {
+                                run.text_scale = Some(percent);
+                            }
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     "w:lang" => {
                         drop_one(&mut declaration.dropped, Property::Language);
                         scanner.skip_content(empty)?;

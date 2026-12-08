@@ -345,6 +345,7 @@ fn line_number_run(
         // tracking - the plain advances.
         kern: false,
         tracking_pt: 0.0,
+        scale_percent: 100,
     }])?;
     let upem = render_font.units_per_em.max(1);
     let mut glyphs = Vec::with_capacity(shaped.glyph_count());
@@ -7292,6 +7293,7 @@ impl Walk<'_> {
                         size_pt: segment_size,
                         kern: props.kern.is_some_and(|value| value > 0),
                         tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+                        scale_percent: props.text_scale.unwrap_or(100),
                     });
                     line_runs.push(LineRun {
                         font: font_index,
@@ -7303,6 +7305,7 @@ impl Walk<'_> {
                         units_per_em: table.face_metrics(font_index).units_per_em,
                         tracking_tw: props.tracking.unwrap_or(0),
                         revision,
+                        scale_percent: props.text_scale.unwrap_or(100),
                     });
                 }
                 continue;
@@ -7313,6 +7316,7 @@ impl Walk<'_> {
                 size_pt: run_size_pt,
                 kern: props.kern.is_some_and(|value| value > 0),
                 tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+                scale_percent: props.text_scale.unwrap_or(100),
             });
             line_runs.push(LineRun {
                 font: font_index,
@@ -7324,6 +7328,7 @@ impl Walk<'_> {
                 units_per_em: table.face_metrics(font_index).units_per_em,
                 tracking_tw: props.tracking.unwrap_or(0),
                 revision,
+                scale_percent: props.text_scale.unwrap_or(100),
             });
         }
         Ok((shape_runs, line_runs))
@@ -7369,6 +7374,7 @@ impl Walk<'_> {
                 // The tab leader never carries a tracked change (the
                 // runs it mirrors may; the leader itself is synthetic).
                 revision: None,
+                scale_percent: props.text_scale.unwrap_or(100),
             },
         ))
     }
@@ -7661,6 +7667,7 @@ impl Walk<'_> {
             // simplification, not a regression.
             kern: false,
             tracking_pt: 0.0,
+            scale_percent: props.text_scale.unwrap_or(100),
         }])?;
         shaped
             .break_lines(self.width_pt)
@@ -7729,6 +7736,7 @@ impl Walk<'_> {
             // no kern or tracking).
             kern: false,
             tracking_pt: 0.0,
+            scale_percent: props.text_scale.unwrap_or(100),
         }])?;
         // Every marker glyph on one line: the break has no room to
         // act on (an unbreakable prefix).
@@ -7757,6 +7765,7 @@ impl Walk<'_> {
             tracking_tw: 0,
             // The synthetic marker never carries a tracked change.
             revision: None,
+            scale_percent: props.text_scale.unwrap_or(100),
         };
         // The marker never joins the label race (fix4, declared
         // lacuna: a custom `lvlText` can carry precomposed letters,
@@ -7798,6 +7807,7 @@ impl Walk<'_> {
                 size_pt,
                 kern: false,
                 tracking_pt: 0.0,
+                scale_percent: 100,
             }])?;
             space
                 .break_lines(f64::INFINITY)
@@ -9469,6 +9479,7 @@ fn tab_segment(
             // untracked, un-kerned glyph.
             kern: false,
             tracking_pt: 0.0,
+            scale_percent: 100,
         }])?;
         let dot_line = dot
             .break_lines(f64::INFINITY)
@@ -9986,6 +9997,7 @@ fn compose_textbox(
                     size_pt,
                     kern: false,
                     tracking_pt: 0.0,
+                    scale_percent: props.text_scale.unwrap_or(100),
                 }])?;
                 let metrics = shaped
                     .break_lines(wrap_width_pt)
@@ -10036,6 +10048,7 @@ fn compose_textbox(
                     size_pt: run_size_pt,
                     kern: props.kern.is_some_and(|v| v > 0),
                     tracking_pt: props.tracking.map_or(0.0, |v| v as f64 / 20.0),
+                    scale_percent: props.text_scale.unwrap_or(100),
                 });
                 line_runs.push(LineRun {
                     font: font_index,
@@ -10047,6 +10060,7 @@ fn compose_textbox(
                     units_per_em: table.face_metrics(font_index).units_per_em,
                     tracking_tw: props.tracking.unwrap_or(0),
                     revision,
+                    scale_percent: props.text_scale.unwrap_or(100),
                 });
             }
 
@@ -10110,6 +10124,7 @@ fn compose_textbox(
                 size_pt,
                 kern: false,
                 tracking_pt: 0.0,
+                scale_percent: props.text_scale.unwrap_or(100),
             }])?;
             let metrics = shaped
                 .break_lines(wrap_width_pt)

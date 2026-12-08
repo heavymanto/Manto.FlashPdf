@@ -67,6 +67,12 @@ pub struct LineRun {
     /// the fill color of the run is the same. `None` on ordinary
     /// runs.
     pub revision: Option<pdf_out::RevisionMark>,
+    /// The `w:w` text scale percent (G3, law L-WSCALE): LibreOffice
+    /// quantizes the NATURAL advance with the emission law and
+    /// scales the result (the Tm matrix sx) - the factor multiplies
+    /// the placed advances and the pen of this run, never the law's
+    /// inputs. 100 = no scale.
+    pub scale_percent: u32,
 }
 
 /// One glyph of the line being placed.
@@ -715,6 +721,14 @@ fn place_line_law(
             } else {
                 d as f64 * size / 1000.0
             };
+            // G3 (law L-WSCALE): the `w:w` text scale - LibreOffice
+            // multiplies the law-quantized natural advance (the Tm
+            // matrix sx), the law's inputs stay natural.
+            let advance_pt = if run.scale_percent != 100 {
+                advance_pt * f64::from(run.scale_percent) / 100.0
+            } else {
+                advance_pt
+            };
             span_glyphs.push(PlacedGlyph {
                 id: glyph.id,
                 advance_pt,
@@ -746,7 +760,16 @@ fn place_line_law(
             let first = i - span_glyphs.len();
             push_span(&mut placed, line, run, origin, first, i, &mut span_glyphs);
         }
-        origin_cursor = run_origin + pen_num.div_euclid(upem) as i32 + stretch_run as i32;
+        // G3 (law L-WSCALE): the run's pen scales with the same
+        // factor as its placed advances (the matrix moves the whole
+        // run uniformly) - the next run's origin follows.
+        let pen_tw = pen_num.div_euclid(upem) as i32 + stretch_run as i32;
+        origin_cursor = run_origin
+            + if run.scale_percent != 100 {
+                (f64::from(pen_tw) * f64::from(run.scale_percent) / 100.0).round() as i32
+            } else {
+                pen_tw
+            };
     }
     placed
 }

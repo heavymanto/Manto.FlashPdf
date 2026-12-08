@@ -701,6 +701,7 @@ fn segment_lines(
             // compose) - the resolved kern/tracking reach the shaper.
             kern: props.kern.is_some_and(|value| value > 0),
             tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+            scale_percent: 100,
         });
     }
     if runs.is_empty() {
@@ -747,6 +748,7 @@ fn pilcrow_metrics(
             size_pt,
             kern: false,
             tracking_pt: 0.0,
+            scale_percent: 100,
         }])
         .unwrap_or_else(|err| panic!("{label}: pilcrow shape failed: {err}"));
     shaped

@@ -161,6 +161,8 @@ pub(crate) struct CascadeRun {
     pub caps: Option<bool>,
     /// Small caps (DOCX-NEW causa 10, law L-SMALLCAPS).
     pub small_caps: Option<bool>,
+    /// The `w:w` text scale percent (G3, law L-WSCALE).
+    pub text_scale: Option<u32>,
     /// G3 (law L-HLSZ): the exact-name "Hyperlink" character style
     /// reserves the SIZE slot - the direct `w:sz` of the run does
     /// not override the style's size (the measured LibreOffice
@@ -184,6 +186,7 @@ impl CascadeRun {
         self.kern = higher.kern.or(self.kern);
         self.caps = higher.caps.or(self.caps);
         self.small_caps = higher.small_caps.or(self.small_caps);
+        self.text_scale = higher.text_scale.or(self.text_scale);
     }
 
     /// Fold the cascade onto the direct properties of one run and
@@ -226,6 +229,7 @@ impl CascadeRun {
             kern: direct.kern.or(self.kern),
             caps: direct.caps.or(self.caps),
             small_caps: direct.small_caps.or(self.small_caps),
+            text_scale: direct.text_scale.or(self.text_scale),
         }
     }
 }

@@ -112,6 +112,12 @@ pub struct RunProps {
     /// the originally-uppercase letters and the non-letters stay at
     /// full size. The cascade OR-merges it like caps.
     pub small_caps: Option<bool>,
+    /// The `w:w` text scale (G3, law L-WSCALE): an integer percent
+    /// that scales every horizontal glyph advance of the run by
+    /// N/100 - the vertical metrics stay natural (the verbale's
+    /// W1/W2/W3 probes on LibreOffice). The cascade overlays it
+    /// like the size; the shaping consumes it.
+    pub text_scale: Option<u32>,
 }
 
 /// One piece of run content (I-02). Non-exhaustive: the parser

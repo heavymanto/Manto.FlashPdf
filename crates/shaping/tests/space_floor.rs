@@ -55,6 +55,7 @@ fn shape_one(text: &str, tracking_pt: f64) -> shaping::ShapedText {
             size_pt: SIZE_PT,
             kern: false,
             tracking_pt,
+            scale_percent: 100,
         }])
         .expect("the fixture face shapes")
 }
@@ -117,6 +118,7 @@ fn the_space_floor_moves_the_break_back() {
                 size_pt: SIZE_PT,
                 kern: false,
                 tracking_pt: 0.0,
+                scale_percent: 100,
             },
             ShapeRun {
                 text: " ".to_string(),
@@ -124,6 +126,7 @@ fn the_space_floor_moves_the_break_back() {
                 size_pt: SIZE_PT,
                 kern: false,
                 tracking_pt: -0.5,
+                scale_percent: 100,
             },
             ShapeRun {
                 text: "DD".to_string(),
@@ -131,6 +134,7 @@ fn the_space_floor_moves_the_break_back() {
                 size_pt: SIZE_PT,
                 kern: false,
                 tracking_pt: 0.0,
+                scale_percent: 100,
             },
         ])
         .expect("the fixture face shapes");

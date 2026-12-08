@@ -67,6 +67,7 @@ fn shaped(family: &str, text: &str, tracking_pt: f64) -> shaping::ShapedText {
             size_pt: SIZE_PT,
             kern: false,
             tracking_pt,
+            scale_percent: 100,
         }])
         .expect("shape must succeed on {family}")
 }

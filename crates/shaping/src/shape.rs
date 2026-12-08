@@ -285,6 +285,18 @@ impl Shaper {
                 .windows(2)
                 .any(|pair| pair[0].cluster > pair[1].cluster);
 
+            // G3 (law L-WSCALE): the `w:w` text scale multiplies
+            // every horizontal advance of the run by N/100 - the
+            // kern fold and the tracking above ride the scaled
+            // advances, the vertical metrics stay natural (the
+            // verbale's W1/W2/W3 probes: the pitch never moves).
+            if run.scale_percent != 100 {
+                let factor = f64::from(run.scale_percent) / 100.0;
+                for advance in advances.iter_mut() {
+                    *advance *= factor;
+                }
+            }
+
             for (index, info) in glyph_infos.iter().enumerate() {
                 let byte_start = run_start + info.cluster as usize;
                 // C2 (G3, stability): the glyphs of an RTL run
@@ -313,6 +325,12 @@ impl Shaper {
                 let advance_pt = advances[index];
                 let running = prefix.last().copied().unwrap_or(0.0) + advance_pt;
                 prefix.push(running);
+                // The units stay NATURAL (G3, law L-WSCALE): the
+                // /W widths and the emission per-mille law read
+                // them - LibreOffice quantizes the natural advance
+                // and scales the RESULT (the Tm matrix sx), so the
+                // factor applies downstream of the law, never to
+                // its inputs.
                 glyphs.push(Glyph {
                     run: run_info_index,
                     id: info.glyph_id,

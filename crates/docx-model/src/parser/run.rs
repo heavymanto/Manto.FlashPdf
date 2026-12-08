@@ -1153,6 +1153,17 @@ pub(crate) fn parse_rpr(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // G3 (law L-WSCALE): the `w:w` text scale, an
+                    // integer percent (ST_TextScale) that scales the
+                    // horizontal advances only.
+                    "w:w" => {
+                        if let Some(raw) = scanner.attribute(&element, "w:val")? {
+                            if let Ok(percent) = raw.trim().parse::<u32>() {
+                                run.props.text_scale = Some(percent);
+                            }
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     // T12e (I-02 amendment, 13 Nov 2026): pair
                     // kerning. The raw value survives so an explicit
                     // zero can override a style declaration; the

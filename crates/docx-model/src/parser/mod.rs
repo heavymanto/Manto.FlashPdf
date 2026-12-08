@@ -174,7 +174,7 @@ const RPR_UNREPRESENTED_ELEMENTS: &[&str] = &[
     "w:strike",
     "w:dstrike",
     "w:position",
-    "w:w",
+    // G3 (law L-WSCALE): `w:w` is the text scale, parsed above.
     "w:em",
     "w:fitText",
     "w:shd",

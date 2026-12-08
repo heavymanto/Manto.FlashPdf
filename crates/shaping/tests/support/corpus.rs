@@ -257,6 +257,7 @@ fn shape_chunk_list(
             // slice while the raster gate measures the new one.
             kern: props.kern.is_some_and(|value| value > 0),
             tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
+            scale_percent: 100,
         });
     }
     runs

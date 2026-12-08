@@ -37,6 +37,7 @@ fn unparseable_face_bytes_fail_with_the_typed_error() {
         size_pt: 11.0,
         kern: false,
         tracking_pt: 0.0,
+        scale_percent: 100,
     }];
     let error = shaper.shape(&runs).unwrap_err();
     assert!(

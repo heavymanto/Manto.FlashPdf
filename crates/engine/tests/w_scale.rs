@@ -97,7 +97,9 @@ fn broken_paragraph(rpr_extra: &str) -> String {
 
 /// Composes `body` (raw paragraph XML) on the A4 fixture page.
 fn compose_body(dir: &TempDir, body: &str) -> engine::Composed {
-    let spec = DocxSpec::a4(&[]).with_extra_body(body).with_styles(&styles());
+    let spec = DocxSpec::a4(&[])
+        .with_extra_body(body)
+        .with_styles(&styles());
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
@@ -164,7 +166,11 @@ fn horizontal_scale_leaves_the_line_pitch_alone() {
             .map(|line| line.baseline_tw.get())
             .collect()
     };
-    assert_eq!(baselines(&scaled).len(), 2, "the hard break makes two lines");
+    assert_eq!(
+        baselines(&scaled).len(),
+        2,
+        "the hard break makes two lines"
+    );
     assert_eq!(
         baselines(&scaled),
         baselines(&natural),
