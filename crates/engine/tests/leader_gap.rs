@@ -112,7 +112,14 @@ fn frac_face() -> FaceSpec {
 }
 
 /// 'aaaa' TAB 'bbbb' with a right/dot stop, on a page of `page_w` tw.
-fn leader_line(dir: &TempDir, page_w: i32, pos: i32, rpr: &str, face_file: &str, face: FaceSpec) -> Vec<pdf_out::PlacedRun> {
+fn leader_line(
+    dir: &TempDir,
+    page_w: i32,
+    pos: i32,
+    rpr: &str,
+    face_file: &str,
+    face: FaceSpec,
+) -> Vec<pdf_out::PlacedRun> {
     dir.write(face_file, &ttf(&face));
     let tabs = format!(r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="{pos}"/></w:tabs>"#);
     let body = format!(

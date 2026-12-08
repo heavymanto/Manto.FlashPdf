@@ -75,6 +75,17 @@ use crate::math::ComposedMath;
 /// byte-identical).
 const CELL_MATH_ROOM_FLOOR_TW: i32 = 290;
 
+/// The dot-leader fill offset (T25 fill law refined by L-LEADGAP, G3
+/// campaign): LibreOffice keeps the leader's last-dot-to-post gap
+/// within `(c - 1, c + 1]` per-mille per dot - the kern is
+/// `ceil(d - c)` below the plateau and `ceil(d - c) - 1` above it,
+/// with `d` the even-fill pitch minus the floored natural advance.
+/// Measured on ~2700 leader lines across ten faces (Calibri/Carlito
+/// compress below, Arial/Times/Cambria hold the plateau, the G3 TOC
+/// docs stretch; `TMP\g3\leadgap\`), pinned to three decimals by the
+/// 750-row Calibri sweep (fit interval [0.577, 0.578)).
+const LEADER_FILL_OFFSET_PM: f64 = 0.578;
+
 /// Builds the glyph-to-Unicode map (I-07 `to_unicode`) from the
 /// shaper clusters: one entry per glyph id - a ligature covers one
 /// or more characters, a decomposition shares its cluster and
@@ -10081,7 +10092,14 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
 ///   distance in whole twips and `g` the dot pitch floored to whole
 ///   twips - integer products only, never float division against
 ///   the exact pitch (a fractional pitch like 55.44 tw makes the
-///   float floor drop the dot LO draws);
+///   float floor drop the dot LO draws). The fill law (L-LEADGAP,
+///   G3, `TMP\g3\leadgap\`): the pitch is an integer per-mille of
+///   the run size relative to the floored natural advance, with a
+///   kern that keeps the last-dot-to-post gap within
+///   `(LEADER_FILL_OFFSET_PM - 1, LEADER_FILL_OFFSET_PM + 1]`
+///   per-mille per dot - a two-wide plateau holds the natural
+///   floored pitch, compression below, stretch above (see
+///   [`LEADER_FILL_OFFSET_PM`]);
 /// - a pen past post_start - or past every stop - degenerates to a
 ///   ZERO advance: no leader, the post glued right after the pre
 ///   ink (it may overflow past the stop);
@@ -10367,19 +10385,36 @@ fn tab_segment(
                     0
                 };
                 if stop.leader == Some(docx_model::TabLeader::Dots) && n > 0 {
-                    // The fill law (sondas 10y/10z/10z2): the dots
-                    // do not advance the natural pitch - the span is
-                    // filled evenly, quantized to whole per-mille of
-                    // the run size. Compresses below the natural
-                    // advance (250 pm against Calibri's 252.44) and
-                    // stretches above it (the 18 pt rows reach
-                    // 253). The +-1 pm residual scatter on ~8% of
-                    // the sweep rows is a declared lacuna (safe
-                    // sign, never short); n in [48, 147] validated,
-                    // smaller counts have zero instances in corpus
-                    // and campaign.
+                    // The fill law (T25 sonde 10y/10z/10z2, refined by
+                    // L-LEADGAP on the G3 TOC docs): the dots advance
+                    // an integer per-mille of the run size relative to
+                    // the floored natural width W_int - the kern s
+                    // keeps the last-dot-to-post gap within
+                    // (c - 1, c + 1] per-mille per dot (c = 0.578, the
+                    // measured plateau offset): a two-per-mille plateau
+                    // holds the natural floored pitch, compression
+                    // below it (the Calibri TOCs measure s = -1/-2),
+                    // stretch above it (the G3 TOC fonts, gap up to
+                    // ~1.6 pt). The T25 round fill closed the gap to
+                    // ~0.1 pt and crossed pdftotext's space threshold
+                    // against LibreOffice on every TOC-heavy doc.
                     let size_pt = tab_line_run.size_pt;
-                    let pitch_pm = ((w_tw as f64 - 2.0) * 50.0 / (size_pt * n as f64)).round();
+                    // The floored natural width W_int in per-mille,
+                    // from the integer font units - never from the
+                    // float advance (252 units at 11 pt floor to
+                    // 251.999...9 and drop a per-mille; the T25
+                    // count-law lesson applied to the fill).
+                    let w_int = f64::from(glyph_width_units(
+                        dot_data.advance_units,
+                        tab_line_run.units_per_em,
+                    ));
+                    let d = w_tw as f64 * 50.0 / (size_pt * n as f64) - w_int;
+                    let u = d - LEADER_FILL_OFFSET_PM;
+                    let mut kern = u.ceil();
+                    if u > 0.0 {
+                        kern -= 1.0;
+                    }
+                    let pitch_pm = w_int + kern;
                     let fill_pt = pitch_pm * size_pt / 1000.0;
                     let leader_run = composed.runs.len();
                     composed.runs.push(tab_line_run);
