@@ -48,6 +48,7 @@ fn mark_face() -> FaceSpec {
         subfamily: "Bold".to_string(),
         ..FaceSpec::probe()
     };
+    face.hhea = (1000, -300, 0);
     face = face.with_glyph('1', 500);
     face.with_glyph('.', 250)
 }

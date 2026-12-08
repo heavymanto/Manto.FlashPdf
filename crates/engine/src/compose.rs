@@ -8436,7 +8436,20 @@ impl Walk<'_> {
                 None => return Ok(None),
             }
         };
-        let props = self.styles.resolve_run(self.paragraph, &Run::default());
+        // G3 (law L-MARKER-CHAIN, `TMP\g3\diag-render\verbale.md`
+        // legge L5 - the T28i/T28m joint amendment): when the level
+        // declares no rPr, the marker inherits from the paragraph
+        // MARK chain - `w:pPr/w:rPr` > the paragraph style >
+        // docDefaults, the same chain as the pilcrow (T28m M1: the
+        // mark run feeds the resolution, not the bare default). The
+        // L5-223 probe: the mark's Arial + bold renders the marker
+        // "1." as Arial-BoldMT; the L1-013 probe: the mark's sz 22
+        // renders the Symbol bullet at 11.0 (we fell to the default,
+        // ignoring the direct pPr/rPr).
+        let props = self.styles.resolve_run(
+            self.paragraph,
+            &self.paragraph.mark.clone().unwrap_or_default(),
+        );
         // T28i laws B2/B3: the level's rPr overrides the marker's
         // family and size; the paragraph default chain answers
         // whatever it leaves open (the runs never count - probe3).
