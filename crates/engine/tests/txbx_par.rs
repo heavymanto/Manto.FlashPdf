@@ -167,10 +167,7 @@ fn b_ind_right_narrows_the_wrap() {
     let words = "HHHHHHHHHHHHHHHHH HHHHHHHHHHHHHHHHH";
     let body = format!(r#"<w:r><w:t>{words}</w:t></w:r>"#);
 
-    let control = compose_box(
-        "txbxpar-right-none",
-        &narrow(r#"<w:pPr></w:pPr>"#, &body),
-    );
+    let control = compose_box("txbxpar-right-none", &narrow(r#"<w:pPr></w:pPr>"#, &body));
     assert_eq!(
         control.len(),
         1,
@@ -208,13 +205,8 @@ fn c_declared_left_stops_anchor_the_posts() {
 
     // The ind control: a 434 tw left indent moves the pre's pen but
     // not the stops.
-    let indented = format!(
-        r#"<w:pPr><w:ind w:left="434"/><w:tabs><w:tab w:val="left" w:pos="1721"/><w:tab w:val="left" w:pos="3462"/></w:tabs></w:pPr>"#
-    );
-    let run_origins = compose_box(
-        "txbxpar-stops-ind",
-        &carrier(&indented, runs),
-    );
+    const INDENTED: &str = r#"<w:pPr><w:ind w:left="434"/><w:tabs><w:tab w:val="left" w:pos="1721"/><w:tab w:val="left" w:pos="3462"/></w:tabs></w:pPr>"#;
+    let run_origins = compose_box("txbxpar-stops-ind", &carrier(INDENTED, runs));
     assert_eq!(
         run_origins,
         vec![vec![434, 1721, 3462]],

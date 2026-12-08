@@ -10291,13 +10291,24 @@ fn compose_textbox(
     Ok(composed_lines)
 }
 
-/// Composes one textbox paragraph (T22f, extracted verbatim from the
-/// old `compose_textbox` loop by the L-TXBX-TBL blocks walk): the
-/// segment/shape/step laws stay the textbox's own, the box-relative
-/// baseline rides the T12d run-offset channel. The table-exit anchor
+/// Composes one textbox paragraph (T22f; L-TXBX-PAR, G3 fila A): a
+/// thin wrapper around the BODY's own composition machine - the
+/// T28l cell pattern. The resolved thread (R-05: the direct `w:ind`
+/// and the style cascade's), the first-line box, the run resolution
+/// and the tab-stop vocabulary (the declared stops, the T30e default
+/// grid) all read the body's laws; the vertical seat stays the box's
+/// own (the first baseline at the top inset, the T22f step law, the
+/// simplified inter-block advance) and the box-relative baseline
+/// rides the T12d run-offset channel. The table-exit anchor
 /// (L-TXBX-TBL): the first line after a table block anchors at the
 /// table bottom plus its own ascent; the running flow bottom feeds
 /// the next table's top anchor.
+///
+/// Declared lacunae (the verbale's A4 half and the pre-existing
+/// simplifications): the numbering MARKER does not render (the level
+/// geometry still threads through `resolve_paragraph`, T16b); an
+/// inline image or a math zone keeps its honest skip; the inter-block
+/// advance stays the simplified one-line step.
 // The signature carries the box state the blocks walk shares with
 // the paragraph law (the `compose_cell_blocks` precedent: bundling
 // would hide the geometry the tests pin one by one).
@@ -10316,25 +10327,92 @@ fn compose_textbox_paragraph(
     more_blocks: bool,
     composed_lines: &mut Vec<TextboxLine>,
 ) -> Result<(), EngineError> {
-    use crate::align::LineRun;
     use shaping::ShapeRun;
 
-    // Split paragraph into segments (hard breaks, etc.)
-    let segment_list = segments_with(para, None, None, false);
-
-    // For textboxes, we don't have style cascade - use direct formatting only
-    let alignment = para.props.alignment.unwrap_or_default();
-
-    // Compute thread for this paragraph (no indents for textbox paragraphs)
-    let thread = Thread {
-        left_tw: 0,
-        width_tw: wrap_width_tw,
-        width_pt: wrap_width_pt,
-        first: None,
+    // L-TXBX-PAR (G3, fila A of `TMP/g3/diag-hftxbx/verbale.md`):
+    // the paragraph composes with the body's own machine - the
+    // T28l cell pattern. The resolved thread (R-05: the direct
+    // `w:ind` AND the style cascade's, the verbale's A1), the
+    // first-line box and the tab vocabulary (A2/A3) read the same
+    // laws the body walk reads; only the vertical seat stays the
+    // box's own (the T22f step law and the simplified inter-block
+    // advance below).
+    let resolved = styles.resolve_paragraph(para);
+    let thread = thread(&resolved, wrap_width_tw, wrap_width_pt);
+    // The numbering discriminator mirrors the cell (I-08 T18a): an
+    // effective numbering owns the first line. The marker itself
+    // does not render in a textbox - a declared lacuna (the law's
+    // A4 half, the verbale's L5-170 pin); the level geometry still
+    // threads through `resolve_paragraph` (T16b).
+    let numbered = resolved
+        .numbering
+        .filter(|numbering| numbering.num_id != 0)
+        .and_then(|numbering| styles.numbering_instance(numbering.num_id))
+        .is_some();
+    let first_box = if numbered { None } else { thread.first.clone() };
+    let walk = Walk {
+        paragraph: para,
+        styles,
+        shaper,
+        store,
+        alignment: resolved.alignment.unwrap_or_default(),
+        box_left_tw: thread.left_tw,
+        box_width_tw: thread.width_tw,
+        width_pt: thread.width_pt,
+        justify_compression: false,
+        cond_run: Default::default(),
     };
 
-    // Process each segment
-    for segment in segment_list.iter() {
+    // The stop vocabulary of the paragraph (T18c/T28x-e): its
+    // declared right and left stops, resolved direct-plus-style.
+    // T30e: a paragraph with tabs and NO declared stop reads the
+    // DEFAULT grid - a left stop every 720 tw (the verbale's A3,
+    // the v5-notab mutant), measured from the content border like
+    // every stop.
+    let right_stops: Vec<TabStop> = resolved
+        .tabs
+        .iter()
+        .filter(|stop| stop.alignment == TabAlignment::Right)
+        .copied()
+        .collect();
+    let mut left_stops: Vec<TabStop> = resolved
+        .tabs
+        .iter()
+        .filter(|stop| stop.alignment == TabAlignment::Left)
+        .copied()
+        .collect();
+    let has_tabs = para.runs.iter().any(|run| {
+        run.content
+            .iter()
+            .any(|content| matches!(content, RunContent::Tab))
+    });
+    if has_tabs && resolved.tabs.is_empty() {
+        left_stops = (1..)
+            .map(|k| k * 720)
+            .take_while(|pos| *pos <= wrap_width_tw + 720)
+            .map(|pos| TabStop {
+                position: Twips::new(pos),
+                alignment: TabAlignment::Left,
+                leader: None,
+            })
+            .collect();
+    }
+    // T30e: the tabs_flow flag of the segmentation - the paragraph
+    // that takes the tab path keeps its images in the chunks.
+    let tabs_flow = has_tabs && (!right_stops.is_empty() || !left_stops.is_empty());
+    // Split paragraph into segments (hard breaks, etc.)
+    let segment_list = segments_with(para, None, None, tabs_flow);
+
+    // The step law of the box (T22f second cycle, R-02/I-05): the
+    // resolved spacing of the content paragraph - the auto multiple
+    // folds from the docDefaults pPrDefault like the body paragraphs
+    // (the mkt-10 carrier steps 276/240 x single = 14.80 pt, not the
+    // bare single). The chain spans the whole paragraph: a unit a
+    // hard break opens starts a fresh line (T18b, the body law - the
+    // reduced path overlapped them).
+    let rule = line_rule(resolved.line_spacing);
+    let mut prev_metrics: Option<LineMetrics> = None;
+    for (number, segment) in segment_list.iter().enumerate() {
         if let Some(_image_ref) = &segment.image {
             // Inline image in textbox - not supported in MVP
             continue;
@@ -10345,19 +10423,16 @@ fn compose_textbox_paragraph(
             continue;
         }
 
-        // Collect text chunks from this segment
-        let chunks: Vec<_> = segment
-            .chunks
-            .iter()
-            .filter(|c| !c.text.is_empty())
-            .cloned()
-            .collect();
-        if chunks.is_empty() && !segment.closes_page && !segment.after_page_break {
+        // The visible chunks of the segment (a tab chunk carries no
+        // text - it rides the tab path below).
+        let has_visible = segment.chunks.iter().any(|chunk| !chunk.text.is_empty());
+        let has_tab_chunks = segment.chunks.iter().any(|chunk| chunk.tab);
+        if !has_visible && !has_tab_chunks && !segment.closes_page && !segment.after_page_break {
             // Empty segment - skip unless it's a hard break
             continue;
         }
 
-        if chunks.is_empty() {
+        if !has_visible && !has_tab_chunks {
             // Hard break or page break - advance baseline
             // Use default line metrics for the step
             let props = styles.resolve_run(para, &Run::default());
@@ -10391,106 +10466,68 @@ fn compose_textbox_paragraph(
             continue;
         }
 
-        // Shape runs for this segment
-        let mut shape_runs = Vec::new();
-        let mut line_runs = Vec::new();
-        for chunk in &chunks {
-            let props = styles.resolve_run(para, chunk.run);
-            let family = props.font_family.clone().ok_or_else(|| {
-                EngineError::Incoherent(
-                    "a resolved run carries no font family (docDefaults, R-01)".to_string(),
-                )
-            })?;
-            // C1 (G3, L5-205): the last-resort size when the
-            // whole cascade declares none - 10 pt, the LibreOffice
-            // default measured on the golden (the main walk's own
-            // fallback, compose.rs 6605, reads the same).
-            let size_pt = props.font_size.map_or(10.0, |s| s.to_points());
-            let (face, font_index) = table.select(
-                store,
-                &family,
-                props.bold.unwrap_or(false),
-                props.italic.unwrap_or(false),
-            )?;
-            let placement = props.vert_align.map(|kind| {
-                let metrics = table.face_metrics(font_index);
-                vert_align_run(size_pt, metrics.hhea, metrics.units_per_em, kind)
-            });
-            let run_size_pt = placement.map_or(size_pt, |p| p.size_pt);
-            // Causa 19: a tracked-change run inside a textbox
-            // paints in the mark color too (the palette index
-            // rides the Revision itself).
-            let revision = chunk.run.revision.map(revision_mark);
-            shape_runs.push(ShapeRun {
-                text: chunk.text.clone(),
-                face,
-                size_pt: run_size_pt,
-                kern: props.kern.is_some_and(|v| v > 0),
-                tracking_pt: props.tracking.map_or(0.0, |v| v as f64 / 20.0),
-                scale_percent: props.text_scale.unwrap_or(100),
-            });
-            line_runs.push(LineRun {
-                font: font_index,
-                size_pt: run_size_pt,
-                color: revision.map_or(fill_color(props.color), |mark| mark.color),
-                underline: props.underline.is_some(),
-                highlight: highlight_color(props.highlight),
-                baseline_offset_tw: placement.map_or(0, |p| p.baseline_offset_tw),
-                units_per_em: table.face_metrics(font_index).units_per_em,
-                tracking_tw: props.tracking.unwrap_or(0),
-                revision,
-                scale_percent: props.text_scale.unwrap_or(100),
-            });
-        }
-
-        if shape_runs.is_empty() {
-            continue;
-        }
-
-        // Shape and break
-        let shaped = shaper.shape(&shape_runs)?;
-        let broken = shaped.break_lines(wrap_width_pt);
+        // T18c: a segment carrying tabs in a paragraph that owns
+        // stops takes the tab path (the note-chunk and ptab
+        // exclusions mirror the body); every other segment mirrors
+        // its tabs as spaces.
+        let takes_tab_path = has_tab_chunks
+            && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
+            && (!right_stops.is_empty() || !left_stops.is_empty())
+            && segment.chunks.iter().all(|chunk| chunk.note.is_none());
+        let pairs = if takes_tab_path {
+            // The stops measure from the CONTENT BORDER of the box
+            // (the verbale's A2: the wrap origin is the content
+            // origin and the paragraph's own `w:ind` never shifts
+            // it) - the body's `margin_left_tw` parameter is 0
+            // here, every coordinate stays content-relative like
+            // the `TextboxLine` contract.
+            tab_segment(
+                &walk,
+                0,
+                &right_stops,
+                &left_stops,
+                &segment.chunks,
+                number,
+                first_box.as_ref(),
+                thread.left_tw,
+                thread.width_tw,
+                table,
+            )?
+        } else {
+            let mirrored = mirror_tabs(&segment.chunks);
+            compose_segment(&walk, &mirrored, number, first_box.as_ref(), table)?
+        };
 
         // The table-exit anchor (L-TXBX-TBL): the first line
         // after a table block anchors at the table bottom plus
         // its own ascent (the body's exit law); the paragraphs
         // of a table-free box never enter here.
         if let Some(bottom) = table_bottom.take()
-            && let Some(first) = broken.first()
+            && let Some((flow, _)) = pairs.first()
         {
-            *current_baseline_tw = bottom + ascent_tw(&first.metrics);
+            *current_baseline_tw = bottom + ascent_tw(&flow.metrics);
+            prev_metrics = None;
         }
-
-        // The step law of the box (T22f second cycle, R-02/I-05):
-        // the resolved spacing of the content paragraph - the
-        // auto multiple folds from the docDefaults pPrDefault
-        // like the body paragraphs (the mkt-10 carrier steps
-        // 276/240 x single = 14.80 pt, not the bare single).
-        let rule = line_rule(styles.resolve_paragraph(para).line_spacing);
-        let mut prev_metrics: Option<&LineMetrics> = None;
-        for broken_line in broken.iter() {
+        for (flow, mut placed) in pairs {
             if let Some(prev) = prev_metrics {
-                *current_baseline_tw += line_advance_tw(prev, &broken_line.metrics, &rule);
+                *current_baseline_tw += line_advance_tw(&prev, &flow.metrics, &rule);
             }
-            let composed = place_textbox_line(
-                &thread,
-                alignment,
-                &shaped,
-                broken_line,
-                &line_runs,
-                *current_baseline_tw,
-                0,
-                table,
-            )?;
-            prev_metrics = Some(&broken_line.metrics);
-            // The paragraph lines share the content box (the
-            // table's cell lines carry their own, L-TXBX-TBL).
+            // The box-relative baseline rides the T12d run-offset
+            // channel, ADDITIVE - a vert-align run keeps its own
+            // offset (the table-branch law).
+            for run in &mut placed.runs {
+                run.baseline_offset_tw += *current_baseline_tw;
+            }
+            // The line's box is its own thread box (the first
+            // line's firstLine/hanging box included) - the table's
+            // cell lines carry their own, L-TXBX-TBL.
             composed_lines.push(TextboxLine {
-                line: composed,
-                box_left_tw: 0,
-                box_width_tw: wrap_width_tw,
+                line: placed,
+                box_left_tw: flow.box_left_tw,
+                box_width_tw: flow.box_width_tw.max(1),
             });
-            *flow_bottom_tw = *current_baseline_tw + descent_tw(&broken_line.metrics);
+            *flow_bottom_tw = *current_baseline_tw + descent_tw(&flow.metrics);
+            prev_metrics = Some(flow.metrics);
         }
     }
 
@@ -10530,59 +10567,4 @@ fn compose_textbox_paragraph(
     }
 
     Ok(())
-}
-
-/// Place a single broken line inside a textbox (T22f): the glyphs
-/// are collected like the body lines and the `w:jc` law is left to
-/// `place_line` at assemble time (the box is the justify box). The
-/// line's baseline inside the box (top-down, twips) travels on the
-/// T12d run-offset channel - the assemble reads it back as the
-/// `RenderLine` baseline; the emission consumes it once.
-#[allow(clippy::too_many_arguments)]
-fn place_textbox_line(
-    _thread: &Thread,
-    alignment: docx_model::Alignment,
-    shaped: &shaping::ShapedText,
-    broken_line: &shaping::Line,
-    line_runs: &[LineRun],
-    baseline_tw: i32,
-    _paragraph_index: usize,
-    table: &mut FontTable,
-) -> Result<ComposedLine, EngineError> {
-    use crate::align::ComposedLine;
-
-    let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, line_runs, table)?;
-
-    // The composed width: the plain sum of the advances (pt at the
-    // run sizes) - the same law `Line::width_pt` follows on the
-    // body path.
-    let composed_width_pt = glyphs.iter().map(|glyph| glyph.advance_pt).sum();
-
-    let runs = line_runs
-        .iter()
-        .map(|run| LineRun {
-            baseline_offset_tw: baseline_tw,
-            ..run.clone()
-        })
-        .collect();
-
-    let composed = ComposedLine {
-        alignment,
-        // No justify stretch inside a textbox (the carrier lines
-        // are centered or left; a justified box is a declared
-        // simplification).
-        last_line: true,
-        marker: None,
-        // No tab anchors: the box thread has no stops.
-        anchors: Vec::new(),
-        runs,
-        glyphs,
-        actual,
-        uses,
-        images: Vec::new(),
-        math: Vec::new(),
-        width_pt: composed_width_pt,
-    };
-
-    Ok(composed)
 }
