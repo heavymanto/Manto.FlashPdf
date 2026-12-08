@@ -265,6 +265,7 @@ fn table_in_multicolumn_section_threads_in_the_current_column() {
             tr_height: None,
             tbl_header: false,
             border_top_tw: 10,
+            own_border_top_tw: 10,
             border_bottom_tw: 10,
             margin_top_tw: 0,
             margin_bottom_tw: 0,

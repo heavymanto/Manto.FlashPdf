@@ -217,7 +217,8 @@ fn atleast_floor_reads_the_own_top_filetto() {
         "the nil-top row anchors its line one boundary bt below the top"
     );
     assert!(
-        !page.lines
+        !page
+            .lines
             .iter()
             .any(|l| l.baseline_tw.get() == grid[1] + 176),
         "the anchor never reads the own (nil) top"
@@ -308,7 +309,9 @@ fn hf_atleast_floor_reads_the_own_top() {
         row("nil", "bb", Some(600), None),
         row("single", "cc", None, None),
     );
-    let spec = DocxSpec::a4(&["Corpo"]).with_styles(&styles()).with_header(&header);
+    let spec = DocxSpec::a4(&["Corpo"])
+        .with_styles(&styles())
+        .with_header(&header);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
@@ -324,11 +327,7 @@ fn hf_atleast_floor_reads_the_own_top() {
             // box (~830); the body paragraph starts at the text
             // left (722, pgMar 720 + the 2-tw emission calibration)
             // - the x filter keeps the part table lines only.
-            .filter(|l| {
-                l.runs
-                    .first()
-                    .is_some_and(|r| r.x_tw.get() >= 800)
-            })
+            .filter(|l| l.runs.first().is_some_and(|r| r.x_tw.get() >= 800))
             .map(|l| l.baseline_tw.get())
             .collect();
         v.sort_unstable();

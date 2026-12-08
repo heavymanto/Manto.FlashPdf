@@ -1761,10 +1761,24 @@ pub struct ComposedTableRow {
     pub tr_height: Option<docx_model::TrHeight>,
     /// Header-row flag (`w:tblHeader`, T28c laws L5/L6).
     pub tbl_header: bool,
-    /// The row's top filetto (T28k laws L3/L4): the max of the
-    /// table side its position faces and the row's resolved cell
-    /// tops - the box, the anchors and the fit all read it.
+    /// The row's top filetto (T28k laws L3/L4): the boundary
+    /// aggregate - the max of the table side its position faces, the
+    /// row's resolved cell tops and the shared-edge conflict with
+    /// the row above's bottoms. The anchors and the fit read it.
     pub border_top_tw: i32,
+    /// The row's OWN top filetto (L-EMPTYROW-H, G3): the max of the
+    /// table side the row faces and its resolved cell tops WITHOUT
+    /// the shared-edge conflict with the row above's bottoms - a
+    /// `nil` own top is 0. The atLeast declared box reads THIS term
+    /// (`own + m_top + max(stack, H) + m_bot`), not the boundary:
+    /// the real L3-066 rows (top nil, bottom single sz4, trHeight
+    /// 300) pitch at 300 in the golden master, 310 under the
+    /// boundary reading (the black-box bisect
+    /// `TMP\g3\engine-laws\sonda-emptyrow-bisect.txt`, mutant m4).
+    /// Equals `border_top_tw` whenever the row's own top is at
+    /// least as thick as the row above's bottom (the symmetric
+    /// fixtures and the DOCK-ADV acts - the T28c reconciliation).
+    pub own_border_top_tw: i32,
     /// The row's effective bottom band (T28s-bis stadio 2b): the
     /// max of the table side the row faces (`bottom` for the last
     /// row, `insideH` otherwise) and the cells' direct
@@ -4785,15 +4799,18 @@ fn flatten_hf_table(
                     content_bottom.max(*baseline + descent_tw(&eff) + para.spacing_after_tw.max(0));
             }
         }
-        // The declared row box (T28c laws L1-L3): atLeast inflates
-        // around the stack, exact pins the whole row.
+        // The declared row box (T28c laws L1-L3 + L-EMPTYROW-H): the
+        // atLeast floor reads the row's OWN top filetto (a `nil`
+        // own top drops out - the L3-066 pitch law), exact pins the
+        // whole row.
         let declared_box = row.tr_height.and_then(|tr| match tr.rule {
             docx_model::HeightRule::Auto => None,
             docx_model::HeightRule::Exact => Some(tr.val.get()),
             docx_model::HeightRule::AtLeast => {
                 let h = tr.val.get();
                 Some(
-                    bt + row.margin_top_tw
+                    row.own_border_top_tw
+                        + row.margin_top_tw
                         + (content_bottom - content_top).max(h)
                         + row.margin_bottom_tw,
                 )
@@ -4822,7 +4839,7 @@ fn flatten_hf_table(
             }
         }
         let centering_box = match declared_box {
-            Some(box_h) => box_h - bt - row.margin_top_tw - row.margin_bottom_tw,
+            Some(box_h) => box_h - row.own_border_top_tw - row.margin_top_tw - row.margin_bottom_tw,
             None => stack_only_bottom - content_top,
         };
         for (ci, cell) in row.cells.iter().enumerate() {
@@ -6125,24 +6142,30 @@ fn compose_table(
             tr_height: row.tr_height,
             tbl_header: row.tbl_header,
             border_top_tw: 0,
+            own_border_top_tw: 0,
             border_bottom_tw: 0,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
         });
     }
-    // T28k laws L3/L4/L6: the per-row aggregates - the top filetto
-    // is the max of the table side the row faces and the row's
-    // boundary resolutions (for the rows below the first, the
-    // conflict with the row above's bottoms - the int_above_single
-    // probe); the margins are the max of the table values and the
-    // cells' declared `w:tcMar` sides.
-    let mut aggregates: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
+    // T28k laws L3/L4/L6 + L-EMPTYROW-H: the per-row aggregates -
+    // the top filetto is the max of the table side the row faces and
+    // the row's boundary resolutions (for the rows below the first,
+    // the conflict with the row above's bottoms - the
+    // int_above_single probe); the OWN top drops that conflict (a
+    // `nil` own top is 0) and feeds the atLeast declared box; the
+    // margins are the max of the table values and the cells'
+    // declared `w:tcMar` sides.
+    let mut aggregates: Vec<(i32, i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
     for (ri, row) in rows.iter().enumerate() {
         // C5c-bis: the boundary filetti computed before the cell
         // loop - the row's top reads its own boundary, the bottom
         // the next one (the departing condition's bottom owning
         // it, `nil` suppressing).
         let mut border_top_tw = side_border_tw(&boundaries[ri]);
+        // L-EMPTYROW-H: the own top starts from the same table
+        // side but never merges the row above's bottoms.
+        let mut own_border_top_tw = side_border_tw(&boundaries[ri]);
         // T28s-bis stadio 2b: the row's effective bottom band - the
         // table side the row faces (`bottom` for the last row,
         // `insideH` otherwise) max the cells' direct bottoms. The
@@ -6153,6 +6176,7 @@ fn compose_table(
         let mut column = 0usize;
         for cell in &row.cells {
             let end = (column + cell.span.max(1) as usize).min(table.grid.len());
+            own_border_top_tw = own_border_top_tw.max(side_border_tw(&cell.borders.top));
             let top = if ri == 0 {
                 cell.borders.top.clone()
             } else {
@@ -6187,13 +6211,21 @@ fn compose_table(
                 margin_bottom = margin_bottom.max(bottom.get());
             }
         }
-        aggregates.push((border_top_tw, border_bottom_tw, margin_top, margin_bottom));
+        aggregates.push((
+            border_top_tw,
+            own_border_top_tw,
+            border_bottom_tw,
+            margin_top,
+            margin_bottom,
+        ));
     }
     // A row with content carries the margins, an all-continue row
     // stays at zero (the region belongs to its restart row).
     for (ri, row) in rows.iter_mut().enumerate() {
-        let (border_top_tw, border_bottom_tw, margin_top, margin_bottom) = aggregates[ri];
+        let (border_top_tw, own_border_top_tw, border_bottom_tw, margin_top, margin_bottom) =
+            aggregates[ri];
         row.border_top_tw = border_top_tw;
+        row.own_border_top_tw = own_border_top_tw;
         row.border_bottom_tw = border_bottom_tw;
         row.margin_top_tw = margin_top;
         row.margin_bottom_tw = margin_bottom;
@@ -6321,6 +6353,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 tr_height: row.tr_height,
                 tbl_header: row.tbl_header,
                 border_top_tw: row.border_top_tw,
+                own_border_top_tw: row.own_border_top_tw,
                 border_bottom_tw: row.border_bottom_tw,
                 margin_top_tw: row.margin_top_tw,
                 margin_bottom_tw: row.margin_bottom_tw,

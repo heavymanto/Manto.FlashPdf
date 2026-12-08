@@ -1334,21 +1334,23 @@ fn header_run_len(table: &TableFlow) -> usize {
     if run == table.rows.len() { 0 } else { run }
 }
 
-/// The inflated box height of a declared row (T28c laws L1-L4):
-/// `bt + max(stack, H)` under atLeast (law L1; below the stack the
-/// box degenerates to the natural one, law L2), exactly `H` under
-/// exact (law L3). `None` without a declaration and under `auto`
-/// (the value is ignored, ECMA-376 - verbale lacuna 1). The
-/// atLeast stack comes from a dry run of the placement at an
-/// unlimited bottom, from the same cursor start and content top
-/// the real placement uses.
+/// The inflated box height of a declared row (T28c laws L1-L4 +
+/// L-EMPTYROW-H): `own + m_top + max(stack, H) + m_bot` under
+/// atLeast (law L1; the OWN top filetto, without the shared-edge
+/// conflict with the row above - a `nil` own top is 0, the L3-066
+/// pitch law; below the stack the box degenerates to the natural
+/// one, law L2), exactly `H` under exact (law L3). `None` without a
+/// declaration and under `auto` (the value is ignored, ECMA-376 -
+/// verbale lacuna 1). The atLeast stack comes from a dry run of the
+/// placement at an unlimited bottom, from the same cursor start and
+/// content top the real placement uses.
 fn declared_box_tw(
     tables: &[TableFlow],
     ti: usize,
     ri: usize,
     left_tw: i32,
     content_top: i32,
-    bt: i32,
+    own_bt: i32,
 ) -> Option<i32> {
     let tr = tables[ti].rows[ri].tr_height?;
     match tr.rule {
@@ -1373,7 +1375,8 @@ fn declared_box_tw(
             // top below the filetto, the bottom below the stack
             // (per row now, the aggregate of the cells).
             Some(
-                bt + tables[ti].rows[ri].margin_top_tw
+                own_bt
+                    + tables[ti].rows[ri].margin_top_tw
                     + (dry.content_bottom - content_top).max(h)
                     + tables[ti].rows[ri].margin_bottom_tw,
             )
@@ -3893,9 +3896,18 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // keeps the line-granular law (the split
                     // predates the declaration, verbale lacuna 3);
                     // a fresh page places the box regardless (the
-                    // progress rule).
+                    // progress rule). L-EMPTYROW-H: the box's top
+                    // term is the row's OWN filetto, not the
+                    // boundary `bt`.
                     let declared_box = if resume.is_none() || header_copy {
-                        declared_box_tw(&doc.tables, ti, active, left_tw, content_top, bt)
+                        declared_box_tw(
+                            &doc.tables,
+                            ti,
+                            active,
+                            left_tw,
+                            content_top,
+                            table.rows[active].own_border_top_tw,
+                        )
                     } else {
                         None
                     };
@@ -4056,11 +4068,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // T28c laws L1/L3: a declared height
                             // inflates the completed row's box -
                             // the content bottom the next row
-                            // anchors below (`b + bt + max(stack,
-                            // H)` under atLeast, `b + H` under
-                            // exact); the placed lines keep their
-                            // natural anchors (top-anchored, law
-                            // L1; overflow painted, law L3).
+                            // anchors below (`b + own +
+                            // m_top + max(stack, H) + m_bot` under
+                            // atLeast (L-EMPTYROW-H: the OWN top),
+                            // `b + H` under exact); the placed
+                            // lines keep their natural anchors
+                            // (top-anchored, law L1; overflow
+                            // painted, law L3).
                             let content_bottom = match declared_box {
                                 Some(box_h) => b + box_h,
                                 // T28j law L5: the completed row's
@@ -4078,11 +4092,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // and the margins, the natural stack
                             // height without the bottom margin (the
                             // margins never enter the centering
-                            // arithmetic, probe4).
+                            // arithmetic, probe4). L-EMPTYROW-H: the
+                            // filetto subtracted is the OWN top (the
+                            // arithmetic coherence with the box; the
+                            // nil-top vAlign variant sits at the
+                            // sonda's noise floor, declared lacuna).
                             let centering_box = match declared_box {
                                 Some(box_h) => {
                                     box_h
-                                        - bt
+                                        - table.rows[active].own_border_top_tw
                                         - table.rows[active].margin_top_tw
                                         - table.rows[active].margin_bottom_tw
                                 }

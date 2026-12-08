@@ -97,6 +97,7 @@ fn row_after(after: i32) -> TableRowFlow {
         tr_height: None,
         tbl_header: false,
         border_top_tw: 10,
+        own_border_top_tw: 10,
         border_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
