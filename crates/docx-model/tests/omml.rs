@@ -331,6 +331,46 @@ fn delim_sepchr_is_honored_and_suppressible() {
 }
 
 #[test]
+fn double_struck_run_parses_into_the_typed_tree() {
+    // L-SCR-DOUBLESTRUCK (G3 math laws, verbale
+    // `TMP\g3\diag-math\verbale.md` legge 4): the run's `m:rPr`
+    // declares `m:scr m:val="double-struck"` - the ONE script LibreOffice
+    // maps at the character level ('Z' -> U+2124, the p3-scr probe:
+    // 15 combinations render the base letter, only ℤ maps). The
+    // literal text stays verbatim; the engine owns the mapping.
+    let document = parse_body(
+        r#"<w:p><m:oMath><m:r><m:rPr><m:scr m:val="double-struck"/><m:sty m:val="p"/></m:rPr><m:t>Z</m:t></m:r></m:oMath></w:p>"#,
+    );
+    let expected = MathZone {
+        nodes: vec![MathNode::DoubleStruckRun("Z".to_owned())],
+        unsupported: Vec::new(),
+        display_jc: None,
+    };
+    assert_eq!(body_zones(&document).len(), 1);
+    assert_eq!(body_zones(&document)[0], &expected);
+}
+
+#[test]
+fn the_other_scripts_parse_as_plain_runs() {
+    // The measured inertia: script, fraktur, sans-serif and
+    // monospace never map (the base letter in both engines) - the
+    // plain TextRun, the already-ours behavior.
+    for scr in ["script", "fraktur", "sans-serif", "monospace"] {
+        let document = parse_body(&format!(
+            r#"<w:p><m:oMath><m:r><m:rPr><m:scr m:val="{}"/></m:rPr><m:t>Z</m:t></m:r></m:oMath></w:p>"#,
+            scr
+        ));
+        let expected = MathZone {
+            nodes: vec![MathNode::TextRun("Z".to_owned())],
+            unsupported: Vec::new(),
+            display_jc: None,
+        };
+        assert_eq!(body_zones(&document).len(), 1);
+        assert_eq!(body_zones(&document)[0], &expected, "the {scr} run");
+    }
+}
+
+#[test]
 fn nary_zone_parses_into_the_typed_tree() {
     // T29 (m:nary, 245 instances on the papers): the `m:naryPr/m:chr`
     // operator (the integral by default), the `m:sub`/`m:sup` limits
