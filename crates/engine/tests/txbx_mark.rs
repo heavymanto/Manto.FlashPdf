@@ -100,7 +100,9 @@ fn carrier(content: &str) -> String {
     let head = r##"<w:p><w:r><w:pict><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>"##;
     let shape = r##"<v:shape id="mrpTextBox1" type="#_x0000_t202" style="position:absolute;margin-left:0;margin-top:0;width:264.6pt;height:100pt;z-index:10;mso-position-horizontal-relative:text" fillcolor="#f2f2f2" stroked="f">"##;
     let open = r##"<v:textbox inset="0,0,0,0">"##;
-    format!("{head}{shape}{open}<w:txbxContent>{content}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>")
+    format!(
+        "{head}{shape}{open}<w:txbxContent>{content}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"
+    )
 }
 
 /// One numbered textbox paragraph (level 0, numId 10) with a probe
@@ -151,10 +153,7 @@ fn decimal_marker_renders_in_the_hanging_zone() {
     // numbering pen at the level left (the implicit L-NUMTAB stop:
     // the marker's 165 tw tail stays inside the first 709 tw grid
     // cell past `left`), 720 + 2 = 722.
-    let composed = compose(
-        "txbxmark-decimal",
-        &carrier(&numbered_para("voce uno")),
-    );
+    let composed = compose("txbxmark-decimal", &carrier(&numbered_para("voce uno")));
     let boxes = &composed.document.pages[0].textboxes;
     assert_eq!(boxes.len(), 1, "the textbox reaches the render document");
     let lines = &boxes[0].lines;
@@ -187,7 +186,7 @@ fn textbox_counters_are_local_not_shared_with_the_body() {
         &format!(
             "{}{}",
             numbered_para("voce corpo"),
-            &carrier(&(numbered_para("voce uno") + &numbered_para("voce due")))
+            carrier(&(numbered_para("voce uno") + &numbered_para("voce due")))
         ),
     );
     // The control: the body's own marker counted "1.".

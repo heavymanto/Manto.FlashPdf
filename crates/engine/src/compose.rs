@@ -2652,6 +2652,7 @@ pub(crate) fn compose_document(
                             &mut images,
                             &mut fallback_reasons,
                             legacy_cellmar,
+                            document.default_tab_stop,
                         )?;
                         // C3b (G3): the walk pushes the lines and
                         // the layout box in parallel - the source
@@ -5509,6 +5510,7 @@ fn compose_hf_lines(
                         // G3 (law L-TBLIND-UNIFIED): the part's
                         // textbox tables follow the document's gate.
                         document.compatibility_mode.is_none_or(|mode| mode <= 14),
+                        document.default_tab_stop,
                     )?;
                     textboxes_pending.push((
                         rhythm_index,
@@ -10699,6 +10701,9 @@ fn compose_textbox(
     // compatibility gate - the textbox tables follow it like the
     // body ones.
     legacy_cellmar: bool,
+    // L-TXBX-MARK (G3): the document's default tab stop - the
+    // numbering pen law (L-NUMTAB) reads it like the body walk's.
+    default_tab_stop: Option<u32>,
 ) -> Result<Vec<TextboxLine>, EngineError> {
     // The content box (T22f second cycle, mkt-10 geometry
     // diagnosis): the text wraps at the box width minus the VML
@@ -10723,6 +10728,23 @@ fn compose_textbox(
     let mut table_bottom: Option<i32> = None;
     let block_count = textbox.blocks.len();
 
+    // L-TXBX-MARK (G3, the A4 lacuna L-TXBX-PAR declared): the
+    // BOX's own numbering services - one local counter map per
+    // textbox (the part precedent: a box's sequences never join the
+    // body's document-wide counters, declared unmeasured on the
+    // golden), shared by the box's paragraphs AND its tables. The
+    // default tab stop arrives from the document (the body's L-NUMTAB
+    // law reads the same value).
+    let mut box_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
+    let mut box_resets: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
+    let mut box_numbering = CellNumbering {
+        counters: &mut box_counters,
+        fired_resets: &mut box_resets,
+        reasons: Vec::new(),
+        location: "textbox".to_string(),
+        default_tab_stop,
+    };
+
     for (block_index, block) in textbox.blocks.iter().enumerate() {
         // G3 (law L-TXBX-TBL): the table block composes with the
         // body's own machine (the part-table precedent, law
@@ -10745,7 +10767,12 @@ fn compose_textbox(
                     &mut table_bottom,
                     block_index + 1 < block_count,
                     &mut composed_lines,
+                    &mut box_numbering,
                 )?;
+                // L-TXBX-MARK: the honest reasons of the box's
+                // paragraphs surface once composed (the table branch
+                // drains the same shared service below).
+                fallback_reasons.append(&mut box_numbering.reasons);
                 continue;
             }
             // The enum is non-exhaustive (I-02 style): a future
@@ -10753,24 +10780,22 @@ fn compose_textbox(
             _ => continue,
         };
         let mut box_tables: Vec<ComposedTable> = Vec::new();
-        // L-CELLMARK (G3): the numbering service of the textbox's
-        // tables - a LOCAL counter map (the part precedent; the
-        // textbox tables never share the body's document-wide
-        // counters, an unmeasured path declared). The default tab
-        // stop reads the metric fallback (no document here).
-        let mut box_counters: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
-        let mut box_resets: std::collections::HashSet<(u32, u32)> =
-            std::collections::HashSet::new();
-        let mut box_numbering = CellNumbering {
-            counters: &mut box_counters,
-            fired_resets: &mut box_resets,
-            reasons: Vec::new(),
-            location: "textbox".to_string(),
-            default_tab_stop: None,
-        };
         // T31c mirror: the math the cell composition could not
         // resolve keeps its honest reason, once per name.
         let mut cell_math: Vec<String> = Vec::new();
+        // L-TXBX-MARK: the table composes on the SAME box map - a
+        // short-lived view over the hoisted counters (the invariant
+        // `&mut` fields of `CellNumbering` would otherwise pin the
+        // walk's region for the whole box, the two-lifetime lesson
+        // of `CellContext`). The view's own reasons drain per
+        // table, the `part` precedent.
+        let mut table_numbering = CellNumbering {
+            counters: &mut *box_numbering.counters,
+            fired_resets: &mut *box_numbering.fired_resets,
+            reasons: Vec::new(),
+            location: "textbox".to_string(),
+            default_tab_stop,
+        };
         // T31o mirror: the cell-image services - the interning joins
         // the caller's XObject table, the rejections surface once.
         let mut cell_images = CellImages {
@@ -10801,13 +10826,13 @@ fn compose_textbox(
             &mut box_tables,
             &mut cell_math,
             &mut cell_images,
-            &mut box_numbering,
+            &mut table_numbering,
         )?;
         for math_name in cell_math {
             push_reason_once(fallback_reasons, Feature::Math(math_name), "textbox");
         }
         fallback_reasons.append(&mut cell_images.reasons);
-        fallback_reasons.append(&mut box_numbering.reasons);
+        fallback_reasons.append(&mut table_numbering.reasons);
         let Some(index) = index else {
             // A gridless table composes nothing: the honest
             // `Feature::Table` reason at the textbox location (the
@@ -10853,11 +10878,12 @@ fn compose_textbox(
 /// table bottom plus its own ascent; the running flow bottom feeds
 /// the next table's top anchor.
 ///
-/// Declared lacunae (the verbale's A4 half and the pre-existing
-/// simplifications): the numbering MARKER does not render (the level
-/// geometry still threads through `resolve_paragraph`, T16b); an
-/// inline image or a math zone keeps its honest skip; the inter-block
-/// advance stays the simplified one-line step.
+/// Declared lacunae (the pre-existing simplifications): an inline
+/// image or a math zone keeps its honest skip; the inter-block
+/// advance stays the simplified one-line step. L-TXBX-MARK (G3)
+/// closed the verbale's A4 half: the numbering marker now renders
+/// through the body's own T16c/T28i machinery (the L-CELLMARK
+/// precedent), on the box's local counters.
 // The signature carries the box state the blocks walk shares with
 // the paragraph law (the `compose_cell_blocks` precedent: bundling
 // would hide the geometry the tests pin one by one).
@@ -10875,6 +10901,9 @@ fn compose_textbox_paragraph(
     table_bottom: &mut Option<i32>,
     more_blocks: bool,
     composed_lines: &mut Vec<TextboxLine>,
+    // L-TXBX-MARK (G3): the box's own numbering service - the local
+    // counters and the honest reasons (the part precedent).
+    numbering: &mut CellNumbering<'_>,
 ) -> Result<(), EngineError> {
     use shaping::ShapeRun;
 
@@ -10889,16 +10918,13 @@ fn compose_textbox_paragraph(
     let resolved = styles.resolve_paragraph(para);
     let thread = thread(&resolved, wrap_width_tw, wrap_width_pt);
     // The numbering discriminator mirrors the cell (I-08 T18a): an
-    // effective numbering owns the first line. The marker itself
-    // does not render in a textbox - a declared lacuna (the law's
-    // A4 half, the verbale's L5-170 pin); the level geometry still
+    // effective numbering owns the first line. The level geometry
     // threads through `resolve_paragraph` (T16b).
     let numbered = resolved
         .numbering
         .filter(|numbering| numbering.num_id != 0)
         .and_then(|numbering| styles.numbering_instance(numbering.num_id))
         .is_some();
-    let first_box = if numbered { None } else { thread.first.clone() };
     let walk = Walk {
         paragraph: para,
         styles,
@@ -10910,6 +10936,146 @@ fn compose_textbox_paragraph(
         width_pt: thread.width_pt,
         justify_compression: false,
         cond_run: Default::default(),
+    };
+
+    // L-TXBX-MARK (G3, the A4 half of L-TXBX-PAR): the numbering of
+    // this box paragraph - the counter update and the marker of its
+    // first line, the body walk's T16c/T28i machinery mirrored
+    // verbatim (the cell precedent L-CELLMARK). The counters are the
+    // BOX's own (the part precedent, declared unmeasured on the
+    // golden): a fresh map per textbox, the body's document-wide
+    // sequence never leaks in. A DECIMAL (or letter/roman) level
+    // counts; a BULLET level renders its literal lvlText; everything
+    // else - any other format, an empty bullet lvlText, a level the
+    // abstract does not define - keeps the honest reason at the
+    // textbox's location. A dangling numId (T12f) touches nothing
+    // here.
+    let mut marker: Option<MarkerRun> = None;
+    // The synthetic first-line box of the numbered paragraph (the
+    // tab pen, L-NUMTAB mirrored) and the marker's x in walk
+    // coordinates.
+    let mut numbering_first: Option<FirstLineBox> = None;
+    let mut marker_x_tw: i32 = 0;
+    let mut numbering_suffix = NumberSuffix::Tab;
+    if let Some(num) = resolved.numbering.filter(|n| n.num_id != 0)
+        && let Some(instance) = styles.numbering_instance(num.num_id)
+    {
+        let ilvl = num.level;
+        let format = instance.levels.get(&ilvl).map(|level| &level.num_fmt);
+        let counts = format.is_some_and(NumberingFormat::is_counter);
+        let bullet = matches!(format, Some(NumberingFormat::Bullet))
+            && instance
+                .levels
+                .get(&ilvl)
+                .is_some_and(|level| !level.lvl_text.is_empty());
+        let literal = matches!(format, Some(NumberingFormat::Literal));
+        if counts || bullet || literal {
+            let level = &instance.levels[&ilvl];
+            // Law L-SHAREDCOUNTER on the box's own map: the counters
+            // live on the abstract, the box's paragraphs continue
+            // one sequence; a startOverride resets it at its numId's
+            // first use of the level.
+            let counters = numbering.counters.entry(instance.abstract_id).or_default();
+            if let Some(reset) = instance.start_overrides.get(&ilvl)
+                && !numbering.fired_resets.contains(&(num.num_id, ilvl))
+            {
+                counters.insert(ilvl, *reset);
+                numbering.fired_resets.insert((num.num_id, ilvl));
+            }
+            let value = match counters.get(&ilvl) {
+                Some(value) => *value,
+                None => *instance.start_overrides.get(&ilvl).unwrap_or(&level.start),
+            };
+            marker = walk.marker(instance, ilvl, value, counters, table)?;
+            numbering_suffix = level.suffix;
+            if counts {
+                // Use-then-increment, the shallower paragraph
+                // resets the deeper levels (law L2).
+                counters.insert(ilvl, value + 1);
+                counters.retain(|&lvl, _| lvl <= ilvl);
+            }
+            if marker.is_none() {
+                // The level text references a level the instance
+                // does not define (or shapes to nothing): honest.
+                push_reason_once(
+                    &mut numbering.reasons,
+                    Feature::Other("numbering: marker".to_string()),
+                    &numbering.location,
+                );
+            }
+        } else {
+            let name = match format {
+                Some(NumberingFormat::Bullet) => "bullet".to_string(),
+                Some(NumberingFormat::Other(raw)) => raw.clone(),
+                _ => "none".to_string(),
+            };
+            push_reason_once(
+                &mut numbering.reasons,
+                Feature::Other(format!("numbering: {name}")),
+                &numbering.location,
+            );
+        }
+    }
+    // L-NUMTAB mirrored (the body law, thread-relative coordinates -
+    // the wrap origin is the box's content border): the tab pen of
+    // the numbered first line - where the text after the marker
+    // starts and what it wraps against. The pen is the FIRST STOP
+    // past the marker's pen end: the implicit stop at `left` when
+    // the marker fits its zone, else the first stop of the default
+    // grid `k * defaultTabStop` (the document's declaration, the
+    // 709 tw LibreOffice metric fallback when absent). `w:suff`
+    // decides the separator (the body law).
+    if let Some(marker) = &marker {
+        let left = thread.left_tw;
+        marker_x_tw = left + marker.x_offset_tw;
+        let advance: i32 = marker
+            .glyphs
+            .iter()
+            .map(|glyph| round_twips(glyph.advance_pt))
+            .sum();
+        let marker_end = marker_x_tw + advance;
+        let dts = numbering.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32;
+        let pen = match numbering_suffix {
+            NumberSuffix::Space => marker_end + marker.space_tw,
+            NumberSuffix::Nothing => marker_end,
+            NumberSuffix::Tab => {
+                // A firstLine level has NO implicit stop (the marker
+                // zone IS the first line); a hanging level keeps the
+                // implicit stop at `left` while the pen stays inside
+                // the first grid cell past it (the body law, the
+                // goldens L2-16/L4-69/ai-06).
+                if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
+                    let k = (marker_end + dts - 1) / dts;
+                    k.max(1) * dts
+                } else {
+                    let cell = (left / dts + 1) * dts;
+                    if marker_end < cell {
+                        left
+                    } else {
+                        let k = (marker_end + dts - 1) / dts;
+                        k.max(1) * dts
+                    }
+                }
+            }
+        };
+        // The pen never leaves the thread box (the body law,
+        // declared edge, zero measured instances).
+        let pen = pen.clamp(left, left + thread.width_tw);
+        let first_width_tw = thread.width_tw - (pen - left);
+        numbering_first = Some(FirstLineBox {
+            left_tw: pen,
+            width_tw: first_width_tw,
+            width_pt: first_width_tw as f64 / 20.0,
+        });
+    }
+    // T18a (I-08 amendment) mirrored: the numbered paragraph takes
+    // the synthetic pen box when its marker composed, the resolved
+    // first-line box otherwise (a dangling numId keeps the T12f
+    // behavior).
+    let first_box = if numbered {
+        numbering_first
+    } else {
+        thread.first.clone()
     };
 
     // The stop vocabulary of the paragraph (T18c/T28x-e): its
@@ -11057,7 +11223,18 @@ fn compose_textbox_paragraph(
             *current_baseline_tw = bottom + ascent_tw(&flow.metrics);
             prev_metrics = None;
         }
-        for (flow, mut placed) in pairs {
+        for (mut flow, mut placed) in pairs {
+            // L-TXBX-MARK: the marker belongs to the paragraph's
+            // first line (T16c), whatever segment produced it - the
+            // T28v metrics merge (the marker is a real run on the
+            // line it leads) and the x rebase onto the receiving
+            // line's box (the synthetic numbering box carries the
+            // tab pen), mirrored from the body walk.
+            if let Some(mut marker) = marker.take() {
+                flow.metrics = merge_metrics(flow.metrics, marker.marker_metrics);
+                marker.x_offset_tw = marker_x_tw - flow.box_left_tw;
+                placed.marker = Some(marker);
+            }
             if let Some(prev) = prev_metrics {
                 *current_baseline_tw += line_advance_tw(&prev, &flow.metrics, &rule);
             }
