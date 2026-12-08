@@ -128,6 +128,32 @@ pub fn fill_color(color: Option<Color>) -> pdf_out::Color {
     }
 }
 
+/// G3 (law L-AUTOCONTRAST, `TMP\g3\diag-c2\verbale.md` §2.3): whether
+/// a cell background color is DARK - the cell whose effective
+/// background passes this test renders its `auto`-colored runs WHITE.
+/// The decision reads the gamma-corrected relative luminance
+/// Y = 0.2126 R + 0.7152 G + 0.0722 B over the linearized sRGB
+/// channels, measured black-box on LO 26.2.6.3
+/// (`TMP\g3\autocontrast\probe_threshold*.py`): the gray flip sits
+/// between 9E9E9E (Y = 0.3419, white text) and 9F9F9F (Y = 0.3467,
+/// black text), so the threshold is the bracket midpoint 0.3443. The
+/// no-gamma weighted mean is falsified by 00FF00 (L = 149.7, below
+/// the gray flip, yet black text) and the plain mean by the
+/// primaries - only the gamma-corrected form fits all 13 samples.
+fn background_is_dark(color: Color) -> bool {
+    /// One sRGB channel linearized (the WCAG transfer function).
+    fn linear(channel: u8) -> f64 {
+        let c = f64::from(channel) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let y = 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b);
+    y <= 0.3443
+}
+
 /// The highlight fill of a run (T23): the resolved palette color of
 /// `w:highlight` mapped to the unit range; `None` leaves the run
 /// unhighlighted.
@@ -2413,6 +2439,7 @@ pub(crate) fn compose_document(
                 justify_compression: resolved.alignment == Some(Alignment::Justify)
                     && document.compatibility_mode.is_some_and(|mode| mode >= 15),
                 cond_run: Default::default(),
+                dark_cell: false,
             };
 
             // T16c/T28i: the numbering of this paragraph - the
@@ -4658,6 +4685,7 @@ fn compose_note_flow(
             width_pt: thread.width_pt,
             justify_compression: false,
             cond_run: Default::default(),
+            dark_cell: false,
         };
 
         let mut flow_lines: Vec<LineFlow> = Vec::new();
@@ -5569,6 +5597,7 @@ fn compose_hf_lines(
             width_pt: thread.width_pt,
             justify_compression: false,
             cond_run: Default::default(),
+            dark_cell: false,
         };
 
         // T27b: a math zone in a part does not compose (the T27a
@@ -6288,6 +6317,12 @@ struct CellContext<'a, 'i, 'c> {
     /// precedent: the context borrows the service ('i) for one
     /// composition while the service itself borrows the walk ('c).
     numbering: &'i mut CellNumbering<'c>,
+    /// G3 (law L-AUTOCONTRAST): this cell's EFFECTIVE background is
+    /// dark - its own solid/fill shading or the table-style band the
+    /// caller resolved with the render's own precedence
+    /// (`solid_shd.or(shd).or(band)`). The cell walk inverts its
+    /// `auto`-colored runs to white.
+    dark_cell: bool,
 }
 
 /// Composes one table (T17c, laws from the passo 0 black-box
@@ -6624,6 +6659,15 @@ fn compose_table<'w>(
                 if col_cond.color.is_some() {
                     cond_run.color = col_cond.color;
                 }
+                // G3 (law L-AUTOCONTRAST): the effective background
+                // the render fills - the same precedence the cell's
+                // `shd` field carries below - decides the dark-cell
+                // inversion of the `auto` runs.
+                let dark_cell = cell
+                    .solid_shd
+                    .or(cell.shd)
+                    .or(band_shd)
+                    .is_some_and(background_is_dark);
                 let (paragraphs, blocks) = compose_cell_blocks(
                     table,
                     cell,
@@ -6644,6 +6688,8 @@ fn compose_table<'w>(
                         // the context into the nested compositions.
                         legacy_cellmar,
                         numbering,
+                        // G3 (law L-AUTOCONTRAST).
+                        dark_cell,
                     },
                     section,
                     start_tw,
@@ -7210,6 +7256,9 @@ fn compose_cell_paragraph(
         width_pt: thread.width_pt,
         justify_compression: false,
         cond_run: ctx.cond_run.clone(),
+        // G3 (law L-AUTOCONTRAST): the dark-cell flag rides the walk
+        // - the effective background the caller resolved.
+        dark_cell: ctx.dark_cell,
     };
 
     let fonts = &mut *ctx.fonts;
@@ -7947,6 +7996,12 @@ struct Walk<'a> {
     /// conditions). All-empty on every non-cell paragraph - the
     /// ordinary resolution. `Copy`, no extra lifetime.
     cond_run: docx_styles::TableCondProps,
+    /// G3 (law L-AUTOCONTRAST): this paragraph sits in a table cell
+    /// whose EFFECTIVE background is dark (the cell's own solid/fill
+    /// shading or the table-style band, resolved by the caller) - an
+    /// `auto`-colored run (a `None` through the whole cascade) fills
+    /// WHITE here. `false` on every non-cell paragraph.
+    dark_cell: bool,
 }
 
 /// L-PALETTE (DOCX-NEW causa 19): the tracked-change mark of a run -
@@ -8012,6 +8067,27 @@ impl Walk<'_> {
             shaping::K_JUSTIFY_COMPRESSION
         } else {
             0.0
+        }
+    }
+
+    /// G3 (law L-AUTOCONTRAST): the fill of one run of this
+    /// paragraph - the ordinary [`fill_color`] with the dark-cell
+    /// inversion: a run whose color is `auto` through the whole
+    /// cascade (`None`, the Word default) fills WHITE when the
+    /// effective cell background is dark. An explicit color never
+    /// inverts (the verbale's v2 probe: explicit black on black stays
+    /// black). Every Walk consumption of the run color reads this -
+    /// the text runs, the small-caps segments, the tab leader and
+    /// the numbering marker: one law, one predicate.
+    fn run_fill(&self, props: &RunProps) -> pdf_out::Color {
+        if props.color.is_none() && self.dark_cell {
+            pdf_out::Color {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+            }
+        } else {
+            fill_color(props.color)
         }
     }
 
@@ -8118,7 +8194,7 @@ impl Walk<'_> {
                     line_runs.push(LineRun {
                         font: font_index,
                         size_pt: segment_size,
-                        color: revision.map_or(fill_color(props.color), |mark| mark.color),
+                        color: revision.map_or(self.run_fill(&props), |mark| mark.color),
                         underline: props.underline.is_some(),
                         highlight: highlight_color(props.highlight),
                         baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
@@ -8148,7 +8224,7 @@ impl Walk<'_> {
             line_runs.push(LineRun {
                 font: font_index,
                 size_pt: run_size_pt,
-                color: revision.map_or(fill_color(props.color), |mark| mark.color),
+                color: revision.map_or(self.run_fill(&props), |mark| mark.color),
                 underline: props.underline.is_some(),
                 highlight: highlight_color(props.highlight),
                 baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
@@ -8193,7 +8269,7 @@ impl Walk<'_> {
             LineRun {
                 font: font_index,
                 size_pt: run_size_pt,
-                color: fill_color(props.color),
+                color: self.run_fill(&props),
                 underline: props.underline.is_some(),
                 highlight: highlight_color(props.highlight),
                 baseline_offset_tw: placement.map_or(0, |placed| placed.baseline_offset_tw),
@@ -8621,7 +8697,7 @@ impl Walk<'_> {
         let marker_run = LineRun {
             font: font_index,
             size_pt,
-            color: fill_color(props.color),
+            color: self.run_fill(&props),
             underline: false,
             // Declared simplification (T23): the numbering marker
             // never highlights - no corpus or campaign carrier, the
@@ -11112,6 +11188,7 @@ fn compose_textbox_paragraph(
         width_pt: thread.width_pt,
         justify_compression: false,
         cond_run: Default::default(),
+        dark_cell: false,
     };
 
     // L-TXBX-MARK (G3, the A4 half of L-TXBX-PAR): the numbering of
