@@ -453,6 +453,12 @@ fn compose_table(
         section,
         border_bottom_tw,
         left_offset_tw: resolution.indent.map(|tw| tw.get()).unwrap_or(0) - first_left,
+        // L-EXIT-bis: the document-default single (the corpus
+        // resolves Calibri 11 -> 2355/2048 em -> 253 tw), the same
+        // S the production cascade feeds. Inert on this corpus:
+        // every corpus cell resolves auto <= 240, so the exit
+        // lead is 0 whatever S reads (census 0/128).
+        exit_single_tw: 253,
         grid: table.grid.iter().map(|tw| tw.get()).collect(),
         rows,
         nested: None,
