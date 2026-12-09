@@ -184,7 +184,6 @@ fn paragraph_autospacing_absent_is_none() {
     assert_eq!(props.after_autospacing, None);
 }
 
-
 #[test]
 fn paragraph_without_flags_has_nothing_set() {
     let document = parse_body(r#"<w:p/>"#);

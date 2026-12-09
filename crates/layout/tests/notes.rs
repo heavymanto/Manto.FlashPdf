@@ -96,6 +96,8 @@ fn lines(count: usize) -> Vec<LineFlow> {
 /// control on (the paginate.rs fixture).
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -117,6 +119,8 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 /// need clean geometric splits, no retreats.
 fn para_widow_off(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         widow_control: false,
         ..para(lines)
     }
@@ -126,6 +130,8 @@ fn para_widow_off(lines: Vec<LineFlow>) -> ParagraphFlow {
 /// configurable `after` (the between-notes spacing of law L5).
 fn note_para(lines: Vec<LineFlow>, after_tw: i32) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         spacing_after_tw: after_tw,
         ..para(lines)
     }

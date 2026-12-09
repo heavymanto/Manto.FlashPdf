@@ -91,6 +91,8 @@ fn lines(count: usize) -> Vec<LineFlow> {
 /// A paragraph of section 0 with the given keep flags.
 fn para(lines: Vec<LineFlow>, keep_next: bool, keep_lines: bool) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,

@@ -87,6 +87,8 @@ fn lines(metrics: LineMetrics, count: usize) -> Vec<LineFlow> {
 /// (R-12 D5 default on).
 fn para_rule(lines: Vec<LineFlow>, rule: LineRule) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -193,6 +195,8 @@ fn document_start_before_composes_with_box_ascent() {
     // 1000 + 240 + 224 = 1464 (composed model, declared gap of the
     // errata: the probe anchors carry no `before`).
     let pages = run(&document(vec![ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         spacing_before_tw: 240,
         ..para_rule(lines(body(), 1), exact_280())
     }]));
@@ -258,10 +262,14 @@ fn boundary_exact_spacing_max_is_unchanged() {
     // the sum; the font law would give 300 + 300 = 600 -> 1824).
     let doc = document(vec![
         ParagraphFlow {
+            after_autospacing: false,
+            before_autospacing: false,
             spacing_after_tw: 300,
             ..para_rule(lines(body(), 1), exact_280())
         },
         ParagraphFlow {
+            after_autospacing: false,
+            before_autospacing: false,
             spacing_before_tw: 100,
             ..para(lines(body(), 1))
         },
@@ -279,6 +287,8 @@ fn fit_test_uses_box_descent() {
     // the geometric break moves the line - page 2 anchors it at
     // 1000 + 560 = 1560 again.
     let paragraphs = vec![ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         widow_control: false,
         ..para_rule(lines(body(), 2), exact_700())
     }];

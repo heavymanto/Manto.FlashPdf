@@ -100,6 +100,19 @@ pub struct ParagraphProps {
     /// of 11 Nov 2026): feeds the paragraph-boundary step (R-04
     /// section 4.1 errata). `None` = inherit from the style chain.
     pub border_bottom: Option<BorderBottom>,
+    /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
+    /// verbale-passo0.md`): `w:beforeAutospacing` declared on this
+    /// paragraph's `w:spacing`. `Some` means PRESENT - the value is
+    /// inert for the list boundary (LibreOffice ignores it: "0"
+    /// activates the auto mode too, matrix auto0-both == auto1-both)
+    /// and is carried for the record (the ="1" HTML constant is the
+    /// declared L-AUTOSPACE follow-up). In the auto mode the term
+    /// drops at a same-list boundary and keeps its declared value
+    /// elsewhere.
+    pub before_autospacing: Option<bool>,
+    /// `w:afterAutospacing`, same contract as
+    /// [`ParagraphProps::before_autospacing`].
+    pub after_autospacing: Option<bool>,
 }
 
 /// Horizontal alignment (I-02 minor enum, decision 6).
