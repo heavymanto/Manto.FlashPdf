@@ -166,16 +166,25 @@ impl ShapedText {
                     continue;
                 }
                 let carrier = at - 1;
-                if carrier <= start {
+                if carrier < start {
                     continue;
                 }
-                let piece = self.prefix[carrier] - self.prefix[start];
+                // L-SPACERUN-HANG: the same retreat as the choice
+                // below - the run ending at the opportunity hangs,
+                // so a consumable run always counts as a fitting
+                // space (a punctuation division never competes
+                // with it).
+                let mut hang_end = carrier;
+                while hang_end > start && self.is_space_glyph(hang_end - 1) {
+                    hang_end -= 1;
+                }
+                let piece = self.prefix[hang_end] - self.prefix[start];
                 let budget = self.space_budget(
                     &opportunities,
                     index,
                     start,
                     start_byte,
-                    carrier,
+                    hang_end,
                     width_pt,
                     compression,
                 );
@@ -261,11 +270,24 @@ impl ShapedText {
                     break;
                 } else {
                     // A space break is always eligible when it fits
-                    // (R-03 par. 4.2) - but never an empty line.
-                    if carrier <= start {
-                        continue;
+                    // (R-03 par. 4.2). L-SPACERUN-HANG (G3, the
+                    // L4-145 header cells): the whole run of spaces
+                    // ending at this opportunity HANGS - excluded
+                    // from the piece (the fit) and from the line
+                    // (text, width, positioning). For the single
+                    // breaking space the retreat below is the
+                    // identity: that space was already excluded by
+                    // construction (R-03, "the breaking space is
+                    // not counted"). A run that opens the line
+                    // (hang piece empty) is still a legal break -
+                    // the loop after the choice consumes it without
+                    // emitting a line (the measured leading-run
+                    // law).
+                    let mut hang_end = carrier;
+                    while hang_end > start && self.is_space_glyph(hang_end - 1) {
+                        hang_end -= 1;
                     }
-                    let piece = self.prefix[carrier] - self.prefix[start];
+                    let piece = self.prefix[hang_end] - self.prefix[start];
                     // T28x-e + MODE-15 (the errata): a justified
                     // piece may lean on the compression budget of
                     // its own spaces - the quarter cap, halved
@@ -276,7 +298,7 @@ impl ShapedText {
                         index,
                         start,
                         start_byte,
-                        carrier,
+                        hang_end,
                         width_pt,
                         compression,
                     );
@@ -284,7 +306,7 @@ impl ShapedText {
                         continue;
                     }
                     let next = self.first_glyph_at_or_after(opportunity.pos);
-                    chosen = Some((carrier, next, BreakKind::Space, piece > width_pt));
+                    chosen = Some((hang_end, next, BreakKind::Space, piece > width_pt));
                     break;
                 }
             }
@@ -301,6 +323,14 @@ impl ShapedText {
                     (end, end, BreakKind::EmergencyCut, false)
                 }
             };
+            // L-SPACERUN-HANG: a run that opens the line is consumed
+            // whole - no empty line is emitted, the paragraph starts
+            // at the first word (the measured lead20/lead30 law; the
+            // sonda3 single-space case included).
+            if end == start {
+                start = next;
+                continue;
+            }
             // The line that exhausts the paragraph closes it.
             if end >= total {
                 kind = BreakKind::ParagraphEnd;
@@ -310,6 +340,15 @@ impl ShapedText {
         }
 
         lines
+    }
+
+    /// Whether the glyph at `index` is a plain U+0020 space (the
+    /// L-SPACERUN-HANG retreat; the NBSP and every other whitespace
+    /// are not plain spaces and never hang).
+    fn is_space_glyph(&self, index: usize) -> bool {
+        let glyph = &self.glyphs[index];
+        self.text.is_char_boundary(glyph.byte_start)
+            && self.text[glyph.byte_start..].starts_with(' ')
     }
 
     /// The natural advance of every space glyph in `[start, end)`
