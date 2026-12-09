@@ -1872,6 +1872,7 @@ fn place_row_lines(
                 } else {
                     departing_extra(&para.line_rule, eff.single_tw)
                 };
+
                 content_bottom = content_bottom
                     .max(pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0));
             }
@@ -1947,16 +1948,39 @@ fn apply_valign(
         }
         // The cell's stack: its deepest placed line bottom.
         let mut stack_bottom: Option<i32> = None;
+        let mut trailing = 0i32;
         for line in lines.iter().filter(|line| line.cell == ci) {
             let para = &cell.paragraphs[line.paragraph];
             let l = &para.lines[line.line];
             let eff = effective_metrics(&para.line_rule, l);
             stack_bottom = stack_bottom.max(Some(line.baseline_tw + descent_tw(&eff)));
+            // G3 (law L-EXIT-bis): the CENTERING stack carries the
+            // cell's trailing terms - the last placed paragraph's
+            // rule lead (the table's last row) or full extra (the
+            // interior rows) plus its `after` - the same floor the
+            // row's content bottom reads. The ink-only stack pushed
+            // every vAlign-centered line DOWN by half the trailing
+            // (the real L2-047 F: row: the atLeast box rides the
+            // content bottom WITH the lead while the stack read the
+            // bare ink -> +120/+126 tw of spurious offset), a latent
+            // T28f defect the pre-law exit's slack used to mask
+            // (the old slack carried `lead - shift`, the two errors
+            // cancelling on the body).
+            if line.paragraph + 1 == cell.paragraphs.len() {
+                let last_row = ri + 1 == tables[ti].rows.len();
+                trailing = trailing.max(
+                    if last_row {
+                        exit_lead_tw(&para.line_rule, eff.single_tw, tables[ti].exit_single_tw)
+                    } else {
+                        departing_extra(&para.line_rule, eff.single_tw)
+                    } + para.spacing_after_tw.max(0),
+                );
+            }
         }
         let Some(bottom) = stack_bottom else {
             continue;
         };
-        let stack = bottom - content_top;
+        let stack = bottom + trailing - content_top;
         // C3c (G3, law L-INKSTACK): the vertAlign runs' raised ink
         // grows the cell's box UPWARD - the dagger of L3-072 pokes
         // above the line box top (the probe: exceed 2.66 pt, the
@@ -3178,12 +3202,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 cell_para.line_rule,
                                 shaping::LineRule::Auto { line } if line > 240
                             ) {
+                                let dbg_lead = exit_lead_tw(
+                                    &cell_para.line_rule,
+                                    dep_eff.single_tw,
+                                    doc.tables[table].exit_single_tw,
+                                );
+
                                 step -= departing_extra(&cell_para.line_rule, dep_eff.single_tw)
-                                    - exit_lead_tw(
-                                        &cell_para.line_rule,
-                                        dep_eff.single_tw,
-                                        doc.tables[table].exit_single_tw,
-                                    );
+                                    - dbg_lead;
                             }
                             let step = step
                                 + para.spacing_before_tw.max(0)
