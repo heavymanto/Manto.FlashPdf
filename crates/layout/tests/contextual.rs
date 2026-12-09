@@ -65,8 +65,8 @@ fn line() -> LineFlow {
 /// flag under test (single rule, no spacing unless overridden).
 fn para(style_key: Option<u32>, contextual: bool) -> ParagraphFlow {
     ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         style_key,
         contextual_spacing: contextual,
         num_id: None,
@@ -109,8 +109,8 @@ fn same_style_flag_on_first_suppresses_its_after() {
     // after of 40 twips dies. 1200 + 300 = 1500 (not 1540).
     let pages = run(vec![
         ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 40,
             ..para(Some(0), true)
         },
@@ -126,8 +126,8 @@ fn same_style_flag_on_second_suppresses_its_before() {
     let pages = run(vec![
         para(Some(0), false),
         ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 100,
             ..para(Some(0), true)
         },
@@ -141,8 +141,8 @@ fn flag_on_second_leaves_the_after_of_first_alone() {
     // boundary keeps max(40, 0) = 40. 1200 + 300 + 40 = 1540.
     let pages = run(vec![
         ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 40,
             ..para(Some(0), false)
         },
@@ -158,8 +158,8 @@ fn different_styles_never_suppress() {
     // 1200 + 300 + 40 = 1540.
     let pages = run(vec![
         ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 40,
             ..para(Some(0), true)
         },
@@ -174,14 +174,14 @@ fn both_flags_zero_the_whole_spacing_term() {
     // both suppressed - max(0, 0) = 0. 1200 + 300 = 1500.
     let pages = run(vec![
         ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 40,
             ..para(Some(7), true)
         },
         ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_before_tw: 100,
             ..para(Some(7), true)
         },
@@ -196,8 +196,8 @@ fn two_default_style_paragraphs_share_the_key_none() {
     // paragraphs are same-style for the law. 1200 + 300 = 1500.
     let pages = run(vec![
         ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 40,
             ..para(None, true)
         },

@@ -146,8 +146,8 @@ fn table(cells: Vec<TableCellFlow>) -> TableFlow {
 
 fn para() -> ParagraphFlow {
     ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,

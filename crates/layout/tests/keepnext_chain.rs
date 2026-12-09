@@ -97,8 +97,8 @@ fn lines(count: usize) -> Vec<LineFlow> {
 
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -118,8 +118,8 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 
 fn keep_next(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         keep_with_next: true,
         ..para(lines)
     }
@@ -233,8 +233,8 @@ fn keepnext_follows_across_the_column_boundary() {
             para_widow_off(lines(12)), // P1: filler, 11 lines fit
             keep_next(lines(1)),       // A: heading
             ParagraphFlow {
-                after_autospacing: false,
-                before_autospacing: false,
+                after_autospacing: None,
+                before_autospacing: None,
                 keep_lines: true,
                 ..para(lines(11))
             }, // B: never splits
@@ -271,8 +271,8 @@ fn keepnext_follows_across_the_column_boundary() {
 /// splits, no retreats - the paginate.rs fixture).
 fn para_widow_off(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         widow_control: false,
         ..para(lines)
     }
