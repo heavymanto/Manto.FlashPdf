@@ -160,8 +160,24 @@ impl Shaper {
             let gap = f64::from(face.line_gap());
             let size = run.size_pt;
             let ascent_pt = (ascender + gap) / upem * size;
-            let descent_pt = -descender / upem * size;
-            let single_tw = ((ascender + gap - descender) / upem * size * 20.0).round() as i32;
+            // L-LINEQ (G3 diag-c4 law 3, matrix `TMP/g3/lineq/`): the
+            // reference's single-line pitch is the round of the hhea
+            // total PLUS one twip on the measured (metrics, size)
+            // cells. The bump rides the DESCENT - the first-baseline
+            // anchor is identical on the golden (dy0 = 0) while the
+            // step, the box bottom and the rule extras grow - so the
+            // descent carries it and every consumer (the natural
+            // term, the fit, the boundary) flows unchanged.
+            let bump = crate::lineq::bump_tw(
+                face.ascender(),
+                face.line_gap(),
+                face.descender(),
+                u16::try_from(face.units_per_em()).unwrap_or(1000),
+                run.size_pt,
+            );
+            let descent_pt = -descender / upem * size + f64::from(bump) * 0.05;
+            let single_tw =
+                ((ascender + gap - descender) / upem * size * 20.0).round() as i32 + bump;
 
             // Segment properties from the content itself, so the plan
             // always matches the buffer (shape_with_plan asserts it).

@@ -24,6 +24,7 @@
 //! carries the text, the face bytes (I-04 `load`) and the body size; it
 //! knows nothing about OOXML, pages (T11) or PDF emission (T12).
 
+mod lineq;
 mod lines;
 mod metrics;
 mod shape;
