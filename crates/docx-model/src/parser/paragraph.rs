@@ -32,7 +32,10 @@ use crate::unsupported::Feature;
 use super::math::parse_math_zone;
 use super::run::{FieldState, parse_run, rgb};
 use super::section::SectionProps;
-use super::{ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off};
+use super::{
+    ParseContext, Scanner, feature_other, is_allowlisted, is_ppr_unrepresented, on_off,
+    on_off_attribute,
+};
 
 /// Parse one `w:p`. Returns the paragraph and, when its `pPr`
 /// carries a `w:sectPr`, the properties of the section that this
@@ -333,6 +336,14 @@ fn parse_ppr(
                         props.props.spacing_before =
                             scanner.attribute_twips(&element, "w:before")?;
                         props.props.spacing_after = scanner.attribute_twips(&element, "w:after")?;
+                        // ERRATA L-LISTSPACING (batch 10): the
+                        // autospacing attributes ride the same
+                        // element - presence is the payload, the
+                        // value is carried for the record.
+                        props.props.before_autospacing =
+                            on_off_attribute(scanner, &element, "w:beforeAutospacing")?;
+                        props.props.after_autospacing =
+                            on_off_attribute(scanner, &element, "w:afterAutospacing")?;
                         if let Some(line) = scanner.attribute_twips(&element, "w:line")? {
                             props.props.line_spacing =
                                 match scanner.attribute(&element, "w:lineRule")?.as_deref() {

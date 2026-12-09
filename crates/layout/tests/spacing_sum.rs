@@ -78,6 +78,8 @@ fn line(metrics: LineMetrics) -> LineFlow {
 /// A plain paragraph of section 0 (same as `paginate.rs`).
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -100,10 +102,14 @@ fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
 fn couple() -> Vec<ParagraphFlow> {
     vec![
         ParagraphFlow {
+            after_autospacing: false,
+            before_autospacing: false,
             spacing_after_tw: 284,
             ..para(vec![line(body())])
         },
         ParagraphFlow {
+            after_autospacing: false,
+            before_autospacing: false,
             spacing_before_tw: 120,
             ..para(vec![line(body())])
         },

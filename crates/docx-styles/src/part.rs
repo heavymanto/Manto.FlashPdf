@@ -25,7 +25,9 @@ use quick_xml::events::{BytesStart, Event};
 use crate::cascade::{CascadeParagraph, CascadeRun, CascadeTable, FontSlots, SlotRef};
 use crate::error::StylesError;
 use crate::report::{Property, StyleType};
-use crate::xml::{Scanner, attribute, attribute_i32, attribute_twips, attribute_u32, on_off};
+use crate::xml::{
+    Scanner, attribute, attribute_i32, attribute_twips, attribute_u32, on_off, on_off_attribute,
+};
 use docx_model::{
     Alignment, Border, BorderBottom, BorderStyle, Color, LineSpacing, TabAlignment, TabLeader,
     TabStop, ThemeFontKind, UnderlineStyle, VertAlign,
@@ -325,6 +327,14 @@ fn parse_ppr(
                     "w:spacing" => {
                         paragraph.spacing_before = attribute_twips(scanner, &element, "w:before")?;
                         paragraph.spacing_after = attribute_twips(scanner, &element, "w:after")?;
+                        // ERRATA L-LISTSPACING (batch 10): the
+                        // autospacing attributes ride the same
+                        // element - presence is the payload, the
+                        // value is carried for the record.
+                        paragraph.before_autospacing =
+                            on_off_attribute(scanner, &element, "w:beforeAutospacing")?;
+                        paragraph.after_autospacing =
+                            on_off_attribute(scanner, &element, "w:afterAutospacing")?;
                         if let Some(line) = attribute_twips(scanner, &element, "w:line")? {
                             paragraph.line_spacing =
                                 match attribute(scanner, &element, "w:lineRule")?.as_deref() {

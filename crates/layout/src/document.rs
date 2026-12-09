@@ -257,12 +257,31 @@ pub struct ParagraphFlow {
     /// the style chain, non-zero and defined in
     /// `word/numbering.xml` (the T16c marker discriminator, fed by
     /// the engine through `Styles::effective_num_id`). Two adjacent
-    /// paragraphs that share it belong to the same list and their
-    /// R-04 section 4.1 boundary drops BOTH spacing terms - the
-    /// implicit contextualSpacing of list continuity (L1-012: LO
-    /// pitch 17.2 pt vs our 23.2; the numId change of probe v4
-    /// restores the boundary). `None` or `Some(0)` never match.
+    /// paragraphs that share it belong to the same list; with the
+    /// ERRATA of batch 10 (`TMP\g3\lsp-errata\verbale-passo0.md`)
+    /// the shared id alone no longer drops the spacing terms - each
+    /// term drops only when its owning paragraph carries an
+    /// effective autospacing attribute (the flags below).
+    /// `None` or `Some(0)` never match.
     pub num_id: Option<u32>,
+    /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
+    /// verbale-passo0.md`): this paragraph's effective
+    /// `w:afterAutospacing` PRESENCE (direct declaration or style
+    /// cascade; the value is inert - LibreOffice ignores it, "0"
+    /// activates the mode too). In the auto mode the after term is
+    /// zero at a boundary toward a same-numId successor and keeps
+    /// its declared value everywhere else (the exit measurement:
+    /// auto0-after exit delta 23.4 == ctrl). Without the attribute
+    /// the declared terms apply normally even between same-numId
+    /// paragraphs (L4-096: LO ctrl 259.8 vs after=0 mutant 251.8,
+    /// and the old engine sat exactly at the mutant position).
+    pub after_autospacing: bool,
+    /// The `w:beforeAutospacing` twin of
+    /// [`ParagraphFlow::after_autospacing`]: the before term is zero
+    /// at a boundary after a same-numId predecessor (the auto0-before
+    /// matrix cell: max(160, auto 0) = 160) and keeps its declared
+    /// value elsewhere.
+    pub before_autospacing: bool,
     /// `w:widowControl` resolved: on unless explicitly turned
     /// off (R-12 D5 default on).
     pub widow_control: bool,
@@ -727,26 +746,39 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
         // (golden probes C/D/F/G', contextual2-report.txt). The
         // extra, the border and the max-vs-sum rule are untouched.
         let same_style = prev_para.style_key == next_para.style_key;
-        // G3 (law L-LISTSPACING): two adjacent paragraphs of the
-        // same EFFECTIVE list (same non-zero numId - the T16c
-        // discriminator the engine feeds) drop BOTH spacing terms
-        // at their boundary, the implicit contextualSpacing of list
-        // continuity (L1-012: LO pitch 17.2 vs our 23.2 pt; the
-        // numId change of probe v4 restores the boundary). A
-        // separate predicate from T16a's same_style on purpose:
-        // the list law is relation-owned (both terms die regardless
-        // of flags and styles), the T16a flag owns only its own
-        // term; the two suppressions OR together.
+        // G3 (law L-LISTSPACING, ERRATA of batch 10,
+        // `TMP\g3\lsp-errata\verbale-passo0.md`): two adjacent
+        // paragraphs of the same EFFECTIVE list drop a spacing term
+        // only when the term's OWNING paragraph carries an effective
+        // autospacing attribute - the implicit list-continuity
+        // contextualSpacing exists only in the auto mode, and it is
+        // per-term (the b160 matrix cell: afterAutospacing with a
+        // declared before=160 keeps max(0, 160) = 160). The value of
+        // the attribute is inert: LibreOffice ignores it, "0"
+        // activates the mode too (auto0-both == auto1-both intra);
+        // toward a NON-list neighbour the declared value survives
+        // (the exit measurement). Without the attribute the terms
+        // apply normally even between same-numId paragraphs (L4-096:
+        // LO applies after=160, our old engine sat at the after=0
+        // position). A separate predicate from T16a's same_style on
+        // purpose: the list law is relation-owned (both terms die
+        // regardless of flags and styles only in the auto mode), the
+        // T16a flag owns only its own term; the two suppressions OR
+        // together.
         let same_list = matches!(
             (prev_para.num_id, next_para.num_id),
             (Some(id), Some(other)) if id == other && id != 0
         );
-        let after = if same_list || (same_style && prev_para.contextual_spacing) {
+        let after = if (same_list && prev_para.after_autospacing)
+            || (same_style && prev_para.contextual_spacing)
+        {
             0
         } else {
             prev_para.spacing_after_tw
         };
-        let before = if same_list || (same_style && next_para.contextual_spacing) {
+        let before = if (same_list && next_para.before_autospacing)
+            || (same_style && next_para.contextual_spacing)
+        {
             0
         } else {
             next_para.spacing_before_tw

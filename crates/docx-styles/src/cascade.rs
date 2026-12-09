@@ -74,6 +74,15 @@ pub(crate) struct CascadeParagraph {
     /// Bottom paragraph border (I-02 amendment, 11 Nov 2026): a
     /// declared `Nil` is a value and suppresses a lower `Single`.
     pub border_bottom: Option<BorderBottom>,
+    /// ERRATA L-LISTSPACING (batch 10, `TMP\g3\lsp-errata\
+    /// verbale-passo0.md`): `w:beforeAutospacing` declared at this
+    /// level. `Some` = present (the value is inert for the boundary,
+    /// carried for the L-AUTOSPACE follow-up); the merged presence
+    /// is what the engine reads.
+    pub before_autospacing: Option<bool>,
+    /// `w:afterAutospacing`, same contract as
+    /// [`CascadeParagraph::before_autospacing`].
+    pub after_autospacing: Option<bool>,
     /// The tab stops of this declaration level (C3c, L-STYLETABS).
     pub tabs: Vec<TabStop>,
 }
@@ -96,6 +105,8 @@ impl CascadeParagraph {
         self.numbering = higher.numbering.or(self.numbering);
         self.outline_lvl = higher.outline_lvl.or(self.outline_lvl);
         self.border_bottom = higher.border_bottom.clone().or(self.border_bottom.take());
+        self.before_autospacing = higher.before_autospacing.or(self.before_autospacing);
+        self.after_autospacing = higher.after_autospacing.or(self.after_autospacing);
         merge_tabs(&mut self.tabs, &higher.tabs);
     }
 
@@ -135,6 +146,13 @@ impl CascadeParagraph {
                 .border_bottom
                 .clone()
                 .or_else(|| self.border_bottom.clone()),
+            // ERRATA L-LISTSPACING: the direct declaration wins, an
+            // absent attribute inherits - and the merged PRESENCE is
+            // the payload (LibreOffice ignores the value: a direct
+            // "0" over a style "1" keeps the auto mode on, matrix
+            // b-noauto-style / auto0-both).
+            before_autospacing: direct.before_autospacing.or(self.before_autospacing),
+            after_autospacing: direct.after_autospacing.or(self.after_autospacing),
         }
     }
 }

@@ -3877,6 +3877,12 @@ pub(crate) fn compose_document(
                     contextual_spacing: resolved.contextual_spacing,
                     style_key,
                     num_id: styles.effective_num_id(&resolved),
+                    // ERRATA L-LISTSPACING: the effective PRESENCE of
+                    // the autospacing attributes (direct or style
+                    // cascade - the value is inert in LibreOffice,
+                    // "0" counts).
+                    after_autospacing: resolved.after_autospacing.is_some(),
+                    before_autospacing: resolved.before_autospacing.is_some(),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
@@ -3898,6 +3904,12 @@ pub(crate) fn compose_document(
                     contextual_spacing: resolved.contextual_spacing,
                     style_key,
                     num_id: styles.effective_num_id(&resolved),
+                    // ERRATA L-LISTSPACING: the effective PRESENCE of
+                    // the autospacing attributes (direct or style
+                    // cascade - the value is inert in LibreOffice,
+                    // "0" counts).
+                    after_autospacing: resolved.after_autospacing.is_some(),
+                    before_autospacing: resolved.before_autospacing.is_some(),
                     widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
                     border_bottom: resolved.border_bottom.clone(),
                     mark_revision: paragraph.mark_revision,
@@ -5152,6 +5164,11 @@ fn compose_note_flow(
             // The note areas place as one flow (T21b) and carry no
             // numbering markers (declared lacuna): no list identity.
             num_id: None,
+            // ERRATA L-LISTSPACING: the effective PRESENCE feeds the
+            // boundary law even inside the note areas (the terms
+            // stay declared there - no list identity, no drop).
+            after_autospacing: resolved.after_autospacing.is_some(),
+            before_autospacing: resolved.before_autospacing.is_some(),
             widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on
             border_bottom: resolved.border_bottom.clone(),
             mark_revision: cloned.mark_revision,

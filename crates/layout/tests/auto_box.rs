@@ -90,6 +90,8 @@ fn lines(metrics: LineMetrics, count: usize) -> Vec<LineFlow> {
 
 fn para_rule(lines: Vec<LineFlow>, rule: LineRule) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -109,6 +111,8 @@ fn para_rule(lines: Vec<LineFlow>, rule: LineRule) -> ParagraphFlow {
 
 fn para_before(lines: Vec<LineFlow>, rule: LineRule, before: i32) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         spacing_before_tw: before,
         ..para_rule(lines, rule)
     }

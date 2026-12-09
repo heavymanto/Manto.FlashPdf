@@ -154,6 +154,37 @@ fn paragraph_widow_control_explicit_off() {
 }
 
 #[test]
+fn paragraph_autospacing_attributes() {
+    // ERRATA L-LISTSPACING (`TMP\g3\lsp-errata\verbale-passo0.md`):
+    // the autospacing attributes of `w:spacing` enter the vocabulary
+    // as Option<bool> - Some means PRESENT, the value is carried for
+    // the record (LibreOffice ignores it for the list boundary: "0"
+    // activates the auto mode too, matrix auto0-both == auto1-both).
+    // The L1-012 signature: both attributes declared with value 0.
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:spacing w:before="120" w:beforeAutospacing="0" w:after="120" w:afterAutospacing="0" w:line="276" w:lineRule="auto"/></w:pPr></w:p>"#,
+    );
+    let props = &paragraph(&document, 0).props;
+    assert_eq!(props.before_autospacing, Some(false));
+    assert_eq!(props.after_autospacing, Some(false));
+    assert_eq!(props.spacing_before, Some(Twips::new(120)));
+    assert_eq!(props.spacing_after, Some(Twips::new(120)));
+}
+
+#[test]
+fn paragraph_autospacing_absent_is_none() {
+    // L4-096 signature: a plain `w:spacing` without the autospacing
+    // attributes - None, the mode stays off and the declared terms
+    // apply at every boundary (the errata's whole point).
+    let document = parse_body(
+        r#"<w:p><w:pPr><w:spacing w:after="160" w:line="288" w:lineRule="auto"/></w:pPr></w:p>"#,
+    );
+    let props = &paragraph(&document, 0).props;
+    assert_eq!(props.before_autospacing, None);
+    assert_eq!(props.after_autospacing, None);
+}
+
+#[test]
 fn paragraph_without_flags_has_nothing_set() {
     let document = parse_body(r#"<w:p/>"#);
     let props = &paragraph(&document, 0).props;

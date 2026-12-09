@@ -61,6 +61,21 @@ pub(crate) fn on_off(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<
     Ok(!off)
 }
 
+/// An ST_OnOff ATTRIBUTE (ERRATA L-LISTSPACING): absent -> `None`
+/// (inherit), present -> `Some(value)`. The presence is the payload
+/// the boundary law reads - the value is inert in LibreOffice
+/// (matrix `TMP\g3\lsp-errata`, auto0-both == auto1-both).
+pub(crate) fn on_off_attribute(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    key: &str,
+) -> Result<Option<bool>, StylesError> {
+    match attribute(scanner, element, key)? {
+        None => Ok(None),
+        Some(value) => Ok(Some(!matches!(value.as_str(), "false" | "0" | "off"))),
+    }
+}
+
 /// One attribute value as a signed integer (twips).
 pub(crate) fn attribute_i32(
     scanner: &Scanner<'_>,

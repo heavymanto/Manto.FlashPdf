@@ -124,6 +124,8 @@ fn table(rows: usize) -> TableFlow {
 
 fn para(lines: usize) -> ParagraphFlow {
     ParagraphFlow {
+        after_autospacing: false,
+        before_autospacing: false,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,

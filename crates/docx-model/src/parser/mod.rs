@@ -701,6 +701,22 @@ pub(crate) fn on_off(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<
     Ok(!off)
 }
 
+/// An ST_OnOff ATTRIBUTE (ERRATA L-LISTSPACING): absent -> `None`
+/// (inherit), present -> `Some(value)` with the same true/false
+/// mapping as [`on_off`]. The presence is the payload the boundary
+/// law reads - the value is inert in LibreOffice (matrix
+/// `TMP\g3\lsp-errata`, auto0-both == auto1-both).
+pub(crate) fn on_off_attribute(
+    scanner: &Scanner<'_>,
+    element: &BytesStart<'_>,
+    key: &str,
+) -> Result<Option<bool>, ModelError> {
+    match scanner.attribute(element, key)? {
+        None => Ok(None),
+        Some(value) => Ok(Some(!matches!(value.as_str(), "false" | "0" | "off"))),
+    }
+}
+
 /// The `Feature::Other` payload for an unknown element name.
 pub(crate) fn feature_other(name: &str) -> Feature {
     Feature::Other(name.to_owned())
