@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3
+// only, as published by the Free Software Foundation. See the GNU
+// Affero General Public License for more details. You should have
+// received a copy of the GNU Affero General Public License along with
+// this program. If not, see <https://www.gnu.org/licenses/>.
+
+//! L1 tests of the checkbox square (G3, law L-FORMCHECK,
+//! `TMP\g3\formcheck\verbale.md`): a legacy `w:checkBox` field composes
+//! as an unbreakable inline atom of width lineHeight (hhea asc+gap+desc
+//! of the control font - the run that closes the field, sonda 3), the
+//! square inset 25 tw inside that box on every side, and the atom
+//! contributes the control font's own R-02 metrics (the line never
+//! moves when host = control, the real carriers). The numbers below are
+//! the law on the probe face (1000 upem, hhea 800/-200/0, 11 pt):
+//!
+//! - lineHeight = 11 pt = 220 tw -> the pen advances 220 tw past the
+//!   checkbox (W);
+//! - side = W - 50 = 170 tw, inset 25 tw: x = pen + 25;
+//! - top above the baseline = round(ascent x 20) - 25 = 176 - 25 = 151;
+//! - baseline 896, line origin 722 (A4, 720 margins, +2 bias): "AB"
+//!   ends at pen 220 -> the square at x 967, the run after the field
+//!   at 722 + 220 + 220 = 1162.
+//!
+//! RED stage: today the field reports `Feature::Field` and renders
+//! nothing - no square, no pen advance.
+
+mod support;
+
+use engine::{Engine, EngineOptions, FallbackDecision};
+use mantoconvert_units::Twips;
+use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
+
+/// The corpus styles: docDefaults Probe 11 pt, after 0 (single).
+fn styles() -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault><w:pPr><w:spacing w:after="0"/></w:pPr></w:pPrDefault>"#,
+            r#"</w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal">"#,
+            r#"<w:name w:val="Normal"/></w:style>"#,
+            r#"</w:styles>"#,
+        ),
+        support::W_NS
+    )
+}
+
+/// One probe run at 11 pt.
+fn run(text: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">{}</w:t></w:r>"#,
+        ),
+        text
+    )
+}
+
+/// One full checkbox field whose every run resolves Probe 11 pt (the
+/// control font - the `end` run owns it).
+fn checkbox_field(default: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:r><w:rPr>{RPR}</w:rPr>"#,
+            r#"<w:fldChar w:fldCharType="begin"><w:ffData>"#,
+            r#"<w:name w:val="Check1"/><w:enabled/>"#,
+            r#"<w:calcOnExit w:val="0"/>"#,
+            r#"<w:checkBox><w:sizeAuto/><w:default w:val="{default}"/></w:checkBox>"#,
+            r#"</w:ffData></w:fldChar></w:r>"#,
+            r#"<w:r><w:rPr>{RPR}</w:rPr>"#,
+            r#"<w:instrText xml:space="preserve"> FORMCHECKBOX </w:instrText></w:r>"#,
+            r#"<w:r><w:rPr>{RPR}</w:rPr></w:r>"#,
+            r#"<w:r><w:rPr>{RPR}</w:rPr><w:fldChar w:fldCharType="end"/></w:r>"#,
+        ),
+        RPR = r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/>"#,
+        default = default,
+    )
+}
+
+/// Composes a document whose single body paragraph is `body`.
+fn compose(dir: &TempDir, body: &str) -> engine::Composed {
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe().with_glyph('\u{a0}', 250)));
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(&DocxSpec::a4(&[]).with_extra_body(body).with_styles(&styles())),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+#[test]
+fn checkbox_composes_the_square_and_advances_the_pen() {
+    // AB [checkbox] CD on one line: the square sits in the atom's box
+    // (inset 25 tw of the 220-tw box, side 170, top 151 above the
+    // baseline 896) and the "CD" run starts 220 tw past "AB"'s end
+    // (the pen advanced W), at 722 + 220 + 220 = 1162.
+    let dir = TempDir::new("formcheck-square");
+    let body = format!(
+        r#"<w:p>{}{}{}</w:p>"#,
+        run("AB"),
+        checkbox_field("0"),
+        run("CD")
+    );
+    let composed = compose(&dir, &body);
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the checkbox is modeled, no reason: {composed:?}"
+    );
+    let line = &composed.document.pages[0].lines[0];
+    assert_eq!(line.checkboxes.len(), 1, "one square on the line");
+    let checkbox = &line.checkboxes[0];
+    assert_eq!(checkbox.x_tw, Twips::new(967), "pen 942 + inset 25");
+    assert_eq!(checkbox.side_tw, Twips::new(170), "W 220 - 50");
+    assert_eq!(checkbox.top_tw, Twips::new(151), "ascent 176 - 25");
+    assert!(!checkbox.checked, "default val=0");
+    // The pen: "AB" at 722, the zero-ink atom advances 220, "CD" at
+    // 1162 - the text after the field flows past the square (the
+    // golden's 13.77 pt advance).
+    assert_eq!(line.runs.len(), 2, "the atom itself never places");
+    assert_eq!(line.runs[0].x_tw, Twips::new(722));
+    assert_eq!(line.runs[1].x_tw, Twips::new(1162));
+    assert_eq!(line.runs[1].glyphs.len(), 2, "CD shaped");
+}
+
+#[test]
+fn checkbox_checked_flag_and_the_no_field_pin() {
+    // default val=1 rides the square as the checked flag; the pin: the
+    // same paragraph WITHOUT the field never moves - "CD" starts right
+    // after "AB" (942) and no square exists.
+    let dir = TempDir::new("formcheck-pin");
+    let body = format!(r#"<w:p>{}{}{}</w:p>"#, run("AB"), checkbox_field("1"), run("CD"));
+    let composed = compose(&dir, &body);
+    let line = &composed.document.pages[0].lines[0];
+    assert_eq!(line.checkboxes.len(), 1);
+    assert!(line.checkboxes[0].checked, "default val=1 is checked");
+
+    let dir = TempDir::new("formcheck-nofield");
+    let plain = format!(r#"<w:p>{}{}</w:p>"#, run("AB"), run("CD"));
+    let composed = compose(&dir, &plain);
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the plain fixture never falls back"
+    );
+    let line = &composed.document.pages[0].lines[0];
+    assert!(line.checkboxes.is_empty(), "no field, no square");
+    assert_eq!(line.runs.len(), 2, "AB and CD place as their own runs");
+    assert_eq!(line.runs[0].x_tw, Twips::new(722));
+    assert_eq!(line.runs[1].x_tw, Twips::new(942), "CD right after AB");
+    assert_eq!(line.runs[1].glyphs.len(), 2, "CD shaped");
+}
