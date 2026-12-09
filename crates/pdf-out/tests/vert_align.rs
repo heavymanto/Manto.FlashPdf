@@ -72,6 +72,7 @@ fn va_document() -> RenderDocument {
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
                 runs: vec![run('H', 11.0, 0), run('i', 6.4, 88), run('j', 6.4, -18)],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

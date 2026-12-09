@@ -224,6 +224,32 @@ pub struct RenderLine {
     /// advancing UP) - the measured LibreOffice form, one Tm per
     /// glyph.
     pub rotated: bool,
+    /// The checkbox squares of the line (I-07 amendment, G3, law
+    /// L-FORMCHECK): one per legacy `w:checkBox` field that flowed
+    /// into this line - an unbreakable atom of the control font's
+    /// lineHeight with the square inset 25 tw inside. The renderer
+    /// draws them on the stroke channel (the measured reference:
+    /// `168.25 391.239 11.3 11.3 re S`, `0 0 0 RG`, `w 0.1`).
+    pub checkboxes: Vec<RenderCheckBox>,
+}
+
+/// One checkbox square of a placed line (I-07 amendment, G3, law
+/// L-FORMCHECK): the drawn box in absolute page coordinates, like
+/// [`PlacedRun::x_tw`], with the vertical geometry relative to the
+/// line baseline like the math atoms. Unchecked draws the square
+/// alone; checked adds the corner-to-corner X (inset 1 tw).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderCheckBox {
+    /// Left edge of the square, in twips, from the page left.
+    pub x_tw: Twips,
+    /// The square side in twips (lineHeight of the control font
+    /// minus 50 tw).
+    pub side_tw: Twips,
+    /// The square TOP above the line baseline, in twips (positive
+    /// up; the render flips it through the page height).
+    pub top_tw: Twips,
+    /// Whether the checked X rides the square.
+    pub checked: bool,
 }
 
 /// One composed math zone (I-07 amendment, T27b, R-16): the atoms

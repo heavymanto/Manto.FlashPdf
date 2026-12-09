@@ -96,6 +96,7 @@ fn document(runs: Vec<PlacedRun>) -> RenderDocument {
                 baseline_tw: Twips::new(896),
                 images: Vec::new(),
                 runs,
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

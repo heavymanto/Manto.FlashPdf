@@ -105,6 +105,7 @@ fn line(
         uses: Vec::new(),
         images: Vec::new(),
         math: Vec::new(),
+        checkboxes: Vec::new(),
         width_pt,
     }
 }

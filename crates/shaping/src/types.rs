@@ -97,6 +97,16 @@ pub struct ShapeRun {
     /// the line pitch never moves, LibreOffice squashes only the
     /// horizontal). 100 = no scale, the default every caller keeps.
     pub scale_percent: u32,
+    /// G3 (law L-FORMCHECK, `TMP\g3\formcheck\verbale.md`): the
+    /// fixed horizontal advance of every glyph of the run, in twips;
+    /// the checkbox atom is one synthetic NBSP whose advance is
+    /// the control font's lineHeight (hhea asc+gap+desc), so the
+    /// breaks, the line width and the placement pen all read the
+    /// atom's box, never the NBSP's natural width. The override also
+    /// rewrites `advance_units` (to the twip-exact unit count), so
+    /// the T22g integer-pen law telescopes over the atom at the same
+    /// width. `None` on every ordinary run.
+    pub advance_tw: Option<i32>,
 }
 
 /// A shaped paragraph (I-05): glyph advances in pt, per-run metrics,

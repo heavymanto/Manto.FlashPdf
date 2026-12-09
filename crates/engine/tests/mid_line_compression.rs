@@ -126,6 +126,7 @@ fn the_squeeze_never_compresses_the_ellipsis_glyphs() {
         images: Vec::new(),
         math: Vec::new(),
         width_pt: 44.0,
+        checkboxes: Vec::new(),
     };
     let placed = place_line(&line, BOX_LEFT, 800);
     assert_eq!(placed.len(), 1);

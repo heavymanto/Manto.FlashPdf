@@ -83,6 +83,7 @@ fn orphan_document(font: RenderFont) -> RenderDocument {
                     spans: Vec::new(),
                     revision: None,
                 }],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

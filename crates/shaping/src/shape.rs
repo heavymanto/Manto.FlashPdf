@@ -297,6 +297,21 @@ impl Shaper {
                 }
             }
 
+            // G3 (law L-FORMCHECK): the fixed-advance override - the
+            // checkbox atom's synthetic NBSP advances the control
+            // font's lineHeight, never its natural width. Applied
+            // last so it wins over every horizontal policy above; the
+            // units are rewritten to the twip-exact count so the
+            // T22g integer-pen law telescopes over the atom at the
+            // same width (the natural units would move the following
+            // runs' origins).
+            let override_units = run.advance_tw.map(|advance_tw| {
+                for advance in advances.iter_mut() {
+                    *advance = f64::from(advance_tw) / 20.0;
+                }
+                (f64::from(advance_tw) * upem / (size * 20.0)).round() as i32
+            });
+
             for (index, info) in glyph_infos.iter().enumerate() {
                 let byte_start = run_start + info.cluster as usize;
                 // C2 (G3, stability): the glyphs of an RTL run
@@ -334,7 +349,7 @@ impl Shaper {
                 glyphs.push(Glyph {
                     run: run_info_index,
                     id: info.glyph_id,
-                    advance_units: positions[index].x_advance,
+                    advance_units: override_units.unwrap_or(positions[index].x_advance),
                     x_offset_pt: x_offsets[index],
                     y_offset_pt: positions[index].y_offset as f64 / upem * size,
                     byte_start,

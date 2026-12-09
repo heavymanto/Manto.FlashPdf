@@ -54,6 +54,7 @@ fn shape_one(spec: &FaceSpec, text: &str) -> shaping::ShapedText {
             kern: false,
             tracking_pt: 0.0,
             scale_percent: 100,
+            advance_tw: None,
         }])
         .expect("the fixture face shapes")
 }

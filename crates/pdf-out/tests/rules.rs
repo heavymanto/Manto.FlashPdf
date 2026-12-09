@@ -69,6 +69,7 @@ fn document(rules: Vec<RenderRule>) -> RenderDocument {
                     spans: Vec::new(),
                     revision: None,
                 }],
+                checkboxes: Vec::new(),
             }],
             rules,
             tables: Vec::new(),

@@ -1049,6 +1049,57 @@ fn page_content(page: &RenderPage, context: &PageContext<'_>) -> Content {
                 content.show(Str(&cid.to_be_bytes()));
             }
         }
+
+        // G3 (law L-FORMCHECK): the checkbox squares of the line -
+        // four hairline segments on the stroke channel (the measured
+        // reference `168.25 391.239 11.3 11.3 re S`, `0 0 0 RG`, the
+        // `w 0.1` page hairline), a checked box adding the two
+        // corner-to-corner diagonals (inset 1 tw, sonda 2). Black is
+        // byte-exact through color4; the y operands ride the T22h law
+        // like every page-space stroke.
+        for checkbox in &line.checkboxes {
+            let x = round4(checkbox.x_tw.to_points());
+            let side = round4(checkbox.side_tw.to_points());
+            let top = round4(checkbox.top_tw.to_points());
+            let y_top = ylaw.y(round4(height - baseline + top));
+            let y_bottom = ylaw.y(round4(height - baseline + top - side));
+            let black = Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+            };
+            let square = [
+                (x, y_top, x + side, y_top),
+                (x + side, y_top, x + side, y_bottom),
+                (x + side, y_bottom, x, y_bottom),
+                (x, y_bottom, x, y_top),
+            ];
+            for (x0, y0, x1, y1) in square {
+                strokes.push(PageStroke {
+                    width_pt: 0.1,
+                    from: (x0, y0),
+                    to: (x1, y1),
+                    color: black,
+                });
+            }
+            if checkbox.checked {
+                // The X: corner to corner, inset 1 tw (0.05 pt) - the
+                // measured `168.25 402.539 m 179.5 391.289 l S`.
+                let inset = round4(0.05);
+                let diagonals = [
+                    (x + inset, y_top - inset, x + side - inset, y_bottom + inset),
+                    (x + side - inset, y_top - inset, x + inset, y_bottom + inset),
+                ];
+                for (x0, y0, x1, y1) in diagonals {
+                    strokes.push(PageStroke {
+                        width_pt: 0.1,
+                        from: (x0, y0),
+                        to: (x1, y1),
+                        color: black,
+                    });
+                }
+            }
+        }
     }
     content.end_text();
 

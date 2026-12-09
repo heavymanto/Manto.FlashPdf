@@ -67,6 +67,7 @@ fn one_line_document() -> RenderDocument {
                 spans: Vec::new(),
                 revision: None,
             }],
+            checkboxes: Vec::new(),
         }],
         rules: Vec::new(),
         tables: Vec::new(),

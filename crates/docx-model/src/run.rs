@@ -176,6 +176,31 @@ pub enum RunContent {
     /// element (missing font or char) keeps the honest generic
     /// reason at the parser.
     Symbol { family: String, codepoint: u32 },
+    /// A legacy form checkbox (G3, law L-FORMCHECK,
+    /// `TMP\g3\formcheck\verbale.md`): the `w:checkBox` of a
+    /// `w:ffData` inside a complex field, materialized on the run
+    /// that closes the field - the run LibreOffice resolves the
+    /// control font from (the sonda 3 probe: `w:sz` on the `end`
+    /// run alone moves the square). The checkbox composes as an
+    /// unbreakable inline atom of width lineHeight (hhea
+    /// asc+gap+desc of the control font) with the square inset
+    /// 25 tw inside that box; the field renders, so the honest
+    /// `Feature::Field` of an uncached field is discharged. Every
+    /// other `w:ffData` kind (`w:textInput`, `w:ddList`) keeps the
+    /// honest reason.
+    CheckBox(CheckBox),
+}
+
+/// The state of one legacy form checkbox (G3, law L-FORMCHECK):
+/// whether the field is checked - `w:checked` wins over `w:default`,
+/// `val` 0/false is unchecked (the park carries `default val="0"`
+/// alone, 293 checkboxes over 10 G3 documents, zero in the certified
+/// corpora).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CheckBox {
+    /// Whether the box renders its check mark (the corner-to-corner
+    /// X of the sonda 2 probe).
+    pub checked: bool,
 }
 
 /// One positional tab (I-02 amendment, DOCX-NEW causa 3a): the
