@@ -4696,7 +4696,71 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     - dep_lead_tw)
                                     .max(0)
                             } else {
-                                0
+                                // G3 (law L-EXIT-AUTOBOX,
+                                // `TMP\g3\exitautobox\`): a NATURAL
+                                // row's exit anchors at the row's
+                                // content bottom too - the same floor
+                                // the declared-box rows read (T28p).
+                                // The sonda falsification (LO headless,
+                                // dedicated profile): LibreOffice
+                                // keeps the marker at the row-box
+                                // bottom when the departing line is a
+                                // vAlign-CENTERED small cell (T3, the
+                                // shift +6.30 pt below our reading) or
+                                // a tie-winning zero-lead cell (T2,
+                                // the missing lead +12.60 pt); the
+                                // controls (single cell, same-rule
+                                // bottom - the healed vmerge section
+                                // 10 portatore) agree with both
+                                // readings. The slack subtracts
+                                // exactly the terms the exit step
+                                // re-adds - the host row's bottom
+                                // margin, the departing line's PLACED
+                                // bottom, its rule lead and its
+                                // L-TBLEXIT after - so every
+                                // no-defect row (the departing cell
+                                // guiding, the vAlign shifts zero)
+                                // keeps slack 0 and the measured
+                                // exitbis/T17d/T28p exits stay put.
+                                // Only the HOST winner carries the
+                                // law: a nested departing table keeps
+                                // the departing arithmetic (the host
+                                // margins lacuna, T22i - zero
+                                // measured instances; the census
+                                // found no certified exposure).
+                                dep.as_ref().map_or(0, |(bottom, unit)| match unit {
+                                    LastUnit::Cell {
+                                        table: dep_table,
+                                        row: dep_row,
+                                        cell: dep_cell,
+                                        paragraph: dep_para,
+                                        line: dep_line,
+                                        ..
+                                    } if *dep_table == ti => {
+                                        let t = &doc.tables[*dep_table];
+                                        let para = &t.rows[*dep_row].cells[*dep_cell].paragraphs
+                                            [*dep_para];
+                                        let l = &para.lines[*dep_line];
+                                        let eff = effective_metrics(&para.line_rule, l);
+                                        let lead = exit_lead_tw(
+                                            &para.line_rule,
+                                            eff.single_tw,
+                                            t.exit_single_tw,
+                                        );
+                                        let after = if *dep_line + 1 == para.lines.len() {
+                                            para.spacing_after_tw.max(0)
+                                        } else {
+                                            0
+                                        };
+                                        (content_bottom
+                                            - table.rows[active].margin_bottom_tw
+                                            - *bottom
+                                            - lead
+                                            - after)
+                                            .max(0)
+                                    }
+                                    _ => 0,
+                                })
                             };
                             let dep = dep.map(|(bottom, mut unit)| {
                                 if let LastUnit::Cell { slack_tw, .. } = &mut unit {
