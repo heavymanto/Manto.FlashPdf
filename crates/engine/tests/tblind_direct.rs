@@ -271,16 +271,14 @@ fn direct_partial_ind_merges_per_side_with_the_chain() {
     );
     // Body facet: the same merge on a body paragraph (the shared
     // `finish` fold - the raw paragraph is the only content).
-    let body = format!(
-        concat!(
-            r#"<w:p><w:pPr><w:pStyle w:val="TP"/>"#,
-            r#"<w:ind w:right="649"/></w:pPr>"#,
-            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-            r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
-            r#"<w:t>CELLTEXT</w:t></w:r></w:p>"#
-        ),
+    let body = concat!(
+        r#"<w:p><w:pPr><w:pStyle w:val="TP"/>"#,
+        r#"<w:ind w:right="649"/></w:pPr>"#,
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+        r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
+        r#"<w:t>CELLTEXT</w:t></w:r></w:p>"#
     );
-    let composed = compose("tblind-dir-body", &body, None);
+    let composed = compose("tblind-dir-body", body, None);
     assert_eq!(
         text_x(&composed),
         FILO + TP + BIAS,
