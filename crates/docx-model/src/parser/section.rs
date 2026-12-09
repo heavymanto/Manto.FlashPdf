@@ -433,9 +433,14 @@ fn handle_section_element(
             // unmeasured restart (`newSection`) keeps the honest
             // reason and the section stays unnumbered.
             let count_by = scanner.attribute_u32(element, "w:countBy")?.unwrap_or(1);
+            // LNNUM-DRIFT errata of L-LN4: the default distance is
+            // 283tw (0.5cm quantized to the twip), measured exactly
+            // on both real carriers and confirmed by the LO distance
+            // matrix (0/360/720 all exact) - see
+            // `TMP\g3\lnnumdrift\verbale-passo0.md` section 2.
             let distance_tw = scanner
                 .attribute_twips(element, "w:distance")?
-                .unwrap_or(Twips::new(280));
+                .unwrap_or(Twips::new(283));
             let restart = match scanner.attribute(element, "w:restart")?.as_deref() {
                 None | Some("continuous") => Some(LineNumberRestart::Continuous),
                 Some("newPage") => Some(LineNumberRestart::NewPage),

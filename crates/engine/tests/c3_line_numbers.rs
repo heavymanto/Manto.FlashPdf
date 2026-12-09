@@ -27,8 +27,11 @@
 //!   then - unless the paragraph's pStyle names a DEFINED style of
 //!   styleId `Footer`/`Header`, the built-in pair LibreOffice
 //!   excludes (L-LN3-bis);
-//! - the number is right-aligned at the text left minus 280tw,
-//!   on its line's baseline (L-LN4).
+//! - the number is right-aligned at the text left minus the declared
+//!   `w:distance` (default 283tw, LNNUM-DRIFT errata of L-LN4), on
+//!   its line's baseline, shaped on the DOCUMENT-DEFAULT run - the
+//!   `w:rPrDefault` resolved alone, never the line's own font
+//!   (LNNUM-DRIFT errata of L-LN6's font half).
 
 mod support;
 
@@ -37,11 +40,18 @@ use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
 /// The text left edge of the fixture sectPr (margins 720).
 const TEXT_LEFT_TW: i32 = 720;
-/// The default `w:distance` (L-LN4): the number column's right
-/// edge hangs 280tw left of the text edge.
-const NUMBER_GAP_TW: i32 = 280;
-/// The number column's right edge.
-const NUMBER_RIGHT_TW: i32 = TEXT_LEFT_TW - NUMBER_GAP_TW;
+/// The default `w:distance` (L-LN4, LNNUM-DRIFT errata): the number
+/// column's right edge hangs 283tw left of the text edge - 0.5cm
+/// quantized to the twip, measured exactly on both real carriers
+/// (the golden right edge 57.95 against the 72.10 text left) and
+/// confirmed by the LO distance matrix (0/360/720 all exact), see
+/// `TMP\g3\lnnumdrift\verbale-passo0.md` section 2.
+const NUMBER_GAP_TW: i32 = 283;
+/// The number column's right edge: the text edge the BODY renders
+/// at - the T22g measured calibration polarizes the line origin to
+/// `box left + 2tw` (LNNUM-DRIFT: the column hangs from the same
+/// origin, both carriers measure the golden edge exactly there).
+const NUMBER_RIGHT_TW: i32 = TEXT_LEFT_TW + 2 - NUMBER_GAP_TW;
 
 /// The fixture sectPr: the support default geometry plus the line
 /// numbering declaration the whole carrier park uses.
@@ -93,11 +103,65 @@ fn compose(dir: &TempDir, spec: &DocxSpec) -> Result<engine::Composed, engine::E
     engine.compose(&docx)
 }
 
-/// One number of the column: its text, baseline and right edge
-/// (the right edge is the right-alignment law's observable).
+/// The document-default face of the LNNUM-DRIFT fixtures: family
+/// `ProbeTwo`, digits at 700/1000 em (the probe face's digits sit at
+/// 500) - the advance pins WHICH face shaped the column.
+fn probe_two_with_digits() -> Vec<u8> {
+    ttf(&FaceSpec {
+        family: "ProbeTwo".to_string(),
+        subfamily: "Regular".to_string(),
+        units_per_em: 1000,
+        hhea: (800, -200, 0),
+        glyphs: "0123456789".chars().map(|digit| (digit, 700)).collect(),
+        kern_pairs: Vec::new(),
+        inks: Vec::new(),
+        postscript_name: None,
+    })
+}
+
+/// The two-face compose: the body's probe face plus the
+/// document-default `ProbeTwo` face the column must shape on.
+fn compose_two_faces(
+    dir: &TempDir,
+    spec: &DocxSpec,
+) -> Result<engine::Composed, engine::EngineError> {
+    dir.write("Probe.ttf", &probe_with_digits());
+    dir.write("ProbeTwo.ttf", &probe_two_with_digits());
+    let docx = dir.write("input.docx", &docx_bytes(spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx)
+}
+
+/// A styles part whose docDefaults name `family` at `sz_half`
+/// half-points: the rPrDefault the number column reads (no Normal
+/// style - the matrix probe measured the Normal overlay never
+/// reaches the column).
+fn docdefaults_styles(family: &str, sz_half: u32) -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0"?><w:styles xmlns:w="{}">"#,
+            r#"<w:docDefaults><w:rPrDefault><w:rPr>"#,
+            r#"<w:rFonts w:ascii="{}" w:hAnsi="{}"/>"#,
+            r#"<w:sz w:val="{}"/></w:rPr></w:rPrDefault>"#,
+            r#"<w:pPrDefault/></w:docDefaults></w:styles>"#,
+        ),
+        support::W_NS,
+        family,
+        family,
+        sz_half
+    )
+}
+
+/// One number of the column: its text, baseline, left edge and
+/// right edge (the right edge is the right-alignment law's
+/// observable, the left edge pins the digits' face and size).
 struct Number {
     text: String,
     baseline_tw: i32,
+    x0_tw: i32,
     right_tw: i32,
 }
 
@@ -132,6 +196,7 @@ fn numbers_of(composed: &engine::Composed, page_index: usize) -> Vec<Number> {
             out.push(Number {
                 text,
                 baseline_tw: line.baseline_tw.get(),
+                x0_tw: run.x_tw.get(),
                 right_tw: run.x_tw.get() + width_tw,
             });
         }
@@ -260,7 +325,7 @@ fn body_lines_carry_consecutive_numbers() {
     for number in &numbers {
         assert!(
             (number.right_tw - NUMBER_RIGHT_TW).abs() <= 2,
-            "right-aligned at the text left minus 280tw: {} at {}",
+            "right-aligned at the text left minus the default 283tw: {} at {}",
             number.text,
             number.right_tw
         );
@@ -652,5 +717,43 @@ fn defined_footer_style_stays_out_of_the_numbering() {
             (BODY_TOP_TW..=BODY_BOTTOM_TW).contains(&baseline)
         });
         assert!(!body.is_empty(), "the body numbers (page {page_index})");
+    }
+}
+
+/// G3 (law LNNUM-DRIFT, `TMP\g3\lnnumdrift\verbale-passo0.md`
+/// sections 2-3): the number column shapes on the DOCUMENT-DEFAULT
+/// run - the `w:rPrDefault` resolved ALONE - never on the numbered
+/// line's own font. The LO matrix measured it three ways: a 28pt
+/// bold body run leaves the column at the docDefaults' Calibri 11;
+/// a docDefaults without `w:sz` renders the column at the 10pt spec
+/// default; a Normal style carrying another family/size overlays
+/// the BODY but never the column. The fixture's docDefaults name
+/// `ProbeTwo` at 15pt while the body runs stay `Probe` at 11pt: the
+/// digits' advance pins the face AND the size (700/1000 em at 15pt
+/// = 210tw per digit; the line's inherited face would give 110tw).
+#[test]
+fn the_column_shapes_on_the_document_default_font() {
+    let dir = TempDir::new("lnnum-default-font");
+    let spec = DocxSpec::a4(&["prima riga", "seconda riga", "terza riga"])
+        .with_styles(&docdefaults_styles("ProbeTwo", 30))
+        .with_sectpr(&SECTPR_LNNUM.replace("{w}", support::W_NS));
+    let composed = compose_two_faces(&dir, &spec).expect("the document composes");
+    let numbers = numbers_of(&composed, 0);
+    let texts: Vec<&str> = numbers.iter().map(|n| n.text.as_str()).collect();
+    assert_eq!(texts, vec!["1", "2", "3"], "the column numbers every line");
+    for number in &numbers {
+        let digits = number.text.len() as i32;
+        assert_eq!(
+            number.right_tw - number.x0_tw,
+            digits * 210,
+            "the digits shape on the docDefaults face ProbeTwo at its 15pt: {}",
+            number.text
+        );
+        assert!(
+            (number.right_tw - NUMBER_RIGHT_TW).abs() <= 2,
+            "right-aligned at the text left minus the default distance: {} at {}",
+            number.text,
+            number.right_tw
+        );
     }
 }

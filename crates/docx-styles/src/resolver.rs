@@ -478,6 +478,21 @@ impl Styles {
         self.theme.minor_latin()
     }
 
+    /// G3 (law LNNUM-DRIFT, `TMP\g3\lnnumdrift\verbale-passo0.md`
+    /// section 2): the document-default run the line-number column
+    /// shapes on - the `w:rPrDefault` resolved ALONE (family through
+    /// the theme, `w:sz` with the 10pt spec default left to the
+    /// caller's L-DEF fallback). The LO matrix measured the column
+    /// reading the docDefaults only: a Normal style carrying another
+    /// family and size overlays the BODY but never the column, and a
+    /// 28pt-bold body run leaves the numbers at the docDefaults' own
+    /// family and size. The default character style's overlay is an
+    /// unmeasured lacuna (the Default Paragraph Font is empty by
+    /// Word convention, zero instances in the park).
+    pub fn default_run(&self) -> RunProps {
+        self.base_run.finish(&RunProps::default(), &self.theme)
+    }
+
     /// The effective properties of one run in the context of its
     /// paragraph (R-01 par. 4.2): docDefaults + paragraph style
     /// chain rPr + character style chain rPr + direct rPr. The

@@ -186,6 +186,13 @@ impl Engine {
             .sections
             .iter()
             .find_map(|section| section.line_numbering);
+        // G3 (law LNNUM-DRIFT, `TMP\g3\lnnumdrift\verbale-passo0.md`
+        // section 3): the column's font - the DOCUMENT-DEFAULT run
+        // (the rPrDefault resolved alone), selected once through the
+        // still-open walk font table before the assembly closes it.
+        let default_font = document_numbering
+            .map(|_| compose::number_column_font(&styles, &self.store, &mut walked.fonts))
+            .transpose()?;
         let line_numbers = compose::LineNumberCtx {
             shaper: Some(&self.shaper),
             sections: model
@@ -197,6 +204,7 @@ impl Engine {
                     text_left_tw: frame.text_left_tw,
                 })
                 .collect(),
+            default_font,
         };
         let document = assemble_document(
             &walked.section_sizes,
