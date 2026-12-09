@@ -855,6 +855,38 @@ fn page_footnotes(doc: &Document, pairs: &[(usize, usize)]) -> Vec<usize> {
     flows
 }
 
+/// L-NOTECARRY (G3, the L4-162 lost notes): the left membership
+/// bound of one column - column 0 owns everything to its left
+/// (nothing stands there), any other column tolerates one gap of
+/// negative indent on the left. The note machinery decides which
+/// column a placed line belongs to from this bound plus the
+/// column's right edge: a paragraph with a negative effective
+/// indent (the real shape: `w:ind w:left="-5"`, and a `hanging`
+/// larger than the resolved `left`) places its lines a few twips
+/// LEFT of the column edge, and the former half-open left-edge
+/// test (`x0 >= col_lo`) assigned them to NO column - the
+/// footnote reference never entered any page's flows, the
+/// superscript number rendered while the note vanished from every
+/// page (bodies 1, 2 and 9 of the L4-162 walk). The left EDGE
+/// stays the anchor (a line wider than its column still lands in
+/// its own column - its left edge never moves right with the
+/// width); a negative indent deeper than the gap in a non-first
+/// column is a declared gap (zero instances - the Word quirk is
+/// -5 tw).
+fn column_left_bound(frame: &SectionFrame, column: u32) -> i32 {
+    if column == 0 {
+        i32::MIN
+    } else {
+        frame.column_left_tw(column) - frame.column_gap_tw
+    }
+}
+
+/// L-NOTECARRY: the membership test itself - the line's left edge
+/// against the column's [left bound, right edge).
+fn line_in_column(x0_tw: i32, left_bound: i32, col_hi: i32) -> bool {
+    x0_tw < col_hi && x0_tw >= left_bound
+}
+
 /// L-NOTETBL (G3, family D5 of `TMP\g3\diag-d2\verbale.md`): the
 /// footnote flows the placed table cell lines carry - the cell twin
 /// of the `Placed::Line` pairs the body sites read. One lookup per
@@ -864,7 +896,7 @@ fn page_footnotes(doc: &Document, pairs: &[(usize, usize)]) -> Vec<usize> {
 fn placed_cell_note_flows<'a>(
     doc: &Document,
     tables: impl Iterator<Item = &'a PageTable>,
-    col_lo: i32,
+    left_bound: i32,
     col_hi: i32,
 ) -> Vec<usize> {
     let mut flows = Vec::new();
@@ -877,7 +909,7 @@ fn placed_cell_note_flows<'a>(
                 continue;
             };
             for line in &row.lines {
-                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                if !line_in_column(line.box_tw.x0_tw, left_bound, col_hi) {
                     continue;
                 }
                 let Some(line_flows) = cells
@@ -1275,9 +1307,10 @@ fn close_page(
     for col in 0..frame.column_count {
         let column_left = frame.column_left_tw(col);
         let column_right = column_left + frame.column_width_tw;
+        let left_bound = column_left_bound(frame, col);
         let pairs: Vec<(usize, usize)> = lines
             .iter()
-            .filter(|line| line.box_tw.x0_tw >= column_left && line.box_tw.x0_tw < column_right)
+            .filter(|line| line_in_column(line.box_tw.x0_tw, left_bound, column_right))
             .map(|line| (line.paragraph, line.line))
             .collect();
         let mut flows = page_footnotes(doc, &pairs);
@@ -1285,7 +1318,7 @@ fn close_page(
         // stack, in walk order (the flow index is the sequence).
         merge_cell_flows(
             &mut flows,
-            placed_cell_note_flows(doc, tables.iter(), column_left, column_right),
+            placed_cell_note_flows(doc, tables.iter(), left_bound, column_right),
         );
         flows.retain(|flow| !notes.deferred.contains(flow));
         if col == 0 && !notes.carry.is_empty() {
@@ -3352,11 +3385,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
                         let col_lo = frame.column_left_tw(column.current);
                         let col_hi = col_lo + frame.column_width_tw;
+                        let left_bound = column_left_bound(frame, column.current);
                         // Refs from the lines already placed in THIS
                         // column of the page.
                         for placed in &current {
                             if let Placed::Line(line) = placed {
-                                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                                if !line_in_column(line.box_tw.x0_tw, left_bound, col_hi) {
                                     continue;
                                 }
                                 for r in &doc.notes.refs {
@@ -3422,14 +3456,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     Placed::Table(table) => Some(table),
                                     _ => None,
                                 }),
-                                col_lo,
+                                left_bound,
                                 col_hi,
                             ),
                         );
                         let mut pairs_own: Vec<(usize, usize)> = Vec::new();
                         for placed in &current {
                             if let Placed::Line(line) = placed {
-                                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                                if !line_in_column(line.box_tw.x0_tw, left_bound, col_hi) {
                                     continue;
                                 }
                                 for r in &doc.notes.refs {
@@ -3458,8 +3492,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             .rev()
                             .find_map(|item| match item {
                                 Placed::Line(line)
-                                    if line.box_tw.x0_tw >= col_lo
-                                        && line.box_tw.x0_tw < col_hi =>
+                                    if line_in_column(line.box_tw.x0_tw, left_bound, col_hi) =>
                                 {
                                     Some(
                                         line.baseline_tw + line.box_tw.height_tw
@@ -4206,13 +4239,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     let cell_flows = {
                         let col_lo = frame.column_left_tw(column.current);
                         let col_hi = col_lo + frame.column_width_tw;
+                        let left_bound = column_left_bound(frame, column.current);
                         let mut flows = placed_cell_note_flows(
                             doc,
                             current.iter().filter_map(|item| match item {
                                 Placed::Table(table) => Some(table),
                                 _ => None,
                             }),
-                            col_lo,
+                            left_bound,
                             col_hi,
                         );
                         for cell in &table.rows[active].cells {
@@ -4237,9 +4271,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // their own box_left_tw).
                         let col_lo = frame.column_left_tw(column.current);
                         let col_hi = col_lo + frame.column_width_tw;
+                        let left_bound = column_left_bound(frame, column.current);
                         for placed in &current {
                             if let Placed::Line(line) = placed {
-                                if !(line.box_tw.x0_tw >= col_lo && line.box_tw.x0_tw < col_hi) {
+                                if !line_in_column(line.box_tw.x0_tw, left_bound, col_hi) {
                                     continue;
                                 }
                                 for r in &doc.notes.refs {
