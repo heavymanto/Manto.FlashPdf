@@ -351,6 +351,15 @@ pub struct LineNumberCtx<'a> {
     /// shaper is the typed `Incoherent` error).
     pub shaper: Option<&'a Shaper>,
     pub sections: Vec<SectionLineNumbers>,
+    /// G3 (law LNNUM-DRIFT): the DOCUMENT-DEFAULT run the column
+    /// shapes on - `(render font index, size pt)`, selected once
+    /// through the walk's font table from the `w:rPrDefault`
+    /// resolved alone (never the numbered line's own font; the LO
+    /// matrix: a 28pt-bold body line leaves the column at the
+    /// docDefaults' family and size). `None` only on a context
+    /// whose sections all carry no declaration - a declaring
+    /// section without it is the typed `Incoherent` error.
+    pub default_font: Option<(usize, f64)>,
 }
 
 /// The per-section line numbering data (C3a): the parsed
@@ -456,29 +465,6 @@ fn hf_paragraph_numbers(style_id: Option<&str>, styles: &Styles) -> bool {
     }
 }
 
-/// The font a line's number shapes on (C3a, law L-LN6): a line
-/// without runs - the pilcrow of an empty paragraph - inherits
-/// within its group, the previous line's first run first, the next
-/// one when none precedes.
-fn inherit_line_fonts(slots: &mut [Option<(usize, f64)>]) {
-    let mut last = None;
-    for slot in slots.iter_mut() {
-        if slot.is_some() {
-            last = *slot;
-        } else {
-            *slot = last;
-        }
-    }
-    let mut next = None;
-    for slot in slots.iter_mut().rev() {
-        if slot.is_some() {
-            next = *slot;
-        } else {
-            *slot = next;
-        }
-    }
-}
-
 /// The assembly walks every pipeline product at once - the pages,
 /// the composed lines, the tables, the parts - and each parameter
 /// is a distinct pipeline lane (the T17e/T22e precedent).
@@ -553,6 +539,24 @@ pub fn assemble_document(
         }
         None => None,
     };
+    // G3 (law LNNUM-DRIFT): the document-default run the column
+    // shapes on - the same Incoherent guard the shaper reads (a
+    // direct caller declaring numbering without the default font is
+    // a broken context, not a silent skip).
+    let number_font = match numbers.default_font {
+        Some(font) => Some(font),
+        None if numbers
+            .sections
+            .iter()
+            .any(|section| section.numbering.is_some()) =>
+        {
+            return Err(EngineError::Incoherent(
+                "a section declares line numbering but the context carries no default font"
+                    .to_string(),
+            ));
+        }
+        None => None,
+    };
     let pages = pages
         .iter()
         .enumerate()
@@ -567,7 +571,8 @@ pub fn assemble_document(
                     section.text_left_tw
                         - numbering
                             .map(|declared| declared.distance_tw.get())
-                            .unwrap_or(280)
+                            // LNNUM-DRIFT errata: 0.5cm quantized.
+                            .unwrap_or(283)
                 })
                 .unwrap_or_default();
             if numbering.is_some_and(|declared| {
@@ -627,16 +632,7 @@ pub fn assemble_document(
                             .map(|lines| lines.as_slice())
                             .unwrap_or(&[]),
                     };
-                    // The number's font follows the body's own
-                    // inheritance law (L-LN6) within the part: a
-                    // pilcrow line takes the previous line's first
-                    // run, the next one when none precedes.
-                    let mut line_fonts: Vec<Option<(usize, f64)>> = hf_lines
-                        .iter()
-                        .map(|line| line.line.runs.first().map(|run| (run.font, run.size_pt)))
-                        .collect();
-                    inherit_line_fonts(&mut line_fonts);
-                    for (hf_line, font) in hf_lines.iter().zip(line_fonts) {
+                    for hf_line in hf_lines {
                         // The hf lines refine first (the
                         // reference paints them before the body
                         // - a footer cluster can define the
@@ -665,27 +661,26 @@ pub fn assemble_document(
                                 hf_line.box_width_tw,
                             ),
                         };
-                        if let (Some(numbering), Some(shaper)) = (numbering, number_shaper)
+                        // G3 (law LNNUM-DRIFT): the number shapes on
+                        // the DOCUMENT-DEFAULT run, never the line's
+                        // own font (the L-LN6 inheritance is
+                        // abrogated for the column).
+                        if let (Some(numbering), Some(shaper), Some((font, size_pt))) =
+                            (numbering, number_shaper, number_font)
                             && hf_line.numbered
                         {
                             hf_counter += 1;
-                            let number = if hf_counter.is_multiple_of(numbering.count_by as u64) {
-                                match font {
-                                    Some((font, size_pt)) => line_number_run(
-                                        shaper,
-                                        hf_counter,
-                                        font,
-                                        size_pt,
-                                        &fonts,
-                                        number_right_tw,
-                                        &mut digit_notes,
-                                    )?,
-                                    None => None,
-                                }
-                            } else {
-                                None
-                            };
-                            if let Some(run) = number {
+                            if hf_counter.is_multiple_of(numbering.count_by as u64)
+                                && let Some(run) = line_number_run(
+                                    shaper,
+                                    hf_counter,
+                                    font,
+                                    size_pt,
+                                    &fonts,
+                                    number_right_tw,
+                                    &mut digit_notes,
+                                )?
+                            {
                                 render_line.runs.push(run);
                             }
                         }
@@ -714,38 +709,31 @@ pub fn assemble_document(
                     math: place_math(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                 }
             };
-            // C3a (laws L-LN1/L-LN2/L-LN6): every placed body line
-            // numbers - empty lines included (the font inherits
-            // within the page: the previous line's first, the next
-            // one when none precedes), the table cell lines never
-            // do (they live in the fragments, never in
-            // `page.lines`).
+            // C3a (laws L-LN1/L-LN2): every placed body line numbers
+            // - empty lines included - the table cell lines never do
+            // (they live in the fragments, never in `page.lines`).
+            // G3 (law LNNUM-DRIFT): the number shapes on the
+            // DOCUMENT-DEFAULT run, never the line's own font (the
+            // L-LN6 within-page inheritance is abrogated for the
+            // column - the LO matrix: a 28pt-bold body line leaves
+            // the numbers at the docDefaults' family and size).
             let mut body_numbers: Vec<Option<pdf_out::PlacedRun>> =
                 Vec::with_capacity(page.lines.len());
-            if let (Some(numbering), Some(shaper)) = (numbering, number_shaper) {
-                let mut line_fonts: Vec<Option<(usize, f64)>> =
-                    Vec::with_capacity(page.lines.len());
-                for placed in &page.lines {
-                    let composed = &paragraphs[placed.paragraph][placed.line];
-                    line_fonts.push(composed.runs.first().map(|run| (run.font, run.size_pt)));
-                }
-                let mut inherited = line_fonts;
-                inherit_line_fonts(&mut inherited);
-                for (_placed, font) in page.lines.iter().zip(inherited) {
+            if let (Some(numbering), Some(shaper), Some((font, size_pt))) =
+                (numbering, number_shaper, number_font)
+            {
+                for _placed in &page.lines {
                     body_counter += 1;
                     let number = if body_counter.is_multiple_of(numbering.count_by as u64) {
-                        match font {
-                            Some((font, size_pt)) => line_number_run(
-                                shaper,
-                                body_counter,
-                                font,
-                                size_pt,
-                                &fonts,
-                                number_right_tw,
-                                &mut digit_notes,
-                            )?,
-                            None => None,
-                        }
+                        line_number_run(
+                            shaper,
+                            body_counter,
+                            font,
+                            size_pt,
+                            &fonts,
+                            number_right_tw,
+                            &mut digit_notes,
+                        )?
                     } else {
                         None
                     };
@@ -8670,6 +8658,30 @@ fn ldef_family(props: &RunProps, styles: &Styles) -> String {
 /// the dominant `Tf` operator, e.g. 810 of 868 on L2-25).
 fn ldef_size(props: &RunProps) -> f64 {
     props.font_size.map_or(10.0, |size| size.to_points())
+}
+
+/// G3 (law LNNUM-DRIFT, `TMP\g3\lnnumdrift\verbale-passo0.md`
+/// section 3): the font the line-number column shapes on - the
+/// DOCUMENT-DEFAULT run (`w:rPrDefault` resolved alone: family
+/// through the theme with the L-DEF fallbacks, never the numbered
+/// line's own; the size with the 10pt spec default), selected once
+/// per document through the walk's font table before it closes.
+/// Returns the render font index and the size.
+pub(crate) fn number_column_font(
+    styles: &Styles,
+    store: &FontStore,
+    table: &mut FontTable,
+) -> Result<(usize, f64), EngineError> {
+    let props = styles.default_run();
+    let family = ldef_family(&props, styles);
+    let size_pt = ldef_size(&props);
+    let (_face, index) = table.select(
+        store,
+        &family,
+        props.bold.unwrap_or(false),
+        props.italic.unwrap_or(false),
+    )?;
+    Ok((index, size_pt))
 }
 
 impl Walk<'_> {

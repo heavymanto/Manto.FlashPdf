@@ -324,6 +324,7 @@ fn the_assembly_places_lines_by_page_and_section() {
         &cli::compose::LineNumberCtx {
             shaper: None,
             sections: Vec::new(),
+            default_font: None,
         },
     )
     .expect("the assembly succeeds");
@@ -392,6 +393,7 @@ fn every_page_takes_the_size_of_its_section() {
         &cli::compose::LineNumberCtx {
             shaper: None,
             sections: Vec::new(),
+            default_font: None,
         },
     )
     .expect("the assembly succeeds");

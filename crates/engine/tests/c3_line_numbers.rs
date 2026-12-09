@@ -145,7 +145,10 @@ fn docdefaults_styles(family: &str, sz_half: u32) -> String {
             r#"<w:sz w:val="{}"/></w:rPr></w:rPrDefault>"#,
             r#"<w:pPrDefault/></w:docDefaults></w:styles>"#,
         ),
-        support::W_NS, family, family, sz_half
+        support::W_NS,
+        family,
+        family,
+        sz_half
     )
 }
 

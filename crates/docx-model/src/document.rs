@@ -191,7 +191,7 @@ pub struct Section {
 /// The line numbering of `w:lnNumType` (C3a, G3, law L-LN,
 /// `TMP\g3\verbale-c3-passo0.md`): the measured declaration of
 /// the 13 carrier documents - every line, the count continuous,
-/// the column hanging 280tw left of the text edge.
+/// the column hanging 283tw left of the text edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LineNumbering {
     /// `w:countBy`: the display increment. 1 numbers every line
@@ -202,8 +202,8 @@ pub struct LineNumbering {
     /// `w:restart`.
     pub restart: LineNumberRestart,
     /// `w:distance` in twips: the gap between the number column's
-    /// right edge and the text left edge. The measured default is
-    /// 280tw (14pt, L-LN4).
+    /// right edge and the text left edge. The default is 283tw
+    /// (0.5cm quantized, LNNUM-DRIFT errata of L-LN4).
     pub distance_tw: Twips,
 }
 

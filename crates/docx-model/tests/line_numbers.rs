@@ -51,7 +51,9 @@ fn count_by_and_continuous_parse() {
         Some(LineNumbering {
             count_by: 1,
             restart: LineNumberRestart::Continuous,
-            distance_tw: Twips::new(280),
+            // LNNUM-DRIFT errata of L-LN4: the absent `w:distance`
+            // defaults to 283tw (0.5cm quantized), not 280.
+            distance_tw: Twips::new(283),
         })
     );
 }
