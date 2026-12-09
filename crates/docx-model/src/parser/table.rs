@@ -722,6 +722,7 @@ fn parse_tc(
         v_merge: VMerge::None,
         shd: None,
         solid_shd: None,
+        shd_declared: false,
         width: TableWidth::Auto,
         borders: CellBorderDecls::default(),
         cell_margins: CellMarginDecls::default(),
@@ -832,7 +833,12 @@ fn parse_tcpr(
                             // `w:color` color (auto or missing =
                             // black, resolved here) - the `w:fill`
                             // attribute does not participate (the
-                            // L2-025 black title band).
+                            // L2-025 black title band). G3 (law
+                            // L-SHD-SET, matrix T18): ANY explicit
+                            // `w:shd` declares the cell's own
+                            // background - even clear/auto - and
+                            // suppresses every conditional fill.
+                            cell.shd_declared = true;
                             let val = scanner
                                 .attribute(&child, "w:val")?
                                 .unwrap_or_else(|| "clear".to_owned());

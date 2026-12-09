@@ -6794,36 +6794,94 @@ fn compose_table<'w>(
     };
     let left_offset_tw = left_offset_tw + align_extra_tw;
     let row_count = table.rows.len();
-    // DOCX-NEW2 causa C5a (laws L-BAND1..3): the conditional fills
-    // the table's `w:tblLook` selects. Computed once per row - the
-    // first row takes its own conditions (the firstRow fill, when
-    // the style declares one), the last row its own, and the rows
-    // in between alternate band1Horz/band2Horz with a band index
-    // that starts at the first banded row (`ri` minus the first-row
-    // exemption), L-BAND2: without firstRow the bands start at row
-    // 0. L-BAND4: the band is always one row - LibreOffice ignores
+    // DOCX-NEW2 causa C5a (laws L-BAND1..3) + G3 (law L-SHD-SET,
+    // `TMP\g3\shdset\verbale-passo0.md` - the 20-variant tblLook x
+    // shd matrix measured on the LO golden headless): the
+    // conditional fill ONE CELL receives, in precedence order:
+    //   1. firstRow (row 0, look-selected) - the row condition owns
+    //      the row above everything conditional;
+    //   2. lastRow (the last row, look-selected and declared);
+    //   3. the column conditions (firstCol/lastCol, look-selected
+    //      and declared) own their column in EVERY phase - bands on
+    //      or off (matrix T13/T14/T16/T17);
+    //   4. with the v-band enabled (`noVBand=0`) the VERTICAL bands
+    //      REPLACE the horz ones (T2/T20): the vert index counts the
+    //      columns no declared column condition owns, band1Vert on
+    //      the first such column (T2 raw parity; T13/T17 exempt
+    //      column 0);
+    //   5. else the horz bands of L-BAND1..3 (band index = row minus
+    //      the firstRow exemption, band1 first) on the columns no
+    //      column condition owns (T14);
+    //   6. nothing when both bands are off (T3/T16 keep the column
+    //      conditions).
+    // The cell's own `w:shd` - `solid` (L-SOLIDSHD), a hex fill (L6)
+    // or even an explicit `clear/auto` (T18, the L7-244 form) -
+    // declares the cell's background and never receives a band: the
+    // caller filters this closure through `shd_declared`.
+    // L-BAND4: the band is always one row - LibreOffice ignores
     // `w:tblStyleRowBandSize`. L-BAND5: vMerge continuation rows
-    // count (they are grid rows). A cell's own `w:shd` wins (the
-    // direct law L6, pinned by the tests).
+    // count (they are grid rows).
     let look = table.props.look;
     let conditional = resolution.conditional.clone();
-    let row_shd = |ri: usize, row_last: bool| -> Option<docx_model::Color> {
-        if look.first_row && ri == 0 {
-            return conditional.first_row.shd;
-        }
-        if look.last_row && row_last && conditional.last_row.shd.is_some() {
-            return conditional.last_row.shd;
-        }
-        if look.no_h_band {
-            return None;
-        }
-        let band = ri - usize::from(look.first_row);
-        if band.is_multiple_of(2) {
-            conditional.band1_horz.shd
-        } else {
-            conditional.band2_horz.shd
-        }
-    };
+    let first_col_active = look.first_col && conditional.first_col.shd.is_some();
+    let cell_band_shd =
+        |ri: usize, row_last: bool, start: usize, col_first: bool, col_last: bool| {
+            if look.first_row && ri == 0 {
+                return conditional.first_row.shd;
+            }
+            if look.last_row && row_last && conditional.last_row.shd.is_some() {
+                return conditional.last_row.shd;
+            }
+            let col_shd = if look.first_col && col_first && conditional.first_col.shd.is_some() {
+                conditional.first_col.shd
+            } else if look.last_col && col_last && conditional.last_col.shd.is_some() {
+                conditional.last_col.shd
+            } else {
+                None
+            };
+            if !look.no_v_band {
+                // L-SHD-SET (T2): the vert phase - the column conditions
+                // keep their columns and a column whose vert band the
+                // style DECLARES takes it (the horz bands never render
+                // there); a column with no declared vert block falls
+                // back to the horz band of its row (T20: col1 of a
+                // band1Vert+band1Horz style paints band1Horz on the
+                // band1 rows - the vert block owns the column only
+                // when it exists).
+                if col_shd.is_some() {
+                    return col_shd;
+                }
+                let band = start - usize::from(first_col_active);
+                let vert = if band.is_multiple_of(2) {
+                    conditional.band1_vert.shd
+                } else {
+                    conditional.band2_vert.shd
+                };
+                if vert.is_some() {
+                    return vert;
+                }
+                let band = ri - usize::from(look.first_row);
+                if band.is_multiple_of(2) {
+                    conditional.band1_horz.shd
+                } else {
+                    conditional.band2_horz.shd
+                }
+            } else if look.no_h_band {
+                // L-SHD-SET (T16): both bands off - the column
+                // conditions survive them.
+                col_shd
+            } else {
+                if col_shd.is_some() {
+                    return col_shd;
+                }
+                let band = ri - usize::from(look.first_row);
+                if band.is_multiple_of(2) {
+                    conditional.band1_horz.shd
+                } else {
+                    conditional.band2_horz.shd
+                }
+            }
+        };
     let mut rows = Vec::with_capacity(row_count);
     // C5c/C5c-bis (laws L-BT-SUPPRESS and the boundary law): the
     // per-row conditions (firstRow, lastRow or the band the look
@@ -6870,7 +6928,6 @@ fn compose_table<'w>(
     }
     for (ri, row) in table.rows.iter().enumerate() {
         let row_last = ri + 1 == row_count;
-        let band_shd = row_shd(ri, row_last);
         let row_cond = row_conds[ri].clone();
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut column = 0usize;
@@ -6918,6 +6975,15 @@ fn compose_table<'w>(
             };
             let start_tw: i32 = grid[..start].iter().map(|tw| tw.get()).sum();
             let width_tw: i32 = grid[start..end].iter().map(|tw| tw.get()).sum();
+            // G3 (law L-SHD-SET): the conditional fill this cell
+            // receives - per cell (the column conditions and the
+            // vert bands are per column), suppressed entirely by an
+            // explicit `w:shd` on the cell (matrix T18).
+            let band_shd = if cell.shd_declared {
+                None
+            } else {
+                cell_band_shd(ri, row_last, start, col_first, col_last)
+            };
             let composed = if cell.v_merge == VMerge::Continue {
                 // Law L5: the continued region belongs to its
                 // restart row - no text, no height contribution.

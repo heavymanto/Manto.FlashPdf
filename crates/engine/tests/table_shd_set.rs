@@ -56,11 +56,6 @@ const BAND_V_FILL: docx_model::Color = docx_model::Color {
     g: 0xE0,
     b: 0xC0,
 };
-const BAND_V2_FILL: docx_model::Color = docx_model::Color {
-    r: 0xC8,
-    g: 0xC0,
-    b: 0x90,
-};
 const FIRST_COL_FILL: docx_model::Color = docx_model::Color {
     r: 0xAA,
     g: 0xAA,
@@ -153,9 +148,7 @@ fn run(text: &str) -> String {
 /// T18 form).
 fn cell(text: &str, shd: Option<&str>) -> String {
     let shd_xml = match shd {
-        Some(fill) => format!(
-            r#"<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>"#
-        ),
+        Some(fill) => format!(r#"<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>"#),
         None => String::new(),
     };
     format!(
@@ -334,14 +327,99 @@ fn explicit_auto_shd_suppresses_the_conditionals() {
 }
 
 #[test]
+fn an_undeclared_vert_band_falls_back_to_the_horz_band() {
+    // T20 of the matrix: in the vert phase a column whose vert band
+    // block the style does NOT declare falls back to the HORZ band
+    // of its row - the vert block owns the column only when it
+    // exists. The T20 shape: no column conditions (nothing exempts
+    // column 0), band1Vert + band1Horz declared, band2Vert absent -
+    // LO paints col0/col2 with band1Vert and col1 with band1Horz on
+    // the band1 rows.
+    let dir = TempDir::new("shdset-vfallback");
+    // Strip the column conditions and band2Vert from the suite
+    // style: firstCol/lastCol (they would exempt their columns) and
+    // band2Vert (the undeclared block under test).
+    let style = styles()
+        .replace(
+            concat!(
+                r#"<w:tblStylePr w:type="lastRow"><w:tcPr>"#,
+                r#"<w:shd w:val="clear" w:color="auto" w:fill="AAFFAA"/>"#,
+                r#"</w:tcPr></w:tblStylePr>"#,
+            ),
+            "",
+        )
+        .replace(
+            concat!(
+                r#"<w:tblStylePr w:type="firstCol"><w:tcPr>"#,
+                r#"<w:shd w:val="clear" w:color="auto" w:fill="AAAAFF"/>"#,
+                r#"</w:tcPr></w:tblStylePr>"#,
+            ),
+            "",
+        )
+        .replace(
+            concat!(
+                r#"<w:tblStylePr w:type="lastCol"><w:tcPr>"#,
+                r#"<w:shd w:val="clear" w:color="auto" w:fill="FFAAFF"/>"#,
+                r#"</w:tcPr></w:tblStylePr>"#,
+            ),
+            "",
+        )
+        .replace(
+            concat!(
+                r#"<w:tblStylePr w:type="band2Vert"><w:tcPr>"#,
+                r#"<w:shd w:val="clear" w:color="auto" w:fill="C8C090"/>"#,
+                r#"</w:tcPr></w:tblStylePr>"#,
+            ),
+            "",
+        );
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(
+            &DocxSpec::a4(&["Body text"])
+                .with_extra_body(&table(&grid(3, None), LOOK_BOTH))
+                .with_styles(&style),
+        ),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    let cells = shd_grid(&composed);
+    assert_eq!(
+        cells[0],
+        vec![Some(FIRST_ROW_FILL); 3],
+        "row 0 = the firstRow fill"
+    );
+    assert_eq!(
+        cells[1],
+        vec![Some(BAND_V_FILL), Some(BAND_H_FILL), Some(BAND_V_FILL)],
+        "row 1: col0/col2 take band1Vert (declared), the undeclared \
+         band2Vert column falls back to band1Horz"
+    );
+    assert_eq!(
+        cells[2],
+        vec![Some(BAND_V_FILL), Some(BAND_H_FILL), Some(BAND_V_FILL)],
+        "row 2: the fallback repeats with band2Horz (same fill in \
+         this fixture) - the column never goes empty"
+    );
+}
+
+#[test]
 fn explicit_auto_shd_keeps_the_direct_fill() {
-    // The T18 counterpart: the suppression is about the CONDITIONAL
-    // fills - a declared non-auto fill still renders (law L6, the
-    // L7-244 BFBFBF rows).
     let dir = TempDir::new("shdset-direct");
     let rows = vec![
-        vec![cell("r0c0", Some("BFBFBF")), cell("r0c1", Some("auto")), cell("r0c2", None)],
-        vec![cell("r1c0", Some("auto")), cell("r1c1", None), cell("r1c2", Some("BFBFBF"))],
+        vec![
+            cell("r0c0", Some("BFBFBF")),
+            cell("r0c1", Some("auto")),
+            cell("r0c2", None),
+        ],
+        vec![
+            cell("r1c0", Some("auto")),
+            cell("r1c1", None),
+            cell("r1c2", Some("BFBFBF")),
+        ],
     ];
     let composed = compose(&dir, &table(&rows, LOOK_H));
     let cells = shd_grid(&composed);

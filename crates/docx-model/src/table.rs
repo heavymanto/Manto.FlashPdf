@@ -100,6 +100,14 @@ pub struct TableCell {
     /// here) and `w:fill` does not participate; `None` = no solid
     /// band. The render paints it over the whole cell box.
     pub solid_shd: Option<Color>,
+    /// G3 (law L-SHD-SET, matrix T18): the cell carries an explicit
+    /// `w:shd` element - even `clear`/`fill="auto"`. A cell that
+    /// declares its own background (transparent included) receives
+    /// NO conditional fill from the table style: the explicit auto
+    /// shd suppresses firstRow/lastRow/firstCol/lastCol and both
+    /// bands (the L7-244 form - 5222 explicit auto cells over a
+    /// banded style LO leaves unfilled).
+    pub shd_declared: bool,
     /// Declared cell width (`w:tcW`): dxa or auto. The measured
     /// geometry honors the grid cumsum, not this value (law L1).
     pub width: TableWidth,
@@ -175,9 +183,9 @@ pub struct TableProps {
     /// DOCX-NEW2 causa C5a, laws L-BAND1..3): which `w:tblStylePr`
     /// blocks of the style apply - the first row, the last row,
     /// the first/last column, and whether the horizontal/vertical
-    /// banding is disabled. The DEFAULT (no `w:tblLook` element)
-    /// selects nothing and disables both bands: an element absent
-    /// entirely carries no conditional formatting.
+    /// banding is disabled. The DEFAULT (no `w:tblLook` element) is
+    /// the Word default `04A0` (G3, law L-SHD-SET, matrix T4):
+    /// firstRow and firstColumn selected, h-band on, v-band off.
     pub look: TableLook,
 }
 
@@ -196,24 +204,29 @@ pub struct TableLook {
     pub first_col: bool,
     /// Format the last column (`w:lastColumn`).
     pub last_col: bool,
-    /// `w:noHBand`: the horizontal banding is DISABLED. The default
-    /// (no `w:tblLook`) is `true` - no conditional format at all.
+    /// `w:noHBand`: the horizontal banding is DISABLED.
     pub no_h_band: bool,
-    /// `w:noVBand`: the vertical banding is DISABLED.
+    /// `w:noVBand`: the vertical banding is DISABLED. The default
+    /// (no `w:tblLook`) is `true` - the v-band stays off.
     pub no_v_band: bool,
 }
 
 impl Default for TableLook {
-    /// No `w:tblLook` element: nothing is selected and both bands
-    /// are disabled - an absent element carries no conditional
-    /// formatting.
+    /// G3 (law L-SHD-SET, matrix T4): no `w:tblLook` element reads
+    /// as Word's documented default `04A0` - firstRow and
+    /// firstColumn selected, the v-band off, the H band ON - not as
+    /// "nothing selected". LO paints the firstRow fill and the horz
+    /// bands of a look-less table exactly like an explicit 04A0
+    /// (measured headless on the 20-variant matrix; census: zero
+    /// look-less tables reference a conditional style in the whole
+    /// measured park, so the change is inert on frozen ink).
     fn default() -> Self {
         Self {
-            first_row: false,
+            first_row: true,
             last_row: false,
-            first_col: false,
+            first_col: true,
             last_col: false,
-            no_h_band: true,
+            no_h_band: false,
             no_v_band: true,
         }
     }
