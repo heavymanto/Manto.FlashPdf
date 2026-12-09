@@ -568,7 +568,14 @@ pub fn assemble_document(
             let numbering = section_numbers.and_then(|section| section.numbering);
             let number_right_tw = section_numbers
                 .map(|section| {
-                    section.text_left_tw
+                    // G3 (law LNNUM-DRIFT): the column hangs from
+                    // the body's OWN origin - the T22g measured
+                    // calibration polarizes every law-placed line to
+                    // `box left + 2tw` (both real carriers measure
+                    // the golden right edge exactly there), so the
+                    // raw text left would sit the column 2tw left of
+                    // the reference.
+                    section.text_left_tw + 2
                         - numbering
                             .map(|declared| declared.distance_tw.get())
                             // LNNUM-DRIFT errata: 0.5cm quantized.

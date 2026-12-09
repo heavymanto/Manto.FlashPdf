@@ -47,8 +47,11 @@ const TEXT_LEFT_TW: i32 = 720;
 /// confirmed by the LO distance matrix (0/360/720 all exact), see
 /// `TMP\g3\lnnumdrift\verbale-passo0.md` section 2.
 const NUMBER_GAP_TW: i32 = 283;
-/// The number column's right edge.
-const NUMBER_RIGHT_TW: i32 = TEXT_LEFT_TW - NUMBER_GAP_TW;
+/// The number column's right edge: the text edge the BODY renders
+/// at - the T22g measured calibration polarizes the line origin to
+/// `box left + 2tw` (LNNUM-DRIFT: the column hangs from the same
+/// origin, both carriers measure the golden edge exactly there).
+const NUMBER_RIGHT_TW: i32 = TEXT_LEFT_TW + 2 - NUMBER_GAP_TW;
 
 /// The fixture sectPr: the support default geometry plus the line
 /// numbering declaration the whole carrier park uses.
