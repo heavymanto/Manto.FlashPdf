@@ -228,6 +228,43 @@ fn a_cropped_image_draws_the_full_frame_inside_an_extent_clip() {
 }
 
 #[test]
+fn the_clip_path_is_terminated_before_the_image_draws() {
+    // Errata L-SRCRECT (`TMP\g3\diag-c3\verbale.md` §1): a clip
+    // `W`/`W*` only becomes effective when the path ENDS - the `n`
+    // operator or a painting op. Emitted without the terminator the
+    // clip does not engage: poppler and mupdf ignore it and the
+    // cropped frame - whose `cm` scales it over the whole page -
+    // paints above the page text (L5-197: the text stays in the
+    // channel but the raster shows 11898 vs 42141 ink px). The
+    // reference emission closes the path: `re W* n`.
+    let doc = document(vec![page(vec![
+        image_line(Some(ImageCrop {
+            left_tw: Twips::new(0),
+            top_tw: Twips::new(1000),
+            right_tw: Twips::new(2000),
+            bottom_tw: Twips::new(500),
+        })),
+        text_line(3061),
+    ])]);
+    let bytes = render(&doc).expect("render succeeds");
+    let streams = Emitted::new(bytes).content_streams();
+    assert_eq!(streams.len(), 1);
+    let stream = String::from_utf8_lossy(&streams[0]);
+    let tokens: Vec<&str> = stream.split_whitespace().collect();
+    let terminated: Vec<bool> = tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, token)| **token == "W" || **token == "W*")
+        .map(|(index, _)| tokens.get(index + 1) == Some(&"n"))
+        .collect();
+    assert_eq!(
+        terminated,
+        vec![true],
+        "the clip operator is terminated by `n` before the image draws"
+    );
+}
+
+#[test]
 fn an_uncropped_image_keeps_the_plain_emission() {
     // The zero variant of the law: without a crop there is NO clip
     // operator in the stream and the cm is the plain extent - the
