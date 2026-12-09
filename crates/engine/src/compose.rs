@@ -6933,7 +6933,33 @@ fn compose_table<'w>(
             },
         }
     };
-    let left_offset_tw = left_offset_tw + align_extra_tw;
+    // G3 (law L-TORIG-CENTER, the L4-135 jc matrix
+    // `TMP\g3\torig\sonda\sonda_matrix.txt`): a DECLARED center or
+    // right alignment on a TOP-LEVEL in-flow table REPLACES the
+    // indent anchor - the border places at the alignment position
+    // alone (filo + (box - W)/2, filo + box - W) and `tblInd` and
+    // the cellMar_left are inert under it: the border does not move
+    // when tblInd varies -432/0/+432, in EITHER compatibility mode
+    // (934 tw on the overwide 10373-in-9360 carrier, 1607 tw exact
+    // on the fitting 9026 one; the L4-135 residual was exactly the
+    // tblInd - cm term). The left/absent anchor keeps
+    // L-TBLIND-UNIFIED; a NESTED table keeps the measured L-TBLJC
+    // host-box formula (declared gap: the ind-under-center question
+    // was never measured inside a host cell); a floating table
+    // ignores the alignment (its geometry is the tblpPr pair - the
+    // guard keeps the tblpX anchor even under a declared jc, zero
+    // instances in the parks, census_float_jc.txt).
+    let left_offset_tw = if host.is_none()
+        && floating.is_none()
+        && table.props.floating.is_none()
+        && matches!(
+            table.props.alignment,
+            Some(docx_model::TableAlignment::Center) | Some(docx_model::TableAlignment::Right)
+        ) {
+        align_extra_tw
+    } else {
+        left_offset_tw + align_extra_tw
+    };
     let row_count = table.rows.len();
     // DOCX-NEW2 causa C5a (laws L-BAND1..3) + G3 (law L-SHD-SET,
     // `TMP\g3\shdset\verbale-passo0.md` - the 20-variant tblLook x
