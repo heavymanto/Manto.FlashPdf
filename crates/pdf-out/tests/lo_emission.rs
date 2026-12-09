@@ -136,6 +136,7 @@ fn mark_document() -> RenderDocument {
                         revision: None,
                     },
                 ],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

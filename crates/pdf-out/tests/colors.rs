@@ -87,6 +87,7 @@ fn palette_document(underline: bool) -> RenderDocument {
                 spans: Vec::new(),
                 revision: None,
             }],
+            checkboxes: Vec::new(),
         })
         .collect();
     RenderDocument {

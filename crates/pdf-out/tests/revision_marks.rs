@@ -104,6 +104,7 @@ fn revision_document(kind: RevisionMarkKind) -> RenderDocument {
                     }],
                     spans: Vec::new(),
                 }],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

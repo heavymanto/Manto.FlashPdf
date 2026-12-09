@@ -22,7 +22,9 @@
 
 use docx_model::Alignment;
 use mantoconvert_units::Twips;
-use pdf_out::{ActualTextSpan, ImageCrop, PlacedGlyph, PlacedRun, RenderImage, RenderMath};
+use pdf_out::{
+    ActualTextSpan, ImageCrop, PlacedGlyph, PlacedRun, RenderCheckBox, RenderImage, RenderMath,
+};
 use shaping::LineMetrics;
 
 /// `round_twips` (R-02 par. 4.3, R-06): nearest twip, half away
@@ -328,9 +330,38 @@ pub struct ComposedLine {
     /// every line without a zone (a zone always sits alone, like an
     /// image).
     pub math: Vec<RenderMath>,
+    /// The checkbox squares of the line (G3, law L-FORMCHECK): one
+    /// mark per checkbox atom that flowed into the line, carrying
+    /// the square geometry relative to the atom's pen and the line
+    /// baseline. Empty on every line without a legacy form checkbox.
+    pub checkboxes: Vec<CheckBoxMark>,
     /// Effective line width in pt: internal spaces included,
     /// breaking space excluded (I-05 `Line::width_pt`).
     pub width_pt: f64,
+}
+
+/// One checkbox square of a composed line (G3, law L-FORMCHECK,
+/// `TMP\g3\formcheck\verbale.md`): the square of a legacy `w:checkBox`
+/// atom, in line coordinates - the horizontal measured from the
+/// ATOM'S PEN (the placement adds the line origin), the vertical from
+/// the line baseline. The law: the atom advances the control font's
+/// lineHeight W (hhea asc+gap+desc at the run size, whole twips), the
+/// square is W minus 50 tw per side, inset 25 tw from the atom's pen
+/// and from the box top `round(ascent x 20) - 25` above the baseline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CheckBoxMark {
+    /// The line-glyph index of the checkbox atom (its synthetic NBSP).
+    pub glyph_index: usize,
+    /// The square's left edge from the atom's pen, in twips (the
+    /// 25-tw inset).
+    pub dx_tw: i32,
+    /// The square's top above the line baseline, in twips (positive
+    /// up).
+    pub top_tw: i32,
+    /// The square side in twips.
+    pub side_tw: i32,
+    /// Whether the checked X rides the square.
+    pub checked: bool,
 }
 
 /// Places one line in its box (the T22g law, ratifica differita):
@@ -1129,6 +1160,60 @@ pub fn place_math(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -> V
                 bar.x1_tw = Twips::new(bar.x1_tw.get() + origin_tw);
             }
             zone
+        })
+        .collect()
+}
+
+/// Places the checkbox squares of one line in its box (G3, law
+/// L-FORMCHECK): the square's x rides the same line origin the glyph
+/// placement computes (the +2-twips bias and the `w:jc` shift on
+/// anchor-free lines, the plain shift on the anchored legacy path)
+/// plus the float pen at the atom's glyph and the justify stretch
+/// before it - the graft pattern of the inline math zones (T29c).
+/// The vertical geometry is baseline-relative and passes through
+/// unchanged. Empty on every line without a checkbox.
+pub fn place_checkboxes(
+    line: &ComposedLine,
+    box_left_tw: i32,
+    box_width_tw: i32,
+) -> Vec<RenderCheckBox> {
+    if line.checkboxes.is_empty() {
+        return Vec::new();
+    }
+    let box_width_pt = f64::from(box_width_tw) / 20.0;
+    let slack_pt = box_width_pt - line.width_pt;
+    let shift_pt = match line.alignment {
+        Alignment::Center => slack_pt / 2.0,
+        Alignment::Right => slack_pt,
+        _ => 0.0,
+    };
+    // The +2-twips text-origin bias of the T22g law; an anchored
+    // (tab) line keeps the legacy origin.
+    let line_origin = if line.anchors.is_empty() {
+        box_left_tw + 2 + round_twips(shift_pt)
+    } else {
+        box_left_tw + round_twips(shift_pt)
+    };
+    let stretch = justify_stretch(line, box_width_tw);
+    line.checkboxes
+        .iter()
+        .map(|mark| {
+            // The float pen at the atom: the advances of the glyphs
+            // before it (the override made the atom's own advance W).
+            let pen_pt: f64 = line
+                .glyphs
+                .iter()
+                .take(mark.glyph_index)
+                .map(|glyph| glyph.advance_pt)
+                .sum();
+            let stretch_before: i32 = stretch.iter().take(mark.glyph_index).sum();
+            let x_tw = line_origin + round_twips(pen_pt) + stretch_before + mark.dx_tw;
+            RenderCheckBox {
+                x_tw: Twips::new(x_tw),
+                side_tw: Twips::new(mark.side_tw),
+                top_tw: Twips::new(mark.top_tw),
+                checked: mark.checked,
+            }
         })
         .collect()
 }

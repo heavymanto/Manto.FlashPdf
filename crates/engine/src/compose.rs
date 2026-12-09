@@ -61,8 +61,8 @@ use shaping::{BreakKind, LineMetrics, LineRule, ShapeRun, ShapedText, Shaper, li
 use crate::EngineError;
 use crate::FallbackReason;
 use crate::align::{
-    ComposedLine, LineActualSpan, LineAnchor, LineGlyph, LineImage, LineRun, LineUse, MarkerRun,
-    place_images, place_line_reanchors, place_math,
+    CheckBoxMark, ComposedLine, LineActualSpan, LineAnchor, LineGlyph, LineImage, LineRun, LineUse,
+    MarkerRun, place_checkboxes, place_images, place_line_reanchors, place_math,
 };
 use crate::labels::LabelRace;
 use crate::math::ComposedMath;
@@ -410,6 +410,7 @@ fn line_number_run(
         kern: false,
         tracking_pt: 0.0,
         scale_percent: 100,
+        advance_tw: None,
     }])?;
     let upem = render_font.units_per_em.max(1);
     let mut glyphs = Vec::with_capacity(shaped.glyph_count());
@@ -667,6 +668,13 @@ pub fn assemble_document(
                                 hf_line.box_left_tw,
                                 hf_line.box_width_tw,
                             ),
+                            // G3 (law L-FORMCHECK): the part's checkbox
+                            // squares place through the same law.
+                            checkboxes: place_checkboxes(
+                                &hf_line.line,
+                                hf_line.box_left_tw,
+                                hf_line.box_width_tw,
+                            ),
                         };
                         // G3 (law LNNUM-DRIFT): the number shapes on
                         // the DOCUMENT-DEFAULT run, never the line's
@@ -714,6 +722,11 @@ pub fn assemble_document(
                     ),
                     images: place_images(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
                     math: place_math(composed, placed.box_tw.x0_tw, placed.box_tw.width_tw),
+                    checkboxes: place_checkboxes(
+                        composed,
+                        placed.box_tw.x0_tw,
+                        placed.box_tw.width_tw,
+                    ),
                 }
             };
             // C3a (laws L-LN1/L-LN2): every placed body line numbers
@@ -1035,6 +1048,11 @@ pub fn assemble_document(
                                 placed.box_tw.width_tw,
                             ),
                             math,
+                            checkboxes: place_checkboxes(
+                                composed,
+                                placed.box_tw.x0_tw,
+                                placed.box_tw.width_tw,
+                            ),
                         });
                         if let Some(line) = lines.last_mut() {
                             line.rotated = rotated;
@@ -1170,6 +1188,14 @@ pub fn assemble_document(
                                     // T27b: a zone in a textbox does
                                     // not compose (zero instances).
                                     math: Vec::new(),
+                                    // G3 (law L-FORMCHECK): the
+                                    // textbox's checkbox squares place
+                                    // in box space like the runs.
+                                    checkboxes: place_checkboxes(
+                                        &tl.line,
+                                        tb.position.inset_left_tw + tl.box_left_tw,
+                                        tl.box_width_tw.max(1),
+                                    ),
                                 }
                             })
                             .collect();
@@ -1230,6 +1256,15 @@ pub fn assemble_document(
                                             runs: placed_runs,
                                             images: Vec::new(),
                                             math: Vec::new(),
+                                            // G3 (law L-FORMCHECK): the
+                                            // part textbox places its
+                                            // checkbox squares in box
+                                            // space too.
+                                            checkboxes: place_checkboxes(
+                                                &tl.line,
+                                                tb.inset_left_tw + tl.box_left_tw,
+                                                tl.box_width_tw.max(1),
+                                            ),
                                         }
                                     })
                                     .collect();
@@ -5351,7 +5386,7 @@ fn ptab_hf_line(
     let (mut flow, mut composed) = if pre.is_empty() {
         walk.pilcrow(table)?
     } else {
-        let (shape_runs, line_runs) = walk.runs(&pre, table)?;
+        let (shape_runs, line_runs, checkboxes) = walk.runs(&pre, table)?;
         if shape_runs.is_empty() {
             walk.pilcrow(table)?
         } else {
@@ -5363,7 +5398,7 @@ fn ptab_hf_line(
                 .ok_or_else(|| {
                     EngineError::Incoherent("the ptab pre produced no line".to_string())
                 })?;
-            walk.line(&shaped, &broken, &line_runs, None, table)?
+            walk.line(&shaped, &broken, &line_runs, &checkboxes, None, table)?
         }
     };
     let mut metrics = flow.metrics;
@@ -5378,7 +5413,7 @@ fn ptab_hf_line(
     }
     let box_width_tw = walk.box_width_tw;
     for (alignment, post_chunks) in groups {
-        let (shape_runs, line_runs) = walk.runs(&post_chunks, table)?;
+        let (shape_runs, line_runs, _checkboxes) = walk.runs(&post_chunks, table)?;
         if shape_runs.is_empty() {
             continue;
         }
@@ -6221,7 +6256,7 @@ fn compose_hf_lines(
                 continue;
             }
             let chunks = mirror_tabs(&segment.chunks);
-            let (shape_runs, line_runs) = walk.runs(&chunks, table)?;
+            let (shape_runs, line_runs, checkboxes) = walk.runs(&chunks, table)?;
             let shaped = if shape_runs.is_empty() {
                 None
             } else {
@@ -6240,7 +6275,7 @@ fn compose_hf_lines(
                     } else {
                         for line in &broken {
                             let (flow, placed) =
-                                walk.line(shaped, line, &line_runs, None, table)?;
+                                walk.line(shaped, line, &line_runs, &checkboxes, None, table)?;
                             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                         }
                     }
@@ -8768,10 +8803,78 @@ impl Walk<'_> {
         &self,
         chunks: &[Chunk<'_>],
         table: &mut FontTable,
-    ) -> Result<(Vec<ShapeRun>, Vec<LineRun>), EngineError> {
+    ) -> Result<(Vec<ShapeRun>, Vec<LineRun>, Vec<(usize, CheckBoxGeom)>), EngineError> {
         let mut shape_runs = Vec::new();
         let mut line_runs = Vec::new();
+        let mut checkboxes: Vec<(usize, CheckBoxGeom)> = Vec::new();
         for chunk in chunks {
+            // G3 (law L-FORMCHECK): the checkbox chunk - the atom is a
+            // synthetic NBSP of the CONTROL font (the run that closed
+            // the field, the chunk's own run) with its advance
+            // overridden to the font's lineHeight, never emitting ink
+            // (the L-ZEROINK placement path advances the pen, notes
+            // nothing and places nothing). The square geometry rides
+            // the run-keyed vector the line assembly reads back.
+            if let Some(checked) = chunk.checkbox {
+                let props = if self.cond_run.bold.is_none() && self.cond_run.color.is_none() {
+                    self.styles.resolve_run(self.paragraph, chunk.run)
+                } else {
+                    self.styles
+                        .resolve_cell_run(&self.cond_run, self.paragraph, chunk.run)
+                };
+                let family = ldef_family(&props, self.styles);
+                let size_pt = ldef_size(&props);
+                let (face, font_index) = table.select(
+                    self.store,
+                    &family,
+                    props.bold.unwrap_or(false),
+                    props.italic.unwrap_or(false),
+                )?;
+                let metrics = table.face_metrics(font_index);
+                let em = f64::from(metrics.units_per_em);
+                // The law (sonda matrix): W = lineHeight = (asc + gap +
+                // |desc|) x S, the square W - 50 tw, its top
+                // round((asc + gap) x S x 20) - 25 tw above the
+                // baseline, inset 25 tw from the pen.
+                let ascent_gap = f64::from(metrics.hhea.ascender + metrics.hhea.line_gap);
+                let descent = f64::from(-metrics.hhea.descender);
+                let line_height_tw = ((ascent_gap + descent) / em * size_pt * 20.0).round() as i32;
+                shape_runs.push(ShapeRun {
+                    text: "\u{a0}".to_string(),
+                    face,
+                    size_pt,
+                    // The control's metrics own the atom: no kern, no
+                    // tracking, no scale (the measured law reads the
+                    // font's box alone).
+                    kern: false,
+                    tracking_pt: 0.0,
+                    scale_percent: 100,
+                    advance_tw: Some(line_height_tw),
+                });
+                line_runs.push(LineRun {
+                    font: font_index,
+                    size_pt,
+                    color: self.run_fill(&props),
+                    underline: false,
+                    highlight: None,
+                    baseline_offset_tw: 0,
+                    units_per_em: metrics.units_per_em,
+                    tracking_tw: 0,
+                    revision: None,
+                    scale_percent: 100,
+                    zero_ink: true,
+                });
+                checkboxes.push((
+                    line_runs.len() - 1,
+                    CheckBoxGeom {
+                        dx_tw: 25,
+                        top_tw: (ascent_gap / em * size_pt * 20.0).round() as i32 - 25,
+                        side_tw: line_height_tw - 50,
+                        checked,
+                    },
+                ));
+                continue;
+            }
             if chunk.text.is_empty() {
                 continue;
             }
@@ -8860,6 +8963,7 @@ impl Walk<'_> {
                         kern: props.kern.is_some_and(|value| value > 0),
                         tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
                         scale_percent: props.text_scale.unwrap_or(100),
+                        advance_tw: None,
                     });
                     line_runs.push(LineRun {
                         font: font_index,
@@ -8890,6 +8994,7 @@ impl Walk<'_> {
                 kern: props.kern.is_some_and(|value| value > 0),
                 tracking_pt: props.tracking.map_or(0.0, |value| value as f64 / 20.0),
                 scale_percent: props.text_scale.unwrap_or(100),
+                advance_tw: None,
             });
             line_runs.push(LineRun {
                 font: font_index,
@@ -8905,7 +9010,7 @@ impl Walk<'_> {
                 zero_ink,
             });
         }
-        Ok((shape_runs, line_runs))
+        Ok((shape_runs, line_runs, checkboxes))
     }
 
     /// The resolved placement of the tab run (T18c): the face that
@@ -8968,10 +9073,31 @@ impl Walk<'_> {
         shaped: &ShapedText,
         broken_line: &shaping::Line,
         line_runs: &[LineRun],
+        checkboxes: &[(usize, CheckBoxGeom)],
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
         let (glyphs, actual, uses) = collect_glyphs(shaped, broken_line, 0, line_runs, table)?;
+        // G3 (law L-FORMCHECK): the checkbox atoms of this line - one
+        // mark per glyph of a checkbox run (the run owns exactly one
+        // synthetic NBSP), carrying the square geometry the placement
+        // reads back at the atom's pen.
+        let marks: Vec<CheckBoxMark> = glyphs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, glyph)| {
+                checkboxes
+                    .iter()
+                    .find(|(run, _)| *run == glyph.run)
+                    .map(|(_, geom)| CheckBoxMark {
+                        glyph_index: index,
+                        dx_tw: geom.dx_tw,
+                        top_tw: geom.top_tw,
+                        side_tw: geom.side_tw,
+                        checked: geom.checked,
+                    })
+            })
+            .collect();
         let (box_left_tw, box_width_tw) = match first_box {
             Some(first) => (first.left_tw, first.width_tw),
             None => (self.box_left_tw, self.box_width_tw),
@@ -9008,6 +9134,7 @@ impl Walk<'_> {
                 uses,
                 images: Vec::new(),
                 math: Vec::new(),
+                checkboxes: marks,
                 width_pt: broken_line.width_pt,
             },
         ))
@@ -9097,6 +9224,7 @@ impl Walk<'_> {
                 // object (extent + distL + distR) - what the flow
                 // and the justification arithmetic see.
                 width_pt: f64::from(width_tw + dist_left_tw + dist_right_tw) / 20.0,
+                checkboxes: Vec::new(),
             },
         ))
     }
@@ -9160,6 +9288,7 @@ impl Walk<'_> {
                 actual: Vec::new(),
                 uses: Vec::new(),
                 width_pt: f64::from(width_tw + dist_left_tw + dist_right_tw) / 20.0,
+                checkboxes: Vec::new(),
             },
         ))
     }
@@ -9225,6 +9354,7 @@ impl Walk<'_> {
                 images: Vec::new(),
                 math: vec![render],
                 width_pt,
+                checkboxes: Vec::new(),
             },
         ))
     }
@@ -9253,6 +9383,7 @@ impl Walk<'_> {
                 images: Vec::new(),
                 math: Vec::new(),
                 width_pt: 0.0,
+                checkboxes: Vec::new(),
             },
         ))
     }
@@ -9286,6 +9417,7 @@ impl Walk<'_> {
             kern: false,
             tracking_pt: 0.0,
             scale_percent: props.text_scale.unwrap_or(100),
+            advance_tw: None,
         }])?;
         shaped
             .break_lines(self.width_pt)
@@ -9368,6 +9500,7 @@ impl Walk<'_> {
             kern: false,
             tracking_pt: 0.0,
             scale_percent: props.text_scale.unwrap_or(100),
+            advance_tw: None,
         }])?;
         // Every marker glyph on one line: the break has no room to
         // act on (an unbreakable prefix).
@@ -9450,6 +9583,7 @@ impl Walk<'_> {
                 kern: false,
                 tracking_pt: 0.0,
                 scale_percent: 100,
+                advance_tw: None,
             }])?;
             space
                 .break_lines(f64::INFINITY)
@@ -10119,6 +10253,28 @@ struct Chunk<'a> {
     /// placed space of the carrying run's face), so it never marks
     /// its `LineRun` zero-ink.
     mirror: bool,
+    /// G3 (law L-FORMCHECK): the chunk is a legacy form checkbox -
+    /// the checked state of the `w:checkBox` field whose closing run
+    /// carries this chunk. The chunk holds no text: the atom is a
+    /// synthetic NBSP the walk shapes with an overridden advance
+    /// (`Walk::runs`), and the square geometry rides the line's
+    /// checkbox marks.
+    checkbox: Option<bool>,
+}
+
+/// The square geometry of one checkbox run (G3, law L-FORMCHECK):
+/// keyed by the run index of [`Walk::runs`]'s output, consumed by
+/// [`Walk::line`] when the line's glyphs are collected (the mark
+/// needs the line-glyph index of the atom).
+struct CheckBoxGeom {
+    /// The square's left edge from the atom's pen, in twips.
+    dx_tw: i32,
+    /// The square's top above the line baseline, in twips.
+    top_tw: i32,
+    /// The square side in twips.
+    side_tw: i32,
+    /// Whether the checked X rides the square.
+    checked: bool,
 }
 
 /// One breaking unit of a paragraph: the chunks shaped and broken
@@ -10235,6 +10391,7 @@ fn segments_with<'a>(
                             image_slot: None,
                             sym: None,
                             ptab: None,
+                            checkbox: None,
                         });
                 }
                 RunContent::Break(WordBreak::Page) => {
@@ -10270,6 +10427,7 @@ fn segments_with<'a>(
                             image_slot: None,
                             sym: None,
                             ptab: None,
+                            checkbox: None,
                         });
                 }
                 // DOCX-NEW causa 3a (law L-PTAB): the positional
@@ -10290,6 +10448,7 @@ fn segments_with<'a>(
                             image: None,
                             image_slot: None,
                             sym: None,
+                            checkbox: None,
                         });
                 }
                 // DOCX-NEW causa 8 (law L-SYM): the symbol character
@@ -10313,8 +10472,31 @@ fn segments_with<'a>(
                                 note: None,
                                 image: None,
                                 image_slot: None,
+                                checkbox: None,
                             });
                     }
+                }
+                // G3 (law L-FORMCHECK): the checkbox field's atom -
+                // the chunk carries the checked state on the run that
+                // closed the field (the control-font owner, sonda 3);
+                // the text stays empty, `Walk::runs` shapes the
+                // synthetic NBSP with the overridden advance.
+                RunContent::CheckBox(checkbox) => {
+                    out.last_mut()
+                        .expect("the first segment opens the list")
+                        .chunks
+                        .push(Chunk {
+                            run,
+                            text: String::new(),
+                            tab: false,
+                            ptab: None,
+                            sym: None,
+                            mirror: false,
+                            note: None,
+                            image: None,
+                            image_slot: None,
+                            checkbox: Some(checkbox.checked),
+                        });
                 }
                 RunContent::Break(WordBreak::Column) => {
                     out.last_mut()
@@ -10330,6 +10512,7 @@ fn segments_with<'a>(
                             sym: None,
                             ptab: None,
                             mirror: true,
+                            checkbox: None,
                         });
                 }
                 RunContent::Hyperlink(hyperlink) => {
@@ -10357,6 +10540,7 @@ fn segments_with<'a>(
                                 image_slot: None,
                                 sym: None,
                                 ptab: None,
+                                checkbox: None,
                             });
                     }
                 }
@@ -10382,6 +10566,7 @@ fn segments_with<'a>(
                                 image_slot: None,
                                 sym: None,
                                 ptab: None,
+                                checkbox: None,
                             });
                     }
                 }
@@ -10400,6 +10585,7 @@ fn segments_with<'a>(
                                 image_slot: None,
                                 sym: None,
                                 ptab: None,
+                                checkbox: None,
                             });
                     }
                 }
@@ -10427,6 +10613,7 @@ fn segments_with<'a>(
                                 image_slot: None,
                                 sym: None,
                                 ptab: None,
+                                checkbox: None,
                             });
                         continue;
                     }
@@ -10525,6 +10712,7 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
                     image_slot: None,
                     sym: None,
                     mirror: true,
+                    checkbox: None,
                 }
             } else {
                 chunk.clone()
@@ -10920,7 +11108,7 @@ fn compose_segment_bands(
     bands: &mut WrapBands,
     table: &mut FontTable,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
-    let (shape_runs, line_runs) = walk.runs(chunks, table)?;
+    let (shape_runs, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let Some(shaped) = (if shape_runs.is_empty() {
         None
     } else {
@@ -10995,7 +11183,14 @@ fn compose_segment_bands(
                     }
                 }
             };
-            pairs.push(walk.line(&shaped, line, &line_runs, line_box.as_ref(), table)?);
+            pairs.push(walk.line(
+                &shaped,
+                line,
+                &line_runs,
+                &checkboxes,
+                line_box.as_ref(),
+                table,
+            )?);
             bands.land(eff);
         }
         match switched {
@@ -11020,7 +11215,7 @@ fn compose_segment(
     first_box: Option<&FirstLineBox>,
     table: &mut FontTable,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
-    let (shape_runs, line_runs) = walk.runs(chunks, table)?;
+    let (shape_runs, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let shaped = if shape_runs.is_empty() {
         None
     } else {
@@ -11053,7 +11248,7 @@ fn compose_segment(
                     } else {
                         None
                     };
-                    pairs.push(walk.line(shaped, line, &line_runs, first, table)?);
+                    pairs.push(walk.line(shaped, line, &line_runs, &checkboxes, first, table)?);
                 }
             }
         }
@@ -11176,6 +11371,7 @@ fn tab_segment(
             kern: false,
             tracking_pt: 0.0,
             scale_percent: 100,
+            advance_tw: None,
         }])?;
         let dot_line = dot
             .break_lines(f64::INFINITY)
@@ -11203,7 +11399,7 @@ fn tab_segment(
         // The post: shaped unbreakable (the marker pattern). The
         // glyphs push after the leader - the ink order is pre,
         // leader, post.
-        let (post_shape_runs, post_line_runs) = walk.runs(&post_chunks, table)?;
+        let (post_shape_runs, post_line_runs, _post_checkboxes) = walk.runs(&post_chunks, table)?;
         let mut post: Option<(ShapedText, shaping::Line)> = None;
         if !post_shape_runs.is_empty() {
             let shaped = walk.shaper.shape(&post_shape_runs)?;
@@ -11294,6 +11490,7 @@ fn tab_segment(
                             images: Vec::new(),
                             math: Vec::new(),
                             width_pt: line.width_pt,
+                            checkboxes: Vec::new(),
                         };
                         let (glyphs, spans, uses) =
                             collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
@@ -12130,6 +12327,7 @@ fn compose_textbox_paragraph(
                 kern: false,
                 tracking_pt: 0.0,
                 scale_percent: props.text_scale.unwrap_or(100),
+                advance_tw: None,
             }])?;
             let metrics = shaped
                 .break_lines(wrap_width_pt)
@@ -12246,6 +12444,7 @@ fn compose_textbox_paragraph(
             kern: false,
             tracking_pt: 0.0,
             scale_percent: props.text_scale.unwrap_or(100),
+            advance_tw: None,
         }])?;
         let metrics = shaped
             .break_lines(wrap_width_pt)

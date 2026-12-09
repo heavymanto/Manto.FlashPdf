@@ -95,6 +95,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
                     spans: Vec::new(),
                     revision: None,
                 }],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),
@@ -246,6 +247,7 @@ fn merge_remaps_the_runs_and_images_inside_the_textboxes() {
                 spans: Vec::new(),
                 revision: None,
             }],
+            checkboxes: Vec::new(),
         }],
     });
 

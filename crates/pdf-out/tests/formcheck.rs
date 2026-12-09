@@ -136,8 +136,14 @@ fn the_checkbox_square_draws_four_hairline_segments() {
         (48.35, 796.139, 48.35, 804.639),
     ];
     for (stroke, (x0, y0, x1, y1)) in strokes.iter().zip(expected) {
-        assert!((stroke.points[0].0 - x0).abs() < 1e-6, "start x: {stroke:?}");
-        assert!((stroke.points[0].1 - y0).abs() < 1e-6, "start y: {stroke:?}");
+        assert!(
+            (stroke.points[0].0 - x0).abs() < 1e-6,
+            "start x: {stroke:?}"
+        );
+        assert!(
+            (stroke.points[0].1 - y0).abs() < 1e-6,
+            "start y: {stroke:?}"
+        );
         assert!((stroke.points[1].0 - x1).abs() < 1e-6, "end x: {stroke:?}");
         assert!((stroke.points[1].1 - y1).abs() < 1e-6, "end y: {stroke:?}");
     }
@@ -155,10 +161,22 @@ fn the_checked_box_adds_the_two_diagonals() {
         (56.8, 804.589, 48.4, 796.189),
     ];
     for (stroke, (x0, y0, x1, y1)) in diagonals.iter().zip(expected) {
-        assert!((stroke.points[0].0 - x0).abs() < 1e-6, "X start x: {stroke:?}");
-        assert!((stroke.points[0].1 - y0).abs() < 1e-6, "X start y: {stroke:?}");
-        assert!((stroke.points[1].0 - x1).abs() < 1e-6, "X end x: {stroke:?}");
-        assert!((stroke.points[1].1 - y1).abs() < 1e-6, "X end y: {stroke:?}");
+        assert!(
+            (stroke.points[0].0 - x0).abs() < 1e-6,
+            "X start x: {stroke:?}"
+        );
+        assert!(
+            (stroke.points[0].1 - y0).abs() < 1e-6,
+            "X start y: {stroke:?}"
+        );
+        assert!(
+            (stroke.points[1].0 - x1).abs() < 1e-6,
+            "X end x: {stroke:?}"
+        );
+        assert!(
+            (stroke.points[1].1 - y1).abs() < 1e-6,
+            "X end y: {stroke:?}"
+        );
     }
     for stroke in &strokes {
         assert!((stroke.width - 0.1).abs() < 1e-9, "the LO hairline");

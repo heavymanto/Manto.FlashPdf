@@ -94,6 +94,7 @@ fn math_document(fonts: Vec<RenderFont>, math: RenderMath) -> RenderDocument {
                 baseline_tw: Twips::new(2000),
                 images: Vec::new(),
                 runs: Vec::new(),
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

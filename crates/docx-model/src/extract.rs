@@ -89,6 +89,10 @@ fn run_text(run: &Run, text: &mut String) {
             | RunContent::EndnoteRef(_)
             | RunContent::Image(_)
             | RunContent::Textbox(_) => {}
+            // G3 (law L-FORMCHECK): the checkbox is pure drawing - the
+            // reference emits no text op for the field (the square is
+            // `re S`), so the channel reads nothing.
+            RunContent::CheckBox(_) => {}
             // DOCX-NEW causa 8 (law L-SYM): the symbol character
             // flows in the channel as its codepoint - the golden's
             // pdftotext reads the private-use scalar (U+F0BC).

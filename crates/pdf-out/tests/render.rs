@@ -80,6 +80,7 @@ fn one_run_document(underline: bool, color: Color) -> RenderDocument {
                     spans: Vec::new(),
                     revision: None,
                 }],
+                checkboxes: Vec::new(),
             }],
             rules: Vec::new(),
             tables: Vec::new(),

@@ -81,17 +81,25 @@ fn checkbox_field(default: &str) -> String {
             r#"<w:r><w:rPr>{RPR}</w:rPr></w:r>"#,
             r#"<w:r><w:rPr>{RPR}</w:rPr><w:fldChar w:fldCharType="end"/></w:r>"#,
         ),
-        RPR = r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/>"#,
+        RPR =
+            r#"<w:rFonts w:ascii="Probe" w:hAnsi="Probe"/><w:sz w:val="22"/><w:szCs w:val="22"/>"#,
         default = default,
     )
 }
 
 /// Composes a document whose single body paragraph is `body`.
 fn compose(dir: &TempDir, body: &str) -> engine::Composed {
-    dir.write("Probe.ttf", &ttf(&FaceSpec::probe().with_glyph('\u{a0}', 250)));
+    dir.write(
+        "Probe.ttf",
+        &ttf(&FaceSpec::probe().with_glyph('\u{a0}', 250)),
+    );
     let docx = dir.write(
         "input.docx",
-        &docx_bytes(&DocxSpec::a4(&[]).with_extra_body(body).with_styles(&styles())),
+        &docx_bytes(
+            &DocxSpec::a4(&[])
+                .with_extra_body(body)
+                .with_styles(&styles()),
+        ),
     );
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),
@@ -141,7 +149,12 @@ fn checkbox_checked_flag_and_the_no_field_pin() {
     // same paragraph WITHOUT the field never moves - "CD" starts right
     // after "AB" (942) and no square exists.
     let dir = TempDir::new("formcheck-pin");
-    let body = format!(r#"<w:p>{}{}{}</w:p>"#, run("AB"), checkbox_field("1"), run("CD"));
+    let body = format!(
+        r#"<w:p>{}{}{}</w:p>"#,
+        run("AB"),
+        checkbox_field("1"),
+        run("CD")
+    );
     let composed = compose(&dir, &body);
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.checkboxes.len(), 1);

@@ -23,8 +23,8 @@ use quick_xml::events::{BytesStart, Event};
 use crate::error::ModelError;
 use crate::image::{Dimensions, ImageRef, SrcRect};
 use crate::run::{
-    BreakKind, Color, FieldRef, FootnoteId, PositionalTab, PtabAlignment, PtabRelative, Run,
-    RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle,
+    BreakKind, CheckBox, Color, FieldRef, FootnoteId, PositionalTab, PtabAlignment, PtabRelative,
+    Run, RunContent, Textbox, TextboxPosition, TextboxRelative, ThemeFontKind, UnderlineStyle,
     VertAlign,
 };
 use crate::{
@@ -78,6 +78,11 @@ struct OpenField {
     /// engine's fresh value replaces it); a non-evaluable one flows
     /// the cache like the T22c body law.
     evaluable: bool,
+    /// G3 (law L-FORMCHECK): the field's begin carried a `w:ffData`
+    /// with a `w:checkBox` - the checked state, materialized as
+    /// `RunContent::CheckBox` on the run that closes the field (the
+    /// control-font owner, sonda 3). `None` on every ordinary field.
+    checkbox: Option<bool>,
 }
 
 impl FieldState {
@@ -265,15 +270,28 @@ pub(crate) fn parse_run(
                         scanner.skip_content(empty)?;
                     }
                     "w:fldChar" => {
+                        let mut consumed = false;
                         match scanner.attribute(&element, "w:fldCharType")?.as_deref() {
                             Some("begin") => {
                                 if fields.open.is_empty() {
                                     fields.instruction.clear();
                                 }
+                                // G3 (law L-FORMCHECK): the begin's
+                                // `w:ffData` subtree carries the form
+                                // field description - the walk consumes
+                                // it here (the generic skip below never
+                                // sees it).
+                                let checkbox = if empty {
+                                    None
+                                } else {
+                                    consumed = true;
+                                    parse_ff_data(scanner)?
+                                };
                                 fields.open.push(OpenField {
                                     separated: false,
                                     produced: false,
                                     evaluable: false,
+                                    checkbox,
                                 });
                             }
                             Some("end") => {
@@ -291,7 +309,20 @@ pub(crate) fn parse_run(
                                 // run, the one that carries the
                                 // closing `fldChar end`.
                                 if let Some(field) = fields.open.pop() {
-                                    if context.is_part() {
+                                    // G3 (law L-FORMCHECK): a checkbox
+                                    // field renders - the atom lands on
+                                    // THIS run (the one LibreOffice
+                                    // resolves the control font from,
+                                    // sonda 3) and the honest
+                                    // `Feature::Field` of an uncached
+                                    // field is discharged.
+                                    if let Some(checked) = field.checkbox {
+                                        if context.is_part() && fields.open.is_empty() {
+                                            fields.instruction.clear();
+                                        }
+                                        run.content
+                                            .push(RunContent::CheckBox(CheckBox { checked }));
+                                    } else if context.is_part() {
                                         if fields.open.is_empty() {
                                             let instruction = fields.instruction.trim().to_owned();
                                             if is_evaluable(&instruction) {
@@ -336,7 +367,11 @@ pub(crate) fn parse_run(
                             // Other markers are markers only.
                             _ => {}
                         }
-                        scanner.skip_content(empty)?;
+                        // L-FORMCHECK: the begin arm already consumed
+                        // its `w:ffData` subtree.
+                        if !consumed {
+                            scanner.skip_content(empty)?;
+                        }
                     }
                     "w:instrText" => {
                         // Field instruction: never visible in either
@@ -1310,6 +1345,71 @@ fn break_kind(scanner: &Scanner<'_>, element: &BytesStart<'_>) -> Result<BreakKi
         Some("column") => BreakKind::Column,
         _ => BreakKind::Line,
     })
+}
+
+/// The `w:ffData` subtree of a `w:fldChar begin` (G3, law
+/// L-FORMCHECK, `TMP\g3\formcheck\verbale.md`): the `w:checkBox`
+/// state feeds the field's checkbox; everything else the subtree
+/// carries (`w:name`, `w:enabled`, `w:calcOnExit`, `w:textInput`,
+/// `w:ddList`, the checkbox `w:size`) is inert exactly as the silent
+/// subtree skip always was - the non-checkbox form fields keep the
+/// honest `Feature::Field` of an uncached field at the `end`. Consumes
+/// up to the closing `</w:fldChar>` and returns the checked state when
+/// a `w:checkBox` was present.
+fn parse_ff_data(scanner: &mut Scanner<'_>) -> Result<Option<bool>, ModelError> {
+    let depth = scanner.depth;
+    let mut checkbox: Option<bool> = None;
+    loop {
+        let event = scanner.next()?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => {
+                match element.name().as_ref() {
+                    "w:checkBox" => {
+                        checkbox = Some(parse_check_box(scanner, empty)?);
+                    }
+                    // The wrapper: its children are read by this loop
+                    // (the checkbox sits inside `w:ffData`).
+                    "w:ffData" => {}
+                    _ => scanner.skip_content(empty)?,
+                }
+            }
+            Event::End(_) if scanner.depth < depth => return Ok(checkbox),
+            Event::Eof => return Err(scanner.xml_error()),
+            _ => {}
+        }
+    }
+}
+
+/// The `w:checkBox` of an `w:ffData` (G3, law L-FORMCHECK): the
+/// checked state reads `w:checked`, falling back to `w:default`
+/// (ST_OnOff both, the `on_off` law). The `w:size`/`w:sizeAuto`
+/// children are inert in the reference (sonda 2: the square never
+/// moves at val 14/28) and stay skipped.
+fn parse_check_box(scanner: &mut Scanner<'_>, empty: bool) -> Result<bool, ModelError> {
+    let mut checked: Option<bool> = None;
+    let mut default = false;
+    if !empty {
+        let depth = scanner.depth;
+        loop {
+            let event = scanner.next()?;
+            let child_empty = matches!(event, Event::Empty(_));
+            match event {
+                Event::Start(child) | Event::Empty(child) => {
+                    match child.name().as_ref() {
+                        "w:default" => default = on_off(scanner, &child)?,
+                        "w:checked" => checked = Some(on_off(scanner, &child)?),
+                        _ => {}
+                    }
+                    scanner.skip_content(child_empty)?;
+                }
+                Event::End(_) if scanner.depth < depth => break,
+                Event::Eof => return Err(scanner.xml_error()),
+                _ => {}
+            }
+        }
+    }
+    Ok(checked.unwrap_or(default))
 }
 
 /// Parse a `w:pict` (VML textbox) - T22e.

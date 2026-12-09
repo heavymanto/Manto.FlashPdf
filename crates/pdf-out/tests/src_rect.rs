@@ -68,6 +68,7 @@ fn image_line(crop: Option<ImageCrop>) -> RenderLine {
             height_tw: Twips::new(2000),
             crop,
         }],
+        checkboxes: Vec::new(),
     }
 }
 
@@ -96,6 +97,7 @@ fn text_line(baseline: i32) -> RenderLine {
             revision: None,
         }],
         images: Vec::new(),
+        checkboxes: Vec::new(),
     }
 }
 

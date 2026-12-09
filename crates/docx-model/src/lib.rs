@@ -60,9 +60,9 @@ pub use paragraph::{
 };
 pub use parser::parse;
 pub use run::{
-    BreakKind, Color, FieldRef, FootnoteId, Hyperlink, PositionalTab, PtabAlignment, PtabRelative,
-    Revision, RevisionKind, Run, RunContent, RunProps, Textbox, TextboxPosition, TextboxRelative,
-    ThemeFontKind, UnderlineStyle, VertAlign,
+    BreakKind, CheckBox, Color, FieldRef, FootnoteId, Hyperlink, PositionalTab, PtabAlignment,
+    PtabRelative, Revision, RevisionKind, Run, RunContent, RunProps, Textbox, TextboxPosition,
+    TextboxRelative, ThemeFontKind, UnderlineStyle, VertAlign,
 };
 pub use table::{
     Border, BorderStyle, CellBorderDecls, CellMarginDecls, FloatingTableProps, HeightRule,

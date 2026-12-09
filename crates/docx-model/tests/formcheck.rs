@@ -63,7 +63,11 @@ fn contents(document: &Document) -> Vec<Vec<RunContent>> {
     let Block::Paragraph(paragraph) = &document.sections[0].body[0] else {
         panic!("the first block is not a paragraph");
     };
-    paragraph.runs.iter().map(|run| run.content.clone()).collect()
+    paragraph
+        .runs
+        .iter()
+        .map(|run| run.content.clone())
+        .collect()
 }
 
 /// The unsupported features, for assertions.
@@ -93,7 +97,7 @@ fn checkbox_field_parses_onto_the_end_run() {
         "the end run carries the checkbox"
     );
     assert!(
-        contents[..4].iter().all(|run| run.is_empty()),
+        contents[1..4].iter().all(|run| run.is_empty()),
         "the begin/instr/empty runs render nothing"
     );
     assert!(

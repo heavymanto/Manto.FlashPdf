@@ -77,6 +77,7 @@ fn textbox_document() -> RenderDocument {
                     spans: Vec::new(),
                     revision: None,
                 }],
+                checkboxes: Vec::new(),
             }],
             textboxes: vec![RenderTextbox {
                 x_tw: Twips::new(2880),
@@ -126,6 +127,7 @@ fn textbox_document() -> RenderDocument {
                         spans: Vec::new(),
                         revision: None,
                     }],
+                    checkboxes: Vec::new(),
                 }],
             }],
             anchored_images: Vec::new(),
