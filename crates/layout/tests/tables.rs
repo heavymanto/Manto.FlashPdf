@@ -109,8 +109,8 @@ fn cell_lines(col: usize, count: usize) -> Vec<LineFlow> {
 /// A plain body paragraph of section 0 (the paginate.rs fixture).
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -281,8 +281,8 @@ fn paragraph_to_table_boundary_is_the_full_errata_law_plus_border() {
     // one border and one ascent lower: 1645 + 10 + 200 = 1855.
     let pages = run(&doc(
         vec![ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             spacing_after_tw: 200,
             line_rule: LineRule::Auto { line: 276 },
             border_bottom: Some(BorderBottom {
@@ -310,8 +310,8 @@ fn table_to_paragraph_steps_the_row_pitch_plus_border() {
     // (extra 45): 1210 + 300 + 45 + 10 = 1565.
     let mut table = table(vec![text_row(1)]);
     let mut next = ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         spacing_before_tw: 100,
         ..para(vec![body_line()])
     };
@@ -594,8 +594,8 @@ fn keepnext_does_not_pull_across_a_table() {
     let pages = run(&doc(
         vec![
             ParagraphFlow {
-                after_autospacing: false,
-                before_autospacing: false,
+                after_autospacing: None,
+                before_autospacing: None,
                 keep_with_next: true,
                 ..para(vec![body_line()])
             },

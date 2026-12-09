@@ -259,8 +259,8 @@ pub fn compose_document(
             };
             blocks.push(FlowBlock::Paragraph(paragraphs.len()));
             paragraphs.push(ParagraphFlow {
-                after_autospacing: false,
-                before_autospacing: false,
+                after_autospacing: None,
+                before_autospacing: None,
                 section: section_index,
                 spacing_before_tw: resolved.spacing_before.map(|t| t.get()).unwrap_or(0),
                 spacing_after_tw: resolved.spacing_after.map(|t| t.get()).unwrap_or(0),

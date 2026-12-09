@@ -85,8 +85,8 @@ fn lines(metrics: LineMetrics, count: usize) -> Vec<LineFlow> {
 /// new `page_break_before` flag of the law).
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         section: 0,
         spacing_before_tw: 0,
         spacing_after_tw: 0,
@@ -137,8 +137,8 @@ fn page_break_before_opens_a_new_page() {
         para(lines(body(), 1)),
         para(lines(body(), 1)),
         ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             page_break_before: true,
             ..para(lines(body(), 1))
         },
@@ -160,8 +160,8 @@ fn page_break_before_on_a_separator_paragraph_emits_no_phantom_line() {
     let pages = run(&document(vec![
         para(lines(body(), 1)),
         ParagraphFlow {
-            after_autospacing: false,
-            before_autospacing: false,
+            after_autospacing: None,
+            before_autospacing: None,
             page_break_before: true,
             ..para(lines(body(), 1))
         },
@@ -188,8 +188,8 @@ fn page_break_before_on_the_first_paragraph_is_inert() {
     // has nothing to close - the flag must not open an empty leading
     // page (the mirror of the trailing-page pin of the hard breaks).
     let pages = run(&document(vec![ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         page_break_before: true,
         ..para(lines(body(), 2))
     }]));

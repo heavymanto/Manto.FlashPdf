@@ -48,8 +48,8 @@ fn line(width: i32) -> LineFlow {
 /// control on (the R-12 D5 default).
 fn para(section: usize, count: usize, width: i32) -> ParagraphFlow {
     ParagraphFlow {
-        after_autospacing: false,
-        before_autospacing: false,
+        after_autospacing: None,
+        before_autospacing: None,
         section,
         spacing_before_tw: 0,
         spacing_after_tw: 0,

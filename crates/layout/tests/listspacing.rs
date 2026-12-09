@@ -87,8 +87,8 @@ fn para(
     style_key: Option<u32>,
     num_id: Option<u32>,
     contextual: bool,
-    after_autospacing: bool,
-    before_autospacing: bool,
+    after_autospacing: Option<bool>,
+    before_autospacing: Option<bool>,
 ) -> ParagraphFlow {
     ParagraphFlow {
         style_key,
@@ -147,17 +147,17 @@ fn same_num_id_suppresses_the_boundary() {
         ParagraphFlow {
             spacing_before_tw: 0,
             spacing_after_tw: 200,
-            ..para(Some(0), Some(7), false, true, true)
+            ..para(Some(0), Some(7), false, Some(false), Some(false))
         },
         ParagraphFlow {
             spacing_before_tw: 200,
             spacing_after_tw: 200,
-            ..para(Some(0), Some(7), false, true, true)
+            ..para(Some(0), Some(7), false, Some(false), Some(false))
         },
         ParagraphFlow {
             spacing_before_tw: 200,
             spacing_after_tw: 200,
-            ..para(Some(0), Some(7), false, true, true)
+            ..para(Some(0), Some(7), false, Some(false), Some(false))
         },
     ]);
     assert_eq!(baselines(&pages[0]), vec![1200, 1500, 1800]);
@@ -182,9 +182,9 @@ fn same_num_id_without_autospacing_applies_the_boundary() {
         ParagraphFlow {
             spacing_before_tw: 0,
             spacing_after_tw: 160,
-            ..para(Some(0), Some(7), false, false, false)
+            ..para(Some(0), Some(7), false, None, None)
         },
-        para(Some(0), Some(7), false, false, false),
+        para(Some(0), Some(7), false, None, None),
     ]);
     assert_eq!(baselines(&pages[0]), vec![1200, 1660]);
 }
@@ -202,11 +202,11 @@ fn auto_after_drops_only_the_after_term() {
         ParagraphFlow {
             spacing_before_tw: 0,
             spacing_after_tw: 160,
-            ..para(Some(0), Some(7), false, true, false)
+            ..para(Some(0), Some(7), false, Some(false), None)
         },
         ParagraphFlow {
             spacing_before_tw: 160,
-            ..para(Some(0), Some(7), false, false, false)
+            ..para(Some(0), Some(7), false, None, None)
         },
     ]);
     assert_eq!(baselines(&pages[0]), vec![1200, 1660]);
@@ -225,11 +225,11 @@ fn auto_before_drops_only_the_before_term() {
         ParagraphFlow {
             spacing_before_tw: 0,
             spacing_after_tw: 160,
-            ..para(Some(0), Some(7), false, false, false)
+            ..para(Some(0), Some(7), false, None, None)
         },
         ParagraphFlow {
             spacing_before_tw: 160,
-            ..para(Some(0), Some(7), false, false, true)
+            ..para(Some(0), Some(7), false, None, Some(false))
         },
     ]);
     assert_eq!(baselines(&pages[0]), vec![1200, 1660]);
@@ -246,11 +246,11 @@ fn same_num_id_different_styles_still_suppresses() {
     let pages = run(vec![
         ParagraphFlow {
             spacing_after_tw: 200,
-            ..para(Some(0), Some(7), false, true, true)
+            ..para(Some(0), Some(7), false, Some(false), Some(false))
         },
         ParagraphFlow {
             spacing_before_tw: 200,
-            ..para(Some(1), Some(7), false, true, true)
+            ..para(Some(1), Some(7), false, Some(false), Some(false))
         },
     ]);
     assert_eq!(baselines(&pages[0]), vec![1200, 1500]);
@@ -269,17 +269,17 @@ fn num_id_change_restores_the_boundary() {
         ParagraphFlow {
             spacing_before_tw: 0,
             spacing_after_tw: 200,
-            ..para(Some(0), Some(7), false, true, true)
+            ..para(Some(0), Some(7), false, Some(false), Some(false))
         },
         ParagraphFlow {
             spacing_before_tw: 200,
             spacing_after_tw: 200,
-            ..para(Some(0), Some(7), false, true, true)
+            ..para(Some(0), Some(7), false, Some(false), Some(false))
         },
         ParagraphFlow {
             spacing_before_tw: 200,
             spacing_after_tw: 200,
-            ..para(Some(0), Some(9), false, true, true)
+            ..para(Some(0), Some(9), false, Some(false), Some(false))
         },
     ]);
     assert_eq!(baselines(&pages[0]), vec![1200, 1500, 2000]);
@@ -297,9 +297,9 @@ fn auto_after_keeps_the_declared_value_toward_a_non_list_paragraph() {
     let pages = run(vec![
         ParagraphFlow {
             spacing_after_tw: 200,
-            ..para(Some(0), Some(7), false, true, true)
+            ..para(Some(0), Some(7), false, Some(false), Some(false))
         },
-        para(Some(0), None, false, false, false),
+        para(Some(0), None, false, None, None),
     ]);
     assert_eq!(baselines(&pages[0]), vec![1200, 1700]);
 }
@@ -314,11 +314,11 @@ fn zero_num_id_never_matches() {
     let pages = run(vec![
         ParagraphFlow {
             spacing_after_tw: 200,
-            ..para(Some(0), Some(0), false, true, true)
+            ..para(Some(0), Some(0), false, Some(false), Some(false))
         },
         ParagraphFlow {
             spacing_before_tw: 200,
-            ..para(Some(0), Some(0), false, true, true)
+            ..para(Some(0), Some(0), false, Some(false), Some(false))
         },
     ]);
     assert_eq!(baselines(&pages[0]), vec![1200, 1700]);
@@ -333,9 +333,9 @@ fn contextual_flag_keeps_its_own_law_across_lists() {
     let pages = run(vec![
         ParagraphFlow {
             spacing_after_tw: 40,
-            ..para(Some(0), Some(7), true, false, false)
+            ..para(Some(0), Some(7), true, None, None)
         },
-        para(Some(0), Some(9), false, false, false),
+        para(Some(0), Some(9), false, None, None),
     ]);
     assert_eq!(baselines(&pages[0]), vec![1200, 1500]);
 }
