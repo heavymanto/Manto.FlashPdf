@@ -91,7 +91,6 @@ fn simple_line(
     glyphs: Vec<LineGlyph>,
     width_pt: f64,
 ) -> ComposedLine {
-        checkboxes: Vec::new(),
     ComposedLine {
         checkboxes: Vec::new(),
         alignment,
