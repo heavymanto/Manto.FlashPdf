@@ -118,7 +118,25 @@ impl CascadeParagraph {
             line_spacing: direct.line_spacing.or(self.line_spacing),
             spacing_before: direct.spacing_before.or(self.spacing_before),
             spacing_after: direct.spacing_after.or(self.spacing_after),
-            indent: direct.indent.or(self.indent),
+            // G3 (law L-IND-PERSIDE, verbale
+            // `TMP\g3\tblind-direct\verbale-passo0.md` par. 2): the
+            // direct `w:ind` merges with the style chain PER SIDE -
+            // a declared slot wins, an undeclared slot SURVIVES from
+            // the chain (a right-only direct `w:ind` does not switch
+            // the chain `left` off; the herm3 probe renders rows
+            // with and without the direct right at the same twip in
+            // LibreOffice, both compatibility modes, slope 1 on the
+            // style's own ind). The wholesale `or` lost every chain
+            // slot whenever any direct `w:ind` existed.
+            indent: match (direct.indent, self.indent) {
+                (Some(direct), Some(chain)) => Some(Indent {
+                    left: direct.left.or(chain.left),
+                    right: direct.right.or(chain.right),
+                    first_line: direct.first_line.or(chain.first_line),
+                    hanging: direct.hanging.or(chain.hanging),
+                }),
+                (direct, chain) => direct.or(chain),
+            },
             // The four plain flags conflate "absent" with "off" in
             // the vocabulary (I-02): the direct parser cannot tell
             // them apart, so the merge is an OR - a declaration on

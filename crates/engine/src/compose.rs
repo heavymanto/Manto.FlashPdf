@@ -7315,6 +7315,28 @@ fn compose_table<'w>(
                     width_tw,
                     bt,
                     cell_margins,
+                    // G3 (law L-FILETTO-INSET, verbale
+                    // `TMP\g3\tblind-direct\verbale-passo0.md`
+                    // par. 3): from compatibilityMode 15 the IN-FLOW
+                    // cell text pads from the border box by
+                    // `max(f, f/2 + cm_left)` - `f` the cell's
+                    // resolved LEFT filetto width (the 7-point herm4
+                    // matrix, exact to the twip; the `f/2 + cm`
+                    // branch is the +5 tw the recon-tblind matrix
+                    // quantized away as stroke offset). Legacy mode
+                    // keeps `P = cm` (the L-TBLIND-UNIFIED text
+                    // law). A FLOATING table is exempt (herm5: a
+                    // mode-15 float draws its filetto OUTSIDE and
+                    // pads `cm` only - the unified float law).
+                    if legacy_cellmar
+                        || floating.is_some()
+                        || (table.props.floating.is_some() && host.is_none())
+                    {
+                        cell_margins.left.get()
+                    } else {
+                        let filetto = side_border_tw(&borders.left);
+                        filetto.max(filetto / 2 + cell_margins.left.get())
+                    },
                     left_offset_tw,
                     page_right_rel,
                 )?;
@@ -7652,6 +7674,13 @@ fn compose_cell_blocks(
     width_tw: i32,
     host_bt: i32,
     margins: docx_styles::CellMargins,
+    // G3 (law L-FILETTO-INSET): the effective LEFT padding of the
+    // content box - the caller resolves it (`cm` in legacy mode and
+    // for floats, `max(f, f/2 + cm)` from mode 15 on in-flow). The
+    // box narrows from the LEFT only: the right edge keeps the
+    // unified-law position (the right-side padding is an unmeasured
+    // lacuna, the herm4 matrix measured the left alone).
+    left_pad_tw: i32,
     host_left_offset: i32,
     page_right_rel: i32,
 ) -> Result<(Vec<ComposedCellParagraph>, Vec<layout::CellBlock>), EngineError> {
@@ -7659,8 +7688,8 @@ fn compose_cell_blocks(
     // (the old hardcoded 108/216 was the corpus-specialized case -
     // the corpus chain carries exactly 0/108/0/108, so the bytes
     // there do not move).
-    let box_left_tw = start_tw + margins.left.get();
-    let box_width_tw = (width_tw - margins.left.get() - margins.right.get()).max(0);
+    let box_left_tw = start_tw + left_pad_tw;
+    let box_width_tw = (width_tw - left_pad_tw - margins.right.get()).max(0);
     let width_pt = box_width_tw as f64 / 20.0;
     let mut paragraphs = Vec::new();
     let mut blocks = Vec::new();

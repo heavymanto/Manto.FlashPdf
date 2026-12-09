@@ -23,6 +23,13 @@
 //! text   = border + cm_eff                          (once, always)
 //! ```
 //!
+//! G3 errata (law L-FILETTO-INSET, `TMP\g3\tblind-direct\
+//! verbale-passo0.md`): from mode 15 the in-flow TEXT pads
+//! `max(f, f/2 + cm_eff)` past the border - `f` the cell's left
+//! filetto width (10 tw on the sz-4 fixtures, so the rows below
+//! carry `+ 5`); the border formulas and every mode <= 14 row are
+//! unchanged.
+//!
 //! - a `w:tblStyle` reference RESOLVES only toward an existing table
 //!   style that carries `w:name` (an unnamed `w:customStyle` loses
 //!   the whole chain: neither its ind nor its cellMar, V09/V10);
@@ -52,6 +59,20 @@ const CM: i32 = 108;
 
 /// The 2-tw origin bias every placed run carries (`place_line`).
 const BIAS: i32 = 2;
+
+/// The sz-4 left filetto of the fixture borders (0.5 pt = 10 tw).
+const FILETTO: i32 = 10;
+
+/// G3 (law L-FILETTO-INSET errata of the mode-15 text expectations,
+/// verbale `TMP\g3\tblind-direct\verbale-passo0.md` par. 3): from
+/// compatibilityMode 15 the in-flow cell text pads `max(f, f/2 + cm)`
+/// past the border - the `f/2 + cm` branch is the +5 tw this matrix
+/// originally quantized away as "mode-15 stroke offset" (the herm4
+/// probe measures it to the twip: a chain cm 108 under the sz-4
+/// filetto pads 113). The mode <= 14 rows keep `P = cm`.
+fn pad15(cm: i32) -> i32 {
+    FILETTO.max(FILETTO / 2 + cm)
+}
 
 fn styles() -> String {
     format!(
@@ -240,7 +261,7 @@ fn the_unified_ind_law_matrix() {
             tblpr(None, Some(-572), None),
             Some(15),
             FILO - 572,
-            FILO - 572 + CM + BIAS,
+            FILO - 572 + pad15(CM) + BIAS,
         ),
         // V04, direct ind 0: the same gate at the filo.
         (
@@ -255,7 +276,7 @@ fn the_unified_ind_law_matrix() {
             tblpr(None, Some(0), None),
             Some(15),
             FILO,
-            FILO + CM + BIAS,
+            FILO + pad15(CM) + BIAS,
         ),
         // V05, direct cm 70 but NO ind: the border stays at the
         // filo in every mode (the ind-absent rule wins over cm).
@@ -271,7 +292,7 @@ fn the_unified_ind_law_matrix() {
             tblpr(None, None, Some(70)),
             Some(15),
             FILO,
-            FILO + 70 + BIAS,
+            FILO + pad15(70) + BIAS,
         ),
         // V09, UNNAMED style: the chain is lost - no ind (filo) and
         // the default cellMar in the text, in every mode.
@@ -287,7 +308,7 @@ fn the_unified_ind_law_matrix() {
             tblpr(Some("a0x"), None, None),
             Some(15),
             FILO,
-            FILO + CM + BIAS,
+            FILO + pad15(CM) + BIAS,
         ),
         // V12, chain ind 300 through the NAMED a0ind: honored in
         // both modes, the cm 115 of the chain subtracting legacy-only.
@@ -303,7 +324,7 @@ fn the_unified_ind_law_matrix() {
             tblpr(Some("a0ind"), None, None),
             Some(15),
             FILO + 300,
-            FILO + 300 + 115 + BIAS,
+            FILO + 300 + pad15(115) + BIAS,
         ),
     ];
     let mut failures = Vec::new();
