@@ -54,12 +54,14 @@ def _page_lines(marker: str = "base", empty_from: int | None = None,
     return lines
 
 
-def _build_pdf(pages: list[list[str]]) -> bytes:
+def _build_pdf(pages: list[list[str]],
+               mediabox: tuple[float, float] = (612, 792)) -> bytes:
     """Assemble a minimal valid PDF 1.4 (Helvetica text pages).
 
     Object layout: 1 catalog, 2 pages, 3 font, then page+content
     pairs. Offsets are computed while assembling, so the xref table
-    is always correct.
+    is always correct. The MediaBox is injectable to build pairs
+    that differ only by a size artifact (realigned-mode tests).
     """
     parts: dict[int, bytes] = {}
     n = len(pages)
@@ -78,7 +80,8 @@ def _build_pdf(pages: list[list[str]]) -> bytes:
         ops.append("ET")
         stream = "\n".join(ops).encode("latin-1", "replace")
         parts[4 + 2 * i] = (
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"<< /Type /Page /Parent 2 0 R "
+            f"/MediaBox [0 0 {mediabox[0]} {mediabox[1]}] "
             f"/Contents {5 + 2 * i} 0 R "
             f"/Resources << /Font << /F1 3 0 R >> >> >>").encode()
         parts[5 + 2 * i] = (b"<< /Length " + str(len(stream)).encode()
@@ -228,6 +231,74 @@ class HandmadePdfPairs(unittest.TestCase):
             self.assertTrue(path.exists(), f"missing {path}")
             with path.open("rb") as fh:
                 self.assertEqual(fh.read(8)[:4], b"\x89PNG")
+
+
+class RealignedMode(unittest.TestCase):
+    """L2: compare_realigned size-artifact handling (misura-38 fix).
+
+    Regression of the 15 empty ssim_riall_media rows: pages that
+    start with the same row but differ by a one-pixel MediaBox
+    rounding artifact were all skipped, so the document measured
+    None. The artifact is absorbed by cropping to the common size
+    (never resizing); a real geometry difference stays not
+    comparable (None is the honest datum).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="mrp-realign-"))
+        base = _page_lines("AAA")
+        cls.pairs = {
+            # identical content, identical MediaBox
+            "same": (_build_pdf([base]), _build_pdf([base])),
+            # identical content, MediaBox 1 pt wider (the artifact)
+            "artifact": (_build_pdf([base]),
+                        _build_pdf([base], mediabox=(613, 792))),
+            # identical content, MediaBox 72 pt narrower (real
+            # geometry difference, far beyond SHAPE_TOL_PT)
+            "geometry": (_build_pdf([base]),
+                         _build_pdf([base], mediabox=(540, 792))),
+        }
+        for name, (a, b) in cls.pairs.items():
+            (cls.tmp / f"{name}-lo.pdf").write_bytes(a)
+            (cls.tmp / f"{name}-mcp.pdf").write_bytes(b)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def _realigned(self, name: str) -> dict:
+        return compare.compare_realigned(self.tmp / f"{name}-lo.pdf",
+                                         self.tmp / f"{name}-mcp.pdf")
+
+    def test_identical_pair_measures_one(self):
+        result = self._realigned("same")
+        self.assertIsNotNone(result["mean_ssim"])
+        self.assertEqual(result["pages_compared"], 1)
+        self.assertEqual(result["mean_ssim"], 1.0)
+        pair = result["pairs"][0]
+        self.assertFalse(pair["cropped"])
+        self.assertFalse(pair["size_cropped"])
+
+    def test_one_pixel_artifact_is_cropped_and_measured(self):
+        result = self._realigned("artifact")
+        self.assertIsNotNone(result["mean_ssim"],
+                             "a MediaBox rounding artifact must not "
+                             "turn the document into None")
+        self.assertEqual(result["pages_compared"], 1)
+        th = compare.load_thresholds()
+        self.assertGreaterEqual(result["mean_ssim"],
+                                th["ssim_identico"])
+        pair = result["pairs"][0]
+        self.assertFalse(pair["cropped"])
+        self.assertTrue(pair["size_cropped"])
+
+    def test_real_geometry_difference_stays_not_comparable(self):
+        result = self._realigned("geometry")
+        self.assertIsNone(result["mean_ssim"],
+                          "a real page-size difference is not "
+                          "comparable: None is the honest datum")
+        self.assertEqual(result["pages_compared"], 0)
 
 
 if __name__ == "__main__":

@@ -46,6 +46,15 @@ ENV_MANIFEST = bench.TESTBENCH / "manifest-ambiente.json"
 
 REALIGNED_LOW = 0.85  # METRICHE par.3: pages under this are counted
 
+# Size artifacts of the realigned mode: LibreOffice writes MediaBox
+# widths/heights through a mm100 round trip, ours come from the
+# twips geometry, so the same nominal page can differ by ~1 pt.
+# pdftoppm turns that into a one-pixel raster difference (827 vs
+# 828 px at 100 dpi). Within this bound the pages are cropped to
+# the common size (never resized); a larger difference is a real
+# geometry change and the page stays not comparable.
+SHAPE_TOL_PT = 2.0
+
 
 def load_thresholds(env_manifest: Path | None = None) -> dict:
     """Thresholds from the environment manifest (single source, T00).
@@ -318,9 +327,13 @@ def compare_realigned(pdf_lo: Path, pdf_mcp: Path, dpi: int = 100) -> dict:
 
     MCP page k is compared with the LO page containing its first row
     (M4 alignment). When the two pages do not start with the same row,
-    both rasters are cropped from the first common row. Reports mean,
-    median and the number of pages under REALIGNED_LOW — never the
-    minimum. The ratified compare_pdfs() above is untouched.
+    both rasters are cropped from the first common row. Rasters that
+    differ only by a MediaBox rounding artifact (SHAPE_TOL_PT, e.g.
+    827 vs 828 px at 100 dpi on the same A4) are cropped to the
+    common size, never resized; a real geometry difference keeps the
+    page not comparable. Reports mean, median and the number of pages
+    under REALIGNED_LOW — never the minimum. The ratified
+    compare_pdfs() above is untouched.
     """
     rows_a, rows_b, ta, tb, b2a = _row_alignment(pdf_lo, pdf_mcp)
     pairs = _page_pairs(rows_a, rows_b, ta, tb, b2a)
@@ -356,6 +369,7 @@ def compare_realigned(pdf_lo: Path, pdf_mcp: Path, dpi: int = 100) -> dict:
                     (i for i, r in enumerate(rows_b) if r.page == page_b),
                     None))
             cropped = False
+            size_cropped = False
             if not same_start:
                 img_a = _crop_from(img_a, rows_a[ra].y0, dpi)
                 img_b = _crop_from(img_b, rows_b[rb].y0, dpi)
@@ -363,6 +377,23 @@ def compare_realigned(pdf_lo: Path, pdf_mcp: Path, dpi: int = 100) -> dict:
                 w = min(img_a.shape[1], img_b.shape[1])
                 img_a, img_b = img_a[:h, :w], img_b[:h, :w]
                 cropped = True
+            elif img_a.shape != img_b.shape:
+                # Same first row: there is no alignment crop to absorb
+                # a raster size difference, so before this branch a
+                # one-pixel MediaBox artifact skipped EVERY page and
+                # the whole document measured None (misura-38, 15 of
+                # the 17 empty rows). Crop to the common size when the
+                # difference stays within the artifact bound; a real
+                # geometry change stays not comparable.
+                tol_px = max(1, int(round(SHAPE_TOL_PT * dpi / 72)))
+                dh = abs(img_a.shape[0] - img_b.shape[0])
+                dw = abs(img_a.shape[1] - img_b.shape[1])
+                if dh > tol_px or dw > tol_px:
+                    continue
+                h = min(img_a.shape[0], img_b.shape[0])
+                w = min(img_a.shape[1], img_b.shape[1])
+                img_a, img_b = img_a[:h, :w], img_b[:h, :w]
+                size_cropped = True
             if img_a.size == 0 or img_a.shape != img_b.shape:
                 continue
             if min(img_a.shape) < 8:
@@ -373,7 +404,8 @@ def compare_realigned(pdf_lo: Path, pdf_mcp: Path, dpi: int = 100) -> dict:
             s = float(ssim_mod.ssim(img_a, img_b))
             scores.append(s)
             result["pairs"].append({"page_mcp": page_b, "page_lo": page_a,
-                                    "ssim": round(s, 6), "cropped": cropped})
+                                    "ssim": round(s, 6), "cropped": cropped,
+                                    "size_cropped": size_cropped})
         result["pages_compared"] = len(scores)
         if scores:
             scores_sorted = sorted(scores)
