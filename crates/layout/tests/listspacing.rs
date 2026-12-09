@@ -136,6 +136,32 @@ fn same_num_id_suppresses_the_boundary() {
 }
 
 #[test]
+fn same_num_id_without_autospacing_applies_the_boundary() {
+    // ERRATA L-LISTSPACING (G3, `TMP\g3\lsp-errata\verbale-passo0.md`,
+    // the diag-c5 §4.1 falsification): the same-numId suppression is
+    // NOT unconditional. On L4-096 (naked numPr bullets, after=160,
+    // NO autospacing attributes) LibreOffice APPLIES the declared
+    // after between same-numId paragraphs: ctrl 'statistics' p5
+    // y=259.8 vs after=0 mutant 251.8 - the 8 pt boundary is there,
+    // and our engine sat exactly at the after=0 position (the
+    // suppression where LO applies). The matrix restricts the law:
+    // a spacing term drops at a same-list boundary only when its
+    // owning paragraph carries an effective autospacing attribute.
+    // Here: two same-numId paragraphs, after=160 declared, no
+    // autospacing - the boundary keeps max(160, 0) = 160.
+    // 1200 + 300 + 160.
+    let pages = run(vec![
+        ParagraphFlow {
+            spacing_before_tw: 0,
+            spacing_after_tw: 160,
+            ..para(Some(0), Some(7), false)
+        },
+        para(Some(0), Some(7), false),
+    ]);
+    assert_eq!(baselines(&pages[0]), vec![1200, 1660]);
+}
+
+#[test]
 fn same_num_id_different_styles_still_suppresses() {
     // The law is relation-owned, not style-owned: two list paragraphs
     // of DIFFERENT styles but the same numId lose the boundary too
