@@ -158,11 +158,19 @@ fn direct_hanging_owns_the_marker_pen() {
     let (marker, text) = (&line.runs[0], &line.runs[1]);
     let o = glyph_id(&marker_face(), 'o').expect("the face maps 'o'");
     assert_eq!(
-        marker.glyphs.iter().map(|glyph| glyph.id).collect::<Vec<_>>(),
+        marker
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.id)
+            .collect::<Vec<_>>(),
         vec![o],
         "the literal bullet marker"
     );
-    assert_eq!(marker.x_tw.get(), 722, "the pen at left - DIRECT hanging + 2");
+    assert_eq!(
+        marker.x_tw.get(),
+        722,
+        "the pen at left - DIRECT hanging + 2"
+    );
     assert_eq!(text.x_tw.get(), 1289, "the text stays on the L-NUMTAB pen");
 }
 
@@ -185,7 +193,11 @@ fn direct_hanging_smaller_than_left_keeps_the_zone_offset() {
     let line = &composed.document.pages[0].lines[0];
     assert_eq!(line.runs.len(), 2, "the marker run precedes the text run");
     let (marker, text) = (&line.runs[0], &line.runs[1]);
-    assert_eq!(marker.x_tw.get(), 1431, "the pen at left - DIRECT hanging + 2");
+    assert_eq!(
+        marker.x_tw.get(),
+        1431,
+        "the pen at left - DIRECT hanging + 2"
+    );
     assert_eq!(text.x_tw.get(), 1856, "the text stays on the L-NUMTAB pen");
 }
 
@@ -203,7 +215,11 @@ fn level_hanging_owns_the_pen_without_a_direct_declaration() {
     let one = glyph_id(&marker_face(), '1').expect("the face maps '1'");
     let period = glyph_id(&marker_face(), '.').expect("the face maps '.'");
     assert_eq!(
-        marker.glyphs.iter().map(|glyph| glyph.id).collect::<Vec<_>>(),
+        marker
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.id)
+            .collect::<Vec<_>>(),
         vec![one, period],
         "the decimal marker"
     );

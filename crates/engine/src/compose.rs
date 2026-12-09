@@ -9280,15 +9280,24 @@ impl Walk<'_> {
         // over the level's (the T16b slot precedent); the style
         // chain's is replaced by the level (probe
         // `probe_c13b_left_absent.py`).
-        let direct_first_line = self
-            .paragraph
-            .props
-            .indent
-            .as_ref()
-            .and_then(|ind| ind.first_line);
+        // L-MARKPOS (G3 diag-c3 3.1, the T28i follow-up): the pen
+        // reads the paragraph's EFFECTIVE hanging - the DIRECT
+        // `w:ind` wins over the level's (L4-084: direct 567/567 over
+        // a 360-hanging level -> the marker at the margin, +10.35pt
+        // measured; the p4 carrier 1134/425 -> +3.25pt; the text
+        // stays on the L-NUMTAB pen at `left` in both engines). The
+        // level hanging owns the pen only when the paragraph
+        // declares none (the T16c/T28i corpus law). The style
+        // chain's hanging stays dropped (the resolver's T16b slot
+        // semantics, no measured instance - declared lacuna).
+        let direct_indent = self.paragraph.props.indent.as_ref();
+        let direct_first_line = direct_indent.and_then(|ind| ind.first_line);
         let x_offset_tw = match direct_first_line.or(level.first_line_tw) {
             Some(first_line) => first_line.get(),
-            None => -level.hanging_tw.get(),
+            None => -direct_indent
+                .and_then(|ind| ind.hanging)
+                .map(|hanging| hanging.get())
+                .unwrap_or(level.hanging_tw.get()),
         };
         // Law L-NUMTAB, `w:suff space` (golden L5-60): the separator
         // is one space of the marker's own face and size.
