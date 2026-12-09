@@ -734,6 +734,39 @@ fn exit_lead_tw(rule: &shaping::LineRule, single_tw: i32, exit_single_tw: i32) -
     }
 }
 
+/// G3 (law L-AUTOSPACE, `TMP\g3\autospace\verbale-passo0.md`): the
+/// HTML auto-spacing constant LibreOffice renders for an ACTIVE
+/// `w:beforeAutospacing`/`w:afterAutospacing` (="1") in place of the
+/// declared term - 14 pt measured flat on the parametric matrix
+/// (X = 0/160/400 all render 14.0: a REPLACEMENT, not a max with the
+/// declared value; font-size independent at 10/12/20 pt; both term
+/// sides; every boundary that is not same-numId, the non-list exit
+/// measurement x-auto1-after 291.4 -> 297.4 included).
+const AUTOSPACING_HTML_TW: i32 = 280;
+/// The same constant under `w:doNotUseHTMLParagraphAutoSpacing`
+/// (L-SPACINGSUM, `Document::spacing_sum`): 5 pt measured flat
+/// (`compat2.txt`, X- and size-independent). The boundary composition
+/// rule is untouched by both laws - the constant takes the term slot
+/// and the ordinary max (sum under the flag) composes it
+/// (`compose.txt`: max(280, D) without, 100 + D with the flag).
+const AUTOSPACING_FLAG_TW: i32 = 100;
+
+/// The effective value of one spacing term under L-AUTOSPACE: an
+/// ACTIVE autospacing attribute replaces the declared term with the
+/// HTML constant (flag-scaled); the inactive value ="0" and the
+/// absent attribute keep the declared value (the errata's exit pin).
+fn autospacing_term_tw(doc: &Document, attr: Option<bool>, declared: i32) -> i32 {
+    if attr == Some(true) {
+        if doc.spacing_sum {
+            AUTOSPACING_FLAG_TW
+        } else {
+            AUTOSPACING_HTML_TW
+        }
+    } else {
+        declared
+    }
+}
+
 /// The vertical step between two consecutive lines of a run
 /// (R-02 within a paragraph, R-04 section 4.1 errata across the
 /// boundary: the extra and the border belong to the departing
@@ -782,14 +815,18 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
         {
             0
         } else {
-            prev_para.spacing_after_tw
+            autospacing_term_tw(doc, prev_para.after_autospacing, prev_para.spacing_after_tw)
         };
         let before = if (same_list && next_para.before_autospacing.is_some())
             || (same_style && next_para.contextual_spacing)
         {
             0
         } else {
-            next_para.spacing_before_tw
+            autospacing_term_tw(
+                doc,
+                next_para.before_autospacing,
+                next_para.spacing_before_tw,
+            )
         };
         shaping::boundary_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
             // G3 (law L-SPACINGSUM): `w:doNotUseHTMLParagraphAutoSpacing`
@@ -3194,7 +3231,29 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let top = column.top_override.unwrap_or(area_top);
                             let mut baseline = top + ascent_tw(&eff);
                             if at_document_start {
-                                baseline += para.spacing_before_tw;
+                                // G3 (law L-AUTOSPACE,
+                                // `TMP\g3\autospace\verbale-passo0.md`
+                                // seat B): the OPENING paragraph's
+                                // ACTIVE beforeAutospacing renders
+                                // ZERO at the document start (not the
+                                // constant, not the declared: the
+                                // matrix measures +0.0 with X=160 and
+                                // X=400, while the declared applies
+                                // under ="0" and without the
+                                // attribute - R-04 D); under the
+                                // compat flag the entry renders the
+                                // 100 tw flag constant instead
+                                // (`compat.txt`, +5.0 measured).
+                                baseline += match para.before_autospacing {
+                                    Some(true) => {
+                                        if doc.spacing_sum {
+                                            AUTOSPACING_FLAG_TW
+                                        } else {
+                                            0
+                                        }
+                                    }
+                                    _ => para.spacing_before_tw,
+                                };
                             }
                             baseline
                         }
