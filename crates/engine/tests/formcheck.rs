@@ -175,3 +175,59 @@ fn checkbox_checked_flag_and_the_no_field_pin() {
     assert_eq!(line.runs[1].x_tw, Twips::new(942), "CD right after AB");
     assert_eq!(line.runs[1].glyphs.len(), 2, "CD shaped");
 }
+
+/// One table cell holding the paragraph (the L5-209 matrix shape: the
+/// checkbox flows mid-text inside a cell).
+fn cell_with(inner: &str) -> String {
+    format!(
+        concat!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>"#,
+            r#"<w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>"#,
+            r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr>"#,
+            r#"{}</w:tc></w:tr></w:tbl>"#,
+        ),
+        inner
+    )
+}
+
+#[test]
+fn checkbox_in_a_cell_survives_the_graft_merge() {
+    // The cell's mirrored graft law joins the segment a hard line
+    // break opens onto the previous line when it fits (T29c mirrored)
+    // - the merged line must keep the checkbox marks of the joined
+    // segment, their glyph indices rebased (the L5-209 matrix lost
+    // 25 of 108 squares before the rebase: its mega-cell paragraphs
+    // all carry `w:br` before their checkbox lists).
+    let dir = TempDir::new("formcheck-cellmerge");
+    let para = format!(
+        concat!(r#"<w:p>{}"#, r#"<w:r><w:br/></w:r>"#, r#"{}{}{}</w:p>"#,),
+        run("HDR "),
+        run("SO4 "),
+        checkbox_field("0"),
+        run(" FE "),
+    );
+    let composed = compose(&dir, &cell_with(&para));
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the cell fixture never falls back: {composed:?}"
+    );
+    let lines: Vec<_> = composed
+        .document
+        .pages
+        .iter()
+        .flat_map(|page| page.lines.iter())
+        .collect();
+    let total: usize = lines.iter().map(|line| line.checkboxes.len()).sum();
+    assert_eq!(total, 1, "the merged cell line keeps the square");
+    let line = lines
+        .iter()
+        .find(|line| !line.checkboxes.is_empty())
+        .expect("the checkbox line");
+    let mark = &line.checkboxes[0];
+    // The mark's geometry is the law's (side 170, top 151 above the
+    // baseline, unchecked), whatever line the merge landed it on.
+    assert_eq!(mark.side_tw, Twips::new(170));
+    assert_eq!(mark.top_tw, Twips::new(151));
+    assert!(!mark.checked);
+}

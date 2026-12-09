@@ -3566,7 +3566,7 @@ pub(crate) fn compose_document(
                 } else {
                     let mirrored = mirror_tabs(&segment.chunks);
                     for chunk in &mirrored {
-                        if chunk.text.is_empty() {
+                        if chunk.text.is_empty() && chunk.checkbox.is_none() {
                             continue;
                         }
                         note_runs.push(chunk.note);
@@ -3676,6 +3676,13 @@ pub(crate) fn compose_document(
                             for mut used in add.uses {
                                 used.index += glyph_base;
                                 placed_lines[index].uses.push(used);
+                            }
+                            // G3 (law L-FORMCHECK): the merged line
+                            // keeps the post's checkbox marks - the
+                            // glyph indices rebase like the spans.
+                            for mut mark in add.checkboxes {
+                                mark.glyph_index += glyph_base;
+                                placed_lines[index].checkboxes.push(mark);
                             }
                             placed_lines[index].width_pt += add.width_pt;
                             // G3 (law L-IMGLINE, the p4 probe): the
@@ -7723,7 +7730,12 @@ fn paragraph_collapses(paragraph: &Paragraph, values: Option<FieldValues>) -> bo
         .all(|segment| {
             segment.image.is_none()
                 && segment.math.is_none()
-                && segment.chunks.iter().all(|chunk| chunk.text.is_empty())
+                && segment
+                    .chunks
+                    .iter()
+                    // G3 (law L-FORMCHECK): a checkbox chunk is visible
+                    // content - the atom owns a line of its own.
+                    .all(|chunk| chunk.text.is_empty() && chunk.checkbox.is_none())
         })
 }
 
@@ -8188,11 +8200,11 @@ fn compose_cell_paragraph(
         let mirrored = mirror_tabs(&segment.chunks);
         // L-NOTETBL: the note chunks of this segment by shape-run
         // index (the body walk's mechanism, verbatim): `runs` skips
-        // the empty chunks on both sides, so the indices stay
-        // aligned.
+        // the empty chunks on both sides - a checkbox chunk owns a
+        // run of its own (L-FORMCHECK) - so the indices stay aligned.
         let mut note_runs: Vec<Option<NoteMark>> = Vec::new();
         for chunk in &mirrored {
-            if chunk.text.is_empty() {
+            if chunk.text.is_empty() && chunk.checkbox.is_none() {
                 continue;
             }
             note_runs.push(chunk.note);
@@ -8237,6 +8249,13 @@ fn compose_cell_paragraph(
                 for mut used in add.uses {
                     used.index += glyph_base;
                     placed_lines[index].uses.push(used);
+                }
+                // G3 (law L-FORMCHECK): the merged line keeps the
+                // post's checkbox marks - the glyph indices rebase
+                // onto the receiving line like the spans and the uses.
+                for mut mark in add.checkboxes {
+                    mark.glyph_index += glyph_base;
+                    placed_lines[index].checkboxes.push(mark);
                 }
                 placed_lines[index].width_pt += add.width_pt;
                 // The merged line's last-line state follows the
@@ -12300,8 +12319,12 @@ fn compose_textbox_paragraph(
         }
 
         // The visible chunks of the segment (a tab chunk carries no
-        // text - it rides the tab path below).
-        let has_visible = segment.chunks.iter().any(|chunk| !chunk.text.is_empty());
+        // text - it rides the tab path below; a checkbox chunk is
+        // visible content, L-FORMCHECK).
+        let has_visible = segment
+            .chunks
+            .iter()
+            .any(|chunk| !chunk.text.is_empty() || chunk.checkbox.is_some());
         let has_tab_chunks = segment.chunks.iter().any(|chunk| chunk.tab);
         if !has_visible && !has_tab_chunks && !segment.closes_page && !segment.after_page_break {
             // Empty segment - skip unless it's a hard break
