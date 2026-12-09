@@ -564,6 +564,11 @@ fn emit_image(
             visible_height as f32,
         );
         content.clip_even_odd();
+        // Errata L-SRCRECT: the clip only engages when the path
+        // ends - the `n` terminator of the reference emission
+        // (`re W* n`). Without it poppler/mupdf ignore the clip and
+        // the cropped frame paints over the page text (L5-197).
+        content.end_path();
     }
     content.transform([
         round4(frame_width * sx) as f32,
