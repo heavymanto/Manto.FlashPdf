@@ -91,7 +91,9 @@ fn simple_line(
     glyphs: Vec<LineGlyph>,
     width_pt: f64,
 ) -> ComposedLine {
+        checkboxes: Vec::new(),
     ComposedLine {
+        checkboxes: Vec::new(),
         alignment,
         last_line,
         // L-COMPR-LAST flip: the helper's lines are never compressed.
