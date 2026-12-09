@@ -286,15 +286,15 @@ pub struct ComposedLine {
     /// division or an emergency cut is still stretched.
     pub last_line: bool,
     /// L-COMPR-LAST (G3 math laws, verbale
-    /// `TMP\g3\diag-math\verbale.md` legge 1): the line only fits
-    /// through the justified-compression budget - the break accepted
-    /// it overfull within `K_JUSTIFY_COMPRESSION` of its own spaces
-    /// (a T30d `ParagraphEndCompressed` close, or a graft merge
-    /// accepted through the merged budget). The placement squeezes
-    /// such a line by the NEGATIVE e-rule instead of exempting it:
-    /// the golden master compresses the spaces to the filo (the
-    /// L6-240 title probes), never lets the ink pend past the
-    /// margin.
+    /// `TMP\g3\diag-math\verbale.md` legge 1) + MODE-15 (errata
+    /// T28x-e): the line only fits through the justified-compression
+    /// budget - the break accepted it overfull within the budget of
+    /// its own spaces (a T30d `ParagraphEndCompressed` close, a
+    /// graft merge accepted through the merged budget, or a
+    /// mid-paragraph space admission). The placement squeezes such a
+    /// line by the NEGATIVE e-rule instead of exempting it: the
+    /// golden master compresses the spaces to the filo (the L6-240
+    /// title probes), never lets the ink pend past the margin.
     pub compressed: bool,
     /// The numbering marker of the paragraph's first line (T16c):
     /// `None` on every other line and on every paragraph whose
@@ -614,18 +614,30 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
         .map(|(num, den)| num.div_euclid(*den))
         .sum();
     let ng = gaps.len() as i64;
-    // L-COMPR-LAST: the compressed line's e goes NEGATIVE - the
-    // squeeze to the need (the floor budget already gated the break,
-    // so the arithmetic cannot cross it); every other justified line
-    // keeps the T22g clamp (an overfull mid-line accepted by the
-    // T28x-e space budget renders natural, the declared lacuna of
-    // the unmeasured case).
+    // L-COMPR-LAST + MODE-15: the compressed line's e goes NEGATIVE -
+    // the squeeze to the need (the floor budget already gated the
+    // break, so the arithmetic cannot cross it); every other
+    // justified line keeps the T22g clamp (the ragged exemption
+    // below).
     let e = if line.compressed {
         (i64::from(box_width_tw) + 1 - n_total).div_euclid(ng)
     } else {
         (i64::from(box_width_tw) + 1 - n_total)
             .div_euclid(ng)
             .max(0)
+    };
+    // MODE-15 (errata T28x-e, the P-H probe `p_glyphsqueeze.py`): a
+    // SQUEEZED line never compresses the `...` glyphs - their
+    // adjustment sum measures 0.000 while the spaces, letters and
+    // periods compress. A gap whose letter is an ellipsis keeps it
+    // natural: the whole e rides on the gap's space. The stretch
+    // side (e >= 0) is untouched - the T22g law the corpus pins.
+    let ellipsis_gap = |li: usize| {
+        e < 0
+            && line
+                .uses
+                .iter()
+                .any(|used| used.index == li && used.text.contains('\u{2026}'))
     };
 
     // The phi after every glyph (the run-continued pen; marks add
@@ -651,9 +663,15 @@ fn justify_stretch(line: &ComposedLine, box_width_tw: i32) -> Vec<i32> {
 
     for &(li, si) in &gaps {
         // e_l = floor(e/2 + phi) with phi = phi_num/upem:
-        // floor((e*upem + 2*phi_num) / (2*upem)).
+        // floor((e*upem + 2*phi_num) / (2*upem)). The ellipsis
+        // letter of a squeezed gap takes 0 (MODE-15): the space
+        // carries the whole e.
         let upem = i64::from(line.runs[glyphs[li].run].units_per_em);
-        let e_l = (e * upem + 2 * phi_after[li]).div_euclid(2 * upem);
+        let e_l = if ellipsis_gap(li) {
+            0
+        } else {
+            (e * upem + 2 * phi_after[li]).div_euclid(2 * upem)
+        };
         stretch[li] = e_l as i32;
         stretch[si] = (e - e_l) as i32;
     }

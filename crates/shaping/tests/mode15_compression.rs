@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 heavymanto
+//
+// This program is free software: you can redistribute it and/or modify it
+// under the terms of the GNU Affero General Public License, version 3.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program. If not, see
+// <https://www.gnu.org/licenses/>.
+
+//! L1 suite of the MODE-15 errata of T28x-e (verbale
+//! `TMP\g3\mode15\verbale.md`, 9 Dec 2026): the justified-compression
+//! budget of a `compatibilityMode >= 15` document is NOT a flat
+//! per-space fraction - LibreOffice reads three measured regimes,
+//! all penna-exact on the flip curves:
+//!
+//! 1. **the ellipsis cliff**: when the `...` advance of the piece
+//!    dominates its spaces (`ellipsis_ink / space_advance_sum`
+//!    past a threshold bracketed in (13.1, 13.7] by the probes -
+//!    P-H compresses at 13.1, the dotted module wraps at 13.7) the
+//!    budget is ZERO. This is why the L1-001 dotted PA module never
+//!    compresses, even at a 0.1 pt deficit;
+//! 2. **the paragraph end** (the remainder closes the paragraph as
+//!    ONE line - the T30d territory): `squeeze <= 1/4 x
+//!    space_advance_sum` (measured 0.25 exact on V-words, 0.244-0.246
+//!    on P-A; the 13% razor of the letter 013749590 stays inside);
+//! 3. **mid-paragraph** (a space break followed by more text):
+//!    `squeeze <= min(1/4 x space_advance_sum, 1/2 x stretch)` where
+//!    the stretch is the filo minus the natural width of the piece
+//!    WITHOUT its last word (the alternative line the wrap would
+//!    produce). The real letter's critical line (squeeze 4.39,
+//!    stretch 25.4) stays admitted; the L1-001 body cases B/C
+//!    (squeeze 9.2 vs stretch ~2.5) wrap like the golden.
+//!
+//! The fixtures replicate the measured geometries on the
+//! programmable face (TNR-12-like: `...` = 1 em, space = 1/4 em, so
+//! the dotted shapes carry the exact 13.1/13.7 ratios of the
+//! verbale's census).
+
+mod support;
+
+use shaping::{K_JUSTIFY_COMPRESSION, ShapeRun, Shaper};
+use support::{FaceSpec, face};
+
+const SIZE_PT: f64 = 12.0;
+
+/// TNR-12-like: letters 500 units (6 pt), the space 250 (3 pt), the
+/// ellipsis 1000 (12 pt = 1 em) - the verbale's cliff arithmetic
+/// (`24 ... / 7 spaces = 13.7` wraps, `23 ... / 7 = 13.1`
+/// compresses) reproduces exactly on this face.
+fn tnr_face() -> FaceSpec {
+    let letters: Vec<(char, u16)> = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        .chars()
+        .map(|c| (c, 500))
+        .collect();
+    FaceSpec {
+        glyphs: letters,
+        ..FaceSpec::new()
+    }
+    .with_glyph(' ', 250)
+    .with_glyph('\u{2026}', 1000)
+}
+
+fn shape_one(spec: &FaceSpec, text: &str) -> shaping::ShapedText {
+    Shaper::new()
+        .shape(&[ShapeRun {
+            text: text.to_string(),
+            face: face(spec),
+            size_pt: SIZE_PT,
+            kern: false,
+            tracking_pt: 0.0,
+            scale_percent: 100,
+        }])
+        .expect("the fixture face shapes")
+}
+
+/// The dotted module of L1-001 (case A of the verbale's section 3):
+/// 8 words, 7 spaces, `...` runs of `long`, 9 and 1 - 24 dots over
+/// 21 pt of spaces, ratio 13.7 (past the cliff), natural 2.2 pt
+/// over the thread.
+fn dotted(long: usize) -> String {
+    format!(
+        "AB {} CD {} EF {} GH KLMN",
+        "\u{2026}".repeat(long),
+        "\u{2026}".repeat(9),
+        "\u{2026}"
+    )
+}
+
+#[test]
+fn the_ellipsis_cliff_refuses_the_dotted_paragraph_end() {
+    // 24 dots: natural 381 pt (360 of words + 21 of spaces), thread
+    // 378.8 - a 2.2 pt deficit the old flat budget (0.22 x 21 =
+    // 4.62) happily compressed into ONE line. The measured law: the
+    // ratio 288/21 = 13.7 is past the cliff, the budget is ZERO and
+    // the paragraph wraps (the golden master renders the module on
+    // TWO lines, stretching 6.12).
+    let shaped = shape_one(&tnr_face(), &dotted(14));
+    let broken = shaped.break_lines_justify_with(378.8, 378.8, K_JUSTIFY_COMPRESSION);
+    assert_eq!(broken.len(), 2, "the cliff kills the budget");
+    assert_eq!(broken[0].text.chars().filter(|c| *c == ' ').count(), 6);
+    assert!(broken[0].text.ends_with("GH"), "line 1: {}", broken[0].text);
+    assert_eq!(broken[0].break_kind, shaping::BreakKind::Space);
+    assert_eq!(broken[1].text, "KLMN");
+    assert_eq!(broken[1].break_kind, shaping::BreakKind::ParagraphEnd);
+}
+
+#[test]
+fn below_the_cliff_the_dotted_paragraph_still_compresses() {
+    // The ok side of the cliff (the P-H probe): 23 dots, ratio
+    // 276/21 = 13.1 - below the threshold. The same 2.2 pt deficit
+    // now sits inside the paragraph-end budget (1/4 x 21 = 5.25):
+    // ONE compressed line, the T30d close.
+    let shaped = shape_one(&tnr_face(), &dotted(13));
+    let broken = shaped.break_lines_justify_with(366.8, 366.8, K_JUSTIFY_COMPRESSION);
+    assert_eq!(broken.len(), 1, "one line closes the paragraph");
+    assert_eq!(
+        broken[0].break_kind,
+        shaping::BreakKind::ParagraphEndCompressed,
+        "the compressed close"
+    );
+}
+
+#[test]
+fn the_paragraph_end_budget_is_a_quarter_of_the_spaces() {
+    // The V-words flip (verbale section 2.2): 12 four-letter words,
+    // 11 spaces = 33 pt, natural 321. The measured paragraph-end
+    // budget is exactly 1/4 x 33 = 8.25 pt - an 8.0 pt deficit
+    // still closes the paragraph as ONE compressed line, an 8.5 pt
+    // one wraps. The old flat 0.22 (7.26) wrapped BOTH.
+    let text: Vec<&str> = vec!["ABCD"; 12];
+    let text = text.join(" ");
+    let shaped = shape_one(&tnr_face(), &text);
+
+    let keeps = shaped.break_lines_justify_with(313.0, 313.0, K_JUSTIFY_COMPRESSION);
+    assert_eq!(keeps.len(), 1, "8.0 <= 8.25: the quarter keeps the line");
+    assert_eq!(
+        keeps[0].break_kind,
+        shaping::BreakKind::ParagraphEndCompressed
+    );
+
+    let wraps = shaped.break_lines_justify_with(312.5, 312.5, K_JUSTIFY_COMPRESSION);
+    assert_eq!(wraps.len(), 2, "8.5 > 8.25: beyond the quarter");
+    assert_eq!(wraps[0].text.chars().filter(|c| *c == ' ').count(), 10);
+    assert_eq!(wraps[1].text, "ABCD");
+}
+
+/// The letter-shaped mid-paragraph fixture (the 014036635 critical
+/// line): the candidate piece ends with a LONG word, so the
+/// alternative wrap leaves plenty of stretch - squeeze 10 against
+/// half-stretch 11.5. Admitted, as the golden master admits the
+/// letter's 19-word line (squeeze 4.39 vs half-stretch 12.7).
+fn letter_shape() -> String {
+    format!("{}ABCDE X Y", "ABCD ".repeat(18))
+}
+
+/// The L1-001 case-B shape: the candidate ends with a SHORT word,
+/// the alternative wrap leaves almost no room - squeeze 10 against
+/// half-stretch 2.5. Refused: the golden breaks the line earlier.
+fn case_b_shape() -> String {
+    format!("{}AB X Y", "ABCD ".repeat(18))
+}
+
+#[test]
+fn the_mid_paragraph_admission_reads_half_the_alternative_stretch() {
+    // The letter shape: 19-word piece natural 516 over a 506 thread
+    // (squeeze 10); the alternative 18-word piece measures 483, so
+    // the wrap would stretch 23 - half of it (11.5) covers the
+    // squeeze. The line is admitted overfull (the compression flag
+    // rides it: the render squeezes it to the filo).
+    let shaped = shape_one(&tnr_face(), &letter_shape());
+    let broken = shaped.break_lines_justify_with(506.0, 506.0, K_JUSTIFY_COMPRESSION);
+    assert_eq!(broken.len(), 2);
+    assert!(
+        broken[0].text.ends_with("ABCDE"),
+        "the long word rides the line: {}",
+        broken[0].text
+    );
+    assert_eq!(broken[0].break_kind, shaping::BreakKind::Space);
+    assert!(
+        broken[0].width_pt > 506.0,
+        "the admission is overfull: {}",
+        broken[0].width_pt
+    );
+    assert_eq!(broken[1].text, "X Y");
+}
+
+#[test]
+fn the_mid_paragraph_refusal_breaks_at_the_previous_word() {
+    // The case-B shape: the 19-word piece (18 ABCD + AB) measures
+    // 498 over a 488 thread (squeeze 10), but the alternative
+    // 18-word piece measures 483 - the wrap would stretch only 5,
+    // half of it (2.5) does NOT cover the squeeze. The old flat
+    // budget (0.22 x 54 = 11.88) admitted this line; the measured
+    // law refuses it and the break retreats one word earlier, like
+    // the golden master's «...integralmente tutte le / previsioni;».
+    let shaped = shape_one(&tnr_face(), &case_b_shape());
+    let broken = shaped.break_lines_justify_with(488.0, 488.0, K_JUSTIFY_COMPRESSION);
+    assert_eq!(broken.len(), 2);
+    assert!(
+        broken[0].text.ends_with("ABCD"),
+        "the short word wraps: {}",
+        broken[0].text
+    );
+    assert!(
+        broken[0].width_pt <= 488.0,
+        "the kept line fits naturally: {}",
+        broken[0].width_pt
+    );
+    assert_eq!(broken[1].text, "AB X Y");
+}
+
+#[test]
+fn zero_compression_keeps_the_natural_retreat() {
+    // The off control (ragged lines, pre-15 modes): the same case-B
+    // geometry with the budget off breaks at the previous word in
+    // every engine - the plain R-03 law.
+    let shaped = shape_one(&tnr_face(), &case_b_shape());
+    let plain = shaped.break_lines(488.0);
+    let off = shaped.break_lines_justify_with(488.0, 488.0, 0.0);
+    assert_eq!(plain.len(), off.len());
+    for (a, b) in plain.iter().zip(off.iter()) {
+        assert_eq!(a.text, b.text);
+    }
+    assert!(off[0].text.ends_with("ABCD"));
+}

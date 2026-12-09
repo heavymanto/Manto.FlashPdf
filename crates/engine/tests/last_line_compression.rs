@@ -26,7 +26,13 @@
 //! the measured floor 0.22 per space (LibreOffice never crosses
 //! 0.77-0.78 of the natural space) - a declared calibration event
 //! awaiting the reviewer's ratification of the T28x-e errata (see
-//! the law report).
+//! the law report). MODE-15 (9 Dec 2026, verbale
+//! `TMP\g3\mode15\verbale.md`): the flat K is retired in favour of
+//! the three measured regimes (cliff, paragraph-end quarter,
+//! mid-paragraph half-stretch - the `mode15_compression` and
+//! `mid_line_compression` suites); these placement and graft
+//! fixtures are regime-neutral, the squeeze law they pin is
+//! unchanged.
 
 mod support;
 
@@ -368,22 +374,26 @@ fn a_ragged_paragraph_never_compresses() {
 
 #[test]
 fn an_overfull_beyond_the_budget_wraps() {
-    // The p6b/p6d control: 40 words (10945 tw natural, 479 tw
-    // overfull) exceeds the 0.22 budget of its 39 spaces (470.9 tw)
-    // - the line wraps even under compat 15.
+    // The p6b/p6d control: 41 words (11220 tw natural, 754 tw
+    // overfull) exceeds the budget of its 40 spaces (1/4 x 2200 =
+    // 550 tw) - the line wraps even under compat 15. MODE-15 errata
+    // (re-pin): the fixture's 40-word shape (479 tw over 39 spaces)
+    // was tarated on the retired flat 0.22 (471 tw) - the measured
+    // paragraph-end quarter admits it (536 tw), one more word
+    // crosses the line.
     let dir = TempDir::new("compr-last-beyond");
     let body = format!(
         concat!(
             r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>"#,
             r#"<w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
         ),
-        "AA ".repeat(40).trim_end()
+        "AA ".repeat(41).trim_end()
     );
     let composed = compose_justify(&dir, &body, 10466, false);
     assert_eq!(
         composed.document.pages[0].lines.len(),
         2,
-        "the overfull beyond the floor budget wraps"
+        "the overfull beyond the quarter budget wraps"
     );
 }
 

@@ -8936,10 +8936,14 @@ impl Walk<'_> {
                     // golden master's razor last line).
                     BreakKind::ParagraphEnd
                 ),
-                // L-COMPR-LAST: the compressed close carries the
+                // L-COMPR-LAST + MODE-15 (errata T28x-e): the
+                // overfull admission through the budget carries the
                 // squeeze flag - the negative e-rule of the
-                // placement (the p7a law).
-                compressed: matches!(broken_line.break_kind, BreakKind::ParagraphEndCompressed),
+                // placement (the p7a law). The T30d compressed close
+                // AND the mid-paragraph space admission ride it: the
+                // golden master squeezes both to the filo, never
+                // natural past the margin.
+                compressed: broken_line.compressed,
                 marker: None,
                 anchors: Vec::new(),
                 runs: line_runs.to_vec(),
