@@ -143,6 +143,7 @@ fn postscript_names_join_family_and_subfamily() {
 /// placement law.
 fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
     let first = ComposedLine {
+        checkboxes: Vec::new(),
         alignment: Alignment::Justify,
         last_line: false,
         compressed: false,
@@ -182,6 +183,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         width_pt: 13.75,
     };
     let last = ComposedLine {
+        checkboxes: Vec::new(),
         alignment: Alignment::Justify,
         last_line: true,
         compressed: false,
@@ -203,6 +205,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
         width_pt: 5.5,
     };
     let pilcrow = ComposedLine {
+        checkboxes: Vec::new(),
         alignment: Alignment::Left,
         last_line: true,
         compressed: false,
