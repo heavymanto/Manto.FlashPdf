@@ -51,12 +51,6 @@ mod support;
 use engine::{Composed, Engine, EngineOptions};
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
-/// The text column left edge: Letter page, 720 tw margins.
-const FILO: i32 = 720;
-
-/// The flow box of the single-column fixtures (12240 - 2x720).
-const BOX: i32 = 10800;
-
 /// The ECMA left cellMar the TableNormal default declares.
 const CM: i32 = 108;
 
@@ -139,11 +133,7 @@ fn tblpr(style: Option<&str>, width: i32, jc: Option<&str>, ind: Option<i32>) ->
             r#"{}<w:tblW w:w="{}" w:type="dxa"/>{}"#,
             r#"{}<w:tblLayout w:type="fixed"/>{}"#,
         ),
-        style_xml,
-        width,
-        jc_xml,
-        BORDERS,
-        ind_xml,
+        style_xml, width, jc_xml, BORDERS, ind_xml,
     )
 }
 
@@ -164,11 +154,7 @@ fn table(tblpr: &str, width: i32) -> String {
             r#"<w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>"#,
             r#"<w:t>X</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#
         ),
-        tblpr,
-        half,
-        half,
-        half,
-        half,
+        tblpr, half, half, half, half,
     )
 }
 
@@ -226,8 +212,16 @@ fn overwide_center_replaces_the_indent_anchor() {
         11800,
         None,
     );
-    assert_eq!(border_x(&composed), 220, "the overwide centered border sits at the column center");
-    assert_eq!(text_x(&composed), 220 + CM + BIAS, "the cell text follows the centered border");
+    assert_eq!(
+        border_x(&composed),
+        220,
+        "the overwide centered border sits at the column center"
+    );
+    assert_eq!(
+        text_x(&composed),
+        220 + CM + BIAS,
+        "the cell text follows the centered border"
+    );
 }
 
 #[test]
@@ -261,7 +255,11 @@ fn fitting_center_replaces_the_indent_anchor() {
         6000,
         None,
     );
-    assert_eq!(border_x(&composed), 3120, "the fitting centered border sits at the column center");
+    assert_eq!(
+        border_x(&composed),
+        3120,
+        "the fitting centered border sits at the column center"
+    );
     assert_eq!(text_x(&composed), 3120 + CM + BIAS);
 }
 
@@ -276,7 +274,11 @@ fn center_replaces_the_anchor_in_mode_15() {
         11800,
         Some(15),
     );
-    assert_eq!(border_x(&composed), 220, "mode 15 does not resurrect the indent under center");
+    assert_eq!(
+        border_x(&composed),
+        220,
+        "mode 15 does not resurrect the indent under center"
+    );
     assert_eq!(text_x(&composed), 220 + CM + BIAS);
 }
 
@@ -290,7 +292,11 @@ fn left_keeps_the_unified_indent_anchor() {
         6000,
         None,
     );
-    assert_eq!(border_x(&composed), 180, "left/absent keeps the unified indent anchor");
+    assert_eq!(
+        border_x(&composed),
+        180,
+        "left/absent keeps the unified indent anchor"
+    );
     assert_eq!(text_x(&composed), 180 + CM + BIAS);
 }
 
@@ -305,7 +311,11 @@ fn right_flushes_the_box_right_edge() {
         6000,
         None,
     );
-    assert_eq!(border_x(&composed), 5520, "right flushes to the box right edge without the indent");
+    assert_eq!(
+        border_x(&composed),
+        5520,
+        "right flushes to the box right edge without the indent"
+    );
     assert_eq!(text_x(&composed), 5520 + CM + BIAS);
 }
 
@@ -321,6 +331,10 @@ fn center_makes_the_chain_indent_inert() {
         6000,
         None,
     );
-    assert_eq!(border_x(&composed), 3120, "the chain indent is inert under a declared center");
+    assert_eq!(
+        border_x(&composed),
+        3120,
+        "the chain indent is inert under a declared center"
+    );
     assert_eq!(text_x(&composed), 3120 + 115 + BIAS);
 }
