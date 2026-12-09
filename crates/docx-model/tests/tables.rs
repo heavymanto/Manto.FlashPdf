@@ -489,6 +489,36 @@ fn tbl_look_parses_into_the_flags() {
 }
 
 #[test]
+fn missing_tbl_look_reads_the_word_default() {
+    // G3 (law L-SHD-SET, matrix T4 of
+    // `TMP\g3\shdset\verbale-passo0.md`): a `w:tblPr` WITHOUT a
+    // `w:tblLook` element reads as Word's documented default
+    // `04A0` - firstRow and firstColumn selected, the v-band off,
+    // the H band ON - not as "nothing selected, no banding" (LO
+    // measured: the default look paints the firstRow fill and the
+    // horz bands exactly like an explicit 04A0). Census: zero
+    // tables without tblLook reference a style with conditional
+    // formats in the whole measured park (128 certified + 244 G3 +
+    // 148 DOCX-NEW) - the change is inert on frozen ink.
+    let document = parse_body(
+        r#"<w:tbl><w:tblPr><w:tblStyle w:val="Grigliatabella"/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#,
+    );
+    let table = first_table(&document);
+    assert_eq!(
+        table.props.look,
+        TableLook {
+            first_row: true,
+            last_row: false,
+            first_col: true,
+            last_col: false,
+            no_h_band: false,
+            no_v_band: true,
+        },
+        "a missing tblLook reads as the Word default 04A0 (matrix T4)"
+    );
+}
+
+#[test]
 fn sectpr_inside_a_cell_keeps_the_feature() {
     // A section break inside a cell paragraph is legal OOXML and
     // outside the subset: noted, and the section it would close is
