@@ -165,6 +165,24 @@ fn highlight_color(color: Option<Color>) -> Option<pdf_out::Color> {
     })
 }
 
+/// The stroke color of a table border (L-BORDERCOLOR, G3 diag-c3
+/// verbale section 4): the declared color of a VISIBLE border side
+/// mapped to the unit range; `None` keeps the Word black default of
+/// the emission (an undeclared or `auto` color, or a `nil` side -
+/// the D7 mirror of the T12c pBdr law).
+fn border_color(border: &Option<docx_model::Border>) -> Option<pdf_out::Color> {
+    match border {
+        Some(border) if border.style != docx_model::BorderStyle::Nil => {
+            border.color.map(|color| pdf_out::Color {
+                r: f64::from(color.r) / 255.0,
+                g: f64::from(color.g) / 255.0,
+                b: f64::from(color.b) / 255.0,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// The Info dict fields (I-07 Q4) from the core properties; the
 /// producer is fixed by the product (no dates, binary determinism).
 pub fn metadata(properties: &DocProperties, producer: &str) -> Metadata {
@@ -1462,10 +1480,17 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     // L2); a `nil`+`nil` edge draws nothing; the outer edges read
     // the row's first/last cell; a uniform table without cell
     // borders degenerates to the T28j/T17e emission with identical
-    // bytes (the corpus invariant). The stroke colors stay `None`
-    // (the Word black): carrying the declared border colors is a
-    // declared lacuna - every measured border is `auto` or
-    // `000000`.
+    // bytes (the corpus invariant). L-BORDERCOLOR (G3 diag-c3
+    // verbale section 4, hunt 1): the WINNER's declared color rides
+    // the pen - the color follows the same conflict resolution the
+    // thickness follows, through the floor-safe T12b stroke channel
+    // of the emission. An undeclared or `auto` color and a `nil`
+    // side keep the Word black default (`None`); the merge key of
+    // the contiguous stroke runs gains the color (adjacent bands of
+    // equal thickness but different colors draw two strokes). The
+    // certified 128 park declares zero non-auto border colors on
+    // referenced tables (census `TMP\g3\bordercolor\`), so the
+    // frozen bytes do not move.
     let band_cells = |model_row: usize| -> Vec<(usize, usize, &ComposedTableCell)> {
         composed.rows[model_row]
             .cells
@@ -1478,20 +1503,21 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
             })
             .collect()
     };
-    // The vertical thickness at every grid edge, per band (law L1:
+    // The vertical resolution at every grid edge, per band (law L1:
     // the outer edges read the row's first/last cell, the interior
-    // ones the conflict of the adjacent cells - law L2).
-    let band_edges = |model_row: usize| -> Vec<i32> {
+    // ones the conflict of the adjacent cells - law L2). L-BORDERCOLOR:
+    // the edge carries the winner's color next to the thickness.
+    let band_edges = |model_row: usize| -> Vec<EdgeBorder> {
         let cells = band_cells(model_row);
-        let mut edges = vec![0i32; n + 1];
+        let mut edges = vec![EdgeBorder::NONE; n + 1];
         let Some(&(_, _, first)) = cells.first() else {
             return edges;
         };
-        edges[0] = side_border_tw(&first.borders.left);
-        edges[n] = side_border_tw(&cells.last().expect("non-empty").2.borders.right);
+        edges[0] = EdgeBorder::of(&first.borders.left);
+        edges[n] = EdgeBorder::of(&cells.last().expect("non-empty").2.borders.right);
         for (start, end, cell) in &cells {
             if *end < n {
-                edges[*end] = side_border_tw(&stronger(
+                edges[*end] = EdgeBorder::of(&stronger(
                     &cell.borders.right,
                     &cells
                         .iter()
@@ -1549,7 +1575,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
     // probe: same boundary top, 3x the single's total ink).
     let push_runs = |horizontals: &mut Vec<RenderTableStroke>,
                      columns: &[ColumnBorder],
-                     edges: &[i32],
+                     edges: &[EdgeBorder],
                      y: i32,
                      exterior: bool| {
         let mut column = 0usize;
@@ -1568,27 +1594,27 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
             let (x0, x1) = if exterior {
                 (
                     if first == 0 {
-                        left - edges[0] / 2
+                        left - edges[0].thickness_tw / 2
                     } else {
-                        x_edges[first] - edges[first] / 2
+                        x_edges[first] - edges[first].thickness_tw / 2
                     },
                     if last == n - 1 {
-                        right + edges[n] / 2
+                        right + edges[n].thickness_tw / 2
                     } else {
-                        x_edges[last + 1] + edges[last + 1] / 2
+                        x_edges[last + 1] + edges[last + 1].thickness_tw / 2
                     },
                 )
             } else {
                 (
                     if first == 0 {
-                        left + edges[0] / 2
+                        left + edges[0].thickness_tw / 2
                     } else {
-                        x_edges[first] - edges[first] / 2
+                        x_edges[first] - edges[first].thickness_tw / 2
                     },
                     if last == n - 1 {
-                        right - edges[n] / 2
+                        right - edges[n].thickness_tw / 2
                     } else {
-                        x_edges[last + 1] + edges[last + 1] / 2
+                        x_edges[last + 1] + edges[last + 1].thickness_tw / 2
                     },
                 )
             };
@@ -1597,7 +1623,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                 x1_tw: Twips::new(x1),
                 top_tw: Twips::new(top),
                 thickness_tw: Twips::new(thickness),
-                color: None,
+                color: resolution.color,
             };
             horizontals.push(pen(y));
             if resolution.double {
@@ -1671,12 +1697,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
             })
             .unwrap_or(0);
         // Outer left and right: one stroke per contiguous run of
-        // equal thickness, per band.
+        // equal resolution (thickness AND color), per band.
         for &edge_index in &[0usize, n] {
-            let mut pending: Option<(i32, i32, i32)> = None;
+            let mut pending: Option<(i32, i32, i32, Option<pdf_out::Color>)> = None;
             for (bi, &(model_row, top)) in bands.iter().enumerate() {
                 let edges = band_edges(model_row);
-                let thickness = edges[edge_index];
+                let thickness = edges[edge_index].thickness_tw;
+                let color = edges[edge_index].color;
                 let y0 = if bi == 0 { b_first } else { top };
                 let y1 = if bi + 1 == bands.len() {
                     e_last + closing_max
@@ -1684,28 +1711,30 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                     bands[bi + 1].1
                 };
                 match (&mut pending, thickness) {
-                    (Some((_, sy1, st)), t) if *st == t && *sy1 == y0 => *sy1 = y1,
-                    (Some((sy0, sy1, st)), _) => {
+                    (Some((_, sy1, st, sc)), t) if *st == t && *sc == color && *sy1 == y0 => {
+                        *sy1 = y1;
+                    }
+                    (Some((sy0, sy1, st, sc)), _) => {
                         verticals.push(RenderTableVertical {
                             x_tw: Twips::new(x_edges[edge_index]),
                             y0_tw: Twips::new(*sy0),
                             y1_tw: Twips::new(*sy1),
                             thickness_tw: Twips::new(*st),
-                            color: None,
+                            color: *sc,
                         });
-                        pending = Some((y0, y1, thickness));
+                        pending = Some((y0, y1, thickness, color));
                     }
-                    (None, t) if t > 0 => pending = Some((y0, y1, thickness)),
+                    (None, t) if t > 0 => pending = Some((y0, y1, thickness, color)),
                     (None, _) => {}
                 }
             }
-            if let Some((sy0, sy1, st)) = pending.take() {
+            if let Some((sy0, sy1, st, sc)) = pending.take() {
                 verticals.push(RenderTableVertical {
                     x_tw: Twips::new(x_edges[edge_index]),
                     y0_tw: Twips::new(sy0),
                     y1_tw: Twips::new(sy1),
                     thickness_tw: Twips::new(st),
-                    color: None,
+                    color: sc,
                 });
             }
         }
@@ -1716,13 +1745,14 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
         // (the T17e law: `next top + bt`), one that continues
         // ends at the plain boundary.
         for (j, &x_edge) in x_edges.iter().enumerate().take(n).skip(1) {
-            let mut pending: Option<(i32, i32, i32)> = None;
+            let mut pending: Option<(i32, i32, i32, Option<pdf_out::Color>)> = None;
             for (bi, &(model_row, top)) in bands.iter().enumerate() {
                 let cells = band_cells(model_row);
                 let present =
                     cells.iter().any(|(_, e, _)| *e == j) && cells.iter().any(|(s, _, _)| *s == j);
                 let edges = band_edges(model_row);
-                let thickness = edges[j];
+                let thickness = edges[j].thickness_tw;
+                let color = edges[j].color;
                 let active = present && thickness > 0;
                 let y0 = if bi == 0 {
                     b_first + composed.rows[model_row].border_top_tw
@@ -1731,7 +1761,7 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                 };
                 if active {
                     match &mut pending {
-                        Some((_, sy1, st)) if *st == thickness => {
+                        Some((_, sy1, st, sc)) if *st == thickness && *sc == color => {
                             *sy1 = if bi + 1 == bands.len() {
                                 e_last
                             } else {
@@ -1739,13 +1769,13 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                             };
                         }
                         _ => {
-                            if let Some((sy0, sy1, st)) = pending.take() {
+                            if let Some((sy0, sy1, st, sc)) = pending.take() {
                                 verticals.push(RenderTableVertical {
                                     x_tw: Twips::new(x_edge),
                                     y0_tw: Twips::new(sy0),
                                     y1_tw: Twips::new(sy1),
                                     thickness_tw: Twips::new(st),
-                                    color: None,
+                                    color: sc,
                                 });
                             }
                             pending = Some((
@@ -1756,10 +1786,11 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                                     bands[bi + 1].1
                                 },
                                 thickness,
+                                color,
                             ));
                         }
                     }
-                } else if let Some((sy0, _, st)) = pending.take() {
+                } else if let Some((sy0, _, st, sc)) = pending.take() {
                     // The stroke stops here: it dips below this
                     // band's top border (the pending end already
                     // sits at this band's top).
@@ -1768,17 +1799,17 @@ fn render_table(fragment: &PageTable, composed: &ComposedTable) -> RenderTable {
                         y0_tw: Twips::new(sy0),
                         y1_tw: Twips::new(top + composed.rows[model_row].border_top_tw),
                         thickness_tw: Twips::new(st),
-                        color: None,
+                        color: sc,
                     });
                 }
             }
-            if let Some((sy0, sy1, st)) = pending.take() {
+            if let Some((sy0, sy1, st, sc)) = pending.take() {
                 verticals.push(RenderTableVertical {
                     x_tw: Twips::new(x_edge),
                     y0_tw: Twips::new(sy0),
                     y1_tw: Twips::new(sy1),
                     thickness_tw: Twips::new(st),
-                    color: None,
+                    color: sc,
                 });
             }
         }
@@ -1865,16 +1896,21 @@ fn stronger(
 /// whether the winning style is `double` - a double winner emits
 /// two pens instead of one, `[b, b+t]` and `[b+2t, b+3t]` (the
 /// anchor probe: same boundary top, 3x the single's total ink).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// L-BORDERCOLOR: the winner's declared color rides the pen (the
+/// run merge compares it - equal thickness, different colors draw
+/// two strokes).
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct ColumnBorder {
     thickness_tw: i32,
     double: bool,
+    color: Option<pdf_out::Color>,
 }
 
 impl ColumnBorder {
     const NONE: ColumnBorder = ColumnBorder {
         thickness_tw: 0,
         double: false,
+        color: None,
     };
 
     /// The resolution of one resolved border side.
@@ -1885,6 +1921,31 @@ impl ColumnBorder {
                 border,
                 Some(b) if b.style == docx_model::BorderStyle::Double
             ),
+            color: border_color(border),
+        }
+    }
+}
+
+/// One grid edge's vertical resolution per band (L-BORDERCOLOR):
+/// the thickness the metrics read plus the winner's color - the
+/// vertical strokes merge on both.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct EdgeBorder {
+    thickness_tw: i32,
+    color: Option<pdf_out::Color>,
+}
+
+impl EdgeBorder {
+    const NONE: EdgeBorder = EdgeBorder {
+        thickness_tw: 0,
+        color: None,
+    };
+
+    /// The resolution of one resolved border side.
+    fn of(border: &Option<docx_model::Border>) -> EdgeBorder {
+        EdgeBorder {
+            thickness_tw: side_border_tw(border),
+            color: border_color(border),
         }
     }
 }
