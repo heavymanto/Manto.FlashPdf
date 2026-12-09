@@ -134,10 +134,7 @@ fn page_baselines(dir: &TempDir, header_xml: &str) -> Vec<Vec<i32>> {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let docx = dir.write(
         "input.docx",
-        &docx_bytes(
-            &spec(header_xml)
-                .with_extra_body(&paged_body(&["prima", "seconda"])),
-        ),
+        &docx_bytes(&spec(header_xml).with_extra_body(&paged_body(&["prima", "seconda"]))),
     );
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(dir),

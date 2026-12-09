@@ -6329,7 +6329,48 @@ fn compose_hf_lines(
         _ => 0,
     };
     let clamp_tw = match kind {
-        HfKind::Header => baselines[stack.len() - 1] + descent_tw(last_metrics) + last_after,
+        // G3 (law L-HEADER-FLOOR, `TMP\g3\l4106-bisect\verbale.md`):
+        // the extent bottom also carries the FIRST paragraph's
+        // leading `before` and the LAST paragraph's auto-line extra
+        // below its last line - the mirror of L-FOOTER-AFTER (causa
+        // 15, the footer side). The T20a clamp read only
+        // `anchor + A + D + after`, so a header whose height is all
+        // spacing (the L4-106 shape: `titlePg`, `pgMar top 850`,
+        // `w:header 0`, one EMPTY paragraph `before=709 after=170
+        // line=360 auto`) left the body pinned at the bare margin -
+        // LibreOffice pushes it below `anchor + before + line box +
+        // after` = 1282 tw (the uniform dy -21.2 pt of the bisect).
+        // The extra is `trunc((line - 240) / 240 * single)` of the
+        // last line, exactly where `line_advance_tw` puts it; the
+        // below-single auto box and the atLeast/exact rules keep the
+        // footer twin's declared lacuna (extra 0, zero measured
+        // instances). The ANCHOR law L3 is untouched - the header
+        // text keeps `w:header + A`, the golden-measured anchor laws
+        // (L-HFANCHOR/L-HFTXBX/L-HF-PAGEREL) and the L4-106 header
+        // paragraph being empty, zero visible instances of a
+        // before-shifted header text. A table group reads 0 on both
+        // terms (its rhythm carries `before 0`, `Exact 0`).
+        HfKind::Header => {
+            let first_before = match &stack[0] {
+                StackUnit::Line(inner) => rhythms[inner.0].before_tw.max(0),
+                StackUnit::Table(_) => 0,
+            };
+            let last_extra = match stack.last() {
+                Some(StackUnit::Line(inner)) => match rhythms[inner.0].rule {
+                    LineRule::Auto { line } if line >= 240 => {
+                        (((line - 240) as f64 / 240.0) * last_metrics.single_tw as f64).trunc()
+                            as i32
+                    }
+                    _ => 0,
+                },
+                _ => 0,
+            };
+            baselines[stack.len() - 1]
+                + descent_tw(last_metrics)
+                + last_after
+                + first_before
+                + last_extra
+        }
         HfKind::Footer => baselines[0] - ascent_tw(first_metrics),
     };
     // T28x-g: the top of each paragraph's first line (its baseline
