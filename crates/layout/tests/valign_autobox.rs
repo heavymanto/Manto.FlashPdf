@@ -13,27 +13,30 @@
 // along with this program. If not, see
 // <https://www.gnu.org/licenses/>.
 
-//! G3 (law L-VALIGN-AUTOBOX, the L-VMERGE-VALIGN follow-up - the
-//! residuo L2-054 and the guardia phenomenon on L2-045, verbale
-//! `TMP\g3\vmerge\verbale-passo0.md`): the vAlign stack of a cell
-//! whose last paragraph carries `auto N >= 240` reads the line's
-//! FULL scaled box - the single line box plus the rule's departing
-//! extra, the same height the cell contributes to the row
-//! (L-LINEXIT-CELL). LibreOffice models the auto-N line as a box
-//! scaled N/240 with the baseline at the scaled ascent, so a
-//! bottom/center cell in a row driven by the SAME auto line never
-//! shifts (the stack fills the row: the valigma matrix CC/BB read
-//! +0.00 while we shifted +276 tw = the extra); under a declared
-//! trHeight the shift reads `(box - full_box)` and
-//! `floor((box - full_box)/2)` (GG 272 = 810 - 538, HH half).
-//! Single-line cells keep the T28f arithmetic verbatim (the matrix
-//! EE/FF and the whole tvalign.rs suite pin it).
+//! G3 (laws L-EXIT-bis x L-VALIGN-AUTOBOX, adjudicated - the merge
+//! conflict resolution, verbale `TMP\g3\vmergefix\`): the vAlign
+//! stack of a cell whose last paragraph carries `auto N >= 240`
+//! reads the line box plus the S-LEAD `trunc((N-240)/240 * S)` with
+//! S = the DOCUMENT-DEFAULT single (`TableFlow::exit_single_tw`,
+//! 240 in this fixture - the degenerate convention) - the same
+//! font-free term the table-exit boundary reads (L-EXIT-bis), on
+//! EVERY row. The pre-merge vmerge law read the FULL scaled box
+//! (the line's own single): an S~single artifact of the valigma
+//! matrix (TNR 12pt cells whose single matched the default's S -
+//! the sonda7 probes in the real environment discriminate: a
+//! declared-box host centers at `(box - single - S)/2`, 1598tw
+//! measured against the full-line 1448 refuted; the region's text
+//! rows sit at single+S and a one-line host lands exactly on the
+//! middle row's baseline). Single-line cells keep the T28f
+//! arithmetic verbatim (the matrix EE/FF and the whole tvalign.rs
+//! suite pin it).
 //!
 //! The frame arithmetic (A=200, D=100, single=300, bt=10, content
 //! top 1010, natural single baseline 1210): an `auto 480` line
-//! carries extra `(480-240)/240 * 300 = 300`, so its full box is
-//! 600 and a row driven by one such line is `1310 + 300 - 1010 =
-//! 600` tall.
+//! carries the S-lead `(480-240)/240 * 240 = 240`, so its stack box
+//! is 300 + 240 = 540 while a row driven by one such line reads
+//! `1310 + 300 - 1010 = 600` tall (the interior row-height seat
+//! keeps the full extra - L-LINEXIT-CELL, untouched territory).
 
 use docx_model::{HeightRule, TrHeight, VAlign};
 use layout::{
@@ -191,13 +194,18 @@ fn cell_baselines(placed: &layout::PageTableRow, cell: usize) -> Vec<i32> {
 }
 
 #[test]
-fn bottom_autoline_stack_reads_the_full_box() {
-    // The L2-045 law (the guardia phenomenon, 25 rows of table e-3):
-    // the row is driven by the driver's own auto-480 line (row 600 =
-    // full box 600), so the BOTTOM cell's stack fills the row - the
-    // label sits on the driver's baseline exactly (the valigma CC
-    // probe: LibreOffice +0.00, our pre-law engine +276 tw = the
-    // departing extra). Expected: both baselines 1210.
+fn bottom_autoline_stack_reads_the_default_single_lead() {
+    // The L2-045 law (the guardia phenomenon, 25 rows of table e-3),
+    // REPINNED by the exitbis x vmerge adjudication
+    // (`TMP\g3\vmergefix\`, the sonda7 P1/P2 probes): the vAlign
+    // stack carries the auto-N trailing as the S-lead
+    // `trunc((N-240)/240 * S)` with S = the DOCUMENT-DEFAULT single
+    // (`exit_single_tw`, 240 in this fixture) - NOT the line's full
+    // box. The pre-merge "full box" reading was an S~single artifact
+    // of the valigma matrix (TNR 12pt cells whose single matched the
+    // default's S). Stack 300 + 240 = 540 in the 600 row -> the
+    // BOTTOM label sits 60 tw below the driver's baseline (the
+    // driver stays top-anchored at 1210).
     let pages = run(&doc(vec![table(vec![
         row(vec![
             valign_cell(1, VAlign::Bottom, auto480()),
@@ -207,16 +215,15 @@ fn bottom_autoline_stack_reads_the_full_box() {
     ])]));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[0].rows[0];
-    assert_eq!(cell_baselines(placed, 0), vec![1210]);
+    assert_eq!(cell_baselines(placed, 0), vec![1270]);
     assert_eq!(cell_baselines(placed, 1), vec![1210]);
 }
 
 #[test]
-fn center_autoline_stack_reads_the_full_box() {
-    // The center twin (the valigma BB probe: LibreOffice +0.00, our
-    // pre-law engine +143): the full box fills the row, the center
-    // shift is zero - the centered label sits on the driver's
-    // baseline.
+fn center_autoline_stack_reads_the_default_single_lead() {
+    // The center twin (the valigma BB probe, repinned as above): the
+    // stack 540 in the 600 row centers at (600 - 540) / 2 = 30 - the
+    // centered label sits 30 tw below the driver's baseline.
     let pages = run(&doc(vec![table(vec![
         row(vec![
             valign_cell(1, VAlign::Center, auto480()),
@@ -225,16 +232,20 @@ fn center_autoline_stack_reads_the_full_box() {
         tail_row(),
     ])]));
     let placed = &pages[0].tables[0].rows[0];
-    assert_eq!(cell_baselines(placed, 0), vec![1210]);
+    assert_eq!(cell_baselines(placed, 0), vec![1240]);
     assert_eq!(cell_baselines(placed, 1), vec![1210]);
 }
 
 #[test]
-fn bottom_autoline_under_declared_box_reads_the_full_box() {
-    // The declared-height twin (the valigma GG probe: LibreOffice's
-    // shift 272 = 810 - 538, the full box, not the single): the box
-    // is 2000, the stack 600 -> offset 1400, the A line moves to
-    // 2610 (the pre-law single-box reading moved it to 2910).
+fn bottom_autoline_under_declared_box_reads_the_default_single_lead() {
+    // The declared-height twin (the valigma GG probe, REPINNED by the
+    // adjudication - the sonda7 P1 probe is this shape in the real
+    // environment: TNR 24pt cells, trHeight box, the measured offset
+    // (box - single - S) / 2 = 1598tw against the full-line reading
+    // 1448 refuted): the box is 2000, the stack 300 + 240 = 540 ->
+    // offset 1460, the A line moves to 2670 (the pre-adjudication
+    // full-box reading moved it to 2610; the pre-law single-box
+    // reading to 2910).
     let pages = run(&doc(vec![table(vec![
         TableRowFlow {
             cells: vec![valign_cell(1, VAlign::Bottom, auto480()), driver_cell(1)],
@@ -251,19 +262,21 @@ fn bottom_autoline_under_declared_box_reads_the_full_box() {
         tail_row(),
     ])]));
     let placed = &pages[0].tables[0].rows[0];
-    assert_eq!(cell_baselines(placed, 0), vec![2610]);
+    assert_eq!(cell_baselines(placed, 0), vec![2670]);
     // The top-anchored driver keeps its natural anchor.
     assert_eq!(cell_baselines(placed, 1), vec![1210]);
 }
 
 #[test]
-fn multiline_autoline_stack_reads_the_full_box() {
-    // A two-line auto-480 cell: the stack is the first line's top to
-    // the LAST line's full box - advance 600 (natural 300 + extra
-    // 300) plus the final line's 300 + extra 300 = 1200 against the
-    // 3-line driver's 1800 box: the bottom offset is 600, the
-    // baselines land at 1810 and 2410 (the pre-law reading omitted
-    // the final extra: stack 900, offset 900).
+fn multiline_autoline_stack_reads_the_default_single_lead() {
+    // A two-line auto-480 cell (REPINNED by the adjudication): the
+    // stack is the first line's top to the LAST line's box plus the
+    // S-lead - advance 600 (natural 300 + the interior extra 300,
+    // the line-pitch seat, untouched) plus the final line's 300 +
+    // S-lead 240 = 1140 against the 3-line driver's 1800 box: the
+    // bottom offset is 660, the baselines land at 1870 and 2470
+    // (the pre-adjudication full-box trailing read 1200/600; the
+    // pre-law reading omitted the trailing entirely: 900/900).
     let pages = run(&doc(vec![table(vec![
         row(vec![
             valign_cell(2, VAlign::Bottom, auto480()),
@@ -272,7 +285,7 @@ fn multiline_autoline_stack_reads_the_full_box() {
         tail_row(),
     ])]));
     let placed = &pages[0].tables[0].rows[0];
-    assert_eq!(cell_baselines(placed, 0), vec![1810, 2410]);
+    assert_eq!(cell_baselines(placed, 0), vec![1870, 2470]);
 }
 
 #[test]

@@ -851,17 +851,26 @@ pub fn assemble_document(
                         };
                         let mut stack =
                             (last.box_tw.y0_tw + last.box_tw.height_tw) - first.box_tw.y0_tw;
-                        // G3 (law L-VALIGN-AUTOBOX, the L-VMERGE-VALIGN
-                        // follow-up): the region stack reads the same
-                        // FULL auto-N box the rows read - the last
-                        // line's box plus the rule's departing extra
-                        // (the valigma QQ probe: LibreOffice centers a
-                        // one-line `auto 480` host `(region - full_box)
-                        // / 2`, one half-row below the first row's
-                        // line; the bare line box lands a further
-                        // `extra / 2` low). Only when the host placed
-                        // whole - a split fragment keeps its natural
-                        // reading.
+                        // G3 (laws L-EXIT-bis + L-VALIGN-AUTOBOX,
+                        // adjudicated `TMP\g3\vmergefix\`): the region
+                        // stack carries the auto-N trailing lead ONCE
+                        // - the S-formula `trunc((N-240)/240 * S)`
+                        // with S = the DOCUMENT-DEFAULT single
+                        // (`exit_single_tw`), on EVERY row. The sonda7
+                        // probes (the real L2-047 environment, TNR
+                        // 24pt cells over an 11pt default): the
+                        // declared-box host centers at
+                        // (box - single - S)/2 - 1598tw measured
+                        // against 1597 predicted, the full-line
+                        // reading 1448 refuted - and the region's
+                        // text rows sit at single+S (814tw) with the
+                        // one-line host landing exactly on the middle
+                        // row's baseline. The pre-merge vmerge law
+                        // read the FULL box (the line's own single) -
+                        // an S~single artifact of the valigma matrix
+                        // (TNR 12pt cells at a default whose S
+                        // matched). Only when the host placed whole -
+                        // a split fragment keeps its natural reading.
                         let host_cell = &composed_table.rows[row.row].cells[ci];
                         let placed_count = row.lines.iter().filter(|l| l.cell == ci).count();
                         let total_lines: usize = host_cell
@@ -873,9 +882,10 @@ pub fn assemble_document(
                             && let Some(last_para) = host_cell.paragraphs.last()
                             && let Some(last_line) = last_para.flow_lines.last()
                         {
-                            stack += autoline_stack_extra_tw(
+                            stack += exit_lead_tw(
                                 &last_para.line_rule,
                                 last_line.metrics.single_tw,
+                                layout_doc.tables[fragment.table].exit_single_tw,
                             );
                         }
                         // The region's content box: the restart
@@ -8543,21 +8553,6 @@ fn ascent_tw(metrics: &LineMetrics) -> i32 {
 
 fn descent_tw(metrics: &LineMetrics) -> i32 {
     round_twips(metrics.descent_pt)
-}
-
-/// G3 (law L-VALIGN-AUTOBOX, `TMP\g3\vmerge\verbale-passo0.md`): the
-/// auto-N extra that joins a cell's vAlign stack - the layout's
-/// `autoline_stack_extra` twin. LibreOffice reads the stack of an
-/// `auto N >= 240` cell line as the FULL scaled box (the line box
-/// plus this extra); Auto only, `atLeast` unmeasured (declared
-/// lacuna), the percent box and `exact` add nothing.
-fn autoline_stack_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
-    match *rule {
-        LineRule::Auto { line } if line >= 240 => {
-            (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
-        }
-        _ => 0,
-    }
 }
 
 /// C3c (G3, law L-LINEXIT-CELL): the line-rule extra below a

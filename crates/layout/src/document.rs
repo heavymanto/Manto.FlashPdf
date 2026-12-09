@@ -660,24 +660,6 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
     }
 }
 
-/// G3 (law L-VALIGN-AUTOBOX, `TMP\g3\vmerge\verbale-passo0.md`): the
-/// auto-N extra that joins a cell's vAlign stack - LibreOffice reads
-/// the stack of a `auto N >= 240` cell line as the FULL scaled box
-/// (the line box plus this extra, the same term the row height
-/// reads via L-LINEXIT-CELL; the valigma matrix: bottom/center in a
-/// row driven by the same auto line shift 0.00, under a declared
-/// box `box - full_box`). Auto only: `atLeast` is unmeasured
-/// (declared lacuna), the percent box (`auto < 240`) and `exact`
-/// carry their law inside their boxes and add nothing.
-fn autoline_stack_extra(rule: &shaping::LineRule, single_tw: i32) -> i32 {
-    match *rule {
-        shaping::LineRule::Auto { line } if line >= 240 => {
-            (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
-        }
-        _ => 0,
-    }
-}
-
 /// The rule extra a departing line carries into a block boundary
 /// (R-04 section 4.1 errata; the table incoming law of the I-06
 /// amendment reads it without the arriving ascent). Declared
@@ -1999,60 +1981,57 @@ fn apply_valign(
         }
         // The cell's stack: its deepest placed line bottom.
         let mut stack_bottom: Option<i32> = None;
-        let mut placed = 0usize;
         let mut trailing = 0i32;
         for line in lines.iter().filter(|line| line.cell == ci) {
-            placed += 1;
             let para = &cell.paragraphs[line.paragraph];
             let l = &para.lines[line.line];
             let eff = effective_metrics(&para.line_rule, l);
             stack_bottom = stack_bottom.max(Some(line.baseline_tw + descent_tw(&eff)));
-            // G3 (law L-EXIT-bis): the CENTERING stack carries the
+            // G3 (laws L-EXIT-bis + L-VALIGN-AUTOBOX, adjudicated
+            // `TMP\g3\vmergefix\`): the CENTERING stack carries the
             // cell's trailing terms - the last placed paragraph's
-            // rule lead (the table's last row) or full extra (the
-            // interior rows) plus its `after` - the same floor the
-            // row's content bottom reads. The ink-only stack pushed
-            // every vAlign-centered line DOWN by half the trailing
-            // (the real L2-047 F: row: the atLeast box rides the
-            // content bottom WITH the lead while the stack read the
-            // bare ink -> +120/+126 tw of spurious offset), a latent
-            // T28f defect the pre-law exit's slack used to mask
-            // (the old slack carried `lead - shift`, the two errors
-            // cancelling on the body).
+            // rule lead plus its `after` - the same floor the row's
+            // content bottom reads. The LEAD is the S-formula
+            // `trunc((N-240)/240 * S)` on EVERY row (interior and
+            // last alike): the sonda7 P1/P2 probes measured a
+            // text-bearing line's vAlign stack at `single + S` in
+            // both the minimal and the real environment (TNR 24pt
+            // cells over an 11pt default: the declared-box P1 offset
+            // 1598tw = (4000-552-253)/2, the full-line reading 1448
+            // refuted; the P2 region cat==sb with 814tw text rows =
+            // single+S). The pre-merge vmerge law read the FULL box
+            // (the line's single) - an S~single artifact of the
+            // valigma matrix; the pre-merge exitbis branch read the
+            // full extra on interior rows - an artifact of the real
+            // docs' EMPTY cells (a mark-only paragraph carries the
+            // full proportional N/240 box in LibreOffice, so the
+            // empty-cell rows measured `full` - sonda6h; declared
+            // finding for the row-height seat, out of this law's
+            // scope). The ink-only stack pushed every vAlign-centered
+            // line DOWN by half the trailing (the real L2-047 F:
+            // row: +120/+126 tw - the atLeast box rides the content
+            // bottom WITH the lead while the stack read the bare
+            // ink), a latent T28f defect the pre-law exit's slack
+            // used to mask.
             if line.paragraph + 1 == cell.paragraphs.len() {
-                let last_row = ri + 1 == tables[ti].rows.len();
                 trailing = trailing.max(
-                    if last_row {
-                        exit_lead_tw(&para.line_rule, eff.single_tw, tables[ti].exit_single_tw)
-                    } else {
-                        departing_extra(&para.line_rule, eff.single_tw)
-                    } + para.spacing_after_tw.max(0),
+                    exit_lead_tw(&para.line_rule, eff.single_tw, tables[ti].exit_single_tw)
+                        + para.spacing_after_tw.max(0),
                 );
             }
         }
         let Some(bottom) = stack_bottom else {
             continue;
         };
-        let mut stack = bottom + trailing - content_top;
-        // G3 (law L-VALIGN-AUTOBOX, `TMP\g3\vmerge\verbale-passo0.md`,
-        // the L-VMERGE-VALIGN follow-up): LibreOffice models an
-        // `auto N >= 240` cell line as a box scaled N/240 with the
-        // baseline at the scaled ascent, so the vAlign stack reads
-        // the FULL box - the single line box plus the rule's
-        // departing extra, the same height the cell contributes to
-        // the row (L-LINEXIT-CELL). Our engine parks that extra
-        // below the row height instead; without this term a bottom
-        // label in a row driven by the same auto line shifts a full
-        // extra low (the L2-045 guardia phenomenon, 13.8 pt on 25
-        // rows) and a centered one half an extra. The term joins
-        // only when the cell placed WHOLE in the fragment - a split
-        // fragment keeps its natural reading (VF4's convention).
-        if placed == cell.paragraphs.iter().map(|p| p.lines.len()).sum::<usize>()
-            && let Some(last_para) = cell.paragraphs.last()
-            && let Some(last_line) = last_para.lines.last()
-        {
-            stack += autoline_stack_extra(&last_para.line_rule, last_line.metrics.single_tw);
-        }
+        // G3 (laws L-EXIT-bis + L-VALIGN-AUTOBOX, adjudicated): the
+        // vAlign stack carries the trailing ONCE - the S-lead above.
+        // The merged-tree double addition of the same term (this
+        // seat's `trailing` PLUS the vmerge `autoline_stack_extra`)
+        // was the merge defect this fix removes; the vmerge term
+        // itself was the S~single artifact (see the trailing
+        // comment) - subsumed by the S-lead, no separate full-box
+        // term survives.
+        let stack = bottom + trailing - content_top;
         // C3c (G3, law L-INKSTACK): the vertAlign runs' raised ink
         // grows the cell's box UPWARD - the dagger of L3-072 pokes
         // above the line box top (the probe: exceed 2.66 pt, the
