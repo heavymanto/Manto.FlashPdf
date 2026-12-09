@@ -8822,10 +8822,10 @@ impl Walk<'_> {
         &self,
         chunks: &[Chunk<'_>],
         table: &mut FontTable,
-    ) -> Result<(Vec<ShapeRun>, Vec<LineRun>, Vec<(usize, CheckBoxGeom)>), EngineError> {
+    ) -> Result<(Vec<ShapeRun>, Vec<LineRun>, CheckBoxRuns), EngineError> {
         let mut shape_runs = Vec::new();
         let mut line_runs = Vec::new();
-        let mut checkboxes: Vec<(usize, CheckBoxGeom)> = Vec::new();
+        let mut checkboxes: CheckBoxRuns = Vec::new();
         for chunk in chunks {
             // G3 (law L-FORMCHECK): the checkbox chunk - the atom is a
             // synthetic NBSP of the CONTROL font (the run that closed
@@ -9092,7 +9092,7 @@ impl Walk<'_> {
         shaped: &ShapedText,
         broken_line: &shaping::Line,
         line_runs: &[LineRun],
-        checkboxes: &[(usize, CheckBoxGeom)],
+        checkboxes: &CheckBoxRuns,
         first_box: Option<&FirstLineBox>,
         table: &mut FontTable,
     ) -> Result<(LineFlow, ComposedLine), EngineError> {
@@ -10295,6 +10295,10 @@ struct CheckBoxGeom {
     /// Whether the checked X rides the square.
     checked: bool,
 }
+
+/// The checkbox runs of one walk (G3, law L-FORMCHECK): the geometry
+/// keyed by the run index of [`Walk::runs`]'s output.
+type CheckBoxRuns = Vec<(usize, CheckBoxGeom)>;
 
 /// One breaking unit of a paragraph: the chunks shaped and broken
 /// together (the run each chunk comes from, for the style

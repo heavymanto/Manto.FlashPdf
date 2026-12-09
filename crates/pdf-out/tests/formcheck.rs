@@ -10,12 +10,13 @@
 
 //! L1 tests of the checkbox emission (G3, law L-FORMCHECK,
 //! `TMP\g3\formcheck\verbale.md`): every `RenderCheckBox` of a line
-//! draws its square as four `m`/`l`/`S` segments on the stroke channel
-//! - the same path the underline law and the pBdr rules use - at 0.1 pt
-//! (the measured LO hairline, `w 0.1` at depth 0) in black; a checked
-//! box adds the two corner-to-corner diagonals (inset 1 tw). The
-//! reference emission: `168.25 391.239 11.3 11.3 re S` with
-//! `0 0 0 RG` (L2-025 p1), the X as `m`/`l`/`S` pairs (sonda 2).
+//! draws its square as four `m`/`l`/`S` segments on the stroke
+//! channel (the same path the underline law and the pBdr rules use)
+//! at 0.1 pt (the measured LO hairline, `w 0.1` at depth 0) in
+//! black; a checked box adds the two corner-to-corner diagonals
+//! (inset 1 tw). The reference emission:
+//! `168.25 391.239 11.3 11.3 re S` with `0 0 0 RG` (L2-025 p1), the
+//! X as `m`/`l`/`S` pairs (sonda 2).
 
 mod support;
 

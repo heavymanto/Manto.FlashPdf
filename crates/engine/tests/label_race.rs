@@ -138,6 +138,7 @@ fn line_with(
         uses,
         images: Vec::new(),
         math: Vec::new(),
+        checkboxes: Vec::new(),
         width_pt,
     }
 }
