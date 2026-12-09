@@ -156,6 +156,7 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
         section: 0,
         border_bottom_tw: 10,
         left_offset_tw: -108,
+        exit_single_tw: 240,
         grid: vec![3000, 3000],
         rows,
         nested: None,
