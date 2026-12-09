@@ -94,6 +94,21 @@ fn neg_lines(count: usize) -> Vec<LineFlow> {
     (0..count).map(|_| neg_line()).collect()
 }
 
+/// A note paragraph's line: its own (zero) indent - the note area
+/// anchors at the column edge regardless of the body's indent.
+fn note_line() -> LineFlow {
+    LineFlow {
+        metrics: body(),
+        box_left_tw: 0,
+        box_width_tw: 2800,
+        page_break_after: false,
+    }
+}
+
+fn note_lines(count: usize) -> Vec<LineFlow> {
+    (0..count).map(|_| note_line()).collect()
+}
+
 fn para(lines: Vec<LineFlow>) -> ParagraphFlow {
     ParagraphFlow {
         section: 0,
@@ -144,7 +159,7 @@ fn negative_indent_reference_keeps_its_note_on_the_page() {
                 footnote: 0,
             }],
         },
-        paragraphs: vec![body_para, para(neg_lines(1))],
+        paragraphs: vec![body_para, para(note_lines(1))],
         tables: Vec::new(),
         blocks: Vec::new(),
     };
@@ -222,7 +237,7 @@ fn negative_indent_lines_keep_their_column_dispatch() {
                 },
             ],
         },
-        paragraphs: vec![body_para, para(neg_lines(1)), para(neg_lines(1))],
+        paragraphs: vec![body_para, para(note_lines(1)), para(note_lines(1))],
         tables: Vec::new(),
         blocks: Vec::new(),
     };
