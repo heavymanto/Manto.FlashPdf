@@ -30,7 +30,7 @@ mod support;
 use docx_model::Alignment;
 use engine::align::{ComposedLine, LineGlyph, LineRun, LineUse, place_line};
 use engine::{Engine, EngineOptions};
-use pdf_out::{Color, PlacedRun};
+use pdf_out::Color;
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, ttf};
 
 const BOX_LEFT: i32 = 1440;
@@ -181,12 +181,7 @@ fn styles() -> String {
 
 /// Composes a justified one-paragraph document at the given thread
 /// (a custom sectPr) on the given probe face.
-fn compose_justify(
-    dir: &TempDir,
-    spec: &FaceSpec,
-    body: &str,
-    thread_tw: i32,
-) -> engine::Composed {
+fn compose_justify(dir: &TempDir, spec: &FaceSpec, body: &str, thread_tw: i32) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(spec));
     let spec = DocxSpec::a4(&[])
         .with_extra_body(body)
@@ -239,11 +234,7 @@ fn the_mid_paragraph_admission_renders_squeezed_to_the_filo() {
     // squeeze it to the filo: the old engine let the ink pend 204 tw
     // past the margin (the L1-001 case-B shape).
     let dir = TempDir::new("mode15-mid-plain");
-    let text = format!(
-        "{}{} B C D E F G H I J K",
-        "A ".repeat(38),
-        "X".repeat(40)
-    );
+    let text = format!("{}{} B C D E F G H I J K", "A ".repeat(38), "X".repeat(40));
     let composed = compose_justify(&dir, &FaceSpec::probe(), &just_para(&text), 10466);
     let page = &composed.document.pages[0];
     assert_eq!(page.lines.len(), 2, "the paragraph keeps two lines");
@@ -286,14 +277,10 @@ fn the_ellipsis_cliff_renders_the_dotted_module_on_two_lines() {
     let composed = compose_justify(&dir, &face, &just_para(&text), 6941);
     let page = &composed.document.pages[0];
     assert_eq!(page.lines.len(), 2, "the cliff kills the budget");
-    let glyphs: usize = page.lines[0]
-        .runs
-        .iter()
-        .map(|run| run.glyphs.len())
-        .sum();
+    let glyphs: usize = page.lines[0].runs.iter().map(|run| run.glyphs.len()).sum();
     assert_eq!(
-        glyphs, 32,
-        "the first line keeps everything but the last word (2+14+2+9+2+1+2)"
+        glyphs, 38,
+        "the first line keeps everything but the last word (2+14+2+9+2+1+2 ink + 6 spaces)"
     );
     let end = line_end_tw(&page.lines[0]);
     let filo = 720 + 6941;
@@ -318,11 +305,7 @@ fn the_refused_mid_paragraph_line_breaks_earlier() {
     let composed = compose_justify(&dir, &FaceSpec::probe(), &just_para(&text), 8930);
     let page = &composed.document.pages[0];
     assert_eq!(page.lines.len(), 2);
-    let glyphs: usize = page.lines[0]
-        .runs
-        .iter()
-        .map(|run| run.glyphs.len())
-        .sum();
+    let glyphs: usize = page.lines[0].runs.iter().map(|run| run.glyphs.len()).sum();
     assert_eq!(
         glyphs, 89,
         "the first line keeps the 18 words (72 letters + 17 spaces), not the 19-word admission"

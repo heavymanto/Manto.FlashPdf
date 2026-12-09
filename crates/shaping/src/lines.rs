@@ -22,7 +22,10 @@
 
 use unicode_linebreak::linebreaks;
 
-use crate::types::{BreakKind, K_HYPHEN_DIVISION, Line, LineMetrics, ShapedText};
+use crate::types::{
+    BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_MID_STRETCH, Line,
+    LineMetrics, ShapedText,
+};
 
 /// A break opportunity of R-03 par. 4.1, already filtered: strictly
 /// inside the text, after a space or after a hyphen (T31t: or after
@@ -118,7 +121,7 @@ impl ShapedText {
             };
             // The whole remainder fits: the paragraph ends here.
             if self.prefix[total] - self.prefix[start] <= width_pt {
-                lines.push(self.line(start, total, BreakKind::ParagraphEnd));
+                lines.push(self.line(start, total, BreakKind::ParagraphEnd, false));
                 break;
             }
             // T30d (the letter 013749590's razor, probe
@@ -129,11 +132,16 @@ impl ShapedText {
             // the letter, inside the 15% budget) instead of breaking
             // the last word away. Without the budget (a ragged
             // paragraph, a pre-15 mode) the ordinary break follows.
+            // MODE-15 (errata T28x-e): the paragraph-end budget is
+            // a QUARTER of the space advance sum (the V-words flip,
+            // 0.25 exact) and the ellipsis cliff zeroes it (the
+            // L1-001 dotted module wraps even at a 0.1 pt deficit).
             if compression > 0.0
+                && !self.ellipsis_cliff(start, total)
                 && self.prefix[total] - self.prefix[start]
                     <= width_pt + compression * self.space_advance_sum(start, total)
             {
-                lines.push(self.line(start, total, BreakKind::ParagraphEndCompressed));
+                lines.push(self.line(start, total, BreakKind::ParagraphEndCompressed, true));
                 break;
             }
 
@@ -145,7 +153,7 @@ impl ShapedText {
             // included, as the space branch reads it) - a punctuation
             // division never competes with a fitting space.
             let mut space_fits = false;
-            for space in opportunities.iter() {
+            for (index, space) in opportunities.iter().enumerate() {
                 if space.pos <= start_byte || space.hyphen || space.punct {
                     continue;
                 }
@@ -162,14 +170,25 @@ impl ShapedText {
                     continue;
                 }
                 let piece = self.prefix[carrier] - self.prefix[start];
-                let budget = compression * self.space_advance_sum(start, carrier);
+                let budget = self.space_budget(
+                    &opportunities,
+                    index,
+                    start,
+                    start_byte,
+                    carrier,
+                    width_pt,
+                    compression,
+                );
                 if piece <= width_pt + budget {
                     space_fits = true;
                     break;
                 }
             }
-            let mut chosen: Option<(usize, usize, BreakKind)> = None;
-            for opportunity in opportunities.iter().rev() {
+            // The chosen break: glyph range, next glyph, close kind
+            // and whether the admission leaned on the budget (the
+            // render's squeeze flag).
+            let mut chosen: Option<(usize, usize, BreakKind, bool)> = None;
+            for (index, opportunity) in opportunities.iter().enumerate().rev() {
                 if opportunity.pos <= start_byte {
                     // Everything further left belongs to closed lines.
                     break;
@@ -196,7 +215,7 @@ impl ShapedText {
                         continue;
                     }
                     if self.hyphen_eligible(opportunity, width_pt - piece) {
-                        chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision));
+                        chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision, false));
                         break;
                     }
                 } else if opportunity.punct {
@@ -238,7 +257,7 @@ impl ShapedText {
                     if space_fits {
                         continue;
                     }
-                    chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation));
+                    chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation, false));
                     break;
                 } else {
                     // A space break is always eligible when it fits
@@ -247,35 +266,46 @@ impl ShapedText {
                         continue;
                     }
                     let piece = self.prefix[carrier] - self.prefix[start];
-                    // T28x-e: a justified piece may lean on the
-                    // compression budget of its own spaces.
-                    let budget = compression * self.space_advance_sum(start, carrier);
+                    // T28x-e + MODE-15 (the errata): a justified
+                    // piece may lean on the compression budget of
+                    // its own spaces - the quarter cap, halved
+                    // against the alternative stretch, zeroed past
+                    // the ellipsis cliff.
+                    let budget = self.space_budget(
+                        &opportunities,
+                        index,
+                        start,
+                        start_byte,
+                        carrier,
+                        width_pt,
+                        compression,
+                    );
                     if piece > width_pt + budget {
                         continue;
                     }
                     let next = self.first_glyph_at_or_after(opportunity.pos);
-                    chosen = Some((carrier, next, BreakKind::Space));
+                    chosen = Some((carrier, next, BreakKind::Space, piece > width_pt));
                     break;
                 }
             }
 
             // R-03 par. 4.4: no eligible opportunity - cut at the last
             // glyph that fits, one glyph minimum.
-            let (end, next, mut kind) = match chosen {
+            let (end, next, mut kind, overfull) = match chosen {
                 Some(found) => found,
                 None => {
                     let mut end = start + 1;
                     while end < total && self.prefix[end + 1] - self.prefix[start] <= width_pt {
                         end += 1;
                     }
-                    (end, end, BreakKind::EmergencyCut)
+                    (end, end, BreakKind::EmergencyCut, false)
                 }
             };
             // The line that exhausts the paragraph closes it.
             if end >= total {
                 kind = BreakKind::ParagraphEnd;
             }
-            lines.push(self.line(start, end, kind));
+            lines.push(self.line(start, end, kind, overfull));
             start = next;
         }
 
@@ -296,6 +326,92 @@ impl ShapedText {
             }
         }
         sum
+    }
+
+    /// The justified-compression budget of a MID-PARAGRAPH space
+    /// break (MODE-15, errata T28x-e, the verbale of
+    /// `TMP\g3\mode15`, section 2.2): the piece `[start, carrier)`
+    /// may exceed the thread by
+    /// `min(compression x space_advance_sum, K_JUSTIFY_MID_STRETCH x
+    /// stretch)` where the stretch is the filo minus the natural
+    /// width of the piece WITHOUT its last word - the alternative
+    /// line the wrap would produce, computable from the prefix sums
+    /// (the previous space opportunity inside the line closes that
+    /// alternative piece). The ellipsis cliff zeroes the budget
+    /// (section 2.3). A piece without an inner space carries no
+    /// budget (its space sum is zero).
+    // The budget reads the whole break context (the opportunity
+    /// table, the line's bounds and the thread) straight from the
+    // break loop - the same justification as the paginator's
+    // per-line laws.
+    #[allow(clippy::too_many_arguments)]
+    fn space_budget(
+        &self,
+        opportunities: &[Opportunity],
+        index: usize,
+        start: usize,
+        start_byte: usize,
+        carrier: usize,
+        width_pt: f64,
+        compression: f64,
+    ) -> f64 {
+        if compression <= 0.0 {
+            return 0.0;
+        }
+        let spaces = self.space_advance_sum(start, carrier);
+        if spaces <= 0.0 {
+            return 0.0;
+        }
+        if self.ellipsis_cliff(start, carrier) {
+            return 0.0;
+        }
+        let mut budget = compression * spaces;
+        for prev in opportunities[..index].iter().rev() {
+            if prev.pos <= start_byte {
+                // Everything further left belongs to closed lines.
+                break;
+            }
+            if prev.hyphen || prev.punct {
+                continue;
+            }
+            let at = self.first_glyph_at_or_after(prev.pos);
+            if at == 0 {
+                continue;
+            }
+            let prev_carrier = at - 1;
+            if prev_carrier <= start {
+                continue;
+            }
+            let stretch = width_pt - (self.prefix[prev_carrier] - self.prefix[start]);
+            budget = budget.min(K_JUSTIFY_MID_STRETCH * stretch);
+            break;
+        }
+        budget
+    }
+
+    /// The ellipsis cliff (MODE-15, errata T28x-e, verbale
+    /// `TMP\g3\mode15\verbale.md` section 2.3): `true` when the
+    /// `...` advance of `[start, end)` dominates the piece's spaces
+    /// past [`K_JUSTIFY_ELLIPSIS_CLIFF`] - LibreOffice compresses
+    /// no space of such a piece (the dotted module of L1-001 wraps
+    /// even at a 0.1 pt deficit, while the same shape one dot
+    /// lighter compresses). A piece without spaces never cliffs
+    /// (its budget is zero anyway).
+    fn ellipsis_cliff(&self, start: usize, end: usize) -> bool {
+        let spaces = self.space_advance_sum(start, end);
+        if spaces <= 0.0 {
+            return false;
+        }
+        let mut ellipsis = 0.0;
+        for index in start..end {
+            let glyph = &self.glyphs[index];
+            if self.text.is_char_boundary(glyph.byte_start)
+                && self.text[glyph.byte_start..].starts_with('\u{2026}')
+            {
+                ellipsis += self.prefix[index + 1] - self.prefix[index];
+            }
+        }
+        ellipsis / spaces >= K_JUSTIFY_ELLIPSIS_CLIFF
     }
 
     /// The R-03 par. 4.3 threshold: a hyphen division whose piece fits
@@ -416,7 +532,9 @@ impl ShapedText {
     /// par. 4.2/4.4). T30c: a whitespace-only run rides the box -
     /// the max reads the runs with text; a line of exempt runs only
     /// falls back to them (never the negative-infinity seeds).
-    fn line(&self, start: usize, end: usize, kind: BreakKind) -> Line {
+    /// MODE-15: `compressed` marks the overfull admission through
+    /// the justified-compression budget.
+    fn line(&self, start: usize, end: usize, kind: BreakKind, compressed: bool) -> Line {
         // C2 (G3, stability): the line's text is the COVERING
         // byte range of its glyphs - the glyph order is the
         // VISUAL order, and an RTL run's byte ranges descend
@@ -461,6 +579,7 @@ impl ShapedText {
             text: self.text[first..last].to_string(),
             width_pt: self.prefix[end] - self.prefix[start],
             break_kind: kind,
+            compressed,
             metrics: LineMetrics {
                 ascent_pt: ascent,
                 descent_pt: descent,

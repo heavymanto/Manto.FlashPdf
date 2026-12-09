@@ -25,23 +25,48 @@ use fonts::FontFace;
 /// Changing it is a calibration event (ADR), not a refactor.
 pub const K_HYPHEN_DIVISION: f64 = 1.85;
 
-/// The justified-compression budget (T28x-e, ratified as a declared
-/// approximation; TARIFFED by L-COMPR-LAST, G3 math laws verbale
-/// `TMP\g3\diag-math\verbale.md` legge 1): under
+/// The justified-compression budget scale (T28x-e, MODE-15 errata,
+/// verbale `TMP\g3\mode15\verbale.md`): under
 /// `w:compatSetting compatibilityMode >= 15` a JUSTIFIED line may
 /// exceed the wrap width by this fraction of the natural advance of
 /// every space in its piece - LibreOffice compresses the spaces
-/// rather than breaking. The G3 taratura: the floor LibreOffice
-/// never crosses is 0.77-0.78 of the natural space (the L6-240
-/// title probes - the golden compresses the 7.5 pt overfull of 9
-/// spaces to the filo and renders the graft title on ONE line), so
-/// the budget is 0.22 per space, up from the original 0.15 bracket.
-/// The taratura is a DECLARED CALIBRATION EVENT: the errata of the
-/// ratified T28x-e constant, awaiting the reviewer's ratification
-/// (the corpus generator writes mode 14, so the certified gates
-/// never fire it). Zero disables it: ragged lines and the pre-15
+/// rather than breaking. The MODE-15 flip curves measure the
+/// PARAGRAPH-END regime at exactly 1/4 of the space advance sum
+/// (V-words 8.25 pt over 33 pt of spaces; P-A 0.244-0.246; the
+/// letter 013749590's 13% razor and the L6-240 graft title's 22.5%
+/// stay inside), so the old flat 0.22 (itself the second taratura
+/// of the original 0.15 bracket) rises to the measured 0.25. The
+/// MID-PARAGRAPH regime caps the same quarter against half the
+/// alternative stretch ([`K_JUSTIFY_MID_STRETCH`]) and the ellipsis
+/// cliff ([`K_JUSTIFY_ELLIPSIS_CLIFF`]) can zero the whole budget.
+/// The corpus generator writes mode 14, so the certified gates
+/// never fire it. Zero disables it: ragged lines and the pre-15
 /// compatibility modes break at the natural width.
-pub const K_JUSTIFY_COMPRESSION: f64 = 0.22;
+pub const K_JUSTIFY_COMPRESSION: f64 = 0.25;
+
+/// The mid-paragraph regime of the justified-compression budget
+/// (MODE-15, verbale `TMP\g3\mode15\verbale.md` section 2.2): a
+/// space break followed by more text may lean on the budget only
+/// within HALF the stretch of the alternative wrap - the filo minus
+/// the natural width of the piece WITHOUT its last word. Measured
+/// on the flip curves (the letter 014036635: squeeze 10.15 against
+/// stretch 20.39, r = 0.498; the L1-001 body cases B/C: squeeze
+/// beyond half of a ~2.5/4.5 pt stretch, LibreOffice wraps); the
+/// ratio's measured range is 0.481-0.50, the law reads the round
+/// half.
+pub const K_JUSTIFY_MID_STRETCH: f64 = 0.5;
+
+/// The ellipsis cliff of the justified-compression budget (MODE-15,
+/// verbale `TMP\g3\mode15\verbale.md` section 2.3): when the `...`
+/// advance of the piece dominates its spaces - `ellipsis_ink /
+/// space_advance_sum` past this threshold - the budget is ZERO and
+/// the line breaks at the natural width. Measured bracket: the P-H
+/// probe compresses at 13.1 (23 dots over 7 spaces), the dotted
+/// module of L1-001 wraps at 13.7 (24 dots over 7 spaces, even at a
+/// 0.1 pt deficit); the exact cut inside (13.1, 13.7] is not
+/// bisected (declared lacuna - the midpoint reads; every real
+/// carrier of the G3 census sits far above, the letter far below).
+pub const K_JUSTIFY_ELLIPSIS_CLIFF: f64 = 13.4;
 
 /// A run ready for shaping (I-05): already resolved by the style and
 /// font layers - text, chosen face, body size.
@@ -228,6 +253,13 @@ pub struct Line {
     pub width_pt: f64,
     /// How the line closes (R-03 par. 4.1-4.4).
     pub break_kind: BreakKind,
+    /// MODE-15 (errata T28x-e): the line was admitted overfull
+    /// through the justified-compression budget - a T30d
+    /// `ParagraphEndCompressed` close, or a mid-paragraph space
+    /// break whose piece leaned on the budget. The render squeezes
+    /// such a line to the filo (the negative e-rule) instead of
+    /// letting the ink pend past the margin.
+    pub compressed: bool,
     /// Vertical metrics of the line (R-02 par. 4.2/4.4: max per metric
     /// over the runs present).
     pub metrics: LineMetrics,
