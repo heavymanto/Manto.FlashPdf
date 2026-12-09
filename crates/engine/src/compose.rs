@@ -2866,6 +2866,33 @@ pub(crate) fn compose_document(
                         if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
                             let k = (marker_end + dts - 1) / dts;
                             k.max(1) * dts
+                        } else if paragraph
+                            .props
+                            .indent
+                            .is_some_and(|ind| ind.hanging.is_some())
+                        {
+                            // L-NUMTAB-LEVEL (G3, the errata of
+                            // L-NUMTAB - the L4-090 bisect verbale and
+                            // the re-measured matrix
+                            // `TMP\g3\numtab-level\`): a DIRECT
+                            // `w:hanging` spec (the presence alone -
+                            // the value is inert, `w:firstLine` rides
+                            // the grid branch above) removes the
+                            // implicit-stop tolerance. The text keeps
+                            // `left` only while the pen end is still
+                            // before it (L4-084: pen 145 < left 567 ->
+                            // text 567, never the level left 720);
+                            // past it the FIRST GRID STOP owns the
+                            // target (L4-090: pen 163 past left 0 ->
+                            // 720; L4-089: the level left is 786 and
+                            // the golden text sits at the grid 720 -
+                            // the level left is not a stop).
+                            if marker_end < left {
+                                left
+                            } else {
+                                let k = (marker_end + dts - 1) / dts;
+                                k.max(1) * dts
+                            }
                         } else {
                             let cell = (left / dts + 1) * dts;
                             if marker_end < cell {
@@ -7970,6 +7997,23 @@ fn compose_cell_paragraph(
                 if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
                     let k = (marker_end + dts - 1) / dts;
                     k.max(1) * dts
+                } else if paragraph
+                    .props
+                    .indent
+                    .is_some_and(|ind| ind.hanging.is_some())
+                {
+                    // L-NUMTAB-LEVEL (G3, the body law mirrored): a
+                    // DIRECT `w:hanging` spec removes the
+                    // implicit-stop tolerance - `left` while the pen
+                    // end is before it, the first grid stop past it
+                    // (L4-084 vs L4-090/L4-089, the re-measured
+                    // matrix `TMP\g3\numtab-level\`).
+                    if marker_end < left {
+                        left
+                    } else {
+                        let k = (marker_end + dts - 1) / dts;
+                        k.max(1) * dts
+                    }
                 } else {
                     let cell = (left / dts + 1) * dts;
                     if marker_end < cell {
@@ -12311,6 +12355,19 @@ fn compose_textbox_paragraph(
                 if resolved.indent.is_some_and(|ind| ind.first_line.is_some()) {
                     let k = (marker_end + dts - 1) / dts;
                     k.max(1) * dts
+                } else if para.props.indent.is_some_and(|ind| ind.hanging.is_some()) {
+                    // L-NUMTAB-LEVEL (G3, the body law mirrored): a
+                    // DIRECT `w:hanging` spec removes the
+                    // implicit-stop tolerance - `left` while the pen
+                    // end is before it, the first grid stop past it
+                    // (L4-084 vs L4-090/L4-089, the re-measured
+                    // matrix `TMP\g3\numtab-level\`).
+                    if marker_end < left {
+                        left
+                    } else {
+                        let k = (marker_end + dts - 1) / dts;
+                        k.max(1) * dts
+                    }
                 } else {
                     let cell = (left / dts + 1) * dts;
                     if marker_end < cell {

@@ -204,11 +204,7 @@ fn direct_hanging_targets_the_grid_when_the_pen_passes_left() {
     let dir = TempDir::new("numtab-level-grid");
     let composed = compose(
         &dir,
-        numbered(
-            50,
-            Some(r#"<w:ind w:left="0" w:hanging="2"/>"#),
-            "alpha",
-        ),
+        numbered(50, Some(r#"<w:ind w:left="0" w:hanging="2"/>"#), "alpha"),
     );
     assert_eq!(
         composed.decision,
@@ -229,11 +225,7 @@ fn the_target_is_the_grid_not_the_level_left() {
     let dir = TempDir::new("numtab-level-notll");
     let composed = compose(
         &dir,
-        numbered(
-            51,
-            Some(r#"<w:ind w:left="0" w:hanging="2"/>"#),
-            "alpha",
-        ),
+        numbered(51, Some(r#"<w:ind w:left="0" w:hanging="2"/>"#), "alpha"),
     );
     assert_eq!(first_line_geometry(&composed), (720, 1442));
 }
@@ -298,9 +290,6 @@ fn left_only_without_spec_keeps_the_tolerance() {
     // -195 stays inside the first grid cell past `left` 0, the text
     // keeps `left`: 720 + 0 + 2 = 722 (the golden V2: text 85.05).
     let dir = TempDir::new("numtab-level-nospec");
-    let composed = compose(
-        &dir,
-        numbered(55, Some(r#"<w:ind w:left="0"/>"#), "alpha"),
-    );
+    let composed = compose(&dir, numbered(55, Some(r#"<w:ind w:left="0"/>"#), "alpha"));
     assert_eq!(first_line_geometry(&composed), (362, 722));
 }
