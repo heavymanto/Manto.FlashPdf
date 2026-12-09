@@ -4078,7 +4078,10 @@ pub(crate) fn compose_document(
         });
     }
 
-    let layout_tables: Vec<TableFlow> = tables.iter().map(table_flow).collect();
+    let layout_tables: Vec<TableFlow> = tables
+        .iter()
+        .map(|t| table_flow(t, exit_single_tw(styles)))
+        .collect();
     Ok(WalkOutput {
         layout: LayoutDocument {
             sections,
@@ -6784,6 +6787,10 @@ fn compose_table<'w>(
         return Ok(None);
     }
     let resolution = styles.resolve_table(table);
+    // G3 (law L-EXIT-bis): the document-default single the trailing
+    // lead scales on - the styleless-run cascade (font-free by the
+    // probe matrix).
+    let exit_single = exit_single_tw(styles);
     // T28n laws W1-W3: a top-level percentage width quantizes down
     // to whole percent (floor), takes that share of the text
     // column, and the grid scales proportionally (the last column
@@ -7196,7 +7203,8 @@ fn compose_table<'w>(
                     // G3 (law L-CELL-EXIT-LEAD): the mirror reads
                     // the row's position - the LAST row carries the
                     // reduced trailing lead (the layout twin).
-                    height_tw = height_tw.max(cell_height(tables, &composed, row_last));
+                    height_tw =
+                        height_tw.max(cell_height(tables, &composed, row_last, exit_single));
                 }
                 composed
             };
@@ -7375,7 +7383,7 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
 /// the FIRST cell's left margin (law L7), and the cell paragraphs
 /// travel with their flow lines only - the placement lines stay
 /// with `ComposedTable` for the render (T17e).
-fn table_flow(composed: &ComposedTable) -> TableFlow {
+fn table_flow(composed: &ComposedTable, exit_single_tw: i32) -> TableFlow {
     // T28j law L3: the bottom band reads the `bottom` border (the
     // exit pile law).
     let border_bottom_tw = side_border_tw(&composed.resolution.borders.bottom);
@@ -7413,6 +7421,9 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         grid: composed.grid.iter().map(|tw| tw.get()).collect(),
         floating_y_tw,
         top_float,
+        // G3 (law L-EXIT-bis): the document-default single (the
+        // styleless-run cascade - font-free by the probe matrix).
+        exit_single_tw,
         rows: composed
             .rows
             .iter()
@@ -8301,7 +8312,12 @@ fn compose_cell_paragraph(
 /// the content top - declared, zero measured instances). The raw
 /// flow-line metrics stay (the exact-rule box law is T17d
 /// territory, the frozen pre-existing divergence).
-fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell, last_row: bool) -> i32 {
+fn cell_height(
+    tables: &[ComposedTable],
+    cell: &ComposedTableCell,
+    last_row: bool,
+    exit_single_tw: i32,
+) -> i32 {
     if cell.blocks.is_empty() {
         let mut lines: Vec<(usize, &LineFlow)> = Vec::new();
         for (index, paragraph) in cell.paragraphs.iter().enumerate() {
@@ -8350,6 +8366,7 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell, last_row: boo
                 exit_lead_tw(
                     &cell.paragraphs[*last_index].line_rule,
                     last.metrics.single_tw,
+                    exit_single_tw,
                 )
             } else {
                 departing_extra_tw(
@@ -8441,6 +8458,7 @@ fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell, last_row: boo
                                 .expect("a cell paragraph has lines")
                                 .metrics
                                 .single_tw,
+                            exit_single_tw,
                         )
                     } else {
                         departing_extra_tw(
@@ -8520,19 +8538,41 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
     }
 }
 
-/// G3 (law L-CELL-EXIT-LEAD, `TMP\g3\diag-c2\verbale.md` section
-/// 2.5): the trailing lead below the ink of a table's LAST row -
-/// an `auto N > 240` cell paragraph contributes `(N - 240)/20` pt
-/// (in twips: exactly `N - 240`), not the full font-proportional
-/// extra (the interior pitch law above). The layout twin of
-/// `exit_lead_tw`; measured on the L2-047 bisection (the F: row
-/// grows +12.0 pt at `auto 480`). Every other rule keeps the
-/// `departing_extra_tw` reading (declared lacuna, see the verbale).
-fn exit_lead_tw(rule: &LineRule, single_tw: i32) -> i32 {
+/// G3 (law L-CELL-EXIT-LEAD, errata L-EXIT-bis, `TMP\g3\exitbis\
+/// \verbale-passo0.md`): the trailing lead below the ink of a
+/// table's LAST row - an `auto N > 240` cell paragraph contributes
+/// `trunc((N - 240)/240 * S)` where S is the DOCUMENT-DEFAULT
+/// single (`exit_single_tw`), not the full font-proportional extra
+/// (the interior pitch law above) and not a flat twip count. The
+/// layout twin of `exit_lead_tw`; the probe matrix measured the
+/// lead font-free (only the docDefaults latin size moves it). Every
+/// other rule keeps the `departing_extra_tw` reading (declared
+/// lacuna, see the verbale).
+fn exit_lead_tw(rule: &LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
     match *rule {
-        LineRule::Auto { line } if line > 240 => line - 240,
+        LineRule::Auto { line } if line > 240 => {
+            (((line - 240) as f64 / 240.0) * exit_single_tw as f64).trunc() as i32
+        }
         _ => departing_extra_tw(rule, single_tw),
     }
+}
+
+/// G3 (law L-EXIT-bis): the DOCUMENT-DEFAULT single the trailing
+/// lead reads - the standard-metrics single (2355/2048 em) at the
+/// document's default paragraph size, resolved through the
+/// styleless-run cascade (docDefaults + Normal + the default
+/// character style; the L-DEF 10 pt fallback when no `w:sz`
+/// survives). The probe matrix (`TMP\g3\exitbis\verbale-passo0.md`
+/// section 3): the lead is INDEPENDENT of every declared font
+/// (cell runs, marks, the arriving paragraph, the cs font) and
+/// scales ONLY with this size - 12.60 pt at an 11 pt default,
+/// 25.25 pt at 22 pt, i.e. the standard single 253/506 tw with LO's
+/// own value 1 tw below its mm100 quantization.
+fn exit_single_tw(styles: &Styles) -> i32 {
+    let probe = docx_model::Paragraph::default();
+    let props = styles.resolve_run(&probe, &docx_model::Run::default());
+    let size_pt = ldef_size(&props);
+    (2355.0 / 2048.0 * size_pt * 20.0).round() as i32
 }
 
 /// The bottom-border term of the boundary step (R-04 section 4.1

@@ -196,19 +196,17 @@ fn single_rows_keep_the_natural_pitch_at_single_spacing() {
 
 #[test]
 fn the_exit_below_the_table_drops_the_rule_lead() {
-    // ERRATA (G3, law L-CELL-EXIT-LEAD, `TMP\g3\diag-c2\verbale.md`
-    // section 2.5 - re-pin of this suite's original exit pin): the
-    // paragraph AFTER the table anchors at the NATURAL boundary
-    // only - the departing cell paragraph's rule extra adds ZERO at
-    // the table exit. The L2-047 bisection measured it directly:
-    // LibreOffice puts the caption after the departing `auto 480`
-    // row at row_bottom + 0.7 pt while the extra-reserving exit
-    // measured +13.9 (the double count - the row already carries
-    // the trailing lead); the v-line240 mutant closes the whole
-    // document gap to -0.4 pt. The original pin (natural + extra)
-    // encoded our pre-law behavior, not a measurement: the
-    // L-TBLEXIT probe measured the trailing AFTER, the extra rode
-    // along unmeasured.
+    // ERRATA (G3, law L-EXIT-bis, `TMP\g3\exitbis\verbale-passo0.md`
+    // - re-pin of this suite's exit pin): the paragraph AFTER the
+    // table anchors BELOW the departing row's TRAILING LEAD -
+    // trunc((480-240)/240 * S_default) = 253 tw at this fixture's
+    // 11 pt document default - not at the bare natural boundary.
+    // The L2-060 regression falsified the zero-lead exit (the
+    // faithful replica: LO 31.05 pt vs our 29.15 pt at `auto 276`);
+    // the L2-047 bisection had measured a trHeight context where
+    // the T28p box slack already carried the lead. The original
+    // L-CELL-EXIT-LEAD pin (220) and the pre-law pin (natural +
+    // extra) both encoded unmeasured exits.
     let composed = compose_body(
         "c3c-clextra-exit",
         &format!("{}{}", table(480, 4), body_para("coda dopo la tabella")),
@@ -222,10 +220,10 @@ fn the_exit_below_the_table_drops_the_rule_lead() {
         .1;
     assert_eq!(
         coda - last,
-        NATURAL_TW,
-        "the table exit adds ZERO rule lead (L-CELL-EXIT-LEAD, the \
-          L2-047 bisection): got {} tw, expected {} tw",
+        NATURAL_TW + 253,
+        "the table exit anchors below the last row's trailing lead \
+          (L-EXIT-bis): got {} tw, expected {} tw",
         coda - last,
-        NATURAL_TW
+        NATURAL_TW + 253
     );
 }

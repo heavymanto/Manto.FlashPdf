@@ -679,22 +679,30 @@ fn departing_extra(rule: &shaping::LineRule, single_tw: i32) -> i32 {
     }
 }
 
-/// G3 (law L-CELL-EXIT-LEAD, `TMP\g3\diag-c2\verbale.md` section
-/// 2.5): the trailing lead below the ink of a table's LAST row -
-/// an `auto N > 240` cell paragraph contributes `(N - 240)/20` pt
-/// (in twips: exactly `N - 240`), NOT the full font-proportional
-/// extra (that is the INTERIOR pitch law, L-LINEXIT-CELL). Measured
-/// on the L2-047 bisection: the F: row grows 26.9 pt against 14.9
-/// at single - exactly `+12.0 = (480 - 240)/20`; the full extra
-/// stays the interior row-to-row pitch (the L2-045 measurement,
-/// 27.6 pt rows). Every other rule keeps the `departing_extra`
-/// reading (declared lacuna: `atLeast`, `exact` and the percent
-/// box are unmeasured in this seat; a multi-line cell carries the
-/// same trailing ONCE below its last line - the verbale's
-/// hypothesis, pinned by the law test).
-fn exit_lead_tw(rule: &shaping::LineRule, single_tw: i32) -> i32 {
+/// G3 (law L-CELL-EXIT-LEAD, errata L-EXIT-bis, `TMP\g3\exitbis\
+/// \verbale-passo0.md`): the trailing lead below the ink of a
+/// table's LAST row - an `auto N > 240` cell paragraph contributes
+/// `trunc((N - 240)/240 * S)` where S is the DOCUMENT-DEFAULT
+/// single (`TableFlow::exit_single_tw`), NOT the full
+/// font-proportional extra (that is the INTERIOR pitch law,
+/// L-LINEXIT-CELL) and NOT a flat twip count. The probe matrix:
+/// the lead is font-free (Arial 10/11/22, TNR 12 and Calibri cells
+/// all measure the same S at one default size) and scales only
+/// with the docDefaults latin size (12.60 pt at 11 pt, 25.25 at
+/// 22 pt - the standard-metrics reading 2355/2048 em, LO's own
+/// value 1 tw below its mm100 quantization). The original flat
+/// `(N - 240)/20` calibration was an artifact of the L2-047
+/// bisection (the trHeight-288-lifted mutant baseline; the
+/// golden's real F: row measures a 12.60 pt lead). Every other
+/// rule keeps the `departing_extra` reading (declared lacuna:
+/// `atLeast`, `exact` and the percent box are unmeasured in this
+/// seat; a multi-line cell carries the same trailing ONCE below
+/// its last line).
+fn exit_lead_tw(rule: &shaping::LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
     match *rule {
-        shaping::LineRule::Auto { line } if line > 240 => line - 240,
+        shaping::LineRule::Auto { line } if line > 240 => {
+            (((line - 240) as f64 / 240.0) * exit_single_tw as f64).trunc() as i32
+        }
         _ => departing_extra(rule, single_tw),
     }
 }
@@ -1860,7 +1868,7 @@ fn place_row_lines(
                 let last_line = para.lines.last().expect("the cell placed lines");
                 let eff = effective_metrics(&para.line_rule, last_line);
                 let lead_tw = if last_row {
-                    exit_lead_tw(&para.line_rule, eff.single_tw)
+                    exit_lead_tw(&para.line_rule, eff.single_tw, tables[ti].exit_single_tw)
                 } else {
                     departing_extra(&para.line_rule, eff.single_tw)
                 };
@@ -3138,17 +3146,27 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             } else {
                                 0
                             };
-                            // G3 (law L-CELL-EXIT-LEAD, the L2-047
-                            // bisection): the exit adds ZERO rule
-                            // lead - the departing cell paragraph's
-                            // `auto N > 240` extra dies at the table
-                            // exit (LibreOffice anchors the caption
-                            // at row_bottom + 0.7 pt; the
-                            // extra-reserving exit measured +13.9 -
-                            // the double count, the row already
-                            // carries the `(N - 240)/20` trailing
-                            // lead). The natural boundary term and
-                            // every other exit term (before, pile,
+                            // G3 (law L-EXIT-bis, errata of
+                            // L-CELL-EXIT-LEAD's exit reading, the
+                            // L2-060 regression): the exit keeps
+                            // the departing row's TRAILING LEAD -
+                            // `trunc((N - 240)/240 * S_default)` -
+                            // instead of zero. The probe matrix
+                            // (`probe8_faith.py`, the faithful
+                            // replicas): LibreOffice anchors the
+                            // paragraph after the table one LEAD
+                            // below the natural boundary (the
+                            // no-trHeight exit measured LO 31.05 pt
+                            // vs our 29.15 pt = -38 tw at `auto
+                            // 276`, the real document's -1.95 pt /
+                            // 226 moved words); the zero-lead exit
+                            // was the L2-047 bisection's reading of
+                            // a trHeight context, where the T28p
+                            // box slack already carries the lead
+                            // (see the slack subtraction below -
+                            // the two seats must not double count).
+                            // The natural boundary term and every
+                            // other exit term (before, pile,
                             // margins, slack, after) are untouched;
                             // the other rules keep their
                             // `boundary_advance_tw` reading
@@ -3160,7 +3178,12 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 cell_para.line_rule,
                                 shaping::LineRule::Auto { line } if line > 240
                             ) {
-                                step -= departing_extra(&cell_para.line_rule, dep_eff.single_tw);
+                                step -= departing_extra(&cell_para.line_rule, dep_eff.single_tw)
+                                    - exit_lead_tw(
+                                        &cell_para.line_rule,
+                                        dep_eff.single_tw,
+                                        doc.tables[table].exit_single_tw,
+                                    );
                             }
                             let step = step
                                 + para.spacing_before_tw.max(0)
@@ -4549,11 +4572,50 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // L-ATSPLIT: an extended resumed
                             // fragment reads the same law (the
                             // floor left is box slack too).
+                            // G3 (law L-EXIT-bis): the departing
+                            // row's TRAILING LEAD is not box slack -
+                            // the exit step carries it once now, so
+                            // the slack subtracts it (the trHeight
+                            // context's double count: the faithful
+                            // L2-047 replica `f047h480` must keep
+                            // its pre-law exit, -13 tw, not gain the
+                            // lead twice). Only the table's LAST
+                            // row carries the lead in its content
+                            // bottom (the interior rows keep the
+                            // full extra there).
+                            let dep_lead_tw = dep
+                                .as_ref()
+                                .and_then(|(_, unit)| match unit {
+                                    LastUnit::Cell {
+                                        table: dep_table,
+                                        row: dep_row,
+                                        cell: dep_cell,
+                                        paragraph: dep_para,
+                                        ..
+                                    } => {
+                                        let t = &doc.tables[*dep_table];
+                                        if *dep_row + 1 != t.rows.len() {
+                                            return None;
+                                        }
+                                        let para = &t.rows[*dep_row].cells[*dep_cell].paragraphs
+                                            [*dep_para];
+                                        Some((para, t.exit_single_tw))
+                                    }
+                                    _ => None,
+                                })
+                                .map_or(0, |(para, s)| {
+                                    exit_lead_tw(
+                                        &para.line_rule,
+                                        para.lines.last().map_or(0, |l| l.metrics.single_tw),
+                                        s,
+                                    )
+                                });
                             let row_slack = if declared_box.is_some() || floor_extended {
                                 (content_bottom
                                     - table.rows[active].margin_bottom_tw
-                                    - dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom))
-                                .max(0)
+                                    - dep.as_ref().map_or(i32::MIN, |(bottom, _)| *bottom)
+                                    - dep_lead_tw)
+                                    .max(0)
                             } else {
                                 0
                             };

@@ -129,6 +129,7 @@ fn row(lines: usize, rule: LineRule) -> TableRowFlow {
 fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
+        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,
@@ -194,9 +195,9 @@ fn the_exit_below_the_table_adds_zero_rule_lead() {
     let last_baseline = placed.rows[1].lines[0].baseline_tw;
     assert_eq!(last_baseline, 1820);
     assert_eq!(
-        pages[0].lines[0].baseline_tw, 2130,
-        "the table exit anchors the following paragraph at the natural \
-         boundary: the departing auto extra adds ZERO (L2-047)"
+        pages[0].lines[0].baseline_tw, 2370,
+        "the table exit anchors below the last row's trailing lead \
+         (L-EXIT-bis): D + A + band + trunc((480-240)/240*240)"
     );
 }
 

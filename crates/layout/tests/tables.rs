@@ -195,6 +195,7 @@ fn text_row(count: usize) -> TableRowFlow {
 fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
+        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,
@@ -322,15 +323,16 @@ fn table_to_paragraph_steps_the_row_pitch_plus_border() {
         vec![table],
         vec![FlowBlock::Table(0), FlowBlock::Paragraph(0)],
     ));
-    // ERRATA (G3, law L-CELL-EXIT-LEAD, `TMP\g3\diag-c2\verbale.md`
-    // section 2.5 - re-pin of this T17d outgoing-law pin's auto-276
-    // half): the exit adds ZERO rule lead - the departing cell
-    // paragraph's auto extra dies at the table exit (the L2-047
-    // bisection: LibreOffice anchors the caption after the
-    // departing `auto 480` row at row_bottom + 0.7 pt; the
-    // extra-reserving exit measured +13.9 - the double count). The
-    // single-rule half above (extra 0) is unchanged.
-    assert_eq!(pages[0].lines[0].baseline_tw, 1520);
+    // ERRATA (G3, law L-EXIT-bis, `TMP\g3\exitbis\verbale-passo0.md`
+    // - second re-pin of this T17d outgoing-law pin's auto-276
+    // half): the exit keeps the departing row's TRAILING LEAD -
+    // trunc((276-240)/240*240) = 36 at this suite's degenerate
+    // default single - instead of zero (the L2-060 regression: the
+    // faithful replica measured LO 31.05 pt vs our 29.15 pt, the
+    // real document's -1.95 pt / 226 moved words). The single-rule
+    // half above (extra 0) is unchanged: 1210 + 300 + 36 + 10 =
+    // 1556.
+    assert_eq!(pages[0].lines[0].baseline_tw, 1556);
 }
 
 #[test]

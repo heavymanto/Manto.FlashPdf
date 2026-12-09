@@ -266,9 +266,14 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
             para("AFTER")
         ),
     );
+    // RE-PIN (G3, law L-EXIT-bis, 9 Dec 2026: the trailing lead
+    // scales on the document-default single - trunc(36/240*253)
+    // = 37 at this fixture's 11 pt default, was the flat 36 - and
+    // the table exit carries it: the footprint marks gain 1 tw, the
+    // AFTER exits gain the lead (37/38 tw).)
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1459, 1982, 2402],
+        vec![896, 949, 1459, 1983, 2440],
         "the pushed mark anchors below the float's ink: {:?}",
         baselines(&composed)
     );
@@ -287,9 +292,14 @@ fn the_float_ink_band_scales_with_the_width() {
             para("AFTER")
         ),
     );
+    // RE-PIN (G3, law L-EXIT-bis, 9 Dec 2026: the trailing lead
+    // scales on the document-default single - trunc(36/240*253)
+    // = 37 at this fixture's 11 pt default, was the flat 36 - and
+    // the table exit carries it: the footprint marks gain 1 tw, the
+    // AFTER exits gain the lead (37/38 tw).)
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1459, 1992, 2412],
+        vec![896, 949, 1459, 1993, 2450],
         "the ink band scales with the filet width: {:?}",
         baselines(&composed)
     );
@@ -331,9 +341,14 @@ fn the_lower_filetless_float_wins_the_max() {
         para(""),
     );
     let composed = fixture(&dir, &format!("{body}{}", para("AFTER")));
+    // RE-PIN (G3, law L-EXIT-bis, 9 Dec 2026: the trailing lead
+    // scales on the document-default single - trunc(36/240*253)
+    // = 37 at this fixture's 11 pt default, was the flat 36 - and
+    // the table exit carries it: the footprint marks gain 1 tw, the
+    // AFTER exits gain the lead (37/38 tw).)
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 949, 1459, 1459, 1969, 1982, 2482, 2902],
+        vec![896, 949, 949, 1459, 1459, 1969, 1983, 2483, 2940],
         "the lowest ink wins: the higher float's band is inert: {:?}",
         baselines(&composed)
     );
@@ -355,9 +370,14 @@ fn collapsed_trailing_keeps_the_pile_path() {
             para("AFTER")
         ),
     );
+    // RE-PIN (G3, law L-EXIT-bis, 9 Dec 2026: the trailing lead
+    // scales on the document-default single - trunc(36/240*253)
+    // = 37 at this fixture's 11 pt default, was the flat 36 - and
+    // the table exit carries it: the footprint marks gain 1 tw, the
+    // AFTER exits gain the lead (37/38 tw).)
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1459, 1946],
+        vec![896, 949, 1459, 1983],
         "the collapsed path reads the band through the pile: {:?}",
         baselines(&composed)
     );

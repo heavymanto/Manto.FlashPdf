@@ -76,6 +76,17 @@ pub struct TableFlow {
     /// `None` on every in-flow and nested table. G3 L-PGFLOAT: the
     /// struct carries the anchor frames the offsets read.
     pub top_float: Option<TopFloat>,
+    /// G3 (law L-EXIT-bis, I-06 amendment): the DOCUMENT-DEFAULT
+    /// single the trailing lead reads - the standard-metrics single
+    /// (2355/2048 em) at the document's default paragraph size,
+    /// fed by the engine from the styleless-run cascade (253 tw at
+    /// the common 11 pt default). The LAST row's trailing lead and
+    /// the table-exit step scale on it:
+    /// `trunc((N - 240)/240 * this)` for an `auto N > 240` cell
+    /// paragraph - measured font-free (the probe matrix: every
+    /// cell font, mark, border, margin and rule mutation is inert;
+    /// only the docDefaults latin size moves it).
+    pub exit_single_tw: i32,
 }
 
 /// The TOP-LEVEL floating offsets and their anchor frames (T28x-f
