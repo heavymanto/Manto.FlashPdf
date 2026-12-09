@@ -8279,6 +8279,9 @@ fn compose_cell_paragraph(
     // (the marker is a real run on the line it leads) and the box
     // rebase onto the receiving line (the synthetic numbering box
     // carries the tab pen), mirrored from the body walk.
+    // L-EMPTYCELL-BOX: captured before the merge moves the value -
+    // a numbered paragraph is never mark-only (the marker is ink).
+    let has_marker = marker.is_some();
     if let Some(mut marker) = marker
         && let (Some(flow), Some(composed)) = (flow_lines.first_mut(), placed_lines.first_mut())
     {
@@ -8317,8 +8320,59 @@ fn compose_cell_paragraph(
             slot.extend(flows);
         }
     }
+    // G3 (law L-EMPTYCELL-BOX, `TMP\g3\emptycell\verbale-passo0.md`):
+    // a cell paragraph whose content is ONLY the paragraph mark (no
+    // text chunk, no image, no math zone, no numbering marker, no
+    // break - a mark-only line) reads the FULL proportional box
+    // `trunc(N x single(mark) / 240)` for `auto N > 240`, with the
+    // exact-box 80/20 split and ZERO rule extra, on EVERY row, the
+    // table's LAST included. The LO matrix (border-gap channel):
+    // a mark-only TNR-12 cell reads 276/414/552/690/828 at N
+    // 240/360/480/600/720 while a text cell reads single+S there
+    // (the exitbis law, untouched); the box scales with the MARK's
+    // own single (24 pt mark -> 1104) and is invariant on the
+    // document default - the opposite of the exit lead's S. The
+    // measured defect this closes: the LAST row read
+    // `single + exit_lead` (the probe: -23 tw at N=480, -44 at
+    // N=720 with S=253); the interior rows were already right by
+    // arithmetic (A+D ink + the full departing extra = the box),
+    // so every multi-paragraph redistribution is height-neutral -
+    // the box merely re-distributes the ascent, descent and extra
+    // internally (the docM probes). N = 240 degenerates to the
+    // single (the transform never fires - the certified park's 43
+    // mark-only cell paragraphs all sit there, byte-immune by
+    // census); `atLeast`, `exact` and the auto percent box keep
+    // their own laws (measured boundaries, verbale section 2).
+    // The transform rides the existing Exact machinery - the box
+    // split in the metrics, the zero extra in every downstream
+    // seat (cell_height, the layout content bottom, the outgoing
+    // boundary, the exit slack) - one branch, no per-seat surgery.
+    let mut rule = line_rule(resolved.line_spacing);
+    let mark_only = !has_marker
+        && segment_list.iter().all(|segment| {
+            segment.chunks.is_empty()
+                && segment.image.is_none()
+                && segment.math.is_none()
+                && !segment.closes_page
+                && !segment.after_line_break
+        });
+    if mark_only
+        && let LineRule::Auto { line } = rule
+        && line > 240
+        && let Some(first) = flow_lines.first()
+    {
+        let box_tw = (f64::from(line) * f64::from(first.metrics.single_tw) / 240.0).trunc() as i32;
+        // The exact-box convention (the layout's
+        // `effective_metrics` reads the same split from the rule).
+        let ascent_tw = (f64::from(box_tw) * 0.8).round() as i32;
+        for flow in &mut flow_lines {
+            flow.metrics.ascent_pt = f64::from(ascent_tw) / 20.0;
+            flow.metrics.descent_pt = f64::from(box_tw - ascent_tw) / 20.0;
+        }
+        rule = LineRule::Exact { twips: box_tw };
+    }
     Ok(ComposedCellParagraph {
-        line_rule: line_rule(resolved.line_spacing),
+        line_rule: rule,
         spacing_before_tw: resolved.spacing_before.map(|tw| tw.get()).unwrap_or(0),
         spacing_after_tw: resolved.spacing_after.map(|tw| tw.get()).unwrap_or(0),
         border_bottom: resolved.border_bottom.clone(),

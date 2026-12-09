@@ -216,13 +216,7 @@ fn mark_only_rows_read_the_full_proportional_box() {
     // mark-only cell at N = 480 - the mark cell drives the row at
     // its BOX (440), not at single + S (473).
     let dir = TempDir::new("emptycell-box-mixed-last");
-    let composed = compose_body(
-        &dir,
-        &table(&[vec![
-            text_para(240, "tx"),
-            mark_para(480),
-        ]]),
-    );
+    let composed = compose_body(&dir, &table(&[vec![text_para(240, "tx"), mark_para(480)]]));
     let deltas = grid_deltas(&composed, 0);
     assert_eq!(
         deltas,
