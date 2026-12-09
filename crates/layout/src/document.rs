@@ -660,6 +660,24 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
     }
 }
 
+/// G3 (law L-VALIGN-AUTOBOX, `TMP\g3\vmerge\verbale-passo0.md`): the
+/// auto-N extra that joins a cell's vAlign stack - LibreOffice reads
+/// the stack of a `auto N >= 240` cell line as the FULL scaled box
+/// (the line box plus this extra, the same term the row height
+/// reads via L-LINEXIT-CELL; the valigma matrix: bottom/center in a
+/// row driven by the same auto line shift 0.00, under a declared
+/// box `box - full_box`). Auto only: `atLeast` is unmeasured
+/// (declared lacuna), the percent box (`auto < 240`) and `exact`
+/// carry their law inside their boxes and add nothing.
+fn autoline_stack_extra(rule: &shaping::LineRule, single_tw: i32) -> i32 {
+    match *rule {
+        shaping::LineRule::Auto { line } if line >= 240 => {
+            (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+        }
+        _ => 0,
+    }
+}
+
 /// The rule extra a departing line carries into a block boundary
 /// (R-04 section 4.1 errata; the table incoming law of the I-06
 /// amendment reads it without the arriving ascent). Declared
@@ -1939,7 +1957,9 @@ fn apply_valign(
         }
         // The cell's stack: its deepest placed line bottom.
         let mut stack_bottom: Option<i32> = None;
+        let mut placed = 0usize;
         for line in lines.iter().filter(|line| line.cell == ci) {
+            placed += 1;
             let para = &cell.paragraphs[line.paragraph];
             let l = &para.lines[line.line];
             let eff = effective_metrics(&para.line_rule, l);
@@ -1948,7 +1968,26 @@ fn apply_valign(
         let Some(bottom) = stack_bottom else {
             continue;
         };
-        let stack = bottom - content_top;
+        let mut stack = bottom - content_top;
+        // G3 (law L-VALIGN-AUTOBOX, `TMP\g3\vmerge\verbale-passo0.md`,
+        // the L-VMERGE-VALIGN follow-up): LibreOffice models an
+        // `auto N >= 240` cell line as a box scaled N/240 with the
+        // baseline at the scaled ascent, so the vAlign stack reads
+        // the FULL box - the single line box plus the rule's
+        // departing extra, the same height the cell contributes to
+        // the row (L-LINEXIT-CELL). Our engine parks that extra
+        // below the row height instead; without this term a bottom
+        // label in a row driven by the same auto line shifts a full
+        // extra low (the L2-045 guardia phenomenon, 13.8 pt on 25
+        // rows) and a centered one half an extra. The term joins
+        // only when the cell placed WHOLE in the fragment - a split
+        // fragment keeps its natural reading (VF4's convention).
+        if placed == cell.paragraphs.iter().map(|p| p.lines.len()).sum::<usize>()
+            && let Some(last_para) = cell.paragraphs.last()
+            && let Some(last_line) = last_para.lines.last()
+        {
+            stack += autoline_stack_extra(&last_para.line_rule, last_line.metrics.single_tw);
+        }
         // C3c (G3, law L-INKSTACK): the vertAlign runs' raised ink
         // grows the cell's box UPWARD - the dagger of L3-072 pokes
         // above the line box top (the probe: exceed 2.66 pt, the

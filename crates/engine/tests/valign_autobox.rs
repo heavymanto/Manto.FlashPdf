@@ -203,15 +203,14 @@ fn vmerge_single_lines_keep_the_c3c_arithmetic() {
     let dir = TempDir::new("vmv-abox-pin");
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     // host paragraph at single 240, plain rows at auto 480
-    let host = format!(
-        concat!(
-            r#"<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>"#,
-            r#"<w:vMerge w:val="restart"/><w:vAlign w:val="center"/></w:tcPr>"#,
-            r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>"#,
-            r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
-            r#"<w:sz w:val="24"/></w:rPr><w:t>cat</w:t></w:r></w:p></w:tc>"#,
-        )
-    );
+    let host = concat!(
+        r#"<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>"#,
+        r#"<w:vMerge w:val="restart"/><w:vAlign w:val="center"/></w:tcPr>"#,
+        r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>"#,
+        r#"<w:r><w:rPr><w:rFonts w:ascii="Probe" w:hAnsi="Probe"/>"#,
+        r#"<w:sz w:val="24"/></w:rPr><w:t>cat</w:t></w:r></w:p></w:tc>"#,
+    )
+    .to_string();
     let mut trs = String::new();
     for i in 0..3 {
         let c0 = if i == 0 {

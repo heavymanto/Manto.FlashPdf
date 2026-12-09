@@ -198,7 +198,10 @@ fn bottom_autoline_stack_reads_the_full_box() {
     // probe: LibreOffice +0.00, our pre-law engine +276 tw = the
     // departing extra). Expected: both baselines 1210.
     let pages = run(&doc(vec![table(vec![
-        row(vec![valign_cell(1, VAlign::Bottom, auto480()), driver_cell(1)]),
+        row(vec![
+            valign_cell(1, VAlign::Bottom, auto480()),
+            driver_cell(1),
+        ]),
         tail_row(),
     ])]));
     assert_eq!(pages.len(), 1);
@@ -214,7 +217,10 @@ fn center_autoline_stack_reads_the_full_box() {
     // shift is zero - the centered label sits on the driver's
     // baseline.
     let pages = run(&doc(vec![table(vec![
-        row(vec![valign_cell(1, VAlign::Center, auto480()), driver_cell(1)]),
+        row(vec![
+            valign_cell(1, VAlign::Center, auto480()),
+            driver_cell(1),
+        ]),
         tail_row(),
     ])]));
     let placed = &pages[0].tables[0].rows[0];
@@ -258,7 +264,10 @@ fn multiline_autoline_stack_reads_the_full_box() {
     // baselines land at 1810 and 2410 (the pre-law reading omitted
     // the final extra: stack 900, offset 900).
     let pages = run(&doc(vec![table(vec![
-        row(vec![valign_cell(2, VAlign::Bottom, auto480()), driver_cell(3)]),
+        row(vec![
+            valign_cell(2, VAlign::Bottom, auto480()),
+            driver_cell(3),
+        ]),
         tail_row(),
     ])]));
     let placed = &pages[0].tables[0].rows[0];
@@ -273,7 +282,10 @@ fn single_line_cells_keep_the_t28f_arithmetic() {
     // 300, the A line moves to 1510. The law must not move the
     // single-rule cells.
     let pages = run(&doc(vec![table(vec![
-        row(vec![valign_cell(1, VAlign::Bottom, single240()), driver_cell(1)]),
+        row(vec![
+            valign_cell(1, VAlign::Bottom, single240()),
+            driver_cell(1),
+        ]),
         tail_row(),
     ])]));
     let placed = &pages[0].tables[0].rows[0];
