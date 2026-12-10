@@ -347,7 +347,31 @@ impl ShapedText {
                         .rfind(' ')
                         .map(|index| index + 1)
                         .unwrap_or(0);
+                    // The gate's whole-move fallback: a PREFIX
+                    // refusal hands the line to the word's
+                    // preceding space break ("below the gate the
+                    // word moves whole"). When that break does
+                    // not exist the fallback is impossible and
+                    // LibreOffice divides below the gate - UAX#14
+                    // LB13 prohibits the break BEFORE `?`, `!` and
+                    // `/` even after a space, so a token OPENING
+                    // with one of those marks can never move (the
+                    // L5-226 '?' matrix family, the misura-50
+                    // bisect: the golden divides the 46-character
+                    // piece where the gated engine char-filled to
+                    // the filo). A word that opens the line is
+                    // always movable in this sense: LANDED keeps
+                    // the unconditional gate (the measured
+                    // landed refusals char-fill, L2-032's cell),
+                    // HOME never reads the gate.
+                    let movable = word_start <= start_byte
+                        || opportunities.iter().any(|opportunity| {
+                            !opportunity.hyphen
+                                && !opportunity.punct
+                                && opportunity.pos == word_start
+                        });
                     if (word_start > start_byte || landed)
+                        && movable
                         && self.text[word_start..opportunity.pos].chars().count()
                             < K_PUNCT_PREFIX_CHARS
                     {
