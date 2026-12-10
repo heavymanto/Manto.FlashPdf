@@ -8260,6 +8260,17 @@ fn compose_cell_paragraph(
         // L-NBSPGLUE: this segment is the paragraph's final flow
         // content.
         let seg_final = glue_final && number + 1 == segment_list.len();
+        // L-BRCELL (G3, the diag-c6 verbale family F1): a unit a
+        // hard break opened starts a fresh line - no inline graft
+        // may cross it, the body's own T29c reset mirrored. Without
+        // this the segment after a `w:br` textWrapping grafted onto
+        // the previous line whenever it fit, rendering the two runs
+        // FUSED (the L2-019 `Frequency:Weekly,` shape: LibreOffice
+        // closes the line at the break, one line lower the block
+        // below).
+        if segment.after_line_break || segment.after_page_break {
+            graft = None;
+        }
         prev_image_produced = image_produced;
         image_produced = false;
         // T28r law L-A: the empty segment a LEADING hard page break
