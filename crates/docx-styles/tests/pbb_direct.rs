@@ -110,8 +110,9 @@ fn direct_off_suppresses_the_style_on() {
         r#"<w:pStyle w:val="PH"/><w:pageBreakBefore w:val="0"/>"#,
     ));
     let props = styles.resolve_paragraph(paragraph(&document, 0));
-    assert!(
-        !props.page_break_before,
+    assert_eq!(
+        props.page_break_before,
+        Some(false),
         "the direct w:val=0 suppresses the style-declared break"
     );
 }
@@ -124,8 +125,9 @@ fn direct_on_beats_the_declared_style_off() {
         r#"<w:pStyle w:val="PHOff"/><w:pageBreakBefore w:val="1"/>"#,
     ));
     let props = styles.resolve_paragraph(paragraph(&document, 0));
-    assert!(
+    assert_eq!(
         props.page_break_before,
+        Some(true),
         "the direct w:val=1 wins against the style-declared off"
     );
 }
@@ -136,8 +138,9 @@ fn absent_direct_inherits_the_style_on() {
     // flows through unchanged (the L5-199 TOCHeading shape).
     let (document, styles) = resolve_with(&body_of(r#"<w:pStyle w:val="PH"/>"#));
     let props = styles.resolve_paragraph(paragraph(&document, 0));
-    assert!(
+    assert_eq!(
         props.page_break_before,
+        Some(true),
         "an absent direct declaration inherits the style's on"
     );
 }
@@ -149,8 +152,9 @@ fn style_leaf_off_wins_over_the_chain_on() {
     // through to it (the overlay is property-by-property).
     let (document, styles) = resolve_with(&body_of(r#"<w:pStyle w:val="PHOff"/>"#));
     let props = styles.resolve_paragraph(paragraph(&document, 0));
-    assert!(
-        !props.page_break_before,
+    assert_eq!(
+        props.page_break_before,
+        Some(false),
         "a style-declared off is a value, not an absence"
     );
 }
@@ -160,8 +164,8 @@ fn plain_paragraph_stays_off() {
     // Pin of the floor: no style, no direct declaration.
     let (document, styles) = resolve_with(r#"<w:p><w:r><w:t>Index</w:t></w:r></w:p>"#);
     let props = styles.resolve_paragraph(paragraph(&document, 0));
-    assert!(
-        !props.page_break_before,
-        "nothing declared anywhere resolves to off"
+    assert_eq!(
+        props.page_break_before, None,
+        "nothing declared anywhere resolves to no declaration"
     );
 }

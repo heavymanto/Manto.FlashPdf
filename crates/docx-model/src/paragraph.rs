@@ -77,8 +77,13 @@ pub struct ParagraphProps {
     /// `w:contextualSpacing`: no spacing between same-style
     /// paragraphs.
     pub contextual_spacing: bool,
-    /// Force the paragraph onto a new page.
-    pub page_break_before: bool,
+    /// Force the paragraph onto a new page. `None` = inherit from
+    /// the style chain; `Some(false)` is the explicit OFF Word
+    /// writes on the first part after the document start (G3 batch
+    /// 15, law L-PBB-DIRECT: the direct off suppresses a
+    /// style-declared break - the L4-105 "Index" shape; probes in
+    /// `TMP\g3\wt-pbb-direct\passo0.txt`, bidirectional).
+    pub page_break_before: Option<bool>,
     /// Keep the last line with the next paragraph.
     pub keep_with_next: bool,
     /// The change-bar flag (causa 19, L-CHANGE-BAR): raised by the

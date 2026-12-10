@@ -53,7 +53,7 @@ fn paragraph_carries_style_props_and_tabs() {
             }),
             contextual_spacing: false,
             mark_revision: false,
-            page_break_before: true,
+            page_break_before: Some(true),
             keep_with_next: true,
             keep_lines: true,
             widow_control: Some(false),
@@ -83,7 +83,7 @@ fn paragraph_carries_style_props_and_tabs() {
         props.indent.as_ref().unwrap().first_line,
         Some(Twips::new(360))
     );
-    assert!(props.page_break_before);
+    assert_eq!(props.page_break_before, Some(true));
     assert!(props.keep_with_next);
     assert!(props.keep_lines);
     assert!(!props.contextual_spacing);

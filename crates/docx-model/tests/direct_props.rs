@@ -140,7 +140,7 @@ fn paragraph_boolean_flags() {
     );
     let props = &paragraph(&document, 0).props;
     assert!(props.contextual_spacing);
-    assert!(props.page_break_before);
+    assert_eq!(props.page_break_before, Some(true));
     assert!(props.keep_with_next);
     assert_eq!(props.widow_control, Some(true));
 }
@@ -163,10 +163,7 @@ fn paragraph_page_break_before_explicit_off_is_a_value() {
     // `bool` flattens it into "absent" and the cascade's OR merge
     // lets the style's on win.
     let document = parse_body(r#"<w:p><w:pPr><w:pageBreakBefore w:val="0"/></w:pPr></w:p>"#);
-    assert_eq!(
-        paragraph(&document, 0).props.page_break_before,
-        Some(false)
-    );
+    assert_eq!(paragraph(&document, 0).props.page_break_before, Some(false));
 }
 
 #[test]
@@ -215,7 +212,7 @@ fn paragraph_without_flags_has_nothing_set() {
     let document = parse_body(r#"<w:p/>"#);
     let props = &paragraph(&document, 0).props;
     assert!(!props.contextual_spacing);
-    assert!(!props.page_break_before);
+    assert_eq!(props.page_break_before, None);
     assert!(!props.keep_with_next);
     assert_eq!(props.widow_control, None);
 }

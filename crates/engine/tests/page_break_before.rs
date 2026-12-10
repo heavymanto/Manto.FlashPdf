@@ -182,10 +182,17 @@ fn direct_off_suppresses_the_style_declared_break() {
     let dir = TempDir::new("pbb-direct-off");
     let composed = compose_paras(
         &dir,
-        &[r#""#, r#"<w:pStyle w:val="BreakBefore"/><w:pageBreakBefore w:val="0"/>"#],
+        &[
+            r#""#,
+            r#"<w:pStyle w:val="BreakBefore"/><w:pageBreakBefore w:val="0"/>"#,
+        ],
     );
     let pages = &composed.document.pages;
-    assert_eq!(pages.len(), 1, "the direct OFF suppresses the style's break");
+    assert_eq!(
+        pages.len(),
+        1,
+        "the direct OFF suppresses the style's break"
+    );
     assert_eq!(pages[0].lines.len(), 2, "both paragraphs stay on page 1");
 }
 
@@ -196,7 +203,10 @@ fn direct_on_beats_the_declared_style_off() {
     let dir = TempDir::new("pbb-direct-on");
     let composed = compose_paras(
         &dir,
-        &[r#""#, r#"<w:pStyle w:val="BreakOff"/><w:pageBreakBefore w:val="1"/>"#],
+        &[
+            r#""#,
+            r#"<w:pStyle w:val="BreakOff"/><w:pageBreakBefore w:val="1"/>"#,
+        ],
     );
     let pages = &composed.document.pages;
     assert_eq!(pages.len(), 2, "the direct ON wins against the style off");

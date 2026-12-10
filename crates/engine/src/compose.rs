@@ -3959,7 +3959,8 @@ pub(crate) fn compose_document(
                     // (direct or through the style chain); G3 (law
                     // L-BRSEG): a skipped leading break segment rides
                     // the same flag.
-                    page_break_before: resolved.page_break_before || leading_break_skipped,
+                    page_break_before: resolved.page_break_before.unwrap_or(false)
+                        || leading_break_skipped,
                     lines: flow_lines,
                 }
             } else {
@@ -3987,7 +3988,8 @@ pub(crate) fn compose_document(
                     // (direct or through the style chain); G3 (law
                     // L-BRSEG): a skipped leading break segment rides
                     // the same flag.
-                    page_break_before: resolved.page_break_before || leading_break_skipped,
+                    page_break_before: resolved.page_break_before.unwrap_or(false)
+                        || leading_break_skipped,
                     lines: flow_lines,
                 }
             };

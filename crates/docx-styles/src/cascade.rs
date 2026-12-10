@@ -175,14 +175,22 @@ impl CascadeParagraph {
                 }),
                 (direct, chain) => direct.or(chain),
             },
-            // The four plain flags conflate "absent" with "off" in
-            // the vocabulary (I-02): the direct parser cannot tell
-            // them apart, so the merge is an OR - a declaration on
-            // at any level stays on. Declared limitation, recorded
-            // in the T08 report.
+            // The three remaining plain flags conflate "absent"
+            // with "off" in the vocabulary (I-02): the direct
+            // parser cannot tell them apart, so the merge is an OR
+            // - a declaration on at any level stays on. Declared
+            // limitation, recorded in the T08 report.
             contextual_spacing: self.contextual_spacing.unwrap_or(false)
                 || direct.contextual_spacing,
-            page_break_before: self.page_break_before.unwrap_or(false) || direct.page_break_before,
+            // G3 (law L-PBB-DIRECT, `TMP\g3\diag-c8\verbale.md`
+            // par. 1): `w:pageBreakBefore` is a VALUE - the direct
+            // declaration wins wholesale, an explicit off
+            // suppressing a style-declared on (the L4-105 "Index"
+            // shape) and a direct on beating a style-declared off
+            // (probeB). Absent inherits the chain (probeC); the
+            // engine normalizes the merged flag (`unwrap_or(false)`,
+            // the `w:widowControl` contract).
+            page_break_before: direct.page_break_before.or(self.page_break_before),
             keep_with_next: self.keep_with_next.unwrap_or(false) || direct.keep_with_next,
             keep_lines: self.keep_lines.unwrap_or(false) || direct.keep_lines,
             widow_control: direct.widow_control.or(self.widow_control),

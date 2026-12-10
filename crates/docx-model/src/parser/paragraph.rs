@@ -391,7 +391,7 @@ fn parse_ppr(
                         scanner.skip_content(empty)?;
                     }
                     "w:pageBreakBefore" => {
-                        props.props.page_break_before = on_off(scanner, &element)?;
+                        props.props.page_break_before = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
                     "w:keepNext" => {
