@@ -138,7 +138,11 @@ fn the_style_center_stop_centers_the_part_tab_post() {
     // Sonda u01: one tab, style stops center 2000 + right 4000 - the
     // post centers on the center stop: 720 + 2000 - 660/2 = 2390 tw.
     let composed = compose("hf-tab-center", true, 1);
-    assert_eq!(marker_x(&composed), 2390, "the post centers on the style's center stop");
+    assert_eq!(
+        marker_x(&composed),
+        2390,
+        "the post centers on the style's center stop"
+    );
 }
 
 #[test]
@@ -147,7 +151,11 @@ fn the_second_tab_ends_the_post_at_the_style_right_stop() {
     // stop, the second ends the post at the right stop:
     // 720 + 4000 - 660 = 4060 tw.
     let composed = compose("hf-tab-right", true, 2);
-    assert_eq!(marker_x(&composed), 4060, "the post ends at the style's right stop");
+    assert_eq!(
+        marker_x(&composed),
+        4060,
+        "the post ends at the style's right stop"
+    );
 }
 
 #[test]
@@ -156,7 +164,11 @@ fn a_tab_past_the_last_stop_advances_to_the_default_grid() {
     // declared stop each tab advances to the next default-grid
     // multiple - the post BEGINS at 720 + 4320 = 5040 tw.
     let composed = compose("hf-tab-grid", true, 3);
-    assert_eq!(marker_x(&composed), 5040, "the third tab lands on the 720 grid");
+    assert_eq!(
+        marker_x(&composed),
+        5040,
+        "the third tab lands on the 720 grid"
+    );
 }
 
 #[test]
@@ -165,7 +177,11 @@ fn a_part_tab_without_stops_reads_the_default_grid() {
     // the T30e law serves the tab from the default grid:
     // the post begins at 720 + 720 = 1440 tw.
     let composed = compose("hf-tab-nostops", false, 1);
-    assert_eq!(marker_x(&composed), 1440, "the stop-less tab reads the default grid");
+    assert_eq!(
+        marker_x(&composed),
+        1440,
+        "the stop-less tab reads the default grid"
+    );
 }
 
 #[test]
@@ -208,4 +224,3 @@ fn a_right_aligned_part_tab_line_shifts_the_whole_line() {
         "the right-aligned tab line shifts its anchored post to the filo"
     );
 }
-

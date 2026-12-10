@@ -6128,12 +6128,8 @@ fn compose_hf_lines(
                 .iter()
                 .any(|content| matches!(content, RunContent::Tab))
         });
-        let grid_tw = has_tabs.then(|| {
-            document
-                .default_tab_stop
-                .filter(|v| *v > 0)
-                .unwrap_or(709) as i32
-        });
+        let grid_tw =
+            has_tabs.then(|| document.default_tab_stop.filter(|v| *v > 0).unwrap_or(709) as i32);
         if has_tabs && resolved.tabs.is_empty() {
             let step = grid_tw.expect("has_tabs computes the grid step");
             left_stops.extend(
