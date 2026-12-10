@@ -218,8 +218,8 @@ Le cose fatte stanno nel changelog ([CHANGELOG.md](CHANGELOG.md), in inglese) - 
 
 ## Altri progetti
 
-- [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad) — un visualizzatore di log per file che non entrano nella RAM, scritto in Rust
-- [MantoFreeDisk](https://github.com/heavymanto/Manto.FreeDisk) — «Dove è finito lo spazio su disco?»: l'analizzatore di spazio disco in Rust
+- [Manto.RustPad](https://mantox.it/showcase/rustpad) — un visualizzatore di log per file che non entrano nella RAM, scritto in Rust · [codice](https://github.com/heavymanto/Manto.RustPad)
+- [MantoFreeDisk](https://mantox.it/showcase/freedisk) — «Dove è finito lo spazio su disco?»: l'analizzatore di spazio disco in Rust · [codice](https://github.com/heavymanto/Manto.FreeDisk)
 - [MantoX](https://mantox.it) — il blog, e la persona dietro tutto questo
 
 ## Licenza

@@ -217,8 +217,8 @@ The done things live in the [changelog](CHANGELOG.md) - the document list of v0.
 
 ## Other projects
 
-- [Manto.RustPad](https://github.com/heavymanto/Manto.RustPad) — a log viewer for files that don't fit in RAM, written in Rust
-- [MantoFreeDisk](https://github.com/heavymanto/Manto.FreeDisk) — "Where did my disk space go?": the Rust disk-space analyzer
+- [Manto.RustPad](https://mantox.it/showcase/rustpad) — a log viewer for files that don't fit in RAM, written in Rust · [code](https://github.com/heavymanto/Manto.RustPad)
+- [MantoFreeDisk](https://mantox.it/showcase/freedisk) — "Where did my disk space go?": the Rust disk-space analyzer · [code](https://github.com/heavymanto/Manto.FreeDisk)
 - [MantoX](https://mantox.it) — the blog, and the person behind all of this
 
 ## License
