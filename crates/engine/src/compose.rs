@@ -3604,6 +3604,11 @@ pub(crate) fn compose_document(
                         section.page.margins.left.get(),
                         &right_stops,
                         &left_stops,
+                        // G3 (law L-HFTAB): the body keeps the frozen
+                        // T18c vocabulary - no center stops, no grid
+                        // past the last stop.
+                        &[],
+                        None,
                         &segment.chunks,
                         number,
                         first_box,
@@ -6090,6 +6095,58 @@ fn compose_hf_lines(
         // T22a: the header/footer threads wrap at the full filo.
         let (filo_tw, filo_pt) = filo(section);
         let thread = thread(&resolved, filo_tw, filo_pt);
+        // G3 (batch 13, law L-HFTAB): the part's tab vocabulary - the
+        // STYLE CHAIN resolves (the Footer/Header pairs declare
+        // center+right, the L-STYLETABS cascade merges the direct
+        // stops with `clear`), and a tab past the last declared stop
+        // reads the DEFAULT grid (`defaultTabStop`, LibreOffice's
+        // 709 tw fallback - the u03/u04/u09 probes and the L4-081
+        // golden: center, right, then six 720 steps). The T30e
+        // mirror: a paragraph that declares no stop at all reads the
+        // grid as LEFT stops (u05/u06: one tab = the step, two =
+        // twice the step).
+        let right_stops: Vec<TabStop> = resolved
+            .tabs
+            .iter()
+            .filter(|stop| stop.alignment == TabAlignment::Right)
+            .copied()
+            .collect();
+        let mut left_stops: Vec<TabStop> = resolved
+            .tabs
+            .iter()
+            .filter(|stop| stop.alignment == TabAlignment::Left)
+            .copied()
+            .collect();
+        let center_stops: Vec<TabStop> = resolved
+            .tabs
+            .iter()
+            .filter(|stop| stop.alignment == TabAlignment::Center)
+            .copied()
+            .collect();
+        let has_tabs = paragraph.runs.iter().any(|run| {
+            run.content
+                .iter()
+                .any(|content| matches!(content, RunContent::Tab))
+        });
+        let grid_tw = has_tabs.then(|| {
+            document
+                .default_tab_stop
+                .filter(|v| *v > 0)
+                .unwrap_or(709) as i32
+        });
+        if has_tabs && resolved.tabs.is_empty() {
+            let step = grid_tw.expect("has_tabs computes the grid step");
+            left_stops.extend(
+                (1..)
+                    .map(|k| k * step)
+                    .take_while(|pos| *pos <= filo_tw + step)
+                    .map(|pos| TabStop {
+                        position: Twips::new(pos),
+                        alignment: TabAlignment::Left,
+                        leader: None,
+                    }),
+            );
+        }
         let rhythm_index = rhythms.len();
         rhythms.push(ParaRhythm {
             rule: line_rule(resolved.line_spacing),
@@ -6382,6 +6439,38 @@ fn compose_hf_lines(
             if segment.chunks.iter().any(|chunk| chunk.ptab.is_some()) {
                 let (flow, placed) = ptab_hf_line(&walk, &segment.chunks, table)?;
                 stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
+                continue;
+            }
+            // G3 (batch 13, law L-HFTAB): a segment carrying tabs in
+            // a part takes the tab path - the part's own stop
+            // vocabulary above (the body's T18c exclusions mirror: a
+            // ptab segment keeps its own law, note chunks never take
+            // it). Every other segment mirrors its tabs as spaces.
+            let takes_tab_path = has_tabs
+                && segment.chunks.iter().any(|chunk| chunk.tab)
+                && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
+                && segment.chunks.iter().all(|chunk| chunk.note.is_none());
+            if takes_tab_path {
+                let pairs = tab_segment(
+                    &walk,
+                    page.margins.left.get(),
+                    &right_stops,
+                    &left_stops,
+                    &center_stops,
+                    grid_tw,
+                    &segment.chunks,
+                    number,
+                    // The parts keep the T20a shape: no first-line
+                    // box (the mirror path breaks at the thread box
+                    // alone).
+                    None,
+                    thread.left_tw,
+                    thread.width_tw,
+                    table,
+                )?;
+                for (flow, placed) in pairs {
+                    stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
+                }
                 continue;
             }
             let chunks = mirror_tabs(&segment.chunks);
@@ -11713,12 +11802,22 @@ fn merge_metrics(a: LineMetrics, b: LineMetrics) -> LineMetrics {
 /// T28x-e note: the left_stops parameter joins the right ones; the
 /// eight-argument shape mirrors the frozen tab pipeline (the T28h
 /// `place_row_lines` precedent - a justified exception).
+/// G3 (batch 13, law L-HFTAB): the CENTER stops join the vocabulary
+/// (a center stop CENTERS its post on the stop - the Footer/Header
+/// style pairs' first half; sonda u01) and `grid_tw` serves a tab
+/// that passes every declared stop: the pen advances to the next
+/// DEFAULT-GRID multiple and the post BEGINS there (the T30e left
+/// semantics; sonda u03/u04 and the L4-081 golden, 18 x 720). The
+/// body and textbox call sites pass the frozen shape (no centers,
+/// no grid) - byte-identical.
 #[allow(clippy::too_many_arguments)]
 fn tab_segment(
     walk: &Walk<'_>,
     margin_left_tw: i32,
     right_stops: &[TabStop],
     left_stops: &[TabStop],
+    center_stops: &[TabStop],
+    grid_tw: Option<i32>,
     chunks: &[Chunk<'_>],
     number: usize,
     first_box: Option<&FirstLineBox>,
@@ -11969,6 +12068,47 @@ fn tab_segment(
             pen_pt = pen_pt.max(f64::from(stop_x_tw - box_left_tw) / 20.0);
             continue;
         }
+        // G3 (batch 13, law L-HFTAB): a CENTER stop centers its post
+        // on the stop (the Footer/Header style pairs' first half -
+        // sonda u01: the marker's middle sits on the stop at the
+        // tenth). No leader ink: a center leader is a declared
+        // lacuna (zero instances - the pairs declare none). The
+        // frozen body/textbox shapes pass no centers and never
+        // reach the branch.
+        let center_stop = center_stops
+            .iter()
+            .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
+            .min_by_key(|stop| stop.position.get())
+            .copied();
+        if let Some(stop) = center_stop {
+            let stop_x_tw = margin_left_tw + stop.position.get();
+            let post_start_tw = stop_x_tw - round_twips(post_width_pt / 2.0);
+            if pen_tw <= post_start_tw {
+                if let Some((shaped, line)) = &post {
+                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
+                    composed.anchors.push(LineAnchor {
+                        glyph_index: start,
+                        x_offset_tw: post_start_tw - box_left_tw,
+                    });
+                    metrics = merge_metrics(metrics, line.metrics);
+                }
+                // The pen resumes at the post's ink end.
+                pen_pt = f64::from(post_start_tw - box_left_tw) / 20.0 + post_width_pt;
+            } else {
+                // The degeneration of the right-stop law: a post that
+                // would start left of the pen glues at the pen (zero
+                // advance).
+                if let Some((shaped, line)) = &post {
+                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
+                    composed.anchors.push(LineAnchor {
+                        glyph_index: start,
+                        x_offset_tw: pen_tw - box_left_tw,
+                    });
+                    metrics = merge_metrics(metrics, line.metrics);
+                }
+            }
+            continue;
+        }
         let stop = right_stops
             .iter()
             .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
@@ -12065,6 +12205,31 @@ fn tab_segment(
                 pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
             }
             None => {
+                // G3 (batch 13, law L-HFTAB): a tab that passes every
+                // declared stop (no left, center or right stop right
+                // of the pen) reads the DEFAULT GRID - the pen
+                // advances to the next `defaultTabStop` multiple and
+                // the post BEGINS there (the T30e left semantics;
+                // sonda u03/u04 and the L4-081 golden: center, right,
+                // then six 720 steps to 12960). The frozen body and
+                // textbox shapes pass `None` and keep the
+                // degeneration below.
+                if let Some(step) = grid_tw.filter(|_| stop.is_none()) {
+                    let k = (pen_tw - margin_left_tw).div_euclid(step) + 1;
+                    let stop_x_tw = margin_left_tw + k * step;
+                    if let Some((shaped, line)) = &post {
+                        let start = push_post(composed, table, shaped, line, &post_line_runs)?;
+                        composed.anchors.push(LineAnchor {
+                            glyph_index: start,
+                            x_offset_tw: stop_x_tw - box_left_tw,
+                        });
+                        metrics = merge_metrics(metrics, line.metrics);
+                        pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0 + post_width_pt;
+                    } else {
+                        pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
+                    }
+                    continue;
+                }
                 // The zero-advance degeneration: no leader, the
                 // post glued right after the pre ink. T30e: an
                 // image post glues at the pen the same way.
@@ -12812,6 +12977,10 @@ fn compose_textbox_paragraph(
                 0,
                 &right_stops,
                 &left_stops,
+                // G3 (law L-HFTAB): the textbox keeps the frozen
+                // vocabulary (the L-TXBX-PAR law measured no centers).
+                &[],
+                None,
                 &segment.chunks,
                 number,
                 first_box.as_ref(),
