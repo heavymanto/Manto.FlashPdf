@@ -292,12 +292,29 @@ type ParsedNum = (
 /// Parse `word/numbering.xml` into the index of the defined numIds
 /// (T16b). A `w:num` without `w:abstractNumId` is dropped - its
 /// numId dangles like an undefined one.
+///
+/// G3 lotto 16 (law L-NUMSTYLELINK,
+/// `TMP\g3\numstylelink\VERBALE-PASSO0.md`): an abstractNum carrying
+/// `w:numStyleLink` defines no levels of its own - the levels, the
+/// geometry and the counter identity (`abstract_id`, the
+/// L-SHAREDCOUNTER key) come from the abstractNum reached through
+/// the numbering style's OWN numPr: `numStyleLink S` -> style S ->
+/// its numId -> that num's abstractNum (the target's `w:styleLink`
+/// is decorative, probe nsl2). ONE hop only: a target that itself
+/// carries a `w:numStyleLink` does not resolve (probe nsl8), and
+/// neither does a dangling style reference (probe nsl5) - both keep
+/// the level-less abstract and render no marker (LibreOffice falls
+/// back to its built-in default list there: declared lacuna). The
+/// numId's own `w:startOverride`/`w:lvlOverride` tables compose on
+/// top of the resolved series (probe nsl7, the real L4-088).
 pub(crate) fn parse_numberings(
     xml: &str,
     part: &str,
+    style_num_ids: &HashMap<String, u32>,
 ) -> Result<HashMap<u32, NumberingInstance>, StylesError> {
     let mut scanner = Scanner::new(xml, part);
     let mut abstracts: HashMap<u32, BTreeMap<u32, NumberingLevel>> = HashMap::new();
+    let mut links: HashMap<u32, String> = HashMap::new();
     let mut nums: Vec<ParsedNum> = Vec::new();
     loop {
         let event = scanner.next()?;
@@ -312,12 +329,15 @@ pub(crate) fn parse_numberings(
                 let id = attribute_u32(&scanner, element, "w:abstractNumId")?;
                 match id {
                     Some(id) => {
-                        let levels = if empty {
-                            BTreeMap::new()
+                        let (levels, num_style_link) = if empty {
+                            (BTreeMap::new(), None)
                         } else {
-                            parse_levels(&mut scanner)?
+                            parse_abstract_body(&mut scanner)?
                         };
                         abstracts.insert(id, levels);
+                        if let Some(style_id) = num_style_link {
+                            links.insert(id, style_id);
+                        }
                     }
                     // Without the id the block cannot be referenced:
                     // its subtree is skipped.
@@ -345,22 +365,59 @@ pub(crate) fn parse_numberings(
         }
     }
 
+    // The numId -> abstractNum map the link resolution reads (the
+    // numbering style's own numPr names a numId, not an abstract).
+    let num_abstract: HashMap<u32, u32> = nums
+        .iter()
+        .filter_map(|(num_id, abstract_id, _, _)| abstract_id.map(|a| (*num_id, a)))
+        .collect();
+
     let mut numberings = HashMap::new();
     for (num_id, abstract_id, overrides, level_overrides) in nums {
         let Some(abstract_id) = abstract_id else {
             continue; // no abstractNumId: the numId dangles
         };
+        // L-NUMSTYLELINK: one hop through the numbering style's own
+        // numPr. The unresolvable link (missing style, missing num,
+        // a target that links onward) keeps the level-less abstract
+        // - the honest no-marker outcome.
+        let (effective_abstract, base_levels) = match links.get(&abstract_id) {
+            Some(style_id) => {
+                let resolved = style_num_ids
+                    .get(style_id)
+                    .and_then(|&link_num| num_abstract.get(&link_num).copied())
+                    .filter(|target| !links.contains_key(target))
+                    .and_then(|target| {
+                        abstracts
+                            .get(&target)
+                            .cloned()
+                            .map(|levels| (target, levels))
+                    });
+                match resolved {
+                    Some(resolved) => resolved,
+                    None => (
+                        abstract_id,
+                        abstracts.get(&abstract_id).cloned().unwrap_or_default(),
+                    ),
+                }
+            }
+            None => (
+                abstract_id,
+                abstracts.get(&abstract_id).cloned().unwrap_or_default(),
+            ),
+        };
         // DOCX-NEW causa 9 (law L-LVLOVERRIDE): a `w:lvlOverride >
         // w:lvl` replaces the level integrally for THIS numId -
-        // format, text, geometry and start alike.
-        let mut levels = abstracts.get(&abstract_id).cloned().unwrap_or_default();
+        // format, text, geometry and start alike - on the RESOLVED
+        // series (probe nsl7).
+        let mut levels = base_levels;
         for (ilvl, level) in level_overrides {
             levels.insert(ilvl, level);
         }
         numberings.insert(
             num_id,
             NumberingInstance {
-                abstract_id,
+                abstract_id: effective_abstract,
                 levels,
                 start_overrides: overrides,
             },
@@ -369,16 +426,23 @@ pub(crate) fn parse_numberings(
     Ok(numberings)
 }
 
-/// The `w:lvl` children of one `w:abstractNum`, by ilvl.
-fn parse_levels(scanner: &mut Scanner<'_>) -> Result<BTreeMap<u32, NumberingLevel>, StylesError> {
+/// The body of one `w:abstractNum`: the `w:lvl` children by ilvl and
+/// the `w:numStyleLink`, when present (the decorative `w:styleLink`
+/// of the target abstracts stays unread - probe nsl2).
+fn parse_abstract_body(
+    scanner: &mut Scanner<'_>,
+) -> Result<(BTreeMap<u32, NumberingLevel>, Option<String>), StylesError> {
     let mut levels = BTreeMap::new();
+    let mut num_style_link = None;
     let depth = scanner.depth;
     loop {
         let event = scanner.next()?;
         let (empty, element) = match &event {
             Event::Start(element) => (false, element),
             Event::Empty(element) => (true, element),
-            Event::End(_) if scanner.depth < depth => return Ok(levels),
+            Event::End(_) if scanner.depth < depth => {
+                return Ok((levels, num_style_link));
+            }
             Event::Eof => return Err(scanner.xml_error()),
             _ => continue,
         };
@@ -387,6 +451,11 @@ fn parse_levels(scanner: &mut Scanner<'_>) -> Result<BTreeMap<u32, NumberingLeve
         {
             let level = parse_level(scanner, empty)?;
             levels.insert(ilvl, level);
+        } else if element.name().as_ref() == "w:numStyleLink" {
+            if let Some(style_id) = attribute(scanner, element, "w:val")? {
+                num_style_link = Some(style_id);
+            }
+            scanner.skip_content(empty)?;
         } else {
             scanner.skip_content(empty)?;
         }

@@ -370,10 +370,27 @@ impl Styles {
         // laws of R-05 par. 4.6 - the dangling suppression (T12f)
         // and the level geometry (T16b). Without the part every
         // numId dangles.
+        // G3 lotto 16 (law L-NUMSTYLELINK): the OWN numPr numId of
+        // every defined style - the link target an abstractNum's
+        // `w:numStyleLink` resolves through. The own declaration, not
+        // the basedOn merge: a numbering style carries its numId
+        // itself (the L4-088 `NumbList*` shapes have no basedOn), and
+        // a style whose numPr declares no numId is no link target.
+        let style_num_ids: HashMap<String, u32> = styles
+            .iter()
+            .filter_map(|style| {
+                style
+                    .declaration
+                    .paragraph
+                    .numbering
+                    .and_then(|numbering| numbering.num_id)
+                    .map(|num_id| (style.id.clone(), num_id))
+            })
+            .collect();
         let numberings = match pkg.numbering_part() {
             Some(part) => {
                 let xml = read_as_text(pkg, &part.name)?;
-                crate::numbering::parse_numberings(&xml, &part.name)?
+                crate::numbering::parse_numberings(&xml, &part.name, &style_num_ids)?
             }
             None => HashMap::new(),
         };

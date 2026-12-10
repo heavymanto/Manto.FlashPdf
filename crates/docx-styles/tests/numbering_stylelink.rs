@@ -158,8 +158,14 @@ fn linked_instance_counters_key_on_the_resolved_abstract() {
     // target would too. The original (level-less) abstract is NOT the
     // counter identity.
     let styles = styles_of_numbering();
-    assert_eq!(styles.numbering_instance(2).expect("numId 2").abstract_id, 10);
-    assert_eq!(styles.numbering_instance(1).expect("numId 1").abstract_id, 10);
+    assert_eq!(
+        styles.numbering_instance(2).expect("numId 2").abstract_id,
+        10
+    );
+    assert_eq!(
+        styles.numbering_instance(1).expect("numId 1").abstract_id,
+        10
+    );
 }
 
 #[test]
