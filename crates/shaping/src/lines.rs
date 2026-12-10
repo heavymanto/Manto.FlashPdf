@@ -211,9 +211,10 @@ impl ShapedText {
         let mut start = start;
         // L-EMERGCUT-SLASH: whether the line being built opens with
         // a word a space break MOVED here - the LANDED regime (the
-        // word is atomic on this line, char-fill only). The first
-        // line of the range is never landed; every other close
-        // kind lands mid-word (the HOME regime, no gate).
+        // word-piece reads the same K_PUNCT_PREFIX_CHARS gate as a
+        // mid-line word; below the gate the landed line char-fills).
+        // The first line of the range is never landed; every other
+        // close kind lands mid-word (the HOME regime, no gate).
         let mut landed = false;
 
         while start < total {
@@ -327,30 +328,31 @@ impl ShapedText {
                     // word opens the line or spans its start (a
                     // char-fill continuation) - no gate, the
                     // rightmost fitting opportunity wins, space
-                    // breaks included (probe Q2). LANDED: the same
-                    // word-start shape, but the line opened because
-                    // a space break moved the word here - the word
-                    // is ATOMIC on this line (char-fill only;
-                    // refusals measured up to 0.945 of the thread),
-                    // and the char-fill continuation re-arms HOME.
-                    // PREFIX: the word starts after the line's start
-                    // - the break is eligible only when the
-                    // word-piece counts at least
+                    // breaks included (probe Q2; Ccont45: a
+                    // 47-character piece taken on a continuation).
+                    // LANDED and PREFIX read the SAME character
+                    // gate: the word-piece must count at least
                     // K_PUNCT_PREFIX_CHARS characters (the 65/66
-                    // razor, in characters), otherwise the word
-                    // moves whole.
+                    // razor, in characters). Below the gate the
+                    // word moves whole (probe P2/D3L2: landed
+                    // refusals at 21 characters); above it the
+                    // moved word divides on the line it lands on
+                    // (the golden L4-093: a moved 82-character URL
+                    // piece breaks at the last slash) and a
+                    // mid-line word divides the line it overflows
+                    // (probe Q2). Errata of the first reading: the
+                    // landed regime is NOT atomic - the measured
+                    // landed refusals never reached the gate.
                     let word_start = self.text[..opportunity.pos]
                         .rfind(' ')
                         .map(|index| index + 1)
                         .unwrap_or(0);
-                    if word_start <= start_byte {
-                        if landed {
+                    if word_start > start_byte || landed {
+                        if self.text[word_start..opportunity.pos].chars().count()
+                            < K_PUNCT_PREFIX_CHARS
+                        {
                             continue;
                         }
-                    } else if self.text[word_start..opportunity.pos].chars().count()
-                        < K_PUNCT_PREFIX_CHARS
-                    {
-                        continue;
                     }
                     chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation, false));
                     break;
