@@ -93,8 +93,10 @@ impl Theme {
         bidi_lang: Option<String>,
     ) -> Result<Theme, StylesError> {
         let mut scanner = Scanner::new(xml, part);
-        let mut theme = Theme::default();
-        theme.bidi_lang = bidi_lang;
+        let mut theme = Theme {
+            bidi_lang,
+            ..Theme::default()
+        };
         loop {
             let event = scanner.next()?;
             let empty = matches!(event, Event::Empty(_));
