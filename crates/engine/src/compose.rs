@@ -6451,7 +6451,7 @@ fn compose_hf_lines(
                 && !segment.chunks.iter().any(|chunk| chunk.ptab.is_some())
                 && segment.chunks.iter().all(|chunk| chunk.note.is_none());
             if takes_tab_path {
-                let mut pairs = tab_segment(
+                let pairs = tab_segment(
                     &walk,
                     page.margins.left.get(),
                     &right_stops,
@@ -6471,32 +6471,14 @@ fn compose_hf_lines(
                 // G3 (law L-HFTAB, the jc clause - sonda4 v01/v03/v06
                 // and the L4-076 regression): a `w:jc` shift moves
                 // the WHOLE tab line of a part, the anchored posts
-                // included - LibreOffice right-aligns the line to the
-                // filo past the grid ink. The placement law skips the
-                // shift for the anchored spans (the frozen body
-                // shape), so the shift joins the anchor offsets here,
-                // the same `round_twips` of the pre's own placement,
-                // each anchored line reading its own slack. The
-                // parts' tab carriers are `jc=left` (pStyle
-                // Footer/Header) except L4-076's grid footer.
-                let box_pt = f64::from(thread.width_tw) / 20.0;
-                for (_, placed) in &mut pairs {
-                    if placed.anchors.is_empty() {
-                        continue;
-                    }
-                    let slack_pt = box_pt - placed.width_pt;
-                    let shift_pt = match walk.alignment {
-                        Alignment::Right => slack_pt,
-                        Alignment::Center => slack_pt / 2.0,
-                        _ => 0.0,
-                    };
-                    if shift_pt != 0.0 {
-                        let shift_tw = round_twips(shift_pt);
-                        for anchor in &mut placed.anchors {
-                            anchor.x_offset_tw += shift_tw;
-                        }
-                    }
-                }
+                // included. The shift lives in the placement
+                // (`place_line_legacy` reads `line_x_tw` for the
+                // anchored spans too - zero when `jc=left`, the
+                // frozen body shape), NOT here: inflating the anchor
+                // offsets double-counts the shift for the post's
+                // later runs (the L4-076 PAGE number flew off the
+                // page - a post is multi-run when it carries a
+                // field).
                 for (flow, placed) in pairs {
                     stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                 }

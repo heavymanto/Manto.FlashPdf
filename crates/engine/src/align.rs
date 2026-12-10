@@ -1061,8 +1061,16 @@ fn place_line_legacy(line: &ComposedLine, box_left_tw: i32, box_width_tw: i32) -
         if let Some(anchor) = anchor {
             cursor_pt = f64::from(anchor.x_offset_tw) / 20.0;
         }
+        // G3 (law L-HFTAB, the jc clause): an anchored span reads
+        // the SHIFTED line origin too - a `w:jc` center/right line
+        // moves its tab posts with the whole line (sonda4
+        // v01/v03/v06, the L4-076 footer). `line_x_tw` equals
+        // `box_left_tw` whenever the shift is zero (left and
+        // justified lines - the frozen T18c shape, byte-identical),
+        // and the post's later runs stay contiguous: they flow from
+        // the cursor the anchor set.
         let span_x_tw = if let Some(anchor) = anchor {
-            box_left_tw + anchor.x_offset_tw
+            line_x_tw + anchor.x_offset_tw
         } else {
             line_x_tw + round_twips(cursor_pt)
         };
