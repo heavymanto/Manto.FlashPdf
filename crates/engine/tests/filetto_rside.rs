@@ -262,7 +262,9 @@ fn compose(tag: &str, body: &str, mode: Option<u32>) -> Composed {
 
 /// The first cell paragraph's line count (the wrap decision).
 fn cell_lines(composed: &Composed) -> usize {
-    composed.tables[0].rows[0].cells[0].paragraphs[0].lines.len()
+    composed.tables[0].rows[0].cells[0].paragraphs[0]
+        .lines
+        .len()
 }
 
 /// The page's leftmost placed run x (the fixtures carry no body

@@ -1929,6 +1929,11 @@ fn side_border_tw(border: &Option<docx_model::Border>) -> i32 {
     }
 }
 
+/// G3 (law L-FILETTO-RSIDE): the constant of the mode-15 wrap-room
+/// floor, `max(cm_l + cm_r, f_l/2 + 5)` - the `+ 5` measured at two
+/// left filetti (herm10: sz-4 floors at 10, sz-16 at 25).
+const FILETTO_RSIDE_FLOOR_TW: i32 = 5;
+
 /// The shared-edge conflict (T28k law L2): the thicker VISIBLE
 /// resolution wins, order irrelevant; a `nil` or absent side never
 /// wins; two non-visible resolutions draw nothing.
@@ -7340,6 +7345,35 @@ fn compose_table<'w>(
                         let filetto = side_border_tw(&borders.left);
                         filetto.max(filetto / 2 + cell_margins.left.get())
                     },
+                    // G3 (law L-FILETTO-RSIDE, verbale
+                    // `TMP\g3\filetto-r\` - the herm10/herm11
+                    // space-threshold matrix, the declared lacuna
+                    // n.1 of the TBLIND verbale closed): the mode-15
+                    // wrap room is
+                    // `grid - ind - max(cm_l + cm_r, f_l/2 + 5)` -
+                    // the LEFT pad shifts the pen but does NOT
+                    // narrow the room, so the effective right pad is
+                    // `max(cm_l + cm_r, f_l/2 + 5) - left_pad`
+                    // (NEGATIVE under a fat left filetto with small
+                    // cellMar: the room may extend past the border
+                    // box, herm10 l16). At sz-4 the release is the
+                    // carriers' `cm_r - 5` (the m40-bisect
+                    // regressions L2-047/L3-066). The room is
+                    // f_r-INVARIANT (herm11); legacy mode and floats
+                    // keep `cm_r` (the m14 rows measure our current
+                    // arithmetic exactly; herm5).
+                    if legacy_cellmar
+                        || floating.is_some()
+                        || (table.props.floating.is_some() && host.is_none())
+                    {
+                        cell_margins.right.get()
+                    } else {
+                        let filetto = side_border_tw(&borders.left);
+                        let left_pad = filetto.max(filetto / 2 + cell_margins.left.get());
+                        (cell_margins.left.get() + cell_margins.right.get())
+                            .max(filetto / 2 + FILETTO_RSIDE_FLOOR_TW)
+                            - left_pad
+                    },
                     left_offset_tw,
                     page_right_rel,
                 )?;
@@ -7679,11 +7713,15 @@ fn compose_cell_blocks(
     margins: docx_styles::CellMargins,
     // G3 (law L-FILETTO-INSET): the effective LEFT padding of the
     // content box - the caller resolves it (`cm` in legacy mode and
-    // for floats, `max(f, f/2 + cm)` from mode 15 on in-flow). The
-    // box narrows from the LEFT only: the right edge keeps the
-    // unified-law position (the right-side padding is an unmeasured
-    // lacuna, the herm4 matrix measured the left alone).
+    // for floats, `max(f, f/2 + cm)` from mode 15 on in-flow).
     left_pad_tw: i32,
+    // G3 (law L-FILETTO-RSIDE): the effective RIGHT padding of the
+    // wrap room - `cm` in legacy mode and for floats; from mode 15
+    // on in-flow `max(cm_l + cm_r, f_l/2 + 5) - left_pad` (the left
+    // pad shifts the pen without narrowing the room, herm10/herm11 -
+    // a fat left filetto with small cellMar drives it NEGATIVE: the
+    // room then extends past the border box, as measured).
+    right_pad_tw: i32,
     host_left_offset: i32,
     page_right_rel: i32,
 ) -> Result<(Vec<ComposedCellParagraph>, Vec<layout::CellBlock>), EngineError> {
@@ -7692,7 +7730,7 @@ fn compose_cell_blocks(
     // the corpus chain carries exactly 0/108/0/108, so the bytes
     // there do not move).
     let box_left_tw = start_tw + left_pad_tw;
-    let box_width_tw = (width_tw - left_pad_tw - margins.right.get()).max(0);
+    let box_width_tw = (width_tw - left_pad_tw - right_pad_tw).max(0);
     let width_pt = box_width_tw as f64 / 20.0;
     let mut paragraphs = Vec::new();
     let mut blocks = Vec::new();
