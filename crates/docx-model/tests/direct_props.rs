@@ -154,6 +154,32 @@ fn paragraph_widow_control_explicit_off() {
 }
 
 #[test]
+fn paragraph_page_break_before_explicit_off_is_a_value() {
+    // L-PBB-DIRECT (G3 batch 15, `TMP\g3\diag-c8\verbale.md`
+    // par. 1): an explicit off is a value, distinct from absence -
+    // the direct `w:val="0"` Word writes on the first part after
+    // the document start must survive the vocabulary to suppress a
+    // style-declared break (the L4-105 "Index" shape). A plain
+    // `bool` flattens it into "absent" and the cascade's OR merge
+    // lets the style's on win.
+    let document = parse_body(r#"<w:p><w:pPr><w:pageBreakBefore w:val="0"/></w:pPr></w:p>"#);
+    assert_eq!(
+        paragraph(&document, 0).props.page_break_before,
+        Some(false)
+    );
+}
+
+#[test]
+fn paragraph_page_break_before_on_and_absent() {
+    // Pins of the vocabulary's other two states (the same contract
+    // as `w:widowControl`, R-01 par. 4.5).
+    let on = parse_body(r#"<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>"#);
+    assert_eq!(paragraph(&on, 0).props.page_break_before, Some(true));
+    let absent = parse_body(r#"<w:p/>"#);
+    assert_eq!(paragraph(&absent, 0).props.page_break_before, None);
+}
+
+#[test]
 fn paragraph_autospacing_attributes() {
     // ERRATA L-LISTSPACING (`TMP\g3\lsp-errata\verbale-passo0.md`):
     // the autospacing attributes of `w:spacing` enter the vocabulary

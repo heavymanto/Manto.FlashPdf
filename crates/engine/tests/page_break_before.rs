@@ -51,6 +51,9 @@ fn styles() -> String {
             r#"<w:style w:type="paragraph" w:styleId="BreakBefore">"#,
             r#"<w:name w:val="Break Before"/><w:basedOn w:val="Normal"/>"#,
             r#"<w:pPr><w:pageBreakBefore/></w:pPr></w:style>"#,
+            r#"<w:style w:type="paragraph" w:styleId="BreakOff">"#,
+            r#"<w:name w:val="Break Off"/><w:basedOn w:val="Normal"/>"#,
+            r#"<w:pPr><w:pageBreakBefore w:val="0"/></w:pPr></w:style>"#,
             r#"</w:styles>"#,
         ),
         support::W_NS
@@ -132,4 +135,92 @@ fn style_declared_page_break_before_opens_a_new_page() {
         pages[0].lines[0].baseline_tw.get(),
         "page 2 anchors at the plain text-top baseline"
     );
+}
+
+// -------------------------------------------------------------------------
+// G3 batch 15, law L-PBB-DIRECT (`TMP\g3\diag-c8\verbale.md` par. 1,
+// probes in `TMP\g3\wt-pbb-direct\passo0.txt`): the DIRECT
+// `w:pageBreakBefore w:val="0"` override must suppress a break the
+// STYLE chain declares on (the L4-105 "Index" shape - the whole
+// 92-entry TOC shifts one page without it), and the law is
+// bidirectional: a direct `w:val="1"` wins against a style that
+// declares off (probeB), a style-declared off keeps the paragraph
+// on the page when nothing overrides it (probeC).
+// -------------------------------------------------------------------------
+
+/// Compose a body of N one-line paragraphs, each with the given raw
+/// `w:pPr` inner XML (the verbale's RED shape: several styled
+/// paragraphs, one carrying the override).
+fn compose_paras(dir: &TempDir, pprr: &[&str]) -> engine::Composed {
+    write_probe_font(dir);
+    let body: String = ["First", "Second", "Third", "Fourth"]
+        .iter()
+        .zip(pprr)
+        .map(|(text, ppr)| para(ppr, text))
+        .collect();
+    let docx = dir.write(
+        "input.docx",
+        &docx_bytes(
+            &DocxSpec::a4(&[])
+                .with_extra_body(&body)
+                .with_styles(&styles()),
+        ),
+    );
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(dir),
+    })
+    .expect("the hermetic engine builds");
+    engine.compose(&docx).expect("the fixture composes")
+}
+
+#[test]
+fn direct_off_suppresses_the_style_declared_break() {
+    // The L4-105 law, end to end: the style declares the break, the
+    // paragraph's own pPr carries the explicit OFF - the paragraph
+    // must STAY on the same page (today the direct off is flattened
+    // into "absent" and the style's break wins: 2 pages).
+    let dir = TempDir::new("pbb-direct-off");
+    let composed = compose_paras(
+        &dir,
+        &[r#""#, r#"<w:pStyle w:val="BreakBefore"/><w:pageBreakBefore w:val="0"/>"#],
+    );
+    let pages = &composed.document.pages;
+    assert_eq!(pages.len(), 1, "the direct OFF suppresses the style's break");
+    assert_eq!(pages[0].lines.len(), 2, "both paragraphs stay on page 1");
+}
+
+#[test]
+fn direct_on_beats_the_declared_style_off() {
+    // probeB (bidirectional pin): the style declares OFF, the
+    // direct `w:val="1"` turns it back on.
+    let dir = TempDir::new("pbb-direct-on");
+    let composed = compose_paras(
+        &dir,
+        &[r#""#, r#"<w:pStyle w:val="BreakOff"/><w:pageBreakBefore w:val="1"/>"#],
+    );
+    let pages = &composed.document.pages;
+    assert_eq!(pages.len(), 2, "the direct ON wins against the style off");
+    assert_eq!(pages[0].lines.len(), 1);
+    assert_eq!(pages[1].lines.len(), 1);
+}
+
+#[test]
+fn the_override_is_paragraph_local() {
+    // The verbale's three-paragraph shape: AAA opens the document
+    // (style break inert at the top), BBB carries the OFF override
+    // (same page as AAA), CCC only references the style (the break
+    // applies there). Two pages, the second holds CCC alone.
+    let dir = TempDir::new("pbb-local");
+    let composed = compose_paras(
+        &dir,
+        &[
+            r#"<w:pStyle w:val="BreakBefore"/>"#,
+            r#"<w:pStyle w:val="BreakBefore"/><w:pageBreakBefore w:val="0"/>"#,
+            r#"<w:pStyle w:val="BreakBefore"/>"#,
+        ],
+    );
+    let pages = &composed.document.pages;
+    assert_eq!(pages.len(), 2, "BBB stays with AAA, CCC opens page 2");
+    assert_eq!(pages[0].lines.len(), 2, "AAA and BBB share page 1");
+    assert_eq!(pages[1].lines.len(), 1, "CCC is alone on page 2");
 }
