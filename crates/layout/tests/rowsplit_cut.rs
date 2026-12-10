@@ -276,7 +276,12 @@ fn an_empty_cell_row_with_a_geometric_failure_still_cuts() {
     let fragment = &pages[0].tables[0].rows[10];
     assert_eq!(
         tuples(fragment),
-        vec![(0, 0, 0, 4310), (0, 0, 1, 4610), (1, 0, 0, 4310), (2, 0, 0, 4310)],
+        vec![
+            (0, 0, 0, 4310),
+            (0, 0, 1, 4610),
+            (1, 0, 0, 4310),
+            (2, 0, 0, 4310)
+        ],
         "the geometric failure cuts: every cell keeps its fitting lines"
     );
     let cont = &pages[1].tables[0].rows[0];
