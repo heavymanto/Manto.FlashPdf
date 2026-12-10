@@ -344,11 +344,24 @@ impl ShapedText {
 
     /// Whether the glyph at `index` is a plain U+0020 space (the
     /// L-SPACERUN-HANG retreat; the NBSP and every other whitespace
-    /// are not plain spaces and never hang).
+    /// are not plain spaces and never hang). L1-007 errata: the
+    /// classification reads the glyph's COVERING byte range - a
+    /// non-empty range that is all U+0020, the same predicate as
+    /// the T28t tracking fold in `shape.rs`. A combining mark fused
+    /// into a space's cluster (rustybuzz cluster level 1) inherits
+    /// the space's byte_start but its coverage spans the mark's
+    /// bytes too: it is not a space and never hangs, so its ink
+    /// survives the retreat (the reference closes the line after
+    /// the mark and hangs only the spaces that follow it). The
+    /// space of the merged cluster carries an empty range (the
+    /// mark's glyph closes it) - unreachable in practice, the
+    /// retreat always stops at the mark first.
     fn is_space_glyph(&self, index: usize) -> bool {
         let glyph = &self.glyphs[index];
-        self.text.is_char_boundary(glyph.byte_start)
-            && self.text[glyph.byte_start..].starts_with(' ')
+        glyph.byte_start < glyph.byte_end
+            && self.text.as_bytes()[glyph.byte_start..glyph.byte_end]
+                .iter()
+                .all(|&b| b == b' ')
     }
 
     /// The natural advance of every space glyph in `[start, end)`
