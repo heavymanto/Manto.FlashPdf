@@ -102,12 +102,18 @@ fn prefix_short_piece_moves_the_word_and_lands_atomic() {
     let text = format!("M aaaa/{}", "d".repeat(10));
     let lines = break_uniform(&text, 12.0);
     let got = projection(&lines);
-    assert_eq!(got[0], ("M".to_string(), BreakKind::Space),
-               "the PREFIX gate refuses the short piece");
+    assert_eq!(
+        got[0],
+        ("M".to_string(), BreakKind::Space),
+        "the PREFIX gate refuses the short piece"
+    );
     // The LANDED line is atomic: the char-fill crosses the slash
     // (12 glyphs: "aaaa/" + 7 d) instead of breaking at it.
-    assert_eq!(got[1], (format!("aaaa/{}", "d".repeat(7)), BreakKind::EmergencyCut),
-               "the landed word char-fills, never divides");
+    assert_eq!(
+        got[1],
+        (format!("aaaa/{}", "d".repeat(7)), BreakKind::EmergencyCut),
+        "the landed word char-fills, never divides"
+    );
     assert_eq!(got[2], ("ddd".to_string(), BreakKind::ParagraphEnd));
     assert_eq!(got.len(), 3, "the whole projection: {got:?}");
 }
@@ -127,8 +133,11 @@ fn prefix_66_char_piece_beats_the_fitting_space() {
     let text = format!("M {}/{}", "a".repeat(65), "b".repeat(20));
     let lines = break_uniform(&text, 70.0);
     let got = projection(&lines);
-    assert_eq!(got[0], (format!("M {}/", "a".repeat(65)), BreakKind::Punctuation),
-               "the 66-char piece takes the mark over the fitting space");
+    assert_eq!(
+        got[0],
+        (format!("M {}/", "a".repeat(65)), BreakKind::Punctuation),
+        "the 66-char piece takes the mark over the fitting space"
+    );
     assert_eq!(got[1], ("b".repeat(20), BreakKind::ParagraphEnd));
     assert_eq!(got.len(), 2);
 }
@@ -143,12 +152,18 @@ fn prefix_65_char_piece_moves_the_word() {
     let text = format!("M {}/{}", "a".repeat(64), "b".repeat(20));
     let lines = break_uniform(&text, 70.0);
     let got = projection(&lines);
-    assert_eq!(got[0], ("M".to_string(), BreakKind::Space),
-               "one character short of the gate, the word moves");
+    assert_eq!(
+        got[0],
+        ("M".to_string(), BreakKind::Space),
+        "one character short of the gate, the word moves"
+    );
     // The landed remainder is atomic: char-fill, not the slash.
     let landed = &got[1];
-    assert_eq!(landed.1, BreakKind::EmergencyCut,
-               "the landed line char-fills: {landed:?}");
+    assert_eq!(
+        landed.1,
+        BreakKind::EmergencyCut,
+        "the landed line char-fills: {landed:?}"
+    );
 }
 
 /// L-EMERGCUT-SLASH, the re-arm (probe MOVED2): the landed word
@@ -167,10 +182,16 @@ fn landed_char_fill_rearms_on_continuation() {
     let lines = break_uniform(&text, 8.0);
     let got = projection(&lines);
     assert_eq!(got[0], ("M".to_string(), BreakKind::Space));
-    assert_eq!(got[1], (format!("aaa/{}", "b".repeat(4)), BreakKind::EmergencyCut),
-               "the landed word char-fills whole");
-    assert_eq!(got[2], ("bbb/".to_string(), BreakKind::Punctuation),
-               "the continuation re-arms the slash: {got:?}");
+    assert_eq!(
+        got[1],
+        (format!("aaa/{}", "b".repeat(4)), BreakKind::EmergencyCut),
+        "the landed word char-fills whole"
+    );
+    assert_eq!(
+        got[2],
+        ("bbb/".to_string(), BreakKind::Punctuation),
+        "the continuation re-arms the slash: {got:?}"
+    );
 }
 
 /// L-EMERGCUT-SLASH, the HOME regime has no gate (probe p1 of
