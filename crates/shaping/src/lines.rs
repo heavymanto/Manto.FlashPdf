@@ -347,12 +347,11 @@ impl ShapedText {
                         .rfind(' ')
                         .map(|index| index + 1)
                         .unwrap_or(0);
-                    if word_start > start_byte || landed {
-                        if self.text[word_start..opportunity.pos].chars().count()
+                    if (word_start > start_byte || landed)
+                        && self.text[word_start..opportunity.pos].chars().count()
                             < K_PUNCT_PREFIX_CHARS
-                        {
-                            continue;
-                        }
+                    {
+                        continue;
                     }
                     chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation, false));
                     break;

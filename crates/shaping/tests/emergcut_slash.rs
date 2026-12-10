@@ -189,10 +189,16 @@ fn landed_word_divides_when_the_piece_reaches_the_gate() {
     let text = format!("M {}/{}", "a".repeat(70), "b".repeat(60));
     let lines = break_uniform(&text, 72.5);
     let got = projection(&lines);
-    assert_eq!(got[0], ("M".to_string(), BreakKind::Space),
-               "the piece does not fit the layout line, the word moves");
-    assert_eq!(got[1], (format!("{}/", "a".repeat(70)), BreakKind::Punctuation),
-               "the landed word divides above the gate: {got:?}");
+    assert_eq!(
+        got[0],
+        ("M".to_string(), BreakKind::Space),
+        "the piece does not fit the layout line, the word moves"
+    );
+    assert_eq!(
+        got[1],
+        (format!("{}/", "a".repeat(70)), BreakKind::Punctuation),
+        "the landed word divides above the gate: {got:?}"
+    );
     assert_eq!(got[2], ("b".repeat(60), BreakKind::ParagraphEnd));
     assert_eq!(got.len(), 3);
 }
