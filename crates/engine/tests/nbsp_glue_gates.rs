@@ -119,8 +119,13 @@ const MODE_14: &str = concat!(
     r#"</w:compat></w:settings>"#,
 );
 
-fn compose(dir: &TempDir, body: &str, settings: Option<&str>, justified: bool,
-           math: bool) -> engine::Composed {
+fn compose(
+    dir: &TempDir,
+    body: &str,
+    settings: Option<&str>,
+    justified: bool,
+    math: bool,
+) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&probe_face()));
     if math {
         dir.write("LiberationSerif-Italic.ttf", &ttf(&FaceSpec::math_italic()));
@@ -195,6 +200,6 @@ fn math_zone_after_the_tail_disables_the_glue() {
     // "return\u{a0} " + the grafted zone: ONE line (the tail inline,
     // the zone rides the same line per T29c).
     assert_eq!(lines.len(), 1, "the tail is mid-paragraph: no ghost");
-    assert_eq!(glyph_count(&lines[0]), 7, "\"return\" + NBSP + SP inline");
+    assert_eq!(glyph_count(&lines[0]), 8, "\"return\" + NBSP + SP inline");
     assert_eq!(lines[0].math.len(), 1, "the zone rides the line");
 }

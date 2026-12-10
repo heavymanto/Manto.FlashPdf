@@ -35,4 +35,5 @@ pub use shape::Shaper;
 pub use types::{
     BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_COMPRESSION, K_JUSTIFY_ELLIPSIS_CLIFF,
     K_JUSTIFY_MID_STRETCH, Line, LineMetrics, LineRule, ShapeRun, ShapedText, ShapingError,
+    TailGlue,
 };

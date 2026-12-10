@@ -268,9 +268,7 @@ fn ghost_line_carries_the_run_metrics() {
 #[test]
 fn justified_breaks_but_renders_the_tail_inline() {
     let shaped = shape_one("The quick brown fox.\u{a0} ");
-    let lines = shaped.break_lines_tail_glue_with(
-        200.0, 200.0, 0.0, TailGlue::BreakOnly,
-    );
+    let lines = shaped.break_lines_tail_glue_with(200.0, 200.0, 0.0, TailGlue::BreakOnly);
     assert_eq!(
         texts(&lines),
         vec!["The quick brown", "fox.\u{a0} "],

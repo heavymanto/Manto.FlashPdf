@@ -2457,6 +2457,9 @@ pub(crate) fn compose_document(
     // wrapped anchor is open). A new section or a non-paragraph
     // block closes it - the flow cursor only walks paragraphs.
     let mut wrap_bands: Option<WrapBands>;
+    // L-NBSPGLUE (re-diagnosis): the document's compatibility-mode
+    // gate - shared by the body walk, the tables and the note flows.
+    let glue_modern = document.compatibility_mode.is_none_or(|mode| mode >= 15);
 
     for (section_index, section) in document.sections.iter().enumerate() {
         // N2-1 stage B: the region never crosses a section (the
@@ -2547,6 +2550,7 @@ pub(crate) fn compose_document(
                         // numbers - their cell references render.
                         Some(&note_numbers),
                         legacy_cellmar,
+                        glue_modern,
                         &mut tables,
                         &mut cell_math,
                         &mut cell_images,
@@ -2727,6 +2731,8 @@ pub(crate) fn compose_document(
                     && document.compatibility_mode.is_some_and(|mode| mode >= 15),
                 cond_run: Default::default(),
                 dark_cell: false,
+                // L-NBSPGLUE (re-diagnosis): the document's mode gate.
+                glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
             };
 
             // T16c/T28i: the numbering of this paragraph - the
@@ -3049,7 +3055,20 @@ pub(crate) fn compose_document(
             // segment was an image that pushed its own line - the
             // space-only runs the image paragraph trails are inert.
             let mut after_image_line = false;
+            // L-NBSPGLUE (re-diagnosis): whether the paragraph's flow
+            // truly ends on a plain text segment - the tail machine
+            // may fire only there (a math zone, an image or an empty
+            // trailing unit after the whitespace makes it
+            // mid-paragraph: the convergent ordinary law owns it, the
+            // L6-236 census artifact).
+            let glue_final = segment_list.last().is_some_and(|segment| {
+                !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
+            });
             for (number, segment) in segment_list.iter().enumerate() {
+                // L-NBSPGLUE: this segment is the paragraph's final
+                // flow content (the loop-level flag plus the
+                // position).
+                let seg_final = glue_final && number + 1 == segment_list.len();
                 // T29c: a unit a hard break opened starts a fresh
                 // line - no inline graft may cross it.
                 if segment.after_line_break || segment.after_page_break {
@@ -3097,6 +3116,7 @@ pub(crate) fn compose_document(
                             &mut images,
                             &mut fallback_reasons,
                             legacy_cellmar,
+                            glue_modern,
                             document.default_tab_stop,
                         )?;
                         // C3b (G3): the walk pushes the lines and
@@ -3658,8 +3678,14 @@ pub(crate) fn compose_document(
                             width_tw: round_twips(synthetic_width_pt),
                             width_pt: synthetic_width_pt,
                         };
-                        let mut grafted =
-                            compose_segment(&walk, &mirrored, 0, Some(&synthetic), &mut table)?;
+                        let mut grafted = compose_segment(
+                            &walk,
+                            &mirrored,
+                            0,
+                            Some(&synthetic),
+                            &mut table,
+                            seg_final,
+                        )?;
                         // The merged-budget acceptance: only a
                         // SINGLE-LINE post closes through the budget
                         // (a wrapped post leaves the merged line
@@ -3684,8 +3710,14 @@ pub(crate) fn compose_document(
                                 width_tw: round_twips(remaining_pt),
                                 width_pt: remaining_pt,
                             };
-                            grafted =
-                                compose_segment(&walk, &mirrored, 0, Some(&natural), &mut table)?;
+                            grafted = compose_segment(
+                                &walk,
+                                &mirrored,
+                                0,
+                                Some(&natural),
+                                &mut table,
+                                seg_final,
+                            )?;
                         }
                         let first_fits = merged_compressed
                             || grafted.first().is_some_and(|(_, placed)| {
@@ -3757,8 +3789,9 @@ pub(crate) fn compose_document(
                             // The first line does not fit the room
                             // after the zone: re-break at the full
                             // width, the post starts its own line.
-                            grafted =
-                                compose_segment(&walk, &mirrored, number, first_box, &mut table)?;
+                            grafted = compose_segment(
+                                &walk, &mirrored, number, first_box, &mut table, seg_final,
+                            )?;
                             // T29c v2: the post's lines follow the
                             // graft line - it is mid-paragraph and
                             // justifies around the zone.
@@ -3771,10 +3804,10 @@ pub(crate) fn compose_document(
                         // N2-1 stage B (law L-W4): the band driver
                         // owns the plain text of a wrapped region.
                         compose_segment_bands(
-                            &walk, &mirrored, number, first_box, bands, &mut table,
+                            &walk, &mirrored, number, first_box, bands, &mut table, seg_final,
                         )?
                     } else {
-                        compose_segment(&walk, &mirrored, number, first_box, &mut table)?
+                        compose_segment(&walk, &mirrored, number, first_box, &mut table, seg_final)?
                     }
                 };
                 if segment.closes_page
@@ -3957,6 +3990,7 @@ pub(crate) fn compose_document(
             &mut lines,
             &mut style_keys,
             &mut fallback_reasons,
+            glue_modern,
         )?);
     }
     let mut endnote_flows: Vec<NoteFlow> = Vec::with_capacity(endnote_drafts.len());
@@ -3973,6 +4007,7 @@ pub(crate) fn compose_document(
             &mut lines,
             &mut style_keys,
             &mut fallback_reasons,
+            glue_modern,
         )?);
     }
 
@@ -5068,6 +5103,10 @@ fn compose_note_flow(
     lines: &mut Vec<Vec<ComposedLine>>,
     style_keys: &mut HashMap<Option<String>, u32>,
     fallback_reasons: &mut Vec<FallbackReason>,
+    // L-NBSPGLUE (re-diagnosis): the document's compatibility-mode
+    // gate, threaded from the body walk (the notes share the
+    // document's mode).
+    glue_modern: bool,
 ) -> Result<NoteFlow, EngineError> {
     let location = format!("{kind_name}s[{}]", draft.id);
     for original in draft.paragraphs {
@@ -5124,6 +5163,7 @@ fn compose_note_flow(
             justify_compression: false,
             cond_run: Default::default(),
             dark_cell: false,
+            glue_modern,
         };
 
         let mut flow_lines: Vec<LineFlow> = Vec::new();
@@ -5134,15 +5174,29 @@ fn compose_note_flow(
         // when nothing remains.
         let segment_list = segments_with(&cloned, None, None, false);
         let kept = segments_without_math(&segment_list);
+        // L-NBSPGLUE: the note's flow ends on a plain text segment
+        // (the `kept` view drops the zones - a note paragraph ending
+        // with a zone keeps its honest reason, so the tail before it
+        // is never final there).
+        let glue_final = kept
+            .last()
+            .is_some_and(|segment| !segment.chunks.is_empty());
         if kept.is_empty() {
-            let pairs = compose_segment(&walk, &[], 0, None, table)?;
+            let pairs = compose_segment(&walk, &[], 0, None, table, false)?;
             for (flow_line, placed) in pairs {
                 flow_lines.push(flow_line);
                 placed_lines.push(placed);
             }
         }
-        for segment in kept {
-            let pairs = compose_segment(&walk, &mirror_tabs(&segment.chunks), 0, None, table)?;
+        for (number, segment) in kept.iter().enumerate() {
+            let pairs = compose_segment(
+                &walk,
+                &mirror_tabs(&segment.chunks),
+                0,
+                None,
+                table,
+                glue_final && number + 1 == kept.len(),
+            )?;
             for (flow_line, placed) in pairs {
                 flow_lines.push(flow_line);
                 placed_lines.push(placed);
@@ -5943,6 +5997,9 @@ fn compose_hf_lines(
                     // G3 (L-TBLIND-UNIFIED): the same document mode
                     // gates the part tables' border law.
                     document.compatibility_mode.is_none_or(|mode| mode <= 14),
+                    // L-NBSPGLUE (re-diagnosis): and the same mode
+                    // gates the cell paragraphs' tail machine.
+                    document.compatibility_mode.is_none_or(|mode| mode >= 15),
                     &mut part_tables,
                     &mut cell_math,
                     &mut cell_images,
@@ -6060,6 +6117,9 @@ fn compose_hf_lines(
             justify_compression: false,
             cond_run: Default::default(),
             dark_cell: false,
+            // L-NBSPGLUE (re-diagnosis): the part's paragraphs share
+            // the document's compatibility-mode gate.
+            glue_modern: document.compatibility_mode.is_none_or(|mode| mode >= 15),
         };
 
         // T27b: a math zone in a part does not compose (the T27a
@@ -6069,6 +6129,13 @@ fn compose_hf_lines(
         // remains.
         let segment_list = segments_with(paragraph, values, None, false);
         let kept = segments_without_math(&segment_list);
+        // L-NBSPGLUE (re-diagnosis): the part's flow ends on a plain
+        // text segment of the `kept` view (a zone drops out with its
+        // honest reason - declared lacuna, zero instances in the
+        // parts).
+        let glue_final = kept
+            .last()
+            .is_some_and(|segment| !segment.chunks.is_empty());
         if kept.is_empty() {
             let (flow, placed) = walk.pilcrow(table)?;
             stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
@@ -6110,6 +6177,9 @@ fn compose_hf_lines(
                         // G3 (law L-TBLIND-UNIFIED): the part's
                         // textbox tables follow the document's gate.
                         document.compatibility_mode.is_none_or(|mode| mode <= 14),
+                        // L-NBSPGLUE (re-diagnosis): the box
+                        // paragraphs' tails follow it too.
+                        document.compatibility_mode.is_none_or(|mode| mode >= 15),
                         document.default_tab_stop,
                     )?;
                     textboxes_pending.push((
@@ -6327,7 +6397,12 @@ fn compose_hf_lines(
                     stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
                 }
                 Some(shaped) => {
-                    let broken = shaped.break_lines(walk.width_pt);
+                    let broken = shaped.break_lines_tail_glue_with(
+                        walk.width_pt,
+                        walk.width_pt,
+                        walk.compression(),
+                        walk.tail_glue(glue_final && number + 1 == kept.len()),
+                    );
                     if broken.is_empty() {
                         let (flow, placed) = walk.pilcrow(table)?;
                         stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
@@ -6836,6 +6911,11 @@ struct CellContext<'a, 'i, 'c> {
     /// compatibility mode - the nested tables of this cell compose
     /// their borders under the same mode gate as the body.
     legacy_cellmar: bool,
+    /// L-NBSPGLUE (G3 batch 12 re-diagnosis): the document runs a
+    /// MODERN compatibility mode (absent or >= 15) - the cell
+    /// paragraphs' end-of-flow tails may take the glue machine (the
+    /// L4-121 mode-14 cells are the measured legacy carrier).
+    glue_modern: bool,
     /// L-CELLMARK (G3): the numbering services shared with the
     /// owning walk - the counters, the honest reasons and the tab
     /// stop of the numbering pen. Two lifetimes (the `CellImages`
@@ -6902,6 +6982,10 @@ fn compose_table<'w>(
     // the table border keeps the cellMar subtraction there. Mode
     // >= 15 (the letters, 112 of the 244 G3 documents) drops it.
     legacy_cellmar: bool,
+    // L-NBSPGLUE (re-diagnosis): the document runs a MODERN mode
+    // (absent or >= 15) - the cell paragraphs' end-of-flow tails
+    // may take the glue machine.
+    glue_modern: bool,
     tables: &mut Vec<ComposedTable>,
     math_names: &mut Vec<String>,
     // L-CELLMARK: the two cell services share the walk's region
@@ -7314,6 +7398,9 @@ fn compose_table<'w>(
                         // G3 (L-TBLIND-UNIFIED): the mode gate rides
                         // the context into the nested compositions.
                         legacy_cellmar,
+                        // L-NBSPGLUE (re-diagnosis): the modern-mode
+                        // gate for the cell paragraphs' tails.
+                        glue_modern,
                         numbering,
                         // G3 (law L-AUTOCONTRAST).
                         dark_cell,
@@ -7783,6 +7870,7 @@ fn compose_cell_blocks(
                     // note numbers through.
                     ctx.notes,
                     ctx.legacy_cellmar,
+                    ctx.glue_modern,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -7841,6 +7929,7 @@ fn compose_cell_blocks(
                     // note numbers through.
                     ctx.notes,
                     ctx.legacy_cellmar,
+                    ctx.glue_modern,
                     &mut *ctx.tables,
                     &mut *ctx.math_names,
                     &mut *ctx.images,
@@ -7969,6 +8058,8 @@ fn compose_cell_paragraph(
         // G3 (law L-AUTOCONTRAST): the dark-cell flag rides the walk
         // - the effective background the caller resolved.
         dark_cell: ctx.dark_cell,
+        // L-NBSPGLUE (re-diagnosis): the document's mode gate.
+        glue_modern: ctx.glue_modern,
     };
 
     let fonts = &mut *ctx.fonts;
@@ -8159,7 +8250,16 @@ fn compose_cell_paragraph(
     // keeps the paragraph in the layout (the T22f pattern).
     let mut image_produced = false;
     let mut prev_image_produced;
+    // L-NBSPGLUE (re-diagnosis): the cell paragraph's flow ends on a
+    // plain text segment (the L6-236 shape - a zone after the tail -
+    // reads mid-paragraph here, the machine stays off).
+    let glue_final = segment_list.last().is_some_and(|segment| {
+        !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
+    });
     for (number, segment) in segment_list.iter().enumerate() {
+        // L-NBSPGLUE: this segment is the paragraph's final flow
+        // content.
+        let seg_final = glue_final && number + 1 == segment_list.len();
         prev_image_produced = image_produced;
         image_produced = false;
         // T28r law L-A: the empty segment a LEADING hard page break
@@ -8385,7 +8485,8 @@ fn compose_cell_paragraph(
                 width_tw: round_twips(remaining_pt),
                 width_pt: remaining_pt,
             };
-            let mut grafted = compose_segment(&walk, &mirrored, 0, Some(&synthetic), fonts)?;
+            let mut grafted =
+                compose_segment(&walk, &mirrored, 0, Some(&synthetic), fonts, seg_final)?;
             let first_fits = grafted.first().is_some_and(|(_, placed)| {
                 !placed.glyphs.is_empty() && placed.width_pt <= remaining_pt + 1e-9
             });
@@ -8427,14 +8528,28 @@ fn compose_cell_paragraph(
                 // The first line does not fit the room after the
                 // zone: re-break at the full width, the post starts
                 // its own line (and the graft line justifies).
-                grafted = compose_segment(&walk, &mirrored, number, first_box.as_ref(), fonts)?;
+                grafted = compose_segment(
+                    &walk,
+                    &mirrored,
+                    number,
+                    first_box.as_ref(),
+                    fonts,
+                    seg_final,
+                )?;
                 if !grafted.is_empty() {
                     placed_lines[index].last_line = false;
                 }
             }
             grafted
         } else {
-            compose_segment(&walk, &mirrored, number, first_box.as_ref(), fonts)?
+            compose_segment(
+                &walk,
+                &mirrored,
+                number,
+                first_box.as_ref(),
+                fonts,
+                seg_final,
+            )?
         };
         // L-NOTETBL: the line-level footnote references of this
         // segment - the body's NoteMark walk, mirrored (a number is
@@ -8913,6 +9028,31 @@ struct Walk<'a> {
     /// `auto`-colored run (a `None` through the whole cascade) fills
     /// WHITE here. `false` on every non-cell paragraph.
     dark_cell: bool,
+    /// L-NBSPGLUE (G3 batch 12 re-diagnosis): the document runs a
+    /// MODERN compatibility mode (`compatibilityMode` absent or >=
+    /// 15) - the paragraph-end NBSP tail machine may fire. A legacy
+    /// mode (< 15, the L4-121 mode-14 A/B) keeps the whole machine
+    /// off: no break, no ghost, the tail invisible.
+    glue_modern: bool,
+}
+
+impl Walk<'_> {
+    /// L-NBSPGLUE (re-diagnosis): the paragraph-end tail machine's
+    /// regime for this paragraph - the full law on a modern
+    /// left-aligned paragraph, `BreakOnly` on a justified one (the
+    /// structural break fires, the tail renders inline, no ghost -
+    /// the mw-ust raw dump), `Off` when the machine is off (a legacy
+    /// compatibility mode) or the flow does not end here (a math
+    /// zone, an image after the tail - the L6-236 census artifact).
+    fn tail_glue(&self, final_flow: bool) -> shaping::TailGlue {
+        if !final_flow || !self.glue_modern {
+            shaping::TailGlue::Off
+        } else if self.alignment == Alignment::Justify {
+            shaping::TailGlue::BreakOnly
+        } else {
+            shaping::TailGlue::Full
+        }
+    }
 }
 
 /// L-PALETTE (DOCX-NEW causa 19): the tracked-change mark of a run -
@@ -11341,7 +11481,9 @@ fn compose_segment_bands(
     first_box: Option<&FirstLineBox>,
     bands: &mut WrapBands,
     table: &mut FontTable,
+    final_flow: bool,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    let tail_glue = walk.tail_glue(final_flow);
     let (shape_runs, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let Some(shaped) = (if shape_runs.is_empty() {
         None
@@ -11378,7 +11520,8 @@ fn compose_segment_bands(
             BandThread::Narrow => bands.narrow_width_pt,
             BandThread::Straddle { width_tw, .. } => width_tw as f64 / 20.0,
         };
-        let broken = shaped.break_lines_from(cursor, width_pt, walk.compression());
+        let broken =
+            shaped.break_lines_from_tail_glue(cursor, width_pt, walk.compression(), tail_glue);
         if broken.is_empty() {
             break;
         }
@@ -11442,13 +11585,19 @@ fn compose_segment_bands(
 /// body): shape, break and compose the lines of one segment whose
 /// tabs are already mirrored. The first line of the first segment
 /// breaks against the first-line box when the paragraph owns one.
+/// `final_flow` (L-NBSPGLUE re-diagnosis): this segment is the
+/// paragraph's last flow content - the paragraph-end tail machine
+/// may fire on its trailing whitespace (gated by the walk's mode and
+/// alignment).
 fn compose_segment(
     walk: &Walk<'_>,
     chunks: &[Chunk<'_>],
     number: usize,
     first_box: Option<&FirstLineBox>,
     table: &mut FontTable,
+    final_flow: bool,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
+    let tail_glue = walk.tail_glue(final_flow);
     let (shape_runs, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let shaped = if shape_runs.is_empty() {
         None
@@ -11467,9 +11616,19 @@ fn compose_segment(
             let broken = if number == 0
                 && let Some(first) = first_box
             {
-                shaped.break_lines_justify_with(first.width_pt, walk.width_pt, walk.compression())
+                shaped.break_lines_tail_glue_with(
+                    first.width_pt,
+                    walk.width_pt,
+                    walk.compression(),
+                    tail_glue,
+                )
             } else {
-                shaped.break_lines_justify_with(walk.width_pt, walk.width_pt, walk.compression())
+                shaped.break_lines_tail_glue_with(
+                    walk.width_pt,
+                    walk.width_pt,
+                    walk.compression(),
+                    tail_glue,
+                )
             };
             if broken.is_empty() {
                 pairs.push(walk.pilcrow(table)?);
@@ -11569,7 +11728,9 @@ fn tab_segment(
             pre.push(chunk.clone());
         }
     }
-    let mut pairs = compose_segment(walk, &pre, number, first_box, table)?;
+    // L-NBSPGLUE: the pre never ends the flow (a tab always follows
+    // it by construction), the machine stays off on it.
+    let mut pairs = compose_segment(walk, &pre, number, first_box, table, false)?;
     // T30e: a tab at line start (an empty pre) no longer mirrors -
     // the DEFAULT grid gives every tab its stop, so the machinery
     // runs from the pilcrow line (the letter's signature shape:
@@ -11681,7 +11842,18 @@ fn tab_segment(
                 // keep the frozen behavior byte-identically.
                 let stop_rel_tw = stop_x_tw - box_left_tw;
                 let avail_first_pt = (f64::from(flow.box_width_tw) - f64::from(stop_rel_tw)) / 20.0;
-                let broken = shaped.break_lines(avail_first_pt.max(1.0));
+                // L-NBSPGLUE (re-diagnosis): the tab post may end the
+                // paragraph's flow - the tail machine follows the
+                // walk's gates (zero census carriers take the tab
+                // path; the C3c wrapped post is the only break here).
+                // The compression stays zero - the frozen tab
+                // pipeline never read the budget.
+                let broken = shaped.break_lines_tail_glue_with(
+                    avail_first_pt.max(1.0),
+                    avail_first_pt.max(1.0),
+                    0.0,
+                    walk.tail_glue(true),
+                );
                 let (first, rest) = broken
                     .split_first()
                     .expect("break_lines returns at least one line");
@@ -12091,6 +12263,10 @@ fn compose_textbox(
     // compatibility gate - the textbox tables follow it like the
     // body ones.
     legacy_cellmar: bool,
+    // L-NBSPGLUE (re-diagnosis): the document's modern-mode gate -
+    // the box paragraphs' end-of-flow tails may take the glue
+    // machine.
+    glue_modern: bool,
     // L-TXBX-MARK (G3): the document's default tab stop - the
     // numbering pen law (L-NUMTAB) reads it like the body walk's.
     default_tab_stop: Option<u32>,
@@ -12158,6 +12334,7 @@ fn compose_textbox(
                     block_index + 1 < block_count,
                     &mut composed_lines,
                     &mut box_numbering,
+                    glue_modern,
                 )?;
                 // L-TXBX-MARK: the honest reasons of the box's
                 // paragraphs surface once composed (the table branch
@@ -12217,6 +12394,7 @@ fn compose_textbox(
             // G3 (law L-TBLIND-UNIFIED): the textbox tables follow
             // the document's compatibility gate like the body ones.
             legacy_cellmar,
+            glue_modern,
             &mut box_tables,
             &mut cell_math,
             &mut cell_images,
@@ -12298,6 +12476,8 @@ fn compose_textbox_paragraph(
     // L-TXBX-MARK (G3): the box's own numbering service - the local
     // counters and the honest reasons (the part precedent).
     numbering: &mut CellNumbering<'_>,
+    // L-NBSPGLUE (re-diagnosis): the document's modern-mode gate.
+    glue_modern: bool,
 ) -> Result<(), EngineError> {
     use shaping::ShapeRun;
 
@@ -12331,6 +12511,7 @@ fn compose_textbox_paragraph(
         justify_compression: false,
         cond_run: Default::default(),
         dark_cell: false,
+        glue_modern,
     };
 
     // L-TXBX-MARK (G3, the A4 half of L-TXBX-PAR): the numbering of
@@ -12535,6 +12716,12 @@ fn compose_textbox_paragraph(
     // reduced path overlapped them).
     let rule = line_rule(resolved.line_spacing);
     let mut prev_metrics: Option<LineMetrics> = None;
+    // L-NBSPGLUE (re-diagnosis): the box paragraph's flow ends on a
+    // plain text segment (an image or a zone after the tail keeps the
+    // machine off).
+    let glue_final = segment_list.last().is_some_and(|segment| {
+        !segment.chunks.is_empty() && segment.image.is_none() && segment.math.is_none()
+    });
     for (number, segment) in segment_list.iter().enumerate() {
         if let Some(_image_ref) = &segment.image {
             // Inline image in textbox - not supported in MVP
@@ -12623,7 +12810,14 @@ fn compose_textbox_paragraph(
             )?
         } else {
             let mirrored = mirror_tabs(&segment.chunks);
-            compose_segment(&walk, &mirrored, number, first_box.as_ref(), table)?
+            compose_segment(
+                &walk,
+                &mirrored,
+                number,
+                first_box.as_ref(),
+                table,
+                glue_final && number + 1 == segment_list.len(),
+            )?
         };
 
         // The table-exit anchor (L-TXBX-TBL): the first line

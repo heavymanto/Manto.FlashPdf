@@ -275,6 +275,27 @@ pub struct Line {
     pub metrics: LineMetrics,
 }
 
+/// The paragraph-end NBSP glue treatment (L-NBSPGLUE, G3 batch 12
+/// re-diagnosis, evidence `TMP\g3\nbsp-glue-impl\discr2\`): the
+/// machine has three measured regimes. `Full` is the law - the
+/// structural break plus the ghost lines. `BreakOnly` is a JUSTIFIED
+/// paragraph: the structural break still fires but the tail renders
+/// INLINE on the forced line, never a ghost (the mw-ust probe's raw
+/// dump - the verbale had over-read its own measurement). `Off` is
+/// the machine disabled: a legacy `compatibilityMode` < 15 document
+/// (the L4-121 mode-14 A/B), or flow content following the tail (a
+/// math zone, an image - the tail is not the paragraph's end and the
+/// convergent mid-paragraph law owns it, the L6-236 census artifact).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TailGlue {
+    /// The full law: structural break + ghost lines.
+    Full,
+    /// Justified: the break fires, the tail renders inline, no ghost.
+    BreakOnly,
+    /// The machine is off: plain pre-law breaking, the tail inline.
+    Off,
+}
+
 /// How a line closes (R-03 par. 4.1-4.4).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

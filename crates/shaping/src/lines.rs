@@ -24,7 +24,7 @@ use unicode_linebreak::linebreaks;
 
 use crate::types::{
     BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_MID_STRETCH, Line,
-    LineMetrics, ShapedText,
+    LineMetrics, ShapedText, TailGlue,
 };
 
 /// A break opportunity of R-03 par. 4.1, already filtered: strictly
@@ -96,7 +96,24 @@ impl ShapedText {
         rest_width_pt: f64,
         compression: f64,
     ) -> Vec<Line> {
-        self.break_range(0, first_width_pt, rest_width_pt, compression)
+        self.break_lines_tail_glue_with(first_width_pt, rest_width_pt, compression, TailGlue::Full)
+    }
+
+    /// The gate-aware break (L-NBSPGLUE re-diagnosis): the same laws
+    /// as [`break_lines_justify_with`] with the paragraph-end NBSP
+    /// tail machine in the measured `glue` regime - `Full` is the
+    /// default every legacy caller keeps, `BreakOnly` is a justified
+    /// paragraph (the break fires, the tail renders inline, no
+    /// ghost), `Off` disables the machine entirely (a legacy
+    /// compatibility mode, or flow content following the tail).
+    pub fn break_lines_tail_glue_with(
+        &self,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+        glue: TailGlue,
+    ) -> Vec<Line> {
+        self.break_range(0, first_width_pt, rest_width_pt, compression, glue)
     }
 
     /// N2-1 stage B (law L-W4, `TMP\docx-new2\verbale-n2-1.md`):
@@ -109,25 +126,53 @@ impl ShapedText {
     /// not the paragraph's head, the first-line thread does not
     /// apply).
     pub fn break_lines_from(&self, start: usize, width_pt: f64, compression: f64) -> Vec<Line> {
-        self.break_range(start, width_pt, width_pt, compression)
+        self.break_lines_from_tail_glue(start, width_pt, compression, TailGlue::Full)
+    }
+
+    /// The band driver's gate-aware re-break (L-NBSPGLUE
+    /// re-diagnosis): [`break_lines_from`] with the tail machine in
+    /// the measured `glue` regime.
+    pub fn break_lines_from_tail_glue(
+        &self,
+        start: usize,
+        width_pt: f64,
+        compression: f64,
+        glue: TailGlue,
+    ) -> Vec<Line> {
+        self.break_range(start, width_pt, width_pt, compression, glue)
     }
 
     /// The break entry point over `[start, total)`: the full
     /// paragraph's laws, with the L-NBSPGLUE paragraph-end tail
-    /// dispatched to its own machine.
+    /// dispatched to its own machine under the measured `glue`
+    /// regime.
     fn break_range(
         &self,
         start: usize,
         first_width_pt: f64,
         rest_width_pt: f64,
         compression: f64,
+        glue: TailGlue,
     ) -> Vec<Line> {
         // L-NBSPGLUE (G3 batch 12, verbale `TMP\g3\nbspglue\
-        // verbale.md`): a paragraph whose trailing whitespace suffix
-        // ends with a space run and contains an NBSP run breaks and
-        // ghosts at the end - the law lives in `break_glued`.
-        if let Some(glue) = self.nbsp_glue_tail() {
-            return self.break_glued(start, &glue, first_width_pt, rest_width_pt, compression);
+        // verbale.md`, gates from the re-diagnosis `TMP\g3\
+        // nbsp-glue-impl\discr2\`): a paragraph whose trailing
+        // whitespace suffix ends with a space run and contains an
+        // NBSP run breaks and ghosts at the end - the law lives in
+        // `break_glued`. The gates: a legacy compatibility mode (<
+        // 15) or non-final flow content (a math zone, an image after
+        // the tail) disables the machine entirely.
+        if glue != TailGlue::Off
+            && let Some(glue_tail) = self.nbsp_glue_tail()
+        {
+            return self.break_glued(
+                start,
+                &glue_tail,
+                first_width_pt,
+                rest_width_pt,
+                compression,
+                glue,
+            );
         }
         self.break_span(
             start,
@@ -481,6 +526,12 @@ impl ShapedText {
     /// unconditionally, and the ghost runs render as real closing
     /// lines with their own run's metrics (R-02, probe2 B2) - the
     /// reference emits their glyphs at the pen with null ink.
+    ///
+    /// The `BreakOnly` regime (a JUSTIFIED paragraph, the
+    /// re-diagnosis gates): the structural break still fires but the
+    /// tail renders INLINE on the forced line - no ghost, the text
+    /// portion runs to the paragraph's whole remainder (the mw-ust
+    /// raw dump: 'fox.' + NBSP + SP on one line).
     fn break_glued(
         &self,
         start: usize,
@@ -488,9 +539,16 @@ impl ShapedText {
         first_width_pt: f64,
         rest_width_pt: f64,
         compression: f64,
+        regime: TailGlue,
     ) -> Vec<Line> {
+        // BreakOnly keeps the whole tail inline: the text portion is
+        // the full remainder, the ghost runs never open.
+        let text_end = if regime == TailGlue::BreakOnly {
+            self.glyphs.len()
+        } else {
+            glue.text_end
+        };
         let mut lines = Vec::new();
-        let text_end = glue.text_end;
         if start < text_end {
             let forced_next = if glue.structural {
                 self.forced_break_next(start, text_end)
@@ -536,10 +594,16 @@ impl ShapedText {
                 }
             }
         }
-        for &(ghost_start, ghost_end) in &glue.ghosts {
-            let clamped = ghost_start.max(start);
-            if clamped < ghost_end {
-                lines.push(self.line(clamped, ghost_end, BreakKind::ParagraphEnd, false));
+        // The ghost runs: real lines at the pen, null ink, the metrics
+        // of their own run (R-02) - the paragraph's closing lines.
+        // BreakOnly never reaches them (the text portion runs to the
+        // whole remainder, the tail rides the forced line).
+        if regime == TailGlue::Full {
+            for &(ghost_start, ghost_end) in &glue.ghosts {
+                let clamped = ghost_start.max(start);
+                if clamped < ghost_end {
+                    lines.push(self.line(clamped, ghost_end, BreakKind::ParagraphEnd, false));
+                }
             }
         }
         lines
