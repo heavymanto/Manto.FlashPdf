@@ -2993,9 +2993,24 @@ pub(crate) fn compose_document(
             // page-break segment is skipped below - the close rides
             // the paragraph's own pageBreakBefore.
             let mut leading_break_skipped = false;
+            // T22d: collect anchored (floating) images from this paragraph
+            // (L-TABIMG-DROP: the declaration moves before the tab-flow
+            // interning - a floating image chunk of a tab paragraph joins
+            // the collection there).
+            let mut anchored_images: Vec<layout::AnchoredImage> = Vec::new();
             // T30e: intern the image chunks of a tab flow before the
             // machinery runs (the tab path owns the interning the
             // ordinary image segments do in their own branch).
+            // L-TABIMG-DROP (G3, `TMP\g3\tabimg\`): an INLINE image
+            // chunk takes the line slot wherever it sits (the pre
+            // placement below, the T30e post ones); a FLOATING image
+            // chunk never rides a line - it collects for the absolute
+            // placement like the `segment.image` branch does (the
+            // T22d law). Declared lacuna: the wrap bands and the
+            // wrap-specific honest reasons of a floating image in a
+            // tab paragraph (the tab path owns the paragraph's text
+            // flow and clears the bands - zero instances in the
+            // park, the L5-188 wrapNone carrier collects clean).
             if tabs_flow {
                 for segment in &mut segment_list {
                     for chunk in &mut segment.chunks {
@@ -3008,7 +3023,20 @@ pub(crate) fn compose_document(
                                 &format!("body[{block_index}]"),
                                 &mut fallback_reasons,
                             )? {
-                                chunk.image_slot = Some((index, width_tw, height_tw));
+                                if let WrapKind::Floating(position) = &image_ref.wrap {
+                                    anchored_images.push(layout::AnchoredImage {
+                                        image_index: index,
+                                        position: position.clone(),
+                                        paragraph_index: paragraphs.len(),
+                                        section_index,
+                                        x_tw: 0,
+                                        y_tw: 0,
+                                        width_tw: 0,
+                                        height_tw: 0,
+                                    });
+                                } else {
+                                    chunk.image_slot = Some((index, width_tw, height_tw));
+                                }
                             }
                         }
                     }
@@ -3028,9 +3056,6 @@ pub(crate) fn compose_document(
             {
                 segment_list.pop();
             }
-
-            // T22d: collect anchored (floating) images from this paragraph
-            let mut anchored_images: Vec<layout::AnchoredImage> = Vec::new();
 
             let mut flow_lines: Vec<LineFlow> = Vec::new();
             let mut placed_lines: Vec<ComposedLine> = Vec::new();
@@ -11864,6 +11889,67 @@ fn tab_segment(
     // no breaking space).
     let mut pen_pt = composed.width_pt;
     let mut metrics = flow.metrics;
+    // L-TABIMG-DROP (G3, verbale diag-c7 §2.1 with the passo-0
+    // errata, `TMP\g3\tabimg\`): the PRE image rides the line's
+    // last pre line - the T30e post law mirrored. The measured
+    // golden law (probe0i, the L4-077/082 porters): the image's
+    // left at the pen, its bottom on the line baseline (the T19
+    // placement), the line box grown to the image height, and the
+    // pen past its width BEFORE the stop selection - the leader
+    // and the post measure from the image's right edge. The prior
+    // state dropped the pre image silently: the tab machinery
+    // placed only the post chunks, so an image before the first
+    // tab never reached the PDF (no honest reason; the verbale's
+    // "knife-edge" was a dims false positive - the drop is
+    // unconditional).
+    for chunk in &pre {
+        if let Some((index, width_tw, height_tw)) = chunk.image_slot {
+            // L-SRCRECT: the crop rides the placed image like the
+            // ordinary T19 path (the L4-082 logo's `a:srcRect`
+            // measures golden-identical through it).
+            let crop = chunk
+                .image
+                .as_ref()
+                .and_then(|image| image.src_rect)
+                .and_then(|src| crate::align::crop_extents(src, width_tw, height_tw));
+            composed.images.push(LineImage {
+                image: index,
+                width_tw,
+                height_tw,
+                x_offset_tw: Some(round_twips(pen_pt)),
+                dist_left_tw: 0,
+                dist_right_tw: 0,
+                crop,
+            });
+            metrics = merge_metrics(
+                metrics,
+                LineMetrics {
+                    ascent_pt: f64::from(height_tw) / 20.0,
+                    descent_pt: 0.0,
+                    single_tw: 0,
+                },
+            );
+            // L-IMGLINE (the image_line twin, measured FALSIFIED on
+            // the L4-082 carrier): when the pre is image-ONLY the
+            // line is the pilcrow and the mark is INERT - its
+            // descent never enters the line box, and neither does
+            // the AUTO-multiple excess of the image_line formula
+            // (the L4-082 measurement: ratio 1.2 through the Normal
+            // chain, LO keeps the whole page under the logo at
+            // image-height + ~0, our formula's 2.88 pt excess was
+            // the entire residual +2.75). A pre with TEXT keeps its
+            // glyphs' real descent (the L4-077 CIV line, -0.05).
+            // Declared lacuna: an AUTO-multiple image-only tab line
+            // where LO truly applies the excess (zero carriers).
+            if pre
+                .iter()
+                .all(|chunk| chunk.text.is_empty() && chunk.checkbox.is_none())
+            {
+                metrics.descent_pt = 0.0;
+            }
+            pen_pt += f64::from(width_tw) / 20.0;
+        }
+    }
     // C3c (G3, law L-TABWRAP): the continuation lines of a
     // wrapped LEFT-stop post - collected here (the `flow` and
     // `composed` borrows own `pairs` for the whole loop) and
