@@ -167,3 +167,45 @@ fn a_part_tab_without_stops_reads_the_default_grid() {
     let composed = compose("hf-tab-nostops", false, 1);
     assert_eq!(marker_x(&composed), 1440, "the stop-less tab reads the default grid");
 }
+
+#[test]
+fn a_right_aligned_part_tab_line_shifts_the_whole_line() {
+    // Sonda4 v01/v04/v06 (the L4-076 regression): a `w:jc="right"`
+    // part paragraph shifts the WHOLE tab line - the anchored posts
+    // included. The grid lands the post at 1440 (two tabs past the
+    // 440 tw pre), the line extent is 2100 tw and the right shift is
+    // 10466 - 2100 = 8366: the marker run sits at
+    // 720 + 1440 + 8366 = 10526 tw, its right edge at the filo.
+    let dir = TempDir::new("hf-tab-jcright");
+    dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
+    let footer = format!(
+        concat!(
+            r#"<?xml version="1.0"?><w:ftr xmlns:w="{}">"#,
+            r#"<w:p><w:pPr><w:jc w:val="right"/></w:pPr>"#,
+            r#"<w:r>{}<w:t>aaaa</w:t></w:r>"#,
+            r#"<w:r>{}<w:tab/></w:r><w:r>{}<w:tab/></w:r>"#,
+            r#"<w:r>{}<w:t>bbbbbb</w:t></w:r></w:p></w:ftr>"#,
+        ),
+        support::W_NS,
+        RPR,
+        RPR,
+        RPR,
+        RPR,
+    );
+    let spec = DocxSpec::a4(&["Corpo"])
+        .with_styles(&styles(false))
+        .with_settings(SETTINGS)
+        .with_footer(&footer);
+    let docx = dir.write("input.docx", &docx_bytes(&spec));
+    let engine = Engine::new(&EngineOptions {
+        fonts: font_config(&dir),
+    })
+    .expect("the hermetic engine builds");
+    let composed = engine.compose(&docx).expect("the fixture composes");
+    assert_eq!(
+        marker_x(&composed),
+        10526,
+        "the right-aligned tab line shifts its anchored post to the filo"
+    );
+}
+
