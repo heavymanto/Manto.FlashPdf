@@ -138,6 +138,7 @@ fn note_document(
     paragraphs.extend(tail);
     Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -300,6 +301,7 @@ fn keepnext_chain_pulls_a_tall_trailing_paragraph() {
     // guard stays conservative for a paragraph with placed lines).
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),

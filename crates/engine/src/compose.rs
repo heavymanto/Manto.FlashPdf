@@ -2427,6 +2427,13 @@ pub(crate) fn compose_document(
     // 013749590).
     let mut float_push: Vec<usize> = Vec::new();
     let mut pending_float_push = false;
+    // G3 (law L-SECTMARK-COALESCE): the mark-only paragraph indices -
+    // every placed line empty of content (the R-04 D3 pilcrow) and no
+    // anchored shape collected. The layout coalesces the inline-sectPr
+    // host's mark with the section break when it does not fit
+    // (`TMP\g3\sectmark\step0_probes_v2.txt`); every other use of the
+    // flag is future law.
+    let mut mark_only: Vec<usize> = Vec::new();
     // Interning of the style identity (T16a): one key per distinct
     // pStyle, `None` for the default style. Built in walk order -
     // the assignment is deterministic for a deterministic input.
@@ -2998,6 +3005,10 @@ pub(crate) fn compose_document(
             // interning - a floating image chunk of a tab paragraph joins
             // the collection there).
             let mut anchored_images: Vec<layout::AnchoredImage> = Vec::new();
+            // G3 (law L-SECTMARK-COALESCE): the textbox watermark of
+            // this paragraph - a shape anchored in it makes the
+            // paragraph content-carrying for the mark-only test below.
+            let textbox_mark = all_textboxes.len();
             // T30e: intern the image chunks of a tab flow before the
             // machinery runs (the tab path owns the interning the
             // ordinary image segments do in their own branch).
@@ -3929,6 +3940,26 @@ pub(crate) fn compose_document(
                 pending_float_push = false;
                 float_push.push(paragraphs.len());
             }
+            // G3 (law L-SECTMARK-COALESCE): a paragraph is MARK-ONLY
+            // when no placed line carries content and no shape
+            // anchors in it - the pilcrow of R-04 D3 is its whole
+            // rendering. The strict reading mirrors the L-TFPUSH
+            // content test above (runs, images, math) extended with
+            // the checkboxes and the anchored shapes, whose absolute
+            // placement needs the paragraph's own line (a host the
+            // layout skipped would strand them).
+            let para_carries_content = !anchored_images.is_empty()
+                || all_textboxes.len() > textbox_mark
+                || placed_lines.iter().any(|line| {
+                    !line.runs.is_empty()
+                        || !line.images.is_empty()
+                        || !line.math.is_empty()
+                        || !line.checkboxes.is_empty()
+                        || !line.anchors.is_empty()
+                });
+            if !para_carries_content {
+                mark_only.push(paragraphs.len());
+            }
             let para_flow = if flow_lines.is_empty() {
                 // Safety net: every paragraph must have at least one line
                 // (pilcrow) even if all segments were skipped.
@@ -4293,6 +4324,8 @@ pub(crate) fn compose_document(
             // C3c (G3, law L-TFPUSH): the paragraphs the walker
             // anchors below a preceding top-level float's exit.
             float_push,
+            // G3 (law L-SECTMARK-COALESCE): the mark-only paragraphs.
+            mark_only,
             // G3 (law L-SPACINGSUM): the settings flag - the
             // boundary step sums after+before instead of the max.
             spacing_sum: document.do_not_use_html_paragraph_auto_spacing,

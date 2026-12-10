@@ -427,6 +427,16 @@ pub struct Document {
     /// float keep the natural position (the 013749590 pin: they
     /// flow under the overlay).
     pub float_push: Vec<usize>,
+    /// G3 (law L-SECTMARK-COALESCE, I-06 amendment): the MARK-ONLY
+    /// paragraph indices - every placed line empty of content (the
+    /// R-04 D3 pilcrow) and no anchored shape collected. When such a
+    /// paragraph hosts an inline `w:sectPr` and its single line does
+    /// not fit the last column of a page with content, the section
+    /// break absorbs the mark: the next section starts directly on
+    /// the following page and the mark never opens a page of its own
+    /// (`TMP\g3\sectmark\step0_probes_v2.txt`, the w-coalesce probe).
+    /// Fed by the engine; empty keeps the pre-law behavior.
+    pub mark_only: Vec<usize>,
     /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
     /// (G3, law L-SPACINGSUM, I-06 amendment): the paragraph
     /// boundary sums `after + before` instead of the max. Fed by
@@ -3027,6 +3037,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             par_block[*pi] = bi;
         }
     }
+    // G3 (law L-SECTMARK-COALESCE): the section of the block that
+    // FOLLOWS each block, by block index - `None` past the last one.
+    // A paragraph whose follower belongs to another section is the
+    // host of an inline `w:sectPr` (the sectPr lives in the pPr of
+    // the paragraph that ends its section); a paragraph with no
+    // follower never coalesces (the w-endbody parity: the page a
+    // trailing empty section opens belongs to the empty-section
+    // family, not to the mark).
+    let next_section: Vec<Option<usize>> = blocks
+        .iter()
+        .map(|block| match block {
+            FlowBlock::Paragraph(pi) => doc.paragraphs[*pi].section,
+            FlowBlock::Table(ti) => doc.tables[*ti].section,
+        })
+        .skip(1)
+        .map(Some)
+        .chain(std::iter::once(None))
+        .collect();
     // T22i (law LN6): the parenthood map of the nested tables - a
     // table reached only through a host cell's walk parents to the
     // table whose cell blocks reference it. Validation (T22b)
@@ -3868,6 +3896,56 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         at_document_start = false;
                         li += 1;
                         continue;
+                    }
+
+                    // G3 (law L-SECTMARK-COALESCE,
+                    // `TMP\g3\sectmark\step0_probes_v2.txt`): a
+                    // MARK-ONLY paragraph hosting an inline sectPr
+                    // whose single line does not fit the LAST column
+                    // of a page with content never opens a page of
+                    // its own - the section break absorbs the mark
+                    // and the next section starts directly on the
+                    // following page (LibreOffice renders the
+                    // w-coalesce probe at 2 pages with AFTER on the
+                    // next page's first line, no ghost step; the
+                    // host's own spacing does not save the mark - the
+                    // w-spacing probe; the real carriers L6-233 and
+                    // L4-161 lose a fully blank page each). The
+                    // boundaries the probes pin: a host carrying
+                    // content keeps its page (w-mutz), a mark that
+                    // FITS consumes its step mid-page (w-fit, the
+                    // certified corpus behavior), a trailing host
+                    // keeps today's page (w-endbody), and the law
+                    // only fires when a follower exists, that
+                    // follower opens another section, and that
+                    // section's break kind is the next-page family -
+                    // a `continuous` follower and the intermediate
+                    // columns of a multi-column section keep today's
+                    // behavior (declared lacunae, unmeasured: the
+                    // step14 import quirk promoted every continuous
+                    // probe to a page break).
+                    if li == 0
+                        && para.lines.len() == 1
+                        && doc.mark_only.contains(&pi)
+                        && let Some(next) = next_section[bi]
+                        && next != para.section
+                        && doc.sections[next].break_kind == docx_model::SectionBreakKind::NextPage
+                        && column.current + 1 >= frame.column_count
+                    {
+                        close_page(
+                            &mut pages,
+                            &mut current,
+                            &mut page_section,
+                            doc,
+                            &mut first_page_of_section,
+                            &mut column,
+                            &mut notes,
+                        );
+                        last = None;
+                        // The mark never places: `moved` stays None,
+                        // the walk advances past this block and the
+                        // section change owns the page break.
+                        break;
                     }
 
                     // The line does not fit: decide what moves

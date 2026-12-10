@@ -108,6 +108,7 @@ fn para(after_autospacing: Option<bool>, before_autospacing: Option<bool>) -> Pa
 fn run(paragraphs: Vec<ParagraphFlow>) -> Vec<Page> {
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -123,6 +124,7 @@ fn run(paragraphs: Vec<ParagraphFlow>) -> Vec<Page> {
 fn run_sum(paragraphs: Vec<ParagraphFlow>) -> Vec<Page> {
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: true,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),

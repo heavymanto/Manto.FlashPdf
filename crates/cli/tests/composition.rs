@@ -275,6 +275,7 @@ fn two_paragraph_page() -> (Vec<Vec<ComposedLine>>, Page) {
 fn layout_document() -> LayoutDocument {
     LayoutDocument {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         sections: vec![SectionFrame {
             text_top_tw: 1440,

@@ -132,6 +132,7 @@ fn document() -> Document {
     paragraphs.extend(tail);
     Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
