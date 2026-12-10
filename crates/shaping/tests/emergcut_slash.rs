@@ -35,8 +35,11 @@
 //!   71-char piece of narrow ones is taken), otherwise the word
 //!   moves whole to the next line;
 //! - LANDED (the word opens the line because a space break moved
-//!   it there): the word is ATOMIC on that line — char-fill only —
-//!   and the char-fill continuation re-arms the HOME regime.
+//!   it there): the SAME character gate as PREFIX (the golden
+//!   L4-093: a moved 82-character URL piece divides at the last
+//!   slash; below the gate the landed line char-fills), and the
+//!   char-fill continuation re-arms the HOME regime (Ccont45: a
+//!   47-character piece taken on a continuation line).
 //!
 //! Fast lane: no corpus, no bench, no I/O beyond the in-memory font
 //! bytes.
@@ -86,8 +89,9 @@ fn projection(lines: &[Line]) -> Vec<(String, BreakKind)> {
 /// L-EMERGCUT-SLASH, the L1-017 core: a word whose mid-token `/`
 /// piece counts less than `K_PUNCT_PREFIX_CHARS` characters does
 /// NOT divide the line it overflows — the space break before it
-/// wins (PREFIX regime), the word lands on the next line and is
-/// ATOMIC there (LANDED regime): char-fill, no slash break.
+/// wins (PREFIX regime), the word lands on the next line and the
+/// gate refuses the division there too (LANDED reads the same
+/// character count): char-fill, no slash break.
 ///
 /// The probe geometry mirrors the real portator: the golden fills
 /// the landed line to the filo ('https://…Unified_Navigati' at
@@ -107,12 +111,12 @@ fn prefix_short_piece_moves_the_word_and_lands_atomic() {
         ("M".to_string(), BreakKind::Space),
         "the PREFIX gate refuses the short piece"
     );
-    // The LANDED line is atomic: the char-fill crosses the slash
-    // (12 glyphs: "aaaa/" + 7 d) instead of breaking at it.
+    // The landed line reads the same gate: the char-fill crosses
+    // the slash (12 glyphs: "aaaa/" + 7 d) instead of breaking.
     assert_eq!(
         got[1],
         (format!("aaaa/{}", "d".repeat(7)), BreakKind::EmergencyCut),
-        "the landed word char-fills, never divides"
+        "the landed word char-fills below the gate"
     );
     assert_eq!(got[2], ("ddd".to_string(), BreakKind::ParagraphEnd));
     assert_eq!(got.len(), 3, "the whole projection: {got:?}");
@@ -166,10 +170,38 @@ fn prefix_65_char_piece_moves_the_word() {
     );
 }
 
+/// L-EMERGCUT-SLASH, the LANDED regime reads the same 66-character
+/// gate as PREFIX (errata of the first reading - the atomicity was
+/// an artifact of probe tokens whose pieces never reached the gate:
+/// every measured landed refusal counted 57 characters or less).
+/// The golden L4-093 supplies the missing point: its moved URLs
+/// ('…attachment_data/file/551130/' + 'List_of_…pdf', three
+/// occurrences) DIVIDE on the landed line at the last slash - an
+/// 82-character word-piece, above the gate.
+#[test]
+fn landed_word_divides_when_the_piece_reaches_the_gate() {
+    // "M " + 70 x "a" + "/" + 60 x "b" on a 72.5 pt thread: the
+    // 71-character piece with its prefix (73 pt) does not fit the
+    // line the word overflows, so the space break moves it; the
+    // LANDED line then breaks at the slash - the piece (71
+    // characters, 71 pt) passes the gate and fits with one
+    // character of room (72 <= 72.5).
+    let text = format!("M {}/{}", "a".repeat(70), "b".repeat(60));
+    let lines = break_uniform(&text, 72.5);
+    let got = projection(&lines);
+    assert_eq!(got[0], ("M".to_string(), BreakKind::Space),
+               "the piece does not fit the layout line, the word moves");
+    assert_eq!(got[1], (format!("{}/", "a".repeat(70)), BreakKind::Punctuation),
+               "the landed word divides above the gate: {got:?}");
+    assert_eq!(got[2], ("b".repeat(60), BreakKind::ParagraphEnd));
+    assert_eq!(got.len(), 3);
+}
+
 /// L-EMERGCUT-SLASH, the re-arm (probe MOVED2): the landed word
-/// char-fills on the line it lands on, and the CONTINUATION of
-/// that char-fill splits again at the next `/` - the atomicity
-/// lasts one line, the HOME regime returns with the mid-word line.
+/// char-fills below the gate on the line it lands on, and the
+/// CONTINUATION of that char-fill splits again at the next `/` - the
+/// gate never applies to a line that starts mid-word (Ccont45: a
+/// 47-character piece taken on a continuation).
 #[test]
 fn landed_char_fill_rearms_on_continuation() {
     // "M " + "aaa/" + 7 x "b" + "/" + 20 x "c" on an 8 pt thread:
