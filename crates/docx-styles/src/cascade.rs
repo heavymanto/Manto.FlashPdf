@@ -48,6 +48,35 @@ pub(crate) struct FontSlots {
     pub cs: Option<SlotRef>,
 }
 
+/// The `w:numPr` of one style declaration, per component (G3
+/// batch 15, law L-NUMPARTIAL, `TMP\g3\diag-c8\verbale.md` par. 7):
+/// a style may declare only `w:ilvl` or only `w:numId`. The two
+/// components merge INDEPENDENTLY along the basedOn chain - the
+/// measured law of the EM templates (L3-065: `EMLevel1Paragraph`
+/// declares ilvl 1 without numId and LibreOffice numbers it 14/1,
+/// inheriting the numId of `EMSectionHeading` while the wholesale
+/// merge counted it as level 0).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct CascadeNumbering {
+    /// Numbering instance id (`w:numId`).
+    pub num_id: Option<u32>,
+    /// Level within the numbering (0-based).
+    pub level: Option<u32>,
+}
+
+impl CascadeNumbering {
+    /// The effective reference: a chain that never declares a
+    /// `w:numId` carries no numbering at all (R-01 par. 5 - the
+    /// Subtitle style of the corpus template renders no marker);
+    /// a declared numId without any level in the chain is level 0.
+    pub(crate) fn resolve(self) -> Option<NumberingRef> {
+        self.num_id.map(|num_id| NumberingRef {
+            num_id,
+            level: self.level.unwrap_or(0),
+        })
+    }
+}
+
 /// Paragraph properties as the cascade merges them (R-01 par. 4.1).
 /// C3c (G3, law L-STYLETABS): the tab stops join the cascade -
 /// merged by position, the more-direct declaration wins, a
@@ -66,7 +95,7 @@ pub(crate) struct CascadeParagraph {
     pub keep_with_next: Option<bool>,
     pub keep_lines: Option<bool>,
     pub widow_control: Option<bool>,
-    pub numbering: Option<NumberingRef>,
+    pub numbering: Option<CascadeNumbering>,
     /// The outline level (`w:outlineLvl`, T31s): the chapter
     /// classification the note-numbering restart reads - a style
     /// property, never folded into the I-02 formatting vocabulary.
@@ -102,7 +131,16 @@ impl CascadeParagraph {
         self.keep_with_next = higher.keep_with_next.or(self.keep_with_next);
         self.keep_lines = higher.keep_lines.or(self.keep_lines);
         self.widow_control = higher.widow_control.or(self.widow_control);
-        self.numbering = higher.numbering.or(self.numbering);
+        // L-NUMPARTIAL: the numPr components merge per component -
+        // the leaf's declared numId (resp. level) wins, the other
+        // slot survives from the chain.
+        self.numbering = match (higher.numbering, self.numbering) {
+            (Some(higher), Some(lower)) => Some(CascadeNumbering {
+                num_id: higher.num_id.or(lower.num_id),
+                level: higher.level.or(lower.level),
+            }),
+            (higher, lower) => higher.or(lower),
+        };
         self.outline_lvl = higher.outline_lvl.or(self.outline_lvl);
         self.border_bottom = higher.border_bottom.clone().or(self.border_bottom.take());
         self.before_autospacing = higher.before_autospacing.or(self.before_autospacing);
@@ -148,7 +186,12 @@ impl CascadeParagraph {
             keep_with_next: self.keep_with_next.unwrap_or(false) || direct.keep_with_next,
             keep_lines: self.keep_lines.unwrap_or(false) || direct.keep_lines,
             widow_control: direct.widow_control.or(self.widow_control),
-            numbering: direct.numbering.or(self.numbering),
+            // The direct numPr is complete by vocabulary (I-02: a
+            // missing ilvl parses as 0) and wins wholesale - the
+            // per-component law lives in the style cascade only.
+            numbering: direct
+                .numbering
+                .or(self.numbering.and_then(CascadeNumbering::resolve)),
             // The change-bar flag is direct-only (causa 19): a style
             // cannot declare a tracked change.
             mark_revision: direct.mark_revision,

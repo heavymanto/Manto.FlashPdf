@@ -1018,25 +1018,28 @@ fn parse_dxa(
     }
 }
 
-/// `w:numPr` inside a style (R-01 par. 5): the numbering reference
-/// of a list style. Without `w:numId` there is no numbering at all
-/// (the Subtitle style of the corpus template carries such a
+/// `w:numPr` inside a style (R-01 par. 5, amended by L-NUMPARTIAL):
+/// the numbering reference of a list style, per component - a
+/// style may declare only `w:ilvl` or only `w:numId`, and the
+/// missing component merges in from the basedOn chain. A chain
+/// that never declares a `w:numId` is no numbering at all (the
+/// Subtitle style of the corpus template carries such a
 /// numPr and nothing renders).
 fn parse_numpr(
     scanner: &mut Scanner<'_>,
     empty: bool,
-) -> Result<Option<docx_model::NumberingRef>, StylesError> {
+) -> Result<Option<crate::cascade::CascadeNumbering>, StylesError> {
     let mut numbering = None;
     if !empty {
         let mut num_id = None;
-        let mut level = 0u32;
+        let mut level = None;
         loop {
             let event = scanner.next()?;
             let empty = matches!(event, Event::Empty(_));
             match event {
                 Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
                     "w:ilvl" => {
-                        level = attribute_u32(scanner, &element, "w:val")?.unwrap_or(0);
+                        level = attribute_u32(scanner, &element, "w:val")?;
                         scanner.skip_content(empty)?;
                     }
                     "w:numId" => {
@@ -1050,9 +1053,7 @@ fn parse_numpr(
                 _ => {}
             }
         }
-        if let Some(num_id) = num_id {
-            numbering = Some(docx_model::NumberingRef { num_id, level });
-        }
+        numbering = Some(crate::cascade::CascadeNumbering { num_id, level });
     }
     Ok(numbering)
 }

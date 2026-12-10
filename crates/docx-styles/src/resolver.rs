@@ -881,11 +881,15 @@ impl Styles {
                         let dangling = match direct_num_id {
                             Some(num_id) => num_id == 0 || !self.numberings.contains_key(&num_id),
                             // No direct numPr: the effective one is
-                            // the chain's, if any.
-                            None => base.numbering.is_some_and(|numbering| {
-                                numbering.num_id == 0
-                                    || !self.numberings.contains_key(&numbering.num_id)
-                            }),
+                            // the chain's, if any (L-NUMPARTIAL: a
+                            // chain without any numId is no
+                            // numbering, not a dangling one).
+                            None => base
+                                .numbering
+                                .and_then(|numbering| numbering.num_id)
+                                .is_some_and(|num_id| {
+                                    num_id == 0 || !self.numberings.contains_key(&num_id)
+                                }),
                         };
                         if dangling && !direct_indent && base.indent.is_some() {
                             count += 1;

@@ -118,7 +118,10 @@ fn ilvl_only_style_keeps_its_level_and_inherits_the_chain_numid() {
     );
     // The level geometry follows the resolved level (T16b): level 1
     // sits at left 1440, not the level-0 720.
-    assert_eq!(props.indent.map(|ind| ind.left), Some(Some(Twips::new(1440))));
+    assert_eq!(
+        props.indent.map(|ind| ind.left),
+        Some(Some(Twips::new(1440)))
+    );
 }
 
 #[test]
