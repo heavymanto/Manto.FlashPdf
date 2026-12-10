@@ -259,3 +259,93 @@ fn backslash_is_never_a_break_opportunity() {
     assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
     assert_eq!(lines[1].text, "bbb");
 }
+
+/// L-EMERGCUT-SLASH errata (G3 batch 15, the misura-50 bisect
+/// `TMP\g3\m50-bisect\verbale.md`, L5-226 A→D): the PREFIX gate
+/// PRESUMES the whole-move fallback — "below the gate the word
+/// moves whole" hands the line to the word's preceding space
+/// break. When that break does not exist, the gate must not fire:
+/// UAX#14 LB13 («× EX», «× SY») prohibits the break BEFORE `?`,
+/// `!` and `/` even after a space, so a token OPENING with one of
+/// those marks can never move — the punct division is the line's
+/// only opportunity and LibreOffice takes the rightmost fitting
+/// one ungated.
+///
+/// The measured portator: L5-226's Courier alignment matrix —
+/// `Malawania ` + a 58-character `?`/digit token. The golden
+/// breaks at the rightmost transition (`…?0?????????`, 46 chars,
+/// ink 64 pt before the filo — a division, not a fill); the
+/// gated engine refused every piece (46 < 66) and char-filled to
+/// the filo (54 chars), losing the two matrix lines (righe 100 →
+/// 92.3, M1_recall 98.94 < 99.5 → class D).
+#[test]
+fn prefix_gate_needs_the_whole_move_fallback_the_lb13_family() {
+    // "M " + "?1??" + 5 x "d" on a 7 pt thread. The space before
+    // the token is NOT a break opportunity (LB13 prohibits the
+    // break before '?'), so the token cannot move: the punct
+    // divisions (after '?'(2) before '1', after '?'(5) before
+    // 'd') are the line's only opportunities. The rightmost
+    // fitting one wins - "M ?1??" (6 pt, one character of room)
+    // closes the line as a division, NOT a char-fill.
+    let text = format!("M ?1??{}", "d".repeat(5));
+    let lines = break_uniform(&text, 7.0);
+    let got = projection(&lines);
+    assert_eq!(
+        got[0],
+        ("M ?1??".to_string(), BreakKind::Punctuation),
+        "no whole-move fallback, the below-gate piece divides: {got:?}"
+    );
+    assert_eq!(got[1], ("d".repeat(5), BreakKind::ParagraphEnd));
+    assert_eq!(got.len(), 2, "the whole projection: {got:?}");
+}
+
+/// The SY twin of the lb13 family: a token opening with `/`
+/// (L4-130's `/api/text-to-charpentier/library` shape) loses its
+/// preceding space break the same way («× SY») — the rightmost
+/// fitting slash division is taken below the gate.
+#[test]
+fn prefix_gate_needs_the_fallback_the_slash_opening_token() {
+    // "M " + "/a/" + "b" + 5 x "c" on a 7 pt thread: the rightmost
+    // division "M /a/" (5 pt, one character of room) beats the
+    // leftmost "M /" and the char-fill "M /a/bc".
+    let text = format!("M /a/b{}", "c".repeat(5));
+    let lines = break_uniform(&text, 7.0);
+    let got = projection(&lines);
+    assert_eq!(
+        got[0],
+        ("M /a/".to_string(), BreakKind::Punctuation),
+        "the slash-opening token divides at the rightmost mark: {got:?}"
+    );
+    assert_eq!(
+        got[1],
+        (format!("b{}", "c".repeat(5)), BreakKind::ParagraphEnd)
+    );
+    assert_eq!(got.len(), 2, "the whole projection: {got:?}");
+}
+
+/// The control of the errata: the SAME shape with a token opening
+/// with an ordinary letter keeps the gate — the space break before
+/// the word exists («x» does not prohibit it), the whole-move
+/// fallback is real and the below-gate word moves (the fix must
+/// not un-gate the law's measured PREFIX behavior).
+#[test]
+fn prefix_breakable_space_keeps_the_gate_the_control() {
+    // "M " + "x??" + 5 x "d" on a 7 pt thread: the space before
+    // "x??" IS an opportunity, the 3-character piece is below the
+    // gate - the word moves whole and the landed line char-fills.
+    let text = format!("M x??{}", "d".repeat(5));
+    let lines = break_uniform(&text, 7.0);
+    let got = projection(&lines);
+    assert_eq!(
+        got[0],
+        ("M".to_string(), BreakKind::Space),
+        "a breakable space keeps the PREFIX gate: {got:?}"
+    );
+    assert_eq!(
+        got[1],
+        (format!("x??{}", "d".repeat(4)), BreakKind::EmergencyCut),
+        "the landed word char-fills below the gate"
+    );
+    assert_eq!(got[2], ("d".to_string(), BreakKind::ParagraphEnd));
+    assert_eq!(got.len(), 3, "the whole projection: {got:?}");
+}
