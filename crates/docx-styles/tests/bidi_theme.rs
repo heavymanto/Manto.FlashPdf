@@ -42,7 +42,7 @@
 
 mod common;
 
-use common::{settings_docx_with, wrap_body, W_NS};
+use common::{W_NS, settings_docx_with, wrap_body};
 use docx_model::{Block, Document};
 use docx_styles::Styles;
 use ooxml_pkg::Package;
@@ -105,7 +105,12 @@ fn base_styles() -> String {
 /// Parse a body fragment against the bidi theme and a settings part
 /// with the given `w:themeFontLang` binding.
 fn resolve_with(inner: &str, bidi: Option<&str>) -> (Document, Styles) {
-    let bytes = settings_docx_with(&wrap_body(inner), Some(&base_styles()), Some(BIDI_THEME), Some(&settings(bidi)));
+    let bytes = settings_docx_with(
+        &wrap_body(inner),
+        Some(&base_styles()),
+        Some(BIDI_THEME),
+        Some(&settings(bidi)),
+    );
     let package = Package::from_bytes(&bytes).expect("package opens");
     let document = docx_model::parse(&package).expect("parse succeeds");
     let styles = Styles::from_package(&package).expect("styles open");
