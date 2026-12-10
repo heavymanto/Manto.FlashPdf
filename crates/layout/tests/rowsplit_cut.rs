@@ -252,6 +252,44 @@ fn the_continuation_re_anchors_each_cells_residual_stack() {
 }
 
 #[test]
+fn an_empty_cell_row_with_a_geometric_failure_still_cuts() {
+    // G3 (law L-ROWSPLIT-CUT law 1, the real L7-244 Federacija
+    // regression): a row carrying a text-less cell cuts horizontally
+    // when the failure is GEOMETRIC (the line's own bottom
+    // overflows, no after term) - LibreOffice keeps the later
+    // cells' first lines at the cut (cell5 '-' and cell6 '0+0' at
+    // the L7-244 p9 bottom) and the continuation carries every
+    // residual. The LARGE empty-cell exception applies only to the
+    // AFTER-DRIVEN failure (the trailing-after split, pinned by the
+    // `table_split_fit` suite): the first GREEN cut the row but the
+    // empty-cell early return dropped the later cells' lines
+    // entirely (content loss: '0+0' nowhere in the PDF).
+    let mut split = split_row(vec![
+        cell(vec![cell_para(3, 0)]),
+        cell(vec![cell_para(1, 0)]),
+        cell(vec![cell_para(1, 0), cell_para(1, 300)]),
+    ]);
+    split.has_empty_cell = true;
+    let rows: Vec<TableRowFlow> = (0..10).map(|_| filler()).chain([split]).collect();
+    let pages = run(&doc(vec![table(rows)]));
+    assert_eq!(pages.len(), 2);
+    let fragment = &pages[0].tables[0].rows[10];
+    assert_eq!(
+        tuples(fragment),
+        vec![(0, 0, 0, 4310), (0, 0, 1, 4610), (1, 0, 0, 4310), (2, 0, 0, 4310)],
+        "the geometric failure cuts: every cell keeps its fitting lines"
+    );
+    let cont = &pages[1].tables[0].rows[0];
+    assert_eq!(cont.row, 10);
+    assert_eq!(
+        tuples(cont),
+        vec![(0, 0, 2, 1210), (2, 1, 0, 1510)],
+        "the continuation carries every residual - the empty cell's row \
+         loses no content, the residual paragraph's before riding on it"
+    );
+}
+
+#[test]
 fn a_mid_paragraph_resume_re_applies_the_paragraph_before() {
     // LAW 2, the mid-paragraph case (probe p5_mpara): cell0's second
     // paragraph (before 560) places two lines on the page (anchors
@@ -272,7 +310,12 @@ fn a_mid_paragraph_resume_re_applies_the_paragraph_before() {
     let fragment = &pages[0].tables[0].rows[8];
     assert_eq!(
         tuples(fragment),
-        vec![(0, 0, 0, 3690), (0, 1, 0, 4550), (0, 1, 1, 4850), (1, 0, 0, 3690)],
+        vec![
+            (0, 0, 0, 3690),
+            (0, 1, 0, 4550),
+            (0, 1, 1, 4850),
+            (1, 0, 0, 3690)
+        ],
         "the before-anchored lines and cell1's shallow line stay"
     );
     let cont = &pages[1].tables[0].rows[0];

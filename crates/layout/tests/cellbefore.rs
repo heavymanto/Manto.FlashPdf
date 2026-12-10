@@ -289,13 +289,16 @@ fn bottom_keeps_the_floor_attestation_with_before() {
 }
 
 #[test]
-fn resumed_fragment_anchor_stays_bare() {
-    // L-BEFORE 5 (pin): a 20-line cell (stack 50 + 20*300 = 6050)
-    // splits at line 13 (the fit fails on baseline 5160); the
-    // resumed fragment re-anchors BARE at the fresh page's content
-    // top - 1210, not 1260 - the before is not re-applied (the
-    // conservative reading of the per-cell re-anchor; declared
-    // lacuna, zero measured instances).
+fn resumed_fragment_anchor_carries_the_before() {
+    // L-BEFORE 5 (RE-PINNED, errata of the conservative reading): a
+    // 20-line cell (stack 50 + 20*300 = 6050) splits at line 13 (the
+    // fit fails on baseline 5160); the resumed fragment re-anchors
+    // at the fresh page's content top WITH the paragraph's before -
+    // 1260, not the bare 1210 - the before re-applies (G3 law
+    // L-ROWSPLIT-CUT 2: the LO probes p1_gap/p5_mpara put the
+    // residual line at fragment top + exactly its `w:before`, a
+    // mid-paragraph resume included; the old pin was the declared
+    // unmeasured lacuna, closed by the measurement).
     let pages = run(&doc(vec![table(vec![row(
         vec![before_cell(20, 50)],
         None,
@@ -306,5 +309,5 @@ fn resumed_fragment_anchor_stays_bare() {
     assert_eq!(first.lines[0].baseline_tw, 1260);
     let second = &pages[1].tables[0].rows[0];
     assert_eq!(second.lines[0].line, 13);
-    assert_eq!(second.lines[0].baseline_tw, 1210);
+    assert_eq!(second.lines[0].baseline_tw, 1260);
 }
