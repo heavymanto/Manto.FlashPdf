@@ -52,7 +52,7 @@
 
 mod support;
 
-use shaping::{BreakKind, ShapeRun, Shaper};
+use shaping::{BreakKind, ShapeRun, Shaper, TailGlue};
 use support::{FaceSpec, face};
 
 const SIZE_PT: f64 = 10.0;
@@ -65,9 +65,19 @@ fn plain_face() -> FaceSpec {
         .with_glyph('a', 500)
         .with_glyph('b', 500)
         .with_glyph('c', 500)
+        .with_glyph('e', 500)
         .with_glyph('f', 500)
+        .with_glyph('h', 500)
+        .with_glyph('i', 500)
+        .with_glyph('k', 500)
+        .with_glyph('n', 500)
         .with_glyph('o', 500)
+        .with_glyph('q', 500)
+        .with_glyph('r', 500)
+        .with_glyph('u', 500)
+        .with_glyph('w', 500)
         .with_glyph('x', 500)
+        .with_glyph('T', 500)
         .with_glyph('.', 500)
         .with_glyph(' ', 250)
         .with_glyph('\u{a0}', 250)
@@ -247,4 +257,55 @@ fn ghost_line_carries_the_run_metrics() {
         "the ghost's space advances at the tail run's body, got {}",
         lines[1].width_pt
     );
+}
+
+/// The re-diagnosis gates (`TMP\g3\nbsp-glue-impl\discr2\`, the
+/// evidence folder of the second diagnosis): a JUSTIFIED paragraph
+/// breaks before the last word but renders the tail INLINE on the
+/// forced line - no ghost (the mw-just probe's raw dump, probe4.txt
+/// lines 62-68: 'fox.' + NBSP + SP on one line; the verbale had read
+/// the break alone as "the law fires in justified too").
+#[test]
+fn justified_breaks_but_renders_the_tail_inline() {
+    let shaped = shape_one("The quick brown fox.\u{a0} ");
+    let lines = shaped.break_lines_tail_glue_with(
+        200.0, 200.0, 0.0, TailGlue::BreakOnly,
+    );
+    assert_eq!(
+        texts(&lines),
+        vec!["The quick brown", "fox.\u{a0} "],
+        "the structural break fires, the tail stays inline - no ghost"
+    );
+    assert_eq!(lines[0].break_kind, BreakKind::Space);
+    assert_eq!(lines[1].break_kind, BreakKind::ParagraphEnd);
+    assert!(
+        (lines[1].width_pt - 25.0).abs() < 1e-9,
+        "the forced line carries the word plus the NBSP and the SP, got {}",
+        lines[1].width_pt
+    );
+}
+
+/// The legacy gate: a compatibilityMode < 15 document turns the
+/// whole machine off - no break, no ghost, the tail renders inline
+/// (the mode-14 A/B on the L4-121 document: 'The quick brown fox.'
+/// one line, the tail invisible).
+#[test]
+fn legacy_mode_turns_the_machine_off() {
+    let shaped = shape_one("aa bb.\u{a0} ");
+    let lines = shaped.break_lines_tail_glue_with(100.0, 100.0, 0.0, TailGlue::Off);
+    assert_eq!(
+        texts(&lines),
+        vec!["aa bb.\u{a0} "],
+        "no break, no ghost - the pre-law behaviour"
+    );
+    assert_eq!(lines[0].break_kind, BreakKind::ParagraphEnd);
+}
+
+/// Pin: the original API keeps the full glue (every existing caller
+/// is a full-glue context).
+#[test]
+fn the_old_api_keeps_the_full_glue() {
+    let shaped = shape_one("aa bb.\u{a0} ");
+    let lines = shaped.break_lines_justify_with(100.0, 100.0, 0.0);
+    assert_eq!(texts(&lines), vec!["aa", "bb.\u{a0}", " "]);
 }
