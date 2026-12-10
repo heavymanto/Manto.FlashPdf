@@ -26,6 +26,10 @@
 //! `w:ascii=""` mutant of the L2-035 carrier is identical to the
 //! original golden). The latin and east-asian slots keep the
 //! R-01 par. 4.4 reading: their declared-empty case is unmeasured.
+//!
+//! G3 law L-MAJORBIDI (10 Dec 2026): the bidi references take the
+//! PER-SCRIPT entries of their side when the settings part binds a
+//! `w:themeFontLang w:bidi` language - see [`Theme::resolve`].
 
 use quick_xml::events::{BytesStart, Event};
 use std::collections::BTreeMap;
