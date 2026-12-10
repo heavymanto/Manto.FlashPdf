@@ -166,11 +166,7 @@ fn the_image_before_the_tab_rides_the_tab_line() {
     // first one past it - the post lands at 720 + 3600.
     let dir = TempDir::new("tabimg-grid");
     let body = format!(
-        concat!(
-            r#"<w:p>{}"#,
-            r#"{}"#,
-            r#"<w:r><w:t>B</w:t></w:r></w:p>"#,
-        ),
+        concat!(r#"<w:p>{}"#, r#"{}"#, r#"<w:r><w:t>B</w:t></w:r></w:p>"#,),
         inline_drawing("rIdMedia1", ""),
         tab_run(),
     );
@@ -181,7 +177,11 @@ fn the_image_before_the_tab_rides_the_tab_line() {
     let tab_line = &page.lines[1];
     assert_eq!(tab_line.images.len(), 1, "the pre image rides the line");
     let image = &tab_line.images[0];
-    assert_eq!(image.x_tw.get(), 720, "the pen at line start (the box left)");
+    assert_eq!(
+        image.x_tw.get(),
+        720,
+        "the pen at line start (the box left)"
+    );
     assert_eq!(image.width_tw.get(), 3000);
     assert_eq!(image.height_tw.get(), 1500);
     assert!(!image.floating, "an inline image");
@@ -217,7 +217,11 @@ fn a_declared_right_stop_keeps_the_pre_image() {
     let tab_line = &page.lines[1];
     assert_eq!(tab_line.images.len(), 1, "the logo rides the line");
     let image = &tab_line.images[0];
-    assert_eq!(image.x_tw.get(), 720, "the pen at line start (the box left)");
+    assert_eq!(
+        image.x_tw.get(),
+        720,
+        "the pen at line start (the box left)"
+    );
     assert_eq!(image.width_tw.get(), 3000);
     assert_eq!(image.height_tw.get(), 1500);
     assert_eq!(tab_line.baseline_tw.get(), 2673, "the T19 image baseline");
@@ -230,12 +234,7 @@ fn an_anchored_image_in_a_tab_paragraph_collects() {
     // placement (the T22d law), with no honest reason.
     let dir = TempDir::new("tabimg-anchor");
     let body = format!(
-        concat!(
-            r#"<w:p>{}"#,
-            r#"{}"#,
-            r#"{}"#,
-            r#"</w:p>"#,
-        ),
+        concat!(r#"<w:p>{}"#, r#"{}"#, r#"{}"#, r#"</w:p>"#,),
         anchored_drawing("rIdMedia1"),
         tab_run(),
         tab_run(),
@@ -252,6 +251,102 @@ fn an_anchored_image_in_a_tab_paragraph_collects() {
 }
 
 #[test]
+fn the_image_only_pre_line_drops_the_pilcrow_descent() {
+    // L-IMGLINE (measured on the L4-082 carrier): the mark of an
+    // IMAGE-ONLY tab line contributes NO descent - growing it
+    // (w:pPr/w:rPr w:sz 22 -> 44) must not move the line below
+    // under the single rule (the boundary extra is zero there, so
+    // only the descent could move it). The mark's SINGLE still
+    // feeds the boundary extra under an AUTO multiple - the L4-082
+    // law (ratio 1.2: LO keeps exactly ONE 0.2 x single excess
+    // below the logo) - pinned by the twin test below.
+    let mut baselines = Vec::new();
+    for (tag, mark_sz) in [
+        ("a", r#"<w:sz w:val="22"/>"#),
+        ("b", r#"<w:sz w:val="44"/>"#),
+    ] {
+        let dir = TempDir::new(tag);
+        let body = format!(
+            concat!(
+                r#"<w:p><w:pPr>"#,
+                r#"<w:spacing w:line="240" w:lineRule="auto"/>"#,
+                r#"<w:rPr>{mark}</w:rPr></w:pPr>"#,
+                r#"{img}"#,
+                r#"{tab}"#,
+                r#"</w:p>"#,
+                r#"<w:p><w:r><w:t>C</w:t></w:r></w:p>"#,
+            ),
+            mark = mark_sz,
+            img = inline_drawing("rIdMedia1", ""),
+            tab = tab_run(),
+        );
+        let composed = fixture(&dir, &body);
+        let page = &composed.document.pages[0];
+        assert_eq!(page.lines.len(), 3, "the body, the tab and the C lines");
+        baselines.push((
+            page.lines[1].baseline_tw.get(),
+            page.lines[2].baseline_tw.get(),
+        ));
+    }
+    assert_eq!(
+        baselines[0], baselines[1],
+        "the mark size must not move an image-only tab line nor the line below it"
+    );
+}
+
+#[test]
+fn the_boundary_extra_of_an_image_tab_line_stays_the_marks() {
+    // The L4-082 law: under an AUTO multiple (ratio 1.2 through the
+    // Normal chain) the boundary extra below the logo reads the
+    // MARK's single - exactly ONE excess, the same a text tab line
+    // of the same paragraph would pay (LO measured: the whole page
+    // under the logo sits at image-height + 0.2 x single, the
+    // imported image_line formula doubled it). The pin: the excess
+    // the image line pays (288 vs 240) equals the excess the SAME
+    // paragraph without the image pays.
+    let mut deltas = Vec::new();
+    for (tag, with_image) in [("img", true), ("plain", false)] {
+        let mut by_rule = Vec::new();
+        for line in ["240", "288"] {
+            let dir = TempDir::new(match (tag, line) {
+                ("img", "240") => "bex-img-240",
+                ("img", "288") => "bex-img-288",
+                ("plain", "240") => "bex-plain-240",
+                _ => "bex-plain-288",
+            });
+            let image = if with_image {
+                inline_drawing("rIdMedia1", "")
+            } else {
+                String::new()
+            };
+            let body = format!(
+                concat!(
+                    r#"<w:p><w:pPr>"#,
+                    r#"<w:spacing w:line="{rule}" w:lineRule="auto"/>"#,
+                    r#"<w:rPr><w:sz w:val="22"/></w:rPr></w:pPr>"#,
+                    r#"{img}"#,
+                    r#"{tab}"#,
+                    r#"<w:r><w:t>B</w:t></w:r></w:p>"#,
+                    r#"<w:p><w:r><w:t>C</w:t></w:r></w:p>"#,
+                ),
+                rule = line,
+                img = image,
+                tab = tab_run(),
+            );
+            let composed = fixture(&dir, &body);
+            let page = &composed.document.pages[0];
+            assert_eq!(page.lines.len(), 3, "the body, the tab and the C lines");
+            by_rule.push(page.lines[2].baseline_tw.get());
+        }
+        deltas.push(by_rule[1] - by_rule[0]);
+    }
+    assert_eq!(
+        deltas[0], deltas[1],
+        "the AUTO boundary excess below an image tab line is the mark's own"
+    );
+}
+
+#[test]
 fn the_pre_image_carries_its_src_rect_crop() {
     // The L4-082 logo carries `<a:srcRect r="38062"/>` - the crop
     // rides the placed image like the ordinary T19 path (the
@@ -259,11 +354,7 @@ fn the_pre_image_carries_its_src_rect_crop() {
     // right edge by the cropped fraction).
     let dir = TempDir::new("tabimg-crop");
     let body = format!(
-        concat!(
-            r#"<w:p>{}"#,
-            r#"{}"#,
-            r#"<w:r><w:t>B</w:t></w:r></w:p>"#,
-        ),
+        concat!(r#"<w:p>{}"#, r#"{}"#, r#"<w:r><w:t>B</w:t></w:r></w:p>"#,),
         inline_drawing("rIdMedia1", r#"<a:srcRect r="38062"/>"#),
         tab_run(),
     );
