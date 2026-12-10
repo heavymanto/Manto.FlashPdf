@@ -46,6 +46,7 @@ use crate::numbering::NumberingInstance;
 use crate::part::{self, Declaration, RawStyle, StylesPart};
 use crate::report::{StyleNote, StyleReport, StyleType, ThemeSlot};
 use crate::theme::Theme;
+use crate::theme::theme_font_bidi_lang;
 use crate::xml::{Scanner, attribute, attribute_u32};
 
 /// Styles and theme of one package, ready for resolution (I-03):
@@ -219,11 +220,20 @@ impl Styles {
         let mut report = StyleReport::default();
 
         // The theme part, when related: it resolves the `w:rFonts`
-        // references (R-01 par. 4.4).
+        // references (R-01 par. 4.4). The themeFontLang bidi
+        // binding of the settings part (L-MAJORBIDI) travels with
+        // it: the bidi theme references resolve the per-script
+        // entries keyed by that language. The settings part is
+        // optional - unreadable or absent means no binding, never
+        // a construction error.
+        let bidi_lang = pkg.settings_part().and_then(|part| {
+            let xml = read_as_text(pkg, &part.name).ok()?;
+            theme_font_bidi_lang(&xml, &part.name)
+        });
         let theme = match pkg.theme_part() {
             Some(part) => {
                 let xml = read_as_text(pkg, &part.name)?;
-                Theme::parse(&xml, &part.name)?
+                Theme::parse(&xml, &part.name, bidi_lang)?
             }
             None => Theme::empty(),
         };

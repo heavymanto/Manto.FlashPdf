@@ -28,9 +28,33 @@
 //! R-01 par. 4.4 reading: their declared-empty case is unmeasured.
 
 use quick_xml::events::{BytesStart, Event};
+use std::collections::BTreeMap;
 
 use crate::error::StylesError;
 use crate::xml::{Scanner, attribute};
+
+/// The `w:themeFontLang w:bidi` binding of one settings part
+/// (L-MAJORBIDI): the language the bidi theme references resolve
+/// through. `None` when the element, the attribute or the value is
+/// absent - never an error (the binding is optional).
+pub(crate) fn theme_font_bidi_lang(xml: &str, part: &str) -> Option<String> {
+    let mut scanner = Scanner::new(xml, part);
+    loop {
+        match scanner.next() {
+            Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
+                if element.name().as_ref() == "w:themeFontLang"
+                    && let Ok(Some(lang)) = attribute(&scanner, &element, "w:bidi")
+                    && !lang.is_empty()
+                {
+                    return Some(lang);
+                }
+            }
+            // quick-xml keeps answering Eof once the input is over.
+            Ok(Event::Eof) | Err(_) => return None,
+            Ok(_) => continue,
+        }
+    }
+}
 
 /// The font scheme of a theme part, or the empty scheme when the
 /// part is missing.
@@ -39,9 +63,16 @@ pub(crate) struct Theme {
     major_latin: Option<String>,
     major_east_asia: Option<String>,
     major_cs: Option<String>,
+    major_scripts: BTreeMap<String, String>,
     minor_latin: Option<String>,
     minor_east_asia: Option<String>,
     minor_cs: Option<String>,
+    minor_scripts: BTreeMap<String, String>,
+    /// The `w:themeFontLang w:bidi` binding of `word/settings.xml`
+    /// (G3 law L-MAJORBIDI): the language the bidi theme references
+    /// resolve through. `None` when the settings part, the element
+    /// or the attribute is absent.
+    bidi_lang: Option<String>,
 }
 
 impl Theme {
@@ -53,10 +84,17 @@ impl Theme {
 
     /// Parse `theme1.xml`. Unknown structure yields the slots found
     /// so far, never an error: a theme without a font scheme
-    /// resolves nothing.
-    pub(crate) fn parse(xml: &str, part: &str) -> Result<Theme, StylesError> {
+    /// resolves nothing. The `bidi_lang` is the
+    /// `w:themeFontLang w:bidi` binding of the settings part
+    /// (L-MAJORBIDI), `None` when the document carries no binding.
+    pub(crate) fn parse(
+        xml: &str,
+        part: &str,
+        bidi_lang: Option<String>,
+    ) -> Result<Theme, StylesError> {
         let mut scanner = Scanner::new(xml, part);
         let mut theme = Theme::default();
+        theme.bidi_lang = bidi_lang;
         loop {
             let event = scanner.next()?;
             let empty = matches!(event, Event::Empty(_));
@@ -95,6 +133,7 @@ impl Theme {
         let mut latin = None;
         let mut east_asia = None;
         let mut cs = None;
+        let mut scripts = BTreeMap::new();
         if !empty {
             loop {
                 let event = scanner.next()?;
@@ -117,6 +156,24 @@ impl Theme {
                             // unresolved (None): only the DECLARED
                             // empty slot names the empty family.
                             "a:cs" => cs = attribute(scanner, &element, "typeface")?,
+                            // G3 law L-MAJORBIDI: the per-script
+                            // entries of the side - the table the
+                            // bidi theme references resolve through
+                            // when the settings bind a language
+                            // (`w:themeFontLang w:bidi`). Entries
+                            // with an empty typeface are absent
+                            // names, not families: only non-empty
+                            // ones enter the table.
+                            "a:font" => {
+                                if let (Some(script), Some(face)) = (
+                                    attribute(scanner, &element, "script")?
+                                        .filter(|script| !script.is_empty()),
+                                    attribute(scanner, &element, "typeface")?
+                                        .filter(|face| !face.is_empty()),
+                                ) {
+                                    scripts.insert(script, face);
+                                }
+                            }
                             _ => {}
                         }
                         scanner.skip_content(empty)?;
@@ -132,17 +189,20 @@ impl Theme {
                 &mut self.major_latin,
                 &mut self.major_east_asia,
                 &mut self.major_cs,
+                &mut self.major_scripts,
             )
         } else {
             (
                 &mut self.minor_latin,
                 &mut self.minor_east_asia,
                 &mut self.minor_cs,
+                &mut self.minor_scripts,
             )
         };
         *side.0 = latin;
         *side.1 = east_asia;
         *side.2 = cs;
+        *side.3 = scripts;
         Ok(())
     }
 
@@ -151,19 +211,49 @@ impl Theme {
     /// missing. Exception (G3 L-EMPTYFONT): the complex-script
     /// slots resolve a DECLARED-EMPTY typeface to the empty name
     /// (`Some("")`), which the store maps to the measured
-    /// LibreOffice fallback.
+    /// LibreOffice fallback. Exception (G3 L-MAJORBIDI): when the
+    /// settings bind a `w:themeFontLang w:bidi` language, the bidi
+    /// references resolve the PER-SCRIPT entry of their side for
+    /// the bound language's script (he-IL -> Hebr -> the
+    /// majorFont "Times New Roman" of the Office schemes - the
+    /// L4-150 golden), falling back to the cs-slot reading when
+    /// the script has no entry or the language maps to no known
+    /// script (probe D5).
     pub(crate) fn resolve(&self, kind: docx_model::ThemeFontKind) -> Option<&str> {
         use docx_model::ThemeFontKind::*;
         match kind {
             MajorAscii | MajorHAnsi => self.major_latin.as_deref(),
             MajorEastAsia => self.major_east_asia.as_deref(),
-            MajorBidi => self.major_cs.as_deref(),
+            MajorBidi => self.resolve_bidi(true),
             MinorAscii | MinorHAnsi => self.minor_latin.as_deref(),
             MinorEastAsia => self.minor_east_asia.as_deref(),
-            MinorBidi => self.minor_cs.as_deref(),
+            MinorBidi => self.resolve_bidi(false),
             // The enum is non-exhaustive (I-02): a future slot
             // kind resolves to nothing until this crate learns it.
             _ => None,
+        }
+    }
+
+    /// The bidi theme reference of one side (L-MAJORBIDI): the
+    /// per-script entry of the bound language when the binding and
+    /// the entry exist, the cs-slot reading otherwise (which a
+    /// declared-empty slot turns into the empty name of
+    /// L-EMPTYFONT).
+    fn resolve_bidi(&self, major: bool) -> Option<&str> {
+        if let Some(script) = self.bidi_lang.as_deref().and_then(script_of)
+            && let Some(face) = if major {
+                &self.major_scripts
+            } else {
+                &self.minor_scripts
+            }
+            .get(script)
+        {
+            return Some(face.as_str());
+        }
+        if major {
+            self.major_cs.as_deref()
+        } else {
+            self.minor_cs.as_deref()
         }
     }
 
@@ -182,3 +272,63 @@ fn typeface(
 ) -> Result<Option<String>, StylesError> {
     Ok(attribute(scanner, element, "typeface")?.filter(|name| !name.is_empty()))
 }
+
+/// The ISO 15924 script of one language's primary subtag, for the
+/// scripts the Office font schemes carry per-script entries for
+/// (L-MAJORBIDI). Partial BY DESIGN: a language with no row (every
+/// Latin-script one included - the schemes keep no `Latn` entry)
+/// resolves no script, and the bidi reference keeps the cs-slot
+/// reading; the park's bindings are `he-IL` and `ar-SA`, both
+/// mapped, and the th-TH probe measured the Thai row. Case-folded
+/// like the attribute values arrive (BCP 47 tags are
+/// case-insensitive).
+fn script_of(lang: &str) -> Option<&'static str> {
+    let primary = lang.split('-').next().unwrap_or("").to_ascii_lowercase();
+    LANG_SCRIPTS
+        .iter()
+        .find(|(tag, _)| *tag == primary)
+        .map(|(_, script)| *script)
+}
+
+const LANG_SCRIPTS: &[(&str, &str)] = &[
+    ("ar", "Arab"),
+    ("fa", "Arab"),
+    ("ur", "Arab"),
+    ("ps", "Arab"),
+    ("sd", "Arab"),
+    ("ku", "Arab"),
+    ("he", "Hebr"),
+    ("yi", "Hebr"),
+    ("th", "Thai"),
+    ("lo", "Laoo"),
+    ("km", "Khmr"),
+    ("my", "Mymr"),
+    ("hi", "Deva"),
+    ("ne", "Deva"),
+    ("mr", "Deva"),
+    ("sa", "Deva"),
+    ("bn", "Beng"),
+    ("pa", "Guru"),
+    ("gu", "Gujr"),
+    ("or", "Orya"),
+    ("ta", "Taml"),
+    ("te", "Telu"),
+    ("kn", "Knda"),
+    ("ml", "Mlym"),
+    ("si", "Sinh"),
+    ("dv", "Thaa"),
+    ("am", "Ethi"),
+    ("ti", "Ethi"),
+    ("ka", "Geor"),
+    ("hy", "Armn"),
+    ("el", "Grek"),
+    ("ru", "Cyrl"),
+    ("uk", "Cyrl"),
+    ("bg", "Cyrl"),
+    ("sr", "Cyrl"),
+    ("mk", "Cyrl"),
+    ("mn", "Mong"),
+    ("bo", "Tibt"),
+    ("dz", "Tibt"),
+    ("chr", "Cher"),
+];
