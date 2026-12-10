@@ -137,6 +137,7 @@ fn document(body_lines: usize, col1_line: usize, col2_line: Option<usize>) -> Do
     }
     Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -310,6 +311,7 @@ fn a_mid_paragraph_noting_line_places_on_the_committed_floor() {
     body.widow_control = false;
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -399,6 +401,7 @@ fn a_page_with_committed_notes_never_pairs_later_columns() {
     para_b.widow_control = false;
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -490,6 +493,7 @@ fn a_committed_note_lets_later_noting_lines_place() {
     note1.widow_control = false;
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),

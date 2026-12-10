@@ -170,6 +170,7 @@ fn note_document(
     paragraphs.extend(tail);
     Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -511,6 +512,7 @@ fn table_placement_respects_the_note_floor() {
     // and re-opens on page 2 at the page top.
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -722,6 +724,7 @@ fn note_paragraphs_are_exempt_from_block_references() {
     // "referenced by no block" check (I-06 amendment).
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -745,6 +748,7 @@ fn note_paragraphs_are_exempt_from_block_references() {
 fn a_block_referencing_a_note_paragraph_is_rejected() {
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -814,6 +818,7 @@ fn duplicate_note_paragraph_is_rejected() {
 fn note_start_beyond_the_paragraphs_is_rejected() {
     let doc = Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),

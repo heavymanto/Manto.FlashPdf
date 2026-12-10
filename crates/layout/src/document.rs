@@ -427,6 +427,16 @@ pub struct Document {
     /// float keep the natural position (the 013749590 pin: they
     /// flow under the overlay).
     pub float_push: Vec<usize>,
+    /// G3 (law L-SECTMARK-COALESCE, I-06 amendment): the MARK-ONLY
+    /// paragraph indices - every placed line empty of content (the
+    /// R-04 D3 pilcrow) and no anchored shape collected. When such a
+    /// paragraph hosts an inline `w:sectPr` and its single line does
+    /// not fit the last column of a page with content, the section
+    /// break absorbs the mark: the next section starts directly on
+    /// the following page and the mark never opens a page of its own
+    /// (`TMP\g3\sectmark\step0_probes_v2.txt`, the w-coalesce probe).
+    /// Fed by the engine; empty keeps the pre-law behavior.
+    pub mark_only: Vec<usize>,
     /// Whether `w:doNotUseHTMLParagraphAutoSpacing` is switched on
     /// (G3, law L-SPACINGSUM, I-06 amendment): the paragraph
     /// boundary sums `after + before` instead of the max. Fed by

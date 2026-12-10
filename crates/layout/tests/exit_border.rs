@@ -156,6 +156,7 @@ fn table(band: i32) -> TableFlow {
 fn doc(band: i32) -> Document {
     Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
@@ -281,6 +282,7 @@ fn nested_host_doc() -> Document {
     };
     Document {
         float_push: Vec::new(),
+        mark_only: Vec::new(),
         spacing_sum: false,
         textboxes: Vec::new(),
         anchored_images: Vec::new(),
