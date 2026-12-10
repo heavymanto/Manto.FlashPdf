@@ -99,11 +99,14 @@ fn table(grid: &[i32], rows: &str) -> String {
 
 fn fixture(dir: &TempDir, body: &str) -> engine::Composed {
     // The probe face plus the NBSP at the space's advance (the
-    // formcheck convention): 11 pt letters at 110 tw, spaces and
-    // NBSPs at 55 tw.
+    // formcheck convention) and the period (the probe face maps
+    // letters and space only - an unmapped glyph advances 0): 11 pt
+    // letters at 110 tw, spaces and NBSPs at 55 tw.
     dir.write(
         "Probe.ttf",
-        &ttf(&FaceSpec::probe().with_glyph('\u{a0}', 250)),
+        &ttf(&FaceSpec::probe()
+            .with_glyph('\u{a0}', 250)
+            .with_glyph('.', 500)),
     );
     let docx = dir.write(
         "input.docx",
@@ -145,15 +148,19 @@ fn a_cell_nbsp_tail_breaks_and_ghosts_the_golden_lines() {
     assert_eq!(carrier.lines.len(), 3);
     assert_eq!(
         carrier.lines[0].glyphs.len(),
-        13,
-        "\"The quick brown\" (the breaking space hangs)"
+        15,
+        "\"The quick brown\" (the two inner spaces stay, the breaking one hangs)"
     );
     assert!(
         (carrier.lines[0].width_pt - 77.0).abs() < 1e-9,
         "13 letters at 5.5 pt, got {}",
         carrier.lines[0].width_pt
     );
-    assert_eq!(carrier.lines[1].glyphs.len(), 5, "\"fox.\" plus the glued NBSP");
+    assert_eq!(
+        carrier.lines[1].glyphs.len(),
+        5,
+        "\"fox.\" plus the glued NBSP"
+    );
     assert!(
         (carrier.lines[1].width_pt - 24.75).abs() < 1e-9,
         "4 letters plus the NBSP at 2.75 pt, got {}",
@@ -174,8 +181,12 @@ fn a_cell_nbsp_tail_breaks_and_ghosts_the_golden_lines() {
     // the ordinary stack.
     let pin = &table.rows[0].cells[1].paragraphs[0];
     assert_eq!(pin.flow_lines.len(), 1);
-    assert_eq!(pin.lines[0].glyphs.len(), 19, "everything inline, NBSP kept");
-    assert!((pin.lines[0].width_pt - 102.25).abs() < 1e-9);
+    assert_eq!(
+        pin.lines[0].glyphs.len(),
+        21,
+        "everything inline, NBSP kept"
+    );
+    assert!((pin.lines[0].width_pt - 104.5).abs() < 1e-9);
 }
 
 /// The mono-word ghost shape in a cell (the L4-121 supply codes): no
@@ -191,8 +202,16 @@ fn a_cell_mono_word_nbsp_tail_ghosts_without_break() {
     let composed = fixture(&dir, &body);
     let table = &composed.tables[0];
     let paragraph = &table.rows[0].cells[0].paragraphs[0];
-    assert_eq!(paragraph.flow_lines.len(), 2, "the word line plus the ghost");
-    assert_eq!(paragraph.lines[0].glyphs.len(), 11, "the code plus the glued NBSP");
+    assert_eq!(
+        paragraph.flow_lines.len(),
+        2,
+        "the word line plus the ghost"
+    );
+    assert_eq!(
+        paragraph.lines[0].glyphs.len(),
+        11,
+        "the code plus the glued NBSP"
+    );
     assert_eq!(paragraph.lines[1].glyphs.len(), 1, "the ghost space");
     assert_eq!(table.rows[0].height_tw, 440, "A 176 + step 220 + D 44");
 }

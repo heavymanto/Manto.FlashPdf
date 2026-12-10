@@ -113,7 +113,7 @@ fn trailing_nbsp_space_breaks_before_last_word() {
     assert_eq!(lines[2].break_kind, BreakKind::ParagraphEnd);
     assert!((lines[0].width_pt - 10.0).abs() < 1e-9);
     assert!(
-        (lines[1].width_pt - 12.5).abs() < 1e-9,
+        (lines[1].width_pt - 17.5).abs() < 1e-9,
         "the glued NBSP counts in the forced line's width, got {}",
         lines[1].width_pt
     );

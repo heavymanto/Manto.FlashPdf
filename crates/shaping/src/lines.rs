@@ -42,6 +42,22 @@ struct Opportunity {
     punct: bool,
 }
 
+/// The detected paragraph-end NBSP glue tail (L-NBSPGLUE): where
+/// the text portion ends and which trailing runs render as ghost
+/// lines.
+struct GlueTail {
+    /// Glyph index the text portion ends at: the final space run is
+    /// always a ghost; in the two-run shape the NBSP run glues to
+    /// the last word and stays in the text portion instead.
+    text_end: usize,
+    /// The two-run shape: force the chunk from the last opportunity
+    /// onto a line of its own (the structural break).
+    structural: bool,
+    /// The ghost runs' glyph ranges, in order (one in the two-run
+    /// shape, two otherwise).
+    ghosts: Vec<(usize, usize)>,
+}
+
 impl ShapedText {
     /// The full paragraph text, runs in document order (I-05:
     /// conservation and debug).
@@ -96,9 +112,9 @@ impl ShapedText {
         self.break_range(start, width_pt, width_pt, compression)
     }
 
-    /// The break loop over `[start, total)`: the first line of the
-    /// RANGE breaks against `first_width_pt`, every following one
-    /// against `rest_width_pt`.
+    /// The break entry point over `[start, total)`: the full
+    /// paragraph's laws, with the L-NBSPGLUE paragraph-end tail
+    /// dispatched to its own machine.
     fn break_range(
         &self,
         start: usize,
@@ -106,8 +122,46 @@ impl ShapedText {
         rest_width_pt: f64,
         compression: f64,
     ) -> Vec<Line> {
+        // L-NBSPGLUE (G3 batch 12, verbale `TMP\g3\nbspglue\
+        // verbale.md`): a paragraph whose trailing whitespace suffix
+        // ends with a space run and contains an NBSP run breaks and
+        // ghosts at the end - the law lives in `break_glued`.
+        if let Some(glue) = self.nbsp_glue_tail() {
+            return self.break_glued(start, &glue, first_width_pt, rest_width_pt, compression);
+        }
+        self.break_span(
+            start,
+            self.glyphs.len(),
+            first_width_pt,
+            rest_width_pt,
+            compression,
+            BreakKind::ParagraphEnd,
+            true,
+        )
+    }
+
+    /// The break loop over a range: the first line of the RANGE
+    /// breaks against `first_width_pt`, every following one against
+    /// `rest_width_pt`. The range's final close carries `close_kind`
+    /// (the full paragraph's `ParagraphEnd`, or the mid-paragraph
+    /// `Space` of a forced L-NBSPGLUE break) and may lean on the
+    /// T30d justified-compression close only when `end_budget` says
+    /// the range ends the paragraph.
+    // The span laws read the whole break context (the range bounds
+    // and the thread) straight from the break loop - the same
+    // justification as `space_budget` below.
+    #[allow(clippy::too_many_arguments)]
+    fn break_span(
+        &self,
+        start: usize,
+        total: usize,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+        close_kind: BreakKind,
+        end_budget: bool,
+    ) -> Vec<Line> {
         let opportunities = self.opportunities();
-        let total = self.glyphs.len();
         let mut lines = Vec::new();
         let mut start = start;
 
@@ -119,9 +173,9 @@ impl ShapedText {
             } else {
                 rest_width_pt
             };
-            // The whole remainder fits: the paragraph ends here.
+            // The whole remainder fits: the range ends here.
             if self.prefix[total] - self.prefix[start] <= width_pt {
-                lines.push(self.line(start, total, BreakKind::ParagraphEnd, false));
+                lines.push(self.line(start, total, close_kind, false));
                 break;
             }
             // T30d (the letter 013749590's razor, probe
@@ -136,7 +190,8 @@ impl ShapedText {
             // a QUARTER of the space advance sum (the V-words flip,
             // 0.25 exact) and the ellipsis cliff zeroes it (the
             // L1-001 dotted module wraps even at a 0.1 pt deficit).
-            if compression > 0.0
+            if end_budget
+                && compression > 0.0
                 && !self.ellipsis_cliff(start, total)
                 && self.prefix[total] - self.prefix[start]
                     <= width_pt + compression * self.space_advance_sum(start, total)
@@ -331,15 +386,189 @@ impl ShapedText {
                 start = next;
                 continue;
             }
-            // The line that exhausts the paragraph closes it.
+            // The line that exhausts the range closes it.
             if end >= total {
-                kind = BreakKind::ParagraphEnd;
+                kind = close_kind;
             }
             lines.push(self.line(start, end, kind, overfull));
             start = next;
         }
 
         lines
+    }
+
+    /// Whether the glyph at `index` is an NBSP (U+00A0): the
+    /// coverage rule of `is_space_glyph` over the NBSP's UTF-8
+    /// bytes (L-NBSPGLUE; a combining mark fused into the cluster
+    /// spans other bytes and is not an NBSP).
+    fn is_nbsp_glyph(&self, index: usize) -> bool {
+        let glyph = &self.glyphs[index];
+        let bytes = &self.text.as_bytes()[glyph.byte_start..glyph.byte_end];
+        glyph.byte_start < glyph.byte_end
+            && bytes.len().is_multiple_of(2)
+            && bytes.chunks(2).all(|pair| pair == [0xC2, 0xA0])
+    }
+
+    /// Whether the glyph at `index` is tail whitespace of either
+    /// kind (L-NBSPGLUE): a plain space or an NBSP.
+    fn is_tail_whitespace(&self, index: usize) -> bool {
+        self.is_space_glyph(index) || self.is_nbsp_glyph(index)
+    }
+
+    /// The paragraph-end NBSP glue tail (L-NBSPGLUE): the trailing
+    /// whitespace suffix, segmented into maximal per-kind runs,
+    /// TRIGGERS when it ends with a space run and carries an NBSP
+    /// run before it (the alternation of maximal runs makes the run
+    /// before the final space an NBSP run). A suffix that closes
+    /// with NBSP, a single space run and an all-whitespace paragraph
+    /// stay benign (the trailing face of SPACERUN-HANG is a separate
+    /// deferred family; the all-whitespace shape is a declared
+    /// lacuna of this law).
+    fn nbsp_glue_tail(&self) -> Option<GlueTail> {
+        let total = self.glyphs.len();
+        let mut word_end = total;
+        while word_end > 0 && self.is_tail_whitespace(word_end - 1) {
+            word_end -= 1;
+        }
+        if word_end == total || word_end == 0 {
+            return None;
+        }
+        // Maximal per-kind runs of the tail, left to right.
+        let mut runs: Vec<(bool, usize, usize)> = Vec::new();
+        let mut index = word_end;
+        while index < total {
+            let nbsp = self.is_nbsp_glyph(index);
+            let run_start = index;
+            while index < total && self.is_nbsp_glyph(index) == nbsp {
+                index += 1;
+            }
+            runs.push((nbsp, run_start, index));
+        }
+        let last = runs.last()?;
+        if runs.len() < 2 || last.0 {
+            // No NBSP before the final space run, or the tail closes
+            // with NBSP: all inline.
+            return None;
+        }
+        let sp_run = (last.1, last.2);
+        let nbsp_run = (runs[runs.len() - 2].1, runs[runs.len() - 2].2);
+        if runs.len() == 2 {
+            // The NBSP run is the tail's FIRST run, glued to the last
+            // word: the structural-break shape - the NBSP rides the
+            // forced line, the final space run is the only ghost.
+            Some(GlueTail {
+                text_end: sp_run.0,
+                structural: true,
+                ghosts: vec![sp_run],
+            })
+        } else {
+            // The NBSP run is preceded by more tail: everything
+            // before it stays INLINE, it and the final space run
+            // ghost on a line each - no break.
+            Some(GlueTail {
+                text_end: nbsp_run.0,
+                structural: false,
+                ghosts: vec![nbsp_run, sp_run],
+            })
+        }
+    }
+
+    /// The L-NBSPGLUE machine: the text portion breaks under the
+    /// ordinary laws (minus the T30d end budget - the line before a
+    /// ghost behaves as the paragraph's last line, the mw-just
+    /// probe), the structural break of the two-run shape forces the
+    /// chunk from the last opportunity onto its own line
+    /// unconditionally, and the ghost runs render as real closing
+    /// lines with their own run's metrics (R-02, probe2 B2) - the
+    /// reference emits their glyphs at the pen with null ink.
+    fn break_glued(
+        &self,
+        start: usize,
+        glue: &GlueTail,
+        first_width_pt: f64,
+        rest_width_pt: f64,
+        compression: f64,
+    ) -> Vec<Line> {
+        let mut lines = Vec::new();
+        let text_end = glue.text_end;
+        if start < text_end {
+            let forced_next = if glue.structural {
+                self.forced_break_next(start, text_end)
+            } else {
+                None
+            };
+            match forced_next {
+                Some(next) => {
+                    // The run ending at the forced break hangs (the
+                    // SPACERUN-HANG retreat): the pre-break span
+                    // excludes it, exactly like an ordinary space
+                    // break. A run that opens the span is consumed
+                    // whole (no empty line).
+                    let mut hang_end = next;
+                    while hang_end > start && self.is_space_glyph(hang_end - 1) {
+                        hang_end -= 1;
+                    }
+                    if hang_end > start {
+                        lines = self.break_span(
+                            start,
+                            hang_end,
+                            first_width_pt,
+                            rest_width_pt,
+                            compression,
+                            BreakKind::Space,
+                            false,
+                        );
+                    }
+                    // The forced line: the last word with its glued
+                    // NBSP run, closing like a last line.
+                    lines.push(self.line(next, text_end, BreakKind::ParagraphEnd, false));
+                }
+                None => {
+                    lines = self.break_span(
+                        start,
+                        text_end,
+                        first_width_pt,
+                        rest_width_pt,
+                        compression,
+                        BreakKind::ParagraphEnd,
+                        false,
+                    );
+                }
+            }
+        }
+        for &(ghost_start, ghost_end) in &glue.ghosts {
+            let clamped = ghost_start.max(start);
+            if clamped < ghost_end {
+                lines.push(self.line(clamped, ghost_end, BreakKind::ParagraphEnd, false));
+            }
+        }
+        lines
+    }
+
+    /// The glyph index the forced line of the two-run glue shape
+    /// starts at: one past the RIGHTMOST break opportunity that
+    /// lands strictly inside the text portion after `start`. The
+    /// break is unconditional (E3: it fires with room to spare) and
+    /// a no-op when the chunk already sits at a line start (the
+    /// L4-103 portator - the construction below starts the line
+    /// exactly there, so the natural and forced results coincide).
+    fn forced_break_next(&self, start: usize, text_end: usize) -> Option<usize> {
+        let start_byte = self.glyphs[start].byte_start;
+        let text_end_byte = if text_end < self.glyphs.len() {
+            self.glyphs[text_end].byte_start
+        } else {
+            self.text.len()
+        };
+        for opportunity in self.opportunities().iter().rev() {
+            if opportunity.pos <= start_byte || opportunity.pos >= text_end_byte {
+                continue;
+            }
+            let next = self.first_glyph_at_or_after(opportunity.pos);
+            if next > start && next < text_end {
+                return Some(next);
+            }
+        }
+        None
     }
 
     /// Whether the glyph at `index` is a plain U+0020 space (the
