@@ -149,14 +149,21 @@ fn lines_of(page: &Page) -> Vec<(usize, i32)> {
 #[test]
 fn an_empty_section_host_never_opens_a_page_of_its_own() {
     let doc = document(
-        vec![frame(SectionBreakKind::NextPage), frame(SectionBreakKind::NextPage)],
+        vec![
+            frame(SectionBreakKind::NextPage),
+            frame(SectionBreakKind::NextPage),
+        ],
         vec![filler(0), para(0), para(1)],
         vec![1],
     );
     let pages = run(&doc);
     assert_eq!(pages.len(), 2, "the mark must not open a page of its own");
     assert_eq!(lines_of(&pages[0]).len(), 13, "page 1 keeps its filler");
-    assert_eq!(lines_of(&pages[1]), vec![(2, 1200)], "AFTER opens the next page at the top");
+    assert_eq!(
+        lines_of(&pages[1]),
+        vec![(2, 1200)],
+        "AFTER opens the next page at the top"
+    );
     assert!(
         pages
             .iter()
@@ -166,8 +173,9 @@ fn an_empty_section_host_never_opens_a_page_of_its_own() {
 }
 
 /// w-double: two consecutive empty hosts - the first coalesces, the
-/// second is no section host (its successor shares its section) and
-/// places at the top of the page the break opened.
+/// second is itself a section host (the follower opens a THIRD
+/// section, mirroring the LO probe) and places at the top of the page
+/// the first break opened; the second break then moves AFTER on.
 #[test]
 fn two_consecutive_empty_hosts_open_one_page() {
     let doc = document(
@@ -176,13 +184,17 @@ fn two_consecutive_empty_hosts_open_one_page() {
             frame(SectionBreakKind::NextPage),
             frame(SectionBreakKind::NextPage),
         ],
-        vec![filler(0), para(0), para(1), para(1)],
+        vec![filler(0), para(0), para(1), para(2)],
         vec![1, 2],
     );
     let pages = run(&doc);
     assert_eq!(pages.len(), 3, "one page per break, none for the marks");
     assert_eq!(lines_of(&pages[0]).len(), 13);
-    assert_eq!(lines_of(&pages[1]), vec![(2, 1200)], "the second host places at the page top");
+    assert_eq!(
+        lines_of(&pages[1]),
+        vec![(2, 1200)],
+        "the second host places at the page top"
+    );
     assert_eq!(lines_of(&pages[2]), vec![(3, 1200)]);
 }
 
@@ -191,14 +203,21 @@ fn two_consecutive_empty_hosts_open_one_page() {
 #[test]
 fn a_host_with_content_keeps_its_own_page() {
     let doc = document(
-        vec![frame(SectionBreakKind::NextPage), frame(SectionBreakKind::NextPage)],
+        vec![
+            frame(SectionBreakKind::NextPage),
+            frame(SectionBreakKind::NextPage),
+        ],
         vec![filler(0), para(0), para(1)],
         // the host carries content: no mark_only entry
         Vec::new(),
     );
     let pages = run(&doc);
     assert_eq!(pages.len(), 3, "the content host opens its own page");
-    assert_eq!(lines_of(&pages[1]), vec![(1, 1200)], "the host line on its own page");
+    assert_eq!(
+        lines_of(&pages[1]),
+        vec![(1, 1200)],
+        "the host line on its own page"
+    );
     assert_eq!(lines_of(&pages[2]), vec![(2, 1200)]);
 }
 
@@ -210,7 +229,10 @@ fn an_empty_host_that_fits_consumes_its_step() {
     let mut twelve = filler(0);
     twelve.lines.truncate(12);
     let doc = document(
-        vec![frame(SectionBreakKind::NextPage), frame(SectionBreakKind::NextPage)],
+        vec![
+            frame(SectionBreakKind::NextPage),
+            frame(SectionBreakKind::NextPage),
+        ],
         vec![twelve, para(0), para(1)],
         vec![1],
     );
@@ -218,7 +240,11 @@ fn an_empty_host_that_fits_consumes_its_step() {
     assert_eq!(pages.len(), 2);
     let placed = lines_of(&pages[0]);
     assert_eq!(placed.len(), 13, "twelve fillers plus the mark");
-    assert_eq!(placed[12], (1, 4800), "the mark rides the thirteenth line slot");
+    assert_eq!(
+        placed[12],
+        (1, 4800),
+        "the mark rides the thirteenth line slot"
+    );
     assert_eq!(lines_of(&pages[1]), vec![(2, 1200)]);
 }
 
@@ -229,7 +255,10 @@ fn an_empty_host_that_fits_consumes_its_step() {
 #[test]
 fn a_trailing_empty_host_keeps_its_page() {
     let doc = document(
-        vec![frame(SectionBreakKind::NextPage), frame(SectionBreakKind::NextPage)],
+        vec![
+            frame(SectionBreakKind::NextPage),
+            frame(SectionBreakKind::NextPage),
+        ],
         vec![filler(0), para(0)],
         vec![1],
     );
@@ -244,7 +273,10 @@ fn a_trailing_empty_host_keeps_its_page() {
 #[test]
 fn a_continuous_next_section_keeps_the_mark() {
     let doc = document(
-        vec![frame(SectionBreakKind::NextPage), frame(SectionBreakKind::Continuous)],
+        vec![
+            frame(SectionBreakKind::NextPage),
+            frame(SectionBreakKind::Continuous),
+        ],
         vec![filler(0), para(0), para(1)],
         vec![1],
     );
