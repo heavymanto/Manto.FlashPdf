@@ -25,6 +25,21 @@ use fonts::FontFace;
 /// Changing it is a calibration event (ADR), not a refactor.
 pub const K_HYPHEN_DIVISION: f64 = 1.85;
 
+/// The PREFIX-regime character gate of the mid-token punctuation
+/// break (L-EMERGCUT-SLASH, G3 batch 15, verbale
+/// `TMP\g3\emergcut\verbale.md`): a `/`, `!` or `?` division of a
+/// word that overflows a line which already carries content before
+/// it is eligible only when the word-piece - from the word's first
+/// character through the separator - counts at least this many
+/// CHARACTERS. Measured black-box on LibreOffice 26.2.6.3: the
+/// 65/66 razor with identical markers; the count is in characters,
+/// not width (a 43-char piece of wide glyphs is refused, a
+/// 71-char piece of narrow ones is taken). Below the gate the word
+/// moves whole to the next line and is ATOMIC there (char-fill
+/// only); a word opening its line divides freely (no gate). The
+/// full regime machine lives in `lines.rs`.
+pub const K_PUNCT_PREFIX_CHARS: usize = 66;
+
 /// The justified-compression budget scale (T28x-e, MODE-15 errata,
 /// verbale `TMP\g3\mode15\verbale.md`): under
 /// `w:compatSetting compatibilityMode >= 15` a JUSTIFIED line may

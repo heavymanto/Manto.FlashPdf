@@ -276,6 +276,17 @@ fn slash_break_stands_when_no_space_fits() {
 /// the pandoc block of 07725 keeps `colframe=cyan!75!black,` whole
 /// on the next line because the space break before it fits - the
 /// mark never competes with the space.
+///
+/// ERRATA (L-EMERGCUT-SLASH, G3 batch 15): the original assertion
+/// had the LANDED line divide at `aaaa!` - the N2-7a reading of
+/// "the mark is the last resort when no space fits" conflated the
+/// landed line with the home line. The regime machine measures
+/// otherwise: a word MOVED by a space break is ATOMIC on the line
+/// it lands on (char-fill, refusals up to 0.945 of the thread -
+/// probes P2/D3L2/L133-23 of `TMP\g3\emergcut\verbale.md`), and
+/// only the char-fill continuation re-arms the division. The
+/// line-1 assertion stands: the 5-character piece is refused by
+/// the PREFIX gate and the line closes at the space.
 #[test]
 fn bang_never_competes_with_a_fitting_space_break() {
     // The space after "ww" fits the 8.5 pt thread, so the `!`
@@ -283,10 +294,12 @@ fn bang_never_competes_with_a_fitting_space_break() {
     let lines = break_uniform("ww aaaa!bbbb", 8.5);
     assert_eq!(lines[0].text, "ww");
     assert_eq!(lines[0].break_kind, BreakKind::Space);
-    // The remainder re-breaks on its own line - no space fits there,
-    // the mark is the last resort (and `aaaa!` + `b` fits).
-    assert_eq!(lines[1].text, "aaaa!");
-    assert_eq!(lines[1].break_kind, BreakKind::Punctuation);
+    // The landed remainder is ATOMIC: the char-fill crosses the
+    // mark ("aaaa!bbb", 8 glyphs) instead of dividing at it.
+    assert_eq!(lines[1].text, "aaaa!bbb");
+    assert_eq!(lines[1].break_kind, BreakKind::EmergencyCut);
+    assert_eq!(lines[2].text, "b");
+    assert_eq!(lines[2].break_kind, BreakKind::ParagraphEnd);
 }
 
 /// N2-7a (the one-char law, L-ONECHAR): a punctuation break whose

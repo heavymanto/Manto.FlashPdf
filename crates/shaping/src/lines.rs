@@ -23,8 +23,8 @@
 use unicode_linebreak::linebreaks;
 
 use crate::types::{
-    BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_MID_STRETCH, Line,
-    LineMetrics, ShapedText, TailGlue,
+    BreakKind, K_HYPHEN_DIVISION, K_JUSTIFY_ELLIPSIS_CLIFF, K_JUSTIFY_MID_STRETCH,
+    K_PUNCT_PREFIX_CHARS, Line, LineMetrics, ShapedText, TailGlue,
 };
 
 /// A break opportunity of R-03 par. 4.1, already filtered: strictly
@@ -209,6 +209,13 @@ impl ShapedText {
         let opportunities = self.opportunities();
         let mut lines = Vec::new();
         let mut start = start;
+        // L-EMERGCUT-SLASH: whether the line being built opens with
+        // a word a space break MOVED here - the LANDED regime (the
+        // word-piece reads the same K_PUNCT_PREFIX_CHARS gate as a
+        // mid-line word; below the gate the landed line char-fills).
+        // The first line of the range is never landed; every other
+        // close kind lands mid-word (the HOME regime, no gate).
+        let mut landed = false;
 
         while start < total {
             // The thread of the line being built: the first line
@@ -248,51 +255,6 @@ impl ShapedText {
             // R-03 par. 4.2: the rightmost eligible opportunity whose
             // piece fits; retreat left when it does not.
             let start_byte = self.glyphs[start].byte_start;
-            // N2-7a (the last-resort law): whether any SPACE
-            // opportunity of this line fits (the compression budget
-            // included, as the space branch reads it) - a punctuation
-            // division never competes with a fitting space.
-            let mut space_fits = false;
-            for (index, space) in opportunities.iter().enumerate() {
-                if space.pos <= start_byte || space.hyphen || space.punct {
-                    continue;
-                }
-                // C2 (G3, stability): the linear finder of a
-                // non-monotonic (RTL) order can return an index
-                // whose carrier belongs to a closed piece - or
-                // nothing at all. Guard both before the subtract.
-                let at = self.first_glyph_at_or_after(space.pos);
-                if at == 0 {
-                    continue;
-                }
-                let carrier = at - 1;
-                if carrier < start {
-                    continue;
-                }
-                // L-SPACERUN-HANG: the same retreat as the choice
-                // below - the run ending at the opportunity hangs,
-                // so a consumable run always counts as a fitting
-                // space (a punctuation division never competes
-                // with it).
-                let mut hang_end = carrier;
-                while hang_end > start && self.is_space_glyph(hang_end - 1) {
-                    hang_end -= 1;
-                }
-                let piece = self.prefix[hang_end] - self.prefix[start];
-                let budget = self.space_budget(
-                    &opportunities,
-                    index,
-                    start,
-                    start_byte,
-                    hang_end,
-                    width_pt,
-                    compression,
-                );
-                if piece <= width_pt + budget {
-                    space_fits = true;
-                    break;
-                }
-            }
             // The chosen break: glyph range, next glyph, close kind
             // and whether the admission leaned on the budget (the
             // render's squeeze flag).
@@ -352,18 +314,43 @@ impl ShapedText {
                     if piece + one_char > width_pt {
                         continue;
                     }
-                    // N2-7a (the last-resort law): a punctuation
-                    // division never competes with a fitting SPACE
-                    // break - LibreOffice uses the slash/bang marks
-                    // only when the line holds the token alone (no
-                    // space opportunity fits). The leg-06/08 legal
-                    // paragraphs and the 07725 golden p1 pandoc block
-                    // refuse the mark and move the whole token;
-                    // the matrix cells, the E1 probes and the verbatim
-                    // namespace rows (token alone) take it. Hyphen
-                    // divisions are NOT last-resort (the T4 probe:
-                    // `aaaaa-` divides with spaces around).
-                    if space_fits {
+                    // L-EMERGCUT-SLASH (G3 batch 15, verbale
+                    // `TMP\g3\emergcut\verbale.md`): the eligibility
+                    // is a per-line regime decided by the word's
+                    // position and history - the abrogated N2-7a
+                    // last-resort law (a punct division never
+                    // competes with a fitting space) was an
+                    // artifact of out-of-gate pieces.
+                    //
+                    // The word this opportunity lives in starts at
+                    // `word_start`, just after the last space before
+                    // it (0 when the word opens the text). HOME: the
+                    // word opens the line or spans its start (a
+                    // char-fill continuation) - no gate, the
+                    // rightmost fitting opportunity wins, space
+                    // breaks included (probe Q2; Ccont45: a
+                    // 47-character piece taken on a continuation).
+                    // LANDED and PREFIX read the SAME character
+                    // gate: the word-piece must count at least
+                    // K_PUNCT_PREFIX_CHARS characters (the 65/66
+                    // razor, in characters). Below the gate the
+                    // word moves whole (probe P2/D3L2: landed
+                    // refusals at 21 characters); above it the
+                    // moved word divides on the line it lands on
+                    // (the golden L4-093: a moved 82-character URL
+                    // piece breaks at the last slash) and a
+                    // mid-line word divides the line it overflows
+                    // (probe Q2). Errata of the first reading: the
+                    // landed regime is NOT atomic - the measured
+                    // landed refusals never reached the gate.
+                    let word_start = self.text[..opportunity.pos]
+                        .rfind(' ')
+                        .map(|index| index + 1)
+                        .unwrap_or(0);
+                    if (word_start > start_byte || landed)
+                        && self.text[word_start..opportunity.pos].chars().count()
+                            < K_PUNCT_PREFIX_CHARS
+                    {
                         continue;
                     }
                     chosen = Some((carrier + 1, carrier + 1, BreakKind::Punctuation, false));
@@ -435,6 +422,11 @@ impl ShapedText {
             if end >= total {
                 kind = close_kind;
             }
+            // L-EMERGCUT-SLASH: only a SPACE close moves a whole
+            // word to the next line (every other close lands
+            // mid-word). A range's final close carries `close_kind`
+            // and ends the loop, so the flag never leaks out.
+            landed = kind == BreakKind::Space;
             lines.push(self.line(start, end, kind, overfull));
             start = next;
         }
