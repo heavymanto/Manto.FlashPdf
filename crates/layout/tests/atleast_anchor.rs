@@ -289,9 +289,7 @@ fn keepnext_fresh_page_prediction_reads_the_shifted_anchor() {
 mod cell {
     use super::*;
     use docx_model::VAlign;
-    use layout::{
-        CellParagraphFlow, FlowBlock, TableCellFlow, TableFlow, TableRowFlow,
-    };
+    use layout::{CellParagraphFlow, FlowBlock, TableCellFlow, TableFlow, TableRowFlow};
 
     fn cell_para_rule(line: LineFlow, rule: LineRule) -> CellParagraphFlow {
         CellParagraphFlow {
@@ -377,9 +375,14 @@ mod cell {
         let placed = &pages[0].tables[0];
         assert_eq!(placed.rows[0].lines[0].baseline_tw, 1270);
         // The downstream row is INVARIANT: the departing lead lost
-        // exactly the shift the baseline gained, so the second row's
-        // line keeps today's position (the row heights and the
-        // vAlign stacks do not move - probe P2).
-        assert_eq!(placed.rows[1].lines[0].baseline_tw, 1590);
+        // exactly the shift the baseline gained (content bottom
+        // 1270 + 100 + 0 == 1210 + 100 + 60), so the second row's
+        // line keeps today's position 1580 (fixture errata: the
+        // first draft expected 1590, a hand-arithmetic slip of one
+        // border in the row height - the invariance, not the
+        // absolute border arithmetic, is the pinned property; the
+        // row heights and the vAlign stacks do not move - probe
+        // P2).
+        assert_eq!(placed.rows[1].lines[0].baseline_tw, 1580);
     }
 }

@@ -184,14 +184,19 @@ fn auto_rule_extra_applies_within_the_paragraph() {
 #[test]
 fn at_least_rule_slack_applies_within_the_paragraph() {
     // R-02 D7: `atLeast 480` adds max(0, 480 - 300) = 180 to the
-    // natural step: 1200, 1680, 2160.
+    // natural step: the PITCH is 480. Re-pin (G3 law
+    // L-ATLEAST-ANCHOR, `TMP\g3\wt-atleast\`): the first baseline
+    // now anchors the line BOX at the page top - the ink sits
+    // shift = 180 lower (1000 + 200 + 180 = 1380, was 1200) - so
+    // 1380, 1860, 2340 (the slack the test pins, the 480 pitch, is
+    // unchanged between the two readings).
     let pages = run(&document(vec![ParagraphFlow {
         after_autospacing: None,
         before_autospacing: None,
         line_rule: LineRule::AtLeast { twips: 480 },
         ..para(lines(body(), 3))
     }]));
-    assert_eq!(baselines(&pages[0]), vec![1200, 1680, 2160]);
+    assert_eq!(baselines(&pages[0]), vec![1380, 1860, 2340]);
 }
 
 #[test]
