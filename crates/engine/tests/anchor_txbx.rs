@@ -152,11 +152,7 @@ fn anchored_textbox_stays_on_the_host_page_despite_later_table_cells() {
     // collides with the host's body index - the box must stay on
     // page 1 (the pollution threw it to the table's page).
     let body = format!(
-        concat!(
-            r#"<w:p>{}{}</w:p>"#,
-            r#"<w:p>{}</w:p>"#,
-            r#"{}"#,
-        ),
+        concat!(r#"<w:p>{}{}</w:p>"#, r#"<w:p>{}</w:p>"#, r#"{}"#,),
         pict(0, "BOX", 22),
         run("HEAD", 22),
         PAGE_BREAK_RUN,
@@ -186,10 +182,7 @@ fn anchored_textbox_rides_the_host_paragraph_first_portion() {
     // L5-186 cover shape): the paragraph's lines span pages 1 and 2,
     // the box belongs to the FIRST portion.
     let body = format!(
-        concat!(
-            r#"<w:p>{}{}{}{}</w:p>"#,
-            r#"<w:p>{}</w:p>"#,
-        ),
+        concat!(r#"<w:p>{}{}{}{}</w:p>"#, r#"<w:p>{}</w:p>"#,),
         pict(0, "BOX", 22),
         run("HEAD", 22),
         PAGE_BREAK_RUN,

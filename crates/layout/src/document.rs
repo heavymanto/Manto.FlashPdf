@@ -2650,25 +2650,7 @@ fn assign_anchored_images(
     barrier_tops: &std::collections::HashMap<usize, i32>,
 ) {
     // Build paragraph -> page index map
-    let mut para_to_page = std::collections::HashMap::new();
-    for page in pages.iter() {
-        for line in &page.lines {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for line in &page.footnotes {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for line in &page.endnotes {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for table in &page.tables {
-            for row in &table.rows {
-                for cell_line in &row.lines {
-                    para_to_page.insert(cell_line.paragraph, page.index);
-                }
-            }
-        }
-    }
+    let para_to_page = paragraph_start_pages(pages);
 
     // Group anchored images by target page
     let mut images_by_page: std::collections::HashMap<usize, Vec<(usize, AnchoredImage)>> =
@@ -2782,6 +2764,31 @@ fn find_paragraph_box_top_on_page(
     frame.text_top_tw
 }
 
+/// The page each body-space paragraph STARTS on (G3, law
+/// L-ANCHOR-TXBX): the FIRST page carrying one of its lines - an
+/// anchor run rides the paragraph's first portion (the L5-186 cover
+/// anchors sit BEFORE a mid-paragraph page break and stay on page 1).
+/// Table CELL lines never enter the map: `PageCellLine.paragraph` is
+/// a PER-CELL index (the cell walk's own counter), a different space
+/// from the body walk indices every collected textbox or anchored
+/// image carries - reading them let the last table on a later page
+/// capture the family's boxes (the L5-186 cover jumped to p15).
+fn paragraph_start_pages(pages: &[Page]) -> std::collections::HashMap<usize, usize> {
+    let mut map = std::collections::HashMap::new();
+    for page in pages.iter() {
+        for line in &page.lines {
+            map.entry(line.paragraph).or_insert(page.index);
+        }
+        for line in &page.footnotes {
+            map.entry(line.paragraph).or_insert(page.index);
+        }
+        for line in &page.endnotes {
+            map.entry(line.paragraph).or_insert(page.index);
+        }
+    }
+    map
+}
+
 /// Assign VML textboxes to their pages (T22e).
 /// For each textbox, find the page containing its paragraph
 /// and calculate its absolute position on that page.
@@ -2791,25 +2798,7 @@ fn assign_textboxes(
     textbox_tops: &std::collections::HashMap<usize, i32>,
 ) {
     // Build paragraph -> page index map (reuse the same logic as anchored images)
-    let mut para_to_page = std::collections::HashMap::new();
-    for page in pages.iter() {
-        for line in &page.lines {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for line in &page.footnotes {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for line in &page.endnotes {
-            para_to_page.insert(line.paragraph, page.index);
-        }
-        for table in &page.tables {
-            for row in &table.rows {
-                for cell_line in &row.lines {
-                    para_to_page.insert(cell_line.paragraph, page.index);
-                }
-            }
-        }
-    }
+    let para_to_page = paragraph_start_pages(pages);
 
     // Group textboxes by target page (N2-5: the textbox index
     // rides along - the barrier natural-top map keys on it).
@@ -2853,9 +2842,22 @@ fn assign_textboxes(
             };
             tb.x_tw = resolve_horizontal(&h_axis, frame, tb.section_index, tb.width_tw);
 
-            // Resolve vertical position - find baseline of paragraph on this page
-            let baseline_tw =
-                find_paragraph_baseline_on_page(&pages[page_idx], doc, tb.paragraph_index, frame);
+            // Resolve vertical position. G3 (law L-ANCHOR-TXBX): a
+            // Text-relative (paragraph) vertical origin is the host
+            // paragraph's first line BOX TOP - the L-ANCH-V law of
+            // the anchored images, not the first line's baseline
+            // (L5-186: the host's first line is the 63.75 pt cover
+            // image and the golden rect sits at text_top + posV).
+            // The margin/page axes never read the paragraph position
+            // (`resolve_vertical` reads the frame for them).
+            let origin_tw = if matches!(
+                tb.position.v_relative,
+                docx_model::TextboxRelative::Text | docx_model::TextboxRelative::Line
+            ) {
+                find_paragraph_box_top_on_page(&pages[page_idx], tb.paragraph_index, frame)
+            } else {
+                find_paragraph_baseline_on_page(&pages[page_idx], doc, tb.paragraph_index, frame)
+            };
             let v_axis = docx_model::AnchorAxis {
                 relative_from: match tb.position.v_relative {
                     docx_model::TextboxRelative::Text => docx_model::RelativeFrom::Paragraph,
@@ -2868,7 +2870,7 @@ fn assign_textboxes(
                     None => docx_model::PosOrAlign::Offset(tb.position.top_tw),
                 },
             };
-            tb.y_tw = resolve_vertical(&v_axis, baseline_tw, frame);
+            tb.y_tw = resolve_vertical(&v_axis, origin_tw, frame);
 
             // N2-5 stage B (law L-WPS3, the L-W5 mirror): a barrier
             // shape stays at its NATURAL anchor - the anchor
