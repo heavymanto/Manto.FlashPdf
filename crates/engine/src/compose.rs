@@ -4332,7 +4332,7 @@ pub(crate) fn compose_document(
         });
     }
 
-    let layout_tables: Vec<TableFlow> = tables.iter().map(|t| table_flow(t)).collect();
+    let layout_tables: Vec<TableFlow> = tables.iter().map(table_flow).collect();
     Ok(WalkOutput {
         layout: LayoutDocument {
             sections,

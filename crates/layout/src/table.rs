@@ -256,10 +256,10 @@ pub struct CellParagraphFlow {
     /// paragraph's STYLE-CHAIN size, fed by the engine from the
     /// styleless-run cascade against the paragraph's own `w:pStyle`
     /// chain (docDefaults + the style chain + the default character
-    /// style; the L-DEF-11 fallback - ELEVEN points, the S seat's own
-    /// measured constant, NOT the 10 pt render default of `ldef_size`
-    /// - when no `w:sz` survives). The probe matrices: the lead is
-    /// font-free (every declared font mutation is inert) and reads
+    /// style; the L-DEF-11 fallback, ELEVEN points, the S seat's own
+    /// measured constant, NOT the 10 pt render default of `ldef_size`,
+    /// applies when no `w:sz` survives). The probe matrices: the lead
+    /// is font-free (every declared font mutation is inert) and reads
     /// the CHAIN's size, never the runs' direct size and never a
     /// document-level default (the L4-082 regression: TableHeader
     /// sz24 cells over an 11 pt default read 276, not 253; the
