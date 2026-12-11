@@ -135,7 +135,7 @@ impl Shaper {
     /// Fails only on unparseable face bytes (typed error, defense in
     /// depth over I-04 `load`); never panics.
     pub fn shape(&self, runs: &[ShapeRun]) -> Result<ShapedText, ShapingError> {
-        self.shape_inner(runs, &[])
+        self.shape_inner(runs, &[], &[])
     }
 
     /// G3 (law L-SDT-ROOM, `TMP\g3\sdtroom\`): the shape entry with
@@ -151,13 +151,29 @@ impl Shaper {
         runs: &[ShapeRun],
         blank_blocked: &[bool],
     ) -> Result<ShapedText, ShapingError> {
-        self.shape_inner(runs, blank_blocked)
+        self.shape_no_break(runs, blank_blocked, &[])
+    }
+
+    /// G3 (lotto 19, law L-NOBREAKHYPHEN): the shape entry with the
+    /// non-breaking-hyphen flags too, one per input run (a missing
+    /// entry reads breakable) - the run carrying the element's '-'
+    /// never offers a division point of R-03 par. 4.1, the measured
+    /// reference behaviour (probe S2: the literal hyphen divides at
+    /// the same geometry, the element's token moves whole).
+    pub fn shape_no_break(
+        &self,
+        runs: &[ShapeRun],
+        blank_blocked: &[bool],
+        no_break_hyphen: &[bool],
+    ) -> Result<ShapedText, ShapingError> {
+        self.shape_inner(runs, blank_blocked, no_break_hyphen)
     }
 
     fn shape_inner(
         &self,
         runs: &[ShapeRun],
         blank_blocked: &[bool],
+        no_break_hyphen: &[bool],
     ) -> Result<ShapedText, ShapingError> {
         let mut text = String::new();
         let mut infos: Vec<RunInfo> = Vec::with_capacity(runs.len());
@@ -254,6 +270,10 @@ impl Shaper {
                 // 16.2 pt below on the sz-44 questionnaire coda).
                 metrics_exempt: run.text.bytes().all(|b| b == b' ')
                     && !blank_blocked.get(run_index).copied().unwrap_or(false),
+                // G3 (lotto 19, law L-NOBREAKHYPHEN): the element's
+                // own chunk rides its flag (a missing entry reads
+                // breakable, so every other caller is unchanged).
+                no_break_hyphen: no_break_hyphen.get(run_index).copied().unwrap_or(false),
             });
 
             // Clusters are byte offsets in the run text; the next

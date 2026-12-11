@@ -133,6 +133,17 @@ pub enum RunContent {
     Break(BreakKind),
     /// A tab character.
     Tab,
+    /// The non-breaking hyphen (G3, lotto 19, law L-NOBREAKHYPHEN,
+    /// verbale `TMP\g3\nobreakhyphen\`): the `<w:noBreakHyphen/>`
+    /// element renders a plain U+002D hyphen - the same glyph and
+    /// width as the literal one (probe S1: the reference's
+    /// `non-FAS/FGF` token reads 002D in the text channel, 69.26 pt
+    /// against the literal's 69.29) - but is NEVER a break
+    /// opportunity of R-03: the reference moves the whole token to
+    /// the next line where the literal hyphen divides (probe S2,
+    /// the knife-edge sweep). The suppression rides the engine walk
+    /// (the chunk flag) into the shaper's opportunity filter.
+    NoBreakHyphen,
     /// An image reference (inline is the MVP).
     Image(ImageRef),
     /// A hyperlink with its own runs (decision 10).

@@ -75,6 +75,9 @@ fn run_text(run: &Run, text: &mut String) {
         match content {
             RunContent::Text(value) => text.push_str(value),
             RunContent::Tab | RunContent::Break(_) => text.push(' '),
+            // G3 (lotto 19, law L-NOBREAKHYPHEN): the channel reads
+            // the hyphen the reference renders (U+002D, probe S1).
+            RunContent::NoBreakHyphen => text.push('-'),
             // DOCX-NEW causa 3a: the positional tab mirrors as one
             // space, like the plain tab - the segments of the part
             // line stay separated words in the text channel.

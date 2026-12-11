@@ -822,11 +822,31 @@ impl ShapedText {
                     hyphen: false,
                     punct: false,
                 }),
-                Some('-') => out.push(Opportunity {
-                    pos,
-                    hyphen: true,
-                    punct: false,
-                }),
+                Some('-') => {
+                    // G3 (lotto 19, law L-NOBREAKHYPHEN): the
+                    // element's hyphen is glue - a flagged run never
+                    // offers the division (probe S2: the reference
+                    // moves the whole token where the literal
+                    // hyphen divides). The owner lookup mirrors
+                    // `hyphen_eligible`'s (the glyph ending at the
+                    // break position).
+                    let carrier = self.first_glyph_at_or_after(pos);
+                    if carrier == 0 {
+                        // No glyph ends at the break position: not a
+                        // division we can attribute (defensive - the
+                        // classifier guarantees a carrier).
+                        continue;
+                    }
+                    let owner = self.glyphs[carrier - 1].run;
+                    if self.runs[owner].no_break_hyphen {
+                        continue;
+                    }
+                    out.push(Opportunity {
+                        pos,
+                        hyphen: true,
+                        punct: false,
+                    })
+                }
                 // T31t (the 07725 garbage-box law): LibreOffice
                 // breaks mid-token after the exclam/question mark,
                 // the mark riding the line. N2-7a (errata of the

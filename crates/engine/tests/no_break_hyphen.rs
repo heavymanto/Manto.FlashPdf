@@ -92,11 +92,7 @@ fn glyph_count(line: &pdf_out::RenderLine) -> usize {
 
 /// The glyph count of every line of page one, in order.
 fn line_glyphs(composed: &engine::Composed) -> Vec<usize> {
-    composed.document.pages[0]
-        .lines
-        .iter()
-        .map(|line| glyph_count(line))
-        .collect()
+    composed.document.pages[0].lines.iter().map(glyph_count).collect()
 }
 
 /// The law: the element renders the hyphen and NEVER breaks after
@@ -130,13 +126,13 @@ fn no_break_hyphen_renders_but_never_divides() {
         FallbackDecision::Convert,
         "the element is modeled, no reason: {composed:?}"
     );
-    // Literal first: "AAAAAAAAAA non-" (14 glyphs) then "FAS" (3).
+    // Literal first: "AAAAAAAAAA non-" (15 glyphs) then "FAS" (3).
     // Element second: "AAAAAAAAAA" (10 - the hyphen opportunity is
     // suppressed, the space is the rightmost fitting one) then the
     // whole "non-FAS" (7, hyphen included).
     assert_eq!(
         line_glyphs(&composed),
-        vec![14, 3, 10, 7],
+        vec![15, 3, 10, 7],
         "literal divides, element keeps the token whole"
     );
 }

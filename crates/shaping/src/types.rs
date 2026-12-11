@@ -237,6 +237,14 @@ pub(crate) struct RunInfo {
     /// line box (contributes no metrics to the max of R-02 par.
     /// 4.2/4.4).
     pub(crate) metrics_exempt: bool,
+    /// G3 (lotto 19, law L-NOBREAKHYPHEN): the run carries the
+    /// non-breaking hyphen - a '-' (U+002D) that is never a division
+    /// point of R-03 par. 4.1. The flag travels parallel to the
+    /// shaper input (the `Walk::runs` chunk flag, pattern
+    /// `blank_blocked`); `opportunities` skips every hyphen break
+    /// whose owning glyph belongs to a flagged run (a flagged run is
+    /// the element's own chunk, its text exactly "-").
+    pub(crate) no_break_hyphen: bool,
 }
 
 /// One shaped glyph (internal): the byte range of the text it covers

@@ -229,6 +229,17 @@ pub(crate) fn parse_run(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // G3 (lotto 19, law L-NOBREAKHYPHEN): the element
+                    // renders a plain '-' - never a division point.
+                    // The break suppression is the walk's half of the
+                    // law (the chunk flag the shaper reads).
+                    "w:noBreakHyphen" => {
+                        if content_flows(fields, context) {
+                            fields.mark_produced();
+                            run.content.push(RunContent::NoBreakHyphen);
+                        }
+                        scanner.skip_content(empty)?;
+                    }
                     // G3 (law L-SDT-ROOM): the boundary marker the
                     // sdt strip injects (see [`RunContent::SdtEdge`]).
                     // Structural, never gated on the field state - a
