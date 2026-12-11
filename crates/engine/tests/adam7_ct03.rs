@@ -186,7 +186,9 @@ fn an_interlaced_palette_png_at_depth4_unpacks_msb_first() {
     // wrong pass stride or bit offset cannot cancel out - 16 distinct
     // entries, oracle B). No tRNS: the SMask drops.
     let dir = TempDir::new("adam7-pal4");
-    let palette: Vec<(u8, u8, u8)> = (0..16u8).map(|i| (i * 16 + 1, i * 16 + 2, i * 16 + 3)).collect();
+    let palette: Vec<(u8, u8, u8)> = (0..16u8)
+        .map(|i| (i * 16 + 1, i * 16 + 2, i * 16 + 3))
+        .collect();
     let indices = sample_grid(3, 1, 0, 16);
     let media = palette_png_interlaced(5, 6, 4, &palette, None, &indices, &[0; 7]);
     let composed = fixture(&dir, vec![("word/media/image1.png".to_string(), media)]);
@@ -205,10 +207,7 @@ fn an_interlaced_palette_png_at_depth4_unpacks_msb_first() {
         vec![RenderImageXObject {
             width_px: 5,
             height_px: 6,
-            pixels: RenderImagePixels::SplitPlanes {
-                rgb,
-                alpha: None,
-            },
+            pixels: RenderImagePixels::SplitPlanes { rgb, alpha: None },
         }],
         "the packed indices unpack MSB-first and map through the PLTE"
     );

@@ -1132,8 +1132,16 @@ fn interlaced_packed_raw(
 ) -> Vec<u8> {
     let mut raw = Vec::new();
     for (p, &(x0, y0, dx, dy)) in ADAM7.iter().enumerate() {
-        let pw = if width > x0 { (width - x0).div_ceil(dx) } else { 0 };
-        let ph = if height > y0 { (height - y0).div_ceil(dy) } else { 0 };
+        let pw = if width > x0 {
+            (width - x0).div_ceil(dx)
+        } else {
+            0
+        };
+        let ph = if height > y0 {
+            (height - y0).div_ceil(dy)
+        } else {
+            0
+        };
         if pw == 0 || ph == 0 {
             continue;
         }
@@ -1225,7 +1233,11 @@ pub fn gray_png_interlaced(
 /// filter-0 rows of MSB-first packed samples.
 pub fn gray_png(width: u32, height: u32, depth: u8, samples: &[u8]) -> Vec<u8> {
     let w = width as usize;
-    assert_eq!(samples.len(), w * height as usize, "one raw sample per pixel");
+    assert_eq!(
+        samples.len(),
+        w * height as usize,
+        "one raw sample per pixel"
+    );
     let mut raw = Vec::with_capacity(height as usize * (1 + w.div_ceil(8 / depth as usize)));
     for y in 0..height as usize {
         raw.push(0); // filter: none
@@ -1252,7 +1264,6 @@ pub fn lying_palette_png_interlaced(width: u32, height: u32) -> Vec<u8> {
     out.extend_from_slice(&png_chunk(b"IEND", &[]));
     out
 }
-
 
 /// The IDAT payload of a PNG: the bytes the T19 passthrough law
 /// copies verbatim into the XObject stream. The fixture PNGs carry
