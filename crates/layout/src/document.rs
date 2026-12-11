@@ -4613,13 +4613,40 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     // `after` and its bottom border
                                     // (the table itself contributes
                                     // no spacing).
+                                    // G3 (law L-ENTRY-AFTER): the
+                                    // `after` term is the
+                                    // autospacing-RESOLVED effective
+                                    // value - the paragraph-to-
+                                    // paragraph boundary's own law
+                                    // (L-AUTOSPACE) carried to the
+                                    // table entry: an ACTIVE
+                                    // `w:afterAutospacing` REPLACES
+                                    // the declared value with the
+                                    // HTML constant (280 tw, 100 tw
+                                    // under the compat flag), flat
+                                    // and X-independent (the probe
+                                    // matrix B: LO 100.31 for X =
+                                    // 0/100/400; the raw declared
+                                    // read was the L2-049 +10 pt
+                                    // constant dy). Declared
+                                    // lacunae: the cell twin of the
+                                    // nested-table boundary (the
+                                    // cell mirror carries no
+                                    // autospacing field) and the
+                                    // textbox twin keep the raw
+                                    // reading.
                                     let para = &doc.paragraphs[paragraph];
                                     let dep_line = &para.lines[line];
                                     let dep_eff = effective_metrics(&para.line_rule, dep_line);
                                     baseline_tw
                                         + descent_tw(&dep_eff)
                                         + departing_extra(&para.line_rule, &dep_eff)
-                                        + para.spacing_after_tw.max(0)
+                                        + autospacing_term_tw(
+                                            doc,
+                                            para.after_autospacing,
+                                            para.spacing_after_tw,
+                                        )
+                                        .max(0)
                                         + border_bottom_tw(para.border_bottom.as_ref())
                                 }
                                 Some(LastUnit::Cell {
