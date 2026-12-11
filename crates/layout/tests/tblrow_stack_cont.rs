@@ -174,11 +174,7 @@ fn interior_rows_carry_the_default_single_lead() {
     // row's law. The pre-law interior seat read the full cell extra
     // (trunc(240/240*300) = 300): row 1 landed at 1820 - the L4-121
     // +0.55 pt per row.
-    let pages = run(&doc(
-        vec![row(LineRule::Auto { line: 480 }); 3],
-        480,
-        None,
-    ));
+    let pages = run(&doc(vec![row(LineRule::Auto { line: 480 }); 3], 480, None));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[0];
     assert_eq!(
@@ -214,7 +210,11 @@ fn the_split_float_continuation_anchors_at_the_area_top() {
         y_page: false,
     };
     let pages = run(&doc(vec![row(single()); 16], 240, Some(float)));
-    assert_eq!(pages.len(), 2, "sixteen 310-tw rows split over the 4000-tw area");
+    assert_eq!(
+        pages.len(),
+        2,
+        "sixteen 310-tw rows split over the 4000-tw area"
+    );
     let first = &pages[0].tables[0];
     assert_eq!(
         first.rows[0].lines[0].baseline_tw, 1286,
