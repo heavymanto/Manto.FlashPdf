@@ -92,7 +92,11 @@ fn glyph_count(line: &pdf_out::RenderLine) -> usize {
 
 /// The glyph count of every line of page one, in order.
 fn line_glyphs(composed: &engine::Composed) -> Vec<usize> {
-    composed.document.pages[0].lines.iter().map(glyph_count).collect()
+    composed.document.pages[0]
+        .lines
+        .iter()
+        .map(glyph_count)
+        .collect()
 }
 
 /// The law: the element renders the hyphen and NEVER breaks after
