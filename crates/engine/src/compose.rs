@@ -6747,24 +6747,15 @@ fn compose_hf_lines(
             rhythm_top[inner.0] = Some(baselines[j] - ascent_tw(&inner.1.metrics));
         }
     }
-    // DOCX-NEW causa 3c (law L-HFTXBX, the taratura-3c probe): the
-    // VML margin-top anchors at the CARRIER PARAGRAPH'S BASELINE -
-    // the footer probe moved the box by exactly the offset delta
-    // from the bottom-anchored carrier's baseline, and the header
-    // golden (L5-74: 46,66 - 33 + 3,6 = 17,26 pt) reads the same.
-    // The first text baseline then sits at the box top plus the top
-    // inset - the body's own `compose_textbox` law, verbatim.
-    let mut rhythm_baseline: Vec<Option<i32>> = vec![None; rhythms.len()];
-    for (j, unit) in stack.iter().enumerate() {
-        if let StackUnit::Line(inner) = unit
-            && rhythm_baseline[inner.0].is_none()
-        {
-            rhythm_baseline[inner.0] = Some(baselines[j]);
-        }
-    }
-    // The placed lines: one HfLine per paragraph line, one per cell
-    // line of a table group (the group's reference plus the cell's
-    // relative baseline, the cell's own box).
+    // G3 (law L-ANCHOR-TXBX, errata of the L-HFTXBX reading): the
+    // VML margin-top anchors at the CARRIER PARAGRAPH'S FIRST LINE
+    // BOX TOP - the same L-ANCH-V law the body textboxes and the
+    // part's floating images follow (`rhythm_top` above). The
+    // taratura-3c probe only measured offset DELTAS (top and
+    // baseline shift equally) and its absolute (L5-74: 46,66 =
+    // 33 + 3,6 + 10,06) reads the ¶ TOP plus the top inset plus the
+    // box's own first-line ascent - the old baseline seat matched
+    // only through the pilcrow/box ascent cancellation.
     let mut placed: Vec<HfLine> = Vec::new();
     for (j, unit) in stack.into_iter().enumerate() {
         match unit {
@@ -6836,7 +6827,7 @@ fn compose_hf_lines(
         textboxes_pending
             .into_iter()
             .filter_map(|(rhythm, mut textbox, v_off)| {
-                textbox.y_tw = rhythm_baseline[rhythm]? + v_off;
+                textbox.y_tw = rhythm_top[rhythm]? + v_off;
                 Some(textbox)
             })
             .collect(),
@@ -12588,6 +12579,14 @@ fn compose_textbox(
 
     let mut composed_lines = Vec::new();
     let mut current_baseline_tw = top_inset_tw;
+    // G3 (law L-ANCHOR-TXBX): the box's first line still owes its
+    // seat - one effective ascent below the top inset, a normal
+    // first line (the golden's L5-186 title box: tIns 3.6 + the
+    // 45.04 pt ascent of its own 48 pt first line; the mkt-10
+    // carrier measured the old "baseline at the inset" reading only
+    // because its host pilcrow and its box first line share the
+    // metrics, the two errors cancelling on the text).
+    let mut box_first_line = true;
     // G3 (law L-TXBX-TBL): the running content bottom of the box -
     // a table block anchors its top there (the fondo inchiostro law
     // the part tables follow, `HfTableGroup` ascent 0), the first
@@ -12637,6 +12636,7 @@ fn compose_textbox(
                     &mut table_bottom,
                     block_index + 1 < block_count,
                     &mut composed_lines,
+                    &mut box_first_line,
                     &mut box_numbering,
                     glue_modern,
                 )?;
@@ -12777,6 +12777,10 @@ fn compose_textbox_paragraph(
     table_bottom: &mut Option<i32>,
     more_blocks: bool,
     composed_lines: &mut Vec<TextboxLine>,
+    // G3 (law L-ANCHOR-TXBX): the box's first-line seat is still
+    // owed - the first pushed line sits one effective ascent below
+    // the top inset.
+    first_line: &mut bool,
     // L-TXBX-MARK (G3): the box's own numbering service - the local
     // counters and the honest reasons (the part precedent).
     numbering: &mut CellNumbering<'_>,
@@ -13137,6 +13141,9 @@ fn compose_textbox_paragraph(
         {
             *current_baseline_tw = bottom + ascent_tw(&flow.metrics);
             prev_metrics = None;
+            // The exit anchor already seats the line at its own
+            // ascent (L-ANCHOR-TXBX): the first-line seat is spent.
+            *first_line = false;
         }
         for (mut flow, mut placed) in pairs {
             // L-TXBX-MARK: the marker belongs to the paragraph's
@@ -13152,6 +13159,12 @@ fn compose_textbox_paragraph(
             }
             if let Some(prev) = prev_metrics {
                 *current_baseline_tw += line_advance_tw(&prev, &flow.metrics, &rule);
+            } else if *first_line {
+                // G3 (law L-ANCHOR-TXBX): the box's first line is a
+                // normal first line - one effective ascent below the
+                // top inset, not a baseline glued to it.
+                *current_baseline_tw += ascent_tw(&flow.metrics);
+                *first_line = false;
             }
             // The box-relative baseline rides the T12d run-offset
             // channel, ADDITIVE - a vert-align run keeps its own

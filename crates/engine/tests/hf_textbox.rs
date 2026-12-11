@@ -134,14 +134,20 @@ fn reasons(composed: &engine::Composed) -> Vec<String> {
 }
 
 #[test]
-fn header_textbox_places_on_the_anchor_paragraph_baseline() {
-    // The measured law (L5-74 golden, to the hundredth): the box top
-    // sits at the anchor paragraph's BASELINE (the carrier's pilcrow
-    // baseline, 536) plus the VML margin-top (20 pt = 400), the box
-    // left at the page margin (720) plus the VML margin-left (2000).
-    // The box lines are the body's own textbox composition: the
-    // first baseline at the top inset (72, box relative), the first
-    // run at the left inset plus the emission calibration (146).
+fn header_textbox_places_on_the_anchor_paragraph_line_top() {
+    // The measured law (L5-74 golden, re-read by L-ANCHOR-TXBX): the
+    // box top sits at the anchor paragraph's first line BOX TOP (the
+    // carrier's pilcrow line: box top 360, one 176 tw ascent above
+    // its 536 baseline) plus the VML margin-top (20 pt = 400), the
+    // box left at the page margin (720) plus the VML margin-left
+    // (2000). The old pin read the BASELINE (936): the taratura-3c
+    // probe measured only offset deltas - top and baseline shift
+    // equally - and the golden's absolute (46,66 = 33 + 3,6 + 10,06)
+    // reads the ¶ top plus the top inset plus the box's own
+    // first-line ascent. The box lines are the body's own textbox
+    // composition: the first baseline one effective ascent (176)
+    // below the top inset (72, box relative), the first run at the
+    // left inset plus the emission calibration (146).
     let dir = TempDir::new("hf-txbx-hdr");
     let header = part(
         "hdr",
@@ -159,14 +165,14 @@ fn header_textbox_places_on_the_anchor_paragraph_baseline() {
     assert_eq!(page.textboxes.len(), 1, "one textbox on the page");
     let textbox = &page.textboxes[0];
     assert_eq!(textbox.x_tw.get(), 2720, "left margin + margin-left");
-    assert_eq!(textbox.y_tw.get(), 936, "carrier baseline + margin-top");
+    assert_eq!(textbox.y_tw.get(), 760, "carrier line top + margin-top");
     assert_eq!(textbox.width_tw.get(), 2400);
     assert_eq!(textbox.height_tw.get(), 1200);
     assert_eq!(textbox.lines.len(), 1);
     assert_eq!(
         textbox.lines[0].baseline_tw.get(),
-        72,
-        "the top inset, box relative (the body law)"
+        248,
+        "the top inset plus the first line's own ascent, box relative (L-ANCHOR-TXBX)"
     );
     assert_eq!(
         textbox.lines[0].runs[0].x_tw.get(),
@@ -176,11 +182,12 @@ fn header_textbox_places_on_the_anchor_paragraph_baseline() {
 }
 
 #[test]
-fn footer_textbox_places_on_the_bottom_anchored_paragraph_baseline() {
-    // The footer twin (the taratura-3c probe): the anchor paragraph's
-    // baseline comes from the bottom-anchored stack - the carrier's
-    // pilcrow baseline sits at 16478 - D(44) = 16434, so the box top
-    // lands at 16434 + 400 = 16834.
+fn footer_textbox_places_on_the_bottom_anchored_paragraph_line_top() {
+    // The footer twin (the taratura-3c probe, re-read by
+    // L-ANCHOR-TXBX): the anchor paragraph's line comes from the
+    // bottom-anchored stack - the carrier's pilcrow baseline sits at
+    // 16478 - D(44) = 16434, its line box top one 176 tw ascent
+    // above (16258), so the box top lands at 16258 + 400 = 16658.
     let dir = TempDir::new("hf-txbx-ftr");
     let footer = part(
         "ftr",
@@ -195,10 +202,14 @@ fn footer_textbox_places_on_the_bottom_anchored_paragraph_baseline() {
     assert_eq!(textbox.x_tw.get(), 2720);
     assert_eq!(
         textbox.y_tw.get(),
-        16834,
-        "the bottom-anchored carrier baseline + margin-top"
+        16658,
+        "the bottom-anchored carrier line top + margin-top"
     );
-    assert_eq!(textbox.lines[0].baseline_tw.get(), 72);
+    assert_eq!(
+        textbox.lines[0].baseline_tw.get(),
+        248,
+        "the top inset plus the first line's own ascent (L-ANCHOR-TXBX)"
+    );
 }
 
 #[test]
