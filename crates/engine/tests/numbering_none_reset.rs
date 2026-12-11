@@ -52,7 +52,9 @@ fn marker_face() -> FaceSpec {
     for digit in "123456789".chars() {
         face = face.with_glyph(digit, 500);
     }
-    face.with_glyph('.', 250).with_glyph('(', 250).with_glyph(')', 250)
+    face.with_glyph('.', 250)
+        .with_glyph('(', 250)
+        .with_glyph(')', 250)
 }
 
 /// The fixture numbering, mirroring the probe topologies:

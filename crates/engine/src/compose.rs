@@ -2798,11 +2798,22 @@ pub(crate) fn compose_document(
                     };
                     marker = walk.marker(instance, ilvl, value, counters, &mut table)?;
                     numbering_suffix = level.suffix;
-                    if counts {
+                    if counts || literal {
                         // Use-then-increment: the marker just shaped
                         // read `value`; the next paragraph of this level
                         // sees `value + 1`. A shallower paragraph resets
-                        // the deeper levels (law L2).
+                        // the deeper levels (law L2). G3 (law
+                        // L-NONE-RESET): a `none` level participates
+                        // in the counter machinery EXACTLY like a
+                        // counting one - it advances its own counter
+                        // (unobservable through rendering: a `%N`
+                        // reference to a none level renders empty in
+                        // LibreOffice, probe nr1c) and resets the
+                        // deeper levels of the resolved abstract (the
+                        // L4-105 golden: the DefLevel2 letters restart
+                        // at (a) after every DefinedTerms term). The
+                        // BULLET keeps its non-counter semantics (the
+                        // `counts` flag alone never includes it).
                         counters.insert(ilvl, value + 1);
                         counters.retain(|&lvl, _| lvl <= ilvl);
                     }
@@ -8263,9 +8274,12 @@ fn compose_cell_paragraph(
             };
             marker = walk.marker(instance, ilvl, value, counters, &mut *fonts)?;
             numbering_suffix = level.suffix;
-            if counts {
+            if counts || literal {
                 // Use-then-increment, the shallower paragraph
-                // resets the deeper levels (law L2).
+                // resets the deeper levels (law L2). G3 (law
+                // L-NONE-RESET): a `none` level participates like a
+                // counting one (advance + reset), the bullet does
+                // not - the body-walk law mirrored verbatim.
                 counters.insert(ilvl, value + 1);
                 counters.retain(|&lvl, _| lvl <= ilvl);
             }
@@ -12872,9 +12886,12 @@ fn compose_textbox_paragraph(
             };
             marker = walk.marker(instance, ilvl, value, counters, table)?;
             numbering_suffix = level.suffix;
-            if counts {
+            if counts || literal {
                 // Use-then-increment, the shallower paragraph
-                // resets the deeper levels (law L2).
+                // resets the deeper levels (law L2). G3 (law
+                // L-NONE-RESET): a `none` level participates like a
+                // counting one (advance + reset), the bullet does
+                // not - the body-walk law mirrored verbatim.
                 counters.insert(ilvl, value + 1);
                 counters.retain(|&lvl, _| lvl <= ilvl);
             }
