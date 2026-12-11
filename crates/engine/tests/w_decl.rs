@@ -39,7 +39,9 @@
 mod support;
 
 use engine::{Engine, EngineOptions};
-use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, glyph_id, ttf, write_probe_font};
+use support::{
+    DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, glyph_id, ttf, write_probe_font,
+};
 
 /// The kerned twin of the probe face (the T12e fixture): pair
 /// (A, V) = -80 font units, so a `w:kern > 0` run shapes both
@@ -93,10 +95,7 @@ fn the_w_declares_the_natural_advance_of_a_kerned_glyph() {
     // (the rustybuzz split halves); the /W must declare the natural
     // hmtx advance (500), the width the embedded subset program
     // carries - never the pair adjustment of this occurrence.
-    let (widths, spec) = widths_of(
-        "wdecl-kerned",
-        &kerned_paragraph("AV"),
-    );
+    let (widths, spec) = widths_of("wdecl-kerned", &kerned_paragraph("AV"));
     let a = glyph_id(&spec, 'A').expect("A is mapped");
     let v = glyph_id(&spec, 'V').expect("V is mapped");
     assert_eq!(
