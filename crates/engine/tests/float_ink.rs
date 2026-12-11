@@ -319,10 +319,20 @@ fn the_float_ink_band_scales_with_the_width() {
     // becomes the auto-276 box (anchor +202, descent 51, no lead) -
     // the same +26/-4 shift as the sz-4 pin above.
     // RE-PIN (G3, law L-TBLROW-STACK, 11 Dec 2026): the interior
-    // auto-276 rows read the S lead 37 (was the cell extra 33): +4.
+    // auto-276 rows read the S lead 37 (was the cell extra 33): +4
+    // per row. ERRATA (the merge follow-up, 11 Dec 2026): the first
+    // re-pin of this test updated only the float's own line (1459 ->
+    // 1463) and left the pushed mark and AFTER at their pre-law
+    // values (2019/2446) - a pin typo, invisible to the lot's gate
+    // run; the measured value of the law on the delivered tree AND on
+    // the merged tree (the L-OPENSYMBOL-MARKERFALLBACK merge, no
+    // numbering in this fixture - the marker path never runs here)
+    // is the SAME [.., 2023, 2450]: the +4 S lead on the float's
+    // completed rows grows its footprint and everything below (the
+    // pushed mark and the AFTER exit) follows by the same 4.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1463, 2019, 2446],
+        vec![896, 949, 1463, 2023, 2450],
         "the ink band scales with the filet width: {:?}",
         baselines(&composed)
     );
