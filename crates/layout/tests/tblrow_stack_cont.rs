@@ -192,6 +192,77 @@ fn interior_rows_carry_the_default_single_lead() {
 }
 
 #[test]
+fn the_lead_reads_each_paragraphs_own_style_chain_single() {
+    // G3 (law L-TBLROW-STACK-bis, the L4-082 regression): the S the
+    // trailing lead reads is a PER-PARAGRAPH property - the
+    // standard-metrics single at the paragraph's STYLE-CHAIN size,
+    // not the document-level default. The L4-082 shape: TableHeader
+    // sz24 cells (S 276) over an 11 pt document default (253) - the
+    // document-level seat read 253 and lost 5 tw per row. Two
+    // adjacent one-row tables, identical `auto 480` cells of single
+    // 300, different chains: the first ¶'s chain carries 480 (the
+    // row height 10 + A 200 + D 100 + 480 = 790, content bottom
+    // 1790), the second's 240 (height 550, baseline 1790 + 10 +
+    // 200 = 2000). A table-level seat cannot distinguish the two.
+    let para = |lead: i32| CellParagraphFlow {
+        note_flows: Vec::new(),
+        ink_exceed_tw: 0,
+        line_rule: LineRule::Auto { line: 480 },
+        spacing_before_tw: 0,
+        spacing_after_tw: 0,
+        border_bottom: None,
+        lead_single_tw: lead,
+        lines: vec![cell_line()],
+    };
+    let row_of = |lead: i32| TableRowFlow {
+        cells: vec![TableCellFlow {
+            paragraphs: vec![para(lead)],
+            blocks: Vec::new(),
+            v_align: VAlign::Top,
+            vmerge_host: false,
+        }],
+        tr_height: None,
+        tbl_header: false,
+        cant_split: false,
+        border_top_tw: 10,
+        own_border_top_tw: 10,
+        border_bottom_tw: 10,
+        margin_top_tw: 0,
+        margin_bottom_tw: 0,
+        has_empty_cell: false,
+    };
+    let document = Document {
+        float_push: Vec::new(),
+        mark_only: Vec::new(),
+        spacing_sum: false,
+        textboxes: Vec::new(),
+        anchored_images: Vec::new(),
+        sections: vec![frame()],
+        notes: layout::Notes::none(0),
+        paragraphs: Vec::new(),
+        tables: vec![
+            table(vec![row_of(480)], 240, None),
+            table(vec![row_of(240)], 240, None),
+        ],
+        blocks: vec![FlowBlock::Table(0), FlowBlock::Table(1)],
+    };
+    let pages = run(&document);
+    assert_eq!(pages.len(), 1);
+    let first = &pages[0].tables[0];
+    assert_eq!(
+        first.rows[0].height_tw, 790,
+        "the sz24-chain paragraph carries its own S lead (L-TBLROW-STACK-bis)"
+    );
+    assert_eq!(first.rows[0].lines[0].baseline_tw, 1210);
+    let second = &pages[0].tables[1];
+    assert_eq!(
+        second.rows[0].lines[0].baseline_tw, 2000,
+        "the second table's paragraph reads ITS OWN chain, not the first's"
+    );
+    assert_eq!(second.rows[0].height_tw, 550);
+}
+
+#[test]
 fn the_split_float_continuation_anchors_at_the_area_top() {
     // A floating table (`tblpY` 76, text-anchored) of sixteen 310-tw
     // rows over a 4000-tw area. The OPEN keeps the T28x-f law TF2:
