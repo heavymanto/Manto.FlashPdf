@@ -6,6 +6,44 @@
 > sorgente LibreOffice letto né tradotto). Serve per: il crate `shaping` (righe) · Test:
 > L1 unitari + L2 golden (punti di a capo) · Da qui si cambia solo con ADR.
 
+> **Errata L-HYPHEN-CELL · 11 dic 2026 (G3 lotto 20, ratifica differita)** — il
+> trattino dei token numerici (date, versioni, identificatori) è un break
+> **strutturale** del riferimento, in due leggi misurate black-box sul banco
+> (verbale `TMP\g3\diag-c10\verbale.md` legge 3 + sonde di conferma
+> `TMP\g3\hyphcell-impl\probe1..7\`, LO 26.8.3.1 headless, replicata la coerenza
+> coi golden 26.2.7.3 dei portatori):
+>
+> 1. **Legge A (opportunità, emenda §4.1)**: un trattino seguito da cifra ASCII
+>    è **opportunità di rottura** quando è preceduto da un *contesto numerico
+>    contiguo*: il run massimale di cifre e separatori numerici misurati
+>    (`.` `/` `,` `;` `)`) che termina sul trattino e contiene almeno una cifra.
+>    UAX#14 LB25 (`HY × NU`) lo incolla; il riferimento no (`a1.1-01…`,
+>    `23/-01…`, `1;-01…`, `1,-01…`, `1)-01…` dividono; `aaa-01…`, `ab;-01…`,
+>    `a1b-01…`, `23(-01…` e il trattino a inizio token restano incollati: il
+>    run di soli separatori non porta il contesto, una lettera lo rompe, `(`
+>    non è separatore numerico). L'elemento `w:noBreakHyphen` mantiene la
+>    precedenza (L-NOBREAKHYPHEN).
+> 2. **Legge B (soglia, emenda §4.3)**: un trattino preceduto dallo stesso
+>    contesto numerico **non legge la soglia** `slack ≤ run + c`, quale che sia
+>    il carattere che lo segue (cifra o lettera): il portatore L4-126
+>    `17/23-XI-1998;` divide a slack 28,3 pt contro `run('XI') + c` = 21,5; le
+>    sonde gate1/gate2 dividono a slack 32,2/34,3. Il trattino preceduto da
+>    lettera resta soggetto alla §4.3 verbatim (replica P6R: il razor T10
+>    `run + 1,85 em` si replica al decimo sul riferimento attuale).
+>    **Guardia del bisogno (blast radius L2-058)**: il break strutturale
+>    scatta solo se la parola che contiene il trattino sfora il filo dalla
+>    riga — un paragrafo il cui unico sforamento è il run di spazi in coda
+>    tiene il token intero (l'emergency fill è la resa del riferimento: la
+>    cella header `'20-29 '` del golden resta `20-29`).
+>
+> **Lacune dichiarate**: la lettura «chunk» del run del gate (attraversamento
+> del `.` fino alla prossima opportunità, sonda gate3 su forma sintetica
+> `a1.1-o-m.iii…`) NON è implementata — avrebbe sovra-diviso gli URL del body
+> (replica P6R = T10): la divergenza residua è dichiarata; i separatori non
+> misurati (`:` `]` `}`) non continuano il contesto numerico; il valore del
+> gate per trattini preceduti da contesto numerico in righe LANDED di body non
+> è stato misurato separatamente (le sonde coprono HOME e PREFIX).
+
 > **Errata ratificata · 10 nov 2026**: il §2 e
 > il §6 dichiaravano il kerning «assente» dal corpus — falso. Il congelamento delle
 > baseline L3 ha
