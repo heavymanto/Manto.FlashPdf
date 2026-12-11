@@ -1762,11 +1762,13 @@ fn place_row_lines(
     // fresh row (every cell walks from its first block); a slice
     // whose first entry carries `usize::MAX` is the LARGE
     // empty-slot continuation (below).
-    // G3 (law L-CELL-EXIT-LEAD): the table's LAST row carries the
-    // reduced trailing lead - the supplementary-tables cluster's
-    // measured shape (the L2-047 F: row). Interior rows keep the
-    // full departing extra (the L-LINEXIT-CELL pitch law).
-    let last_row = ri + 1 == table.rows.len();
+    // G3 (law L-TBLROW-STACK): EVERY row carries the reduced
+    // S-formula trailing lead in its content bottom - the
+    // supplementary-tables cluster's measured shape (the L2-047 F:
+    // row) extended to the interior rows by the L4-121 matrix (the
+    // pre-law "interior keeps the full departing extra" reading of
+    // L-LINEXIT-CELL was an S~single artifact of its founding
+    // documents; see the lead seat below).
     // LARGE (law L-SPLIT-CONT): the `usize::MAX` cursor is the
     // EMPTY-SLOT continuation - the pass that re-anchors a row
     // whose lines all placed on the previous page while its
@@ -2148,17 +2150,32 @@ fn place_row_lines(
             // L2-047 bisection: the F: row grows +12.0 pt at
             // `auto 480`, not +single; the exit below adds zero,
             // see the outgoing boundary).
+            // G3 (law L-TBLROW-STACK, `TMP\g3\wt-tblrow\` - the
+            // diag-c10 law 5): EVERY row carries the reduced lead,
+            // interior and last alike - the S formula
+            // `trunc((N - 240)/240 * exit_single_tw)`, never the
+            // cell-single extra. The L4-121 matrix: TNR@10 cells
+            // at `auto 360` pitch 357 tw in LibreOffice against
+            // our 346 (the +11 tw per row, the +5.65 pt drift on
+            // p1); the N sweep 240..480 fits the S reading within
+            // LO's own +-2 tw quantization at every point and is
+            // font-free (the lead moves only with the paragraph
+            // STYLE chain's size - the passo0g/i/j/k falsification
+            // battery; the vmergefix adjudication had already
+            // measured `single + S` on every text row and declared
+            // this seat out of its scope). The interior-full-extra
+            // reading of L-LINEXIT-CELL was an S~single artifact
+            // of its founding documents; the intra-paragraph and
+            // paragraph-to-paragraph steps inside the cell KEEP
+            // the cell-single extra (the v15/r1 probes), and a
+            // mark-only cell keeps the EMPTYCELL-BOX law (r2b).
             if !cell.vmerge_host
                 && let Some(CellAnchor::Line((pp, _pl, pb))) = prev
             {
                 let para = &cell.paragraphs[pp];
                 let last_line = para.lines.last().expect("the cell placed lines");
                 let eff = effective_metrics(&para.line_rule, last_line);
-                let lead_tw = if last_row {
-                    exit_lead_tw(&para.line_rule, &eff, tables[ti].exit_single_tw)
-                } else {
-                    departing_extra(&para.line_rule, &eff)
-                };
+                let lead_tw = exit_lead_tw(&para.line_rule, &eff, tables[ti].exit_single_tw);
 
                 content_bottom = content_bottom
                     .max(pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0));
@@ -4666,7 +4683,22 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // PAGE TOP - the opening boundary IS `tblpY`
                     // (page absolute), not the in-flow boundary
                     // plus the offset.
+                    // G3 (law L-TBLROW-CONT, `TMP\g3\wt-tblrow\` -
+                    // the diag-c10 law 5): the shift belongs to the
+                    // OPENING only - a CONTINUED fragment of a split
+                    // floating table anchors at the plain area top,
+                    // `tblpY` never re-applies on the resumed pages.
+                    // The L4-121 bisect: tbl1 carries
+                    // `w:tblpPr ... w:tblpY="76"` and every
+                    // continuation page sat exactly 76 tw (3.80 pt)
+                    // lower in our render; the same table with the
+                    // tblpPr removed matches to 0.00, the vMerge /
+                    // vAlign / trHeight mutations are inert. The
+                    // y_page branch keeps its documented
+                    // continuation reading (the plain area top,
+                    // L-PGFLOAT) - the guard implements it too.
                     let b = match (top_float, e_prev) {
+                        (Some(_), None) if reopened => b,
                         (Some(f), None) if f.y_page => f.y_tw,
                         (Some(f), None) => b + f.y_tw,
                         _ => b,

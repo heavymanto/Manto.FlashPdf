@@ -271,8 +271,7 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
     // = 37 at this fixture's 11 pt default, was the flat 36 - and
     // the table exit carries it: the footprint marks gain 1 tw, the
     // AFTER exits gain the lead (37/38 tw).)
-    // RE-PIN (G3, law L-EMPTYCELL-BOX, 9 Dec 2026,
-    // `TMP\g3\emptycell\verbale-passo0.md`): the pushed trailing
+    // RE-PIN (G3, law L-EMPTYCELL-BOX, 9 Dec 2026): the pushed trailing
     // mark resolves the docDefaults `auto 276` and now reads the
     // FULL proportional box trunc(276 x 220 / 240) = 253 with the
     // exact-box split - the mark anchors at footprint + 202 (the
@@ -285,9 +284,14 @@ fn pushed_trailing_mark_anchors_below_the_float_ink() {
     // marks resolve `exact 206` (no auto rule, no transform -
     // immune); the mark's anchor split is unmeasurable in LO (no
     // ink), the box HEIGHT is the measured law.
+    // RE-PIN (G3, law L-TBLROW-STACK, 11 Dec 2026,
+    // `TMP\g3\wt-tblrow\`): the float's interior `auto 276` rows
+    // now read the S lead trunc(36/240*253) = 37 instead of the
+    // cell extra 33 (+4 per row) - the same document-default term
+    // the exit already carries.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1459, 2009, 2436],
+        vec![896, 949, 1463, 2013, 2440],
         "the pushed mark anchors below the float's ink: {:?}",
         baselines(&composed)
     );
@@ -314,9 +318,11 @@ fn the_float_ink_band_scales_with_the_width() {
     // RE-PIN (G3, law L-EMPTYCELL-BOX, 9 Dec 2026): the mark line
     // becomes the auto-276 box (anchor +202, descent 51, no lead) -
     // the same +26/-4 shift as the sz-4 pin above.
+    // RE-PIN (G3, law L-TBLROW-STACK, 11 Dec 2026): the interior
+    // auto-276 rows read the S lead 37 (was the cell extra 33): +4.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1459, 2019, 2446],
+        vec![896, 949, 1463, 2019, 2446],
         "the ink band scales with the filet width: {:?}",
         baselines(&composed)
     );
@@ -368,9 +374,12 @@ fn the_lower_filetless_float_wins_the_max() {
     // +26/-4 shift of the pins above); the MAX law itself is the
     // unchanged discriminator (the higher float's band still never
     // reaches the exit).
+    // RE-PIN (G3, law L-TBLROW-STACK, 11 Dec 2026): the interior
+    // auto-276 rows read the S lead 37 (was the cell extra 33): +4
+    // per row.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 949, 1459, 1459, 1969, 2009, 2509, 2936],
+        vec![896, 949, 949, 1463, 1463, 1977, 2013, 2517, 2944],
         "the lowest ink wins: the higher float's band is inert: {:?}",
         baselines(&composed)
     );
@@ -397,9 +406,11 @@ fn collapsed_trailing_keeps_the_pile_path() {
     // = 37 at this fixture's 11 pt default, was the flat 36 - and
     // the table exit carries it: the footprint marks gain 1 tw, the
     // AFTER exits gain the lead (37/38 tw).)
+    // RE-PIN (G3, law L-TBLROW-STACK, 11 Dec 2026): the float's
+    // interior auto-276 row reads the S lead 37 (was 33): +4.
     assert_eq!(
         baselines(&composed),
-        vec![896, 949, 1459, 1983],
+        vec![896, 949, 1463, 1987],
         "the collapsed path reads the band through the pile: {:?}",
         baselines(&composed)
     );

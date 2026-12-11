@@ -148,11 +148,15 @@ fn line_texts(composed: &engine::Composed, page: usize) -> Vec<(String, i32)> {
 }
 
 /// The probe face at 11 pt: ascent 176 tw, descent 44 tw, single
-/// 220 tw. The `auto 480` extra is `trunc(1.0 * single)` = 220,
-/// so the doubled pitch between two single-line rows is
-/// 220 (natural) + 220 (extra) = 440 tw.
+/// 220 tw. The `auto 480` trailing lead is the DOCUMENT-DEFAULT
+/// S term `trunc(1.0 * 253)` = 253 at this fixture's 11 pt default
+/// (G3 L-TBLROW-STACK: the row-height seat reads the same
+/// document-default single the table exit reads, on every row -
+/// the pre-law seat carried the cell extra `trunc(1.0 * 220)` =
+/// 220), so the doubled pitch between two single-line rows is
+/// 220 (natural) + 253 (lead) = 473 tw.
 const NATURAL_TW: i32 = 220;
-const EXTRA_TW: i32 = 220;
+const LEAD_TW: i32 = 253;
 
 fn row_baseline(lines: &[(String, i32)], marker: &str) -> i32 {
     lines
@@ -166,19 +170,21 @@ fn row_baseline(lines: &[(String, i32)], marker: &str) -> i32 {
 fn single_line_rows_carry_the_rule_extra_in_their_pitch() {
     // L2-045: rows of single-line `auto 480` cell paragraphs.
     // The pitch between consecutive rows is the natural step PLUS
-    // the departing paragraph's rule extra - the row height grows
-    // (LibreOffice's doubled 27.6 pt rows on the real file).
+    // the departing paragraph's trailing lead (G3 L-TBLROW-STACK:
+    // the S formula on every row - 220 + 253 = 473 at this
+    // fixture's discriminating default; the pre-law full-extra
+    // reading pinned 440, the L4-121 +0.55 pt per row).
     let composed = compose_body("c3c-clextra-pitch", &table(480, 4));
     let lines = line_texts(&composed, 0);
     let first = row_baseline(&lines, "riga 000");
     let second = row_baseline(&lines, "riga 001");
     assert_eq!(
         second - first,
-        NATURAL_TW + EXTRA_TW,
-        "the auto-480 row pitch carries the rule extra (L2-045): \
+        NATURAL_TW + LEAD_TW,
+        "the auto-480 row pitch carries the S lead (L-TBLROW-STACK): \
          got {} tw, expected {} tw",
         second - first,
-        NATURAL_TW + EXTRA_TW
+        NATURAL_TW + LEAD_TW
     );
 }
 

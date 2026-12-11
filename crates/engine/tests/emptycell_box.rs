@@ -228,10 +228,12 @@ fn mark_only_rows_read_the_full_proportional_box() {
 
 #[test]
 fn text_rows_keep_the_exit_lead_and_the_empty_degenerate() {
-    // The pin: a TEXT cell keeps the exitbis law - the interior
-    // rows at single + full extra (440), the LAST row at
-    // single + S = 220 + 253 = 473 (483 with bt). The empty-cell
-    // law never touches a text line.
+    // The pin: a TEXT cell keeps the exitbis law - EVERY row at
+    // single + S = 220 + 253 = 473 (483 with bt), interior and
+    // last alike (G3 L-TBLROW-STACK: the row-height seat joins
+    // the exit's S lead; the pre-law interior rows carried the
+    // full cell extra, 450). The empty-cell law never touches a
+    // text line.
     let dir = TempDir::new("emptycell-box-text-pin");
     let composed = compose_body(
         &dir,
@@ -244,7 +246,7 @@ fn text_rows_keep_the_exit_lead_and_the_empty_degenerate() {
     let deltas = grid_deltas(&composed, 0);
     assert_eq!(
         deltas,
-        vec![450, 450, 483],
+        vec![483, 483, 483],
         "the text rows keep the exitbis trailing lead: got {:?}",
         deltas
     );
