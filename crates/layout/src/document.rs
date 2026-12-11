@@ -243,9 +243,11 @@ pub struct ParagraphFlow {
     /// `w:keepLines` (R-12 D7).
     pub keep_lines: bool,
     /// `w:contextualSpacing` resolved (R-04 section 4.1 errata,
-    /// T16a): the flag of THIS paragraph - it suppresses its own
-    /// `spacing_after` before a same-style successor and its own
-    /// `spacing_before` after a same-style predecessor.
+    /// T16a + L-CTX-BEFORE): the flag of THIS paragraph - it
+    /// suppresses its own `spacing_after` before a same-style
+    /// successor (own-flag) and joins the predecessor's flag to
+    /// suppress its own `spacing_before` after one (AND of both
+    /// sides for the before term).
     pub contextual_spacing: bool,
     /// Interning key of the paragraph style (T16a): paragraphs of
     /// the same style share the key; `None` is the default style
@@ -798,11 +800,18 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
     if prev.0 == next.0 {
         shaping::line_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
     } else {
-        // R-04 section 4.1 errata (T16a): `w:contextualSpacing`
-        // suppresses the spacing terms the flagged paragraph owns,
-        // but only between two paragraphs of the same style
-        // (golden probes C/D/F/G', contextual2-report.txt). The
-        // extra, the border and the max-vs-sum rule are untouched.
+        // R-04 section 4.1 errata (T16a) + G3 (law L-CTX-BEFORE,
+        // batch 16, `TMP\g3\consentement\verbale.md` sections 3-5):
+        // `w:contextualSpacing` suppresses the spacing terms at a
+        // same-style boundary - the `after` of A when A carries the
+        // flag (own-flag, probes C/D confirmed by mutC), the
+        // `before` of B only when BOTH A and B carry it (AND
+        // semantics: the real L5-178 form applies the before=465 of
+        // its empty [90]/[92] paragraphs because their predecessors
+        // carry the explicit w:val="0"; mutC pins the symmetric
+        // side). The original T16a probe F sampled the before term
+        // only with both flags on. The extra, the border and the
+        // max-vs-sum rule are untouched.
         let same_style = prev_para.style_key == next_para.style_key;
         // G3 (law L-LISTSPACING, ERRATA of batch 10,
         // `TMP\g3\lsp-errata\verbale-passo0.md`): two adjacent
@@ -835,7 +844,7 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
             autospacing_term_tw(doc, prev_para.after_autospacing, prev_para.spacing_after_tw)
         };
         let before = if (same_list && next_para.before_autospacing.is_some())
-            || (same_style && next_para.contextual_spacing)
+            || (same_style && prev_para.contextual_spacing && next_para.contextual_spacing)
         {
             0
         } else {
