@@ -4711,10 +4711,37 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // golden's continuations, 47 -> 689 dy under the
                     // blanket guard - the pre-law comment claiming
                     // an area-top continuation there was wrong).
+                    // G3 (law L-FLOAT-Y-ENTRY, `TMP\g3\wt-floaty\` -
+                    // the ENTRY-BT lotto 22 unmasking on L4-169): a
+                    // fresh text-anchored open ALSO consumes the
+                    // departing row's CELLS-bottom band - the max of
+                    // the row's cells' effective bottom borders (a
+                    // declared side verbatim with `nil` suppressing,
+                    // an absent side inheriting the boundary the row
+                    // faces). The L4-169 falsification matrix: the
+                    // float's first row sat exactly the band above
+                    // the golden (10 tw on the document, linear on
+                    // the nil/sz8 mutations, the absent declaration
+                    // inheriting); the aggregate `border_bottom_tw`
+                    // is NOT the quantity - its table-side seed
+                    // reads 10 where LibreOffice reads 0 on the
+                    // nil+nil shape. A paragraph departure carries
+                    // its own bottom border in the exit already (the
+                    // R-04 errata term) - only a departing table row
+                    // brings the band. The `y_page` anchor stays
+                    // page-absolute and a reopened continuation
+                    // keeps the plain area top (L-TBLROW-CONT) - no
+                    // band on either arm.
+                    let entry_band_tw = match &last {
+                        Some(LastUnit::Cell { table, row, .. }) => {
+                            doc.tables[*table].rows[*row].cells_bottom_tw
+                        }
+                        _ => 0,
+                    };
                     let b = match (top_float, e_prev) {
                         (Some(f), None) if reopened && !f.y_page => b,
                         (Some(f), None) if f.y_page => f.y_tw,
-                        (Some(f), None) => b + f.y_tw,
+                        (Some(f), None) => b + f.y_tw + entry_band_tw,
                         _ => b,
                     };
                     // G3 (law L-TXBX-FOOTPRINT, lotto 18, verbale

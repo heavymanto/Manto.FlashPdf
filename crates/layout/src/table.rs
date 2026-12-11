@@ -186,6 +186,19 @@ pub struct TableRowFlow {
     /// ancestors of a nested departure keep the table-level pile -
     /// declared, zero measured instances).
     pub border_bottom_tw: i32,
+    /// G3 (law L-FLOAT-Y-ENTRY, `TMP\g3\wt-floaty\` - the ENTRY-BT
+    /// lotto 22 unmasking on L4-169): the max of the row's cells'
+    /// EFFECTIVE bottom borders alone - a declared side carries
+    /// verbatim (`nil` suppresses to 0), an absent side inherits the
+    /// boundary the row faces. The OPENING boundary of a top-level
+    /// float departing from this row's table consumes this band
+    /// (under `tblpY`); the aggregate `border_bottom_tw` above is
+    /// seeded with the table side and would read 10 on the L4-169
+    /// `nil`+`nil` mutation where LibreOffice reads 0. The measured
+    /// matrix: cells sz2+sz4 -> 10, nil+sz4 -> 10, sz2+nil -> 5,
+    /// nil+nil -> 0, absent+absent -> the inherited side, sz8+sz8
+    /// -> 20 (`band-test.txt`, `pbabsent.py`).
+    pub cells_bottom_tw: i32,
     /// The row's aggregated top margin (T28k law L6): the content
     /// anchor sits one margin below the filetto.
     pub margin_top_tw: i32,

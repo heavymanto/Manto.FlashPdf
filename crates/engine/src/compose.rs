@@ -2285,6 +2285,14 @@ pub struct ComposedTableRow {
     /// filets, measured -9.7 tw short; the sz 4 -> 8 probe moves
     /// the tail by the full width).
     pub border_bottom_tw: i32,
+    /// G3 (law L-FLOAT-Y-ENTRY): the max of the row's cells'
+    /// EFFECTIVE bottom borders alone (no table-side seed - a
+    /// declared side verbatim with `nil` suppressing, an absent side
+    /// inheriting the boundary the row faces). The opening boundary
+    /// of a top-level float departing from this row's table consumes
+    /// it (see `TableRowFlow::cells_bottom_tw` for the measured
+    /// matrix).
+    pub cells_bottom_tw: i32,
     /// The row's aggregated top margin (T28k law L6): the max of
     /// the table value and the cells' declared `w:tcMar` tops.
     pub margin_top_tw: i32,
@@ -7746,6 +7754,7 @@ fn compose_table<'w>(
             border_top_tw: 0,
             own_border_top_tw: 0,
             border_bottom_tw: 0,
+            cells_bottom_tw: 0,
             margin_top_tw: 0,
             margin_bottom_tw: 0,
         });
@@ -7758,7 +7767,7 @@ fn compose_table<'w>(
     // `nil` own top is 0) and feeds the atLeast declared box; the
     // margins are the max of the table values and the cells'
     // declared `w:tcMar` sides.
-    let mut aggregates: Vec<(i32, i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
+    let mut aggregates: Vec<(i32, i32, i32, i32, i32, i32)> = Vec::with_capacity(rows.len());
     for (ri, row) in rows.iter().enumerate() {
         // C5c-bis: the boundary filetti computed before the cell
         // loop - the row's top reads its own boundary, the bottom
@@ -7775,6 +7784,11 @@ fn compose_table<'w>(
         // band instead of the table-level pile (the REN3 outer
         // shape: table `none` + cell sz-4 filets).
         let mut border_bottom_tw = side_border_tw(&boundaries[ri + 1]);
+        // G3 (law L-FLOAT-Y-ENTRY): the CELLS-only bottom max - no
+        // table-side seed (the L4-169 `nil`+`nil` mutation: LO's
+        // float-entry band reads 0 there, the aggregate keeps the
+        // seeded side).
+        let mut cells_bottom_tw = 0;
         let mut column = 0usize;
         for cell in &row.cells {
             let end = (column + cell.span.max(1) as usize).min(table.grid.len());
@@ -7800,6 +7814,7 @@ fn compose_table<'w>(
             };
             border_top_tw = border_top_tw.max(side_border_tw(&top));
             border_bottom_tw = border_bottom_tw.max(side_border_tw(&cell.borders.bottom));
+            cells_bottom_tw = cells_bottom_tw.max(side_border_tw(&cell.borders.bottom));
             column = end;
         }
         let model = &table.rows[ri];
@@ -7817,6 +7832,7 @@ fn compose_table<'w>(
             border_top_tw,
             own_border_top_tw,
             border_bottom_tw,
+            cells_bottom_tw,
             margin_top,
             margin_bottom,
         ));
@@ -7824,11 +7840,18 @@ fn compose_table<'w>(
     // A row with content carries the margins, an all-continue row
     // stays at zero (the region belongs to its restart row).
     for (ri, row) in rows.iter_mut().enumerate() {
-        let (border_top_tw, own_border_top_tw, border_bottom_tw, margin_top, margin_bottom) =
-            aggregates[ri];
+        let (
+            border_top_tw,
+            own_border_top_tw,
+            border_bottom_tw,
+            cells_bottom_tw,
+            margin_top,
+            margin_bottom,
+        ) = aggregates[ri];
         row.border_top_tw = border_top_tw;
         row.own_border_top_tw = own_border_top_tw;
         row.border_bottom_tw = border_bottom_tw;
+        row.cells_bottom_tw = cells_bottom_tw;
         row.margin_top_tw = margin_top;
         row.margin_bottom_tw = margin_bottom;
         if row.height_tw > 0 {
@@ -7975,6 +7998,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
                 border_top_tw: row.border_top_tw,
                 own_border_top_tw: row.own_border_top_tw,
                 border_bottom_tw: row.border_bottom_tw,
+                cells_bottom_tw: row.cells_bottom_tw,
                 margin_top_tw: row.margin_top_tw,
                 margin_bottom_tw: row.margin_bottom_tw,
                 // LARGE (law L-SPLIT-CONT): the empty-cell exception

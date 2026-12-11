@@ -157,6 +157,7 @@ fn row(bt: i32, own: i32, tr_height: Option<TrHeight>, v_align: VAlign) -> Table
         border_top_tw: bt,
         own_border_top_tw: own,
         border_bottom_tw: 10,
+        cells_bottom_tw: 10,
         margin_top_tw: 0,
         margin_bottom_tw: 0,
         has_empty_cell: false,
