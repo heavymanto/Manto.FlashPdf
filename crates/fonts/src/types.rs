@@ -210,6 +210,17 @@ impl FontFace {
             ink_y1_em: y1 / upem,
         })
     }
+
+    /// The natural `hmtx` advance of one glyph id, in font units
+    /// (L-WDECL, lotto 20): the width the embedded subset program
+    /// carries, unlike the shaped advance a kern-enabled run
+    /// measures (the GPOS pair adjustment of one particular
+    /// occurrence). Stateless like [`FontFace::glyph_ink`]; `None`
+    /// when the face does not parse or the glyph has no entry.
+    pub fn glyph_advance_units(&self, gid: u16) -> Option<u16> {
+        let face = ttf_parser::Face::parse(&self.bytes, self.face_index).ok()?;
+        face.glyph_hor_advance(ttf_parser::GlyphId(gid))
+    }
 }
 
 /// Typed transparency notes of the report (pattern `StyleNote`).
