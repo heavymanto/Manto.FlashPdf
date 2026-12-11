@@ -706,21 +706,54 @@ fn effective_metrics(rule: &shaping::LineRule, line: &LineFlow) -> LineMetrics {
     }
 }
 
+/// G3 (law L-ATLEAST-ANCHOR, `TMP\g3\diag-c10\verbale.md` section 1,
+/// probes `TMP\g3\wt-atleast\step0_leggi.py`): under
+/// `atLeast { twips: N }` with N beyond the line's NATURAL box
+/// (A + D), LibreOffice puts the extra ABOVE the ink - the line
+/// lives in the stride box
+/// `[baseline - A - shift, baseline + D + extra - shift]` (height
+/// A + D + extra, the unchanged advance) with the ink at the
+/// BOTTOM, so the anchor baseline is `anchor + A + shift` with
+/// `shift = max(0, N - natural)`. We used to anchor the ink at the
+/// TOP of the stride (every atLeast block sat `shift` too high -
+/// the L1-009 constant dy). `auto` never moves the anchor (probe
+/// step6h) and `exact` keeps its own 80% box (T12a). The boundary
+/// composition keeps the downstream invariant: the departing box
+/// ends `extra - shift` below the ink and the arriving line's box
+/// TOP anchors at the boundary - see `departing_extra` and the
+/// three `boundary_advance_tw` seats.
+fn at_least_shift_tw(rule: &shaping::LineRule, metrics: &LineMetrics) -> i32 {
+    if let shaping::LineRule::AtLeast { twips } = *rule {
+        (twips - ascent_tw(metrics) - descent_tw(metrics)).max(0)
+    } else {
+        0
+    }
+}
+
 /// The rule extra a departing line carries into a block boundary
 /// (R-04 section 4.1 errata; the table incoming law of the I-06
 /// amendment reads it without the arriving ascent). Declared
 /// duplication of the extra law inside `shaping::
 /// boundary_advance_tw` - the crates pin it independently.
-fn departing_extra(rule: &shaping::LineRule, single_tw: i32) -> i32 {
+/// G3 (law L-ATLEAST-ANCHOR): under `atLeast` the departing
+/// contribution is `extra - shift` - the shift moved the ink to
+/// the box bottom, so the box ends only `extra - shift` below the
+/// ink (probe P1: the exit gap stays at the bare natural step for
+/// every N when single == natural). Below the natural box the
+/// shift is zero and the pre-law extra survives untouched (the
+/// probe5b corpus regime).
+fn departing_extra(rule: &shaping::LineRule, metrics: &LineMetrics) -> i32 {
     match *rule {
         // T28s-bis: the percent box carries the rule - an
         // auto-below-single departing line contributes no extra
         // (the font law's negative extra was the measured defect).
         shaping::LineRule::Auto { line } if line < 240 => 0,
         shaping::LineRule::Auto { line } => {
-            (((line - 240) as f64 / 240.0) * single_tw as f64).trunc() as i32
+            (((line - 240) as f64 / 240.0) * metrics.single_tw as f64).trunc() as i32
         }
-        shaping::LineRule::AtLeast { twips } => (twips - single_tw).max(0),
+        shaping::LineRule::AtLeast { twips } => {
+            (twips - metrics.single_tw).max(0) - at_least_shift_tw(rule, metrics)
+        }
         shaping::LineRule::Exact { .. } => 0,
     }
 }
@@ -744,12 +777,12 @@ fn departing_extra(rule: &shaping::LineRule, single_tw: i32) -> i32 {
 /// `atLeast`, `exact` and the percent box are unmeasured in this
 /// seat; a multi-line cell carries the same trailing ONCE below
 /// its last line).
-fn exit_lead_tw(rule: &shaping::LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
+fn exit_lead_tw(rule: &shaping::LineRule, metrics: &LineMetrics, exit_single_tw: i32) -> i32 {
     match *rule {
         shaping::LineRule::Auto { line } if line > 240 => {
             (((line - 240) as f64 / 240.0) * exit_single_tw as f64).trunc() as i32
         }
-        _ => departing_extra(rule, single_tw),
+        _ => departing_extra(rule, metrics),
     }
 }
 
@@ -854,7 +887,19 @@ fn step_between(doc: &Document, prev: (usize, usize), next: (usize, usize)) -> i
                 next_para.spacing_before_tw,
             )
         };
+        // G3 (law L-ATLEAST-ANCHOR): the boundary composition reads
+        // the stride boxes - the departing box ends `extra - shift`
+        // below the ink (the shift moved the ink to its box bottom)
+        // and the arriving line's box TOP anchors at the boundary,
+        // its ink sitting `shift` lower. The correction keeps every
+        // downstream position invariant: only the atLeast block's
+        // own ink moves. The shaping mirror keeps the pre-law
+        // reading (declared duplication drift, the I-05 mirror
+        // realigns at the next shaping window - the two crates pin
+        // the boundary independently, T11a precedent).
         shaping::boundary_advance_tw(&prev_eff, &next_eff, &prev_para.line_rule)
+            + at_least_shift_tw(&next_para.line_rule, &next_line.metrics)
+            - at_least_shift_tw(&prev_para.line_rule, &prev_line.metrics)
             // G3 (law L-SPACINGSUM): `w:doNotUseHTMLParagraphAutoSpacing`
             // sums the two spacing terms instead of taking the max
             // (R-04 D1 without the flag; the L4-160 pitch probes:
@@ -887,7 +932,15 @@ fn cell_step(
         shaping::line_advance_tw(&prev_eff, next_eff, &prev_para.line_rule)
     } else {
         let next_para = &cell.paragraphs[next.0];
+        // G3 (law L-ATLEAST-ANCHOR): the same box-bottom departing
+        // and box-top arriving correction of `step_between` - the
+        // cell twin of the boundary.
         shaping::boundary_advance_tw(&prev_eff, next_eff, &prev_para.line_rule)
+            + at_least_shift_tw(
+                &next_para.line_rule,
+                &cell.paragraphs[next.0].lines[next.1].metrics,
+            )
+            - at_least_shift_tw(&prev_para.line_rule, &prev_line.metrics)
             + prev_para.spacing_after_tw.max(next_para.spacing_before_tw)
             + border_bottom_tw(prev_para.border_bottom.as_ref())
     }
@@ -1241,7 +1294,12 @@ fn block_fits_fresh_page(
 
     let first = &doc.paragraphs[run[0].0].lines[run[0].1];
     let first_eff = effective_metrics(&doc.paragraphs[run[0].0].line_rule, first);
-    let mut baseline = top + ascent_tw(&first_eff);
+    // G3 (law L-ATLEAST-ANCHOR): the fresh-page prediction mirrors
+    // the walk's anchor - the atLeast line's box tops at the area
+    // top, its ink `shift` lower.
+    let mut baseline = top
+        + ascent_tw(&first_eff)
+        + at_least_shift_tw(&doc.paragraphs[run[0].0].line_rule, &first.metrics);
     for (&prev, &next) in run.iter().zip(run.iter().skip(1)) {
         baseline += step_between(doc, prev, next);
     }
@@ -1810,7 +1868,16 @@ fn place_row_lines(
                                 } else {
                                     para.spacing_before_tw.max(0)
                                 };
-                                content_top + before + ascent_tw(&eff)
+                                // G3 (law L-ATLEAST-ANCHOR): the cell
+                                // content top anchors the line's BOX -
+                                // the ink sits `shift` lower (probe
+                                // P2: the vAlign stacks are box-based
+                                // and stay invariant, only the ink
+                                // moves).
+                                content_top
+                                    + before
+                                    + ascent_tw(&eff)
+                                    + at_least_shift_tw(&para.line_rule, &line.metrics)
                             }
                             Some(CellAnchor::Line((pp2, pl2, pb))) => {
                                 pb + cell_step(cell, (pp2, pl2), (pp, cl), &eff)
@@ -1825,7 +1892,9 @@ fn place_row_lines(
                             // formula was measured on before-less
                             // fixtures).
                             Some(CellAnchor::TableFootprint(fp)) => {
-                                fp + para.spacing_before_tw.max(0) + ascent_tw(&eff)
+                                fp + para.spacing_before_tw.max(0)
+                                    + ascent_tw(&eff)
+                                    + at_least_shift_tw(&para.line_rule, &line.metrics)
                             }
                             // T28q law Q1: the tail after a
                             // non-pushing float re-anchors at the
@@ -1833,7 +1902,11 @@ fn place_row_lines(
                             // to the continuation law
                             // (L-ROWSPLIT-CUT 2), not to the
                             // same-fragment float reset.
-                            Some(CellAnchor::FloatTop) => content_top + ascent_tw(&eff),
+                            Some(CellAnchor::FloatTop) => {
+                                content_top
+                                    + ascent_tw(&eff)
+                                    + at_least_shift_tw(&para.line_rule, &line.metrics)
+                            }
                         };
                         // LARGE (errata of L-SPLIT-THRESHOLD, law
                         // L-SPLIT-CONT - measured with a 2-tw sweep
@@ -2082,9 +2155,9 @@ fn place_row_lines(
                 let last_line = para.lines.last().expect("the cell placed lines");
                 let eff = effective_metrics(&para.line_rule, last_line);
                 let lead_tw = if last_row {
-                    exit_lead_tw(&para.line_rule, eff.single_tw, tables[ti].exit_single_tw)
+                    exit_lead_tw(&para.line_rule, &eff, tables[ti].exit_single_tw)
                 } else {
-                    departing_extra(&para.line_rule, eff.single_tw)
+                    departing_extra(&para.line_rule, &eff)
                 };
 
                 content_bottom = content_bottom
@@ -2200,7 +2273,7 @@ fn apply_valign(
             // used to mask.
             if line.paragraph + 1 == cell.paragraphs.len() {
                 trailing = trailing.max(
-                    exit_lead_tw(&para.line_rule, eff.single_tw, tables[ti].exit_single_tw)
+                    exit_lead_tw(&para.line_rule, &eff, tables[ti].exit_single_tw)
                         + para.spacing_after_tw.max(0),
                 );
             }
@@ -3415,7 +3488,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // section's column anchors at its content
                             // bottom instead of the area top.
                             let top = column.top_override.unwrap_or(area_top);
-                            let mut baseline = top + ascent_tw(&eff);
+                            // G3 (law L-ATLEAST-ANCHOR): the page or
+                            // column top anchors the line's BOX -
+                            // the ink sits at the box bottom, `shift`
+                            // below the natural anchor (probe P3: the
+                            // page-top and document-start anchors
+                            // grow linearly with N).
+                            let mut baseline = top
+                                + ascent_tw(&eff)
+                                + at_least_shift_tw(&para.line_rule, &line.metrics);
                             if at_document_start {
                                 // G3 (law L-AUTOSPACE,
                                 // `TMP\g3\autospace\verbale-passo0.md`
@@ -3532,20 +3613,31 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // `boundary_advance_tw` reading
                             // (declared lacuna: atLeast and the
                             // percent box are unmeasured here).
+                            // G3 (law L-ATLEAST-ANCHOR): the
+                            // outgoing table boundary reads the
+                            // stride boxes like every other
+                            // boundary - the departing CELL line's
+                            // box ends `extra - shift` below its
+                            // ink and the arriving body line's box
+                            // TOP anchors at the exit (its ink sits
+                            // `shift` lower). The atLeast seat was
+                            // a declared lacuna of L-EXIT-bis; the
+                            // law now measures it (probe P1).
                             let mut step =
-                                shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule);
+                                shaping::boundary_advance_tw(&dep_eff, &eff, &cell_para.line_rule)
+                                    + at_least_shift_tw(&para.line_rule, &line.metrics)
+                                    - at_least_shift_tw(&cell_para.line_rule, &dep_line.metrics);
                             if matches!(
                                 cell_para.line_rule,
                                 shaping::LineRule::Auto { line } if line > 240
                             ) {
                                 let dbg_lead = exit_lead_tw(
                                     &cell_para.line_rule,
-                                    dep_eff.single_tw,
+                                    &dep_eff,
                                     doc.tables[table].exit_single_tw,
                                 );
 
-                                step -= departing_extra(&cell_para.line_rule, dep_eff.single_tw)
-                                    - dbg_lead;
+                                step -= departing_extra(&cell_para.line_rule, &dep_eff) - dbg_lead;
                             }
                             let step = step
                                 + para.spacing_before_tw.max(0)
@@ -4498,7 +4590,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     let dep_eff = effective_metrics(&para.line_rule, dep_line);
                                     baseline_tw
                                         + descent_tw(&dep_eff)
-                                        + departing_extra(&para.line_rule, dep_eff.single_tw)
+                                        + departing_extra(&para.line_rule, &dep_eff)
                                         + para.spacing_after_tw.max(0)
                                         + border_bottom_tw(para.border_bottom.as_ref())
                                 }
@@ -5072,11 +5164,9 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 _ => None,
                             })
                             .map_or(0, |(para, s)| {
-                                exit_lead_tw(
-                                    &para.line_rule,
-                                    para.lines.last().map_or(0, |l| l.metrics.single_tw),
-                                    s,
-                                )
+                                para.lines
+                                    .last()
+                                    .map_or(0, |l| exit_lead_tw(&para.line_rule, &l.metrics, s))
                             });
                         let row_slack = if declared_box.is_some() || floor_extended {
                             (content_bottom
@@ -5131,11 +5221,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                         &t.rows[*dep_row].cells[*dep_cell].paragraphs[*dep_para];
                                     let l = &para.lines[*dep_line];
                                     let eff = effective_metrics(&para.line_rule, l);
-                                    let lead = exit_lead_tw(
-                                        &para.line_rule,
-                                        eff.single_tw,
-                                        t.exit_single_tw,
-                                    );
+                                    let lead =
+                                        exit_lead_tw(&para.line_rule, &eff, t.exit_single_tw);
                                     let after = if *dep_line + 1 == para.lines.len() {
                                         para.spacing_after_tw.max(0)
                                     } else {
