@@ -202,6 +202,30 @@ fn no_break_hyphen_wins_over_the_numeric_context() {
     assert_eq!(lines[0].break_kind, BreakKind::EmergencyCut);
 }
 
+/// The needed-guard, both sides of the razor (the L2-058 blast-radius
+/// regression, isolated): a paragraph whose ONLY overflow is the
+/// trailing space keeps its token whole - the emergency fill is the
+/// reference's rendering - while a thread the word itself cannot fill
+/// takes the structural division.
+#[test]
+fn numeric_break_needs_the_word_to_overflow() {
+    // '20-29 ' = 6 pt: the word '20-29' (5 pt) fits a 5.5 pt thread,
+    // only the trailing space overflows - no break is needed.
+    let whole = break_uniform("20-29 ", 5.5);
+    assert_eq!(
+        whole[0].text, "20-29",
+        "the trailing space alone never splits a fitting token: {whole:?}"
+    );
+    assert_eq!(whole[0].break_kind, BreakKind::EmergencyCut);
+    // On a 4 pt thread the word itself overflows: the division fires.
+    let divided = break_uniform("20-29 ", 4.0);
+    assert_eq!(
+        divided[0].text, "20-",
+        "the overflowing word takes the structural break: {divided:?}"
+    );
+    assert_eq!(divided[0].break_kind, BreakKind::HyphenDivision);
+}
+
 /// The R-03 par. 4.3 razor for every OTHER hyphen, pinned verbatim on
 /// both sides (the T10 law re-confirmed by the P6R replica): a
 /// letter-preceded hyphen divides at slack <= run + c and refuses one

@@ -30,6 +30,11 @@
 >    sonde gate1/gate2 dividono a slack 32,2/34,3. Il trattino preceduto da
 >    lettera resta soggetto alla §4.3 verbatim (replica P6R: il razor T10
 >    `run + 1,85 em` si replica al decimo sul riferimento attuale).
+>    **Guardia del bisogno (blast radius L2-058)**: il break strutturale
+>    scatta solo se la parola che contiene il trattino sfora il filo dalla
+>    riga — un paragrafo il cui unico sforamento è il run di spazi in coda
+>    tiene il token intero (l'emergency fill è la resa del riferimento: la
+>    cella header `'20-29 '` del golden resta `20-29`).
 >
 > **Lacune dichiarate**: la lettura «chunk» del run del gate (attraversamento
 > del `.` fino alla prossima opportunità, sonda gate3 su forma sintetica

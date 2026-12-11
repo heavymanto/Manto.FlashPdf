@@ -300,7 +300,21 @@ impl ShapedText {
                         continue;
                     }
                     // L-HYPHEN-CELL: a numeric-context hyphen is a
-                    // structural break - the threshold never reads it.
+                    // structural break - the threshold never reads it,
+                    // but it only fires where a break is NEEDED: the
+                    // word carrying the hyphen must overflow the
+                    // thread from the line start. A paragraph whose
+                    // only overflow is the trailing space run keeps
+                    // its token whole - the emergency fill is the
+                    // reference's rendering there (the L2-058 header
+                    // cell '20-29 ': golden and gated engine both keep
+                    // '20-29', the ungated division split it).
+                    if opportunity.numeric
+                        && self.prefix[self.word_end_from(opportunity.pos)] - self.prefix[start]
+                            <= width_pt
+                    {
+                        continue;
+                    }
                     if opportunity.numeric || self.hyphen_eligible(opportunity, width_pt - piece) {
                         chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision, false));
                         break;
@@ -957,6 +971,26 @@ impl ShapedText {
             index -= 1;
         }
         digit
+    }
+
+    /// L-HYPHEN-CELL: the glyph index where the word that starts at
+    /// `pos` (one past a hyphen) ends - the next plain space or the
+    /// end of the text, whichever comes first. The structural break's
+    /// needed-guard reads it: the break fires only when the text from
+    /// the line start to this point overflows the thread, so a
+    /// paragraph whose only overflow is the trailing space keeps its
+    /// token whole. Byte scan over non-space bytes only: a multi-byte
+    /// character's bytes are never U+0020, so no boundary can be
+    /// missed. Tabs never reach the shaper's text (the tab flow splits
+    /// them upstream, T30e); a tab inside the scan is a declared
+    /// lacuna.
+    fn word_end_from(&self, pos: usize) -> usize {
+        let bytes = self.text.as_bytes();
+        let mut end = pos;
+        while end < bytes.len() && bytes[end] != b' ' {
+            end += 1;
+        }
+        self.first_glyph_at_or_after(end)
     }
 
     /// First glyph index whose text starts at or after `pos`.
