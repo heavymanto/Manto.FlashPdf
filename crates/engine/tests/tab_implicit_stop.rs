@@ -284,3 +284,33 @@ fn a_declared_left_stop_serves_a_pen_past_the_implicit_one() {
         "the declared stop serves the pen past the implicit one"
     );
 }
+
+#[test]
+fn hyperlink_wrapped_tabs_read_the_implicit_stop() {
+    // The L6-233 carrier differential (`repro_l6233.py` v2 vs v4):
+    // the real TOC entries wrap number+tab+title in one
+    // `w:hyperlink`, and the paragraph-level tab scan that only
+    // reads top-level content leaves the paragraph without its
+    // stops - the same ¶ fires the implicit stop with bare runs and
+    // keeps the old leader jump with hyperlink-wrapped ones. The
+    // implicit stop must see the nested tab (the TOC1 shape: ind
+    // left=500 hanging=500, a right dot stop at 3000 that would
+    // fit, pen 220 - the post begins at the implicit 500 with no
+    // leader).
+    let dir = TempDir::new("tab-implicit-hyper");
+    let inner = format!("{}{}{}", text_run("aa"), tab_run(), text_run("bbbb"));
+    let runs = line_runs(
+        &dir,
+        concat!(
+            r#"<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="3000"/></w:tabs>"#,
+            r#"<w:ind w:left="500" w:hanging="500"/>"#,
+        ),
+        &format!(r#"<w:hyperlink w:anchor="toc" w:history="1">{inner}</w:hyperlink>"#),
+    );
+    assert_eq!(runs.len(), 2, "pre and post, no leader run");
+    assert_eq!(
+        runs[1].x_tw.get(),
+        720 + 500,
+        "the hyperlink-wrapped tab reads the implicit stop like a bare one"
+    );
+}
