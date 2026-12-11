@@ -215,8 +215,14 @@ fn a_vml_top_and_bottom_barrier_pushes_a_following_table_whole() {
     // natural one (the twin without the wrap measures it).
     let dir = TempDir::new("vml-txbx-tbl");
     let dir_twin = TempDir::new("vml-txbx-tbl-twin");
-    let pushed = compose(&dir, &(vml_shape_paragraph_only(20, 60, true) + &table_2rows()));
-    let natural = compose(&dir_twin, &(vml_shape_paragraph_only(20, 60, false) + &table_2rows()));
+    let pushed = compose(
+        &dir,
+        &(vml_shape_paragraph_only(20, 60, true) + &table_2rows()),
+    );
+    let natural = compose(
+        &dir_twin,
+        &(vml_shape_paragraph_only(20, 60, false) + &table_2rows()),
+    );
 
     let b_pushed = baselines(&pushed);
     let b_natural = baselines(&natural);
