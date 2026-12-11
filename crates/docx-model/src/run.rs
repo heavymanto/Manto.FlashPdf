@@ -189,6 +189,17 @@ pub enum RunContent {
     /// other `w:ffData` kind (`w:textInput`, `w:ddList`) keeps the
     /// honest reason.
     CheckBox(CheckBox),
+    /// An sdt boundary marker (G3, law L-SDT-ROOM,
+    /// `TMP\g3\sdtroom\`): the parser's sdt strip (law L-SDT)
+    /// injects one marker run per `w:sdt` shell edge - `open` tells
+    /// the opening tag from the closing one. The marker carries no
+    /// text and no layout of its own: the engine walk reads the
+    /// edge positions to decide whether a whitespace-only run is
+    /// BLOCKED (inside an sdt, or with an edge between it and the
+    /// next non-blank run of the segment) - a blocked blank counts
+    /// its own R-02 metrics in the line box, the measured
+    /// LibreOffice behaviour the transparent strip used to lose.
+    SdtEdge { open: bool },
 }
 
 /// The state of one legacy form checkbox (G3, law L-FORMCHECK):

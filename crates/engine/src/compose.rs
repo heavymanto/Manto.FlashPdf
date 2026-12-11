@@ -5575,11 +5575,11 @@ fn ptab_hf_line(
     let (mut flow, mut composed) = if pre.is_empty() {
         walk.pilcrow(table)?
     } else {
-        let (shape_runs, line_runs, checkboxes) = walk.runs(&pre, table)?;
+        let (shape_runs, blank_blocked, line_runs, checkboxes) = walk.runs(&pre, table)?;
         if shape_runs.is_empty() {
             walk.pilcrow(table)?
         } else {
-            let shaped = walk.shaper.shape(&shape_runs)?;
+            let shaped = walk.shaper.shape_marked(&shape_runs, &blank_blocked)?;
             let broken = shaped
                 .break_lines(f64::INFINITY)
                 .into_iter()
@@ -5602,11 +5602,11 @@ fn ptab_hf_line(
     }
     let box_width_tw = walk.box_width_tw;
     for (alignment, post_chunks) in groups {
-        let (shape_runs, line_runs, _checkboxes) = walk.runs(&post_chunks, table)?;
+        let (shape_runs, blank_blocked, line_runs, _checkboxes) = walk.runs(&post_chunks, table)?;
         if shape_runs.is_empty() {
             continue;
         }
-        let shaped = walk.shaper.shape(&shape_runs)?;
+        let shaped = walk.shaper.shape_marked(&shape_runs, &blank_blocked)?;
         let broken = shaped
             .break_lines(f64::INFINITY)
             .into_iter()
@@ -6552,11 +6552,11 @@ fn compose_hf_lines(
                 continue;
             }
             let chunks = mirror_tabs(&segment.chunks);
-            let (shape_runs, line_runs, checkboxes) = walk.runs(&chunks, table)?;
+            let (shape_runs, blank_blocked, line_runs, checkboxes) = walk.runs(&chunks, table)?;
             let shaped = if shape_runs.is_empty() {
                 None
             } else {
-                Some(shaper.shape(&shape_runs)?)
+                Some(shaper.shape_marked(&shape_runs, &blank_blocked)?)
             };
             match &shaped {
                 None => {
@@ -9338,15 +9338,14 @@ impl Walk<'_> {
         }
     }
 
-    /// The runs of one segment: the shaper input and the placement
-    /// data, in the same order (empty chunks skipped on both sides,
-    /// so the indices stay aligned).
-    fn runs(
-        &self,
-        chunks: &[Chunk<'_>],
-        table: &mut FontTable,
-    ) -> Result<(Vec<ShapeRun>, Vec<LineRun>, CheckBoxRuns), EngineError> {
+    /// The runs of one segment: the shaper input, the L-SDT-ROOM
+    /// blank-blocked flags (parallel to the shape runs), the
+    /// placement data in the same order and the checkbox geometry,
+    /// keyed by run index (empty chunks skipped on every side, so
+    /// the indices stay aligned).
+    fn runs(&self, chunks: &[Chunk<'_>], table: &mut FontTable) -> Result<RunsOutput, EngineError> {
         let mut shape_runs = Vec::new();
+        let mut blank_blocked = Vec::new();
         let mut line_runs = Vec::new();
         let mut checkboxes: CheckBoxRuns = Vec::new();
         for chunk in chunks {
@@ -9393,6 +9392,7 @@ impl Walk<'_> {
                     scale_percent: 100,
                     advance_tw: Some(line_height_tw),
                 });
+                blank_blocked.push(false);
                 line_runs.push(LineRun {
                     font: font_index,
                     size_pt,
@@ -9507,6 +9507,10 @@ impl Walk<'_> {
                         scale_percent: props.text_scale.unwrap_or(100),
                         advance_tw: None,
                     });
+                    // L-SDT-ROOM: the small-caps transform keeps the
+                    // spaces at full size - a blocked spaces segment
+                    // counts its metrics like the plain branch below.
+                    blank_blocked.push(chunk.sdt_blocked);
                     line_runs.push(LineRun {
                         font: font_index,
                         size_pt: segment_size,
@@ -9538,6 +9542,7 @@ impl Walk<'_> {
                 scale_percent: props.text_scale.unwrap_or(100),
                 advance_tw: None,
             });
+            blank_blocked.push(chunk.sdt_blocked);
             line_runs.push(LineRun {
                 font: font_index,
                 size_pt: run_size_pt,
@@ -9552,7 +9557,7 @@ impl Walk<'_> {
                 zero_ink,
             });
         }
-        Ok((shape_runs, line_runs, checkboxes))
+        Ok((shape_runs, blank_blocked, line_runs, checkboxes))
     }
 
     /// The resolved placement of the tab run (T18c): the face that
@@ -10802,6 +10807,20 @@ struct Chunk<'a> {
     /// (`Walk::runs`), and the square geometry rides the line's
     /// checkbox marks.
     checkbox: Option<bool>,
+    /// G3 (law L-SDT-ROOM): the chunk is one sdt boundary marker -
+    /// `Some(true)` an opening `w:sdt` tag, `Some(false)` a closing
+    /// one, `None` an ordinary chunk. The marker carries no text and
+    /// no layout of its own: only the blocked-blank scan reads it.
+    sdt_edge: Option<bool>,
+    /// G3 (law L-SDT-ROOM): this whitespace-only chunk is BLOCKED by
+    /// an sdt boundary - it sits inside a `w:sdt`, or an edge lies
+    /// between it and the next non-blank chunk of the segment (or
+    /// the segment end). A blocked blank counts its own R-02 metrics
+    /// in the line box (`Walk::runs` un-exempts it) while its
+    /// advance stays its own. Computed by [`mark_sdt_blocked`] on
+    /// the whole segment, before the tab machinery splits the
+    /// chunks.
+    sdt_blocked: bool,
 }
 
 /// The square geometry of one checkbox run (G3, law L-FORMCHECK):
@@ -10822,6 +10841,12 @@ struct CheckBoxGeom {
 /// The checkbox runs of one walk (G3, law L-FORMCHECK): the geometry
 /// keyed by the run index of [`Walk::runs`]'s output.
 type CheckBoxRuns = Vec<(usize, CheckBoxGeom)>;
+
+/// The output of [`Walk::runs`] (G3, law L-SDT-ROOM): the shaper
+/// input, the blank-blocked flags (parallel to it), the placement
+/// data in the same order and the checkbox geometry - empty chunks
+/// skipped on every side, so the indices stay aligned.
+type RunsOutput = (Vec<ShapeRun>, Vec<bool>, Vec<LineRun>, CheckBoxRuns);
 
 /// One breaking unit of a paragraph: the chunks shaped and broken
 /// together (the run each chunk comes from, for the style
@@ -10938,6 +10963,8 @@ fn segments_with<'a>(
                             sym: None,
                             ptab: None,
                             checkbox: None,
+                            sdt_edge: None,
+                            sdt_blocked: false,
                         });
                 }
                 RunContent::Break(WordBreak::Page) => {
@@ -10974,6 +11001,30 @@ fn segments_with<'a>(
                             sym: None,
                             ptab: None,
                             checkbox: None,
+                            sdt_edge: None,
+                            sdt_blocked: false,
+                        });
+                }
+                // G3 (law L-SDT-ROOM): the boundary marker is a
+                // chunk of its own - no text, no placement, only
+                // the edge the blocked-blank scan reads.
+                RunContent::SdtEdge { open } => {
+                    out.last_mut()
+                        .expect("the first segment opens the list")
+                        .chunks
+                        .push(Chunk {
+                            run,
+                            text: String::new(),
+                            tab: false,
+                            mirror: false,
+                            note: None,
+                            image: None,
+                            image_slot: None,
+                            sym: None,
+                            ptab: None,
+                            checkbox: None,
+                            sdt_edge: Some(*open),
+                            sdt_blocked: false,
                         });
                 }
                 // DOCX-NEW causa 3a (law L-PTAB): the positional
@@ -10995,6 +11046,8 @@ fn segments_with<'a>(
                             image_slot: None,
                             sym: None,
                             checkbox: None,
+                            sdt_edge: None,
+                            sdt_blocked: false,
                         });
                 }
                 // DOCX-NEW causa 8 (law L-SYM): the symbol character
@@ -11019,6 +11072,8 @@ fn segments_with<'a>(
                                 image: None,
                                 image_slot: None,
                                 checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
                             });
                     }
                 }
@@ -11042,6 +11097,8 @@ fn segments_with<'a>(
                             image: None,
                             image_slot: None,
                             checkbox: Some(checkbox.checked),
+                            sdt_edge: None,
+                            sdt_blocked: false,
                         });
                 }
                 RunContent::Break(WordBreak::Column) => {
@@ -11059,6 +11116,8 @@ fn segments_with<'a>(
                             ptab: None,
                             mirror: true,
                             checkbox: None,
+                            sdt_edge: None,
+                            sdt_blocked: false,
                         });
                 }
                 RunContent::Hyperlink(hyperlink) => {
@@ -11087,6 +11146,8 @@ fn segments_with<'a>(
                                 sym: None,
                                 ptab: None,
                                 checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
                             });
                     }
                 }
@@ -11113,6 +11174,8 @@ fn segments_with<'a>(
                                 sym: None,
                                 ptab: None,
                                 checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
                             });
                     }
                 }
@@ -11132,6 +11195,8 @@ fn segments_with<'a>(
                                 sym: None,
                                 ptab: None,
                                 checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
                             });
                     }
                 }
@@ -11160,6 +11225,8 @@ fn segments_with<'a>(
                                 sym: None,
                                 ptab: None,
                                 checkbox: None,
+                                sdt_edge: None,
+                                sdt_blocked: false,
                             });
                         continue;
                     }
@@ -11236,7 +11303,63 @@ fn segments_with<'a>(
     for run in &paragraph.runs {
         walk(run, &mut out, values, notes, tabs_flow);
     }
+    // G3 (law L-SDT-ROOM): the blocked-blank flags are computed on
+    // the WHOLE segment chunk list, before any consumer splits it
+    // (the tab machinery's pre/posts) - the forward scan must see
+    // past the split points.
+    for segment in &mut out {
+        mark_sdt_blocked(&mut segment.chunks);
+    }
     out
+}
+
+/// G3 (law L-SDT-ROOM, `TMP\g3\sdtroom\`): mark the whitespace-only
+/// chunks an sdt boundary BLOCKS. A blank is blocked when it sits
+/// inside a `w:sdt` (its cumulative edge depth is positive) or when
+/// an edge lies between it and the next non-blank chunk of the
+/// segment - the measured LibreOffice geometry: the blank-portion
+/// merge looks forward, an edge between the blank and the next
+/// non-blank run kills it (probe 1 S1/B2/B10), a plain text run
+/// first keeps it (probe 2 C1), the paragraph end without an edge
+/// keeps it (probe 1 sdtsingle), and an edge with nothing but
+/// blanks after it still blocks (probe 2 G1/H1).
+fn mark_sdt_blocked(chunks: &mut [Chunk<'_>]) {
+    // The cumulative sdt depth at each chunk (markers included up to
+    // and including their own position: a blank right after an
+    // opening tag is inside).
+    let mut depth = 0i32;
+    let mut depths = vec![0i32; chunks.len()];
+    for (index, chunk) in chunks.iter().enumerate() {
+        if let Some(open) = chunk.sdt_edge {
+            depth += i32::from(open) * 2 - 1;
+        }
+        depths[index] = depth;
+    }
+    let blank = |chunk: &Chunk<'_>| {
+        chunk.note.is_none()
+            && chunk.image.is_none()
+            && chunk.checkbox.is_none()
+            && chunk.sym.is_none()
+            && (chunk.tab || chunk.ptab.is_some() || chunk.text.bytes().all(|byte| byte == b' '))
+    };
+    for index in 0..chunks.len() {
+        if chunks[index].sdt_edge.is_some() || !blank(&chunks[index]) {
+            continue;
+        }
+        let mut blocked = depths[index] > 0;
+        if !blocked {
+            for chunk in &chunks[index + 1..] {
+                if chunk.sdt_edge.is_some() {
+                    blocked = true;
+                    break;
+                }
+                if !blank(chunk) {
+                    break;
+                }
+            }
+        }
+        chunks[index].sdt_blocked = blocked;
+    }
 }
 
 /// The space-mirror normalization (T18c): a tab the law does not
@@ -11259,6 +11382,11 @@ fn mirror_tabs<'a>(chunks: &[Chunk<'a>]) -> Vec<Chunk<'a>> {
                     sym: None,
                     mirror: true,
                     checkbox: None,
+                    sdt_edge: None,
+                    // L-SDT-ROOM: the mirrored space of a BLOCKED tab
+                    // counts the tab run's metrics like the golden's
+                    // tab portion does (probe 1 S4).
+                    sdt_blocked: chunk.sdt_blocked,
                 }
             } else {
                 chunk.clone()
@@ -11656,11 +11784,11 @@ fn compose_segment_bands(
     final_flow: bool,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
     let tail_glue = walk.tail_glue(final_flow);
-    let (shape_runs, line_runs, checkboxes) = walk.runs(chunks, table)?;
+    let (shape_runs, blank_blocked, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let Some(shaped) = (if shape_runs.is_empty() {
         None
     } else {
-        Some(walk.shaper.shape(&shape_runs)?)
+        Some(walk.shaper.shape_marked(&shape_runs, &blank_blocked)?)
     }) else {
         let (flow, placed) = walk.pilcrow(table)?;
         let eff = band_effective(&bands.curr_rule, &flow.metrics);
@@ -11770,11 +11898,11 @@ fn compose_segment(
     final_flow: bool,
 ) -> Result<Vec<(LineFlow, ComposedLine)>, EngineError> {
     let tail_glue = walk.tail_glue(final_flow);
-    let (shape_runs, line_runs, checkboxes) = walk.runs(chunks, table)?;
+    let (shape_runs, blank_blocked, line_runs, checkboxes) = walk.runs(chunks, table)?;
     let shaped = if shape_runs.is_empty() {
         None
     } else {
-        Some(walk.shaper.shape(&shape_runs)?)
+        Some(walk.shaper.shape_marked(&shape_runs, &blank_blocked)?)
     };
     let mut pairs: Vec<(LineFlow, ComposedLine)> = Vec::new();
     match &shaped {
@@ -12000,6 +12128,29 @@ fn tab_segment(
         // glyph and its pitch (probe-tabs p2 - a Cambria bold tab
         // run draws Cambria bold dots).
         let (face, tab_line_run) = walk.tab_run(tab_chunk.run, table)?;
+        // G3 (law L-SDT-ROOM): a BLOCKED tab chunk counts its own
+        // R-02 metrics in the combined line's box (probe 1 S4: a
+        // tabs-only sz-44 run between sdt boxes raises the line
+        // exactly like the tab+space shape). The one-space probe
+        // with the merge flag off reads the run's own metrics - the
+        // same numbers a text chunk of the run would contribute.
+        if tab_chunk.sdt_blocked {
+            let probe = walk.shaper.shape_marked(
+                &[ShapeRun {
+                    text: " ".to_string(),
+                    face: face.clone(),
+                    size_pt: tab_line_run.size_pt,
+                    kern: false,
+                    tracking_pt: 0.0,
+                    scale_percent: 100,
+                    advance_tw: None,
+                }],
+                &[true],
+            )?;
+            if let Some(line) = probe.break_lines(f64::INFINITY).into_iter().next() {
+                metrics = merge_metrics(metrics, line.metrics);
+            }
+        }
         let dot = walk.shaper.shape(&[ShapeRun {
             text: ".".to_string(),
             face,
@@ -12037,10 +12188,13 @@ fn tab_segment(
         // The post: shaped unbreakable (the marker pattern). The
         // glyphs push after the leader - the ink order is pre,
         // leader, post.
-        let (post_shape_runs, post_line_runs, _post_checkboxes) = walk.runs(&post_chunks, table)?;
+        let (post_shape_runs, post_blank_blocked, post_line_runs, _post_checkboxes) =
+            walk.runs(&post_chunks, table)?;
         let mut post: Option<(ShapedText, shaping::Line)> = None;
         if !post_shape_runs.is_empty() {
-            let shaped = walk.shaper.shape(&post_shape_runs)?;
+            let shaped = walk
+                .shaper
+                .shape_marked(&post_shape_runs, &post_blank_blocked)?;
             let broken = shaped
                 .break_lines(f64::INFINITY)
                 .into_iter()

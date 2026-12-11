@@ -120,8 +120,7 @@ fn sdt_box(text: &str, sz: u32) -> String {
     )
 }
 
-const EMPTY_SDT: &str =
-    r#"<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent/></w:sdt>"#;
+const EMPTY_SDT: &str = r#"<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent/></w:sdt>"#;
 
 fn fixture(dir: &TempDir, body: &str) -> engine::Composed {
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
@@ -279,7 +278,10 @@ fn a_blank_before_plain_text_stays_exempt() {
         pitch_in, 220,
         "a plain text run between the blank and the sdt keeps the merge (C1): {pitch_in}"
     );
-    assert_eq!(pitch_out, 220, "the descent stays plain too (C1): {pitch_out}");
+    assert_eq!(
+        pitch_out, 220,
+        "the descent stays plain too (C1): {pitch_out}"
+    );
 }
 
 #[test]
@@ -328,9 +330,7 @@ fn the_sdt_raise_keeps_the_space_advance() {
             }
         };
         format!(
-            concat!(
-                r#"{}{}{}{}{}{}{}"#,
-            ),
+            concat!(r#"{}{}{}{}{}{}{}"#,),
             run("Q", 22),
             tab_run(22),
             b("B"),
@@ -350,19 +350,20 @@ fn the_sdt_raise_keeps_the_space_advance() {
     };
     let plain = fixture(&dir, &body(coda_runs(false)));
     let sdt = fixture(&dir, &body(coda_runs(true)));
-    let placed = |composed: &engine::Composed| -> Vec<(i32, usize, Vec<(u16, f64)>)> {
+    let placed = |composed: &engine::Composed| -> Vec<String> {
         composed.document.pages[0].lines[1]
             .runs
             .iter()
             .map(|placed| {
-                (
+                format!(
+                    "{}|{}|{:?}",
                     placed.x_tw.get(),
-                    placed.size_pt as usize,
+                    placed.size_pt,
                     placed
                         .glyphs
                         .iter()
                         .map(|glyph| (glyph.id, (glyph.advance_pt * 1000.0).round()))
-                        .collect(),
+                        .collect::<Vec<_>>()
                 )
             })
             .collect()

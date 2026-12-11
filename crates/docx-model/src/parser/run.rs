@@ -229,6 +229,19 @@ pub(crate) fn parse_run(
                         }
                         scanner.skip_content(empty)?;
                     }
+                    // G3 (law L-SDT-ROOM): the boundary marker the
+                    // sdt strip injects (see [`RunContent::SdtEdge`]).
+                    // Structural, never gated on the field state - a
+                    // marker inside a closed field still marks the
+                    // edge.
+                    "w:sdtEdge" => {
+                        let open = matches!(
+                            scanner.attribute(&element, "w:val")?.as_deref(),
+                            Some("start")
+                        );
+                        run.content.push(RunContent::SdtEdge { open });
+                        scanner.skip_content(empty)?;
+                    }
                     "w:br" => {
                         if content_flows(fields, context) {
                             fields.mark_produced();

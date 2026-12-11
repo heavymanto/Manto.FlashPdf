@@ -135,13 +135,37 @@ impl Shaper {
     /// Fails only on unparseable face bytes (typed error, defense in
     /// depth over I-04 `load`); never panics.
     pub fn shape(&self, runs: &[ShapeRun]) -> Result<ShapedText, ShapingError> {
+        self.shape_inner(runs, &[])
+    }
+
+    /// G3 (law L-SDT-ROOM, `TMP\g3\sdtroom\`): the shape entry with
+    /// the blank-blocked flags, one per input run (a missing entry
+    /// reads unblocked). A whitespace-only run stays metrics-exempt
+    /// (T30c) UNLESS its flag is set - a blank an sdt boundary
+    /// blocks contributes its own R-02 metrics to the line box,
+    /// exactly like a text run, while its advance stays its own
+    /// (the golden master keeps the pen untouched: probe 1, the
+    /// matrix-5 x parity).
+    pub fn shape_marked(
+        &self,
+        runs: &[ShapeRun],
+        blank_blocked: &[bool],
+    ) -> Result<ShapedText, ShapingError> {
+        self.shape_inner(runs, blank_blocked)
+    }
+
+    fn shape_inner(
+        &self,
+        runs: &[ShapeRun],
+        blank_blocked: &[bool],
+    ) -> Result<ShapedText, ShapingError> {
         let mut text = String::new();
         let mut infos: Vec<RunInfo> = Vec::with_capacity(runs.len());
         let mut glyphs: Vec<Glyph> = Vec::new();
         let mut prefix: Vec<f64> = Vec::with_capacity(64);
         prefix.push(0.0);
 
-        for run in runs.iter() {
+        for (run_index, run) in runs.iter().enumerate() {
             if run.text.is_empty() {
                 continue;
             }
@@ -223,8 +247,13 @@ impl Shaper {
                 // rides the line box - it contributes no metrics
                 // (the golden master keeps the 10 pt Verdana pitch
                 // on a line whose only larger run is an 11.5 pt
-                // space).
-                metrics_exempt: run.text.bytes().all(|b| b == b' '),
+                // space). G3 (law L-SDT-ROOM): the exemption dies
+                // when an sdt boundary blocks the blank - the
+                // blocked run counts its own box, the measured
+                // golden behaviour (probe 1 S1: 24.1 pt above /
+                // 16.2 pt below on the sz-44 questionnaire coda).
+                metrics_exempt: run.text.bytes().all(|b| b == b' ')
+                    && !blank_blocked.get(run_index).copied().unwrap_or(false),
             });
 
             // Clusters are byte offsets in the run text; the next

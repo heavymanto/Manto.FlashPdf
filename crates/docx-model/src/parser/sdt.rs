@@ -25,16 +25,34 @@
 //! other event is copied verbatim. Applied to the document part,
 //! the header/footer parts and the notes parts - one pass, before
 //! the vocabulary walkers run.
+//!
+//! G3 (law L-SDT-ROOM, `TMP\g3\sdtroom\`): the shell edge is NOT
+//! layout-free. A whitespace-only run beside an sdt boundary counts
+//! its own metrics in LibreOffice (the blank-portion merge the
+//! wrapper blocks, measured on the L1-011 questionnaire: a 26.9 pt
+//! line on a 13.4 pt body), so the strip now RECORDS the edges
+//! instead of dropping them silently: every `w:sdt` opening and
+//! closing tag becomes one marker run (`w:r` carrying a `w:sdtEdge`
+//! element, the [`crate::RunContent::SdtEdge`] vocabulary). The
+//! markers flush right before the next `w:r` of the run stream, or
+//! at the paragraph close when no run follows (the trailing empty
+//! sdt); a block-level sdt around a whole paragraph flushes inside
+//! it the same way. A pending edge that reaches a `w:tbl` is
+//! dropped - a block sdt around a table stays fully transparent (a
+//! declared lacuna, zero carriers in the park census).
 
 use std::borrow::Cow;
 
-use quick_xml::{Reader, Writer};
+use quick_xml::{
+    Reader, Writer,
+    events::{BytesEnd, BytesStart},
+};
 
 use crate::error::ModelError;
 
-/// Remove the `w:sdt` shells from one part's XML. A part with no
-/// wrapper returns borrowed - zero copies, zero cost for every
-/// certified document.
+/// Remove the `w:sdt` shells from one part's XML, injecting the
+/// boundary markers of L-SDT-ROOM. A part with no wrapper returns
+/// borrowed - zero copies, zero cost for every certified document.
 pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, ModelError> {
     if !xml.contains("<w:sdt") {
         return Ok(Cow::Borrowed(xml));
@@ -44,11 +62,41 @@ pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, Mo
     // The element depth inside a dropped metadata block
     // (`w:sdtPr` / `w:sdtEndPr`): zero outside.
     let mut dropped = 0usize;
+    // The sdt shell edges seen but not yet flushed into the run
+    // stream (`true` = an opening tag, `false` = a closing one).
+    let mut pending: Vec<bool> = Vec::new();
     let position =
         |reader: &Reader<&[u8]>| usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX);
     let error = |position: usize| ModelError::XmlInvalid {
         part: part.to_owned(),
         position,
+    };
+    // One marker run per pending edge, ahead of the event about to
+    // be written.
+    let flush = |writer: &mut Writer<Vec<u8>>, pending: &mut Vec<bool>| {
+        for open in pending.drain(..) {
+            writer
+                .write_event(quick_xml::events::Event::Start(BytesStart::new("w:r")))
+                .map_err(|_| ModelError::XmlInvalid {
+                    part: part.to_owned(),
+                    position: 0,
+                })?;
+            let mut edge = BytesStart::new("w:sdtEdge");
+            edge.push_attribute(("w:val", if open { "start" } else { "end" }));
+            writer
+                .write_event(quick_xml::events::Event::Empty(edge))
+                .map_err(|_| ModelError::XmlInvalid {
+                    part: part.to_owned(),
+                    position: 0,
+                })?;
+            writer
+                .write_event(quick_xml::events::Event::End(BytesEnd::new("w:r")))
+                .map_err(|_| ModelError::XmlInvalid {
+                    part: part.to_owned(),
+                    position: 0,
+                })?;
+        }
+        Ok::<(), ModelError>(())
     };
     loop {
         let event = reader
@@ -61,12 +109,31 @@ pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, Mo
                     continue;
                 }
                 match element.name().as_ref() {
-                    // The transparent shells: the tags go, the
-                    // content stays.
-                    "w:sdt" | "w:sdtContent" => {}
+                    // The shell edge: recorded, the tag goes.
+                    "w:sdt" => pending.push(true),
+                    // The transparent inner shell: the tag goes, no
+                    // edge of its own.
+                    "w:sdtContent" => {}
                     // The control's metadata block: the whole
                     // subtree is dropped.
                     "w:sdtPr" | "w:sdtEndPr" => dropped = 1,
+                    // The run stream: the pending edges flush ahead
+                    // of the run they precede.
+                    "w:r" => {
+                        flush(&mut writer, &mut pending)?;
+                        writer
+                            .write_event(event)
+                            .map_err(|_| error(position(&reader)))?;
+                    }
+                    // A block-level sdt around a table stays fully
+                    // transparent: the pending edges are dropped (a
+                    // declared lacuna, zero carriers in the census).
+                    "w:tbl" => {
+                        pending.clear();
+                        writer
+                            .write_event(event)
+                            .map_err(|_| error(position(&reader)))?;
+                    }
                     _ => writer
                         .write_event(event)
                         .map_err(|_| error(position(&reader)))?,
@@ -78,6 +145,18 @@ pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, Mo
                 }
                 match element.name().as_ref() {
                     "w:sdt" | "w:sdtContent" | "w:sdtPr" | "w:sdtEndPr" => {}
+                    "w:r" => {
+                        flush(&mut writer, &mut pending)?;
+                        writer
+                            .write_event(event)
+                            .map_err(|_| error(position(&reader)))?;
+                    }
+                    "w:tbl" => {
+                        pending.clear();
+                        writer
+                            .write_event(event)
+                            .map_err(|_| error(position(&reader)))?;
+                    }
                     _ => writer
                         .write_event(event)
                         .map_err(|_| error(position(&reader)))?,
@@ -88,12 +167,22 @@ pub(crate) fn strip_sdt<'a>(xml: &'a str, part: &str) -> Result<Cow<'a, str>, Mo
                     dropped -= 1;
                     continue;
                 }
-                let is_shell = matches!(element.name().as_ref(), "w:sdt" | "w:sdtContent");
-                if !is_shell {
-                    writer
-                        .write_event(event)
-                        .map_err(|_| error(position(&reader)))?;
+                if element.name().as_ref() == "w:sdt" {
+                    pending.push(false);
+                    continue;
                 }
+                if element.name().as_ref() == "w:sdtContent" {
+                    continue;
+                }
+                // The paragraph close flushes the trailing edges (an
+                // empty sdt at the paragraph end, the probe G1
+                // shape).
+                if element.name().as_ref() == "w:p" {
+                    flush(&mut writer, &mut pending)?;
+                }
+                writer
+                    .write_event(event)
+                    .map_err(|_| error(position(&reader)))?;
             }
             quick_xml::events::Event::Eof => break,
             _ => writer

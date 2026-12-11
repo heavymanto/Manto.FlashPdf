@@ -107,6 +107,9 @@ fn run_text(run: &Run, text: &mut String) {
             // extends (pattern T22c). The renderer draws the same
             // text through its ToUnicode voices.
             RunContent::Math(zone) => math_text(zone, text),
+            // G3 (law L-SDT-ROOM): the boundary marker carries no
+            // text - it only records the sdt edge in the run stream.
+            RunContent::SdtEdge { .. } => {}
         }
     }
 }
