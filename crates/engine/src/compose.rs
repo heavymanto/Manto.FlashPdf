@@ -7840,8 +7840,14 @@ fn compose_table<'w>(
     // A row with content carries the margins, an all-continue row
     // stays at zero (the region belongs to its restart row).
     for (ri, row) in rows.iter_mut().enumerate() {
-        let (border_top_tw, own_border_top_tw, border_bottom_tw, cells_bottom_tw, margin_top, margin_bottom) =
-            aggregates[ri];
+        let (
+            border_top_tw,
+            own_border_top_tw,
+            border_bottom_tw,
+            cells_bottom_tw,
+            margin_top,
+            margin_bottom,
+        ) = aggregates[ri];
         row.border_top_tw = border_top_tw;
         row.own_border_top_tw = own_border_top_tw;
         row.border_bottom_tw = border_bottom_tw;

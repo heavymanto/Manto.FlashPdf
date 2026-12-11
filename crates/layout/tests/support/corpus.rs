@@ -416,6 +416,17 @@ fn compose_table(
             } else {
                 &resolution.borders.inside_h
             }),
+            // G3 (law L-FLOAT-Y-ENTRY): the CELLS-only bottom max.
+            // The mirror resolves the table side only - the frozen
+            // corpus carries no `w:tcBorders` (the census), so the
+            // cells' effective bottoms ARE the inherited side
+            // (identity there). Inert on the corpus gates either
+            // way: the certified corpus carries no top-level float.
+            cells_bottom_tw: side_tw(if ri + 1 == table.rows.len() {
+                &resolution.borders.bottom
+            } else {
+                &resolution.borders.inside_h
+            }),
             margin_top_tw: row
                 .cells
                 .iter()

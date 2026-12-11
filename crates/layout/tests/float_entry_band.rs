@@ -173,11 +173,7 @@ fn the_float_open_consumes_the_departing_cells_bottom_band() {
         x_page: false,
         y_page: false,
     };
-    let pages = run(&doc(
-        vec![row(10, 10, 30)],
-        vec![row(10, 10, 0)],
-        float,
-    ));
+    let pages = run(&doc(vec![row(10, 10, 30)], vec![row(10, 10, 0)], float));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[1];
     assert_eq!(
@@ -200,11 +196,7 @@ fn a_nil_cells_bottom_band_consumes_nothing() {
         x_page: false,
         y_page: false,
     };
-    let pages = run(&doc(
-        vec![row(10, 10, 0)],
-        vec![row(10, 10, 0)],
-        float,
-    ));
+    let pages = run(&doc(vec![row(10, 10, 0)], vec![row(10, 10, 0)], float));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[1];
     assert_eq!(
@@ -225,11 +217,7 @@ fn a_page_anchored_float_never_reads_the_flow_band() {
         x_page: false,
         y_page: true,
     };
-    let pages = run(&doc(
-        vec![row(10, 10, 30)],
-        vec![row(10, 10, 0)],
-        float,
-    ));
+    let pages = run(&doc(vec![row(10, 10, 30)], vec![row(10, 10, 0)], float));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[1];
     assert_eq!(
