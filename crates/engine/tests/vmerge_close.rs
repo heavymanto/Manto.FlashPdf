@@ -115,20 +115,28 @@ fn tr(tcpr0: &str, paras0: &str, row_index: usize, col2_valign: &str) -> String 
 
 /// A vMerge region of `n_rows` rows: the restart cell carries the
 /// label and `col0_valign`; the continues are empty.
-fn region_rows(label: &str, n_rows: usize, first_row: usize, col0_valign: &str,
-               col2_valign: &str) -> String {
+fn region_rows(
+    label: &str,
+    n_rows: usize,
+    first_row: usize,
+    col0_valign: &str,
+    col2_valign: &str,
+) -> String {
     let mut out = String::new();
     for k in 0..n_rows {
         let (tcpr0, paras0) = if k == 0 {
             (
-                format!(r#"<w:vMerge w:val="restart"/><w:vAlign w:val="{}"/>"#,
-                        col0_valign),
+                format!(
+                    r#"<w:vMerge w:val="restart"/><w:vAlign w:val="{}"/>"#,
+                    col0_valign
+                ),
                 p(label),
             )
         } else {
-            ("<w:vMerge/>".to_string(),
-             r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>"#
-                 .to_string())
+            (
+                "<w:vMerge/>".to_string(),
+                r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>"#.to_string(),
+            )
         };
         out.push_str(&tr(&tcpr0, &paras0, first_row + k, col2_valign));
     }
@@ -174,15 +182,19 @@ fn compose(
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
     let mut body = String::new();
     if leading {
-        body.push_str(
-            r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="460""#,
-        );
+        body.push_str(r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="460""#);
         body.push_str(r#" w:lineRule="exact"/><w:jc w:val="left"/></w:pPr></w:p>"#);
     }
     let mut row_index = 0usize;
     let mut tbl = String::new();
     for (label, n_rows) in regions {
-        tbl.push_str(&region_rows(label, *n_rows, row_index, col0_valign, col2_valign));
+        tbl.push_str(&region_rows(
+            label,
+            *n_rows,
+            row_index,
+            col0_valign,
+            col2_valign,
+        ));
         row_index += n_rows;
     }
     body.push_str(&table(&tbl));
@@ -260,10 +272,7 @@ fn assert_regions(
         let col2: Vec<(usize, i32)> = (0..*n_rows)
             .map(|k| find_line(pages, &format!("n{}", code(first_row + k))))
             .collect();
-        let placed = rows
-            .iter()
-            .filter(|(page, _)| *page == label_page)
-            .count();
+        let placed = rows.iter().filter(|(page, _)| *page == label_page).count();
         assert!(
             placed >= 1,
             "{tag}: region {label} (rows {first_row}..{}) has its label on page \
@@ -291,7 +300,8 @@ fn assert_regions(
             (col2[0].1 + col2[col2.len() - 1].1) / 2
         };
         assert_eq!(
-            label_b, expected,
+            label_b,
+            expected,
             "{tag}: region {label} (rows {first_row}..{}) label {label_b} \
              vs expected {expected} (cut {cut}, placed {placed})",
             first_row + n_rows - 1,
@@ -319,13 +329,7 @@ fn closes_at_the_boundary_centers_the_placed_region() {
     // on the next page. The label must center on the WHOLE placed
     // region exactly like a mid-page region (the average of the
     // col-2 centers), not stay top-anchored.
-    let composed = compose(
-        "vmc-a",
-        &two_row_regions(40),
-        "center",
-        "center",
-        true,
-    );
+    let composed = compose("vmc-a", &two_row_regions(40), "center", "center", true);
     let pages = page_lines(&composed);
     let regions: Vec<(String, usize, usize)> = two_row_regions(40)
         .into_iter()
@@ -383,7 +387,9 @@ fn cut_after_a_continue_centers_the_last_placed_row() {
     for i in 0..12 {
         regions.push((format!("gz{}", code(i)), 3));
     }
-    regions.extend(two_row_regions(3));
+    for i in 0..3 {
+        regions.push((format!("gt{}", code(i)), 2));
+    }
     let composed = compose("vmc-b", &regions, "center", "center", false);
     let pages = page_lines(&composed);
     let index: Vec<(String, usize, usize)> = regions
@@ -408,13 +414,7 @@ fn bottom_reads_the_same_box_at_the_boundary_and_the_cut() {
     // box - the last placed row's floor for every shape (the region
     // floor IS the last row's floor). One uniform assertion covers
     // the boundary-close and the cut shapes.
-    let composed = compose(
-        "vmc-c",
-        &two_row_regions(40),
-        "bottom",
-        "bottom",
-        true,
-    );
+    let composed = compose("vmc-c", &two_row_regions(40), "bottom", "bottom", true);
     let pages = page_lines(&composed);
     let regions: Vec<(String, usize, usize)> = two_row_regions(40)
         .into_iter()

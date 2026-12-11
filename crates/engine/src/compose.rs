@@ -831,13 +831,14 @@ pub fn assemble_document(
                             continue;
                         };
                         // The region: the contiguous continues
-                        // below, closed inside THIS fragment - a
-                        // region crossing the page break keeps its
-                        // top anchors (declared lacuna: the census
-                        // documents keep whole regions per page).
+                        // below, closed inside THIS fragment.
                         let mut region_bottom = None;
                         let mut last_ri = row.row;
+                        // (top_tw, height_tw) of the fragment row at
+                        // `last_ri` - the cut law's box anchor.
+                        let mut last_placed = None;
                         let mut closed = false;
+                        let mut cut = false;
                         for region_row in &fragment.rows[start + 1..] {
                             let continues = composed_table
                                 .rows
@@ -847,21 +848,59 @@ pub fn assemble_document(
                             if continues {
                                 region_bottom = Some(region_row.top_tw + region_row.height_tw);
                                 last_ri = region_row.row;
+                                last_placed = Some((region_row.top_tw, region_row.height_tw));
                             } else {
                                 closed = true;
                                 break;
                             }
                         }
                         if !closed {
-                            // A region ending WITH the table (the
-                            // last table row is its last continue)
-                            // is closed too - only a fragment cut
-                            // mid-region (the table continues on
-                            // the next page) stays open.
-                            closed = last_ri + 1 >= composed_table.rows.len();
+                            // G3 (lotto 22, law L-VMERGE-CLOSE): the
+                            // walk ran out of fragment - read the
+                            // NEXT TABLE ROW beyond the fragment
+                            // (`rows[last_ri + 1]`, the row the old
+                            // `closed` gate could not see): a
+                            // non-continue row (or the table's end)
+                            // means the region CLOSES exactly at the
+                            // fragment boundary - the box is the
+                            // FULL PLACED REGION (the 'Lif' signature,
+                            // L4-121 p2: LO centers the merged label
+                            // 17.45pt below the top anchor); a
+                            // continue row means the fragment CUTS
+                            // the region - the box is the LAST
+                            // PLACED ROW ALONE (the 'Mt1g' split
+                            // signature and the fG probe: a 3-row
+                            // region cut after one continue centers
+                            // its label on the FIRST CONTINUE row,
+                            // LO 724.24, never on the placed 2-row
+                            // extent). The matrix:
+                            // `TMP\g3\wt-vmergeclose\`.
+                            let next_continues = composed_table
+                                .rows
+                                .get(last_ri + 1)
+                                .and_then(|rows| rows.cells.get(ci))
+                                .is_some_and(|c| c.v_merge == VMerge::Continue);
+                            if next_continues {
+                                cut = true;
+                                closed = true;
+                                if last_placed.is_none() {
+                                    // Cut at the restart: the restart
+                                    // row itself is the last placed
+                                    // row of the region.
+                                    last_placed = Some((row.top_tw, row.height_tw));
+                                }
+                            } else {
+                                // Closed at the fragment boundary or
+                                // with the table (the last table row
+                                // is its last continue).
+                                closed = true;
+                            }
                         }
                         if !closed {
                             continue;
+                        }
+                        if cut && region_bottom.is_none() {
+                            region_bottom = Some(row.top_tw + row.height_tw);
                         }
                         let Some(region_bottom) = region_bottom else {
                             continue;
@@ -919,21 +958,36 @@ pub fn assemble_document(
                         // The region's content box: the restart
                         // row's content top to the last continued
                         // row's content bottom (filetti and margins
-                        // excluded - the T28f arithmetic).
+                        // excluded - the T28f arithmetic). L-VMERGE
+                        // CLOSE (cut): the box is the LAST PLACED
+                        // ROW's own content box - its top anchors at
+                        // that row, and the offset rides the distance
+                        // from the label's natural position (the
+                        // restart row's content top) so a cut-after-
+                        // continue region centers its label on the
+                        // last placed row, not on the restart row.
                         let restart = &composed_table.rows[row.row];
-                        let region_top = fragment.rows[start].top_tw
+                        let last_composed = &composed_table.rows[last_ri];
+                        let natural_top = fragment.rows[start].top_tw
                             + restart.border_top_tw
                             + restart.margin_top_tw;
-                        let last_composed = &composed_table.rows[last_ri];
+                        let region_top = if cut {
+                            let (top_tw, _) =
+                                last_placed.expect("a cut region tracks its last row");
+                            top_tw + last_composed.border_top_tw + last_composed.margin_top_tw
+                        } else {
+                            natural_top
+                        };
                         let region_box =
                             (region_bottom - last_composed.margin_bottom_tw) - region_top;
                         if stack >= region_box {
                             continue;
                         }
+                        let rel = region_top - natural_top;
                         let offset = if cell.v_align == docx_model::VAlign::Bottom {
-                            region_box - stack
+                            rel + region_box - stack
                         } else {
-                            (region_box - stack) / 2
+                            rel + (region_box - stack) / 2
                         };
                         if offset > 0 {
                             vmerge_shifts.insert((row.row, ci), offset);
