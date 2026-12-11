@@ -161,8 +161,7 @@ fn style_leaf_off_wins_over_the_chain_on() {
 #[test]
 fn plain_paragraph_stays_undeclared() {
     // Pin of the floor: no style, no direct declaration.
-    let (document, styles) =
-        resolve_with(r#"<w:p><w:r><w:t>J'autorise</w:t></w:r></w:p>"#);
+    let (document, styles) = resolve_with(r#"<w:p><w:r><w:t>J'autorise</w:t></w:r></w:p>"#);
     let props = styles.resolve_paragraph(paragraph(&document, 0));
     assert_eq!(
         props.contextual_spacing, None,

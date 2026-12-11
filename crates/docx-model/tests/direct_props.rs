@@ -187,7 +187,10 @@ fn paragraph_contextual_spacing_explicit_off_is_a_value() {
     // it into "absent" and the cascade's OR merge lets the style's
     // on win (mutC-MC byte-identical, `mut\mut-report.txt`).
     let document = parse_body(r#"<w:p><w:pPr><w:contextualSpacing w:val="0"/></w:pPr></w:p>"#);
-    assert_eq!(paragraph(&document, 0).props.contextual_spacing, Some(false));
+    assert_eq!(
+        paragraph(&document, 0).props.contextual_spacing,
+        Some(false)
+    );
 }
 
 #[test]
