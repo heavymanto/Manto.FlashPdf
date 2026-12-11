@@ -4694,11 +4694,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // lower in our render; the same table with the
                     // tblpPr removed matches to 0.00, the vMerge /
                     // vAlign / trHeight mutations are inert. The
-                    // y_page branch keeps its documented
-                    // continuation reading (the plain area top,
-                    // L-PGFLOAT) - the guard implements it too.
+                    // law is measured on `vertAnchor="text"` ONLY -
+                    // the `y_page` branch keeps its page-absolute
+                    // re-anchor on every fresh page (the L2-042
+                    // golden's continuations, 47 -> 689 dy under the
+                    // blanket guard - the pre-law comment claiming
+                    // an area-top continuation there was wrong).
                     let b = match (top_float, e_prev) {
-                        (Some(_), None) if reopened => b,
+                        (Some(f), None) if reopened && !f.y_page => b,
                         (Some(f), None) if f.y_page => f.y_tw,
                         (Some(f), None) => b + f.y_tw,
                         _ => b,
