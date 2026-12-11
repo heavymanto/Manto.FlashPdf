@@ -96,6 +96,7 @@ fn cell_line() -> LineFlow {
 /// shape: the spacing lives in the rule, not the after).
 fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: rule,
@@ -129,7 +130,6 @@ fn row(lines: usize, rule: LineRule) -> TableRowFlow {
 fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,

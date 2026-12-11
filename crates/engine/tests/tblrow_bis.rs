@@ -137,9 +137,7 @@ fn table(rows: &[String]) -> String {
 fn compose_body(tag: &str, body: &str, styles: &str) -> engine::Composed {
     let dir = TempDir::new(tag);
     dir.write("Probe.ttf", &ttf(&FaceSpec::probe()));
-    let spec = DocxSpec::a4(&[])
-        .with_extra_body(body)
-        .with_styles(styles);
+    let spec = DocxSpec::a4(&[]).with_extra_body(body).with_styles(styles);
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),

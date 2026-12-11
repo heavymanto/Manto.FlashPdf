@@ -760,16 +760,19 @@ fn departing_extra(rule: &shaping::LineRule, metrics: &LineMetrics) -> i32 {
 
 /// G3 (law L-CELL-EXIT-LEAD, errata L-EXIT-bis, `TMP\g3\exitbis\
 /// \verbale-passo0.md`): the trailing lead below the ink of a
-/// table's LAST row - an `auto N > 240` cell paragraph contributes
-/// `trunc((N - 240)/240 * S)` where S is the DOCUMENT-DEFAULT
-/// single (`TableFlow::exit_single_tw`), NOT the full
-/// font-proportional extra (that is the INTERIOR pitch law,
-/// L-LINEXIT-CELL) and NOT a flat twip count. The probe matrix:
-/// the lead is font-free (Arial 10/11/22, TNR 12 and Calibri cells
-/// all measure the same S at one default size) and scales only
-/// with the docDefaults latin size (12.60 pt at 11 pt, 25.25 at
-/// 22 pt - the standard-metrics reading 2355/2048 em, LO's own
-/// value 1 tw below its mm100 quantization). The original flat
+/// table row - an `auto N > 240` cell paragraph contributes
+/// `trunc((N - 240)/240 * S)` where S is the PARAGRAPH'S OWN
+/// style-chain single (`CellParagraphFlow::lead_single_tw`, the
+/// L-TBLROW-STACK-bis refinement - the standard-metrics single at
+/// the paragraph's pStyle-chain size, the L-DEF-11 fallback when
+/// no `w:sz` survives), NOT the full font-proportional extra
+/// (that is the INTERIOR pitch law, L-LINEXIT-CELL) and NOT a
+/// flat twip count. The probe matrix: the lead is font-free
+/// (Arial 10/11/22, TNR 12 and Calibri cells all measure the
+/// same S at one chain size) and scales only with the chain's
+/// size (12.60 pt at 11 pt, 25.25 at 22 pt - the
+/// standard-metrics reading 2355/2048 em, LO's own value 1 tw
+/// below its mm100 quantization). The original flat
 /// `(N - 240)/20` calibration was an artifact of the L2-047
 /// bisection (the trHeight-288-lifted mutant baseline; the
 /// golden's real F: row measures a 12.60 pt lead). Every other
@@ -2175,7 +2178,7 @@ fn place_row_lines(
                 let para = &cell.paragraphs[pp];
                 let last_line = para.lines.last().expect("the cell placed lines");
                 let eff = effective_metrics(&para.line_rule, last_line);
-                let lead_tw = exit_lead_tw(&para.line_rule, &eff, tables[ti].exit_single_tw);
+                let lead_tw = exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw);
 
                 content_bottom = content_bottom
                     .max(pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0));
@@ -2290,7 +2293,7 @@ fn apply_valign(
             // used to mask.
             if line.paragraph + 1 == cell.paragraphs.len() {
                 trailing = trailing.max(
-                    exit_lead_tw(&para.line_rule, &eff, tables[ti].exit_single_tw)
+                    exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw)
                         + para.spacing_after_tw.max(0),
                 );
             }
@@ -3651,7 +3654,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 let dbg_lead = exit_lead_tw(
                                     &cell_para.line_rule,
                                     &dep_eff,
-                                    doc.tables[table].exit_single_tw,
+                                    cell_para.lead_single_tw,
                                 );
 
                                 step -= departing_extra(&cell_para.line_rule, &dep_eff) - dbg_lead;
@@ -5194,14 +5197,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     }
                                     let para =
                                         &t.rows[*dep_row].cells[*dep_cell].paragraphs[*dep_para];
-                                    Some((para, t.exit_single_tw))
+                                    Some(para)
                                 }
                                 _ => None,
                             })
-                            .map_or(0, |(para, s)| {
-                                para.lines
-                                    .last()
-                                    .map_or(0, |l| exit_lead_tw(&para.line_rule, &l.metrics, s))
+                            .map_or(0, |para| {
+                                para.lines.last().map_or(0, |l| {
+                                    exit_lead_tw(&para.line_rule, &l.metrics, para.lead_single_tw)
+                                })
                             });
                         let row_slack = if declared_box.is_some() || floor_extended {
                             (content_bottom
@@ -5257,7 +5260,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     let l = &para.lines[*dep_line];
                                     let eff = effective_metrics(&para.line_rule, l);
                                     let lead =
-                                        exit_lead_tw(&para.line_rule, &eff, t.exit_single_tw);
+                                        exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw);
                                     let after = if *dep_line + 1 == para.lines.len() {
                                         para.spacing_after_tw.max(0)
                                     } else {

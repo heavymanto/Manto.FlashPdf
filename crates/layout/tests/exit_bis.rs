@@ -85,8 +85,9 @@ fn cell_line() -> LineFlow {
     }
 }
 
-fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
+fn cell_para(lines: usize, rule: LineRule, lead: i32) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: lead,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: rule,
@@ -97,10 +98,10 @@ fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
     }
 }
 
-fn row(rule: LineRule) -> TableRowFlow {
+fn row(rule: LineRule, lead: i32) -> TableRowFlow {
     TableRowFlow {
         cells: vec![TableCellFlow {
-            paragraphs: vec![cell_para(1, rule)],
+            paragraphs: vec![cell_para(1, rule, lead)],
             blocks: Vec::new(),
             v_align: VAlign::Top,
             vmerge_host: false,
@@ -117,7 +118,7 @@ fn row(rule: LineRule) -> TableRowFlow {
     }
 }
 
-fn table(rule: LineRule, exit_single_tw: i32) -> TableFlow {
+fn table(rule: LineRule, lead: i32) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
         top_float: None,
@@ -125,9 +126,8 @@ fn table(rule: LineRule, exit_single_tw: i32) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![6000],
-        rows: vec![row(rule)],
+        rows: vec![row(rule, lead)],
         nested: None,
-        exit_single_tw,
     }
 }
 
@@ -152,7 +152,7 @@ fn para() -> ParagraphFlow {
     }
 }
 
-fn doc(rule: LineRule, exit_single_tw: i32) -> Document {
+fn doc(rule: LineRule, lead: i32) -> Document {
     Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
@@ -162,7 +162,7 @@ fn doc(rule: LineRule, exit_single_tw: i32) -> Document {
         sections: vec![frame()],
         notes: Notes::none(1),
         paragraphs: vec![para()],
-        tables: vec![table(rule, exit_single_tw)],
+        tables: vec![table(rule, lead)],
         blocks: vec![FlowBlock::Table(0), FlowBlock::Paragraph(0)],
     }
 }

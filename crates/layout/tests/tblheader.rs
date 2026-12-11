@@ -83,6 +83,7 @@ fn row(header: bool) -> TableRowFlow {
     TableRowFlow {
         cells: vec![TableCellFlow {
             paragraphs: vec![CellParagraphFlow {
+                lead_single_tw: 240,
                 note_flows: Vec::new(),
                 ink_exceed_tw: 0,
                 line_rule: single(),
@@ -122,7 +123,6 @@ fn exact_header(val: i32) -> TableRowFlow {
 fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,

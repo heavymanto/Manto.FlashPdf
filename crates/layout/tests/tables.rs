@@ -141,6 +141,7 @@ fn body_line() -> LineFlow {
 /// One cell paragraph: single rule, no spacing, no border.
 fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: single(),
@@ -197,7 +198,6 @@ fn text_row(count: usize) -> TableRowFlow {
 fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,
@@ -659,6 +659,7 @@ fn validation_rejects_incoherent_tables() {
     // A cell paragraph without lines.
     let empty = row(vec![TableCellFlow {
         paragraphs: vec![CellParagraphFlow {
+            lead_single_tw: 240,
             note_flows: Vec::new(),
             ink_exceed_tw: 0,
             lines: Vec::new(),

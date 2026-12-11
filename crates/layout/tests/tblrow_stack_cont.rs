@@ -95,8 +95,9 @@ fn cell_line() -> LineFlow {
     }
 }
 
-fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
+fn cell_para(lines: usize, rule: LineRule, lead: i32) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: lead,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: rule,
@@ -107,10 +108,10 @@ fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
     }
 }
 
-fn row(rule: LineRule) -> TableRowFlow {
+fn row(rule: LineRule, lead: i32) -> TableRowFlow {
     TableRowFlow {
         cells: vec![TableCellFlow {
-            paragraphs: vec![cell_para(1, rule)],
+            paragraphs: vec![cell_para(1, rule, lead)],
             blocks: Vec::new(),
             v_align: VAlign::Top,
             vmerge_host: false,
@@ -127,7 +128,7 @@ fn row(rule: LineRule) -> TableRowFlow {
     }
 }
 
-fn table(rows: Vec<TableRowFlow>, exit_single_tw: i32, top_float: Option<TopFloat>) -> TableFlow {
+fn table(rows: Vec<TableRowFlow>, top_float: Option<TopFloat>) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
         top_float,
@@ -137,11 +138,10 @@ fn table(rows: Vec<TableRowFlow>, exit_single_tw: i32, top_float: Option<TopFloa
         grid: vec![6000],
         rows,
         nested: None,
-        exit_single_tw,
     }
 }
 
-fn doc(rows: Vec<TableRowFlow>, exit_single_tw: i32, top_float: Option<TopFloat>) -> Document {
+fn doc(rows: Vec<TableRowFlow>, top_float: Option<TopFloat>) -> Document {
     Document {
         float_push: Vec::new(),
         mark_only: Vec::new(),
@@ -151,7 +151,7 @@ fn doc(rows: Vec<TableRowFlow>, exit_single_tw: i32, top_float: Option<TopFloat>
         sections: vec![frame()],
         notes: Notes::none(0),
         paragraphs: Vec::new(),
-        tables: vec![table(rows, exit_single_tw, top_float)],
+        tables: vec![table(rows, top_float)],
         blocks: vec![FlowBlock::Table(0)],
     }
 }
@@ -174,7 +174,7 @@ fn interior_rows_carry_the_default_single_lead() {
     // row's law. The pre-law interior seat read the full cell extra
     // (trunc(240/240*300) = 300): row 1 landed at 1820 - the L4-121
     // +0.55 pt per row.
-    let pages = run(&doc(vec![row(LineRule::Auto { line: 480 }); 3], 480, None));
+    let pages = run(&doc(vec![row(LineRule::Auto { line: 480 }, 480); 3], None));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[0];
     assert_eq!(
@@ -198,12 +198,13 @@ fn the_lead_reads_each_paragraphs_own_style_chain_single() {
     // standard-metrics single at the paragraph's STYLE-CHAIN size,
     // not the document-level default. The L4-082 shape: TableHeader
     // sz24 cells (S 276) over an 11 pt document default (253) - the
-    // document-level seat read 253 and lost 5 tw per row. Two
-    // adjacent one-row tables, identical `auto 480` cells of single
-    // 300, different chains: the first ¶'s chain carries 480 (the
-    // row height 10 + A 200 + D 100 + 480 = 790, content bottom
-    // 1790), the second's 240 (height 550, baseline 1790 + 10 +
-    // 200 = 2000). A table-level seat cannot distinguish the two.
+    // document-level seat read 253 and lost 5 tw per row. ONE table,
+    // TWO rows, identical `auto 480` cells of single 300, different
+    // chains: row 0's ¶ chain carries 480 (its height 10 + A 200 +
+    // D 100 + 480 = 790, content bottom 1790), row 1's carries 240
+    // (it anchors at 1790 - content top 1800, baseline 2000 - and
+    // reads height 10 + 300 + 240 = 550). A table-level seat reads
+    // ONE S for both rows and cannot produce the pair.
     let para = |lead: i32| CellParagraphFlow {
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
@@ -240,26 +241,25 @@ fn the_lead_reads_each_paragraphs_own_style_chain_single() {
         sections: vec![frame()],
         notes: layout::Notes::none(0),
         paragraphs: Vec::new(),
-        tables: vec![
-            table(vec![row_of(480)], 240, None),
-            table(vec![row_of(240)], 240, None),
-        ],
-        blocks: vec![FlowBlock::Table(0), FlowBlock::Table(1)],
+        tables: vec![table(vec![row_of(480), row_of(240)], None)],
+        blocks: vec![FlowBlock::Table(0)],
     };
     let pages = run(&document);
     assert_eq!(pages.len(), 1);
-    let first = &pages[0].tables[0];
+    let placed = &pages[0].tables[0];
     assert_eq!(
-        first.rows[0].height_tw, 790,
+        placed.rows[0].height_tw, 790,
         "the sz24-chain paragraph carries its own S lead (L-TBLROW-STACK-bis)"
     );
-    assert_eq!(first.rows[0].lines[0].baseline_tw, 1210);
-    let second = &pages[0].tables[1];
+    assert_eq!(placed.rows[0].lines[0].baseline_tw, 1210);
     assert_eq!(
-        second.rows[0].lines[0].baseline_tw, 2000,
-        "the second table's paragraph reads ITS OWN chain, not the first's"
+        placed.rows[1].lines[0].baseline_tw, 2000,
+        "row 1 anchors below row 0's OWN lead"
     );
-    assert_eq!(second.rows[0].height_tw, 550);
+    assert_eq!(
+        placed.rows[1].height_tw, 550,
+        "row 1's paragraph reads ITS OWN chain, not row 0's"
+    );
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn the_split_float_continuation_anchors_at_the_area_top() {
         x_page: false,
         y_page: false,
     };
-    let pages = run(&doc(vec![row(single()); 16], 240, Some(float)));
+    let pages = run(&doc(vec![row(single(), 240); 16], Some(float)));
     assert_eq!(
         pages.len(),
         2,
