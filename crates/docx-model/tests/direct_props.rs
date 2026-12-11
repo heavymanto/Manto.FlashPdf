@@ -139,7 +139,7 @@ fn paragraph_boolean_flags() {
         r#"<w:p><w:pPr><w:contextualSpacing/><w:pageBreakBefore/><w:keepNext/><w:widowControl/></w:pPr></w:p>"#,
     );
     let props = &paragraph(&document, 0).props;
-    assert!(props.contextual_spacing);
+    assert_eq!(props.contextual_spacing, Some(true));
     assert_eq!(props.page_break_before, Some(true));
     assert!(props.keep_with_next);
     assert_eq!(props.widow_control, Some(true));
@@ -235,7 +235,7 @@ fn paragraph_autospacing_absent_is_none() {
 fn paragraph_without_flags_has_nothing_set() {
     let document = parse_body(r#"<w:p/>"#);
     let props = &paragraph(&document, 0).props;
-    assert!(!props.contextual_spacing);
+    assert_eq!(props.contextual_spacing, None);
     assert_eq!(props.page_break_before, None);
     assert!(!props.keep_with_next);
     assert_eq!(props.widow_control, None);
