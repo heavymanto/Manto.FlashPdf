@@ -468,14 +468,21 @@ fn continue_cells_contribute_no_height() {
 #[test]
 fn a_table_of_only_continue_rows_places_nothing() {
     // The degenerate table (no restart row anywhere) occupies no
-    // space and places no line - no page materializes, exactly like a
-    // document without content.
+    // space and places no line. Re-pin (L-FINALSECT-EMPTY, the F2
+    // probe): a document whose content places nothing still renders
+    // ONE blank page - LibreOffice's universal minimum (the pre-law
+    // zero-page output was an unreadable PDF, not parity).
     let pages = run(&doc(
         Vec::new(),
         vec![table(vec![row(vec![continue_cell()])])],
         vec![FlowBlock::Table(0)],
     ));
-    assert!(pages.is_empty());
+    assert_eq!(pages.len(), 1, "one blank page, the document minimum");
+    assert!(pages[0].lines.is_empty());
+    assert!(
+        pages[0].tables.is_empty(),
+        "the degenerate table places nothing"
+    );
 }
 
 // --- the page split ---------------------------------------------------------

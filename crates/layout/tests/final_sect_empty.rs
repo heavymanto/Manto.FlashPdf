@@ -231,8 +231,14 @@ fn a_trailing_content_host_keeps_its_page_and_the_final_section_opens_one() {
         vec![(1, 1200)],
         "the content host keeps its own page"
     );
-    assert_eq!(pages[1].section, 0, "the content host's page stays section 0's");
-    assert_eq!(pages[2].section, 1, "the final empty section opens the last page");
+    assert_eq!(
+        pages[1].section, 0,
+        "the content host's page stays section 0's"
+    );
+    assert_eq!(
+        pages[2].section, 1,
+        "the final empty section opens the last page"
+    );
     assert!(pages[2].lines.is_empty());
 }
 
@@ -307,14 +313,21 @@ fn every_next_page_section_owns_a_page_even_behind_the_trailing_host() {
     );
     let pages = run(&doc);
     assert_eq!(pages.len(), 3, "one page per section");
-    assert_eq!(lines_of(&pages[0]).len(), 13, "fillers plus the fitting mark");
+    assert_eq!(
+        lines_of(&pages[0]).len(),
+        13,
+        "fillers plus the fitting mark"
+    );
     assert_eq!(
         lines_of(&pages[1]),
         vec![(2, 1200)],
         "the trailing host's mark keeps the second section's page top"
     );
     assert_eq!(pages[1].section, 1);
-    assert_eq!(pages[2].section, 2, "the final empty section opens the last page");
+    assert_eq!(
+        pages[2].section, 2,
+        "the final empty section opens the last page"
+    );
     assert!(pages[2].lines.is_empty());
 }
 
@@ -348,7 +361,11 @@ fn a_continuous_final_section_opens_its_page_without_room() {
 /// PDF; LibreOffice renders one).
 #[test]
 fn an_empty_document_still_renders_one_page() {
-    let doc = document(vec![frame(SectionBreakKind::NextPage)], Vec::new(), Vec::new());
+    let doc = document(
+        vec![frame(SectionBreakKind::NextPage)],
+        Vec::new(),
+        Vec::new(),
+    );
     let pages = run(&doc);
     assert_eq!(pages.len(), 1, "the empty document keeps one blank page");
     assert_eq!(pages[0].section, 0);
@@ -415,12 +432,19 @@ fn a_plain_empty_paragraph_after_a_hard_break_still_places() {
         vec![2, 3],
     );
     let pages = run(&doc);
-    assert_eq!(pages.len(), 3, "the empty paragraph's page plus the final one");
+    assert_eq!(
+        pages.len(),
+        3,
+        "the empty paragraph's page plus the final one"
+    );
     assert_eq!(
         lines_of(&pages[1]),
         vec![(2, 1200), (3, 1500)],
         "the plain empty paragraph places, the trailing host's mark below it"
     );
-    assert_eq!(pages[2].section, 1, "the final empty section opens the last page");
+    assert_eq!(
+        pages[2].section, 1,
+        "the final empty section opens the last page"
+    );
     assert!(pages[2].lines.is_empty());
 }
