@@ -3113,9 +3113,7 @@ pub(crate) fn compose_document(
             // the tab path reads it: a center-stops paragraph keeps
             // the space mirror (the T18c control), and the cells keep
             // their own mirror (a declared lacuna, unchanged).
-            if has_tabs
-                && thread.left_tw > 0
-                && (!right_stops.is_empty() || !left_stops.is_empty())
+            if has_tabs && thread.left_tw > 0 && (!right_stops.is_empty() || !left_stops.is_empty())
             {
                 let implicit = TabStop {
                     position: Twips::new(thread.left_tw),

@@ -253,7 +253,12 @@ fn the_implicit_stop_serves_when_the_right_post_would_not_fit() {
             r#"<w:tabs><w:tab w:val="right" w:pos="2000"/></w:tabs>"#,
             r#"<w:ind w:left="800" w:hanging="800"/>"#,
         ),
-        &format!("{}{}{}", text_run("aa"), tab_run(), text_run("bbbbbbbbbbbbbbbbb")),
+        &format!(
+            "{}{}{}",
+            text_run("aa"),
+            tab_run(),
+            text_run("bbbbbbbbbbbbbbbbb")
+        ),
     );
     assert_eq!(runs.len(), 2, "pre and post, no leader run");
     assert_eq!(
