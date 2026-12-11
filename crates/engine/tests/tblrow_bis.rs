@@ -141,7 +141,6 @@ fn compose_body(tag: &str, body: &str, styles: &str) -> engine::Composed {
     let docx = dir.write("input.docx", &docx_bytes(&spec));
     let engine = Engine::new(&EngineOptions {
         fonts: font_config(&dir),
-        ..EngineOptions::default()
     })
     .expect("the hermetic engine builds");
     engine.compose(&docx).expect("the fixture composes")
