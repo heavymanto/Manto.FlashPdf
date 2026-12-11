@@ -3058,11 +3058,23 @@ pub(crate) fn compose_document(
                 .filter(|stop| stop.alignment == TabAlignment::Left)
                 .copied()
                 .collect();
-            let has_tabs = paragraph.runs.iter().any(|run| {
-                run.content
-                    .iter()
-                    .any(|content| matches!(content, RunContent::Tab))
-            });
+            // L-TAB-BEHIND (G3 lotto 23): the tab predicate must see
+            // the tabs nested inside `w:hyperlink` runs - the real
+            // TOC entries wrap number+tab+title+tab+PAGEREF in one
+            // hyperlink, and a top-level-only scan leaves the
+            // paragraph without stops (the repro `repro_l6233.py`
+            // v2-vs-v4 differential: the same ¶ fires the implicit
+            // stop with bare runs and keeps the old leader jump with
+            // hyperlink-wrapped ones). The `part_carries_fields`
+            // precedent shape.
+            fn run_has_tab(run: &Run) -> bool {
+                run.content.iter().any(|content| {
+                    matches!(content, RunContent::Tab)
+                        || matches!(content, RunContent::Hyperlink(link)
+                            if link.runs.iter().any(run_has_tab))
+                })
+            }
+            let has_tabs = paragraph.runs.iter().any(run_has_tab);
             // The grid fires only when the paragraph DECLARES no stop
             // at all (a declared center stop keeps the space mirror,
             // the T18c control).
