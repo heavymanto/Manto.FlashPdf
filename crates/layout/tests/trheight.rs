@@ -141,6 +141,7 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![6000],
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: None,
     }

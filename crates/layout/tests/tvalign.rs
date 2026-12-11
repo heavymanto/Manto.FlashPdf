@@ -151,6 +151,7 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: None,
     }
@@ -318,6 +319,9 @@ fn the_cell_hosting_a_table_does_not_center() {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![1500, 1500],
+        // L-ENTRY-BT flip: the single nested row's bt 10 (an inline
+        // construction, so the derived form cannot clone it).
+        entry_bt_tw: 10,
         rows: vec![TableRowFlow {
             cells: vec![plain_cell(1)],
             tr_height: None,

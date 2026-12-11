@@ -148,6 +148,9 @@ fn table(band: i32) -> TableFlow {
         border_bottom_tw: 0,
         left_offset_tw: -108,
         grid: vec![6000],
+        // L-ENTRY-BT flip: the single row's bt (a construction, so
+        // the derived form cannot clone it).
+        entry_bt_tw: row(band).border_top_tw,
         rows: vec![row(band)],
         nested: None,
     }
@@ -218,6 +221,9 @@ fn nested_host_doc() -> Document {
         border_bottom_tw: 0,
         left_offset_tw: -108,
         grid: vec![2000],
+        // L-ENTRY-BT flip: the single nested row's bt 10 (an inline
+        // construction, so the derived form cannot clone it).
+        entry_bt_tw: 10,
         rows: vec![TableRowFlow {
             cells: vec![TableCellFlow {
                 paragraphs: vec![CellParagraphFlow {
@@ -265,6 +271,9 @@ fn nested_host_doc() -> Document {
         border_bottom_tw: 0,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        // L-ENTRY-BT flip: the single row's bt 10 (the `rows` expr
+        // moves the host cells, so the derived form cannot clone it).
+        entry_bt_tw: 10,
         rows: vec![TableRowFlow {
             cells: vec![host_cell_own, host_cell_nested],
             tr_height: None,

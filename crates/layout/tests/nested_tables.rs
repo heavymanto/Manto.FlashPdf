@@ -172,6 +172,7 @@ fn nested_table(rows: Vec<TableRowFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![1500, 1500],
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: Some(NestedGeometry {
             left_rel_tw: 108,
@@ -228,6 +229,7 @@ fn host_table(rows: Vec<TableRowFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: None,
     }
@@ -555,6 +557,9 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![1500, 1500],
+        // L-ENTRY-BT flip: the single row's bt 10 (the `rows` expr
+        // moves `middle_cell`, so the derived form cannot clone it).
+        entry_bt_tw: 10,
         rows: vec![TableRowFlow {
             cells: vec![middle_cell],
             tr_height: None,

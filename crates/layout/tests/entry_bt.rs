@@ -222,8 +222,7 @@ fn a_table_side_top_never_shifts_the_opening_anchor() {
     ));
     assert_eq!(pages.len(), 1);
     assert_eq!(
-        pages[0].tables[0].rows[0].lines[0].baseline_tw,
-        1200,
+        pages[0].tables[0].rows[0].lines[0].baseline_tw, 1200,
         "the table-side top never enters the opening anchor"
     );
 }
@@ -328,19 +327,13 @@ fn the_valign_centering_box_excludes_the_table_side_top() {
     // at 75.01 for top sz 8 vs nil); the entry-20 control keeps the
     // historical 1570.
     let pages = run(&doc(
-        vec![table(
-            vec![row(20, 20, atleast(1000), VAlign::Center)],
-            0,
-        )],
+        vec![table(vec![row(20, 20, atleast(1000), VAlign::Center)], 0)],
         false,
     ));
     assert_eq!(pages[0].tables[0].rows[0].lines[0].baseline_tw, 1550);
 
     let control = run(&doc(
-        vec![table(
-            vec![row(20, 20, atleast(1000), VAlign::Center)],
-            20,
-        )],
+        vec![table(vec![row(20, 20, atleast(1000), VAlign::Center)], 20)],
         false,
     ));
     assert_eq!(control[0].tables[0].rows[0].lines[0].baseline_tw, 1570);
