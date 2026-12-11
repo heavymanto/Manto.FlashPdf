@@ -9307,6 +9307,18 @@ fn ldef_size(props: &RunProps) -> f64 {
     props.font_size.map_or(10.0, |size| size.to_points())
 }
 
+/// L-OPENSYMBOL-MARKERFALLBACK (G3 lotto 21): a marker text is SYMBOLIC
+/// when it carries at least one character and none of them is
+/// alphanumeric - the shape of the bullet levels the law covers ('●'
+/// U+25CF, '▪' U+25AA, '♦' U+2666). The text markers ("1.") are
+/// excluded on measured evidence: LibreOffice answers a missing family
+/// on them with family matching, not the symbol fallback ('Arial Bold'
+/// -> ArialMT on the L3-071/L4-105 goldens, `TMP\g3\diag-c10` step5b
+/// falsification).
+fn symbolic_marker_text(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|character| !character.is_alphanumeric())
+}
+
 /// G3 (law LNNUM-DRIFT, `TMP\g3\lnnumdrift\verbale-passo0.md`
 /// section 3): the font the line-number column shapes on - the
 /// DOCUMENT-DEFAULT run (`w:rPrDefault` resolved alone: family
@@ -10062,12 +10074,49 @@ impl Walk<'_> {
             Some(size) => size.to_points(),
             None => ldef_size(&props),
         };
-        let (face, font_index) = table.select(
-            self.store,
-            &family,
-            props.bold.unwrap_or(false),
-            props.italic.unwrap_or(false),
-        )?;
+        let bold = props.bold.unwrap_or(false);
+        let italic = props.italic.unwrap_or(false);
+        let (face, font_index) = table.select(self.store, &family, bold, italic)?;
+        // L-OPENSYMBOL-MARKERFALLBACK (G3 lotto 21, verbale
+        // `TMP\g3\wt-osmf\verbale-passo0.md`): a marker whose resolved
+        // family is absent from every source (LastResort) renders from
+        // the product's symbol face - OpenSymbol, the T31a bundle -
+        // when its cmap carries every character of the level text.
+        // Measured on the goldens: the 'Noto Sans Symbols' bullets of
+        // L3-068/L4-076 embed EAAAAA+OpenSymbol in LibreOffice while
+        // the ordinary cascade answers Carlito, at identical x/y (only
+        // the marker's ink and font move). The law fires only on
+        // SYMBOL texts - the text markers of a missing family ("1.",
+        // 'Arial Bold' on L3-071/L4-105) keep the ordinary resolution
+        // because LibreOffice answers those with family matching
+        // ('Arial Bold' -> ArialMT), a different law - and never over a
+        // family that resolves (the step5b falsification: the level
+        // mutated to 'Arial' embeds ArialMT). A character OpenSymbol
+        // lacks (the L4-090 U+25FB, LibreOffice's system fallback to
+        // YuGothicUI) keeps the ordinary resolution too: the chain
+        // past the bundle is a declared lacuna. The face caches on the
+        // math fallback's slot (T30b) - the same bundle face, resolved
+        // once per document.
+        let (face, font_index) =
+            if self.store.resolves_to_last_resort(&family) && symbolic_marker_text(&text) {
+                let (symbol, available) = FontTable::resolve_fallback(
+                    self.store,
+                    &mut table.symbol_face,
+                    crate::math::FALLBACK_FAMILY,
+                    &face,
+                )?;
+                if available
+                    && text
+                        .chars()
+                        .all(|character| symbol.glyph_ink(character).is_some())
+                {
+                    table.select(self.store, crate::math::FALLBACK_FAMILY, bold, italic)?
+                } else {
+                    (face, font_index)
+                }
+            } else {
+                (face, font_index)
+            };
         let shaped = self.shaper.shape(&[ShapeRun {
             text,
             // Cloned: the `w:suff space` separator below shapes one

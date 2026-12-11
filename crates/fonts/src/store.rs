@@ -237,6 +237,16 @@ impl FontStore {
         resolved
     }
 
+    /// Whether a family resolves to the LastResort fallback (R-10 par.
+    /// 4.5): the no-notes predicate behind [`FontStore::require`]. The
+    /// engine's marker path consults it per numbered paragraph
+    /// (L-OPENSYMBOL-MARKERFALLBACK, G3 lotto 21) - `resolve` would
+    /// pile one `MissingFont` note per paragraph on the same missing
+    /// family.
+    pub fn resolves_to_last_resort(&self, family: &str) -> bool {
+        matches!(self.resolve_inner(family).origin, FontOrigin::LastResort)
+    }
+
     /// The same resolution without recording notes: the predicate
     /// behind `require`.
     fn resolve_inner(&self, family: &str) -> ResolvedFamily {

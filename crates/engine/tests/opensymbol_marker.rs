@@ -161,7 +161,10 @@ fn numbered(num_id: u32, text: &str) -> String {
 /// Composes `body` with the three fixture faces (Probe with the bullet,
 /// Carlito, OpenSymbol).
 fn compose(dir: &TempDir, body: String) -> engine::Composed {
-    dir.write("Probe.ttf", &ttf(&FaceSpec::probe().with_glyph('\u{25CF}', 400)));
+    dir.write(
+        "Probe.ttf",
+        &ttf(&FaceSpec::probe().with_glyph('\u{25CF}', 400)),
+    );
     dir.write("Carlito.ttf", &ttf(&carlito_face()));
     dir.write("OpenSymbol.ttf", &ttf(&open_symbol_face()));
     let docx = dir.write(
