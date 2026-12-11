@@ -16,10 +16,15 @@
 
 //! L1 suite of the contextualSpacing boundary law (task T16a, R-04
 //! amendment, evidence `TMP\t16\passo0\contextual2-report.txt` on the
-//! golden master): at the boundary A -> B of two paragraphs of the
-//! SAME style, `after_A` is suppressed when A carries the flag and
-//! `before_B` when B carries it; different styles never suppress.
-//! Hermetic fixtures on the standard T11 frame; fast lane.
+//! golden master; ERRATA L-CTX-BEFORE, G3 batch 16, `TMP\g3\
+//! consentement\verbale.md` sections 3-5): at the boundary A -> B of
+//! two paragraphs of the SAME style, `after_A` is suppressed when A
+//! carries the flag (own-flag) and `before_B` only when BOTH A and B
+//! carry it (AND semantics, measured with the mutA-mutD surgery on
+//! the real L5-178 form); different styles never suppress. The
+//! original T16a probes only sampled the before term with the flag
+//! on BOTH paragraphs (case F) - the mixed-flag side was never
+//! measured. Hermetic fixtures on the standard T11 frame; fast lane.
 //!
 //! The frame and body of every test: text area y=1000..5000, body
 //! A=200/D=100/single=300 twips, so the single-rule boundary is
@@ -122,8 +127,30 @@ fn same_style_flag_on_first_suppresses_its_after() {
 
 #[test]
 fn same_style_flag_on_second_suppresses_its_before() {
-    // Golden probe F: B carries the flag and a before of 100 - the
-    // before dies, nothing else contributes. 1200 + 300 = 1500.
+    // Golden probe F (RE-PINNED with the L-CTX-BEFORE errata): the
+    // probe carried the flag on BOTH paragraphs - under the AND
+    // semantics the before of B still dies with both flags on.
+    // 1200 + 300 = 1500.
+    let pages = run(vec![
+        para(Some(0), true),
+        ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
+            spacing_before_tw: 100,
+            ..para(Some(0), true)
+        },
+    ]);
+    assert_eq!(baselines(&pages[0]), vec![1200, 1500]);
+}
+
+#[test]
+fn mixed_flags_keep_the_before_term() {
+    // L-CTX-BEFORE (the law, L5-178 real shape): A does NOT carry
+    // the effective flag (the explicit w:val="0" of [89] under the
+    // ListParagraph style on), B does - LibreOffice APPLIES the
+    // before of B (the 23.25 pt of the empty [90], boundary
+    // 55.45 vs our 32.20). The old own-flag law suppressed it.
+    // 1200 + 300 + 100 = 1600.
     let pages = run(vec![
         para(Some(0), false),
         ParagraphFlow {
@@ -133,7 +160,26 @@ fn same_style_flag_on_second_suppresses_its_before() {
             ..para(Some(0), true)
         },
     ]);
-    assert_eq!(baselines(&pages[0]), vec![1200, 1500]);
+    assert_eq!(baselines(&pages[0]), vec![1200, 1600]);
+}
+
+#[test]
+fn mixed_flags_the_other_way_keep_the_before_term() {
+    // L-CTX-BEFORE (mutation mutC): A carries the flag, B does not
+    // (the explicit 0 moved onto [90]) - the before of B stays
+    // alive as well (LO 63.45 = 32.20 + 23.25 before + 8.00 after).
+    // Pins the side the own-flag law already got right: the GREEN
+    // must not break it. 1200 + 300 + 100 = 1600.
+    let pages = run(vec![
+        para(Some(0), true),
+        ParagraphFlow {
+            after_autospacing: None,
+            before_autospacing: None,
+            spacing_before_tw: 100,
+            ..para(Some(0), false)
+        },
+    ]);
+    assert_eq!(baselines(&pages[0]), vec![1200, 1600]);
 }
 
 #[test]
