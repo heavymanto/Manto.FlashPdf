@@ -255,11 +255,16 @@ pub(crate) struct CascadeRun {
     pub small_caps: Option<bool>,
     /// The `w:w` text scale percent (G3, law L-WSCALE).
     pub text_scale: Option<u32>,
-    /// G3 (law L-HLSZ): the exact-name "Hyperlink" character style
-    /// reserves the SIZE slot - the direct `w:sz` of the run does
-    /// not override the style's size (the measured LibreOffice
-    /// behaviour: the style's sz wins, the direct bold/color still
-    /// do). A control flag, never a cascade declaration.
+    /// G3 (laws L-HLSZ + L-HLINK-RPR): the exact-name "Hyperlink"
+    /// character style reserves the SIZE slot - the direct `w:sz` of
+    /// the run does not override the style's size. ERRATA L-HLINK-RPR:
+    /// the reservation lives only in LibreOffice's merged shape (a
+    /// hyperlink boundary run facing an immediately adjacent sibling
+    /// with the same rPr, `hyperlink_merge`); every other shape
+    /// honours the direct size - the L-HLSZ measurement generalised
+    /// the merge quirk (its evidence URL was L4-095's merged p3
+    /// shape, its M2/P1 probes mutated both runs of the pair). A
+    /// control flag, never a cascade declaration.
     pub(crate) reserved_size: bool,
 }
 

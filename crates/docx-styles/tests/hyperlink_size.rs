@@ -14,25 +14,40 @@
 // <https://www.gnu.org/licenses/>.
 
 //! L1 tests of the reserved "Hyperlink" character style (G3
-//! campaign, law L-HLSZ, `TMP\g3\diag-wrap\verbale.md` legge 5):
-//! when a run's `w:rStyle` resolves on a CHARACTER style whose
-//! `w:name` is exactly "Hyperlink" and the style declares `w:sz`,
-//! the effective size is the style's - the run's direct `w:sz` is
-//! IGNORED (bold/color/underline direct still win normally). A
-//! different name, a localized name or a style without `w:sz` keep
-//! the direct size.
+//! campaign, laws L-HLSZ + L-HLINK-RPR, `TMP\g3\diag-wrap\verbale.md`
+//! legge 5 with the `TMP\g3\wt-hlink-rpr\` errata): when a run's
+//! `w:rStyle` resolves on a CHARACTER style whose `w:name` is exactly
+//! "Hyperlink" and the style declares `w:sz`, the effective size is
+//! the style's - the run's direct `w:sz` is IGNORED (bold/color/
+//! underline direct still win normally) - **but only in the merged
+//! shape**: the run sits inside a `w:hyperlink` whose boundary run
+//! faces an immediately adjacent sibling with the SAME rPr. Every
+//! other shape honours the direct `w:sz` (law L-HLINK-RPR, L4-099:
+//! the golden renders the GDPR link at the direct 11.0 pt).
+//!
+//! ERRATA of the original L-HLSZ measurement: its evidence URL was
+//! L4-095's merged p3 shape (the '.' sibling carries the identical
+//! rPr) and its M2/P1 probes mutated BOTH runs of the pair
+//! (replace-all sz edits), so "the style always wins" generalised the
+//! merge quirk to every Hyperlink-styled run. The falsification
+//! campaign of `TMP\g3\wt-hlink-rpr\` (predicate matrix on L4-095
+//! itself + the L4-099 mutations) separated the two regimes; the
+//! park census counts 126 exposed simple runs vs ONE merged run.
 //!
 //! The measured numbers (L4-095, the URL rows of the privacy-notice
 //! family, ArialMT in both engines): style sz=24, run direct sz=22 -
-//! LibreOffice renders 12.0 pt, we render 11.0 pt, so the golden's
-//! URL runs ~9% longer and the wrap diverges ([ACAPO] p3). Probes:
-//! M2 (direct 22 -> 44) still 12.0 - the direct is ignored; M4
+//! the merged p3 URL renders 12.0 pt in LibreOffice, the simple p6
+//! URL (no sibling) 11.0 pt; the style mutation 24 -> 30 moves the
+//! merged URL to 15.0 pt - the style commands the merged slot. A
+//! different name, a localized name or a style without `w:sz` keep
+//! the direct size. Probes: M2 (direct 22 -> 44 on BOTH runs) still
+//! 12.0 - the merge survives an identical edit of the pair; M4
 //! (rStyle removed, direct 22) 11.0 - without rStyle the direct
-//! wins; P1 (style 24 -> 30) 15.0 - the style commands; P2 (custom
-//! name "WrapProbe" sz=28) 11.0 - not the general char-style
-//! precedence, the reserved name; P7 (Hyperlink without sz, direct
-//! 26) 13.0; P8 (name "Collegamento ipertestuale" sz=28) 11.0 - the
-//! exact English name only.
+//! wins; P1 (style 24 -> 30) 15.0; P2 (custom name "WrapProbe"
+//! sz=28) 11.0 - not the general char-style precedence, the reserved
+//! name; P7 (Hyperlink without sz, direct 26) 13.0; P8 (name
+//! "Collegamento ipertestuale" sz=28) 11.0 - the exact English name
+//! only.
 //!
 //! RED stage: runtime - `CascadeRun::finish` applies the direct
 //! font_size last (`direct.font_size.or(self.font_size)`), so the
@@ -42,7 +57,7 @@ mod common;
 
 use common::{THEME, styled_docx_with, wrap_body};
 use docx_model::parse;
-use docx_model::{Block, Document, Paragraph};
+use docx_model::{Block, Document, Paragraph, RunContent};
 use docx_styles::Styles;
 use mantoconvert_units::HalfPoints;
 use ooxml_pkg::Package;
@@ -97,25 +112,46 @@ fn resolved_size(document: &Document, styles: &Styles, index: usize) -> HalfPoin
 
 #[test]
 fn hyperlink_style_size_wins_over_the_direct_sz() {
-    // The law (L4-095): the character style named exactly
-    // "Hyperlink" declares sz=24 while the run carries a direct
-    // sz=22 - the effective size is the style's 24 (= 12.0 pt, the
-    // LibreOffice rendering), never the direct 22 (= 11.0 pt, ours
-    // today). Probes M2 (direct 44 ignored) and P1 (style 30 ->
-    // 15.0 pt) show the style commanding the slot unconditionally.
+    // The merged shape of the law (L4-095 p3, re-pinned by
+    // L-HLINK-RPR): the character style named exactly "Hyperlink"
+    // declares sz=24 while the hyperlink run carries a direct sz=22
+    // AND the run right after the hyperlink carries the SAME rPr -
+    // the effective size is the style's 24 (= 12.0 pt, the
+    // LibreOffice rendering of the merged p3 URL), never the direct
+    // 22 (= 11.0 pt, the simple case's own). Probes M2 (direct 44 on
+    // both runs) and P1 (style 30 -> 15.0 pt) show the style
+    // commanding the merged slot. ERRATA: the original fixture was a
+    // bare run outside any hyperlink - under L-HLINK-RPR that shape
+    // resolves at the direct 22 (the nohl-pair probe), so the
+    // fixture gained the hyperlink and its identical sibling.
     let extra = concat!(
         r#"<w:style w:type="character" w:styleId="Link">"#,
         r#"<w:name w:val="Hyperlink"/>"#,
         r#"<w:rPr><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>"#,
     );
     let (document, styles) = resolve_with(
-        r#"<w:p><w:r><w:rPr><w:rStyle w:val="Link"/><w:sz w:val="22"/></w:rPr><w:t>url</w:t></w:r></w:p>"#,
+        r#"<w:p><w:hyperlink w:anchor="a"><w:r><w:rPr><w:rStyle w:val="Link"/><w:sz w:val="22"/></w:rPr><w:t>url</w:t></w:r></w:hyperlink><w:r><w:rPr><w:rStyle w:val="Link"/><w:sz w:val="22"/></w:rPr><w:t>.</w:t></w:r></w:p>"#,
         &base_styles(extra),
     );
+    // The re-pin resolves the run INSIDE the hyperlink (the original
+    // fixture resolved a bare top-level run).
+    let paragraph = paragraph(&document, 0);
+    let mut hyperlink_run = None;
+    for run in &paragraph.runs {
+        for content in &run.content {
+            if let RunContent::Hyperlink(link) = content {
+                hyperlink_run = Some(&link.runs[0]);
+            }
+        }
+    }
+    let run = styles
+        .resolve_run(paragraph, hyperlink_run.expect("the hyperlink run"))
+        .font_size
+        .expect("the size resolves");
     assert_eq!(
-        resolved_size(&document, &styles, 0),
+        run,
         HalfPoints::new(24),
-        "the reserved name's sz wins over the direct sz"
+        "the merged shape's reserved sz wins over the direct sz"
     );
 }
 

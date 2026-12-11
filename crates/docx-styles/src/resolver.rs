@@ -35,7 +35,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use docx_model::{Color, Indent, Paragraph, ParagraphProps, Run, RunProps, Table, TableBorders};
+use docx_model::{
+    Color, Indent, Paragraph, ParagraphProps, Run, RunContent, RunProps, Table, TableBorders,
+};
 use mantoconvert_units::Twips;
 use ooxml_pkg::{Package, RelKind, TargetMode};
 use quick_xml::events::Event;
@@ -542,13 +544,21 @@ impl Styles {
                     StyleType::Table | StyleType::Numbering => {}
                     StyleType::Paragraph | StyleType::Character => {
                         cascade.overlay(&entry.char_overlay);
-                        // G3 (law L-HLSZ): the exact-name
-                        // "Hyperlink" character style that DECLARES
-                        // a size reserves it over the direct `w:sz`
-                        // (P7: a Hyperlink without sz leaves the
-                        // direct size alone).
+                        // G3 (laws L-HLSZ + L-HLINK-RPR): the
+                        // exact-name "Hyperlink" character style that
+                        // DECLARES a size reserves it over the direct
+                        // `w:sz` ONLY in LibreOffice's merged shape -
+                        // the run sits inside a `w:hyperlink` whose
+                        // boundary run faces an immediately adjacent
+                        // sibling carrying the SAME rPr (L4-095 p3).
+                        // Every other shape honours the direct size
+                        // (L4-099: the golden renders the GDPR link at
+                        // the direct 11.0 pt; the L-HLSZ measurement
+                        // generalised the merge quirk - its evidence
+                        // URL was the merged p3 shape).
                         if entry.name.as_deref() == Some("Hyperlink")
                             && entry.char_overlay.font_size.is_some()
+                            && hyperlink_merge(paragraph, run)
                         {
                             cascade.reserved_size = true;
                         }
@@ -591,10 +601,12 @@ impl Styles {
                     StyleType::Table | StyleType::Numbering => {}
                     StyleType::Paragraph | StyleType::Character => {
                         cascade.overlay(&entry.char_overlay);
-                        // G3 (law L-HLSZ): the twin of `resolve_run`
-                        // (the declaration gates the reservation).
+                        // G3 (laws L-HLSZ + L-HLINK-RPR): the twin of
+                        // `resolve_run` - the reservation lives only
+                        // in the merged hyperlink shape.
                         if entry.name.as_deref() == Some("Hyperlink")
                             && entry.char_overlay.font_size.is_some()
+                            && hyperlink_merge(paragraph, run)
                         {
                             cascade.reserved_size = true;
                         }
@@ -925,6 +937,59 @@ impl Styles {
             cascade.overlay(&entry.char_overlay);
         }
     }
+}
+
+/// G3 (law L-HLINK-RPR): whether the run being resolved sits at the
+/// boundary of a `w:hyperlink` whose immediately adjacent sibling run
+/// carries the SAME rStyle and direct properties - LibreOffice's
+/// merged-portions shape. Only there does the reserved "Hyperlink"
+/// style size beat the run's direct `w:sz` (the L4-095 p3 URL renders
+/// at the style's 12.0 pt while the p6 URL - no sibling - renders at
+/// the direct 11.0 pt); every other shape honours the direct size
+/// (L4-099). The sibling itself never merges (the golden's adjacent
+/// '.' keeps its direct size) and neither do two identical runs with
+/// no hyperlink around them (the nohl-pair probe).
+///
+/// Model shape: the parser attaches a hyperlink to the last run
+/// parsed, so the XML sibling BEFORE the hyperlink is the host run
+/// itself and the one AFTER it is the next model run. The identity is
+/// the modeled vocabulary (rStyle + direct props) - unmodeled rPr
+/// attributes (`w:rFonts w:cs`, `w:szCs`, `w:lang`) can false-positive
+/// a merge LibreOffice would not make; the park census measured zero
+/// such cases (126 simple runs vs 1 merged, `TMP\g3\wt-hlink-rpr\`).
+/// A `run` the caller did not borrow from this paragraph never
+/// matches: the simple case is the default.
+fn hyperlink_merge(paragraph: &Paragraph, run: &Run) -> bool {
+    fn same_props(a: &Run, b: &Run) -> bool {
+        a.style_id == b.style_id && a.props == b.props
+    }
+    for (index, host) in paragraph.runs.iter().enumerate() {
+        for content in &host.content {
+            let RunContent::Hyperlink(link) = content else {
+                continue;
+            };
+            let Some(first) = link.runs.first() else {
+                continue;
+            };
+            let Some(last) = link.runs.last() else {
+                continue;
+            };
+            // The sibling before the hyperlink: the host run itself.
+            if same_props(host, first) && std::ptr::eq(run, first) {
+                return true;
+            }
+            // The sibling after it: the next model run.
+            if paragraph
+                .runs
+                .get(index + 1)
+                .is_some_and(|next| same_props(next, last))
+                && std::ptr::eq(run, last)
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Read one part as UTF-8 text (the encoding every Word part of
