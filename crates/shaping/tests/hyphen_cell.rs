@@ -211,10 +211,7 @@ fn letter_preceded_hyphen_keeps_the_threshold() {
     let text = format!("aa-qq.{}", "z".repeat(30));
     // run('qq') = 2, c = 18.5 -> threshold 20.5; piece 'aa-' = 3.
     let used = break_uniform(&text, 23.0);
-    assert_eq!(
-        used[0].text, "aa-",
-        "slack 20 <= 20.5 divides: {used:?}"
-    );
+    assert_eq!(used[0].text, "aa-", "slack 20 <= 20.5 divides: {used:?}");
     assert_eq!(used[0].break_kind, BreakKind::HyphenDivision);
     let refused = break_uniform(&text, 24.5);
     assert_eq!(
@@ -222,7 +219,11 @@ fn letter_preceded_hyphen_keeps_the_threshold() {
         BreakKind::EmergencyCut,
         "slack 21.5 > 20.5 refuses: {refused:?}"
     );
-    assert_eq!(refused[0].text.len(), 24, "the emergency cut fills the filo");
+    assert_eq!(
+        refused[0].text.len(),
+        24,
+        "the emergency cut fills the filo"
+    );
 }
 
 /// The mid-line form (the lawA4 probe): a numeric token after other

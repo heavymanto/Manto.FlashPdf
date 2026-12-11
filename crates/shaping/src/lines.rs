@@ -40,6 +40,20 @@ struct Opportunity {
     /// T31t: after `!` or `?` - the mark rides the line, no
     /// threshold, `BreakKind::Punctuation`.
     punct: bool,
+    /// L-HYPHEN-CELL (G3 lotto 20, verbale `TMP\g3\diag-c10\verbale.md`
+    /// legge 3, probes `TMP\g3\hyphcell-impl\`): the hyphen follows a
+    /// contiguous NUMERIC CONTEXT - a maximal run of ASCII digits and
+    /// the measured numeric separators (`.` `/` `,` `;` `)`) holding
+    /// at least one digit. The reference breaks a date/version/
+    /// identifier token structurally: the opportunity after a
+    /// hyphen-digit exists (UAX#14 LB25 glues it here) and every
+    /// numeric-context hyphen - digit- or letter-followed - skips the
+    /// par. 4.3 threshold (the L4-126 portator '17/23-XI-1998;'
+    /// divides at slack 28.3 against `run('XI') + c` = 21.5; the
+    /// gate1/gate2 probes divide at slack 32.2/34.3). A separator run
+    /// without a digit, a letter anywhere in the run and '(' (not a
+    /// numeric separator) leave the glue and the gate standing.
+    numeric: bool,
 }
 
 /// The detected paragraph-end NBSP glue tail (L-NBSPGLUE): where
@@ -285,7 +299,9 @@ impl ShapedText {
                     if piece > width_pt {
                         continue;
                     }
-                    if self.hyphen_eligible(opportunity, width_pt - piece) {
+                    // L-HYPHEN-CELL: a numeric-context hyphen is a
+                    // structural break - the threshold never reads it.
+                    if opportunity.numeric || self.hyphen_eligible(opportunity, width_pt - piece) {
                         chosen = Some((carrier + 1, carrier + 1, BreakKind::HyphenDivision, false));
                         break;
                     }
@@ -821,6 +837,7 @@ impl ShapedText {
                     pos,
                     hyphen: false,
                     punct: false,
+                    numeric: false,
                 }),
                 Some('-') => {
                     // G3 (lotto 19, law L-NOBREAKHYPHEN): the
@@ -845,6 +862,10 @@ impl ShapedText {
                         pos,
                         hyphen: true,
                         punct: false,
+                        // L-HYPHEN-CELL: the letter-following hyphen
+                        // of a numeric token ('17/23-xi…') skips the
+                        // threshold too.
+                        numeric: self.numeric_context_before(pos),
                     })
                 }
                 // T31t (the 07725 garbage-box law): LibreOffice
@@ -861,9 +882,44 @@ impl ShapedText {
                     pos,
                     hyphen: false,
                     punct: true,
+                    numeric: false,
                 }),
                 _ => {}
             }
+        }
+        // L-HYPHEN-CELL (law A, G3 lotto 20): UAX#14 LB25 glues every
+        // `HY × NU` pair, but the reference divides after a hyphen
+        // that follows a numeric context and precedes a digit
+        // ('a1.1-01…', '23/-01…' - the L3-070 portator 'A1.1-01M').
+        // The classifier never offers those positions, so the scan
+        // synthesizes them; the flagged-run guard mirrors the branch
+        // above (the element's own hyphen stays glue).
+        let bytes = self.text.as_bytes();
+        for (index, &byte) in bytes.iter().enumerate() {
+            if byte != b'-' {
+                continue;
+            }
+            let pos = index + 1;
+            if pos >= bytes.len() || !bytes[pos].is_ascii_digit() {
+                continue;
+            }
+            if !self.numeric_context_before(pos) {
+                continue;
+            }
+            let carrier = self.first_glyph_at_or_after(pos);
+            if carrier == 0 {
+                continue;
+            }
+            let owner = self.glyphs[carrier - 1].run;
+            if self.runs[owner].no_break_hyphen {
+                continue;
+            }
+            out.push(Opportunity {
+                pos,
+                hyphen: true,
+                punct: false,
+                numeric: true,
+            });
         }
         // N2-7a: the `:`/`;` twins are ABROGATED - LibreOffice never
         // breaks mid-token after them (it prefers the emergency cut;
@@ -874,6 +930,33 @@ impl ShapedText {
         // matches the measured golden behaviour.
         out.sort_by_key(|o| o.pos);
         out
+    }
+
+    /// L-HYPHEN-CELL: whether the hyphen ending at `pos` is preceded
+    /// by a contiguous numeric context - the maximal run of ASCII
+    /// digits and numeric separators (`.` `/` `,` `;` `)`) ending at
+    /// the hyphen, holding at least one digit. Measured separators
+    /// (probe `TMP\g3\hyphcell-impl\probe3.py`): '.' '/' ',' ';' ')'
+    /// continue the run, '(' does not, a letter anywhere in it breaks
+    /// the context, and a bare separator run without a digit glues
+    /// ('ab;-01…'). All set members are ASCII, so the byte walk is
+    /// char-boundary safe; any non-ASCII byte stops it.
+    fn numeric_context_before(&self, pos: usize) -> bool {
+        let bytes = self.text.as_bytes();
+        // `pos` sits one past the hyphen; walk strictly left of the
+        // hyphen's own byte.
+        let mut index = pos - 1;
+        let mut digit = false;
+        while index > 0 {
+            let byte = bytes[index - 1];
+            if byte.is_ascii_digit() {
+                digit = true;
+            } else if !matches!(byte, b'.' | b'/' | b',' | b';' | b')') {
+                break;
+            }
+            index -= 1;
+        }
+        digit
     }
 
     /// First glyph index whose text starts at or after `pos`.
