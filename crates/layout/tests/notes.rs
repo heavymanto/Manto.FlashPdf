@@ -554,7 +554,6 @@ fn table_placement_respects_the_note_floor() {
 fn table(count: usize) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,
@@ -564,6 +563,7 @@ fn table(count: usize) -> TableFlow {
             .map(|_| TableRowFlow {
                 cells: vec![TableCellFlow {
                     paragraphs: vec![CellParagraphFlow {
+                        lead_single_tw: 240,
                         note_flows: Vec::new(),
                         ink_exceed_tw: 0,
                         line_rule: single(),

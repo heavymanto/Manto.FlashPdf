@@ -96,6 +96,7 @@ fn cell_line() -> LineFlow {
 /// shape: the spacing lives in the rule, not the after).
 fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: rule,
@@ -129,7 +130,6 @@ fn row(lines: usize, rule: LineRule) -> TableRowFlow {
 fn table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,
@@ -184,21 +184,24 @@ fn run(document: &Document) -> Vec<layout::Page> {
 fn the_exit_below_the_table_adds_zero_rule_lead() {
     // Two single-line `auto 480` rows + a body paragraph. Row 0
     // anchors at the area top: content top 1010, baseline 1210,
-    // content bottom 1210 + D 100 + the INTERIOR full extra 300 =
-    // 1610 (the L-LINEXIT-CELL pitch law). Row 1 (the LAST row):
-    // top 1610, content top 1620, baseline 1820. The exit step is
-    // the natural boundary only - D 100 + A 200 - plus the
-    // departing row's band 10: 1820 + 310 = 2130. The pre-law exit
-    // reserved the departing paragraph's full extra too (1820 + 600
-    // + 10 = 2430) - the L2-047 double count (+13.9 pt against
-    // LibreOffice's +0.7).
+    // content bottom 1210 + D 100 + the INTERIOR S lead
+    // `trunc((480-240)/240*240)` = 240 -> 1550 (G3 L-TBLROW-STACK:
+    // the interior row-height seat reads the same document-default
+    // lead the last row reads - the pre-law seat carried the full
+    // cell extra 300, 1610, the L4-121 +0.55 pt per row). Row 1
+    // (the LAST row): top 1550, content top 1560, baseline 1760.
+    // The exit step is the natural boundary only - D 100 + A 200 -
+    // plus the departing row's band 10 and the last row's lead:
+    // 1760 + 310 + 240 = 2310. The pre-law exit reserved the
+    // departing paragraph's full extra too (the L2-047 double
+    // count, +13.9 pt against LibreOffice's +0.7).
     let pages = run(&doc(vec![row(1, doubled()), row(1, doubled())]));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[0];
     let last_baseline = placed.rows[1].lines[0].baseline_tw;
-    assert_eq!(last_baseline, 1820);
+    assert_eq!(last_baseline, 1760);
     assert_eq!(
-        pages[0].lines[0].baseline_tw, 2370,
+        pages[0].lines[0].baseline_tw, 2310,
         "the table exit anchors below the last row's trailing lead \
          (L-EXIT-bis): D + A + band + trunc((480-240)/240*240)"
     );
@@ -206,27 +209,28 @@ fn the_exit_below_the_table_adds_zero_rule_lead() {
 
 #[test]
 fn the_last_row_carries_the_exit_lead_once_below_the_ink() {
-    // The LAST row's trailing lead is `(N - 240)/20` pt - 240 tw at
-    // `auto 480` - not the full font-proportional extra (300). Row
-    // 0 (INTERIOR, control): height 10 + A 200 + D 100 + extra 300
-    // = 610 - the L-LINEXIT-CELL pitch law, untouched. Row 1 (the
-    // LAST row) carries TWO lines: the INTRA-paragraph pitch keeps
-    // the full rule (line_advance = D 100 + A 200 + extra 300 = 600
-    // - the leading interno of the verbale's RED proposal), and the
-    // trailing lead below the second line's descent is 240 ONCE:
-    // height 10 + 200 + 600 + 100 + 240 = 1150 (the pre-law row
-    // read 1210 - the full extra 300 in the trailing seat).
+    // The trailing lead is `trunc((N - 240)/240 * S)` - 240 tw at
+    // `auto 480` with S 240 - on EVERY row (G3 L-TBLROW-STACK).
+    // Row 0 (INTERIOR, control): height 10 + A 200 + D 100 + lead
+    // 240 = 550 (the pre-law interior seat read the full cell
+    // extra, 610 - the L4-121 +0.55 pt per row). Row 1 (the LAST
+    // row) carries TWO lines: the INTRA-paragraph pitch keeps the
+    // full rule (line_advance = D 100 + A 200 + extra 300 = 600 -
+    // the cell-single extra, the v15/r1 probes), and the trailing
+    // lead below the second line's descent is 240 ONCE: height
+    // 10 + 200 + 600 + 100 + 240 = 1150 (unchanged - the last-row
+    // seat already read the S lead).
     let pages = run(&doc(vec![row(1, doubled()), row(2, doubled())]));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[0];
     assert_eq!(
-        placed.rows[0].height_tw, 610,
-        "the interior row keeps the full rule extra"
+        placed.rows[0].height_tw, 550,
+        "the interior row carries the S lead (L-TBLROW-STACK)"
     );
     let baselines: Vec<i32> = placed.rows[1].lines.iter().map(|l| l.baseline_tw).collect();
     assert_eq!(
         baselines,
-        vec![1820, 2420],
+        vec![1760, 2360],
         "the intra-cell pitch keeps the full rule"
     );
     assert_eq!(

@@ -76,6 +76,7 @@ fn cell_line() -> LineFlow {
 
 fn cell_para(lines: usize) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: single(),
@@ -142,7 +143,6 @@ fn row(band: i32) -> TableRowFlow {
 fn table(band: i32) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 0,
@@ -213,7 +213,6 @@ fn a_zero_band_keeps_the_historical_exit() {
 fn nested_host_doc() -> Document {
     let nested = TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 0,
@@ -222,6 +221,7 @@ fn nested_host_doc() -> Document {
         rows: vec![TableRowFlow {
             cells: vec![TableCellFlow {
                 paragraphs: vec![CellParagraphFlow {
+                    lead_single_tw: 240,
                     note_flows: Vec::new(),
                     ink_exceed_tw: 0,
                     line_rule: single(),
@@ -260,7 +260,6 @@ fn nested_host_doc() -> Document {
     };
     let host = TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 0,

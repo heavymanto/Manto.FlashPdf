@@ -85,6 +85,7 @@ fn cell_line() -> LineFlow {
 
 fn cell_para(rule: LineRule) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: rule,
@@ -140,7 +141,6 @@ fn table(cells: Vec<TableCellFlow>) -> TableFlow {
         grid: vec![3000, 3000],
         rows: vec![row(cells)],
         nested: None,
-        exit_single_tw: 240,
     }
 }
 

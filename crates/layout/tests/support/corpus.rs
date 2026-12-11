@@ -461,7 +461,6 @@ fn compose_table(
         // S the production cascade feeds. Inert on this corpus:
         // every corpus cell resolves auto <= 240, so the exit
         // lead is 0 whatever S reads (census 0/128).
-        exit_single_tw: 253,
         grid: table.grid.iter().map(|tw| tw.get()).collect(),
         rows,
         nested: None,
@@ -544,6 +543,7 @@ fn compose_cell_paragraphs(
             lines.extend(unit);
         }
         out.push(CellParagraphFlow {
+            lead_single_tw: 253,
             note_flows: Vec::new(),
             ink_exceed_tw: 0,
             line_rule: line_rule(resolved.line_spacing),

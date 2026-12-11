@@ -878,12 +878,13 @@ pub fn assemble_document(
                         };
                         let mut stack =
                             (last.box_tw.y0_tw + last.box_tw.height_tw) - first.box_tw.y0_tw;
-                        // G3 (laws L-EXIT-bis + L-VALIGN-AUTOBOX,
-                        // adjudicated `TMP\g3\vmergefix\`): the region
-                        // stack carries the auto-N trailing lead ONCE
-                        // - the S-formula `trunc((N-240)/240 * S)`
-                        // with S = the DOCUMENT-DEFAULT single
-                        // (`exit_single_tw`), on EVERY row. The sonda7
+                        // G3 (laws L-EXIT-bis + L-VALIGN-AUTOBOX +
+                        // L-TBLROW-STACK-bis, adjudicated
+                        // `TMP\g3\vmergefix\`): the region stack
+                        // carries the auto-N trailing lead ONCE - the
+                        // S-formula `trunc((N-240)/240 * S)` with S =
+                        // the paragraph's OWN style-chain single
+                        // (`lead_single_tw`), on EVERY row. The sonda7
                         // probes (the real L2-047 environment, TNR
                         // 24pt cells over an 11pt default): the
                         // declared-box host centers at
@@ -912,7 +913,7 @@ pub fn assemble_document(
                             stack += exit_lead_tw(
                                 &last_para.line_rule,
                                 last_line.metrics.single_tw,
-                                layout_doc.tables[fragment.table].exit_single_tw,
+                                last_para.lead_single_tw,
                             );
                         }
                         // The region's content box: the restart
@@ -2314,6 +2315,11 @@ pub struct ComposedCellParagraph {
     /// `LineNoteRef` push) - the note renders in the area of the page
     /// whose placed cell line carries the reference.
     pub note_flows: Vec<Vec<usize>>,
+    /// G3 (law L-TBLROW-STACK-bis): the single this paragraph's
+    /// auto-N trailing lead reads - the standard-metrics single at
+    /// the paragraph's STYLE-CHAIN size (see the layout twin,
+    /// `CellParagraphFlow::lead_single_tw`).
+    pub lead_single_tw: i32,
 }
 /// Composes one document into the layout input plus the placement
 /// data: every section as a frame (R-12 D1), every top-level
@@ -4326,10 +4332,7 @@ pub(crate) fn compose_document(
         });
     }
 
-    let layout_tables: Vec<TableFlow> = tables
-        .iter()
-        .map(|t| table_flow(t, exit_single_tw(styles)))
-        .collect();
+    let layout_tables: Vec<TableFlow> = tables.iter().map(table_flow).collect();
     Ok(WalkOutput {
         layout: LayoutDocument {
             sections,
@@ -7181,10 +7184,6 @@ fn compose_table<'w>(
         return Ok(None);
     }
     let resolution = styles.resolve_table(table);
-    // G3 (law L-EXIT-bis): the document-default single the trailing
-    // lead scales on - the styleless-run cascade (font-free by the
-    // probe matrix).
-    let exit_single = exit_single_tw(styles);
     // T28n laws W1-W3: a top-level percentage width quantizes down
     // to whole percent (floor), takes that share of the text
     // column, and the grid scales proportionally (the last column
@@ -7674,11 +7673,10 @@ fn compose_table<'w>(
                         .and_then(|below| below.cells.get(ci))
                         .is_some_and(|c| c.v_merge == VMerge::Continue);
                 if !vmerge_host {
-                    // G3 (law L-CELL-EXIT-LEAD): the mirror reads
-                    // the row's position - the LAST row carries the
-                    // reduced trailing lead (the layout twin).
-                    height_tw =
-                        height_tw.max(cell_height(tables, &composed, row_last, exit_single));
+                    // G3 (laws L-CELL-EXIT-LEAD + L-TBLROW-STACK-bis):
+                    // the mirror reads the same per-paragraph S lead
+                    // as the layout twin, on every row.
+                    height_tw = height_tw.max(cell_height(tables, &composed));
                 }
                 composed
             };
@@ -7857,7 +7855,7 @@ fn scale_grid(grid: &[Twips], raw: u32, available: i32) -> Vec<Twips> {
 /// the FIRST cell's left margin (law L7), and the cell paragraphs
 /// travel with their flow lines only - the placement lines stay
 /// with `ComposedTable` for the render (T17e).
-fn table_flow(composed: &ComposedTable, exit_single_tw: i32) -> TableFlow {
+fn table_flow(composed: &ComposedTable) -> TableFlow {
     // T28j law L3: the bottom band reads the `bottom` border (the
     // exit pile law).
     let border_bottom_tw = side_border_tw(&composed.resolution.borders.bottom);
@@ -7895,9 +7893,6 @@ fn table_flow(composed: &ComposedTable, exit_single_tw: i32) -> TableFlow {
         grid: composed.grid.iter().map(|tw| tw.get()).collect(),
         floating_y_tw,
         top_float,
-        // G3 (law L-EXIT-bis): the document-default single (the
-        // styleless-run cascade - font-free by the probe matrix).
-        exit_single_tw,
         rows: composed
             .rows
             .iter()
@@ -7940,6 +7935,9 @@ fn table_flow(composed: &ComposedTable, exit_single_tw: i32) -> TableFlow {
                                 // L-NOTETBL: the cell lines' note
                                 // flows ride the layout input.
                                 note_flows: paragraph.note_flows.clone(),
+                                // G3 (law L-TBLROW-STACK-bis): the
+                                // paragraph's own style-chain single.
+                                lead_single_tw: paragraph.lead_single_tw,
                             })
                             .collect(),
                         blocks: cell.blocks.clone(),
@@ -8904,7 +8902,29 @@ fn compose_cell_paragraph(
         flow_lines,
         lines: placed_lines,
         note_flows: line_note_flows,
+        lead_single_tw: paragraph_lead_single_tw(ctx.styles, paragraph),
     })
+}
+
+/// G3 (laws L-TBLROW-STACK-bis + L-DEF-11, `TMP\g3\wt-tblrow\`): the
+/// single a cell paragraph's `auto N > 240` trailing lead reads -
+/// the standard-metrics (2355/2048 em, the Liberation-Serif
+/// signature) single at the paragraph's STYLE-CHAIN size. The chain
+/// resolves a STYLELESS run against the paragraph (its `w:pStyle`
+/// chain, docDefaults and the default character style): the runs'
+/// DIRECT size never enters (the probe matrix: sz44 marks and
+/// direct sz24 runs are inert), only the chain's size moves it
+/// (pStyle sz24 doubles the lead over an 11 pt default - the
+/// L4-082 regression). The fallback when no `w:sz` survives the
+/// cascade is ELEVEN points - the S seat's own measured constant
+/// (the sz-less sonda: LibreOffice pitches single + 37 + bt with
+/// 12 pt cells at `auto 276`, i.e. S = 253), NOT the 10 pt render
+/// default of `ldef_size` (the five no-size goldens' dominant `Tf`
+/// - the L2-051 regression read it and lost 3 tw per row).
+fn paragraph_lead_single_tw(styles: &Styles, paragraph: &Paragraph) -> i32 {
+    let props = styles.resolve_run(paragraph, &docx_model::Run::default());
+    let size_pt = props.font_size.map_or(11.0, |size| size.to_points());
+    (2355.0 / 2048.0 * size_pt * 20.0).round() as i32
 }
 
 /// The height of one cell's content (law L2): `ascent(first) +
@@ -8922,12 +8942,7 @@ fn compose_cell_paragraph(
 /// the content top - declared, zero measured instances). The raw
 /// flow-line metrics stay (the exact-rule box law is T17d
 /// territory, the frozen pre-existing divergence).
-fn cell_height(
-    tables: &[ComposedTable],
-    cell: &ComposedTableCell,
-    last_row: bool,
-    exit_single_tw: i32,
-) -> i32 {
+fn cell_height(tables: &[ComposedTable], cell: &ComposedTableCell) -> i32 {
     if cell.blocks.is_empty() {
         let mut lines: Vec<(usize, &LineFlow)> = Vec::new();
         for (index, paragraph) in cell.paragraphs.iter().enumerate() {
@@ -8969,21 +8984,16 @@ fn cell_height(
             // line's descent - the same seat as the trailing
             // `after` (a single-line `auto 480` cell paragraph
             // doubles the row pitch, the real L2-035).
-            // G3 (law L-CELL-EXIT-LEAD): the table's LAST row
-            // carries the reduced `(N - 240)/20` pt trailing lead
-            // instead (the L2-047 bisection; the layout twin).
-            total += if last_row {
-                exit_lead_tw(
-                    &cell.paragraphs[*last_index].line_rule,
-                    last.metrics.single_tw,
-                    exit_single_tw,
-                )
-            } else {
-                departing_extra_tw(
-                    &cell.paragraphs[*last_index].line_rule,
-                    last.metrics.single_tw,
-                )
-            };
+            // G3 (laws L-CELL-EXIT-LEAD + L-TBLROW-STACK-bis):
+            // EVERY row carries the reduced S trailing lead (the
+            // L2-047 bisection for the last row, the L4-121 matrix
+            // for the interior ones) - the paragraph's OWN
+            // style-chain single, never the full cell extra.
+            total += exit_lead_tw(
+                &cell.paragraphs[*last_index].line_rule,
+                last.metrics.single_tw,
+                cell.paragraphs[*last_index].lead_single_tw,
+            );
         }
         // T31i-c-1 (law L-CELL-AFTER): the LAST paragraph's
         // trailing `after` joins the natural stack - the twin of
@@ -9055,31 +9065,21 @@ fn cell_height(
                     // C3c (G3, law L-LINEXIT-CELL): the block
                     // branch's paragraph bottom carries the same
                     // trailing rule extra as the flat branch.
-                    // G3 (law L-CELL-EXIT-LEAD): the table's LAST
-                    // row carries the reduced trailing lead (the
-                    // L2-047 bisection; only the surviving last
-                    // paragraph's term matters - the intermediate
-                    // bottoms are overwritten by the next block).
-                    + if last_row {
-                        exit_lead_tw(
-                            &para.line_rule,
-                            para.flow_lines
-                                .last()
-                                .expect("a cell paragraph has lines")
-                                .metrics
-                                .single_tw,
-                            exit_single_tw,
-                        )
-                    } else {
-                        departing_extra_tw(
-                            &para.line_rule,
-                            para.flow_lines
-                                .last()
-                                .expect("a cell paragraph has lines")
-                                .metrics
-                                .single_tw,
-                        )
-                    };
+                    // G3 (laws L-CELL-EXIT-LEAD + L-TBLROW-STACK-bis):
+                    // EVERY row carries the reduced S trailing lead -
+                    // the paragraph's own style-chain single (only the
+                    // surviving last paragraph's term matters - the
+                    // intermediate bottoms are overwritten by the next
+                    // block).
+                    + exit_lead_tw(
+                        &para.line_rule,
+                        para.flow_lines
+                            .last()
+                            .expect("a cell paragraph has lines")
+                            .metrics
+                            .single_tw,
+                        para.lead_single_tw,
+                    );
                 trailing_after = para.spacing_after_tw.max(0);
             }
             CellBlock::Table(t) => {
@@ -9150,14 +9150,15 @@ fn departing_extra_tw(rule: &LineRule, single_tw: i32) -> i32 {
 
 /// G3 (law L-CELL-EXIT-LEAD, errata L-EXIT-bis, `TMP\g3\exitbis\
 /// \verbale-passo0.md`): the trailing lead below the ink of a
-/// table's LAST row - an `auto N > 240` cell paragraph contributes
-/// `trunc((N - 240)/240 * S)` where S is the DOCUMENT-DEFAULT
-/// single (`exit_single_tw`), not the full font-proportional extra
-/// (the interior pitch law above) and not a flat twip count. The
-/// layout twin of `exit_lead_tw`; the probe matrix measured the
-/// lead font-free (only the docDefaults latin size moves it). Every
-/// other rule keeps the `departing_extra_tw` reading (declared
-/// lacuna, see the verbale).
+/// table row - an `auto N > 240` cell paragraph contributes
+/// `trunc((N - 240)/240 * S)` where S is the PARAGRAPH'S OWN
+/// style-chain single (`lead_single_tw`, the L-TBLROW-STACK-bis
+/// refinement of the former document-level seat), not the full
+/// font-proportional extra (the interior pitch law above) and not
+/// a flat twip count. The layout twin of `exit_lead_tw`; the probe
+/// matrix measured the lead font-free (only the style chain's size
+/// moves it). Every other rule keeps the `departing_extra_tw`
+/// reading (declared lacuna, see the verbale).
 fn exit_lead_tw(rule: &LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
     match *rule {
         LineRule::Auto { line } if line > 240 => {
@@ -9165,24 +9166,6 @@ fn exit_lead_tw(rule: &LineRule, single_tw: i32, exit_single_tw: i32) -> i32 {
         }
         _ => departing_extra_tw(rule, single_tw),
     }
-}
-
-/// G3 (law L-EXIT-bis): the DOCUMENT-DEFAULT single the trailing
-/// lead reads - the standard-metrics single (2355/2048 em) at the
-/// document's default paragraph size, resolved through the
-/// styleless-run cascade (docDefaults + Normal + the default
-/// character style; the L-DEF 10 pt fallback when no `w:sz`
-/// survives). The probe matrix (`TMP\g3\exitbis\verbale-passo0.md`
-/// section 3): the lead is INDEPENDENT of every declared font
-/// (cell runs, marks, the arriving paragraph, the cs font) and
-/// scales ONLY with this size - 12.60 pt at an 11 pt default,
-/// 25.25 pt at 22 pt, i.e. the standard single 253/506 tw with LO's
-/// own value 1 tw below its mm100 quantization.
-fn exit_single_tw(styles: &Styles) -> i32 {
-    let probe = docx_model::Paragraph::default();
-    let props = styles.resolve_run(&probe, &docx_model::Run::default());
-    let size_pt = ldef_size(&props);
-    (2355.0 / 2048.0 * size_pt * 20.0).round() as i32
 }
 
 /// The bottom-border term of the boundary step (R-04 section 4.1

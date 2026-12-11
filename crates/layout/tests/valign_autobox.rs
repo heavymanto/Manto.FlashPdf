@@ -35,8 +35,11 @@
 //! top 1010, natural single baseline 1210): an `auto 480` line
 //! carries the S-lead `(480-240)/240 * 240 = 240`, so its stack box
 //! is 300 + 240 = 540 while a row driven by one such line reads
-//! `1310 + 300 - 1010 = 600` tall (the interior row-height seat
-//! keeps the full extra - L-LINEXIT-CELL, untouched territory).
+//! `1310 + 240 - 1010 = 540` tall (G3 L-TBLROW-STACK repins the
+//! interior row-height seat on the same S-lead - the row box and
+//! the vAlign stack now read the SAME term, the consistent pair the
+//! vmergefix adjudication had left declared; the pre-law row box
+//! kept the full cell extra, 600).
 
 use docx_model::{HeightRule, TrHeight, VAlign};
 use layout::{
@@ -81,6 +84,7 @@ fn cell_line() -> LineFlow {
 
 fn cell_para(lines: usize, rule: LineRule) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: rule,
@@ -159,7 +163,6 @@ fn table(rows: Vec<TableRowFlow>) -> TableFlow {
         section: 0,
         border_bottom_tw: 10,
         left_offset_tw: -108,
-        exit_single_tw: 240,
         grid: vec![3000, 3000],
         rows,
         nested: None,
@@ -204,9 +207,12 @@ fn bottom_autoline_stack_reads_the_default_single_lead() {
     // (`exit_single_tw`, 240 in this fixture) - NOT the line's full
     // box. The pre-merge "full box" reading was an S~single artifact
     // of the valigma matrix (TNR 12pt cells whose single matched the
-    // default's S). Stack 300 + 240 = 540 in the 600 row -> the
-    // BOTTOM label sits 60 tw below the driver's baseline (the
-    // driver stays top-anchored at 1210).
+    // default's S). Stack 300 + 240 = 540 in the 540 row (G3
+    // L-TBLROW-STACK: the row box carries the same S-lead - the
+    // pre-law row read 600 with the full cell extra) -> the BOTTOM
+    // offset is 0, the label sits at the driver's baseline (the
+    // driver stays top-anchored at 1210; the pre-L-TBLROW-STACK pin
+    // read 1270 against the 600 row).
     let pages = run(&doc(vec![table(vec![
         row(vec![
             valign_cell(1, VAlign::Bottom, auto480()),
@@ -216,15 +222,16 @@ fn bottom_autoline_stack_reads_the_default_single_lead() {
     ])]));
     assert_eq!(pages.len(), 1);
     let placed = &pages[0].tables[0].rows[0];
-    assert_eq!(cell_baselines(placed, 0), vec![1270]);
+    assert_eq!(cell_baselines(placed, 0), vec![1210]);
     assert_eq!(cell_baselines(placed, 1), vec![1210]);
 }
 
 #[test]
 fn center_autoline_stack_reads_the_default_single_lead() {
     // The center twin (the valigma BB probe, repinned as above): the
-    // stack 540 in the 600 row centers at (600 - 540) / 2 = 30 - the
-    // centered label sits 30 tw below the driver's baseline.
+    // stack 540 in the 540 row (L-TBLROW-STACK) centers at
+    // (540 - 540) / 2 = 0 - the centered label sits at the driver's
+    // baseline (the pre-law pin read 1240 against the 600 row).
     let pages = run(&doc(vec![table(vec![
         row(vec![
             valign_cell(1, VAlign::Center, auto480()),
@@ -233,7 +240,7 @@ fn center_autoline_stack_reads_the_default_single_lead() {
         tail_row(),
     ])]));
     let placed = &pages[0].tables[0].rows[0];
-    assert_eq!(cell_baselines(placed, 0), vec![1240]);
+    assert_eq!(cell_baselines(placed, 0), vec![1210]);
     assert_eq!(cell_baselines(placed, 1), vec![1210]);
 }
 
@@ -274,8 +281,10 @@ fn multiline_autoline_stack_reads_the_default_single_lead() {
     // stack is the first line's top to the LAST line's box plus the
     // S-lead - advance 600 (natural 300 + the interior extra 300,
     // the line-pitch seat, untouched) plus the final line's 300 +
-    // S-lead 240 = 1140 against the 3-line driver's 1800 box: the
-    // bottom offset is 660, the baselines land at 1870 and 2470
+    // S-lead 240 = 1140 against the 3-line driver's 1740 box (G3
+    // L-TBLROW-STACK: the driver row reads A 200 + 2x600 + D 100 +
+    // S-lead 240; the pre-law box carried the full extra, 1800):
+    // the bottom offset is 600, the baselines land at 1810 and 2410
     // (the pre-adjudication full-box trailing read 1200/600; the
     // pre-law reading omitted the trailing entirely: 900/900).
     let pages = run(&doc(vec![table(vec![
@@ -286,16 +295,17 @@ fn multiline_autoline_stack_reads_the_default_single_lead() {
         tail_row(),
     ])]));
     let placed = &pages[0].tables[0].rows[0];
-    assert_eq!(cell_baselines(placed, 0), vec![1870, 2470]);
+    assert_eq!(cell_baselines(placed, 0), vec![1810, 2410]);
 }
 
 #[test]
 fn single_line_cells_keep_the_t28f_arithmetic() {
     // The pin (the valigma FF probe and the whole tvalign.rs suite):
     // a single-240 line carries no extra - the bottom stack stays
-    // the single box 300 in the auto-480-driven row 600, offset
-    // 300, the A line moves to 1510. The law must not move the
-    // single-rule cells.
+    // the single box 300 in the auto-480-driven row 540 (G3
+    // L-TBLROW-STACK: the S-lead row box; the pre-law row read 600),
+    // offset 240, the A line moves to 1450. The law must not move
+    // the single-rule cells.
     let pages = run(&doc(vec![table(vec![
         row(vec![
             valign_cell(1, VAlign::Bottom, single240()),
@@ -304,6 +314,6 @@ fn single_line_cells_keep_the_t28f_arithmetic() {
         tail_row(),
     ])]));
     let placed = &pages[0].tables[0].rows[0];
-    assert_eq!(cell_baselines(placed, 0), vec![1510]);
+    assert_eq!(cell_baselines(placed, 0), vec![1450]);
     assert_eq!(cell_baselines(placed, 1), vec![1210]);
 }

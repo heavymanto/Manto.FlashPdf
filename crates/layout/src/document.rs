@@ -760,16 +760,19 @@ fn departing_extra(rule: &shaping::LineRule, metrics: &LineMetrics) -> i32 {
 
 /// G3 (law L-CELL-EXIT-LEAD, errata L-EXIT-bis, `TMP\g3\exitbis\
 /// \verbale-passo0.md`): the trailing lead below the ink of a
-/// table's LAST row - an `auto N > 240` cell paragraph contributes
-/// `trunc((N - 240)/240 * S)` where S is the DOCUMENT-DEFAULT
-/// single (`TableFlow::exit_single_tw`), NOT the full
-/// font-proportional extra (that is the INTERIOR pitch law,
-/// L-LINEXIT-CELL) and NOT a flat twip count. The probe matrix:
-/// the lead is font-free (Arial 10/11/22, TNR 12 and Calibri cells
-/// all measure the same S at one default size) and scales only
-/// with the docDefaults latin size (12.60 pt at 11 pt, 25.25 at
-/// 22 pt - the standard-metrics reading 2355/2048 em, LO's own
-/// value 1 tw below its mm100 quantization). The original flat
+/// table row - an `auto N > 240` cell paragraph contributes
+/// `trunc((N - 240)/240 * S)` where S is the PARAGRAPH'S OWN
+/// style-chain single (`CellParagraphFlow::lead_single_tw`, the
+/// L-TBLROW-STACK-bis refinement - the standard-metrics single at
+/// the paragraph's pStyle-chain size, the L-DEF-11 fallback when
+/// no `w:sz` survives), NOT the full font-proportional extra
+/// (that is the INTERIOR pitch law, L-LINEXIT-CELL) and NOT a
+/// flat twip count. The probe matrix: the lead is font-free
+/// (Arial 10/11/22, TNR 12 and Calibri cells all measure the
+/// same S at one chain size) and scales only with the chain's
+/// size (12.60 pt at 11 pt, 25.25 at 22 pt - the
+/// standard-metrics reading 2355/2048 em, LO's own value 1 tw
+/// below its mm100 quantization). The original flat
 /// `(N - 240)/20` calibration was an artifact of the L2-047
 /// bisection (the trHeight-288-lifted mutant baseline; the
 /// golden's real F: row measures a 12.60 pt lead). Every other
@@ -1762,11 +1765,13 @@ fn place_row_lines(
     // fresh row (every cell walks from its first block); a slice
     // whose first entry carries `usize::MAX` is the LARGE
     // empty-slot continuation (below).
-    // G3 (law L-CELL-EXIT-LEAD): the table's LAST row carries the
-    // reduced trailing lead - the supplementary-tables cluster's
-    // measured shape (the L2-047 F: row). Interior rows keep the
-    // full departing extra (the L-LINEXIT-CELL pitch law).
-    let last_row = ri + 1 == table.rows.len();
+    // G3 (law L-TBLROW-STACK): EVERY row carries the reduced
+    // S-formula trailing lead in its content bottom - the
+    // supplementary-tables cluster's measured shape (the L2-047 F:
+    // row) extended to the interior rows by the L4-121 matrix (the
+    // pre-law "interior keeps the full departing extra" reading of
+    // L-LINEXIT-CELL was an S~single artifact of its founding
+    // documents; see the lead seat below).
     // LARGE (law L-SPLIT-CONT): the `usize::MAX` cursor is the
     // EMPTY-SLOT continuation - the pass that re-anchors a row
     // whose lines all placed on the previous page while its
@@ -2148,17 +2153,32 @@ fn place_row_lines(
             // L2-047 bisection: the F: row grows +12.0 pt at
             // `auto 480`, not +single; the exit below adds zero,
             // see the outgoing boundary).
+            // G3 (law L-TBLROW-STACK, `TMP\g3\wt-tblrow\` - the
+            // diag-c10 law 5): EVERY row carries the reduced lead,
+            // interior and last alike - the S formula
+            // `trunc((N - 240)/240 * exit_single_tw)`, never the
+            // cell-single extra. The L4-121 matrix: TNR@10 cells
+            // at `auto 360` pitch 357 tw in LibreOffice against
+            // our 346 (the +11 tw per row, the +5.65 pt drift on
+            // p1); the N sweep 240..480 fits the S reading within
+            // LO's own +-2 tw quantization at every point and is
+            // font-free (the lead moves only with the paragraph
+            // STYLE chain's size - the passo0g/i/j/k falsification
+            // battery; the vmergefix adjudication had already
+            // measured `single + S` on every text row and declared
+            // this seat out of its scope). The interior-full-extra
+            // reading of L-LINEXIT-CELL was an S~single artifact
+            // of its founding documents; the intra-paragraph and
+            // paragraph-to-paragraph steps inside the cell KEEP
+            // the cell-single extra (the v15/r1 probes), and a
+            // mark-only cell keeps the EMPTYCELL-BOX law (r2b).
             if !cell.vmerge_host
                 && let Some(CellAnchor::Line((pp, _pl, pb))) = prev
             {
                 let para = &cell.paragraphs[pp];
                 let last_line = para.lines.last().expect("the cell placed lines");
                 let eff = effective_metrics(&para.line_rule, last_line);
-                let lead_tw = if last_row {
-                    exit_lead_tw(&para.line_rule, &eff, tables[ti].exit_single_tw)
-                } else {
-                    departing_extra(&para.line_rule, &eff)
-                };
+                let lead_tw = exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw);
 
                 content_bottom = content_bottom
                     .max(pb + descent_tw(&eff) + lead_tw + para.spacing_after_tw.max(0));
@@ -2273,7 +2293,7 @@ fn apply_valign(
             // used to mask.
             if line.paragraph + 1 == cell.paragraphs.len() {
                 trailing = trailing.max(
-                    exit_lead_tw(&para.line_rule, &eff, tables[ti].exit_single_tw)
+                    exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw)
                         + para.spacing_after_tw.max(0),
                 );
             }
@@ -3634,7 +3654,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 let dbg_lead = exit_lead_tw(
                                     &cell_para.line_rule,
                                     &dep_eff,
-                                    doc.tables[table].exit_single_tw,
+                                    cell_para.lead_single_tw,
                                 );
 
                                 step -= departing_extra(&cell_para.line_rule, &dep_eff) - dbg_lead;
@@ -4666,7 +4686,25 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // PAGE TOP - the opening boundary IS `tblpY`
                     // (page absolute), not the in-flow boundary
                     // plus the offset.
+                    // G3 (law L-TBLROW-CONT, `TMP\g3\wt-tblrow\` -
+                    // the diag-c10 law 5): the shift belongs to the
+                    // OPENING only - a CONTINUED fragment of a split
+                    // floating table anchors at the plain area top,
+                    // `tblpY` never re-applies on the resumed pages.
+                    // The L4-121 bisect: tbl1 carries
+                    // `w:tblpPr ... w:tblpY="76"` and every
+                    // continuation page sat exactly 76 tw (3.80 pt)
+                    // lower in our render; the same table with the
+                    // tblpPr removed matches to 0.00, the vMerge /
+                    // vAlign / trHeight mutations are inert. The
+                    // law is measured on `vertAnchor="text"` ONLY -
+                    // the `y_page` branch keeps its page-absolute
+                    // re-anchor on every fresh page (the L2-042
+                    // golden's continuations, 47 -> 689 dy under the
+                    // blanket guard - the pre-law comment claiming
+                    // an area-top continuation there was wrong).
                     let b = match (top_float, e_prev) {
+                        (Some(f), None) if reopened && !f.y_page => b,
                         (Some(f), None) if f.y_page => f.y_tw,
                         (Some(f), None) => b + f.y_tw,
                         _ => b,
@@ -5159,14 +5197,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     }
                                     let para =
                                         &t.rows[*dep_row].cells[*dep_cell].paragraphs[*dep_para];
-                                    Some((para, t.exit_single_tw))
+                                    Some(para)
                                 }
                                 _ => None,
                             })
-                            .map_or(0, |(para, s)| {
-                                para.lines
-                                    .last()
-                                    .map_or(0, |l| exit_lead_tw(&para.line_rule, &l.metrics, s))
+                            .map_or(0, |para| {
+                                para.lines.last().map_or(0, |l| {
+                                    exit_lead_tw(&para.line_rule, &l.metrics, para.lead_single_tw)
+                                })
                             });
                         let row_slack = if declared_box.is_some() || floor_extended {
                             (content_bottom
@@ -5222,7 +5260,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                     let l = &para.lines[*dep_line];
                                     let eff = effective_metrics(&para.line_rule, l);
                                     let lead =
-                                        exit_lead_tw(&para.line_rule, &eff, t.exit_single_tw);
+                                        exit_lead_tw(&para.line_rule, &eff, para.lead_single_tw);
                                     let after = if *dep_line + 1 == para.lines.len() {
                                         para.spacing_after_tw.max(0)
                                     } else {

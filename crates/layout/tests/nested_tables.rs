@@ -124,6 +124,7 @@ fn nested_line() -> LineFlow {
 /// One cell paragraph: single rule, no spacing, no border.
 fn cell_para(lines: Vec<LineFlow>) -> CellParagraphFlow {
     CellParagraphFlow {
+        lead_single_tw: 240,
         note_flows: Vec::new(),
         ink_exceed_tw: 0,
         line_rule: single(),
@@ -166,7 +167,6 @@ fn nested_row(count: usize) -> TableRowFlow {
 fn nested_table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,
@@ -223,7 +223,6 @@ fn host_row(cells: Vec<TableCellFlow>) -> TableRowFlow {
 fn host_table(rows: Vec<TableRowFlow>) -> TableFlow {
     TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,
@@ -551,7 +550,6 @@ fn a_doubly_nested_exit_stacks_the_whole_pile() {
     };
     let middle = TableFlow {
         floating_y_tw: None,
-        exit_single_tw: 240,
         top_float: None,
         section: 0,
         border_bottom_tw: 10,

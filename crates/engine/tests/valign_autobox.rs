@@ -159,9 +159,11 @@ fn baseline_of(lines: &[(String, i32)], needle: &str) -> i32 {
 #[test]
 fn vmerge_center_autoline_reads_the_full_box() {
     // The QQ law (adjudicated, `TMP\g3\vmergefix\` sonda7 P2): three
-    // auto-480 rows (interior rows 480 = single 240 + full extra 240
-    // under the row-height seat's law, the last row 516 = 240 + the
-    // S-lead 276), the one-line auto-480 host's stack reads 240 + the
+    // auto-480 rows at single 240 + the S-lead 276 = 516 each (G3
+    // L-TBLROW-STACK: the row-height seat joins the S lead - the
+    // sonda7-measured LibreOffice region 1548, the pre-law pin read
+    // the interior rows at the full extra 480), the one-line
+    // auto-480 host's stack reads 240 + the
     // S-lead 276 = 516 -> offset (1476 - 516) / 2 = 480: the label's
     // baseline equals the MIDDLE row's plain baseline. The merged
     // tree's double addition (the vmerge full-box term on top of the
@@ -175,8 +177,9 @@ fn vmerge_center_autoline_reads_the_full_box() {
     let sc = baseline_of(&lines, "sc");
     assert_eq!(
         sc - sb,
-        480,
-        "the auto-480 plain rows pitch a full box: sb {sb} sc {sc}"
+        516,
+        "the auto-480 plain rows pitch single + S (L-TBLROW-STACK): \
+          sb {sb} sc {sc}"
     );
     assert_eq!(
         cat, sb,
