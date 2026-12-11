@@ -217,6 +217,25 @@ pub fn glyph_width_units(advance_units: i32, units_per_em: u16) -> u16 {
     width.clamp(0, i64::from(u16::MAX)) as u16
 }
 
+/// The `/W` entry of one glyph (L-WDECL, lotto 20, verbale
+/// `TMP\g3\diag-c10\verbale.md` legge 4): the NATURAL hmtx advance
+/// scaled by the units-per-em with the T22g floor - the same width
+/// the embedded subset program declares in its own hmtx table. The
+/// shaped advance the walk measured carries the kern/GPOS pair
+/// adjustment of one particular occurrence; with first-write-wins
+/// it poisoned the entry for the whole document, the renderer
+/// computed the word boxes from the wrong width and the phantom
+/// gap split words in the text channel (L4-131 '(VR)': /W 'V' 611
+/// vs hmtx 722, the TNR pair V+a = -227). The shaped advance stays
+/// the fallback for a glyph id the face table cannot resolve.
+fn w_entry(faces: &[FontFace], font: usize, id: u16, shaped_units: i32, units_per_em: u16) -> u16 {
+    let natural = faces
+        .get(font)
+        .and_then(|face| face.glyph_advance_units(id))
+        .map_or(shaped_units, i32::from);
+    glyph_width_units(natural, units_per_em)
+}
+
 /// The fixed producer string (I-07 Q4): the product name and
 /// version, deterministic per build. Engine-internal since T13.
 pub(crate) fn producer() -> String {
@@ -10624,9 +10643,10 @@ impl FontTable {
     /// glyph always carries the same font data).
     fn note(&mut self, font: usize, id: u16, cluster: &str, advance_units: i32, units_per_em: u16) {
         self.builders[font].note(id, cluster);
+        let faces = &self.faces;
         self.widths[font]
             .entry(id)
-            .or_insert_with(|| glyph_width_units(advance_units, units_per_em));
+            .or_insert_with(|| w_entry(faces, font, id, advance_units, units_per_em));
     }
 
     /// Notes only the natural width (T22g): the glyph of a
@@ -10634,9 +10654,10 @@ impl FontTable {
     /// ActualText span owns its extraction, so the CMap leaves the
     /// cid unmapped like the golden master's.
     fn note_width(&mut self, font: usize, id: u16, advance_units: i32, units_per_em: u16) {
+        let faces = &self.faces;
         self.widths[font]
             .entry(id)
-            .or_insert_with(|| glyph_width_units(advance_units, units_per_em));
+            .or_insert_with(|| w_entry(faces, font, id, advance_units, units_per_em));
     }
 
     /// Finishes the render fonts with their Unicode maps and their
