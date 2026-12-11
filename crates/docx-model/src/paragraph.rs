@@ -75,8 +75,12 @@ pub struct ParagraphProps {
     /// Indentation, including hanging/first-line (R-05).
     pub indent: Option<Indent>,
     /// `w:contextualSpacing`: no spacing between same-style
-    /// paragraphs.
-    pub contextual_spacing: bool,
+    /// paragraphs. G3 (law L-CTX-BEFORE, batch 16, `TMP\g3\
+    /// consentement\verbale.md` law D1, the L-PBB-DIRECT pattern):
+    /// an explicit off is a VALUE - `Some(false)` direct suppresses
+    /// a style-declared on; `None` (absent) inherits the chain. The
+    /// engine normalizes the merged flag (`unwrap_or(false)`).
+    pub contextual_spacing: Option<bool>,
     /// Force the paragraph onto a new page. `None` = inherit from
     /// the style chain; `Some(false)` is the explicit OFF Word
     /// writes on the first part after the document start (G3 batch

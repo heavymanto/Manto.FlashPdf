@@ -175,13 +175,18 @@ impl CascadeParagraph {
                 }),
                 (direct, chain) => direct.or(chain),
             },
-            // The three remaining plain flags conflate "absent"
+            // The two remaining plain flags conflate "absent"
             // with "off" in the vocabulary (I-02): the direct
             // parser cannot tell them apart, so the merge is an OR
             // - a declaration on at any level stays on. Declared
             // limitation, recorded in the T08 report.
-            contextual_spacing: self.contextual_spacing.unwrap_or(false)
-                || direct.contextual_spacing,
+            // G3 (law L-CTX-BEFORE, batch 16, `TMP\g3\consentement\
+            // verbale.md` law D1, the L-PBB-DIRECT pattern):
+            // `w:contextualSpacing` left that group - the direct
+            // declaration is a VALUE, it wins wholesale (an
+            // explicit off suppressing a style-declared on, the
+            // L5-178 [89]/[91] shape; absent inherits the chain).
+            contextual_spacing: direct.contextual_spacing.or(self.contextual_spacing),
             // G3 (law L-PBB-DIRECT, `TMP\g3\diag-c8\verbale.md`
             // par. 1): `w:pageBreakBefore` is a VALUE - the direct
             // declaration wins wholesale, an explicit off

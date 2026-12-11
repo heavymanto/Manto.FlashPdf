@@ -387,7 +387,7 @@ fn parse_ppr(
                         scanner.skip_content(empty)?;
                     }
                     "w:contextualSpacing" => {
-                        props.props.contextual_spacing = on_off(scanner, &element)?;
+                        props.props.contextual_spacing = Some(on_off(scanner, &element)?);
                         scanner.skip_content(empty)?;
                     }
                     "w:pageBreakBefore" => {

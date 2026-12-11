@@ -51,7 +51,7 @@ fn paragraph_carries_style_props_and_tabs() {
                 first_line: Some(Twips::new(360)),
                 hanging: None,
             }),
-            contextual_spacing: false,
+            contextual_spacing: None,
             mark_revision: false,
             page_break_before: Some(true),
             keep_with_next: true,
@@ -86,7 +86,7 @@ fn paragraph_carries_style_props_and_tabs() {
     assert_eq!(props.page_break_before, Some(true));
     assert!(props.keep_with_next);
     assert!(props.keep_lines);
-    assert!(!props.contextual_spacing);
+    assert_eq!(props.contextual_spacing, None);
     assert_eq!(props.widow_control, Some(false));
     assert_eq!(props.numbering.as_ref().unwrap().num_id, 3);
     assert_eq!(props.numbering.as_ref().unwrap().level, 1);

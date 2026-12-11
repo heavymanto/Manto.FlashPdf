@@ -78,7 +78,7 @@ fn f01_title_resolves_the_full_cascade() {
     let props = styles.resolve_paragraph(paragraph(&document, 0));
     assert_eq!(props.spacing_after, Some(Twips::new(300)));
     assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.0)));
-    assert!(props.contextual_spacing);
+    assert_eq!(props.contextual_spacing, Some(true));
     assert!(!props.keep_with_next);
     assert_eq!(props.numbering, None);
     assert!(props.tabs.is_empty());
@@ -108,7 +108,7 @@ fn f01_body_resolves_doc_defaults() {
         let props = styles.resolve_paragraph(paragraph(&document, index));
         assert_eq!(props.spacing_after, Some(Twips::new(200)));
         assert_eq!(props.line_spacing, Some(LineSpacing::Multiple(1.15)));
-        assert!(!props.contextual_spacing);
+        assert_eq!(props.contextual_spacing, None);
         let run = styles.resolve_run(
             paragraph(&document, index),
             &paragraph(&document, index).runs[0],

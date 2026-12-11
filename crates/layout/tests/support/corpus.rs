@@ -267,7 +267,7 @@ pub fn compose_document(
                 line_rule: line_rule(resolved.line_spacing),
                 keep_with_next: resolved.keep_with_next,
                 keep_lines: resolved.keep_lines,
-                contextual_spacing: resolved.contextual_spacing,
+                contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
                 style_key,
                 num_id: styles.effective_num_id(&resolved),
                 widow_control: resolved.widow_control.unwrap_or(true), // R-12 D5 default on

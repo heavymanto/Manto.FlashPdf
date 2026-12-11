@@ -3973,7 +3973,7 @@ pub(crate) fn compose_document(
                     line_rule: line_rule(resolved.line_spacing),
                     keep_with_next: resolved.keep_with_next,
                     keep_lines: resolved.keep_lines,
-                    contextual_spacing: resolved.contextual_spacing,
+                    contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
                     style_key,
                     num_id: styles.effective_num_id(&resolved),
                     // ERRATA L-LISTSPACING + L-AUTOSPACE: the
@@ -4002,7 +4002,7 @@ pub(crate) fn compose_document(
                     line_rule: line_rule(resolved.line_spacing),
                     keep_with_next: resolved.keep_with_next,
                     keep_lines: resolved.keep_lines,
-                    contextual_spacing: resolved.contextual_spacing,
+                    contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
                     style_key,
                     num_id: styles.effective_num_id(&resolved),
                     // ERRATA L-LISTSPACING + L-AUTOSPACE: the
@@ -5285,7 +5285,7 @@ fn compose_note_flow(
             // areas is not fed (T21b places the
             // stack as one flow; zero exposure
             // in the census, declared gap)
-            contextual_spacing: resolved.contextual_spacing,
+            contextual_spacing: resolved.contextual_spacing.unwrap_or(false),
             style_key,
             // The note areas place as one flow (T21b) and carry no
             // numbering markers (declared lacuna): no list identity.
