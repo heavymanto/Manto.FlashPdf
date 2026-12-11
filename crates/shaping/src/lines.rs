@@ -893,6 +893,19 @@ impl ShapedText {
     /// par. 4.2/4.4). T30c: a whitespace-only run rides the box -
     /// the max reads the runs with text; a line of exempt runs only
     /// falls back to them (never the negative-infinity seeds).
+    /// L-SPACETAB-ROOM (G3, lotto 17, falsified 11 Dec 2026): the
+    /// fallback is a KNOWN divergence from the golden master - a
+    /// tab post of ONLY big spaces takes the spaces' own box here,
+    /// while LibreOffice keeps the plain body box (probe matrix 7,
+    /// `TMP\g3\spacetab\`: LO 13.5 pt vs MC 16.2 pt on a sz-44
+    /// tab+space coda). Zero carriers in the whole park (census
+    /// `census_fallback.py`, cert/laundered/G3 all 0) and the
+    /// faithful fix needs the body font here, which the shaper
+    /// does not know - declared lacuna, pinned by the guard test.
+    /// The law itself (a big tab+space run raising the box) only
+    /// fires in LibreOffice when the neighbouring runs sit inside
+    /// `w:sdt` content controls (the wrapper blocks the blank
+    /// merge) - see the verbale for the L-SDT-ROOM successor.
     /// MODE-15: `compressed` marks the overfull admission through
     /// the justified-compression budget.
     fn line(&self, start: usize, end: usize, kind: BreakKind, compressed: bool) -> Line {

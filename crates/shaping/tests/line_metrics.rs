@@ -174,7 +174,15 @@ fn a_whitespace_only_run_contributes_no_line_metrics() {
 fn an_all_whitespace_line_keeps_its_metrics() {
     // The guard of the law above: a line made ONLY of whitespace
     // runs still carries metrics (the fallback pass) - never the
-    // negative-infinity seeds.
+    // negative-infinity seeds. L-SPACETAB-ROOM errata (G3, lotto
+    // 17, measured 11 Dec 2026): this fallback is NOT the golden
+    // master's law - LibreOffice keeps the plain body box on a
+    // tab post of only big spaces (probe matrix 7,
+    // `TMP\g3\spacetab\`: LO 13.5 pt vs MC 16.2 pt). Zero park
+    // carriers (census_fallback.py, all three corpora 0), so the
+    // divergence stays pinned as-is: a declared lacuna, not a law.
+    // The faithful fix needs the body font at this seat, which the
+    // shaper does not know.
     let spec = FaceSpec::new().with_glyph(' ', 50);
     let space = ShapeRun {
         text: "  ".to_string(),
