@@ -261,6 +261,9 @@ fn table_in_multicolumn_section_threads_in_the_current_column() {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000],
+        // L-ENTRY-BT flip: the single row's bt 10 (the `rows` expr
+        // moves `cell_para`, so the derived form cannot clone it).
+        entry_bt_tw: 10,
         rows: vec![TableRowFlow {
             cells: vec![TableCellFlow {
                 paragraphs: vec![cell_para],

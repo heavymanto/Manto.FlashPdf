@@ -126,6 +126,9 @@ fn table(rule: LineRule, lead: i32) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![6000],
+        // L-ENTRY-BT flip: the single row's bt (the `rows` expr is a
+        // construction, so the derived form cannot clone it).
+        entry_bt_tw: row(rule, lead).border_top_tw,
         rows: vec![row(rule, lead)],
         nested: None,
     }

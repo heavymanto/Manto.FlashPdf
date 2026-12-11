@@ -76,6 +76,31 @@ pub struct TableFlow {
     /// `None` on every in-flow and nested table. G3 L-PGFLOAT: the
     /// struct carries the anchor frames the offsets read.
     pub top_float: Option<TopFloat>,
+    /// The top filetto the table's OPENING row consumes (G3 law
+    /// L-ENTRY-BT, `TMP\g3\wt-entrybt\` - the `wt-vline-anchor`
+    /// discovery refined by the p5/p6 probes): the row-0 cells'
+    /// effective top max - a declared cell top pushes its own
+    /// thickness (a `nil` declaration pushes nothing), an ABSENT
+    /// cell top inherits the table's top side and pushes THAT. The
+    /// table-side top border alone never consumes vertical room in
+    /// LibreOffice (the p1 sweep: cells nil, top sz 0..32, the LO
+    /// row and the following paragraph never move; the p6c razor:
+    /// cells sz-8 under a table-side sz-32 push 1 pt in LO - the
+    /// cells' own - while the aggregate read 4 pt). The content
+    /// anchor, the declared box and the vAlign centering of the
+    /// table's GENUINE opening read THIS term; the interior rows
+    /// keep the boundary `border_top_tw` (the p2 sweep: the insideH
+    /// anchor is identical in both engines), and the reopened
+    /// fragments / resumed row-0 splits / repeated header copies
+    /// keep the aggregate too (declared lacunae - unmeasured, zero
+    /// census instances). The render is unchanged: the drawn
+    /// filetto stays the aggregate. Fed by the engine from the
+    /// row-0 cells' resolved tops; equals `border_top_tw` of row 0
+    /// whenever a row-0 cell is absent or declares at least the
+    /// table side (the whole certified corpus, the laundered
+    /// campaign and the DOCK-ADV acts - the census
+    /// `TMP\g3\wt-entrybt\census-run-raw.txt`).
+    pub entry_bt_tw: i32,
 }
 
 /// The TOP-LEVEL floating offsets and their anchor frames (T28x-f

@@ -462,6 +462,7 @@ fn compose_table(
         // every corpus cell resolves auto <= 240, so the exit
         // lead is 0 whatever S reads (census 0/128).
         grid: table.grid.iter().map(|tw| tw.get()).collect(),
+        entry_bt_tw: (rows).first().map(|r| r.border_top_tw).unwrap_or(0),
         rows,
         nested: None,
     })

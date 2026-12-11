@@ -559,6 +559,10 @@ fn table(count: usize) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        // L-ENTRY-BT flip: every generated row carries bt 10 (the
+        // `rows` expr is a closure collection, so the derived form
+        // cannot clone it).
+        entry_bt_tw: 10,
         rows: (0..count)
             .map(|_| TableRowFlow {
                 cells: vec![TableCellFlow {

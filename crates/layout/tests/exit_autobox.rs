@@ -139,6 +139,9 @@ fn table(cells: Vec<TableCellFlow>) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        // L-ENTRY-BT flip: the single row's bt 10 (the `rows` expr
+        // moves `cells`, so the derived form cannot clone it).
+        entry_bt_tw: 10,
         rows: vec![row(cells)],
         nested: None,
     }

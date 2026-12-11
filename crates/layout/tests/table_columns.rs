@@ -117,6 +117,8 @@ fn table(rows: usize) -> TableFlow {
         border_bottom_tw: 10,
         left_offset_tw: -108,
         grid: vec![3000, 3000],
+        // L-ENTRY-BT flip: every text row carries bt 10.
+        entry_bt_tw: 10,
         rows: (0..rows).map(|_| text_row()).collect(),
         nested: None,
     }

@@ -7937,6 +7937,22 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
     // T28x-f: the top-level floating offsets travel to the layout
     // (laws TF1/TF2).
     let top_float = composed.top_float;
+    // G3 (law L-ENTRY-BT): the opening anchor's filetto - the row-0
+    // cells' effective top max (a declared side verbatim, an absent
+    // side inherits the table top); the table-side top alone never
+    // consumes vertical room in LibreOffice, so it stays out of
+    // this term whenever every row-0 cell declares below it.
+    let entry_bt_tw = composed
+        .rows
+        .first()
+        .map(|row| {
+            row.cells
+                .iter()
+                .map(|cell| side_border_tw(&cell.borders.top))
+                .max()
+                .unwrap_or(0)
+        })
+        .unwrap_or(0);
     // T28k law L6: the row margins aggregate per row (filled by
     // `compose_table`, which sees the model-side declarations).
     let _margins = composed.resolution.cell_margins;
@@ -7947,6 +7963,7 @@ fn table_flow(composed: &ComposedTable) -> TableFlow {
         grid: composed.grid.iter().map(|tw| tw.get()).collect(),
         floating_y_tw,
         top_float,
+        entry_bt_tw,
         rows: composed
             .rows
             .iter()

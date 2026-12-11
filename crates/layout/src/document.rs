@@ -2417,7 +2417,15 @@ fn place_nested_rows(
     for (ri, _) in table.rows.iter().enumerate() {
         // T28j law L2: the row's own top filetto; law L5: the
         // content anchor sits one top margin below it.
-        let bt = row_bt(table, ri);
+        // G3 (law L-ENTRY-BT): the nested table's OPENING row
+        // anchors on the cells' effective top max (the mirror of
+        // the top-level opening law; the T28k floaters' filets come
+        // from the cells, so the acts read entry == own there -
+        // the census).
+        let bt = match e_prev {
+            Some(_) => row_bt(table, ri),
+            None => table.entry_bt_tw,
+        };
         let b = match e_prev {
             Some(e) => e,
             None => boundary,
@@ -4735,8 +4743,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         && let Some((region_top, region_bottom)) = active_barrier
                         && b < region_bottom
                         && {
+                            // G3 (law L-ENTRY-BT): the clamp probe
+                            // mirrors the opening anchor - the cells'
+                            // effective top max, not the boundary
+                            // aggregate (this branch only ever runs
+                            // on a genuine opening: `!table_started`
+                            // and `e_prev` none keep the fragments
+                            // and the header copies out).
                             let probe_top =
-                                b + row_bt(table, active) + table.rows[active].margin_top_tw;
+                                b + table.entry_bt_tw + table.rows[active].margin_top_tw;
                             let dry = place_row_lines(
                                 &doc.tables,
                                 ti,
@@ -4756,7 +4771,24 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // T28j law L2: the row's own top filetto (row 0
                     // reads the `top` border, a repeated header
                     // copy keeps its model row's value).
-                    let bt = row_bt(table, active);
+                    // G3 (law L-ENTRY-BT): the table's GENUINE
+                    // opening (row 0, fresh, no fragment, no header
+                    // copy) anchors on the CELLS' effective top max
+                    // instead - the table-side top border alone
+                    // never consumes vertical room in LibreOffice
+                    // (the p1/p6 probes: only the cells push, an
+                    // absent cell inheriting the side included).
+                    // The reopened fragments, the resumed row-0
+                    // splits and the repeated header copies keep the
+                    // boundary aggregate (declared lacunae -
+                    // unmeasured, zero instances in the census).
+                    let entry_open =
+                        active == 0 && !table_started && resume.is_none() && !header_copy;
+                    let bt = if entry_open {
+                        table.entry_bt_tw
+                    } else {
+                        row_bt(table, active)
+                    };
                     let content_top = b + bt + table.rows[active].margin_top_tw;
 
                     let (_, area_bottom) =
@@ -4868,16 +4900,20 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // a fresh page places the box regardless (the
                     // progress rule). L-EMPTYROW-H: the box's top
                     // term is the row's OWN filetto, not the
-                    // boundary `bt`.
+                    // boundary `bt`. G3 (law L-ENTRY-BT): the
+                    // GENUINE opening's box reads the cells'
+                    // effective top max (the p3 probe: the LO box
+                    // bottom stayed fixed for top sz 0..32 under
+                    // atLeast 500) - coherent with the entry anchor,
+                    // so the vAlign centering subtraction below uses
+                    // the same term.
+                    let box_own_bt = if entry_open {
+                        table.entry_bt_tw
+                    } else {
+                        table.rows[active].own_border_top_tw
+                    };
                     let declared_box = if resume.is_none() || header_copy {
-                        declared_box_tw(
-                            &doc.tables,
-                            ti,
-                            active,
-                            left_tw,
-                            content_top,
-                            table.rows[active].own_border_top_tw,
-                        )
+                        declared_box_tw(&doc.tables, ti, active, left_tw, content_top, box_own_bt)
                     } else {
                         None
                     };
@@ -5126,10 +5162,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // arithmetic coherence with the box; the
                         // nil-top vAlign variant sits at the
                         // sonda's noise floor, declared lacuna).
+                        // G3 (law L-ENTRY-BT): the subtraction uses
+                        // the box's own top term (`box_own_bt`) -
+                        // the entry at a genuine opening (the p4
+                        // probe: the LO centered row stayed fixed
+                        // for top sz 8 vs nil).
                         let centering_box = match declared_box {
                             Some(box_h) => {
                                 box_h
-                                    - table.rows[active].own_border_top_tw
+                                    - box_own_bt
                                     - table.rows[active].margin_top_tw
                                     - table.rows[active].margin_bottom_tw
                             }
