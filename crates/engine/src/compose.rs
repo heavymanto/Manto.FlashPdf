@@ -3081,6 +3081,47 @@ pub(crate) fn compose_document(
                     })
                     .collect();
             }
+            // L-TAB-BEHIND (G3 lotto 23, probes `TMP\g3\tabbehind\`):
+            // the paragraph's own left indent carries an IMPLICIT left
+            // stop - the closing of the tab_stops.rs lacuna. The
+            // measured law (LO 26.8.3.1, black-box): the tab targets
+            // the NEAREST stop ahead of the pen among the declared
+            // stops and this implicit one; it MASKS the default grid
+            // below itself (a pen at 504 goes to the indent 2000,
+            // never to the grid stop 709) while a pen PAST it falls
+            // through to the grid (probe3 Zd - never a zero collapse,
+            // never a one-space advance); it PREEMPTS a fitting right
+            // leader stop (the TOC1 golden '1. USING', no dots) and
+            // SERVES when the right post would not fit before its
+            // stop (probe2 r4 - the '4.FORMATTING' face we glued at
+            // the pen). The carriers: L1-008 (the golden 'Sediment'
+            // at the hanging 851, we took the grid 720), the L6-233
+            // TOC1/TOC2 entries (the golden titles at the style
+            // `w:ind left`, we took the declared/leader stops). Only
+            // the tab path reads it: a center-stops paragraph keeps
+            // the space mirror (the T18c control), and the cells keep
+            // their own mirror (a declared lacuna, unchanged).
+            if has_tabs
+                && thread.left_tw > 0
+                && (!right_stops.is_empty() || !left_stops.is_empty())
+            {
+                let implicit = TabStop {
+                    position: Twips::new(thread.left_tw),
+                    alignment: TabAlignment::Left,
+                    leader: None,
+                };
+                if resolved.tabs.is_empty() {
+                    // Grid case: the implicit stop masks every default
+                    // stop below itself (probe1 Xa).
+                    left_stops.retain(|stop| stop.position.get() > thread.left_tw);
+                    left_stops.insert(0, implicit);
+                } else {
+                    // Declared case: nearest-candidate (probe1 Xg/Xi -
+                    // a declared stop below the indent wins, the
+                    // indent wins over a declared stop beyond it).
+                    left_stops.push(implicit);
+                }
+            }
             // T30e: the tabs_flow flag of the segmentation - the
             // paragraph that takes the tab path keeps its inline
             // images in the chunks (the signature shape).
