@@ -4579,6 +4579,50 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         (Some(f), None) => b + f.y_tw,
                         _ => b,
                     };
+                    // G3 (law L-TXBX-FOOTPRINT, lotto 18, verbale
+                    // `TMP\g3\wt-txbxfp\verbale-passo0.md`): a table
+                    // whose OPENING row would cross an active
+                    // topAndBottom barrier region moves WHOLE below
+                    // the region bottom - LibreOffice pushes the
+                    // entire table (the T2/T3 probes: a table
+                    // starting inside the region or crossing its top
+                    // lands below the bottom with its natural
+                    // leading, no row split, no row-by-row push).
+                    // The clamp reads the row's natural box from the
+                    // T28c dry run at an unlimited bottom; the
+                    // deeper mid-table crossing (the T4 probe, first
+                    // row above the region) is a declared lacuna -
+                    // zero standalone instances in the park. The
+                    // fresh-page and column-continuation openings
+                    // stay out (a stale barrier never crosses a page
+                    // break, the L-W5 lacuna; a floating table's
+                    // opening is the T28x-f territory, unmeasured
+                    // against a barrier).
+                    let b = if e_prev.is_none()
+                        && top_float.is_none()
+                        && !table_started
+                        && last.is_some()
+                        && let Some((region_top, region_bottom)) = active_barrier
+                        && b < region_bottom
+                        && {
+                            let probe_top =
+                                b + row_bt(table, active) + table.rows[active].margin_top_tw;
+                            let dry = place_row_lines(
+                                &doc.tables,
+                                ti,
+                                active,
+                                left_tw,
+                                probe_top,
+                                i32::MAX,
+                                true,
+                                &[],
+                            );
+                            dry.content_bottom + table.rows[active].margin_bottom_tw > region_top
+                        } {
+                        region_bottom
+                    } else {
+                        b
+                    };
                     // T28j law L2: the row's own top filetto (row 0
                     // reads the `top` border, a repeated header
                     // copy keeps its model row's value).

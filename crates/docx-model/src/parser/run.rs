@@ -1496,6 +1496,31 @@ fn parse_pict(
                         // parsed at all.
                         parse_txbx_content(scanner, context, &mut frames)?;
                     }
+                    // G3 (law L-TXBX-FOOTPRINT, lotto 18, verbale
+                    // `TMP\g3\wt-txbxfp\verbale-passo0.md`): the VML
+                    // wrap element. Only `topAndBottom` parses - the
+                    // element WINS over the style's `mso-wrap-style`
+                    // keyword (the W1 probe: a square style under a
+                    // topAndBottom element renders the barrier) and
+                    // feeds the N2-1 barrier machine through the
+                    // shape's position, the L-WPS3 twin (the VML
+                    // half was the missing leg - the L5-200 overlap).
+                    // Every other type stays skipped: the square
+                    // side-wrap is the IMGWRAP family's territory
+                    // (the declared boundary) and the VML wrap
+                    // distances are 0 on every censused instance
+                    // (the D1 law measured, parse deferred).
+                    "w10:wrap" => {
+                        let wrap_type = scanner.attribute(element, "type")?;
+                        if wrap_type.as_deref() == Some("topAndBottom")
+                            && let Some(VmlFrame::Shape(shape)) = frames.last_mut()
+                        {
+                            shape.position.wrap = AnchorWrap::TopAndBottom;
+                        } else {
+                            context.note_skipped("w10:wrap");
+                        }
+                        scanner.skip_content(element_empty)?;
+                    }
                     name => {
                         context.note_skipped(name);
                         scanner.skip_content(element_empty)?;
