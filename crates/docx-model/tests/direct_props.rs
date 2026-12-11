@@ -177,6 +177,30 @@ fn paragraph_page_break_before_on_and_absent() {
 }
 
 #[test]
+fn paragraph_contextual_spacing_explicit_off_is_a_value() {
+    // L-CTX-BEFORE (G3 batch 16, `TMP\g3\consentement\verbale.md`
+    // law D1, the L-PBB-DIRECT pattern): an explicit off is a
+    // value, distinct from absence - the direct `w:val="0"` the
+    // Consentement form writes on the ListParagraph paragraphs
+    // [89]/[91] must survive the vocabulary to switch the resolved
+    // flag off under a style-declared on. A plain `bool` flattens
+    // it into "absent" and the cascade's OR merge lets the style's
+    // on win (mutC-MC byte-identical, `mut\mut-report.txt`).
+    let document = parse_body(r#"<w:p><w:pPr><w:contextualSpacing w:val="0"/></w:pPr></w:p>"#);
+    assert_eq!(paragraph(&document, 0).props.contextual_spacing, Some(false));
+}
+
+#[test]
+fn paragraph_contextual_spacing_on_and_absent() {
+    // Pins of the vocabulary's other two states (the `w:widowControl`
+    // contract, R-01 par. 4.5).
+    let on = parse_body(r#"<w:p><w:pPr><w:contextualSpacing/></w:pPr></w:p>"#);
+    assert_eq!(paragraph(&on, 0).props.contextual_spacing, Some(true));
+    let absent = parse_body(r#"<w:p/>"#);
+    assert_eq!(paragraph(&absent, 0).props.contextual_spacing, None);
+}
+
+#[test]
 fn paragraph_autospacing_attributes() {
     // ERRATA L-LISTSPACING (`TMP\g3\lsp-errata\verbale-passo0.md`):
     // the autospacing attributes of `w:spacing` enter the vocabulary
