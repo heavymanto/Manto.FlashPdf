@@ -3055,6 +3055,19 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         .map(Some)
         .chain(std::iter::once(None))
         .collect();
+    // G3 (law L-FINALSECT-EMPTY, `TMP\g3\finalsect\probes.txt`): the
+    // FINAL section - the one the body-level `w:sectPr` defines -
+    // can hold no block at all: the last body block is then the
+    // inline host that ends the previous section. LibreOffice still
+    // gives that empty final section a page of its own (the
+    // r-endbody-fit probe: LO 2 pages where the pre-law engine gave
+    // 1). Only the final section can be block-less - every other
+    // section ends at its own host, which is a block.
+    let last_section = doc.sections.len() - 1;
+    let final_empty = !blocks.iter().any(|block| match block {
+        FlowBlock::Paragraph(pi) => doc.paragraphs[*pi].section == last_section,
+        FlowBlock::Table(ti) => doc.tables[*ti].section == last_section,
+    });
     // T22i (law LN6): the parenthood map of the nested tables - a
     // table reached only through a host cell's walk parents to the
     // table whose cell blocks reference it. Validation (T22b)
@@ -3087,6 +3100,11 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
     // mid-page continuous section change.
     let mut page_section = 0usize;
     let mut last: Option<LastUnit> = None;
+    // G3 (law L-FINALSECT-EMPTY): the trailing mark-only host that
+    // stays on a page WITH content counts as the final section's
+    // continuation - a continuous final section never opens a page
+    // behind it (the B1 probe).
+    let mut trailing_mark_continued = false;
     // R-04 D5: `before` applies exactly once, at the document
     // start - never again, not even when a paragraph restarts
     // from the top of a fresh page.
@@ -3192,6 +3210,15 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             FlowBlock::Paragraph(pi) => {
                 let mut li = resume_line;
                 resume_line = 0;
+                // G3 (law L-FINALSECT-EMPTY): per-entry state for the
+                // final-section claim and the hard-break adjacency
+                // (fresh on every entry, retreat re-entries included).
+                let mut section_boundary_here = false;
+                let mut hard_break_here = false;
+                let trailing_mark_host = bi + 1 == blocks.len()
+                    && final_empty
+                    && doc.paragraphs[pi].lines.len() == 1
+                    && doc.mark_only.contains(&pi);
                 // C3c (G3, law L-TFPUSH): the first content
                 // paragraph after a top-level float anchors below
                 // the float's exit - the barrier replaces the
@@ -3212,6 +3239,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
 
                     // Section change (R-12 D9: nextPage default).
                     if li == 0 && current_section != para.section {
+                        section_boundary_here = true;
                         // N2-4 (laws L-WT1..L-WT5) + L-SECTFIRST: a
                         // section whose own break kind is
                         // `continuous` keeps the flow on the page the
@@ -3273,6 +3301,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // the page; the next one restarts at the text
                     // top, with no step and no `before`.
                     if last_closes_page(last, doc) {
+                        hard_break_here = true;
                         close_page(
                             &mut pages,
                             &mut current,
@@ -3310,6 +3339,44 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         // EXPLICIT boundary.
                         page_section = current_section;
                         last = None;
+                    }
+
+                    // G3 (law L-FINALSECT-EMPTY, rule C): a MARK-ONLY
+                    // host whose line would be the FIRST of the page
+                    // a HARD break just opened never claims the fresh
+                    // page top - LibreOffice absorbs it and the
+                    // follower lands at the page's first position
+                    // (the e2j/e2k probes: QQQ at the fresh top, not
+                    // below a ghost mark step). The trailing host is
+                    // exempt (`next_section` is None): its fresh page
+                    // belongs to the final-section claim below. A
+                    // mark-only paragraph that hosts nothing keeps
+                    // today's placement (the e2h probe).
+                    if hard_break_here
+                        && li == 0
+                        && para.lines.len() == 1
+                        && doc.mark_only.contains(&pi)
+                        && let Some(next) = next_section[bi]
+                        && next != para.section
+                    {
+                        break;
+                    }
+
+                    // G3 (law L-FINALSECT-EMPTY, the claim): when the
+                    // TRAILING mark-only host's line opens the fresh
+                    // page itself (its own retreat, or a hard break
+                    // that just closed the page), that page belongs
+                    // to the FINAL empty section - the break the host
+                    // carries is the section boundary (the A2/E2
+                    // probes: the page count keeps the w-endbody
+                    // parity, only the ownership moves). A section
+                    // boundary that already ran at this block (the
+                    // E3 shape) keeps the page for the intermediate
+                    // section: the final one opens its own behind it.
+                    if li == 0 && trailing_mark_host && current.is_empty() && !section_boundary_here
+                    {
+                        page_section = last_section;
+                        first_page_of_section = true;
                     }
 
                     let line = &para.lines[li];
@@ -3874,6 +3941,14 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         }
                         if !tentative_defers.is_empty() {
                             notes.deferred.extend(tentative_defers);
+                        }
+                        // G3 (law L-FINALSECT-EMPTY): the trailing
+                        // mark that places on a page WITH content
+                        // counts as the final section's continuation
+                        // (the B1 probe: a continuous final section
+                        // never opens a page behind it).
+                        if trailing_mark_host && !current.is_empty() {
+                            trailing_mark_continued = true;
                         }
                         current.push(Placed::Line(PageLine {
                             paragraph: pi,
@@ -5415,6 +5490,45 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
             last = None;
         }
     }
+    // G3 (law L-FINALSECT-EMPTY, rule B): capture the room state of
+    // the page under construction BEFORE the final close - a
+    // continuous final section opens a page only when the flow left
+    // it no room (the E6/E6b probes).
+    let cont_bottom = content_bottom_tw(&last, doc);
+    let cont_phantom = match &last {
+        Some(LastUnit::Para {
+            paragraph, line, ..
+        }) => {
+            let para = &doc.paragraphs[*paragraph];
+            let eff = effective_metrics(&para.line_rule, &para.lines[*line]);
+            ascent_tw(&eff) + descent_tw(&eff)
+        }
+        Some(LastUnit::Cell {
+            table,
+            row,
+            cell,
+            paragraph,
+            line,
+            ..
+        }) => {
+            let cell_para = &doc.tables[*table].rows[*row].cells[*cell].paragraphs[*paragraph];
+            let eff = effective_metrics(&cell_para.line_rule, &cell_para.lines[*line]);
+            ascent_tw(&eff) + descent_tw(&eff)
+        }
+        None => 0,
+    };
+    let cont_area_bottom = if current.is_empty() {
+        None
+    } else {
+        Some(
+            effective_area(
+                &doc.sections[page_section],
+                first_page_of_section,
+                page_number(&pages),
+            )
+            .1,
+        )
+    };
     close_page(
         &mut pages,
         &mut current,
@@ -5424,6 +5538,52 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
         &mut column,
         &mut notes,
     );
+    // G3 (law L-FINALSECT-EMPTY, rule B): every next-page section
+    // owns a page, even when nothing of it ever placed -
+    // LibreOffice materializes the page the section's break opens:
+    // the empty final section behind a trailing host (A1/D2/E1/E3:
+    // LO opens one more page than the flow needs), and the empty
+    // document's single blank page (F2: the pre-law engine emitted a
+    // zero-page PDF). A continuous final section opens one only when
+    // the flow left it no room (E6: the page exactly full opens one,
+    // E6b: a line of room keeps the section on the page) and the
+    // trailing mark that stayed on the page counts as the
+    // continuation (B1).
+    for s in 0..doc.sections.len() {
+        let opens = if s == 0 {
+            pages.is_empty()
+        } else if doc.sections[s].break_kind == docx_model::SectionBreakKind::NextPage {
+            !pages.iter().any(|p| p.section == s)
+        } else {
+            s == last_section
+                && final_empty
+                && !pages.iter().any(|p| p.section == s)
+                && !trailing_mark_continued
+                && match (cont_bottom, cont_area_bottom) {
+                    // A fresh page under construction (or no placed
+                    // unit): the section continues on it.
+                    (_, None) | (None, _) => false,
+                    (Some(bottom_now), Some(area_bottom)) => {
+                        bottom_now + cont_phantom > area_bottom
+                    }
+                }
+        };
+        if opens {
+            pages.push(Page {
+                index: pages.len(),
+                section: s,
+                lines: Vec::new(),
+                rules: Vec::new(),
+                tables: Vec::new(),
+                footnotes: Vec::new(),
+                footnote_separators: Vec::new(),
+                endnotes: Vec::new(),
+                endnote_separator: None,
+                anchored_images: Vec::new(),
+                textboxes: Vec::new(),
+            });
+        }
+    }
     // T22d: assign anchored images to their pages
     assign_anchored_images(&mut pages, doc, &barrier_tops);
     // T22e: assign VML textboxes to their pages

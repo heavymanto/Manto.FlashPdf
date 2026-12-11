@@ -795,9 +795,15 @@ fn line_taller_than_the_page_is_placed_anyway() {
 #[test]
 fn empty_document_produces_no_pages() {
     // I-06 errors section: zero paragraphs is valid and paginates
-    // to zero pages, not an error.
+    // without an error. Re-pin (L-FINALSECT-EMPTY, the F2 probe
+    // `TMP\g3\finalsect\probes2.txt`): LibreOffice renders the empty
+    // document as ONE blank page - the pre-law zero-page output was
+    // an unreadable 308-byte PDF, not parity. The final section owns
+    // its page even when the whole document is that section.
     let pages = run(&document(vec![]));
-    assert!(pages.is_empty());
+    assert_eq!(pages.len(), 1, "the empty document keeps one blank page");
+    assert_eq!(pages[0].section, 0);
+    assert!(pages[0].lines.is_empty());
 }
 
 // --- I-06: global invariants -----------------------------------------------
