@@ -40,7 +40,7 @@
 
 mod support;
 
-use engine::{Engine, EngineOptions, FallbackDecision};
+use engine::{Engine, EngineOptions};
 
 use support::{DocxSpec, FaceSpec, TempDir, docx_bytes, font_config, glyph_id, ttf};
 
