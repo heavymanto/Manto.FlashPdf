@@ -10,11 +10,11 @@
 
 //! L1 of the page-anchored float's bottom fit (G3 law L-ROWFIT-BOTTOM,
 //! passo 0 `TMP\g3\rowfit-bottom\`): a top-level floating table with
-//! `vertAnchor="page"` opens at the page-absolute `tblpY` and its rows
-//! fit against the BODY AREA TRANSLATED to that anchor, not the
-//! ordinary text-area bottom. Measured on the black-box probe matrix
-//! (`step1_matrix.txt` .. `step5_cap.txt`, LO 26.8.3.1 headless, no
-//! LibreOffice source read):
+//! `vertAnchor="page"` opens at the page-absolute `tblpY` and the rows
+//! that would move WHOLE fit against the BODY AREA TRANSLATED to that
+//! anchor, not the ordinary text-area bottom. Measured on the
+//! black-box probe matrix (`step1_matrix.txt` .. `step8b_shape.txt`,
+//! LO 26.8.3.1 headless, no LibreOffice source read):
 //!
 //! - the L2-042 golden keeps four species rows past the 770 pt text
 //!   bottom (last stroke 832.5, next row 850.35) while the paginator
@@ -22,11 +22,25 @@
 //!   section 7 measured;
 //! - the tblpY sweep keeps a CONSTANT row count (the limit translates
 //!   with the anchor: `tblpY + body`, the body being the raw
-//!   margin-to-margin height);
+//!   margin-to-margin height) - both whole-move shapes measured (the
+//!   empty-placement rows of sw2000 AND the declared-box rows of
+//!   sw1900/sw2100);
 //! - the capA/capB asymmetric-margin probes: the limit never passes
 //!   the PHYSICAL page bottom (a `text_top + text_bottom` reading is
 //!   falsified by capA's 42 rows, a footer-margin reading by L2-042's
 //!   832.5 stroke over the 806.6 footer line);
+//! - the knife (the pitch sweep + `step7_strokes.txt`): the row's
+//!   declared box PLUS its own bottom band stays STRICTLY below the
+//!   translated limit (the only reachable knife grid: 320 + 310 x 44
+//!   = body + 10), where the ordinary bottom compares the box alone,
+//!   inclusive (the rowfit_decl pin - two measured knives, two
+//!   compares);
+//! - the L4-141 falsification (the first delivery's regression, hunt
+//!   `l4141_strokes.txt`): a MULTI-LINE row SPLITS at the ordinary
+//!   area bottom (the golden's Greek row, 522.0) even though it
+//!   would fit whole below it - the translated limit is a WHOLE-ROW
+//!   accommodation, the split machinery always reads the ordinary
+//!   bottom;
 //! - a `tblpY` above the text top keeps the ordinary text bottom (the
 //!   P5 probe: 47 rows, cut at 770 - the clamp's lower arm);
 //! - `vertAnchor="margin"`/`"text"` floats keep the ordinary bottom

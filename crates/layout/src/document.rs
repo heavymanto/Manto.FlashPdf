@@ -4930,29 +4930,51 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // note floor stay in force (the `min` below) -
                     // their interaction with a below-margin float is
                     // a declared lacuna (zero census instances).
-                    if let (Some(f), Some(anchor)) = (top_float, y_page_anchor) {
-                        let body_tw = frame.text_bottom_tw - frame.text_top_tw;
-                        let translated = anchor + body_tw;
-                        let capped = translated.min(f.page_height_tw);
-                        // The translated knife (the pitch sweep,
-                        // `step7_strokes.txt`): the row's declared
-                        // box PLUS its own bottom band must stay
-                        // STRICTLY below the translated limit - the
-                        // probe row with `box + band == tblpY + body`
-                        // moves (the only reachable knife grid:
-                        // 320 + 310 x 44 = body + 10), where the
-                        // ordinary bottom compares the box alone,
-                        // inclusive (the rowfit_decl pin - two
-                        // measured knives, two compares). Below the
-                        // area bottom the ordinary law keeps
-                        // governing (the floor arm).
-                        let limit = if capped > area_bottom {
-                            capped - doc.tables[ti].rows[active].border_bottom_tw - 1
-                        } else {
-                            area_bottom
-                        };
-                        fit_bottom = fit_bottom.max(limit);
-                    }
+                    // G3 (law L-ROWFIT-BOTTOM, `TMP\g3\rowfit-bottom\`):
+                    // a PAGE-anchored top-level float's stint that
+                    // opened at the page-absolute `tblpY` carries a
+                    // TRANSLATED whole-row limit: `min(tblpY + body,
+                    // page_height) - own band - 1`, the body read
+                    // from the RAW section margins. The limit serves
+                    // ONLY the rows that would otherwise move WHOLE
+                    // (no line placed against the ordinary bottom -
+                    // the retry below): the L2-042 golden keeps four
+                    // single-line species rows past the 770 pt text
+                    // bottom (last stroke 832.5) while the L4-141
+                    // golden SPLITS its multi-line Greek row AT the
+                    // area bottom (522.0) even though the whole row
+                    // would fit the translated area - the split
+                    // machinery always reads the ordinary bottom, the
+                    // translated knife is a whole-row accommodation.
+                    // The knife itself (the pitch sweep,
+                    // `step7_strokes.txt`): the row's declared box
+                    // PLUS its own bottom band stays STRICTLY below
+                    // the translated limit (the probe row with
+                    // `box + band == tblpY + body` moves - the only
+                    // reachable knife grid: 320 + 310 x 44 = body +
+                    // 10), where the ordinary bottom compares the box
+                    // alone, inclusive (the rowfit_decl pin - two
+                    // measured knives, two compares). Below the area
+                    // bottom there is no extension (the P5 probe);
+                    // `margin`/`text` anchors and continuation
+                    // stints never read it (the P4 probe;
+                    // L-TBLROW-CONT).
+                    let rowfit_ext = match (top_float, y_page_anchor) {
+                        (Some(f), Some(anchor)) => {
+                            let body_tw = frame.text_bottom_tw - frame.text_top_tw;
+                            let capped = (anchor + body_tw).min(f.page_height_tw);
+                            if capped > area_bottom {
+                                Some(
+                                    capped
+                                        - doc.tables[ti].rows[active].border_bottom_tw
+                                        - 1,
+                                )
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
                     if !doc.notes.refs.is_empty() || !cell_flows.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
                         // T31j (law L-NOTECOL): only the current
@@ -5074,6 +5096,73 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         current.len() == column.start || page_only_header,
                         cursor,
                     );
+                    // G3 (law L-ROWFIT-BOTTOM): the whole-row
+                    // RETRY against the translated limit, covering
+                    // BOTH whole-move shapes. A row that placed NO
+                    // line against the ordinary bottom (condition 3)
+                    // re-places against `rowfit_ext` (the L2-042
+                    // species rows, their ink below the text area);
+                    // a row whose lines all placed but whose
+                    // declared box overflows the ordinary bottom
+                    // (condition 4) only re-reads the box test
+                    // against `ext` (the tblpY sweep's last kept
+                    // rows, sw1900/sw2100). In both shapes the row
+                    // STAYS when every line and the box fit inside
+                    // `ext`. A row that placed some line and still
+                    // overflows never retries - its split reads the
+                    // ordinary bottom (the L4-141 Greek row, split
+                    // at the area even though it would fit whole
+                    // below it).
+                    if !header_copy
+                        && !slot_pass
+                        && let Some(ext) = rowfit_ext
+                        && ext > row_fit_bottom
+                    {
+                        let box_fits =
+                            declared_box.is_none_or(|box_h| b + box_h <= ext);
+                        if placement.lines.is_empty() {
+                            let retry = place_row_lines(
+                                &doc.tables,
+                                ti,
+                                active,
+                                left_tw,
+                                content_top,
+                                ext,
+                                current.len() == column.start || page_only_header,
+                                cursor,
+                            );
+                            if box_fits
+                                && retry.remaining.is_empty()
+                                && !retry.trailing_split
+                                && !retry.lines.is_empty()
+                            {
+                                placement = retry;
+                            }
+                        } else if box_fits
+                            && placement.remaining.is_empty()
+                            && !placement.trailing_split
+                            && declared_box
+                                .is_some_and(|box_h| b + box_h > fit_bottom)
+                        {
+                            // The condition-4 shape: the placement is
+                            // already complete - only the box test
+                            // moves to the translated limit.
+                        }
+                        if box_fits
+                            && placement.remaining.is_empty()
+                            && !placement.trailing_split
+                            && !placement.lines.is_empty()
+                        {
+                            // The downstream L-ATSPLIT condition 4
+                            // must not undo the retry: the box fits
+                            // `ext` by the test above, so the
+                            // extended `fit_bottom` (ext + band +
+                            // 1) keeps the whole-move closed.
+                            fit_bottom = fit_bottom.max(
+                                ext + doc.tables[ti].rows[active].border_bottom_tw + 1,
+                            );
+                        }
+                    }
                     // L-ATSPLIT: the row is atomic under cantSplit
                     // or exact; an atLeast row whole-moves only
                     // when everything placed (condition 4) - the
