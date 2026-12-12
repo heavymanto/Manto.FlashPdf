@@ -41,9 +41,11 @@ mod tiff;
 
 use std::path::Path;
 
-use docx_model::{Document, Feature};
+use docx_model::{
+    Block, Document, Feature, FontFamilyClass, FontPitch, Paragraph, Run, RunContent,
+};
 use docx_styles::Styles;
-use fonts::{FontStore, FontStoreConfig};
+use fonts::{FontClass, FontPitchKind, FontStore, FontStoreConfig};
 use layout::paginate;
 use ooxml_pkg::Package;
 use pdf_out::{RenderDocument, render};
@@ -154,6 +156,15 @@ impl Engine {
         let package = Package::open(docx)?;
         let model = docx_model::parse(&package)?;
         let styles = Styles::from_package(&package)?;
+        // G3 L-FONTTABLE (b): the document font context - the
+        // fontTable voices, the theme-reached families and the
+        // style-chain inheritance - installed on THIS thread for the
+        // whole composition (the walk's `store.select` calls inside
+        // `compose` consult it without a signature change; the
+        // guard clears it on drop, panic included). The composition
+        // thread is per-document (L-BIGSTACK), so the rayon batch
+        // never shares it.
+        let _font_context = fonts::set_document_context(font_request_context(&model, &styles));
         let mut walked =
             compose::compose_document(&model, &styles, &self.store, &self.shaper, &package)?;
         let pages = paginate(&walked.layout)?;
@@ -403,3 +414,173 @@ const _: fn() = || {
     fn require_send_sync<T: Send + Sync>() {}
     require_send_sync::<Engine>();
 };
+
+/// The document font context of the structural fontTable law (G3
+/// L-FONTTABLE (b), verbale `TMP\g3\wt-fonttable\verbale.md` §3):
+/// the fontTable voices, the families a theme reference reaches and
+/// the style-chain literal each requested family inherits its class
+/// from. Built once per document from (model, styles) and installed
+/// on the composition thread for the whole compose - the store's
+/// resolution consults it (`fonts::DocumentFontContext`).
+///
+/// The request points of the chain walk: every RUN carrying a
+/// literal ascii family (the paragraph's style chain, inclusive)
+/// and every style DECLARING a literal (the chain below the
+/// declaring style) - the body, the nested tables, the
+/// header/footer parts, the notes, the hyperlink runs, the textbox
+/// blocks and the paragraph-MARK runs; math zones stay out (their
+/// faces resolve through their own law, R-16).
+fn font_request_context(model: &Document, styles: &Styles) -> fonts::DocumentFontContext {
+    // The voices: every fontTable declaration (auto and unknown
+    // read as absent - the law treats them like no voice).
+    let voices: Vec<(String, Option<FontClass>, Option<FontPitchKind>)> = model
+        .font_table
+        .iter()
+        .map(|font| {
+            let class = match font.family {
+                Some(FontFamilyClass::Swiss) => Some(FontClass::Swiss),
+                Some(FontFamilyClass::Roman) => Some(FontClass::Roman),
+                Some(FontFamilyClass::Modern) => Some(FontClass::Modern),
+                Some(FontFamilyClass::Script) => Some(FontClass::Script),
+                Some(FontFamilyClass::Decorative) => Some(FontClass::Decorative),
+                Some(FontFamilyClass::Auto) | None => None,
+            };
+            let pitch = match font.pitch {
+                Some(FontPitch::Default) => Some(FontPitchKind::Default),
+                Some(FontPitch::Fixed) => Some(FontPitchKind::Fixed),
+                Some(FontPitch::Variable) => Some(FontPitchKind::Variable),
+                None => None,
+            };
+            (font.name.clone(), class, pitch)
+        })
+        .collect();
+
+    // The walk: the request points, in document order (the first
+    // request of a family fixes its chain; later ones agree in the
+    // park - a declared approximation on documents that mix chains
+    // for one family).
+    let mut walk = RequestWalk {
+        theme_used: styles.uses_theme_slots(),
+        requests: Vec::new(),
+        seen: std::collections::HashSet::new(),
+    };
+    for section in &model.sections {
+        walk.blocks(&section.body);
+    }
+    for part in model.header_footer_parts.values() {
+        walk.blocks(&part.blocks);
+    }
+    for entry in model.footnotes.iter().chain(model.endnotes.iter()) {
+        for paragraph in &entry.paragraphs {
+            walk.paragraph(paragraph);
+        }
+    }
+    let mut chain_fonts: Vec<(String, Option<String>)> = walk
+        .requests
+        .into_iter()
+        .map(|(family, style_id)| {
+            let chain = styles.chain_font_from(style_id.as_deref());
+            (family, chain)
+        })
+        .collect();
+    // The style-level declarations fill the families no run asks
+    // for directly (the census's style_fams half).
+    for (family, style_id) in styles.declared_ascii_families() {
+        if !chain_fonts.iter().any(|(name, _)| name == &family) {
+            chain_fonts.push((family, styles.chain_font_below(&style_id)));
+        }
+    }
+
+    // The theme set: the theme's latin families when the document
+    // uses theme references at all (docDefaults, any style, or any
+    // run of the walk).
+    let theme_families: Vec<String> = if walk.theme_used {
+        styles
+            .theme_latin_families()
+            .0
+            .into_iter()
+            .chain(styles.theme_latin_families().1)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    fonts::DocumentFontContext::new(voices, theme_families, chain_fonts)
+}
+
+/// The accumulating walk of the font request points.
+struct RequestWalk {
+    /// Whether any theme reference was met (docDefaults and styles
+    /// are `Styles::uses_theme_slots`; this half is the runs').
+    theme_used: bool,
+    /// (family, the paragraph style id of the request point) in
+    /// document order, first request per family.
+    requests: Vec<(String, Option<String>)>,
+    /// The families already requested (folded).
+    seen: std::collections::HashSet<String>,
+}
+
+impl RequestWalk {
+    fn blocks(&mut self, blocks: &[Block]) {
+        for block in blocks {
+            match block {
+                Block::Paragraph(paragraph) => self.paragraph(paragraph),
+                Block::Table(table) => {
+                    for row in &table.rows {
+                        for cell in &row.cells {
+                            self.blocks(&cell.content);
+                        }
+                    }
+                }
+                // The enum is non-exhaustive by design (I-02): any
+                // future block kind walks in when it carries runs.
+                _ => {}
+            }
+        }
+    }
+
+    fn paragraph(&mut self, paragraph: &Paragraph) {
+        // The paragraph-MARK run is a request point too (the
+        // pilcrow of an empty paragraph resolves through it).
+        if let Some(mark) = &paragraph.mark {
+            self.run(mark, paragraph);
+        }
+        for run in &paragraph.runs {
+            self.run(run, paragraph);
+        }
+    }
+
+    fn run(&mut self, run: &Run, paragraph: &Paragraph) {
+        // Any theme reference of the ascii slot marks the theme as
+        // used (the set itself stays the latin families).
+        if run.props.font_theme.is_some() {
+            self.theme_used = true;
+        }
+        if let Some(family) = run
+            .props
+            .font_family
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            && self.seen.insert(family.trim().to_lowercase())
+        {
+            self.requests
+                .push((family.to_string(), paragraph.style_id.clone()));
+        }
+        for content in &run.content {
+            match content {
+                RunContent::Hyperlink(hyperlink) => {
+                    for inner in &hyperlink.runs {
+                        self.run(inner, paragraph);
+                    }
+                }
+                RunContent::Textbox(textbox) => self.blocks(&textbox.blocks),
+                // Math zones resolve their faces through their own
+                // law (R-16); images, breaks and fields carry no
+                // family.
+                _ => {}
+            }
+        }
+    }
+}

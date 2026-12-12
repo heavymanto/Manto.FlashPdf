@@ -34,6 +34,7 @@
 mod document;
 mod error;
 mod extract;
+mod fonttable;
 mod image;
 mod math;
 mod paragraph;
@@ -49,6 +50,7 @@ pub use document::{
 };
 pub use error::ModelError;
 pub use extract::ParagraphText;
+pub use fonttable::{FontFamilyClass, FontPitch, FontTableFont};
 pub use image::{
     AnchorAxis, AnchorPosition, AnchorWrap, Dimensions, ImageRef, PosOrAlign, RelativeFrom,
     SrcRect, WrapKind,

@@ -78,7 +78,48 @@ pub struct ResolvedFamily {
     pub origin: FontOrigin,
     /// `Some` when the R-10 par. 4.3 table fired.
     pub substituted: Option<Substitution>,
+    /// G3 L-FONTTABLE (b): the structural class decision behind the
+    /// resolution, `None` on every other path (the cascade, the
+    /// flat rows, the metric table, LastResort). The BOLD usage of
+    /// the plain swiss, script and serif-default classes switches
+    /// FAMILY (Arial Black / Segoe Script / Bodoni MT Black - the
+    /// verbale's M1 matrix), a style-qualified modulation
+    /// [`FontStore::select`] applies on top; a name token that
+    /// already switched the family clears the marker (the token
+    /// decided).
+    pub class: Option<ClassResolution>,
     pub faces: Vec<FaceInfo>,
+}
+
+/// The structural class decision (G3 L-FONTTABLE (b), I-04
+/// amendment): which fontTable class a missing family resolved
+/// through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassResolution {
+    /// The swiss class (`fixed_pitch` = the mono posture the
+    /// swiss + fixed-pitch voice takes).
+    Swiss { fixed_pitch: bool },
+    /// The script class.
+    Script,
+    /// The serif default: roman, modern, decorative, the no-class
+    /// fallthrough and the theme bypass.
+    SerifDefault,
+}
+
+impl ClassResolution {
+    /// The family the BOLD usage of the class switches to (the
+    /// verbale's M1 matrix; `None` when the class's own family
+    /// carries the bold face and `nearest_face` decides).
+    pub(crate) fn bold_family(self) -> Option<&'static str> {
+        match self {
+            Self::Swiss { fixed_pitch: false } => Some("Arial Black"),
+            // The mono posture keeps the family (Consolas-Bold).
+            Self::Swiss { fixed_pitch: true } => None,
+            // Segoe Script carries its own bold face on the bench.
+            Self::Script => Some("Segoe Script"),
+            Self::SerifDefault => Some("Bodoni MT Black"),
+        }
+    }
 }
 
 /// The face chosen for one family + style request.

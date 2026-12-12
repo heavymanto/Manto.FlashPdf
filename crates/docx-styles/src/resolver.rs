@@ -67,6 +67,18 @@ pub struct Styles {
     /// docDefaults (empty when the styles part is missing).
     base_paragraph: CascadeParagraph,
     base_run: CascadeRun,
+    /// G3 L-FONTTABLE (b): the raw font graph, document order - one
+    /// node per parsed style with its own ascii slot declaration and
+    /// its `basedOn` parent (the merge chains are precomputed per
+    /// referenced style, but the class-inheritance law walks the
+    /// declarations in ORDER: the first literal below the request
+    /// point, which the merged overlays cannot answer). Every parsed
+    /// style keeps a node, referenced or not: a chain parent outside
+    /// the document's closure still declares a literal.
+    font_slots: Vec<FontSlotNode>,
+    /// The font-graph index: style id → node, first declaration
+    /// wins on duplicate ids (the `index_styles` semantics).
+    font_slots_by_id: HashMap<String, usize>,
     /// The numbering index (T16b, I-03 amendment): every numId
     /// `word/numbering.xml` defines, with the levels of its
     /// abstractNum and the startOverride table. Every other numId -
@@ -75,6 +87,14 @@ pub struct Styles {
     /// numId takes the level geometry (T16b). Empty when the part
     /// is missing: everything dangles.
     numberings: HashMap<u32, NumberingInstance>,
+}
+
+/// One node of the raw font graph (G3 L-FONTTABLE (b)): a style's
+/// own ascii slot declaration and its `basedOn` parent.
+struct FontSlotNode {
+    id: String,
+    based_on: Option<String>,
+    ascii: Option<SlotRef>,
 }
 
 /// One precomputed style (I-03: chains merged at construction).
@@ -397,6 +417,20 @@ impl Styles {
             None => HashMap::new(),
         };
 
+        // G3 L-FONTTABLE (b): the raw font graph, document order,
+        // every parsed style (first declaration wins on duplicate
+        // ids, the `index_styles` semantics).
+        let mut font_slots: Vec<FontSlotNode> = Vec::with_capacity(styles.len());
+        let mut font_slots_by_id: HashMap<String, usize> = HashMap::with_capacity(styles.len());
+        for (index, style) in styles.iter().enumerate() {
+            font_slots.push(FontSlotNode {
+                id: style.id.clone(),
+                based_on: style.based_on.clone(),
+                ascii: style.declaration.run.ascii.clone(),
+            });
+            font_slots_by_id.entry(style.id.clone()).or_insert(index);
+        }
+
         let mut styles = Styles {
             report,
             theme,
@@ -406,6 +440,8 @@ impl Styles {
             default_table,
             base_paragraph: defaults.paragraph,
             base_run: defaults.run,
+            font_slots,
+            font_slots_by_id,
             numberings,
         };
         // The transparency note counts at construction: the report
@@ -505,6 +541,96 @@ impl Styles {
     /// missing (the caller decides the final fallback).
     pub fn minor_latin(&self) -> Option<&str> {
         self.theme.minor_latin()
+    }
+
+    /// The theme's latin families (G3 L-FONTTABLE (b)): `(major,
+    /// minor)` - the two families a theme reference can reach, the
+    /// theme-bypass set of the structural law.
+    pub fn theme_latin_families(&self) -> (Option<&str>, Option<&str>) {
+        (self.theme.major_latin(), self.theme.minor_latin())
+    }
+
+    /// Whether any style or the docDefaults declares a THEME ascii
+    /// slot (G3 L-FONTTABLE (b)): with run-level theme references
+    /// this is the document-level half of the theme-usage test (the
+    /// engine walks the runs for the other half).
+    pub fn uses_theme_slots(&self) -> bool {
+        matches!(self.base_run.ascii, Some(SlotRef::Theme(_)))
+            || self
+                .font_slots
+                .iter()
+                .any(|node| matches!(node.ascii, Some(SlotRef::Theme(_))))
+    }
+
+    /// The literal ascii declarations of the style part, in
+    /// document order (G3 L-FONTTABLE (b)): the style-level request
+    /// points of the class-inheritance walk - `(family, style_id)`
+    /// per declaring style.
+    pub fn declared_ascii_families(&self) -> Vec<(String, String)> {
+        self.font_slots
+            .iter()
+            .filter_map(|node| match &node.ascii {
+                Some(SlotRef::Explicit(family)) => Some((family.clone(), node.id.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The first LITERAL ascii family at or below the given
+    /// paragraph style (G3 L-FONTTABLE (b), the verbale §2.3 law):
+    /// the style's own declaration first, then the `basedOn` chain
+    /// upwards, then the docDefaults LITERAL - theme references do
+    /// not inherit (P3) and the docDefaults literal feeds the chain
+    /// (P6). `None` for the style id means the default paragraph
+    /// style; an UNKNOWN style id walks from docDefaults only (the
+    /// R-01 D2 fallback).
+    pub fn chain_font_from(&self, style_id: Option<&str>) -> Option<String> {
+        let index = match style_id {
+            Some(id) => self.font_slots_by_id.get(id).copied(),
+            None => self
+                .default_paragraph
+                .as_deref()
+                .and_then(|id| self.font_slots_by_id.get(id).copied()),
+        };
+        self.chain_font_walk(index)
+    }
+
+    /// The same walk EXCLUDING the given style (G3 L-FONTTABLE
+    /// (b)): the chain below a style-LEVEL request - a family
+    /// declared by the style itself inherits from `basedOn` down,
+    /// never from its own declaration.
+    pub fn chain_font_below(&self, style_id: &str) -> Option<String> {
+        let start = self
+            .font_slots_by_id
+            .get(style_id)
+            .and_then(|&index| self.font_slots[index].based_on.as_deref())
+            .and_then(|parent| self.font_slots_by_id.get(parent).copied());
+        self.chain_font_walk(start)
+    }
+
+    /// The ordered walk: the first literal declaration from `start`
+    /// up the `basedOn` chain, cycle-safe (the `walk_chain` D3
+    /// semantics), with the docDefaults literal at the bottom.
+    fn chain_font_walk(&self, start: Option<usize>) -> Option<String> {
+        let mut visited: HashSet<usize> = HashSet::new();
+        let mut index = start;
+        while let Some(current) = index {
+            if !visited.insert(current) {
+                break;
+            }
+            let node = &self.font_slots[current];
+            if let Some(SlotRef::Explicit(family)) = &node.ascii {
+                return Some(family.clone());
+            }
+            index = node
+                .based_on
+                .as_deref()
+                .and_then(|parent| self.font_slots_by_id.get(parent).copied());
+        }
+        match &self.base_run.ascii {
+            Some(SlotRef::Explicit(family)) => Some(family.clone()),
+            _ => None,
+        }
     }
 
     /// G3 (law LNNUM-DRIFT, `TMP\g3\lnnumdrift\verbale-passo0.md`

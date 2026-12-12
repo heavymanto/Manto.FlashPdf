@@ -268,6 +268,12 @@ impl Theme {
     pub(crate) fn minor_latin(&self) -> Option<&str> {
         self.minor_latin.as_deref()
     }
+
+    /// The major latin family (G3 L-FONTTABLE (b)): the display
+    /// theme slot, the twin of [`minor_latin`](Self::minor_latin).
+    pub(crate) fn major_latin(&self) -> Option<&str> {
+        self.major_latin.as_deref()
+    }
 }
 
 /// The `typeface` attribute of one font slot element, `None` when

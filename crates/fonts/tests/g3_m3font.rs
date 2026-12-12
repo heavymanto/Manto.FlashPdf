@@ -123,6 +123,10 @@ fn measured_missing_families_resolve_to_their_libreoffice_substitutes() {
         ("b-calibrilight.ttf", "Calibri Light", "Regular"),
         ("b-footlight.ttf", "Footlight MT Light", "Regular"),
         ("b-simsun.ttf", "SimSun", "Regular"),
+        // The comma-form base (L-FONTTABLE (b)): the REAL Arial the
+        // "Arial,Bold" name reads.
+        ("b-arial.ttf", "Arial", "Regular"),
+        ("b-arial-bold.ttf", "Arial", "Bold"),
     ] {
         bundle.write(file, &ttf(&FontSpec::new(family, subfamily)));
     }
@@ -142,7 +146,13 @@ fn measured_missing_families_resolve_to_their_libreoffice_substitutes() {
         ("Open Sans Light", "Footlight MT Light"),
         // The bold-name aliases of installed families.
         ("Arial Bold", "Liberation Sans"),
-        ("Arial,Bold", "Liberation Sans"),
+        // ERRATA (L-FONTTABLE (b), the verdict's condition 1): the
+        // former flat row ("Arial,Bold" -> Liberation Sans) was a
+        // demonstrated mis-measure - the comma form is the PDF
+        // "family,style" convention and reads the REAL installed
+        // Arial (verbale §2.6, the M2 probe with the carrier's own
+        // voice and the L4-112 golden: only ArialMT/Arial-BoldMT).
+        ("Arial,Bold", "Arial"),
         ("Times New Roman Bold", "Liberation Serif"),
         // The roman default.
         ("KaTeX_Main", "Liberation Serif"),
@@ -165,7 +175,9 @@ fn measured_missing_families_resolve_to_their_libreoffice_substitutes() {
 
     // The BOLD usage of the bold-name aliases reads the real bold
     // face of the substituted family (the goldens: LiberationSans-
-    // Bold on L2-044, LiberationSerif-Bold on L5-209).
+    // Bold on L2-044, LiberationSerif-Bold on L5-209). The comma
+    // form reads the real Arial's own bold face (L4-112:
+    // Arial-BoldMT).
     let bold = store.select(
         "Arial Bold",
         FontStyle {
@@ -176,6 +188,16 @@ fn measured_missing_families_resolve_to_their_libreoffice_substitutes() {
     assert_eq!(bold.family, "Liberation Sans");
     assert_eq!(bold.subfamily, "Bold");
     assert!(!bold.approximated, "the real bold face, exact");
+    let bold = store.select(
+        "Arial,Bold",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
+    assert_eq!(bold.family, "Arial");
+    assert_eq!(bold.subfamily, "Bold");
+    assert!(!bold.approximated, "the comma form's real bold face, exact");
     let bold = store.select(
         "Times New Roman Bold",
         FontStyle {

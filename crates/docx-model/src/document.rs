@@ -20,6 +20,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::fonttable::FontTableFont;
 use crate::paragraph::Paragraph;
 use crate::run::Color;
 use crate::table::Table;
@@ -96,6 +97,14 @@ pub struct Document {
     /// body parses first, the parts append their new authors after
     /// (deduplicated by name). `from_parts` defaults it empty.
     pub revision_authors: Vec<String>,
+    /// The font voices of `word/fontTable.xml` (G3 L-FONTTABLE
+    /// (b), I-02 amendment): one entry per declared family, the
+    /// main part first and the glossary table filling the names it
+    /// does not carry. `from_parts` defaults it empty; the parser
+    /// sets it after reading the part (an absent or malformed part
+    /// reads as empty - the settings shape, metadata never refuses
+    /// a document).
+    pub font_table: Vec<FontTableFont>,
 }
 
 impl Document {
@@ -123,7 +132,16 @@ impl Document {
             default_tab_stop: None,
             do_not_use_html_paragraph_auto_spacing: false,
             revision_authors: Vec::new(),
+            font_table: Vec::new(),
         }
+    }
+
+    /// One fontTable voice, folded (trim + lowercase, the R-10
+    /// par. 4.2 normalization): the declaration whose name matches
+    /// the requested family, main part first.
+    pub fn font_table_entry(&self, family: &str) -> Option<&FontTableFont> {
+        let key = family.trim().to_lowercase();
+        self.font_table.iter().find(|font| font.key() == key)
     }
 
     /// Unsupported features found by the parser (stage Parser).

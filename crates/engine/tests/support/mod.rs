@@ -1343,6 +1343,10 @@ pub struct DocxSpec {
     /// L-DEF): the theme font scheme, found through the canonical
     /// path (no relationship needed - `Package::theme_part`).
     pub theme_xml: Option<String>,
+    /// Optional `word/fontTable.xml` part (G3 L-FONTTABLE (b)):
+    /// the font voices of the fixture, found through the canonical
+    /// path (the theme precedent, no relationship needed).
+    pub font_table_xml: Option<String>,
     /// Header relationship targets, relative to `word/`: the n-th
     /// entry becomes `rIdH<n>` of the document part (T20a).
     pub header_refs: Vec<String>,
@@ -1377,6 +1381,7 @@ impl DocxSpec {
             endnotes_xml: None,
             settings_xml: None,
             theme_xml: None,
+            font_table_xml: None,
             header_refs: Vec::new(),
             footer_refs: Vec::new(),
             part_rels: Vec::new(),
@@ -1460,6 +1465,13 @@ impl DocxSpec {
     /// found through the canonical path, no relationship needed.
     pub fn with_theme(mut self, xml: &str) -> Self {
         self.theme_xml = Some(xml.to_string());
+        self
+    }
+
+    /// Adds a `word/fontTable.xml` part (G3 L-FONTTABLE (b)): the
+    /// font voices, found through the canonical path.
+    pub fn with_font_table(mut self, xml: &str) -> Self {
+        self.font_table_xml = Some(xml.to_string());
         self
     }
 
@@ -1699,6 +1711,12 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
             r#"<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>"#,
         );
     }
+    if spec.font_table_xml.is_some() {
+        types_xml = types_xml.replace(
+            "</Types>",
+            r#"<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/></Types>"#,
+        );
+    }
     // One content-type default per distinct media extension.
     for (part, _) in &spec.media {
         let extension = part.rsplit('.').next().unwrap_or("bin");
@@ -1802,6 +1820,13 @@ pub fn docx_bytes(spec: &DocxSpec) -> Vec<u8> {
         }
         if let Some(theme) = &spec.theme_xml {
             entries.push(("word/theme/theme1.xml", theme.as_bytes()));
+        }
+        if let Some(table) = &spec.font_table_xml {
+            assert!(
+                spec.embedded_fonts.is_empty(),
+                "a fixture cannot mix a hand-written fontTable with embedded fonts"
+            );
+            entries.push(("word/fontTable.xml", table.as_bytes()));
         }
         for (file, rels_xml) in &part_rels_files {
             entries.push((file.as_str(), rels_xml.as_bytes()));
