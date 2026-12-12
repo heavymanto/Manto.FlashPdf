@@ -2290,11 +2290,13 @@ pub struct ComposedTableRow {
     /// The row's effective bottom band (T28s-bis stadio 2b): the
     /// max of the table side the row faces (`bottom` for the last
     /// row, `insideH` otherwise) and the cells' direct
-    /// `w:tcBorders` bottoms. The table-exit step of a following
-    /// paragraph reserves it INSTEAD of the departing table's
-    /// table-level band (the REN3 outer: table `none` + cell sz-4
-    /// filets, measured -9.7 tw short; the sz 4 -> 8 probe moves
-    /// the tail by the full width).
+    /// `w:tcBorders` bottoms. The row-box/fit seats and the float
+    /// footprint read it (a cell `nil` cannot suppress the seed
+    /// there); the plain table-exit step of a following paragraph
+    /// reads `cells_bottom_tw` instead (G3 law L-EXIT-CELLS - the
+    /// E-matrix `TMP\g3\wt-l5rhythm27\probe_exit_band.txt`: the
+    /// REN3 outer kept this reading because its shape - table
+    /// `none` + cell sz-4 filets - reads identically under both).
     pub border_bottom_tw: i32,
     /// G3 (law L-FLOAT-Y-ENTRY): the max of the row's cells'
     /// EFFECTIVE bottom borders alone (no table-side seed - a
