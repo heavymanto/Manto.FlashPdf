@@ -135,7 +135,7 @@ const ASIAN_DEFAULT_FAMILIES: [&str; 1] = ["맑은 고딕"];
 /// approximation for style usages outside the measured shapes -
 /// G3 L-SUBST measured the Aptos bold+italic row, the empty-name
 /// bold-italic stays unmeasured).
-const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 4] = [
+const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 5] = [
     (
         "Aptos Display",
         FontStyle {
@@ -190,6 +190,22 @@ const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 4] = [
             italic: false,
         },
         "Bodoni MT Black",
+    ),
+    // L-FONTTABLE taglia (a) (G3 M3-FONT): the style-qualified
+    // half of the swiss default - the BOLD usage of `Arial Nova`
+    // reads Arial Black (the L2-030 golden, the document's only
+    // missing family: LiberationSans reg + Arial-Black bold; the
+    // parametric probe measured the same split for every swiss
+    // voice). The bold side of the other swiss families stays a
+    // declared approximation (their carriers mix families - the
+    // attribution needs the structural fontTable law).
+    (
+        "Arial Nova",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+        "Arial Black",
     ),
 ];
 
