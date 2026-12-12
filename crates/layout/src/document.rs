@@ -5793,20 +5793,39 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // float reserves no flow space for the EMPTY
                     // paragraphs - they continue at the pre-table
                     // boundary (the letter: the five empty marks
-                    // flow under the overlay), or the page top when
-                    // the float closed a page. The FIRST paragraph
+                    // flow under the overlay). The FIRST paragraph
                     // WITH CONTENT anchors BELOW the float's exit
                     // instead (L2-035: the legend never climbs over
                     // the table) - the walker keeps the float's
                     // departing unit as the barrier.
+                    // G3 (law L-TFPUSH spill, the m64 diagnosis,
+                    // `TMP\g3\m64-diag\verbale.md` - the L2-042
+                    // measure-64 regression): when the float SPILLS
+                    // onto the next page, the resumed stint owns the
+                    // top of that page - the flow after the table
+                    // resumes BELOW the stint's footprint, the EMPTY
+                    // paragraphs included (the markempty probe: the
+                    // empty mark renders at 115.2, the caption chains
+                    // at 136.3 = last_row_box_bottom + 44.4 pt,
+                    // linear on the del1row/addrow/trh400 mutations).
+                    // The pre-law spill arm cleared BOTH `float_dep`
+                    // and `last`, so the trailing flow kept the
+                    // page-top anchor and overlapped the rows the
+                    // L-TBLROW-CONT y_page law had moved to the area
+                    // top (the L2-042 "missing V" - a pure
+                    // text-channel artifact of the overlap). The
+                    // departing barrier survives the spill: the walk
+                    // always ends with the table's last row on the
+                    // current page (close_page fires on a row's fit
+                    // failure only), so `last` is the resumed
+                    // stint's own departing unit. The "page top when
+                    // the float closed a page" reading of the letter
+                    // is the NON-spill arm's alone (the 013749590
+                    // overlay flow, pinned in tfpush_spill.rs).
                     if top_float.is_some() {
-                        float_dep = if pages.len() > pages_before {
-                            None
-                        } else {
-                            last
-                        };
+                        float_dep = last;
                         last = if pages.len() > pages_before {
-                            None
+                            last
                         } else {
                             last_before
                         };
