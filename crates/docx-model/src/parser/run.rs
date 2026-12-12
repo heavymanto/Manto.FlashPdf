@@ -1922,11 +1922,21 @@ fn wps_element_text(scanner: &mut Scanner<'_>, closing: &str) -> Result<String, 
 /// collector - the pics nested in `wpg:wgp` become anchored images
 /// carrying the group transform (they travel in `group_images`,
 /// the textbox accumulator stays the wps law's own).
+/// G3 (lotto 26, law L-INK-DRAWING, verbale
+/// `TMP\g3\wt-inkdrawing\`): a Choice whose graphicData is the
+/// wordprocessingInk content part flags `ink` - the caller skips
+/// the wrapper's VML fallback (dead markup: the reference renders
+/// the Choice's ink strokes, a tiny anchored figure with ZERO flow
+/// consumption at any extent - the probes A/C measured dy +0.00 -
+/// while our old fallback path parsed the `v:imagedata` EMF twin
+/// as an INLINE image whose failed interning consumed a phantom
+/// pilcrow line, +14.85 pt on the L4-124 carrier).
 fn parse_wps_choice(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
     choice: &mut Option<WpsChoice>,
     group_images: &mut Vec<ImageRef>,
+    ink: &mut bool,
 ) -> Result<bool, ModelError> {
     let depth = scanner.depth;
     let mut position = TextboxPosition {
@@ -2118,6 +2128,19 @@ fn parse_wps_choice(
                                 )
                         {
                             collect_wpg_group(scanner, context, group_images, &group_anchor)?;
+                        } else if uri.as_deref()
+                            == Some(
+                                "http://schemas.microsoft.com/office/word/2010/wordprocessingInk",
+                            )
+                        {
+                            // G3 (lotto 26, law L-INK-DRAWING): the
+                            // ink annotation's content part - the
+                            // flag rides to the wrapper, which skips
+                            // the dead VML fallback and keeps the
+                            // honest reason (the strokes are not in
+                            // the vocabulary).
+                            *ink = true;
+                            scanner.skip_content(element_empty)?;
                         } else if uri.as_deref()
                             == Some(
                                 "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
@@ -2554,6 +2577,11 @@ fn image_relative(raw: Option<&str>) -> RelativeFrom {
 /// N2-5 (law L-WPS1): a wrapper with NO fallback reads the DrawingML
 /// half - the wps choice parses as a textbox with the anchor
 /// geometry; the fallback still wins when it exists.
+/// G3 (lotto 26, law L-INK-DRAWING): a wrapper whose Choice carries
+/// a wordprocessingInk content part (the Word ink annotation) skips
+/// BOTH halves - the reference renders the Choice's strokes as a
+/// flow-inert anchored figure and never the fallback's EMF twin -
+/// keeping the honest `wordprocessingInk` reason.
 fn parse_alternate_content(
     scanner: &mut Scanner<'_>,
     context: &mut ParseContext,
@@ -2577,6 +2605,11 @@ fn parse_alternate_content(
     // docPr skips the WHOLE wrapper - the fallback pict included -
     // silently (no content, no honest reason).
     let mut classification = false;
+    // G3 (lotto 26, law L-INK-DRAWING): the Choice carries a
+    // wordprocessingInk content part - the wrapper skips its VML
+    // fallback (dead markup for the reference) and keeps the honest
+    // ink reason (the strokes are not in the vocabulary).
+    let mut ink_wrapper = false;
     loop {
         let event = scanner.next()?;
         let element_empty = matches!(event, Event::Empty(_));
@@ -2590,14 +2623,28 @@ fn parse_alternate_content(
                         if element_empty {
                             scanner.skip_content(true)?;
                         } else {
-                            classification =
-                                parse_wps_choice(scanner, context, &mut choice, &mut group_images)?;
+                            classification = parse_wps_choice(
+                                scanner,
+                                context,
+                                &mut choice,
+                                &mut group_images,
+                                &mut ink_wrapper,
+                            )?;
                         }
                     }
                     // The VML half: transparent - the `w:pict` inside
                     // hits the pict law below.
                     "mc:Fallback" => {}
                     "w:pict" => {
+                        // G3 (lotto 26, law L-INK-DRAWING): the ink
+                        // wrapper's fallback is DEAD MARKUP for the
+                        // reference - LibreOffice renders the
+                        // Choice's ink strokes (a tiny anchored
+                        // figure, zero flow at any extent) and never
+                        // the `v:imagedata` EMF twin, so the whole
+                        // pict skips (parsing it would emit the
+                        // inline image whose failed interning
+                        // consumed the phantom pilcrow line).
                         // N2-5 stage B (errata of the causa-3c law):
                         // a Choice carrying a wrap WINS over the
                         // fallback - the VML vocabulary cannot express
@@ -2615,7 +2662,9 @@ fn parse_alternate_content(
                         // `v:imagedata` members render nothing (LO
                         // renders exactly the Choice's pic: L5-170,
                         // 17 couples, 19 usi).
-                        if classification
+                        if ink_wrapper {
+                            scanner.skip_content(element_empty)?;
+                        } else if classification
                             || choice
                                 .as_ref()
                                 .is_some_and(|c| c.position.wrap != AnchorWrap::None)
@@ -2653,6 +2702,14 @@ fn parse_alternate_content(
             // as the output is concerned - no run content, no
             // honest reason (LibreOffice renders nothing on all 12
             // carrier documents).
+        } else if ink_wrapper {
+            // G3 (lotto 26, law L-INK-DRAWING): the ink annotation
+            // renders no content (the strokes are not in the
+            // vocabulary, the EMF fallback is dead markup) and
+            // consumes no line - the honest reason names the
+            // vocabulary, the same fallback decision the old EMF
+            // channel rejection produced with a misleading name.
+            context.note_unsupported(feature_other("wordprocessingInk"));
         } else if let Some(wps) = choice {
             // N2-5 (law L-WPS1): without a fallback pict the DrawingML
             // half serves the shape - the geometry, the text and the
