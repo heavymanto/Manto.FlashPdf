@@ -6775,7 +6775,15 @@ fn compose_hf_lines(
                         },
                         textbox.position.top_tw,
                     ));
-                    let only_anchor = kept.iter().all(|segment| segment.chunks.is_empty());
+                    // G3 (lotto 30, law HF-FOOTER-IMG companion):
+                    // the sdt-edge marker chunks are flow-transparent
+                    // - a paragraph whose only chunks are shell edges
+                    // still counts as anchor-only (the pilcrow keeps
+                    // the paragraph alive).
+                    let only_anchor = kept.iter().all(|segment| {
+                        segment.chunks.is_empty()
+                            || segment.chunks.iter().all(|chunk| chunk.sdt_edge.is_some())
+                    });
                     if only_anchor {
                         let (flow, placed) = walk.pilcrow(table)?;
                         stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
@@ -6795,9 +6803,23 @@ fn compose_hf_lines(
                     // `relativeFrom="page"` H places at the
                     // absolute page coordinate, in a header AND a
                     // footer (L5-227: H page/6336030 -> x0
-                    // 498,9 pt). V: the paragraph law (header
-                    // only, T28x-g) or - G3, law L-HF-PAGEREL -
-                    // the absolute page-top coordinate of a
+                    // 498,9 pt). G3 (lotto 30, law HF-FOOTER-IMG):
+                    // the margin/column base and the paragraph V
+                    // extend to the FOOTER parts - the L4-118
+                    // golden measures the footer twin (H column
+                    // + 374.9 -> 445.8 exact at the tenth; V
+                    // paragraph - 0.45 -> the image top at the
+                    // anchor paragraph's first-line box top of the
+                    // BOTTOM-ANCHORED stack, image top 788.55 pt
+                    // top-down = the rhythm top) and the L5-202
+                    // banner seals both (H page + 1.05 pt absolute,
+                    // V paragraph - 18.275 -> 712.85 = rhythm top
+                    // - 18.275; the 612.55 pt extent passes through
+                    // unclamped, the MediaBox clips). V: the
+                    // paragraph law (both kinds - the footer's
+                    // rhythm top comes from the bottom-anchored
+                    // stack) or - G3, law L-HF-PAGEREL - the
+                    // absolute page-top coordinate of a
                     // `relativeFrom="page"` V, in a header AND a
                     // footer (L4-088: V page/385445 -> 30,30 pt
                     // from the page top; L5-227: the footer twin).
@@ -6805,19 +6827,20 @@ fn compose_hf_lines(
                     // never engages in an anchor-only part;
                     // wrap-around-text is a declared lacuna) - the
                     // wrap kind is data since the parse stopped
-                    // rejecting it. The unmeasured combinations (a
-                    // footer's margin H, a footer's paragraph V, a
-                    // paragraph H) keep the honest reason below.
+                    // rejecting it (the L4-118 carrier is
+                    // wrapTight). The unmeasured combinations (a
+                    // paragraph or character H) keep the honest
+                    // reason below.
                     let h_base = match position.horizontal.relative_from {
                         RelativeFrom::Page => Some(0),
-                        RelativeFrom::Margin | RelativeFrom::Column if kind == HfKind::Header => {
+                        RelativeFrom::Margin | RelativeFrom::Column => {
                             Some(page.margins.left.get())
                         }
                         _ => None,
                     };
                     let v_page = matches!(position.vertical.relative_from, RelativeFrom::Page);
-                    let v_paragraph = kind == HfKind::Header
-                        && matches!(position.vertical.relative_from, RelativeFrom::Paragraph);
+                    let v_paragraph =
+                        matches!(position.vertical.relative_from, RelativeFrom::Paragraph);
                     let h_offset = match &position.horizontal.pos_or_align {
                         PosOrAlign::Offset(tw) => Some(*tw),
                         PosOrAlign::Align(keyword) if keyword == "left" => Some(0),
@@ -6875,9 +6898,18 @@ fn compose_hf_lines(
                                 // measurable). The walk opens an
                                 // empty unit after every image,
                                 // so "only the anchor" reads as
-                                // "no chunk anywhere".
-                                let only_anchor =
-                                    kept.iter().all(|segment| segment.chunks.is_empty());
+                                // "no chunk anywhere" - the sdt-edge
+                                // marker chunks count as nothing
+                                // here too (the HF-FOOTER-IMG
+                                // companion law, the textbox twin
+                                // above).
+                                let only_anchor = kept.iter().all(|segment| {
+                                    segment.chunks.is_empty()
+                                        || segment
+                                            .chunks
+                                            .iter()
+                                            .all(|chunk| chunk.sdt_edge.is_some())
+                                });
                                 if only_anchor {
                                     let (flow, placed) = walk.pilcrow(table)?;
                                     stack.push(StackUnit::Line(Box::new((
@@ -11958,7 +11990,13 @@ fn segments_with<'a>(
                 // image line). T30e: a paragraph that takes the tab
                 // path keeps the image in its chunks instead (the
                 // letter's signature shape) - the tab machinery
-                // places it at the stop.
+                // places it at the stop. G3 (lotto 30, law
+                // HF-FOOTER-IMG companion): a unit whose only
+                // chunks are sdt-edge markers counts as empty -
+                // the flow-transparent shell edge must not strand
+                // alone before the image unit (the L5-202 banner
+                // carrier: the marker composed a PHANTOM LINE above
+                // the field text, one line taller than LO's stack).
                 RunContent::Image(image) => {
                     if tabs_flow {
                         out.last_mut()
@@ -11982,7 +12020,9 @@ fn segments_with<'a>(
                         continue;
                     }
                     let current = out.last_mut().expect("the first segment opens the list");
-                    if current.chunks.is_empty() && current.image.is_none() {
+                    let flow_empty = current.chunks.is_empty()
+                        || current.chunks.iter().all(|chunk| chunk.sdt_edge.is_some());
+                    if flow_empty && current.image.is_none() {
                         current.image = Some(image.clone());
                     } else {
                         out.push(Segment {
