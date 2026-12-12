@@ -4781,10 +4781,13 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                     // override below); a reopened continuation or a
                     // repeated header copy never marks (the plain
                     // area-top stint, L-TBLROW-CONT).
-                    if let Some(f) = top_float {
-                        if f.y_page && e_prev.is_none() && !reopened && !header_copy {
-                            y_page_anchor = Some(f.y_tw);
-                        }
+                    if let Some(f) = top_float
+                        && f.y_page
+                        && e_prev.is_none()
+                        && !reopened
+                        && !header_copy
+                    {
+                        y_page_anchor = Some(f.y_tw);
                     }
                     // G3 (law L-TXBX-FOOTPRINT, lotto 18, verbale
                     // `TMP\g3\wt-txbxfp\verbale-passo0.md`): a table
@@ -4964,11 +4967,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             let body_tw = frame.text_bottom_tw - frame.text_top_tw;
                             let capped = (anchor + body_tw).min(f.page_height_tw);
                             if capped > area_bottom {
-                                Some(
-                                    capped
-                                        - doc.tables[ti].rows[active].border_bottom_tw
-                                        - 1,
-                                )
+                                Some(capped - doc.tables[ti].rows[active].border_bottom_tw - 1)
                             } else {
                                 None
                             }
@@ -5118,8 +5117,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         && let Some(ext) = rowfit_ext
                         && ext > row_fit_bottom
                     {
-                        let box_fits =
-                            declared_box.is_none_or(|box_h| b + box_h <= ext);
+                        let box_fits = declared_box.is_none_or(|box_h| b + box_h <= ext);
                         if placement.lines.is_empty() {
                             let retry = place_row_lines(
                                 &doc.tables,
@@ -5141,8 +5139,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         } else if box_fits
                             && placement.remaining.is_empty()
                             && !placement.trailing_split
-                            && declared_box
-                                .is_some_and(|box_h| b + box_h > fit_bottom)
+                            && declared_box.is_some_and(|box_h| b + box_h > fit_bottom)
                         {
                             // The condition-4 shape: the placement is
                             // already complete - only the box test
@@ -5158,9 +5155,8 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // `ext` by the test above, so the
                             // extended `fit_bottom` (ext + band +
                             // 1) keeps the whole-move closed.
-                            fit_bottom = fit_bottom.max(
-                                ext + doc.tables[ti].rows[active].border_bottom_tw + 1,
-                            );
+                            fit_bottom = fit_bottom
+                                .max(ext + doc.tables[ti].rows[active].border_bottom_tw + 1);
                         }
                     }
                     // L-ATSPLIT: the row is atomic under cantSplit

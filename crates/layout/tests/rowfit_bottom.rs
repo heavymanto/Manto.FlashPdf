@@ -202,7 +202,11 @@ fn page_float_rows_fit_the_translated_body_area() {
         "the translated body area keeps 12 rows, not the 6 of the text-area cut"
     );
     assert_eq!(first.rows[11].row, 11);
-    assert_eq!(first.rows[11].top_tw, 3000 + 310 * 11, "row 11 opens at 6410");
+    assert_eq!(
+        first.rows[11].top_tw,
+        3000 + 310 * 11,
+        "row 11 opens at 6410"
+    );
     assert_eq!(first.rows[11].height_tw, 310);
     // The observable signature of the law: the last kept row's content
     // bottom (6410 + 10 + 300 = 6720) sits BELOW the 5040 text bottom.
@@ -217,8 +221,8 @@ fn page_float_rows_fit_the_translated_body_area() {
 /// The cap: the same geometry with `tblpY` 3070 - the translated limit
 /// 7110 exceeds the 7000 page height, so the limit CAPS at the page
 /// bottom. The thirteenth row (box bottom 3070 + 320 + 310*12 = 7100,
-/// band 10) fits the UNCAPPED translated area but not the capped one
-/// - it must move. A no-cap reading keeps 13 rows; the pre-law
+/// band 10) fits the UNCAPPED translated area but not the capped one,
+/// so it must move. A no-cap reading keeps 13 rows; the pre-law
 /// paginator keeps 6.
 #[test]
 fn page_float_limit_caps_at_the_page_bottom() {
@@ -273,7 +277,8 @@ fn page_float_continuation_cuts_at_the_ordinary_text_bottom() {
             assert!(
                 content_bottom <= 5040,
                 "continuation rows stay inside the text area (row {} bottom {})",
-                r.row, content_bottom
+                r.row,
+                content_bottom
             );
         }
     }

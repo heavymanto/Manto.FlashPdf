@@ -2666,10 +2666,7 @@ pub(crate) fn compose_document(
                                 y_page: props.vert_anchor == docx_model::VertAnchor::Page,
                                 // L-ROWFIT-BOTTOM: the page height feeds
                                 // the translated-body clamp (layout law).
-                                page_height_tw: document.sections[section_index]
-                                    .page
-                                    .height
-                                    .get(),
+                                page_height_tw: document.sections[section_index].page.height.get(),
                             });
                             // C3c (law L-TFPUSH): the first content
                             // paragraph after this float anchors
