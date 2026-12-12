@@ -2345,10 +2345,11 @@ fn open_group_frame(
 /// degenerate two-point path).
 fn vml_painted_v_relative(style: &str) -> Option<TextboxRelative> {
     for part in style.split(';') {
-        if let Some((key, value)) = part.trim().split_once(':') {
-            if key.trim() == "mso-position-vertical-relative" && value.trim() == "paragraph" {
-                return Some(TextboxRelative::Margin);
-            }
+        if let Some((key, value)) = part.trim().split_once(':')
+            && key.trim() == "mso-position-vertical-relative"
+            && value.trim() == "paragraph"
+        {
+            return Some(TextboxRelative::Margin);
         }
     }
     None

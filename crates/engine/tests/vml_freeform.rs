@@ -224,7 +224,9 @@ fn the_paragraph_keyword_anchors_at_the_text_area_top() {
     let shape = shape.replace(r#"margin-top:56.7pt"#, r#"margin-top:3.419866pt"#);
     let dir = TempDir::new("vmff-para");
     let composed = compose(
-        DocxSpec::a4(&["corpo"]).with_extra_body(&shape).with_styles(&styles()),
+        DocxSpec::a4(&["corpo"])
+            .with_extra_body(&shape)
+            .with_styles(&styles()),
         &dir,
     );
     assert_eq!(composed.decision, FallbackDecision::Convert);
@@ -235,7 +237,11 @@ fn the_paragraph_keyword_anchors_at_the_text_area_top() {
         Twips::new(789),
         "the paragraph keyword anchors at text_top (720) + 69, not the line-box top"
     );
-    assert_eq!(page.freeforms[0].x_tw, Twips::new(567), "the H page law stays");
+    assert_eq!(
+        page.freeforms[0].x_tw,
+        Twips::new(567),
+        "the H page law stays"
+    );
 }
 
 #[test]
