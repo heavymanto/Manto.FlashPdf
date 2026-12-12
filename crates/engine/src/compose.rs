@@ -6775,7 +6775,15 @@ fn compose_hf_lines(
                         },
                         textbox.position.top_tw,
                     ));
-                    let only_anchor = kept.iter().all(|segment| segment.chunks.is_empty());
+                    // G3 (lotto 30, law HF-FOOTER-IMG companion):
+                    // the sdt-edge marker chunks are flow-transparent
+                    // - a paragraph whose only chunks are shell edges
+                    // still counts as anchor-only (the pilcrow keeps
+                    // the paragraph alive).
+                    let only_anchor = kept.iter().all(|segment| {
+                        segment.chunks.is_empty()
+                            || segment.chunks.iter().all(|chunk| chunk.sdt_edge.is_some())
+                    });
                     if only_anchor {
                         let (flow, placed) = walk.pilcrow(table)?;
                         stack.push(StackUnit::Line(Box::new((rhythm_index, flow, placed))));
@@ -6890,9 +6898,18 @@ fn compose_hf_lines(
                                 // measurable). The walk opens an
                                 // empty unit after every image,
                                 // so "only the anchor" reads as
-                                // "no chunk anywhere".
-                                let only_anchor =
-                                    kept.iter().all(|segment| segment.chunks.is_empty());
+                                // "no chunk anywhere" - the sdt-edge
+                                // marker chunks count as nothing
+                                // here too (the HF-FOOTER-IMG
+                                // companion law, the textbox twin
+                                // above).
+                                let only_anchor = kept.iter().all(|segment| {
+                                    segment.chunks.is_empty()
+                                        || segment
+                                            .chunks
+                                            .iter()
+                                            .all(|chunk| chunk.sdt_edge.is_some())
+                                });
                                 if only_anchor {
                                     let (flow, placed) = walk.pilcrow(table)?;
                                     stack.push(StackUnit::Line(Box::new((
@@ -11973,7 +11990,13 @@ fn segments_with<'a>(
                 // image line). T30e: a paragraph that takes the tab
                 // path keeps the image in its chunks instead (the
                 // letter's signature shape) - the tab machinery
-                // places it at the stop.
+                // places it at the stop. G3 (lotto 30, law
+                // HF-FOOTER-IMG companion): a unit whose only
+                // chunks are sdt-edge markers counts as empty -
+                // the flow-transparent shell edge must not strand
+                // alone before the image unit (the L5-202 banner
+                // carrier: the marker composed a PHANTOM LINE above
+                // the field text, one line taller than LO's stack).
                 RunContent::Image(image) => {
                     if tabs_flow {
                         out.last_mut()
@@ -11997,7 +12020,9 @@ fn segments_with<'a>(
                         continue;
                     }
                     let current = out.last_mut().expect("the first segment opens the list");
-                    if current.chunks.is_empty() && current.image.is_none() {
+                    let flow_empty = current.chunks.is_empty()
+                        || current.chunks.iter().all(|chunk| chunk.sdt_edge.is_some());
+                    if flow_empty && current.image.is_none() {
                         current.image = Some(image.clone());
                     } else {
                         out.push(Segment {

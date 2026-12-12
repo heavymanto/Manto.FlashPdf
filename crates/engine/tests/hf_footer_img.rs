@@ -422,3 +422,79 @@ fn a_footer_paragraph_h_anchor_keeps_the_honest_reason() {
     );
     assert!(composed.document.pages[0].anchored_images.is_empty());
 }
+
+/// A footer part shaped like the L5-202/203/208 banner carrier: the
+/// anchor and the PAGE field live inside one `w:sdt`-wrapped
+/// paragraph, with a trailing empty paragraph after the shell.
+fn footer_xml_sdt(anchor: &str) -> String {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:ftr xmlns:w="{}" xmlns:r="{}""#,
+            r#" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing""#,
+            r#" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#,
+            r#" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<w:sdt><w:sdtPr><w:id w:val="1"/></w:sdtPr><w:sdtContent>"#,
+            r#"<w:p>{}"#,
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
+            r#"<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#,
+            r#"<w:r><w:t>2</w:t></w:r>"#,
+            r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+            r#"</w:p></w:sdtContent></w:sdt>"#,
+            r#"<w:p/></w:ftr>"#,
+        ),
+        support::W_NS,
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        anchor,
+    )
+}
+
+#[test]
+fn an_sdt_wrapped_anchor_binds_the_flow_line_top() {
+    // The L5-202 banner carrier shape (companion defect, exposed by
+    // the law): the sdt shell's edge marker strands alone in the
+    // segment BEFORE the image segment, and the part walk composed
+    // it as a PHANTOM LINE above the field text - LO's footer stack
+    // has no such line (the golden page number sits at the baseline
+    // ours does, the banner 12.55 pt lower than ours). The
+    // flow-transparent marker must not open a line: the anchor
+    // paragraph's first line is the FIELD TEXT line, so the image
+    // top = its rhythm top (16038: anchor 16478 - D 44 - step 220 -
+    // A 176) - 365 = 15673, NOT the phantom's 15818 - 365.
+    let dir = TempDir::new("hf-footer-img-sdt");
+    let composed = compose_fixture(
+        &dir,
+        &footer_xml_sdt(&anchor_run(
+            "page",
+            21,
+            "paragraph",
+            -365,
+            12250,
+            1573,
+            "none",
+        )),
+    );
+    assert_eq!(
+        composed.decision,
+        FallbackDecision::Convert,
+        "the sdt-wrapped banner anchor is no reason: {composed:?}"
+    );
+    let expected = RenderImage {
+        image: 0,
+        x_tw: mantoconvert_units::Twips::new(21),
+        width_tw: mantoconvert_units::Twips::new(12250),
+        height_tw: mantoconvert_units::Twips::new(1573),
+        y_tw: mantoconvert_units::Twips::new(15673),
+        floating: true,
+        behind_doc: false,
+        crop: None,
+    };
+    for page in &composed.document.pages {
+        assert_eq!(
+            page.anchored_images,
+            vec![expected.clone()],
+            "the banner binds the FLOW line's top, not the phantom marker line's"
+        );
+    }
+}
