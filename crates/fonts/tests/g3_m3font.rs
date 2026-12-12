@@ -187,3 +187,58 @@ fn measured_missing_families_resolve_to_their_libreoffice_substitutes() {
     assert_eq!(bold.subfamily, "Bold");
     assert!(!bold.approximated, "the real bold face, exact");
 }
+
+/// L-FONTTABLE taglia (a), the style-qualified half of the swiss
+/// default: the BOLD usage of `Arial Nova` reads Arial Black (the
+/// L2-030 golden - the document's ONLY missing family is Arial
+/// Nova x448 and the golden embeds LiberationSans for the regular
+/// runs and Arial-Black for the bold ones; the parametric probe
+/// `probe_fonttable.py` measured the same split for every swiss
+/// voice). The bold side of the other swiss families is a declared
+/// approximation (LiberationSans-Bold) - their carriers mix
+/// families, the attribution is not clean (taglia (b) territory).
+#[test]
+fn arial_nova_bold_reads_arial_black() {
+    let bundle = TempDir::new("g3-arialnova-bold");
+    bundle.write("a-decoy.ttf", &ttf(&FontSpec::new("DecoyFace", "Regular")));
+    bundle.write(
+        "b-libsans.ttf",
+        &ttf(&FontSpec::new("Liberation Sans", "Regular")),
+    );
+    bundle.write(
+        "b-libsans-bold.ttf",
+        &ttf(&FontSpec::new("Liberation Sans", "Bold")),
+    );
+    bundle.write(
+        "b-arialblack.ttf",
+        &ttf(&FontSpec::new("Arial Black", "Regular")),
+    );
+    let store = open_store(Vec::new(), Some(bundle.path().to_path_buf()));
+
+    // Regular stays on the plain row (Liberation Sans).
+    let regular = store.select("Arial Nova", FontStyle::default());
+    assert_eq!(regular.family, "Liberation Sans");
+
+    // Bold reads the measured Arial Black (the L2-030 golden).
+    let bold = store.select(
+        "Arial Nova",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+    );
+    assert_eq!(
+        bold.family, "Arial Black",
+        "the measured swiss bold default: {:?}",
+        bold
+    );
+    let Some(Substitution {
+        original,
+        replacement,
+    }) = &bold.substituted
+    else {
+        panic!("the style-qualified Arial Nova substitution must fire");
+    };
+    assert_eq!(original, "Arial Nova");
+    assert_eq!(replacement, "Arial Black");
+}
