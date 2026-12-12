@@ -67,6 +67,19 @@ struct Opportunity {
     ///   and offers the post-dash position itself. The reference
     ///   divides ungated at any slack (measured up to ~473 pt) and
     ///   keeps the needed-guard ('20–29 ' and 'ab–cd ' stay whole).
+    /// - L-EM-DASH (G3 lotto 28, probes `TMP\g3\emdash-impl\`): the
+    ///   EM DASH U+2014 is UAX#14 class B2 - the break comes on BOTH
+    ///   sides. The after-break is the EN DASH twin's law (every
+    ///   context, ungated up to ~466 pt of slack, needed-guard,
+    ///   rightmost); the before-break fires when the after-piece
+    ///   does not fit but the before-piece does (the reference
+    ///   renders 'aaaa' | U+2014 | 'bbbb', the dash landing ALONE on
+    ///   the line it opens - the B2 signature), token-ending dashes
+    ///   included ('mmmm' | U+2014 + ' nnn'). The needed-guard reads
+    ///   the whole word on both halves ('20—29 ', 'ab—cd ' and
+    ///   'aaaa—bb ' stay whole); a dash that opens its token after a
+    ///   space never breaks before itself (the space break at the
+    ///   same byte already governs, the L-HYPHEN2010 razor).
     structural: bool,
 }
 
@@ -930,6 +943,22 @@ impl ShapedText {
                 // refusal; the BEFORE position comes from the direct
                 // scan below.
                 Some('\u{2010}') => {}
+                // L-EM-DASH (G3 lotto 28, the declared lacuna of the
+                // L-EN-DASH twin): the EM DASH U+2014 is class B2 -
+                // the AFTER position is offered in every context
+                // (like the EN DASH twin) and the reference takes it
+                // structurally: ungated at any slack (probe m6huge
+                // divides 'a—mmm…' at ~466 pt), no numeric context
+                // needed, token-opening included ('zzz —' | '01…'
+                // beats the space break). The needed-guard stands
+                // (probe m7guard: '20—29 ' stays whole). The BEFORE
+                // position comes from the fallthrough arm below.
+                Some('\u{2014}') => out.push(Opportunity {
+                    pos,
+                    hyphen: true,
+                    punct: false,
+                    structural: true,
+                }),
                 // T31t (the 07725 garbage-box law): LibreOffice
                 // breaks mid-token after the exclam/question mark,
                 // the mark riding the line. N2-7a (errata of the
@@ -945,6 +974,30 @@ impl ShapedText {
                     hyphen: false,
                     punct: true,
                     structural: false,
+                }),
+                // L-EM-DASH (G3 lotto 28, probes
+                // `TMP\g3\emdash-impl\probe1/probe2`): the BEFORE
+                // position - the half the EN DASH twin refuses. UAX#14
+                // offers it directly (class B2 breaks both sides), and
+                // the reference takes it when the after-piece does not
+                // fit but the before-piece does: the line closes
+                // BEFORE the dash, which rides the next line ALONE
+                // (probe m4before: 'aaaa' | U+2014 | 'bbbb'; the
+                // token-ending 'mmmm' | U+2014 + ' nnn', m11endspace)
+                // and divides after itself there. The break is
+                // structural with the needed-guard reading the WHOLE
+                // word (probe m8bguard: 'aaaa—bb ' stays whole), the
+                // L-EN-DASH mirror. The fallthrough arm only: a dash
+                // whose left neighbour is a space (the space break at
+                // the same byte position already governs, probe m1ctx
+                // row 4 'zzz —' rides), an ASCII hyphen or another
+                // dash of this family never duplicates those arms'
+                // opportunities.
+                _ if pos > 0 && self.text[pos..].starts_with('\u{2014}') => out.push(Opportunity {
+                    pos,
+                    hyphen: true,
+                    punct: false,
+                    structural: true,
                 }),
                 _ => {}
             }
