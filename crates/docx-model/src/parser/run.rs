@@ -1747,6 +1747,12 @@ fn parse_painted_shape(
                     raw_top_pt = top;
                     raw_anchor = true;
                 }
+                // The measured `paragraph` keyword law: the text
+                // area top, not the line-box top (see
+                // `vml_painted_v_relative`).
+                if let Some(v_relative) = vml_painted_v_relative(style) {
+                    position.v_relative = v_relative;
+                }
             }
         }
         Some(VmlFrame::Group(g)) => {
@@ -1759,6 +1765,11 @@ fn parse_painted_shape(
             position.h_relative = g.h_relative;
             position.v_relative = g.v_relative;
             position.z_index = g.z_index;
+            // The measured `paragraph` keyword law of the painted
+            // chain (the group's own style carries it).
+            if let Some(v_relative) = g.painted_v_relative {
+                position.v_relative = v_relative;
+            }
             group = Some(VmlGroupTransform {
                 // The mm100-round-trip anchor of the measured golden
                 // (the banner twin: 479.381012 pt -> 9587 tw, the
@@ -2142,6 +2153,13 @@ struct GroupFrame {
     /// Whether the raw offsets were read at all (a style without
     /// `margin-left`/`margin-top` falls back to the plain values).
     raw_anchor: bool,
+    /// G3 (lotto 30, law L-VMFREEFORM): the painted members'
+    /// vertical relative when the group's style carries the literal
+    /// `paragraph` keyword - LibreOffice anchors THAT at the text
+    /// area top (the L5-200 golden: 549 = text_top 480 + 69), not
+    /// at the host paragraph's line-box top (568 = 480 + before
+    /// 88). The textbox members keep the shared law untouched.
+    painted_v_relative: Option<TextboxRelative>,
 }
 
 /// One typed shape frame (`v:shape`, `v:rect`, `v:roundrect`): the
@@ -2310,7 +2328,30 @@ fn open_group_frame(
         raw_left_pt,
         raw_top_pt,
         raw_anchor,
+        painted_v_relative: style.as_deref().and_then(vml_painted_v_relative),
     })
+}
+
+/// The painted shapes' vertical relative of one VML style (G3,
+/// lotto 30, law L-VMFREEFORM): the literal `paragraph` keyword of
+/// `mso-position-vertical-relative` - not a classic VML value, the
+/// Word of these carriers writes it - anchors at the TEXT AREA TOP
+/// in LibreOffice (the measured L5-200 golden: the banner at
+/// 549 = text_top 480 + offset 69, while the host paragraph's
+/// line-box top sits at 568 = 480 + before 88). Returns the margin
+/// relative for that keyword, `None` for everything else (the
+/// valid `text` keyword keeps the textbox twin's law - unmeasured
+/// on the freeform carriers, the L5-187 single shape is a
+/// degenerate two-point path).
+fn vml_painted_v_relative(style: &str) -> Option<TextboxRelative> {
+    for part in style.split(';') {
+        if let Some((key, value)) = part.trim().split_once(':') {
+            if key.trim() == "mso-position-vertical-relative" && value.trim() == "paragraph" {
+                return Some(TextboxRelative::Margin);
+            }
+        }
+    }
+    None
 }
 
 /// The member geometry transform (L-VMLRECT): the group-local units

@@ -207,6 +207,38 @@ fn toplevel_freeforms_sort_by_ascending_z() {
 }
 
 #[test]
+fn the_paragraph_keyword_anchors_at_the_text_area_top() {
+    // The measured L5-200 law: the literal `paragraph` keyword of
+    // `mso-position-vertical-relative` (not a classic VML value -
+    // the Word of the carrier writes it) anchors the shape at the
+    // TEXT AREA TOP in LibreOffice, not at the host paragraph's
+    // line-box top: the golden's banner box sits at
+    // 549 tw = text_top 480 + offset 69 (mm100 round-trip of
+    // 3.419866 pt), while the line-box top would say 568 (the
+    // before 88 above it). This fixture's text top is the default
+    // margin 720, so the shape lands at 720 + 69 = 789.
+    let shape = PAGE_SHAPE.replace(
+        r#"mso-position-vertical-relative:page"#,
+        r#"mso-position-vertical-relative:paragraph"#,
+    );
+    let shape = shape.replace(r#"margin-top:56.7pt"#, r#"margin-top:3.419866pt"#);
+    let dir = TempDir::new("vmff-para");
+    let composed = compose(
+        DocxSpec::a4(&["corpo"]).with_extra_body(&shape).with_styles(&styles()),
+        &dir,
+    );
+    assert_eq!(composed.decision, FallbackDecision::Convert);
+    let page = &composed.document.pages[0];
+    assert_eq!(page.freeforms.len(), 1);
+    assert_eq!(
+        page.freeforms[0].y_tw,
+        Twips::new(789),
+        "the paragraph keyword anchors at text_top (720) + 69, not the line-box top"
+    );
+    assert_eq!(page.freeforms[0].x_tw, Twips::new(567), "the H page law stays");
+}
+
+#[test]
 fn a_header_freeform_renders_on_every_page_of_the_section() {
     // The L5-198 header2.xml law: a painted shape in a header part
     // with page/page relatives renders on EVERY page carrying that
