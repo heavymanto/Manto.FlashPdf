@@ -124,18 +124,6 @@ fn compose_lines(tag: &str, ppr: &str, post: &str) -> Vec<(String, i32)> {
     })
     .expect("the hermetic engine builds");
     let composed = engine.compose(&docx).expect("the fixture composes");
-    if composed.document.pages.len() != 1 {
-        for (pi, page) in composed.document.pages.iter().enumerate() {
-            eprintln!(
-                "page {pi}: {} lines: {:?}",
-                page.lines.len(),
-                page.lines
-                    .iter()
-                    .map(|l| l.runs.iter().map(|r| r.glyphs.len()).sum::<usize>())
-                    .collect::<Vec<_>>()
-            );
-        }
-    }
     assert_eq!(composed.document.pages.len(), 1);
     let fonts = &composed.document.fonts;
     composed.document.pages[0]
@@ -185,7 +173,10 @@ fn the_tab_at_the_filo_breaks_the_line_before_itself() {
         format!("aa{}", PRE.trim_end()),
         "line 1 carries the pre whole"
     );
-    assert!(!first.contains('z'), "no post character in line 1: {first:?}");
+    assert!(
+        !first.contains('z'),
+        "no post character in line 1: {first:?}"
+    );
     let (second, x) = &lines[1];
     assert_eq!(second, "zzzz yyyy xxxx", "the post renders whole");
     assert_eq!(
@@ -212,22 +203,32 @@ fn the_stylated_paragraph_takes_the_same_law() {
 
 #[test]
 fn the_declared_stop_that_still_cannot_host_the_word_drops_the_tab() {
-    // Probe d1: a declared left stop at 9360 (the same geometry as
-    // the grid case) re-serves to ITSELF from caporiga; the word
-    // still does not fit the 138-tw remainder, so the tab degenerates
-    // to zero advance and the post flows as an ordinary line at the
-    // thread box (the +2 tw T22g origin bias).
+    // Probe d1/d2: a declared left stop at 9360 (the same geometry as
+    // the grid case) serves NEITHER the pre nor the post - every tab
+    // breaks its line, re-serves to ITSELF from caporiga, still
+    // cannot host the word and degenerates to zero advance: the
+    // label stays alone on line 1 (LO's '1.2a' at x 56.8 = the +2 tw
+    // T22g origin), the pre and the post each flow as one ordinary
+    // line at the thread box.
     let lines = compose_lines(
         "eofl-decl",
         r#"<w:pPr><w:tabs><w:tab w:val="left" w:pos="9360"/></w:tabs></w:pPr>"#,
         "zzzz yyyy xxxx",
     );
-    assert_eq!(lines.len(), 2, "the declared shape: {:?}", lines);
-    assert_eq!(lines[0].0.trim_end(), format!("aa{}", PRE.trim_end()));
-    assert!(!lines[0].0.contains('z'), "no post character in line 1");
-    assert_eq!(lines[1].0, "zzzz yyyy xxxx");
+    assert_eq!(lines.len(), 3, "the declared shape: {:?}", lines);
+    assert_eq!(lines[0].0, "aa", "the label alone closes line 1");
+    assert_eq!(lines[1].0.trim_end(), format!("{}", PRE.trim_end()));
+    assert!(
+        !lines[1].0.contains('z'),
+        "no post character in the pre line"
+    );
+    assert_eq!(lines[2].0, "zzzz yyyy xxxx");
     assert_eq!(
         lines[1].1, 722,
+        "the degenerate pre flows at the thread origin"
+    );
+    assert_eq!(
+        lines[2].1, 722,
         "the degenerate re-serve flows the post at the thread origin"
     );
 }
@@ -242,7 +243,12 @@ fn the_word_that_fits_the_remainder_stays_at_the_stop() {
         r#"<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>"#,
         "z",
     );
-    assert_eq!(lines.len(), 1, "the fitting post stays on line 1: {:?}", lines);
+    assert_eq!(
+        lines.len(),
+        1,
+        "the fitting post stays on line 1: {:?}",
+        lines
+    );
     // The pre's trailing space rides the stream before the anchored
     // 'z' (the RED run showed it: 'llllll z').
     assert_eq!(lines[0].0, format!("aa{} z", PRE.trim_end()));

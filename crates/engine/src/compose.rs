@@ -12492,7 +12492,29 @@ fn tab_segment(
     // `composed` borrows own `pairs` for the whole loop) and
     // appended after the loop, in document order.
     let mut wrapped_conts: Vec<(LineFlow, ComposedLine)> = Vec::new();
-    for (tab_chunk, post_chunks) in groups {
+    // L-TAB-EOFL (G3 lotto 29): the line the tab machine writes -
+    // the pre's last line until an end-of-line tab moves the flow to
+    // its continuation lines (the double-EOFL shape of the declared
+    // probe d1: every following group serves on the new last line).
+    // `box_left_tw` follows the cursor (the stop arithmetic stays
+    // absolute); the pre line's metrics flush before the move.
+    let mut box_left_tw = box_left_tw;
+    let mut metrics_flushed = false;
+    let mut group_index = 0;
+    while group_index < groups.len() {
+        let (cur_flow, cur_composed) = pairs
+            .last_mut()
+            .expect("compose_segment returns at least the pilcrow");
+        let (tab_chunk, post_chunks) = &groups[group_index];
+        let mut line_metrics = if metrics_flushed {
+            cur_flow.metrics
+        } else {
+            metrics
+        };
+        // The EOFL move of this group: the continuation lines land in
+        // `pending` and join `pairs` after the borrows close.
+        let mut pending: Vec<(LineFlow, ComposedLine)> = Vec::new();
+        let mut moved = false;
         // The tab run's resolved face owns the leader: the dot
         // glyph and its pitch (probe-tabs p2 - a Cambria bold tab
         // run draws Cambria bold dots).
@@ -12517,7 +12539,7 @@ fn tab_segment(
                 &[true],
             )?;
             if let Some(line) = probe.break_lines(f64::INFINITY).into_iter().next() {
-                metrics = merge_metrics(metrics, line.metrics);
+                line_metrics = merge_metrics(line_metrics, line.metrics);
             }
         }
         let dot = walk.shaper.shape(&[ShapeRun {
@@ -12558,7 +12580,7 @@ fn tab_segment(
         // glyphs push after the leader - the ink order is pre,
         // leader, post.
         let (post_shape_runs, post_blank_blocked, post_no_break, post_line_runs, _post_checkboxes) =
-            walk.runs(&post_chunks, table)?;
+            walk.runs(post_chunks, table)?;
         let mut post: Option<(ShapedText, shaping::Line)> = None;
         if !post_shape_runs.is_empty() {
             let shaped = walk.shaper.shape_no_break(
@@ -12593,23 +12615,34 @@ fn tab_segment(
             .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
             .min_by_key(|stop| stop.position.get())
             .copied();
+        // The center and right candidates compute ahead of the chain
+        // (pure lookups - the original short-circuit order kept them
+        // behind the left branch's `continue`, the while-form hoists
+        // them; identical selection).
+        let center_stop = center_stops
+            .iter()
+            .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
+            .min_by_key(|stop| stop.position.get())
+            .copied();
+        let right_stop = right_stops
+            .iter()
+            .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
+            .min_by_key(|stop| stop.position.get())
+            .copied();
+        // The aligned placement needs a stop right of the pen whose
+        // post start the pen has not passed; everything else
+        // degenerates to the zero-advance glue.
+        let aligned = right_stop.and_then(|stop| {
+            let stop_x_tw = margin_left_tw + stop.position.get();
+            let post_start_tw = stop_x_tw - round_twips(post_width_pt);
+            (pen_tw <= post_start_tw).then_some((stop_x_tw, post_start_tw, stop))
+        });
         if let Some(stop) = left_stop {
             let stop_x_tw = margin_left_tw + stop.position.get();
             if let Some((shaped, _unbroken)) = &post {
-                // C3c (G3, law L-TABWRAP, measured on the
-                // CSL-BIBLIOGRAPHY references of L2-035 p2 and the
-                // plain tab probe): the post of a LEFT stop WRAPS.
-                // The first line fits from the stop to the
-                // thread's right edge (the anchor keeps the stop
-                // law), the continuation lines flow as ordinary
-                // paragraph lines at the paragraph's own box (the
-                // probe: continuation at the filo; L2-035's
-                // Bibliography style: continuation at the
-                // `w:ind left`). A post that fits entirely stays
-                // on ONE line - the letters' short Oggetto posts
-                // keep the frozen behavior byte-identically.
                 let stop_rel_tw = stop_x_tw - box_left_tw;
-                let avail_first_pt = (f64::from(flow.box_width_tw) - f64::from(stop_rel_tw)) / 20.0;
+                let avail_first_pt =
+                    (f64::from(cur_flow.box_width_tw) - f64::from(stop_rel_tw)) / 20.0;
                 // L-NBSPGLUE (re-diagnosis): the tab post may end the
                 // paragraph's flow - the tail machine follows the
                 // walk's gates (zero census carriers take the tab
@@ -12625,34 +12658,69 @@ fn tab_segment(
                 let (first, rest) = broken
                     .split_first()
                     .expect("break_lines returns at least one line");
-                let start = push_post(composed, table, shaped, first, &post_line_runs)?;
-                composed.anchors.push(LineAnchor {
-                    glyph_index: start,
-                    x_offset_tw: stop_rel_tw,
-                });
-                metrics = merge_metrics(metrics, first.metrics);
-                // C3c (G3, law L-STYLETABS - the L4-149 TOC shape):
-                // the pen resumes at the post's INK END. A following
-                // tab in the same paragraph (the toc entry's right
-                // leader after the left stop) must fill from after
-                // the text, never from the stop itself - the
-                // measured LO geometry: the dots start at the ink
-                // end of "manual" (x185.2), not at the 440 stop
-                // (x92.8). The single-tab frozen shapes never read
-                // the pen after the post (byte-immune).
-                pen_pt = f64::from(stop_rel_tw) / 20.0 + first.width_pt;
-                if !rest.is_empty() {
-                    // The wrapped line's width covers the first
-                    // post line's ink; the frozen single-line path
-                    // keeps the legacy pen (the stop edge).
-                    // The pre line is no longer the paragraph's
-                    // last: the justify exemption moves to the
-                    // final continuation.
-                    composed.last_line = false;
-                    let last_index = rest.len() - 1;
-                    for (index, line) in rest.iter().enumerate() {
+                if first.break_kind == shaping::BreakKind::EmergencyCut {
+                    // L-TAB-EOFL (G3 lotto 29, `TMP\g3\workbook\verbale.md`
+                    // §8 + the probes `TMP\g3\wt-ltabeofl\probe_eofl*.py`):
+                    // a stop that leaves the post's first word no room
+                    // SPEAKS THE LINE BREAK. LibreOffice closes the line
+                    // BEFORE the tab - never an emergency cut into the
+                    // remainder, never a narrowed continuation thread
+                    // (the workbook's 94-vs-73-page defect: the 138-tw
+                    // thread wrapped every later line at one to two
+                    // characters). The pre line keeps its own ink width
+                    // and metrics; the tab RE-SERVES at caporiga on the
+                    // continuation lines.
+                    cur_composed.last_line = false;
+                    cur_flow.metrics = line_metrics;
+                    cur_composed.width_pt = pen_pt;
+                    metrics_flushed = true;
+                    moved = true;
+                    // The re-serve: the nearest left stop ahead of the
+                    // thread box left (the grid's 720 - the golden
+                    // 'children' at x 92.8); a stop that STILL cannot
+                    // host the first word drops the tab (the
+                    // zero-advance degeneration of T18c - probe d1: the
+                    // declared 9000 leaves 'Know' flowing at caporiga,
+                    // x 56.8). The stop positions and the thread box
+                    // are margin-relative (the LineFlow convention);
+                    // the anchor offset reads in the served line's own
+                    // box space.
+                    let reserve_pos_tw = left_stops
+                        .iter()
+                        .filter(|stop| stop.position.get() > cont_left_tw)
+                        .min_by_key(|stop| stop.position.get())
+                        .map(|stop| stop.position.get());
+                    let stop_rel_cont_tw = reserve_pos_tw.map_or(0, |pos| pos - cont_left_tw);
+                    let reserve_room_pt =
+                        (f64::from(cont_width_tw) - f64::from(stop_rel_cont_tw)) / 20.0;
+                    let reserved = shaped.break_lines_tail_glue_with(
+                        reserve_room_pt.max(1.0),
+                        f64::from(cont_width_tw) / 20.0,
+                        0.0,
+                        walk.tail_glue(true),
+                    );
+                    let anchored = reserve_pos_tw.is_some()
+                        && reserved.first().is_some_and(|line| {
+                            line.break_kind != shaping::BreakKind::EmergencyCut
+                        });
+                    let served = if anchored {
+                        reserved
+                    } else {
+                        shaped.break_lines_tail_glue_with(
+                            f64::from(cont_width_tw) / 20.0,
+                            f64::from(cont_width_tw) / 20.0,
+                            0.0,
+                            walk.tail_glue(true),
+                        )
+                    };
+                    // Every served line flows at the paragraph's own
+                    // thread box - the wrap box of EVERY line stays the
+                    // filo (the measured law); the anchored first line
+                    // begins at the re-served stop.
+                    let last_index = served.len() - 1;
+                    for (index, line) in served.iter().enumerate() {
                         let mut cont = ComposedLine {
-                            alignment: composed.alignment,
+                            alignment: cur_composed.alignment,
                             last_line: index == last_index,
                             compressed: false,
                             marker: None,
@@ -12671,15 +12739,15 @@ fn tab_segment(
                         cont.glyphs = glyphs;
                         cont.actual = spans;
                         cont.uses = uses;
-                        wrapped_conts.push((
+                        if index == 0 && anchored {
+                            cont.anchors.push(LineAnchor {
+                                glyph_index: 0,
+                                x_offset_tw: stop_rel_cont_tw,
+                            });
+                        }
+                        pending.push((
                             LineFlow {
                                 metrics: line.metrics,
-                                // C3c (L-TABWRAP): the continuation
-                                // box is the paragraph's own thread
-                                // box (the style's `w:ind left` -
-                                // L2-035's Bibliography hangs its
-                                // references at 504 tw), never the
-                                // pre line's first-line box.
                                 box_left_tw: cont_left_tw,
                                 box_width_tw: cont_width_tw,
                                 page_break_after: false,
@@ -12687,68 +12755,148 @@ fn tab_segment(
                             cont,
                         ));
                     }
+                    // The pen resumes at the last served line's ink end
+                    // (relative to the cursor's box - a following group
+                    // serves on that line, the probe d1 shape). The
+                    // pre line's metrics are already flushed above; the
+                    // served lines carry their own, so this iteration
+                    // skips the metrics write-back below.
+                    let origin_tw = if anchored && served.len() == 1 {
+                        stop_rel_cont_tw
+                    } else {
+                        0
+                    };
+                    pen_pt = f64::from(origin_tw) / 20.0
+                        + served.last().map_or(0.0, |line| line.width_pt);
+                } else {
+                    // C3c (G3, law L-TABWRAP, measured on the
+                    // CSL-BIBLIOGRAPHY references of L2-035 p2 and the
+                    // plain tab probe): the post of a LEFT stop WRAPS.
+                    // The first line fits from the stop to the
+                    // thread's right edge (the anchor keeps the stop
+                    // law), the continuation lines flow as ordinary
+                    // paragraph lines at the paragraph's own box (the
+                    // probe: continuation at the filo; L2-035's
+                    // Bibliography style: continuation at the
+                    // `w:ind left`). A post that fits entirely stays
+                    // on ONE line - the letters' short Oggetto posts
+                    // keep the frozen behavior byte-identically.
+                    let start = push_post(cur_composed, table, shaped, first, &post_line_runs)?;
+                    cur_composed.anchors.push(LineAnchor {
+                        glyph_index: start,
+                        x_offset_tw: stop_rel_tw,
+                    });
+                    line_metrics = merge_metrics(line_metrics, first.metrics);
+                    // C3c (G3, law L-STYLETABS - the L4-149 TOC shape):
+                    // the pen resumes at the post's INK END. A following
+                    // tab in the same paragraph (the toc entry's right
+                    // leader after the left stop) must fill from after
+                    // the text, never from the stop itself - the
+                    // measured LO geometry: the dots start at the ink
+                    // end of "manual" (x185.2), not at the 440 stop
+                    // (x92.8). The single-tab frozen shapes never read
+                    // the pen after the post (byte-immune).
+                    pen_pt = f64::from(stop_rel_tw) / 20.0 + first.width_pt;
+                    if !rest.is_empty() {
+                        // The wrapped line's width covers the first
+                        // post line's ink; the frozen single-line path
+                        // keeps the legacy pen (the stop edge).
+                        // The pre line is no longer the paragraph's
+                        // last: the justify exemption moves to the
+                        // final continuation.
+                        cur_composed.last_line = false;
+                        let last_index = rest.len() - 1;
+                        for (index, line) in rest.iter().enumerate() {
+                            let mut cont = ComposedLine {
+                                alignment: cur_composed.alignment,
+                                last_line: index == last_index,
+                                compressed: false,
+                                marker: None,
+                                anchors: Vec::new(),
+                                runs: post_line_runs.clone(),
+                                glyphs: Vec::new(),
+                                actual: Vec::new(),
+                                uses: Vec::new(),
+                                images: Vec::new(),
+                                math: Vec::new(),
+                                width_pt: line.width_pt,
+                                checkboxes: Vec::new(),
+                            };
+                            let (glyphs, spans, uses) =
+                                collect_glyphs(shaped, line, 0, &post_line_runs, table)?;
+                            cont.glyphs = glyphs;
+                            cont.actual = spans;
+                            cont.uses = uses;
+                            wrapped_conts.push((
+                                LineFlow {
+                                    metrics: line.metrics,
+                                    // C3c (L-TABWRAP): the continuation
+                                    // box is the paragraph's own thread
+                                    // box (the style's `w:ind left` -
+                                    // L2-035's Bibliography hangs its
+                                    // references at 504 tw), never the
+                                    // pre line's first-line box.
+                                    box_left_tw: cont_left_tw,
+                                    box_width_tw: cont_width_tw,
+                                    page_break_after: false,
+                                },
+                                cont,
+                            ));
+                        }
+                    }
                 }
             }
             // T30e: the image chunk of the post rides the line AT
             // the stop (the letter's signature shape) - the bottom
             // on the baseline, the ascent grown to the image height
-            // (the T19 law), the pen past its width.
-            for chunk in &post_chunks {
-                if let Some((index, width_tw, height_tw)) = chunk.image_slot {
-                    composed.images.push(LineImage {
-                        image: index,
-                        width_tw,
-                        height_tw,
-                        x_offset_tw: Some(stop_x_tw - box_left_tw),
-                        // T31q-A2 declared lacuna: the tab-flow
-                        // placement measures AT the stop (T30e,
-                        // golden-identical on the letter); the wrap
-                        // distance does not shift it.
-                        dist_left_tw: 0,
-                        dist_right_tw: 0,
-                        // L-SRCRECT declared lacuna: the tab-flow
-                        // image slot carries no crop (zero measured
-                        // instances in the park).
-                        crop: None,
-                    });
-                    metrics = merge_metrics(
-                        metrics,
-                        LineMetrics {
-                            ascent_pt: f64::from(height_tw) / 20.0,
-                            descent_pt: 0.0,
-                            single_tw: 0,
-                        },
-                    );
-                    pen_pt = f64::from(stop_x_tw - box_left_tw + width_tw) / 20.0;
+            // (the T19 law), the pen past its width. L-TAB-EOFL: an
+            // end-of-line tab owns its post chunks on the served
+            // lines (a declared lacuna - zero image posts measured
+            // under the law; the census owns the count).
+            if !moved {
+                for chunk in post_chunks {
+                    if let Some((index, width_tw, height_tw)) = chunk.image_slot {
+                        cur_composed.images.push(LineImage {
+                            image: index,
+                            width_tw,
+                            height_tw,
+                            x_offset_tw: Some(stop_x_tw - box_left_tw),
+                            // T31q-A2 declared lacuna: the tab-flow
+                            // placement measures AT the stop (T30e,
+                            // golden-identical on the letter); the wrap
+                            // distance does not shift it.
+                            dist_left_tw: 0,
+                            dist_right_tw: 0,
+                            // L-SRCRECT declared lacuna: the tab-flow
+                            // image slot carries no crop (zero measured
+                            // instances in the park).
+                            crop: None,
+                        });
+                        line_metrics = merge_metrics(
+                            line_metrics,
+                            LineMetrics {
+                                ascent_pt: f64::from(height_tw) / 20.0,
+                                descent_pt: 0.0,
+                                single_tw: 0,
+                            },
+                        );
+                        pen_pt = f64::from(stop_x_tw - box_left_tw + width_tw) / 20.0;
+                    }
                 }
+                // The pen resumes at the stop.
+                pen_pt = pen_pt.max(f64::from(stop_x_tw - box_left_tw) / 20.0);
             }
-            // The pen resumes at the stop.
-            pen_pt = pen_pt.max(f64::from(stop_x_tw - box_left_tw) / 20.0);
-            continue;
-        }
-        // G3 (batch 13, law L-HFTAB): a CENTER stop centers its post
-        // on the stop (the Footer/Header style pairs' first half -
-        // sonda u01: the marker's middle sits on the stop at the
-        // tenth). No leader ink: a center leader is a declared
-        // lacuna (zero instances - the pairs declare none). The
-        // frozen body/textbox shapes pass no centers and never
-        // reach the branch.
-        let center_stop = center_stops
-            .iter()
-            .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
-            .min_by_key(|stop| stop.position.get())
-            .copied();
-        if let Some(stop) = center_stop {
+        } else if let Some(stop) = center_stop {
             let stop_x_tw = margin_left_tw + stop.position.get();
             let post_start_tw = stop_x_tw - round_twips(post_width_pt / 2.0);
             if pen_tw <= post_start_tw {
                 if let Some((shaped, line)) = &post {
-                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
-                    composed.anchors.push(LineAnchor {
+                    let start = push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                    cur_composed.anchors.push(LineAnchor {
                         glyph_index: start,
                         x_offset_tw: post_start_tw - box_left_tw,
                     });
-                    metrics = merge_metrics(metrics, line.metrics);
+                    line_metrics = merge_metrics(line_metrics, line.metrics);
                 }
                 // The pen resumes at the post's ink end.
                 pen_pt = f64::from(post_start_tw - box_left_tw) / 20.0 + post_width_pt;
@@ -12757,180 +12905,207 @@ fn tab_segment(
                 // would start left of the pen glues at the pen (zero
                 // advance).
                 if let Some((shaped, line)) = &post {
-                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
-                    composed.anchors.push(LineAnchor {
+                    let start = push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                    cur_composed.anchors.push(LineAnchor {
                         glyph_index: start,
                         x_offset_tw: pen_tw - box_left_tw,
                     });
-                    metrics = merge_metrics(metrics, line.metrics);
+                    line_metrics = merge_metrics(line_metrics, line.metrics);
                 }
             }
-            continue;
-        }
-        let stop = right_stops
-            .iter()
-            .filter(|stop| margin_left_tw + stop.position.get() > pen_tw)
-            .min_by_key(|stop| stop.position.get())
-            .copied();
-        // The aligned placement needs a stop right of the pen whose
-        // post start the pen has not passed; everything else
-        // degenerates to the zero-advance glue.
-        let aligned = stop.and_then(|stop| {
-            let stop_x_tw = margin_left_tw + stop.position.get();
-            let post_start_tw = stop_x_tw - round_twips(post_width_pt);
-            (pen_tw <= post_start_tw).then_some((stop_x_tw, post_start_tw, stop))
-        });
-        match aligned {
-            Some((stop_x_tw, post_start_tw, stop)) => {
-                // The leader: real '.' glyphs in the tab run's
-                // face, from the pen forward - only the dot leader
-                // (every other variety is a declared lacuna that
-                // aligns without ink). Two T25 laws share the same
-                // span: the COUNT `n = (W - 2) div g` with g the
-                // natural pitch floored to whole twips (a float
-                // floor against the exact pitch, e.g. 55.44 tw,
-                // systematically drops the dot LibreOffice draws),
-                // and the FILL pitch below.
-                let w_tw = post_start_tw - pen_tw;
-                let g_tw = (pitch_pt * 20.0) as i32;
-                let n = if g_tw > 0 {
-                    w_tw.checked_sub(2).map_or(0, |span| (span / g_tw) as usize)
-                } else {
-                    0
-                };
-                if stop.leader == Some(docx_model::TabLeader::Dots) && n > 0 {
-                    // The fill law (T25 sonde 10y/10z/10z2, refined by
-                    // L-LEADGAP on the G3 TOC docs): the dots advance
-                    // an integer per-mille of the run size relative to
-                    // the floored natural width W_int - the kern s
-                    // keeps the last-dot-to-post gap within
-                    // (c - 1, c + 1] per-mille per dot (c = 0.578, the
-                    // measured plateau offset): a two-per-mille plateau
-                    // holds the natural floored pitch, compression
-                    // below it (the Calibri TOCs measure s = -1/-2),
-                    // stretch above it (the G3 TOC fonts, gap up to
-                    // ~1.6 pt). The T25 round fill closed the gap to
-                    // ~0.1 pt and crossed pdftotext's space threshold
-                    // against LibreOffice on every TOC-heavy doc.
-                    let size_pt = tab_line_run.size_pt;
-                    // The floored natural width W_int in per-mille,
-                    // from the integer font units - never from the
-                    // float advance (252 units at 11 pt floor to
-                    // 251.999...9 and drop a per-mille; the T25
-                    // count-law lesson applied to the fill).
-                    let w_int = f64::from(glyph_width_units(
-                        dot_data.advance_units,
-                        tab_line_run.units_per_em,
-                    ));
-                    let d = w_tw as f64 * 50.0 / (size_pt * n as f64) - w_int;
-                    let u = d - LEADER_FILL_OFFSET_PM;
-                    let mut kern = u.ceil();
-                    if u > 0.0 {
-                        kern -= 1.0;
-                    }
-                    let pitch_pm = w_int + kern;
-                    let fill_pt = pitch_pm * size_pt / 1000.0;
-                    let leader_run = composed.runs.len();
-                    composed.runs.push(tab_line_run);
-                    composed.anchors.push(LineAnchor {
-                        glyph_index: composed.glyphs.len(),
-                        x_offset_tw: pen_tw - box_left_tw,
-                    });
-                    for _ in 0..n {
-                        composed.glyphs.push(LineGlyph {
-                            id: dot_id,
-                            advance_pt: fill_pt,
-                            run: leader_run,
-                            stretchable: false,
-                            advance_units: dot_data.advance_units,
-                            x_offset_pt: 0.0,
-                        });
-                    }
-                    metrics = merge_metrics(metrics, dot_line.metrics);
-                }
-                // The post, right-aligned with its right edge at
-                // the stop.
-                if let Some((shaped, line)) = &post {
-                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
-                    composed.anchors.push(LineAnchor {
-                        glyph_index: start,
-                        x_offset_tw: post_start_tw - box_left_tw,
-                    });
-                    metrics = merge_metrics(metrics, line.metrics);
-                }
-                // The pen resumes at the stop - the post's right
-                // edge.
-                pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
-            }
-            None => {
-                // G3 (batch 13, law L-HFTAB): a tab that passes every
-                // declared stop (no left, center or right stop right
-                // of the pen) reads the DEFAULT GRID - the pen
-                // advances to the next `defaultTabStop` multiple and
-                // the post BEGINS there (the T30e left semantics;
-                // sonda u03/u04 and the L4-081 golden: center, right,
-                // then six 720 steps to 12960). The frozen body and
-                // textbox shapes pass `None` and keep the
-                // degeneration below.
-                if let Some(step) = grid_tw.filter(|_| stop.is_none()) {
-                    let k = (pen_tw - margin_left_tw).div_euclid(step) + 1;
-                    let stop_x_tw = margin_left_tw + k * step;
-                    if let Some((shaped, line)) = &post {
-                        let start = push_post(composed, table, shaped, line, &post_line_runs)?;
-                        composed.anchors.push(LineAnchor {
-                            glyph_index: start,
-                            x_offset_tw: stop_x_tw - box_left_tw,
-                        });
-                        metrics = merge_metrics(metrics, line.metrics);
-                        pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0 + post_width_pt;
+        } else {
+            match aligned {
+                Some((stop_x_tw, post_start_tw, stop)) => {
+                    // The leader: real '.' glyphs in the tab run's
+                    // face, from the pen forward - only the dot leader
+                    // (every other variety is a declared lacuna that
+                    // aligns without ink). Two T25 laws share the same
+                    // span: the COUNT `n = (W - 2) div g` with g the
+                    // natural pitch floored to whole twips (a float
+                    // floor against the exact pitch, e.g. 55.44 tw,
+                    // systematically drops the dot LibreOffice draws),
+                    // and the FILL pitch below.
+                    let w_tw = post_start_tw - pen_tw;
+                    let g_tw = (pitch_pt * 20.0) as i32;
+                    let n = if g_tw > 0 {
+                        w_tw.checked_sub(2).map_or(0, |span| (span / g_tw) as usize)
                     } else {
-                        pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
-                    }
-                    continue;
-                }
-                // The zero-advance degeneration: no leader, the
-                // post glued right after the pre ink. T30e: an
-                // image post glues at the pen the same way.
-                if let Some((shaped, line)) = &post {
-                    let start = push_post(composed, table, shaped, line, &post_line_runs)?;
-                    composed.anchors.push(LineAnchor {
-                        glyph_index: start,
-                        x_offset_tw: pen_tw - box_left_tw,
-                    });
-                    metrics = merge_metrics(metrics, line.metrics);
-                }
-                for chunk in &post_chunks {
-                    if let Some((index, width_tw, height_tw)) = chunk.image_slot {
-                        composed.images.push(LineImage {
-                            image: index,
-                            width_tw,
-                            height_tw,
-                            x_offset_tw: Some(pen_tw - box_left_tw),
-                            // T31q-A2 declared lacuna: see the
-                            // left-stop site above.
-                            dist_left_tw: 0,
-                            dist_right_tw: 0,
-                            // L-SRCRECT declared lacuna: see the
-                            // left-stop site above.
-                            crop: None,
+                        0
+                    };
+                    if stop.leader == Some(docx_model::TabLeader::Dots) && n > 0 {
+                        // The fill law (T25 sonde 10y/10z/10z2, refined by
+                        // L-LEADGAP on the G3 TOC docs): the dots advance
+                        // an integer per-mille of the run size relative to
+                        // the floored natural width W_int - the kern s
+                        // keeps the last-dot-to-post gap within
+                        // (c - 1, c + 1] per-mille per dot (c = 0.578, the
+                        // measured plateau offset): a two-per-mille plateau
+                        // holds the natural floored pitch, compression
+                        // below it (the Calibri TOCs measure s = -1/-2),
+                        // stretch above it (the G3 TOC fonts, gap up to
+                        // ~1.6 pt). The T25 round fill closed the gap to
+                        // ~0.1 pt and crossed pdftotext's space threshold
+                        // against LibreOffice on every TOC-heavy doc.
+                        let size_pt = tab_line_run.size_pt;
+                        // The floored natural width W_int in per-mille,
+                        // from the integer font units - never from the
+                        // float advance (252 units at 11 pt floor to
+                        // 251.999...9 and drop a per-mille; the T25
+                        // count-law lesson applied to the fill).
+                        let w_int = f64::from(glyph_width_units(
+                            dot_data.advance_units,
+                            tab_line_run.units_per_em,
+                        ));
+                        let d = w_tw as f64 * 50.0 / (size_pt * n as f64) - w_int;
+                        let u = d - LEADER_FILL_OFFSET_PM;
+                        let mut kern = u.ceil();
+                        if u > 0.0 {
+                            kern -= 1.0;
+                        }
+                        let pitch_pm = w_int + kern;
+                        let fill_pt = pitch_pm * size_pt / 1000.0;
+                        let leader_run = cur_composed.runs.len();
+                        cur_composed.runs.push(tab_line_run);
+                        cur_composed.anchors.push(LineAnchor {
+                            glyph_index: cur_composed.glyphs.len(),
+                            x_offset_tw: pen_tw - box_left_tw,
                         });
-                        metrics = merge_metrics(
-                            metrics,
-                            LineMetrics {
-                                ascent_pt: f64::from(height_tw) / 20.0,
-                                descent_pt: 0.0,
-                                single_tw: 0,
-                            },
-                        );
-                        pen_pt += f64::from(width_tw) / 20.0;
+                        for _ in 0..n {
+                            cur_composed.glyphs.push(LineGlyph {
+                                id: dot_id,
+                                advance_pt: fill_pt,
+                                run: leader_run,
+                                stretchable: false,
+                                advance_units: dot_data.advance_units,
+                                x_offset_pt: 0.0,
+                            });
+                        }
+                        line_metrics = merge_metrics(line_metrics, dot_line.metrics);
+                    }
+                    // The post, right-aligned with its right edge at
+                    // the stop.
+                    if let Some((shaped, line)) = &post {
+                        let start = push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                        cur_composed.anchors.push(LineAnchor {
+                            glyph_index: start,
+                            x_offset_tw: post_start_tw - box_left_tw,
+                        });
+                        line_metrics = merge_metrics(line_metrics, line.metrics);
+                    }
+                    // The pen resumes at the stop - the post's right
+                    // edge.
+                    pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
+                }
+                None => {
+                    // G3 (batch 13, law L-HFTAB): a tab that passes every
+                    // declared stop (no left, center or right stop right
+                    // of the pen) reads the DEFAULT GRID - the pen
+                    // advances to the next `defaultTabStop` multiple and
+                    // the post BEGINS there (the T30e left semantics;
+                    // sonda u03/u04 and the L4-081 golden: center, right,
+                    // then six 720 steps to 12960). The frozen body and
+                    // textbox shapes pass `None` and keep the
+                    // degeneration below.
+                    if let Some(step) = grid_tw.filter(|_| right_stop.is_none()) {
+                        let k = (pen_tw - margin_left_tw).div_euclid(step) + 1;
+                        let stop_x_tw = margin_left_tw + k * step;
+                        if let Some((shaped, line)) = &post {
+                            let start =
+                                push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                            cur_composed.anchors.push(LineAnchor {
+                                glyph_index: start,
+                                x_offset_tw: stop_x_tw - box_left_tw,
+                            });
+                            line_metrics = merge_metrics(line_metrics, line.metrics);
+                            pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0 + post_width_pt;
+                        } else {
+                            pen_pt = f64::from(stop_x_tw - box_left_tw) / 20.0;
+                        }
+                    } else {
+                        // The zero-advance degeneration: no leader, the
+                        // post glued right after the pre ink. T30e: an
+                        // image post glues at the pen the same way.
+                        if let Some((shaped, line)) = &post {
+                            let start =
+                                push_post(cur_composed, table, shaped, line, &post_line_runs)?;
+                            cur_composed.anchors.push(LineAnchor {
+                                glyph_index: start,
+                                x_offset_tw: pen_tw - box_left_tw,
+                            });
+                            line_metrics = merge_metrics(line_metrics, line.metrics);
+                        }
+                        for chunk in post_chunks {
+                            if let Some((index, width_tw, height_tw)) = chunk.image_slot {
+                                cur_composed.images.push(LineImage {
+                                    image: index,
+                                    width_tw,
+                                    height_tw,
+                                    x_offset_tw: Some(pen_tw - box_left_tw),
+                                    // T31q-A2 declared lacuna: see the
+                                    // left-stop site above.
+                                    dist_left_tw: 0,
+                                    dist_right_tw: 0,
+                                    // L-SRCRECT declared lacuna: see the
+                                    // left-stop site above.
+                                    crop: None,
+                                });
+                                line_metrics = merge_metrics(
+                                    line_metrics,
+                                    LineMetrics {
+                                        ascent_pt: f64::from(height_tw) / 20.0,
+                                        descent_pt: 0.0,
+                                        single_tw: 0,
+                                    },
+                                );
+                                pen_pt += f64::from(width_tw) / 20.0;
+                            }
+                        }
+                        pen_pt += post_width_pt;
                     }
                 }
-                pen_pt += post_width_pt;
             }
         }
+        // The line's metrics write-back: the pre line's accumulator
+        // until the flow moves, the cursor line's own afterwards
+        // (the moved iteration flushed the pre line inside the EOFL
+        // branch - its served lines carry their own metrics).
+        if !moved {
+            if metrics_flushed {
+                cur_flow.metrics = line_metrics;
+            } else {
+                metrics = line_metrics;
+            }
+        }
+        // L-TAB-EOFL: the move appends the pending continuation
+        // lines to the flow - after this iteration's borrows close.
+        // Any C3c wrapped continuations of EARLIER groups join first
+        // (document order), and the previous last line loses the
+        // justify exemption to the incoming lines.
+        if moved {
+            if let Some((_, line)) = pairs.last_mut() {
+                line.last_line = false;
+            }
+            pairs.append(&mut wrapped_conts);
+            if let Some((_, line)) = pairs.last_mut() {
+                line.last_line = false;
+            }
+            pairs.append(&mut pending);
+            // The cursor follows (page coordinates - the stop
+            // arithmetic of a following group serves on the new last
+            // line, probe d1's second tab measured mid-continuation):
+            // the thread box left is margin-relative, the group
+            // arithmetic page.
+            box_left_tw = margin_left_tw + cont_left_tw;
+        }
+        group_index += 1;
     }
-    flow.metrics = metrics;
-    composed.width_pt = pen_pt;
+    if !metrics_flushed {
+        let (flow, composed) = pairs
+            .last_mut()
+            .expect("compose_segment returns at least the pilcrow");
+        flow.metrics = metrics;
+        composed.width_pt = pen_pt;
+    }
     // C3c (L-TABWRAP): the wrapped continuations join the flow in
     // document order (a multi-tab paragraph whose FIRST tab wraps
     // places its continuations after the whole tab group - a
