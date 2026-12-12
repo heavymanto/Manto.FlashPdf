@@ -19,7 +19,7 @@
 //! properties, broken lines, tables as flow blocks (T17d) - and
 //! `paginate`, the pure function that turns it into pages.
 
-use docx_model::{BorderBottom, BorderStyle, HeightRule, VAlign};
+use docx_model::{BorderBottom, BorderStyle, HeightRule, TrHeight, VAlign};
 use shaping::LineMetrics;
 
 use crate::error::LayoutError;
@@ -2228,6 +2228,13 @@ fn place_row_lines(
 /// box keeps its natural anchors (the T28c exact-overflow law).
 /// Split fragments never shift (VF4, lacuna 1 - the pinned
 /// convention).
+/// G3 (law L-VALIGN-SPLITFRAG): `residual_cells` carries the
+/// cells whose content continues on the next page (the split
+/// fragment's `remaining` cursors) - a residual cell anchors
+/// naturally (the measured L4-145 Minke row: the 2-line cells
+/// cell4/cell6 keep their first line at the content top while
+/// the completing 1-line cells center at +5.5 pt). The completed
+/// rows pass an empty slice.
 fn apply_valign(
     tables: &[TableFlow],
     ti: usize,
@@ -2235,10 +2242,18 @@ fn apply_valign(
     content_top: i32,
     box_tw: i32,
     lines: &mut [PageCellLine],
+    residual_cells: &[usize],
 ) {
     let row = &tables[ti].rows[ri];
     for (ci, cell) in row.cells.iter().enumerate() {
         if cell.v_align == VAlign::Top {
+            continue;
+        }
+        // L-VALIGN-SPLITFRAG: a cell whose content continues on
+        // the next page anchors naturally - its stack is not
+        // complete, the next fragment owns its tail (the Minke
+        // cell4/cell6 measurement).
+        if residual_cells.contains(&ci) {
             continue;
         }
         // C3c (G3, law L-VMERGE-VALIGN): a restart cell whose
@@ -2449,7 +2464,7 @@ fn place_nested_rows(
         // not apply here - the T28c nested lacuna; the bottom
         // margin never enters, probe4).
         let centering_box = content_bottom - content_top;
-        apply_valign(tables, ti, ri, content_top, centering_box, &mut lines);
+        apply_valign(tables, ti, ri, content_top, centering_box, &mut lines, &[]);
         // T28j law L5: the row's content bottom includes its
         // bottom margin.
         let content_bottom = content_bottom + table.rows[ri].margin_bottom_tw;
@@ -5447,6 +5462,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                                 content_top,
                                 centering_box,
                                 &mut placement.lines,
+                                &[],
                             );
                         }
                         // The row (fragment) is complete. LN5:
@@ -5736,6 +5752,58 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             // residual space splits here
                             // (probes m0ctrl/m6a), the box
                             // left riding the continuation.
+                            // G3 (law L-VALIGN-SPLITFRAG,
+                            // `TMP\g3\hdranchor-bis\`): the
+                            // fragment's vAlign cells whose
+                            // stack COMPLETES here shift against
+                            // the fragment's own content box -
+                            // the placed stack, EXTENDED to the
+                            // raw atLeast value clamped at the
+                            // fit bottom (the step20-22 LO
+                            // sweep: the real L4-145 Minke row
+                            // measures the max() floor - trHeight
+                            // 301 under a 440-tw fragment keeps
+                            // the fragment box; atl20000/30000
+                            // clamp at the page bottom;
+                            // 13900/13920/13950 land at exactly
+                            // min(H, room)); the cells with
+                            // residuals anchor naturally (their
+                            // content continues - the Minke
+                            // cell4/cell6). The whole-row-box
+                            // reading is refuted (+11 vs the
+                            // measured +5.5); the old VF4
+                            // "never shift" convention was the
+                            // never-measured lacuna this law
+                            // re-pins. The raw `val` (not the
+                            // dry-stack max of `declared_box`)
+                            // is the measured term; `exact`
+                            // keeps the natural fragment (the
+                            // unmeasured corner, declared
+                            // lacuna); the continuation already
+                            // centers through the completion
+                            // branch (cont65, both engines).
+                            let frag_box = placement.content_bottom - content_top;
+                            let frag_box = match table.rows[active].tr_height {
+                                Some(TrHeight {
+                                    val,
+                                    rule: HeightRule::AtLeast,
+                                }) => {
+                                    let room = row_fit_bottom - content_top;
+                                    frag_box.max(val.get().min(room))
+                                }
+                                _ => frag_box,
+                            };
+                            let residual: Vec<usize> =
+                                placement.remaining.iter().map(|(ci, _, _)| *ci).collect();
+                            apply_valign(
+                                &doc.tables,
+                                ti,
+                                active,
+                                content_top,
+                                frag_box,
+                                &mut placement.lines,
+                                &residual,
+                            );
                             let height = placement.content_bottom - b;
                             resume_box = match resume_box {
                                 Some(left) => Some(left - height),
