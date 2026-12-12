@@ -502,6 +502,7 @@ pub fn assemble_document(
     textbox_lines: &[Vec<TextboxLine>],
     layout_doc: &layout::Document,
     numbers: &LineNumberCtx<'_>,
+    frames: &[Option<pdf_out::RenderPageFrame>],
 ) -> Result<RenderDocument, EngineError> {
     // T17e: the isolation law of T17c ends here - the cell fonts
     // merge into the render table and the cell runs remap onto it.
@@ -1171,6 +1172,9 @@ pub fn assemble_document(
                 rules,
                 tables: rendered_tables,
                 change_bars,
+                // h24 (law L-PGBORDERS): the section's page frame,
+                // resolved by `pgframe` from the model.
+                frame: frames.get(page.section).cloned().flatten(),
                 anchored_images: page
                     .anchored_images
                     .iter()

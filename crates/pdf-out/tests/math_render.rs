@@ -85,6 +85,7 @@ fn math_document(fonts: Vec<RenderFont>, math: RenderMath) -> RenderDocument {
         pages: vec![RenderPage {
             textboxes: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(11906),
             height_tw: Twips::new(16838),

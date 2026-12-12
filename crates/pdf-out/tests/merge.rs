@@ -70,6 +70,7 @@ fn one_page_document(width_tw: i32, spec: &FaceSpec, font: usize) -> RenderDocum
         pages: vec![RenderPage {
             textboxes: Vec::new(),
             change_bars: Vec::new(),
+            frame: None,
             anchored_images: Vec::new(),
             width_tw: Twips::new(width_tw),
             height_tw: Twips::new(16838),

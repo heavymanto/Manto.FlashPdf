@@ -36,6 +36,7 @@ pub mod compose;
 mod image;
 pub mod labels;
 mod math;
+mod pgframe;
 mod tiff;
 
 use std::path::Path;
@@ -219,6 +220,7 @@ impl Engine {
             &walked.textbox_lines,
             &walked.layout,
             &line_numbers,
+            &pgframe::section_frames(&model),
         )?;
         Ok(Composed {
             document,
