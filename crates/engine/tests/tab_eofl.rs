@@ -217,7 +217,7 @@ fn the_declared_stop_that_still_cannot_host_the_word_drops_the_tab() {
     );
     assert_eq!(lines.len(), 3, "the declared shape: {:?}", lines);
     assert_eq!(lines[0].0, "aa", "the label alone closes line 1");
-    assert_eq!(lines[1].0.trim_end(), format!("{}", PRE.trim_end()));
+    assert_eq!(lines[1].0.trim_end(), PRE.trim_end());
     assert!(
         !lines[1].0.contains('z'),
         "no post character in the pre line"

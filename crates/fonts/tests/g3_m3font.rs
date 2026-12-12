@@ -158,10 +158,7 @@ fn measured_missing_families_resolve_to_their_libreoffice_substitutes() {
             "the measured LO mapping for {requested}"
         );
         assert!(
-            !matches!(
-                store.resolve(requested).origin,
-                FontOrigin::LastResort
-            ),
+            !matches!(store.resolve(requested).origin, FontOrigin::LastResort),
             "{requested} must not fall back to LastResort"
         );
     }
