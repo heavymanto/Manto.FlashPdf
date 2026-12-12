@@ -68,7 +68,15 @@ fn styles() -> String {
 
 /// One `wp:anchor` + `pic:pic` drawing run with the given axes and
 /// extent (twips; the EMU conversion is `tw * 635`).
-fn anchor_run(h_rel: &str, off_h: i32, v_rel: &str, off_v: i32, cx: i32, cy: i32, wrap: &str) -> String {
+fn anchor_run(
+    h_rel: &str,
+    off_h: i32,
+    v_rel: &str,
+    off_v: i32,
+    cx: i32,
+    cy: i32,
+    wrap: &str,
+) -> String {
     let wrap_xml = match wrap {
         "none" => "<wp:wrapNone/>".to_string(),
         other => format!(r#"<wp:wrap{other} wrapText="largest"/>"#),
@@ -106,20 +114,41 @@ fn anchor_run(h_rel: &str, off_h: i32, v_rel: &str, off_v: i32, cx: i32, cy: i32
     )
 }
 
-/// A footer part whose paragraphs carry "FF" and (optionally) the
-/// anchor; `second_paragraph_anchor` moves the drawing to its own
-/// second paragraph.
-fn footer_xml(anchor: Option<&str>, second_paragraph_anchor: bool) -> String {
+/// A footer part whose single paragraph carries "FF" and the
+/// anchor (the header twin's shape).
+fn footer_xml(anchor: Option<&str>) -> String {
     let drawing = anchor.unwrap_or("");
-    let (p1, p2) = if second_paragraph_anchor {
+    format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+            r#"<w:ftr xmlns:w="{}" xmlns:r="{}""#,
+            r#" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing""#,
+            r#" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#,
+            r#" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
+            r#"<w:p><w:r><w:t>FF</w:t></w:r>{}</w:p></w:ftr>"#,
+        ),
+        support::W_NS,
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+        drawing,
+    )
+}
+
+/// A footer part of TWO paragraphs - the anchor-only one and the
+/// "FF" one - with `anchor_last` deciding the order: the anchor
+/// paragraph's top moves with the stack when it is NOT the last
+/// (the bottom-anchored seat). The `false` order is the L4-118
+/// carrier's real shape (an anchor-only first paragraph above the
+/// funding statement).
+fn footer_xml_two(anchor: &str, anchor_last: bool) -> String {
+    let (p1, p2) = if anchor_last {
         (
             r#"<w:p><w:r><w:t>FF</w:t></w:r></w:p>"#.to_string(),
-            format!("<w:p>{drawing}</w:p>"),
+            format!("<w:p>{anchor}</w:p>"),
         )
     } else {
         (
-            format!(r#"<w:p><w:r><w:t>FF</w:t></w:r>{drawing}</w:p>"#),
-            String::new(),
+            format!("<w:p>{anchor}</w:p>"),
+            r#"<w:p><w:r><w:t>FF</w:t></w:r></w:p>"#.to_string(),
         )
     };
     format!(
@@ -167,9 +196,11 @@ fn compose_fixture(dir: &TempDir, part_xml: &str) -> Composed {
     let mut spec = DocxSpec::a4(&body)
         .with_styles(&styles())
         .with_sectpr(&sectpr());
-    spec.hf_parts.push(("word/footer1.xml".to_string(), part_xml.to_string()));
+    spec.hf_parts
+        .push(("word/footer1.xml".to_string(), part_xml.to_string()));
     spec.footer_refs.push("footer1.xml".to_string());
-    spec.part_rels.push(("word/footer1.xml".to_string(), footer_rels()));
+    spec.part_rels
+        .push(("word/footer1.xml".to_string(), footer_rels()));
     spec.media.push((
         "word/media/image1.png".to_string(),
         flat_png(10, 5, 2, 0x42),
@@ -197,7 +228,15 @@ fn footer_paragraph_anchor_renders_on_every_page_at_the_paragraph_top_law() {
     let dir = TempDir::new("hf-footer-img-p1");
     let composed = compose_fixture(
         &dir,
-        &footer_xml(Some(&anchor_run("margin", 144, "paragraph", -144, 720, 360, "none")), false),
+        &footer_xml(Some(&anchor_run(
+            "margin",
+            144,
+            "paragraph",
+            -144,
+            720,
+            360,
+            "none",
+        ))),
     );
     assert_eq!(
         composed.decision,
@@ -235,7 +274,15 @@ fn footer_column_anchor_renders_at_the_left_margin() {
     let dir = TempDir::new("hf-footer-img-column");
     let composed = compose_fixture(
         &dir,
-        &footer_xml(Some(&anchor_run("column", 144, "paragraph", -144, 720, 360, "Tight")), false),
+        &footer_xml(Some(&anchor_run(
+            "column",
+            144,
+            "paragraph",
+            -144,
+            720,
+            360,
+            "Tight",
+        ))),
     );
     assert_eq!(
         composed.decision,
@@ -272,7 +319,15 @@ fn footer_page_h_banner_places_absolute_and_keeps_the_full_extent() {
     let dir = TempDir::new("hf-footer-img-banner");
     let composed = compose_fixture(
         &dir,
-        &footer_xml(Some(&anchor_run("page", 21, "paragraph", -365, 12250, 1573, "none")), false),
+        &footer_xml(Some(&anchor_run(
+            "page",
+            21,
+            "paragraph",
+            -365,
+            12250,
+            1573,
+            "none",
+        ))),
     );
     assert_eq!(
         composed.decision,
@@ -300,39 +355,40 @@ fn footer_page_h_banner_places_absolute_and_keeps_the_full_extent() {
 
 #[test]
 fn footer_anchor_paragraph_top_moves_with_the_stack() {
-    // The anchor in the SECOND paragraph: in the bottom-anchored
-    // footer the LAST paragraph keeps the anchor seat, so the first
-    // paragraph pushes UP - the second-paragraph anchor sits one
-    // boundary step BELOW the first-paragraph twin (the header
-    // twin's law, mirrored through the bottom anchor).
-    let dir = TempDir::new("hf-footer-img-p2");
-    let composed = compose_fixture(
-        &dir,
-        &footer_xml(Some(&anchor_run("margin", 144, "paragraph", -144, 720, 360, "none")), true),
-    );
-    assert_eq!(composed.decision, FallbackDecision::Convert);
-    let p1 = {
-        let dir = TempDir::new("hf-footer-img-p1-ctrl");
-        compose_fixture(
-            &dir,
-            &footer_xml(Some(&anchor_run("margin", 144, "paragraph", -144, 720, 360, "none")), false),
-        )
-    };
-    let y2 = composed.document.pages[0].anchored_images[0].y_tw.get();
-    let y1 = p1.document.pages[0].anchored_images[0].y_tw.get();
+    // The anchor paragraph's top moves with the stack when it is
+    // NOT the last: in the bottom-anchored footer the LAST
+    // paragraph keeps the seat (the anchor-only ¶ second twin sits
+    // at the plain rhythm top 16258 - 144), while the same anchor
+    // in the FIRST of two paragraphs sits one boundary step higher
+    // (the L4-118 carrier's real shape - an anchor-only first
+    // paragraph above the funding text).
+    let anchor = anchor_run("margin", 144, "paragraph", -144, 720, 360, "none");
+    let dir = TempDir::new("hf-footer-img-first");
+    let first = compose_fixture(&dir, &footer_xml_two(&anchor, false));
+    assert_eq!(first.decision, FallbackDecision::Convert);
+    let dir = TempDir::new("hf-footer-img-last");
+    let last = compose_fixture(&dir, &footer_xml_two(&anchor, true));
+    assert_eq!(last.decision, FallbackDecision::Convert);
+    let y_first = first.document.pages[0].anchored_images[0].y_tw.get();
+    let y_last = last.document.pages[0].anchored_images[0].y_tw.get();
     assert!(
-        y2 > y1,
-        "the second-paragraph anchor sits below the first (y2={y2}, y1={y1})"
+        y_last > y_first,
+        "the first-of-two anchor sits above the bottom seat (y_first={y_first}, y_last={y_last})"
     );
     assert_eq!(
-        y2 - y1,
+        y_last - y_first,
         220,
         "the R-04 boundary step between the paragraphs (D_FF + A_pilcrow, after=before=0)"
     );
     assert_eq!(
-        y2,
+        y_last,
         RHYTHM_TOP - 144,
-        "the last paragraph keeps the footer anchor seat (the p1 twin moved up instead)"
+        "the last paragraph keeps the footer anchor seat"
+    );
+    assert_eq!(
+        y_first,
+        RHYTHM_TOP - 144 - 220,
+        "the first-of-two anchor reads its own paragraph's top, one step above the seat"
     );
 }
 
@@ -344,7 +400,15 @@ fn a_footer_paragraph_h_anchor_keeps_the_honest_reason() {
     let dir = TempDir::new("hf-footer-img-hpar");
     let composed = compose_fixture(
         &dir,
-        &footer_xml(Some(&anchor_run("paragraph", 144, "paragraph", -144, 720, 360, "none")), false),
+        &footer_xml(Some(&anchor_run(
+            "paragraph",
+            144,
+            "paragraph",
+            -144,
+            720,
+            360,
+            "none",
+        ))),
     );
     let FallbackDecision::Fallback(reasons) = composed.decision else {
         panic!("a paragraph-H footer anchor must keep the honest reason");
