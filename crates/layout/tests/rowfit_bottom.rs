@@ -175,7 +175,10 @@ fn float(y_tw: i32, page_h: i32) -> TopFloat {
 #[test]
 fn page_float_rows_fit_the_translated_body_area() {
     let pages = run(&doc(table(20, float(3000, 7000)), 1000, 5040));
-    assert_eq!(pages.len(), 2);
+    // Page 1 keeps the translated cut (12 rows); the continuation
+    // stints re-anchor at `tblpY` (the pinned y_page behavior) and
+    // cut at the ordinary text bottom (6 + 2 rows) - 3 pages.
+    assert_eq!(pages.len(), 3);
     let first = &pages[0].tables[0];
     assert_eq!(
         first.rows.len(),
@@ -204,7 +207,7 @@ fn page_float_rows_fit_the_translated_body_area() {
 #[test]
 fn page_float_limit_caps_at_the_page_bottom() {
     let pages = run(&doc(table(20, float(3070, 7000)), 1000, 5040));
-    assert_eq!(pages.len(), 2);
+    assert_eq!(pages.len(), 3);
     let first = &pages[0].tables[0];
     assert_eq!(
         first.rows.len(),

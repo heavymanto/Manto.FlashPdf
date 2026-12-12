@@ -4518,6 +4518,10 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                 // plain split of the T28c allhdr probe and of the
                 // 14-row all-header RIEPILOGO).
                 let mut open_b: Option<i32> = None;
+                // L-ROWFIT-BOTTOM: the page-absolute anchor of the
+                // stint's GENUINE y_page open (None on continuations)
+                // - the translated-body limit below reads it.
+                let mut y_page_anchor: Option<i32> = None;
                 let mut header_queue: std::collections::VecDeque<usize> = Default::default();
                 // Whether everything placed on the open page
                 // belongs to the repeated header run: the pending
@@ -4771,6 +4775,17 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         (Some(f), None) => b + f.y_tw + entry_band_tw,
                         _ => b,
                     };
+                    // G3 (law L-ROWFIT-BOTTOM): mark the stint that
+                    // opened at the page-absolute anchor - its rows
+                    // fit against the TRANSLATED body area (the fit
+                    // override below); a reopened continuation or a
+                    // repeated header copy never marks (the plain
+                    // area-top stint, L-TBLROW-CONT).
+                    if let Some(f) = top_float {
+                        if f.y_page && e_prev.is_none() && !reopened && !header_copy {
+                            y_page_anchor = Some(f.y_tw);
+                        }
+                    }
                     // G3 (law L-TXBX-FOOTPRINT, lotto 18, verbale
                     // `TMP\g3\wt-txbxfp\verbale-passo0.md`): a table
                     // whose OPENING row would cross an active
@@ -4887,6 +4902,40 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         flows
                     };
                     let mut fit_bottom = area_bottom;
+                    // G3 (law L-ROWFIT-BOTTOM, `TMP\g3\rowfit-bottom\`):
+                    // a PAGE-anchored top-level float opens at the
+                    // page-absolute `tblpY` and its rows fit against
+                    // the BODY AREA TRANSLATED to that anchor -
+                    // `clamp(tblpY + body, area_bottom, page_height)`
+                    // with the body read from the RAW section margins
+                    // (`text_bottom - text_top`). The L2-042 golden
+                    // keeps four species rows past the 770 pt text
+                    // bottom (last stroke 832.5, the caption chasing
+                    // them to page 2) while the ordinary cut closed
+                    // page 1 at 756; the tblpY sweep keeps a CONSTANT
+                    // row count (the limit translates with the
+                    // anchor); the capA/capB asymmetric-margin probes
+                    // cap the limit at the PHYSICAL page bottom (a
+                    // `text_top + text_bottom` reading falsified by
+                    // capA's 42 rows, a footer reading by the 832.5
+                    // stroke over the 806.6 footer line); a `tblpY`
+                    // ABOVE the text top keeps the ordinary bottom
+                    // (the P5 probe - the clamp's floor arm). The
+                    // extension scopes to the GENUINE `tblpY` opening
+                    // only: a continuation fragment anchors at the
+                    // plain area top (L-TBLROW-CONT, the step4 probe
+                    // A) and keeps the ordinary bottom, and so do the
+                    // `margin`/`text` anchors (the P4 probe, declared
+                    // box included). Header/footer clamps and the
+                    // note floor stay in force (the `min` below) -
+                    // their interaction with a below-margin float is
+                    // a declared lacuna (zero census instances).
+                    if let (Some(f), Some(anchor)) = (top_float, y_page_anchor) {
+                        let body_tw = frame.text_bottom_tw - frame.text_top_tw;
+                        let translated = anchor + body_tw;
+                        let limit = translated.min(f.page_height_tw).max(area_bottom);
+                        fit_bottom = fit_bottom.max(limit);
+                    }
                     if !doc.notes.refs.is_empty() || !cell_flows.is_empty() {
                         let mut pairs: Vec<(usize, usize)> = Vec::new();
                         // T31j (law L-NOTECOL): only the current
@@ -5071,6 +5120,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                         resume = None;
                         resume_box = None;
                         open_b = None;
+                        y_page_anchor = None;
                         if keep_move {
                             ri = 0;
                             table_started = false;
@@ -5151,6 +5201,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             last = None;
                             e_prev = None;
                             open_b = None;
+                            y_page_anchor = None;
                             resume = Some(vec![(usize::MAX, 0, 0)]);
                             continue;
                         }
@@ -5499,6 +5550,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             resume = None;
                             resume_box = None;
                             open_b = None;
+                            y_page_anchor = None;
                             if keep_move {
                                 ri = 0;
                                 table_started = false;
@@ -5579,6 +5631,7 @@ pub fn paginate(doc: &Document) -> Result<Vec<Page>, LayoutError> {
                             last = None;
                             e_prev = None;
                             open_b = None;
+                            y_page_anchor = None;
                             resume = Some(placement.remaining);
                         }
                     }
