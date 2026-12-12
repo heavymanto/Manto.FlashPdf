@@ -238,6 +238,20 @@ impl Class {
     }
 }
 
+/// L-MATH-L1 (G3 M3-FONT, verbale `TMP\g3\wt-m3font\verbale.md` §3):
+/// the measured allowlist of codepoints the golden master renders
+/// from the L1 face of the regime - `∆` U+2206 (L6-237), `µ` U+00B5
+/// (L6-242), `∙` U+2219 (L6-233): off the classify map, off
+/// OpenSymbol, on LiberationSerif-Italic. The law is an ALLOWLIST,
+/// not a generic L1-first: on the 06399 paper the golden keeps the
+/// confine punctuation and operators (`,` `.` `:` `;` `/` `<` `>`
+/// `→` `−` `∂` …) on OpenSymbol even though Liberation carries
+/// them, and the T31b four (`↦` `⋃` `⋄` `⋆`) stay on Lucida in
+/// both engines - only these three codepoints try the L1 face
+/// BEFORE the fallback chain (a miss falls through to the chain
+/// intact).
+const MATH_L1_CODEPOINTS: [char; 3] = ['\u{00b5}', '\u{2206}', '\u{2219}'];
+
 /// Classifies one character of `m:t` (L1): `None` is off the
 /// measured map - transparent to the pen law and listed as
 /// unmapped. The parentheses are OpenSymbol in the golden (L6), a
@@ -548,13 +562,18 @@ impl<'a> Composer<'a> {
                         } else {
                             character
                         };
-                        // T30b (L1-bis) + T31b: the face chain - the
-                        // L1 map class first, then the OpenSymbol
-                        // fallback for the characters off the map
-                        // (the golden master's carrier for
+                        // T30b (L1-bis) + T31b + L-MATH-L1: the face
+                        // chain - the L1 map class first, then the
+                        // OpenSymbol fallback for the characters off
+                        // the map (the golden master's carrier for
                         // `∈`/`∥`/`⋅`), then Lucida Sans Unicode for
                         // the four codepoints OpenSymbol lacks. The
                         // fallback atoms are upright and never merge.
+                        // L-MATH-L1: the measured allowlist tries the
+                        // L1 face of the regime BEFORE the fallback
+                        // chain (the golden renders `∆`/`µ`/`∙` from
+                        // LiberationSerif-Italic); a miss keeps the
+                        // chain intact.
                         let class = classify(character);
                         let (face, mut font) = match class {
                             Some(class) if class.italic() && !self.upright => {
@@ -563,7 +582,21 @@ impl<'a> Composer<'a> {
                             Some(_) => (&self.faces.regular, self.faces.regular_font),
                             None => (&self.faces.symbol, self.faces.symbol_font),
                         };
-                        let mut ink = face.glyph_ink(character);
+                        let mut ink = None;
+                        if class.is_none() && MATH_L1_CODEPOINTS.contains(&character) {
+                            let (l1_face, l1_font) = if self.upright {
+                                (&self.faces.regular, self.faces.regular_font)
+                            } else {
+                                (&self.faces.italic, self.faces.italic_font)
+                            };
+                            if let Some(first) = l1_face.glyph_ink(character) {
+                                ink = Some(first);
+                                font = l1_font;
+                            }
+                        }
+                        if ink.is_none() {
+                            ink = face.glyph_ink(character);
+                        }
                         if ink.is_none() && class.is_none() {
                             // T31b: the second fallback - tried only
                             // when the first missed, so it never

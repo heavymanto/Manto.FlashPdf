@@ -38,7 +38,7 @@ use crate::types::{
 /// spellings of Arial, "Courier" the GDI map to Courier New. They
 /// exist because real documents (DOCK-ADV) steer whole styles
 /// through them and LibreOffice resolves them to the real families.
-const SUBSTITUTIONS: [(&str, &str); 14] = [
+const SUBSTITUTIONS: [(&str, &str); 28] = [
     ("Calibri", "Carlito"),
     ("Cambria", "Caladea"),
     ("Arial", "Liberation Sans"),
@@ -75,7 +75,51 @@ const SUBSTITUTIONS: [(&str, &str); 14] = [
     // family - the identity match (trim + lowercase) does not
     // normalize spaces, so "segoeui" never pairs with "segoe ui".
     ("SegoeUI", "Segoe UI"),
+    // L-FONTTABLE taglia (a) (G3 M3-FONT, 12 Dec 2026, verbale
+    // `TMP\g3\wt-m3font\verbale.md` §3/§4): the flat, measured
+    // LibreOffice mappings for the families the park requests and
+    // the bench does not install. Each row is a golden-measured
+    // mapping (the carriers in the verbale's missing-families
+    // table); the rows fire only when the family is absent from
+    // every source, exactly like the rows above. The
+    // path-dependent Aptos row (theme vs direct+swiss) is
+    // deliberately NOT here - it needs the structural fontTable
+    // law; `MS Mincho` and `等线` stay out (unmeasured).
+    ("Arial Nova", "Liberation Sans"),
+    ("Humnst777 Lt BT", "Liberation Sans"),
+    ("NTA", "Liberation Sans"),
+    ("Frutiger LT Std 57 Cn", "Arial Narrow"),
+    ("Frutiger LT Std 45 Light", "Calibri Light"),
+    ("MyriadMMLight", "Calibri Light"),
+    ("Helvetica Neue 45 Light", "Calibri Light"),
+    ("Open Sans Light", "Footlight MT Light"),
+    ("Arial Bold", "Liberation Sans"),
+    ("Arial,Bold", "Liberation Sans"),
+    ("Times New Roman Bold", "Liberation Serif"),
+    ("KaTeX_Main", "Liberation Serif"),
+    // L-EASTASIA (G3 M3-FONT, L4-144): the Korean localized name
+    // falls to LibreOffice's default Asian font on the bench - see
+    // [`ASIAN_DEFAULT_FAMILIES`] below for the cascade half of the
+    // law; this row is its substitution half. The Chinese localized
+    // row carries machines without the localized name record (the
+    // bench cascade hits `宋体` directly - L-LOCALNAME).
+    ("맑은 고딕", "SimSun"),
+    ("宋体", "SimSun"),
 ];
+
+/// L-EASTASIA (G3 M3-FONT, 12 Dec 2026, verbale
+/// `TMP\g3\wt-m3font\verbale.md` §3): the East-Asian localized
+/// family names LibreOffice does NOT resolve against the installed
+/// faces - measured on the L4-144 golden, where the digit runs
+/// requesting `맑은 고딕` render from SimSun (the default Asian font
+/// of the bench) while malgun.ttf carries the Korean nameID 1
+/// record our localized-name law (L-LOCALNAME) would reach. The
+/// names are treated as ABSENT: the cascade never sees them, so
+/// the substitution row carries them to the Asian default. The
+/// Chinese localized names stay resolvable (L-LOCALNAME measured
+/// `宋体`/`微软雅黑` - LibreOffice resolves those); only the measured
+/// Korean name is listed.
+const ASIAN_DEFAULT_FAMILIES: [&str; 1] = ["맑은 고딕"];
 
 /// Style-qualified substitution rows (ADV1, R-10 par. 4.3 errata):
 /// LibreOffice's substitution of the absent Office-theme families
@@ -91,7 +135,7 @@ const SUBSTITUTIONS: [(&str, &str); 14] = [
 /// approximation for style usages outside the measured shapes -
 /// G3 L-SUBST measured the Aptos bold+italic row, the empty-name
 /// bold-italic stays unmeasured).
-const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 4] = [
+const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 5] = [
     (
         "Aptos Display",
         FontStyle {
@@ -146,6 +190,22 @@ const STYLE_SUBSTITUTIONS: [(&str, FontStyle, &str); 4] = [
             italic: false,
         },
         "Bodoni MT Black",
+    ),
+    // L-FONTTABLE taglia (a) (G3 M3-FONT): the style-qualified
+    // half of the swiss default - the BOLD usage of `Arial Nova`
+    // reads Arial Black (the L2-030 golden, the document's only
+    // missing family: LiberationSans reg + Arial-Black bold; the
+    // parametric probe measured the same split for every swiss
+    // voice). The bold side of the other swiss families stays a
+    // declared approximation (their carriers mix families - the
+    // attribution needs the structural fontTable law).
+    (
+        "Arial Nova",
+        FontStyle {
+            bold: true,
+            italic: false,
+        },
+        "Arial Black",
     ),
 ];
 
@@ -250,18 +310,28 @@ impl FontStore {
     /// The same resolution without recording notes: the predicate
     /// behind `require`.
     fn resolve_inner(&self, family: &str) -> ResolvedFamily {
+        let requested = fold(family);
+        // L-EASTASIA (G3 M3-FONT): the measured East-Asian localized
+        // names never reach the cascade - LibreOffice treats them as
+        // absent and falls to its default Asian font, so the
+        // substitution row (not the installed face behind the
+        // localized record) carries them.
+        let cascaded = !ASIAN_DEFAULT_FAMILIES
+            .iter()
+            .any(|ignored| fold(ignored) == requested);
         // 1. The cascade: first source containing the family wins it
         //    entirely (R-10 par. 4.1, no cross-source merging).
-        for source in &self.sources {
-            if let Some(entry) = source.lookup(family) {
-                return resolved_family(family, entry, source, None);
+        if cascaded {
+            for source in &self.sources {
+                if let Some(entry) = source.lookup(family) {
+                    return resolved_family(family, entry, source, None);
+                }
             }
         }
 
         // 2. The substitution table (R-10 par. 4.3): only when the
         //    family is absent everywhere; the substitute is looked up
         //    in the same cascade.
-        let requested = fold(family);
         for (original, substitute) in SUBSTITUTIONS {
             if fold(original) != requested {
                 continue;
