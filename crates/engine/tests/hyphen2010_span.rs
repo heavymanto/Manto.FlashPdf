@@ -35,11 +35,8 @@
 //! Fast lane: no corpus, no bench, no I/O.
 
 use docx_model::Alignment;
-use engine::align::{
-    ComposedLine, LineActualSpan, LineGlyph, LineRun, LineUse, place_line,
-};
-use mantoconvert_units::Twips;
-use pdf_out::{ActualTextSpan, Color, PlacedRun};
+use engine::align::{ComposedLine, LineActualSpan, LineGlyph, LineRun, LineUse, place_line};
+use pdf_out::{ActualTextSpan, Color};
 
 /// One inch of left edge, 7200 tw of thread (the label_race
 /// fixtures).
@@ -79,7 +76,11 @@ fn glyph(id: u16, units: i32) -> LineGlyph {
 /// The line under test: one run, left aligned, closing its paragraph
 /// (no justify stretch - the law under test is the span synthesis,
 /// not the e-rule).
-fn line_with(glyphs: Vec<LineGlyph>, actual: Vec<LineActualSpan>, uses: Vec<LineUse>) -> ComposedLine {
+fn line_with(
+    glyphs: Vec<LineGlyph>,
+    actual: Vec<LineActualSpan>,
+    uses: Vec<LineUse>,
+) -> ComposedLine {
     ComposedLine {
         alignment: Alignment::Left,
         last_line: true,
@@ -118,13 +119,34 @@ fn naked_u2010_use_becomes_a_single_glyph_actualtext_span() {
         ],
         Vec::new(),
         vec![
-            LineUse { index: 0, text: "G".to_string() },
-            LineUse { index: 1, text: "o".to_string() },
-            LineUse { index: 2, text: "m".to_string() },
-            LineUse { index: 3, text: "e".to_string() },
-            LineUse { index: 4, text: "z".to_string() },
-            LineUse { index: 5, text: "\u{2010}".to_string() },
-            LineUse { index: 6, text: "S".to_string() },
+            LineUse {
+                index: 0,
+                text: "G".to_string(),
+            },
+            LineUse {
+                index: 1,
+                text: "o".to_string(),
+            },
+            LineUse {
+                index: 2,
+                text: "m".to_string(),
+            },
+            LineUse {
+                index: 3,
+                text: "e".to_string(),
+            },
+            LineUse {
+                index: 4,
+                text: "z".to_string(),
+            },
+            LineUse {
+                index: 5,
+                text: "\u{2010}".to_string(),
+            },
+            LineUse {
+                index: 6,
+                text: "S".to_string(),
+            },
         ],
     );
     let placed = place_line(&line, BOX_LEFT, BOX_WIDTH);
@@ -149,9 +171,18 @@ fn ascii_hyphen_use_never_spans() {
         vec![glyph(10, 500), glyph(45, 300), glyph(20, 500)],
         Vec::new(),
         vec![
-            LineUse { index: 0, text: "a".to_string() },
-            LineUse { index: 1, text: "-".to_string() },
-            LineUse { index: 2, text: "b".to_string() },
+            LineUse {
+                index: 0,
+                text: "a".to_string(),
+            },
+            LineUse {
+                index: 1,
+                text: "-".to_string(),
+            },
+            LineUse {
+                index: 2,
+                text: "b".to_string(),
+            },
         ],
     );
     let placed = place_line(&line, BOX_LEFT, BOX_WIDTH);
@@ -179,8 +210,14 @@ fn group_covered_use_never_duplicates_the_span() {
             // The group's base use: its cluster text is the whole
             // group's - a theoretical U+2010-headed decomposition
             // would land here, and the group must keep the span.
-            LineUse { index: 0, text: "\u{2010}".to_string() },
-            LineUse { index: 2, text: "b".to_string() },
+            LineUse {
+                index: 0,
+                text: "\u{2010}".to_string(),
+            },
+            LineUse {
+                index: 2,
+                text: "b".to_string(),
+            },
         ],
     );
     let placed = place_line(&line, BOX_LEFT, BOX_WIDTH);
@@ -230,11 +267,26 @@ fn u2010_span_translates_into_the_run_local_indices() {
         glyphs,
         actual: Vec::new(),
         uses: vec![
-            LineUse { index: 0, text: "a".to_string() },
-            LineUse { index: 1, text: "b".to_string() },
-            LineUse { index: 2, text: "\u{2010}".to_string() },
-            LineUse { index: 3, text: "c".to_string() },
-            LineUse { index: 4, text: "d".to_string() },
+            LineUse {
+                index: 0,
+                text: "a".to_string(),
+            },
+            LineUse {
+                index: 1,
+                text: "b".to_string(),
+            },
+            LineUse {
+                index: 2,
+                text: "\u{2010}".to_string(),
+            },
+            LineUse {
+                index: 3,
+                text: "c".to_string(),
+            },
+            LineUse {
+                index: 4,
+                text: "d".to_string(),
+            },
         ],
         ..line_with(Vec::new(), Vec::new(), Vec::new())
     };

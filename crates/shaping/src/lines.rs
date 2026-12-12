@@ -918,6 +918,18 @@ impl ShapedText {
                     punct: false,
                     structural: true,
                 }),
+                // L-HYPHEN2010 (G3 lotto 27, the handed-over
+                // measurement `TMP\g3\hdranchor-bis\REPORT.md`
+                // par. 1.1, probe `probe2010.txt`): the HYPHEN
+                // U+2010 inverts the ASCII law - the AFTER position
+                // is class BA so the classifier offers it, but the
+                // reference REFUSES it even when its piece would fit
+                // (the probe's 6200 row: 'deep' + U+2010 ends at
+                // 498.4 inside the 523.4 thread, the reference still
+                // closes at 'deep'). The explicit arm pins the
+                // refusal; the BEFORE position comes from the direct
+                // scan below.
+                Some('\u{2010}') => {}
                 // T31t (the 07725 garbage-box law): LibreOffice
                 // breaks mid-token after the exclam/question mark,
                 // the mark riding the line. N2-7a (errata of the
@@ -966,6 +978,31 @@ impl ShapedText {
             }
             out.push(Opportunity {
                 pos,
+                hyphen: true,
+                punct: false,
+                structural: true,
+            });
+        }
+        // L-HYPHEN2010 (G3 lotto 27, probe `probe2010.txt`): the
+        // reference breaks BEFORE the U+2010 - the hyphen rides the
+        // next line ('AAAAAAAAAA deep' | U+2010 + 'water...'), the
+        // measured mirror of the ASCII hyphen's after-division.
+        // UAX#14 LB21 (`x BA`) never offers the before-position, so
+        // the scan synthesizes it (the L-HYPHEN-CELL pattern); the
+        // break is structural with the needed-guard, the L-EN-DASH
+        // mirror - the par. 4.3 threshold corner is unmeasured
+        // (declared lacuna). A U+2010 that opens its token (preceded
+        // by a space) never synthesizes: the space break at the same
+        // byte position already governs and must keep its hang piece
+        // (unmeasured corner, declared lacuna). The NON-BREAKING
+        // HYPHEN U+2011 is class GL and never divides - nothing to
+        // synthesize.
+        for (index, character) in self.text.char_indices() {
+            if character != '\u{2010}' || index == 0 || self.text[..index].ends_with(' ') {
+                continue;
+            }
+            out.push(Opportunity {
+                pos: index,
                 hyphen: true,
                 punct: false,
                 structural: true,

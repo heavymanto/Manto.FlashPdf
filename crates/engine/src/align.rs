@@ -433,7 +433,8 @@ fn is_mark(glyph: &LineGlyph) -> bool {
 /// after the group's last mark, the legacy law splits at run
 /// boundaries only.
 fn local_spans(line: &ComposedLine, first: usize, end: usize) -> Vec<ActualTextSpan> {
-    line.actual
+    let mut spans: Vec<ActualTextSpan> = line
+        .actual
         .iter()
         .filter(|span| span.start >= first && span.end <= end)
         .map(|span| ActualTextSpan {
@@ -441,7 +442,43 @@ fn local_spans(line: &ComposedLine, first: usize, end: usize) -> Vec<ActualTextS
             end: span.end - first,
             text: span.text.clone(),
         })
-        .collect()
+        .collect();
+    // L-HYPHEN2010 (G3 lotto 27): a NAKED U+2010 use extracts
+    // VERBATIM through its own single-glyph ActualText span. The
+    // golden master's mechanism is not a CMap entry - its ToUnicode
+    // maps the shared hyphen gid to U+002D exactly like the
+    // first-write-wins note here does, and the reference wraps the
+    // glyph's show op in `/Span<</ActualText<FEFF2010>>> BDC ... Tj
+    // EMC` (all four L4-145 channel sites, probe
+    // `TMP\g3\hyph2010\step0b_actualtext.py`). The per-use cluster
+    // text lives in `ComposedLine::uses` (T22g fix4), so the span is
+    // synthesized at this translation point - the only place where
+    // the use index and the placed run's local range meet. A use
+    // covered by a decomposition group never duplicates it: the
+    // group owns the extraction. The gid's ToUnicode note stays
+    // untouched (the golden's own CMap keeps '-'); a document whose
+    // first hyphen-family note is the U+2010 cluster is a declared
+    // lacuna (zero instances in the park, census
+    // `TMP\g3\hdranchor-bis\census2010.txt`).
+    for u in &line.uses {
+        if u.text != "\u{2010}" || u.index < first || u.index + 1 > end {
+            continue;
+        }
+        if line
+            .actual
+            .iter()
+            .any(|span| span.start <= u.index && u.index < span.end)
+        {
+            continue;
+        }
+        spans.push(ActualTextSpan {
+            start: u.index - first,
+            end: u.index + 1 - first,
+            text: u.text.clone(),
+        });
+    }
+    spans.sort_by_key(|span| span.start);
+    spans
 }
 
 /// `t = round-half-away(S * 10)` on the EXACT value of the size

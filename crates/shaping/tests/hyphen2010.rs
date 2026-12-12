@@ -151,11 +151,7 @@ fn u2010_after_break_refused_even_when_it_would_fit() {
 /// crosses the run boundary - the piece arithmetic is run-agnostic.
 #[test]
 fn u2010_breaks_before_across_a_run_boundary() {
-    let lines = break_uniform_two_runs(
-        "AAAAAAAAAA deep",
-        "\u{2010}water BBBBBBBBBB",
-        20.5,
-    );
+    let lines = break_uniform_two_runs("AAAAAAAAAA deep", "\u{2010}water BBBBBBBBBB", 20.5);
     assert_eq!(
         lines[0].text, "AAAAAAAAAA deep",
         "the cross-run hyphen still divides before itself: {lines:?}"
